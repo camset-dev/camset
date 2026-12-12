@@ -1021,7 +1021,7 @@ def test_the_plain_pass_lays_a_sampled_record_out_with_the_siblings_names_and_co
     doc = {"settings": [json.loads(json.dumps(sib))]}
     by_key = {"global:0x04c6": doc["settings"][0]}
     tables = SimpleNamespace(NEW_LIKE={"global:0x13f9": ("global:0x04c6", "Drive memory - continuous bracket setting (BRK)")},
-                             NEW_WHOLE_LABELS=set(), RECORD_FIXES={})
+                             NEW_WHOLE_LABELS=set(), SETTING_OVERRIDES={}, GREY_RULES={})
     monkeypatch.setattr(hand_facts, "run_start", lambda root, run: D.SAMPLE)
     other = dict(CROSS_RECORD, proved={"0.3 EV 9 Img.": 6, "0.3 EV 3 Img.": 3})
     rows = [(CROSS_ENTRY, CROSS_RECORD, CONT_ROW), (CROSS_ENTRY, other, CONT_ROW)]

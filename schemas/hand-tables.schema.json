@@ -2,7 +2,7 @@
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "$id": "hand-tables.schema.json",
  "title": "Hand tables (data/<model>_fw<firmware>/hand_tables_<model>_fw<firmware>.json)",
- "description": "What the mapping of one model and firmware found by hand about the camera, and the rules the writer applies to its definition: records whose name or note the camera proved wrong, records the menus never write, found by hand, value names no proof can give, the pickers whose lists were walked whole, the values the menus never offer, the copies the camera keeps and the switches that keep a family's copies apart, the limits it keeps in order, how far each focus frame can travel, and why a record cannot be proved. Public, and the same for every owner of that model and firmware who maps it: written and edited by hand, never by a kit step. kit/writer/hand_tables.py reads it for kit/schema_update.py, and a camera without the file has every table empty. How, when, in which run and from which state each hand fact was proved is the mapper's evidence: kept in private/evidence/<model>_fw<firmware>.hand.json and put back into the tables as the kit reads them (kit/writer/hand_evidence.py, docs/decisions/0016), so no entry here carries a run, a day, a hand proof's values or the owner's word. Every table is optional. kit/schema_update.py applies them to the camera's definition: both passes read RECORD_FIXES, FILTER_FLAGS, NEW_RECORDS, NEW_LIKE, NEW_WHOLE_LABELS, FRAME_PROOFS, CAROUSEL, VALUE_FIXES, PP7_VALUES, KEEP_LABELS, PICKER_LISTS, NOT_OFFERED, VIDEO_SYSTEM_VALUES, COPIES, COPY_MODES, COPY_MODES_UNKNOWN, KEEPS_APART, LIMIT_PAIRS, FRAME_TRAVEL, UNPROVED, CONTEXT_WORDS, MENUS, HAND_PLACES, ROW_ICONS, SCREEN_PANES, NEW_CHECK_NAMES, LATE_COPY, EV_DOWN_FROM_20, HOLD_TABLES, HOLD_BRACKET_COPIES, ISO_TABLE, LABEL_FIXES, GROUP_NAMES, MY_MENU_ROW, MY_MENU_EMPTY, SHOOT_MODE_RECORDS, ORIENTED (kit/writer/hand_facts.py), every comparison of a row's name reads ROW_NAMES on every camera (kit/camkit/row_names.py), and the plain pass refuses, in plain words, a file that fills a table no writer pass reads (FRAME_STEPS), marked so below.",
+ "description": "What the mapping of one model and firmware found by hand about the camera, and the rules the writer applies to its definition: setting metadata overrides (SETTING_OVERRIDES), grey-out rules (GREY_RULES), records the menus never write (NEW_RECORDS, NEW_LIKE), hand-proved records (HAND_PROOFS), value names no proof can give, the pickers whose lists were walked whole, the values the menus never offer, the copies the camera keeps and the switches that keep a family's copies apart, the limits it keeps in order, how far each focus frame can travel, and why a record cannot be proved. Public, and the same for every owner of that model and firmware who maps it: written and edited by hand, never by a kit step. kit/writer/hand_tables.py reads it for kit/schema_update.py, and a camera without the file has every table empty. How, when, in which run and from which state each hand fact was proved is the mapper's evidence: kept in private/evidence/<model>_fw<firmware>.hand.json and put back into the tables as the kit reads them (kit/writer/hand_evidence.py, docs/decisions/0016), so no entry here carries a run, a day, a hand proof's values or the owner's word. Every table is optional. kit/schema_update.py applies them to the camera's definition: both passes read SETTING_OVERRIDES, GREY_RULES, NEW_RECORDS, NEW_LIKE, NEW_WHOLE_LABELS, HAND_PROOFS, CAROUSEL, VALUE_FIXES, EXTRA_VALUES, KEEP_LABELS, PICKER_LISTS, NOT_OFFERED, VIDEO_SYSTEM_VALUES, COPIES, COPY_MODES, COPY_MODES_UNKNOWN, KEEPS_APART, LIMIT_PAIRS, FRAME_TRAVEL, UNPROVED, CONTEXT_WORDS, MENUS, HAND_PLACES, ROW_ICONS, SCREEN_PANES, NEW_CHECK_NAMES, DEFERRED_WRITE_NOTES, HOLD_EV_SCALES, CUSTOM_SHOOT_COPIES, CUSTOM_SHOOT_BRACKETS, ISO_TABLE, LABEL_FIXES, GROUP_NAMES, MY_MENU_ROW, MY_MENU_EMPTY, SHOOT_MODE_RECORDS, ORIENTED (kit/writer/hand_facts.py), every comparison of a row's name reads ROW_NAMES on every camera (kit/camkit/row_names.py), and kit/provers/framepos_run.py reads FRAME_STEPS.",
  "type": "object",
  "required": [
   "camera"
@@ -22,9 +22,9 @@
    "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*_fw\\d+\\.\\d+$",
    "description": "The camera the tables are for, <model>_fw<firmware> (\"ILCE-1M2_fw4.00\"): the kit refuses a file whose camera is not the one its name says."
   },
-  "RECORD_FIXES": {
+  "SETTING_OVERRIDES": {
    "type": "object",
-   "description": "Records whose name or note the camera proved wrong, by setting key: put on the setting at every write.",
+   "description": "Settings whose name, tab, group, range, unit, modes, or note the camera proved wrong, by setting key: put on the setting at every write.",
    "propertyNames": {
     "$ref": "#/$defs/key"
    },
@@ -32,31 +32,24 @@
     "$ref": "#/$defs/record_fix"
    }
   },
-  "FILTER_FLAGS": {
+  "GREY_RULES": {
    "type": "object",
-   "description": "Playback Filter Condition's boxes and their never-set flags, records whose values its options do not name: new records, which NEW_RECORDS takes in by reference.",
+   "description": "Grey-out rules proved on the camera, by setting key (`inactive_when`, `inactive_if`, `inactive_rules`, `grey_in`, `option_inactive`): applied to the setting (never overwriting its name). Their looks of each side live in the private hand evidence (GREY_RULES \"looks\").",
+   "propertyNames": {
+    "$ref": "#/$defs/key"
+   },
+   "additionalProperties": {
+    "$ref": "#/$defs/grey_rule"
+   }
+  },
+  "NEW_RECORDS": {
+   "type": "object",
+   "description": "Records the menus never write, found by hand on the camera, by setting key: added to the definition when it lacks it, laid out from the newest download and like the record `like` names, with the entry's name, values and note (a record a HAND_PROOFS entry fills keeps its values and note from there).",
    "propertyNames": {
     "$ref": "#/$defs/key"
    },
    "additionalProperties": {
     "$ref": "#/$defs/new_record"
-   }
-  },
-  "NEW_RECORDS": {
-   "type": "object",
-   "description": "Records the menus never write, found by hand on the camera, by setting key: added to the definition when it lacks it, laid out from the newest download and like the record `like` names, with the entry's name, values and note (a record a FRAME_PROOFS entry fills keeps its values and note from there). {\"$ref\": \"#/FILTER_FLAGS/<key>\"} is FILTER_FLAGS' entry of the same key: one entry in both tables.",
-   "propertyNames": {
-    "$ref": "#/$defs/key"
-   },
-   "additionalProperties": {
-    "oneOf": [
-     {
-      "$ref": "#/$defs/new_record"
-     },
-     {
-      "$ref": "#/$defs/filter_flag"
-     }
-    ]
    }
   },
   "NEW_LIKE": {
@@ -108,7 +101,7 @@
     "pattern": "^\\S(.*\\S)?$"
    }
   },
-  "LATE_COPY": {
+  "DEFERRED_WRITE_NOTES": {
    "type": "object",
    "propertyNames": {
     "pattern": "^0x[0-9a-f]{4}$"
@@ -139,7 +132,7 @@
   },
   "FRAME_STEPS": {
    "type": "array",
-   "description": "How far one press moved a focus frame under each AF Frame Move Amt option, [option, area, x, y]; the notes that give the steps say the same numbers, and the areas they say move alike have the same rows (a test keeps them in step). No pass of the writer reads it: the plain pass, every other camera's, refuses a file that fills it.",
+   "description": "How far one press moved a focus frame under each AF Frame Move Amt option, [option, area, x, y]; kit/provers/framepos_run.py reads it, the notes that give the steps say the same numbers, and the areas they say move alike have the same rows (a test keeps them in step). No pass of the writer applies it.",
    "items": {
     "type": "array",
     "minItems": 4,
@@ -171,7 +164,7 @@
    },
    "description": "How far each movable focus frame can travel, by a name for each kind of frame (\"Spot\", \"Custom\"): where the camera stops the frame's centre, the records that hold that centre in each place the camera keeps one, and the Focus Area options each limit belongs to, named as the definition's Focus Area values name them. Written as frame on each of those records in the definition (kit/writer/frames.py), only where the hand evidence shows what measured the entry (its \"evidence\": how it was measured stays private, schemas/hand-evidence.schema.json); an entry that cannot take effect (a record the definition lacks or that names values, a limit outside a record's range, an area no setting of the definition names, a record two entries place differently) is said, \"not applied\", and left out whole. A place not measured yet (a way of holding the camera not tried) is left out, so its records carry no frame."
   },
-  "FRAME_PROOFS": {
+  "HAND_PROOFS": {
    "type": "object",
    "description": "What the mapping found by hand about a record, by setting key: its note, and its values' names where the entry lists them. The hand proof itself (its values, run, day and menu row, a sample's count, the owner's word) is the hand evidence's; an entry that lists values and has no proof there is proved by the report's lines alone.",
    "propertyNames": {
@@ -195,7 +188,7 @@
     "$ref": "#/$defs/row"
    }
   },
-  "PP7_VALUES": {
+  "EXTRA_VALUES": {
    "type": "array",
    "description": "Values outside this body's lists that its files hold, [key, value, label]: added to the record's values. In both of the writer's passes a value a hand table names is named, not proved: its name counts as checked on the camera (an editor offers it outside Expert mode) only where a proof covers it, the report's or a hand proof with its evidence, a rule names it from another setting's proof (a shared list, docs/decisions/0025), or a NOT_OFFERED mark says the camera holds it (held); otherwise its source is \"counted\".",
    "items": {
@@ -210,7 +203,7 @@
     "$ref": "#/$defs/key"
    }
   },
-  "EV_DOWN_FROM_20": {
+  "HOLD_EV_SCALES": {
    "type": "array",
    "description": "Recall Custom holds' Exposure Comp. records whose scale is named by counting quarter stops down from 20, the codes no proof chose \"counted\".",
    "uniqueItems": true,
@@ -218,7 +211,7 @@
     "$ref": "#/$defs/key"
    }
   },
-  "HOLD_TABLES": {
+  "CUSTOM_SHOOT_COPIES": {
    "type": "object",
    "description": "A Recall Custom hold's copy of a live setting, by the hold's key: named by the live setting's table once that is proved in full and every proof of the hold fits it.",
    "propertyNames": {
@@ -246,7 +239,7 @@
     }
    }
   },
-  "HOLD_BRACKET_COPIES": {
+  "CUSTOM_SHOOT_BRACKETS": {
    "type": "object",
    "description": "A hold's bracket record, by its key, and the live bracket setting it copies, numbered by the live code's place in the live list from 0.",
    "propertyNames": {
@@ -587,7 +580,7 @@
   },
   "SCREEN_PANES": {
    "type": "object",
-   "description": "A two-pane screen of the camera, by its master record's key: a screen whose left rail is the master's own option_tree's top level and whose right pane shows, for the rail entry chosen, the records of that pane (Focus Area, decision 0028). Each entry holds the pane labels of the members proved off the rail, by their keys: a member proved through a rail entry takes its pane from the evidence path's own grammar (\"Focus Area / Spot\"), so only a member whose proofs never went through the screen row (a Zone position, proved by way of Camera Set. Memory, its row given by HAND_PLACES) needs an entry here; an empty entry declares the screen with every pane from the grammar. The definition says it as \"screen\" on the master and \"pane\" on each member (writer/fromdata.py with_screens, read where every pass ends); a pane label no rail entry of the master's option_tree bears, a master the definition lacks, or one with no option_tree that fits its values stops the write in plain words. Nothing is derived from the tree's shape: without the entry there is no screen. Why a member is in that pane is evidence: a member proved through the screen row rides FRAME_PROOFS' menu paths in the private hand evidence (private/evidence/<model>_fw<firmware>.hand.json); SCREEN_PANES itself states camera facts the writer applies whatever the evidence holds, and is no hand-evidence table (kit/writer/hand_evidence.py).",
+   "description": "A two-pane screen of the camera, by its master record's key: a screen whose left rail is the master's own option_tree's top level and whose right pane shows, for the rail entry chosen, the records of that pane (Focus Area, decision 0028). Each entry holds the pane labels of the members proved off the rail, by their keys: a member proved through a rail entry takes its pane from the evidence path's own grammar (\"Focus Area / Spot\"), so only a member whose proofs never went through the screen row (a Zone position, proved by way of Camera Set. Memory, its row given by HAND_PLACES) needs an entry here; an empty entry declares the screen with every pane from the grammar. The definition says it as \"screen\" on the master and \"pane\" on each member (writer/fromdata.py with_screens, read where every pass ends); a pane label no rail entry of the master's option_tree bears, a master the definition lacks, or one with no option_tree that fits its values stops the write in plain words. Nothing is derived from the tree's shape: without the entry there is no screen. Why a member is in that pane is evidence: a member proved through the screen row rides HAND_PROOFS' menu paths in the private hand evidence (private/evidence/<model>_fw<firmware>.hand.json); SCREEN_PANES itself states camera facts the writer applies whatever the evidence holds, and is no hand-evidence table (kit/writer/hand_evidence.py).",
    "propertyNames": {
     "pattern": "^(global|set):0x[0-9a-f]{4}(\\[\\d+\\]|@\\d+)?$"
    },
@@ -650,11 +643,36 @@
    ],
    "description": "[key, value, label], the value's own code and the words that stand for it. The label is never blank and carries no space at either end: it goes into the definition as the value's name, word for word (kit/writer/hand_facts.py)."
   },
-  "record_fix": {
+  "grey_rule": {
    "type": "object",
    "additionalProperties": false,
-   "required": [
-    "name"
+   "description": "Grey-out rules proved for a setting (at least one of `inactive_when`, `inactive_if`, `inactive_rules`, `option_inactive`, `grey_in`). Optional `name` is for human readability only.",
+   "anyOf": [
+    {
+     "required": [
+      "inactive_when"
+     ]
+    },
+    {
+     "required": [
+      "inactive_if"
+     ]
+    },
+    {
+     "required": [
+      "inactive_rules"
+     ]
+    },
+    {
+     "required": [
+      "grey_in"
+     ]
+    },
+    {
+     "required": [
+      "option_inactive"
+     ]
+    }
    ],
    "properties": {
     "name": {
@@ -662,36 +680,7 @@
      "minLength": 1,
      "maxLength": 200,
      "pattern": "^\\S(.*\\S)?$",
-     "description": "The setting's name: the words an editor shows for the record, and what a row's name is compared with. Never blank and never padded (fromdata.py's mapping-words check refuses a name that reads as a word of how the kit found the record rather than as the photographer's, and a name with a space at either end reads as neither); the definition requires the field on every setting (schemas/definition.schema.json)."
-    },
-    "note": {
-     "type": "string",
-     "description": "Its note (a note's evidence is the hand evidence's)."
-    },
-    "tab": {
-     "type": "string",
-     "description": "Its tab."
-    },
-    "group": {
-     "type": "string",
-     "description": "Its group."
-    },
-    "range": {
-     "type": "array",
-     "minItems": 2,
-     "maxItems": 2,
-     "items": {
-      "type": "integer"
-     },
-     "description": "Its range."
-    },
-    "unit": {
-     "type": "string",
-     "description": "Its unit."
-    },
-    "modes": {
-     "type": "string",
-     "description": "The shooting modes the setting applies in, as the definition's own modes field writes them (\"still image, movie\"): the editor's \"Applies in\"."
+     "description": "Optional setting label for human readability (never overwrites the setting's name in the definition)."
     },
     "inactive_when": {
      "type": [
@@ -832,7 +821,7 @@
        ]
       }
      ],
-     "description": "inactive_when's rule, true only under a condition the record alone does not say (family, hdmi_device; one or both): the definition's inactive_if. A key of its own, which an editor that predates it ignores whole, never shows as a grey. Its looks of each side are the hand evidence's (RECORD_FIXES' \"looks\")."
+     "description": "inactive_when's rule, true only under a condition the record alone does not say (family, hdmi_device; one or both): the definition's inactive_if. A key of its own, which an editor that predates it ignores whole, never shows as a grey. Its looks of each side are the hand evidence's (GREY_RULES' \"looks\")."
     },
     "inactive_rules": {
      "type": "array",
@@ -840,7 +829,7 @@
      "items": {
       "$ref": "#/$defs/inactive_clause"
      },
-     "description": "Compound OR-of-AND grey rules (camkit.grey_rules): each clause holds when all its conditions (and family/hdmi_device if given) hold. Its looks of each side are the hand evidence's (RECORD_FIXES' \"looks\")."
+     "description": "Compound OR-of-AND grey rules (camkit.grey_rules): each clause holds when all its conditions (and family/hdmi_device if given) hold. Its looks of each side are the hand evidence's (GREY_RULES' \"looks\")."
     },
     "option_inactive": {
      "type": "array",
@@ -882,7 +871,7 @@
        }
       }
      },
-     "description": "Conditional option-level greys proved on the camera (option_values greyed while all conditions hold). Its looks of each side are the hand evidence's (RECORD_FIXES' \"looks\")."
+     "description": "Conditional option-level greys proved on the camera (option_values greyed while all conditions hold). Its looks of each side are the hand evidence's (GREY_RULES' \"looks\")."
     },
     "grey_in": {
      "type": "array",
@@ -891,7 +880,52 @@
      "items": {
       "type": "string"
      },
-     "description": "The shooting modes in which the camera draws the setting's row grey whatever the file holds, the camera's own names for its shooting modes (camera.live_mode's: the a1 II's Stills, Movie, S&Q and Time-lapse), never menu names: each a mode of a menu that lists the row (row_menus), never every one; a fact that differs between two modes of one menu (the S&Q menu's S&Q and Time-lapse) names only the mode it holds in. The editor dims the row in a menu's view only where every mode the view stands for is named, and says the modes beside it where some are (camkit/grey_rules.py, docs/DATA_CONTRACTS.md). Its looks of each side are the hand evidence's (RECORD_FIXES' \"looks\")."
+     "description": "The shooting modes in which the camera draws the setting's row grey whatever the file holds, the camera's own names for its shooting modes (camera.live_mode's: the a1 II's Stills, Movie, S&Q and Time-lapse), never menu names: each a mode of a menu that lists the row (row_menus), never every one; a fact that differs between two modes of one menu (the S&Q menu's S&Q and Time-lapse) names only the mode it holds in. The editor dims the row in a menu's view only where every mode the view stands for is named, and says the modes beside it where some are (camkit/grey_rules.py, docs/DATA_CONTRACTS.md). Its looks of each side are the hand evidence's (GREY_RULES' \"looks\")."
+    }
+   }
+  },
+  "record_fix": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "name"
+   ],
+   "properties": {
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200,
+     "pattern": "^\\S(.*\\S)?$",
+     "description": "The setting's name: the words an editor shows for the record, and what a row's name is compared with. Never blank and never padded (fromdata.py's mapping-words check refuses a name that reads as a word of how the kit found the record rather than as the photographer's, and a name with a space at either end reads as neither); the definition requires the field on every setting (schemas/definition.schema.json)."
+    },
+    "note": {
+     "type": "string",
+     "description": "Its note (a note's evidence is the hand evidence's)."
+    },
+    "tab": {
+     "type": "string",
+     "description": "Its tab."
+    },
+    "group": {
+     "type": "string",
+     "description": "Its group."
+    },
+    "range": {
+     "type": "array",
+     "minItems": 2,
+     "maxItems": 2,
+     "items": {
+      "type": "integer"
+     },
+     "description": "Its range."
+    },
+    "unit": {
+     "type": "string",
+     "description": "Its unit."
+    },
+    "modes": {
+     "type": "string",
+     "description": "The shooting modes the setting applies in, as the definition's own modes field writes them (\"still image, movie\"): the editor's \"Applies in\"."
     }
    }
   },
@@ -922,25 +956,11 @@
     },
     "note": {
      "type": "string",
-     "description": "Its note (empty where a FRAME_PROOFS entry gives it)."
+     "description": "Its note (empty where a HAND_PROOFS entry gives it)."
     },
     "live_only": {
      "const": true,
      "description": "On a live record (global:) the memory sets do not keep: the record of its id in a memory set is another setting's, or no copy of it (the a1 II's 0x023c, a slot's filled mark there). It is laid out with in_sets false, whatever the newest download's sets hold under its id; left out, in_sets is whether set 1 of that download holds the id. Only ever true."
-    }
-   }
-  },
-  "filter_flag": {
-   "type": "object",
-   "additionalProperties": false,
-   "required": [
-    "$ref"
-   ],
-   "properties": {
-    "$ref": {
-     "type": "string",
-     "pattern": "^#/FILTER_FLAGS/(global|set):0x[0-9a-f]{4}$",
-     "description": "FILTER_FLAGS' entry of the same key."
     }
    }
   },

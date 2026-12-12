@@ -143,17 +143,17 @@ def test_an_hdmi_device_rule_needs_both_values_with_the_cable_in_and_a_white_loo
 
 
 def test_the_hand_tables_take_the_grey_fields_in_their_shapes(tmp_path):
-    """A RECORD_FIXES entry may give inactive_when as null (the definition's rule taken out), an inactive_if and a
+    """A GREY_RULES entry may give inactive_when as null (the definition's rule taken out), an inactive_if and a
     grey_in; the loader refuses one out of its shape, in words, and the hand-tables schema holds the same shapes."""
-    def read(entry):
+    def read(entry, table="GREY_RULES"):
         p = tmp_path / "hand.json"
-        p.write_text(json.dumps({"camera": "TEST-CAM_fw1.00", "RECORD_FIXES": {"global:0x0001": dict({"name": "N"}, **entry)}}),
+        p.write_text(json.dumps({"camera": "TEST-CAM_fw1.00", table: {"global:0x0001": dict({"name": "N"}, **entry)}}),
                      encoding="utf-8")
         return hand_tables.read(p, "TEST-CAM_fw1.00")
     for good in ({"inactive_when": None, "inactive_if": HDMI_RULE}, {"inactive_if": FAMILY_RULE},
                  {"grey_in": ["S&Q", "Time-lapse"]}):
-        assert read(good)["RECORD_FIXES"]["global:0x0001"]["name"] == "N"
-        assert hand_evidence.schema_problems({"camera": "TEST-CAM_fw1.00", "RECORD_FIXES": {"global:0x0001": dict(
+        assert read(good)["GREY_RULES"]["global:0x0001"]["name"] == "N"
+        assert hand_evidence.schema_problems({"camera": "TEST-CAM_fw1.00", "GREY_RULES": {"global:0x0001": dict(
             {"name": "N"}, **good)}}, "hand-tables") == []
     for bad, words in (({"inactive_if": {k: v for k, v in HDMI_RULE.items() if k != "hdmi_device"}}, "names no condition"),
                        ({"grey_in": ["S&Q", "S&Q"]}, "grey_in names 'S&Q' twice"),
@@ -161,16 +161,16 @@ def test_the_hand_tables_take_the_grey_fields_in_their_shapes(tmp_path):
         with pytest.raises(hand_tables.Refused) as e:
             read(bad)
         assert words in str(e.value)
-    assert hand_evidence.schema_problems({"camera": "TEST-CAM_fw1.00", "RECORD_FIXES": {"global:0x0001": {
+    assert hand_evidence.schema_problems({"camera": "TEST-CAM_fw1.00", "GREY_RULES": {"global:0x0001": {
         "name": "N", "inactive_if": dict(HDMI_RULE, hdmi_device=False)}}}, "hand-tables") != []
 
 
 def test_the_hand_evidence_schema_takes_looks_on_a_record_fix_and_nothing_else():
-    """The hand evidence's RECORD_FIXES part holds a note's evidence and the looks; a look holds its run, line, mode,
+    """The hand evidence's GREY_RULES part holds the looks; a look holds its run, line, mode,
     what was drawn and what the kit set (the mode always), with the blocker, the cable and the Help's reason where
     they apply, nothing else."""
     def part(p):
-        return {"hand_format": 2, "camera": "TEST-CAM_fw1.00", "tables": {"RECORD_FIXES": {"global:0x0001": p}}}
+        return {"hand_format": 2, "camera": "TEST-CAM_fw1.00", "tables": {"GREY_RULES": {"global:0x0001": p}}}
     assert hand_evidence.schema_problems(part({"looks": [look("S&Q", "grey", 2, ("mode", "blocker"), hdmi="in",
                                                             help="shoot mode")]}), "hand-evidence") == []
     assert hand_evidence.schema_problems(part({"looks": [look("S&Q", "grey", kit=("blocker",))]}), "hand-evidence")
@@ -195,7 +195,7 @@ def test_the_definition_schema_describes_grey_in_and_inactive_if():
 
 
 def test_the_writer_puts_the_fields_on_and_takes_out_what_the_tables_no_longer_give(capsys):
-    """RECORD_FIXES puts grey_in and inactive_if on the setting, never the entry's looks (put back into the entry by
+    """GREY_RULES puts grey_in and inactive_if on the setting, never the entry's looks (put back into the entry by
     the ILCE-1M2's pass); a null inactive_when takes the setting's rule out; a grey_in or inactive_if the tables no
     longer give goes, said (they are the tables' alone), while an inactive_when no entry names stays (12 of the a1
     II's have no entry)."""
@@ -205,13 +205,13 @@ def test_the_writer_puts_the_fields_on_and_takes_out_what_the_tables_no_longer_g
     fixes = {"global:0x0001": {"name": "A", "inactive_when": None, "inactive_if": HDMI_RULE,
                                "looks": [look("Stills", "grey", 0, ("mode", "blocker"), hdmi="in")]}}
     changed = []
-    hand_facts.record_fixes(by_key, types.SimpleNamespace(RECORD_FIXES=fixes), {}, changed)
+    hand_facts.record_fixes(by_key, types.SimpleNamespace(GREY_RULES=fixes, SETTING_OVERRIDES={}), {}, changed)
     a, b, c = by_key.values()
     assert a == {"key": "global:0x0001", "name": "A", "inactive_if": HDMI_RULE}
     assert b == {"key": "global:0x0002", "name": "B"} and "inactive_when" in c
     out = capsys.readouterr().out
-    assert "  record fix  global:0x0002 grey_in: taken out, RECORD_FIXES no longer gives it" in out
-    assert "  record fix  global:0x0002 inactive_if: taken out, RECORD_FIXES no longer gives it" in out
+    assert "  grey rule   global:0x0002 grey_in: taken out, GREY_RULES no longer gives it" in out
+    assert "  grey rule   global:0x0002 inactive_if: taken out, GREY_RULES no longer gives it" in out
     item = {"name": "A", "range": [0, 1]}
     apply_fix(item, {"name": "A", "range": None})
     assert item == {"name": "A"}
@@ -223,9 +223,9 @@ def test_the_looks_are_read_from_the_entry_or_the_evidence_apart():
     none."""
     fix = {"name": "Audio Recording", "grey_in": ["S&Q"]}
     looks = [look("S&Q", "grey", help="shoot mode"), look("Movie", "white")]
-    assert hand_facts.grey_look_gaps({"k": fix}, {"RECORD_FIXES": {"k": {"looks": looks}}}, NAMES) == []
+    assert hand_facts.grey_look_gaps({"k": fix}, {"GREY_RULES": {"k": {"looks": looks}}}, NAMES) == []
     merged = {"k": dict(fix, looks=looks), "j": {"name": "Plain"}}
-    assert hand_facts.grey_look_gaps(merged, {"RECORD_FIXES": merged}, NAMES) == []
+    assert hand_facts.grey_look_gaps(merged, {"GREY_RULES": merged}, NAMES) == []
     assert hand_facts.grey_look_gaps({"k": fix}, {}, NAMES) == ["k the hand evidence gives no looks"]
     assert "add the looks that prove the missing side" in hand_facts.grey_look_stop("TEST-CAM_fw1.00", ["k x"])
 
@@ -425,7 +425,7 @@ def test_schemas_accept_index_inactive_rules_option_inactive_and_blockers():
 
     ht_doc = {
         "camera": "ILCE-1M2_fw4.00",
-        "RECORD_FIXES": {
+        "GREY_RULES": {
             "global:0x0001": {
                 "name": "Row One",
                 "inactive_rules": base["inactive_rules"],
@@ -443,7 +443,7 @@ def test_schemas_accept_index_inactive_rules_option_inactive_and_blockers():
         "hand_format": 2,
         "camera": "ILCE-1M2_fw4.00",
         "tables": {
-            "RECORD_FIXES": {
+            "GREY_RULES": {
                 "global:0x0001": {
                     "looks": [{
                         "run": "r1",

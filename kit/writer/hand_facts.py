@@ -3,24 +3,26 @@ definition takes but the ILCE-1M2 firmware 4.00's (docs/DATA_CONTRACTS.md, "The 
 the camera's own, read without their evidence (writer/hand_tables.load_plain), every one optional: a camera with no
 hand tables file, or with every table empty, gets the plain pass as it was before it read any.
 
-What the plain pass reads (PLAIN): a record's name or note the camera proved wrong (RECORD_FIXES), records the menus
-never write, found by hand (NEW_RECORDS, with FILTER_FLAGS' entries it takes in, laid out from the run's newest
-download, and a Recall Custom hold's bracket copies from HOLD_BRACKET_COPIES), a record a proof found laid out like a
-sibling (NEW_LIKE, NEW_WHOLE_LABELS), what a record holds and its hand proof (FRAME_PROOFS), value names no proof gives
-(CAROUSEL, VALUE_FIXES, PP7_VALUES, KEEP_LABELS), the pickers whose lists were walked whole (PICKER_LISTS), the values
-the menus never offer (NOT_OFFERED), the values offered under one video system (VIDEO_SYSTEM_VALUES), the copies
-(COPIES, COPY_MODES, COPY_MODES_UNKNOWN) and the switches that keep them apart (KEEPS_APART), the limits the camera keeps
-in order (LIMIT_PAIRS), how far each focus frame travels (FRAME_TRAVEL), why a record cannot be proved (UNPROVED), proof
+What the plain pass reads (PLAIN): settings whose name, tab, group, range, unit, modes or note the camera proved
+wrong (SETTING_OVERRIDES), grey-out rules (GREY_RULES), records the menus never write, found by hand (NEW_RECORDS,
+laid out from the run's newest download, and a Recall Custom hold's
+bracket copies from CUSTOM_SHOOT_BRACKETS), a record a proof found laid out like a sibling (NEW_LIKE,
+NEW_WHOLE_LABELS), what a record holds and its hand proof (HAND_PROOFS), value names no proof gives (CAROUSEL,
+VALUE_FIXES, EXTRA_VALUES, KEEP_LABELS), the pickers whose lists were walked whole (PICKER_LISTS), the values the
+menus never offer (NOT_OFFERED), the values offered under one video system (VIDEO_SYSTEM_VALUES), the copies (COPIES,
+COPY_MODES, COPY_MODES_UNKNOWN) and the switches that keep them apart (KEEPS_APART), the limits the camera keeps in
+order (LIMIT_PAIRS), how far each focus frame travels (FRAME_TRAVEL), why a record cannot be proved (UNPROVED), proof
 contexts in other words (CONTEXT_WORDS), the camera's menus by shooting mode (MENUS), the rows given by hand
 (HAND_PLACES), row icon words (ROW_ICONS), the two-pane screens (SCREEN_PANES), checklist record names and notes
-(NEW_CHECK_NAMES, LATE_COPY), Recall Custom hold scales and live-table rules (EV_DOWN_FROM_20, HOLD_TABLES), the ISO
-table for index records (ISO_TABLE), OCR label and cut group-name fixes (LABEL_FIXES, GROUP_NAMES), My Menu's row and
-empty slot (MY_MENU_ROW, MY_MENU_EMPTY), Shoot Mode guide records (SHOOT_MODE_RECORDS) and grip-orientation proof
-patterns (ORIENTED); MENUS, HAND_PLACES, ROW_ICONS and SCREEN_PANES are read where every pass ends (writer/fromdata.py
-from_data). ZONE is a prover's (PROVERS), and ROW_NAMES every comparison of a row's name reads (EVERYWHERE,
-camkit.row_names). No pass reads FRAME_STEPS (NO_READER): the plain pass refuses a camera whose file fills one
-(refusals), in plain words, for a mapper who fills in a table must not believe it took effect. Where an entry cannot
-take effect (a setting the definition lacks, a value no setting lists) the pass says so, "not applied", as it goes.
+(NEW_CHECK_NAMES, DEFERRED_WRITE_NOTES), Recall Custom hold scales and live-table rules (HOLD_EV_SCALES,
+CUSTOM_SHOOT_COPIES), the ISO table for index records (ISO_TABLE), OCR label and cut group-name fixes (LABEL_FIXES,
+GROUP_NAMES), My Menu's row and empty slot (MY_MENU_ROW, MY_MENU_EMPTY), Shoot Mode guide records (SHOOT_MODE_RECORDS)
+and grip-orientation proof patterns (ORIENTED); MENUS, HAND_PLACES, ROW_ICONS and SCREEN_PANES are read where every pass
+ends (writer/fromdata.py from_data). ZONE, FRAME_STEPS, and SIDE_EFFECTS are read by provers or pass2_report
+(PROVERS), and ROW_NAMES every comparison of a row's name reads (EVERYWHERE, camkit.row_names). Any table listed in
+NO_READER stops the plain pass (refusals), in plain words, so a mapper never believes an unread table took effect. Where
+an entry cannot take effect (a setting the definition lacks, a value no setting lists) the pass says so, "not applied",
+as it goes.
 
 A value a hand table names is named, not proved: its name's source is "hand table" (a name the editor offers) only
 where a proof covers it (the report's, or a hand proof with its evidence) or a NOT_OFFERED mark says the camera holds
@@ -53,63 +55,78 @@ from .proofs import box_numbers, mixed, sampled_scale
 from .staging import is_staging_setting
 
 # the tables the plain pass reads, in the order schemas/hand-tables.schema.json's description lists them
-PLAIN = ("RECORD_FIXES", "FILTER_FLAGS", "NEW_RECORDS", "NEW_LIKE", "NEW_WHOLE_LABELS", "FRAME_PROOFS", "CAROUSEL",
-         "VALUE_FIXES", "PP7_VALUES", "KEEP_LABELS", "PICKER_LISTS", "NOT_OFFERED", "VIDEO_SYSTEM_VALUES", "COPIES",
-         "COPY_MODES", "COPY_MODES_UNKNOWN", "KEEPS_APART", "LIMIT_PAIRS", "FRAME_TRAVEL", "UNPROVED", "CONTEXT_WORDS",
-         "MENUS", "HAND_PLACES", "ROW_ICONS", "SCREEN_PANES", "NEW_CHECK_NAMES", "LATE_COPY", "EV_DOWN_FROM_20",
-         "HOLD_TABLES", "HOLD_BRACKET_COPIES", "ISO_TABLE", "LABEL_FIXES", "GROUP_NAMES", "MY_MENU_ROW", "MY_MENU_EMPTY",
-         "SHOOT_MODE_RECORDS", "ORIENTED")
+PLAIN = ("SETTING_OVERRIDES", "GREY_RULES", "NEW_RECORDS", "NEW_LIKE", "NEW_WHOLE_LABELS",
+         "HAND_PROOFS", "CAROUSEL", "VALUE_FIXES", "EXTRA_VALUES", "KEEP_LABELS", "PICKER_LISTS", "NOT_OFFERED",
+         "VIDEO_SYSTEM_VALUES", "COPIES", "COPY_MODES", "COPY_MODES_UNKNOWN", "KEEPS_APART", "LIMIT_PAIRS",
+         "FRAME_TRAVEL", "UNPROVED", "CONTEXT_WORDS", "MENUS", "HAND_PLACES", "ROW_ICONS", "SCREEN_PANES",
+         "NEW_CHECK_NAMES", "DEFERRED_WRITE_NOTES", "HOLD_EV_SCALES", "CUSTOM_SHOOT_COPIES", "CUSTOM_SHOOT_BRACKETS",
+         "ISO_TABLE", "LABEL_FIXES", "GROUP_NAMES", "MY_MENU_ROW", "MY_MENU_EMPTY", "SHOOT_MODE_RECORDS", "ORIENTED")
 # a table a prover, or the pass-2 report, reads for the camera it works on, which no pass of the writer reads
 PROVERS = {"ZONE": "kit/provers/framepos_run.py --zone-grid",
+           "FRAME_STEPS": "kit/provers/framepos_run.py: focus-frame step sizes per press",
            "SIDE_EFFECTS": "kit/pass2_report.py: records a row's options move as a side effect, never credited to it"}
 # a table every comparison of a row's name reads on every camera, the passes' among them (camkit.row_names): nothing the
 # plain pass puts on the definition itself
 EVERYWHERE = {"ROW_NAMES": "an older row name and the camera's, one row wherever row names are compared"}
 # every former ILCE-1M2-only table has now been generalized into PLAIN
 A1_PASS_ONLY = {}
-# a table no pass reads: a test keeps the ILCE-1M2's notes in step with it
-NO_READER = {"FRAME_STEPS": "the steps a press moved a focus frame, which only a test of the ILCE-1M2's notes reads"}
+# tables with no reader yet (tests may populate temporarily to verify the refusal path)
+NO_READER = {}
 FIELD = re.compile(r"(global|set):0x([0-9a-f]{4})(?:@(\d+))?")  # whole record or 16-bit byte field (@offset)
 LIVE = re.compile(r"global:0x([0-9a-f]{4})")                # a whole live record's key
-# a hand proof's fields in the hand evidence (FRAME_PROOFS), and those it must name to be written
+# a hand proof's fields in the hand evidence (HAND_PROOFS), and those it must name to be written
 PROOF = ("proved", "sampled", "linear", "run", "date", "menu")
 NEED = ("run", "date", "menu")
 # the mark a hand proof carries in the definition's evidence (never public: camkit.definitions.lean_proof drops it), so
 # a later run takes it out when the hand evidence no longer gives it
 BY_HAND = "by_hand"
+_GREY_FIELDS = ("inactive_when", *grey_rules.FIELDS)
+
+
+def _tbl(tables, canon: str, default=None):
+    """Read table `canon` from a Tables object or lightweight test stub."""
+    val = getattr(tables, canon, None)
+    if val is not None:
+        return val
+    return {} if default is None else default
 
 
 def refusals(tables) -> list:
     """Why the plain pass will not take the camera's hand tables as they stand, one line each, or []: a table it does
-    not read filled (A1_PASS_ONLY, NO_READER), or an entry no table it reads would ever use (FILTER_FLAGS' entry no
-    NEW_RECORDS $ref takes in, HOLD_BRACKET_COPIES for no NEW_RECORDS entry, NEW_WHOLE_LABELS for no NEW_LIKE record,
+    not read filled (A1_PASS_ONLY, NO_READER), or an entry no table it reads would ever use (CUSTOM_SHOOT_BRACKETS for
+    no NEW_RECORDS entry, NEW_WHOLE_LABELS for no NEW_LIKE record,
     COPY_MODES without COPIES, a COPY_MODES_UNKNOWN family COPIES lacks, a KEEPS_APART family COPIES lacks or whose
     copies' modes are not known), or a key the plain pass cannot lay a record out by (a NEW_RECORDS key that is no whole
     record or 16-bit byte field, a NEW_LIKE key that is no whole live record). `tables`: writer/hand_tables.load's."""
     out = [f"{name} ({what}): read only by the ILCE-1M2's own pass so far" for name, what in A1_PASS_ONLY.items()
-           if getattr(tables, name)]
-    out += [f"{name} ({what})" for name, what in NO_READER.items() if getattr(tables, name)]
-    taken = {k for k, e in tables.NEW_RECORDS.items() if e is tables.FILTER_FLAGS.get(k)}
-    out += [f"FILTER_FLAGS' entry {k!r}: written only through NEW_RECORDS' {{\"$ref\": \"#/FILTER_FLAGS/{k}\"}}, which "
-            "the file does not hold" for k in tables.FILTER_FLAGS if k not in taken]
-    out += [f"HOLD_BRACKET_COPIES's {k!r}: read only for a NEW_RECORDS entry, and NEW_RECORDS does not hold it"
-            for k in sorted(tables.HOLD_BRACKET_COPIES) if k not in tables.NEW_RECORDS]
+           if getattr(tables, name, None)]
+    out += [f"{name} ({what})" for name, what in NO_READER.items() if getattr(tables, name, None)]
+    new_rec = _tbl(tables, "NEW_RECORDS")
+    brackets = _tbl(tables, "CUSTOM_SHOOT_BRACKETS")
+    whole = _tbl(tables, "NEW_WHOLE_LABELS", default=())
+    new_like = _tbl(tables, "NEW_LIKE")
+    copies = _tbl(tables, "COPIES")
+    copy_modes = _tbl(tables, "COPY_MODES", default=())
+    copy_unk = _tbl(tables, "COPY_MODES_UNKNOWN", default=())
+    keeps_apart = _tbl(tables, "KEEPS_APART")
+    out += [f"CUSTOM_SHOOT_BRACKETS's {k!r}: read only for a NEW_RECORDS entry, and NEW_RECORDS does not hold it"
+            for k in sorted(brackets) if k not in new_rec]
     out += [f"NEW_WHOLE_LABELS' {k!r}: read only for a NEW_LIKE record, and NEW_LIKE does not hold it"
-            for k in sorted(tables.NEW_WHOLE_LABELS) if k not in tables.NEW_LIKE]
-    if tables.COPY_MODES and not tables.COPIES:
+            for k in sorted(whole) if k not in new_like]
+    if copy_modes and not copies:
         out.append("COPY_MODES: read only with COPIES' families, and COPIES holds none")
     out += [f"COPY_MODES_UNKNOWN's {k!r}: read only for a COPIES family, and COPIES does not hold it"
-            for k in sorted(tables.COPY_MODES_UNKNOWN) if k not in tables.COPIES]
+            for k in sorted(copy_unk) if k not in copies]
     out += [f"KEEPS_APART's {k!r}: {e['setting']!r} is no COPIES family, so it has no copies to keep apart"
-            for k, es in tables.KEEPS_APART.items() for e in es if e["setting"] not in tables.COPIES]
+            for k, es in keeps_apart.items() for e in es if e["setting"] not in copies]
     out += [f"KEEPS_APART's {k!r}: {e['setting']!r} is in COPY_MODES_UNKNOWN, so nothing says whose mode each copy is"
-            for k, es in tables.KEEPS_APART.items() for e in es
-            if e["setting"] in tables.COPIES and e["setting"] in tables.COPY_MODES_UNKNOWN]
+            for k, es in keeps_apart.items() for e in es
+            if e["setting"] in copies and e["setting"] in copy_unk]
     out += [f"NEW_RECORDS' {k!r}: a record found by hand is a whole record or 16-bit byte field, \"global:0x....\", "
             "\"set:0x....\" or \"...@offset\""
-            for k in tables.NEW_RECORDS if not FIELD.fullmatch(k)]
+            for k in new_rec if not FIELD.fullmatch(k)]
     out += [f"NEW_LIKE's {k!r}: a record laid out like a sibling is a whole live record, \"global:0x....\""
-            for k in tables.NEW_LIKE if not LIVE.fullmatch(k)]
+            for k in new_like if not LIVE.fullmatch(k)]
     out += [f"NEW_LIKE's {' -> '.join(c)}: a cycle, each record laid out like the next, so none of them can be laid "
             "out first" for c in like_cycles(tables)]
     return out
@@ -167,13 +184,13 @@ def part(ev: dict, table: str, key) -> dict:
 
 
 def hand_proofs(ev: dict) -> dict:
-    """{key: its hand proof's fields} of the FRAME_PROOFS entries the hand evidence proves (values or a sample)."""
-    return {k: {f: x for f, x in fields.items() if f in PROOF} for k, fields in (ev.get("FRAME_PROOFS") or {}).items()
+    """{key: its hand proof's fields} of the HAND_PROOFS entries the hand evidence proves (values or a sample)."""
+    return {k: {f: x for f, x in fields.items() if f in PROOF} for k, fields in (ev.get("HAND_PROOFS") or {}).items()
             if isinstance(fields, dict) and {"proved", "sampled"} & set(fields)}
 
 
 def hand_proof_gaps(ev: dict) -> list:
-    """The FRAME_PROOFS entries whose hand proof (its values or sample, in the hand evidence) names no run, day or
+    """The HAND_PROOFS entries whose hand proof (its values or sample, in the hand evidence) names no run, day or
     menu row there, each with what it lacks: the plain pass writes a hand proof only whole."""
     return [f"{k} (no {', '.join(f for f in NEED if not fp.get(f))})" for k, fp in hand_proofs(ev).items()
             if not all(fp.get(f) for f in NEED)]
@@ -184,7 +201,7 @@ def hand_proof_stop(camera: str, gaps: list) -> str:
     row the hand evidence does not give (`gaps`, each key with what it lacks): what to add, and where."""
     from . import hand_evidence
     return (f"schema_update: nothing done. The hand evidence, {paths.shown(hand_evidence.path(camera))}, gives "
-            f"hand proofs of FRAME_PROOFS without what the definition's evidence keeps of each: {'; '.join(gaps)}. "
+            f"hand proofs of HAND_PROOFS without what the definition's evidence keeps of each: {'; '.join(gaps)}. "
             "A hand proof names the run it was made in, its day and its menu row (\"run\", \"date\" and \"menu\" "
             "beside its \"proved\" or \"sampled\"; docs/DATA_CONTRACTS.md, \"The hand evidence file\"): add them "
             "there, then run the command again.")
@@ -247,7 +264,7 @@ def like_setting(key: str, by_key: dict, e: dict, r: dict, like_table: dict, who
 
 
 def by_lines_of(frame_proofs: dict) -> set:
-    """The records a hand table lists values for but gives no proof (FRAME_PROOFS with "values" and without "proved" or
+    """The records a hand table lists values for but gives no proof (HAND_PROOFS with "values" and without "proved" or
     "sampled": the Registered AF area records, whose holds are proof lines), proved by the report
     alone: what the table once listed is in the lines, and a value it listed that no line credits goes. An entry with a
     note only (AF Frame Move Amt's) is none of them: it sets the note, and the proof the definition holds
@@ -258,23 +275,23 @@ def by_lines_of(frame_proofs: dict) -> set:
 def by_lines(tables, ev: dict) -> set:
     """by_lines_of for the plain pass, whose hand proofs are the hand evidence's, apart from the tables."""
     proofs = hand_proofs(ev)
-    return {k for k, fp in tables.FRAME_PROOFS.items() if "values" in fp and k not in proofs}
+    return {k for k, fp in _tbl(tables, "HAND_PROOFS").items() if "values" in fp and k not in proofs}
 
 
 def merged_values(values: list, key: str, tables) -> list:
-    """A record's values as a hand table lists them whole (FRAME_PROOFS', NEW_RECORDS'), with the record's VALUE_FIXES
-    names and its PP7_VALUES added, as the steps before put them: the whole list then says the same as those steps on
+    """A record's values as a hand table lists them whole (HAND_PROOFS', NEW_RECORDS'), with the record's VALUE_FIXES
+    names and its EXTRA_VALUES added, as the steps before put them: the whole list then says the same as those steps on
     every run, so a rerun changes nothing."""
     fixes = {v: lab for (k, v), lab in tables.VALUE_FIXES.items() if k == key}
     out = [[v, fixes.get(v, lab)] for v, lab in values]
-    added = [[v, lab] for (k, v), lab in tables.PP7_VALUES.items() if k == key and v not in {x for x, _ in values}]
+    added = [[v, lab] for (k, v), lab in _tbl(tables, "EXTRA_VALUES").items()
+             if k == key and v not in {x for x, _ in values}]
     return sorted(out + added) if added else out          # extra_values sorts the list it adds to
 
 
 def evidence_words(ev: dict, tables: tuple, key) -> list:
-    """A note's evidence for an entry: each "note+" the hand evidence gives it in `tables` (an entry FILTER_FLAGS and
-    NEW_RECORDS share carries it in either), its parentheses aside, each part between "; " once (note_evidence keeps
-    its parts so, and a rerun compares them so)."""
+    """A note's evidence for an entry: each "note+" the hand evidence gives it in `tables`, its parentheses aside,
+    each part between "; " once (note_evidence keeps its parts so, and a rerun compares them so)."""
     out = []
     for t in tables:
         w = str(part(ev, t, key).get("note+") or "").strip()
@@ -362,10 +379,10 @@ def _new_record_order(entries: dict) -> list[str]:
 
 def new_records(doc: dict, by_key: dict, tables, ev: dict, cs, over: dict, changed: list, reported: set,
                 derived: dict = None) -> None:
-    """NEW_RECORDS (FILTER_FLAGS' entries among them, and HOLD_BRACKET_COPIES' live-ordered values): a record found by
+    """NEW_RECORDS (with CUSTOM_SHOOT_BRACKETS' live-ordered values): a record found by
     hand, its values named by the table ("hand table", counted unless a proof covers them: named_not_proved, or
-    "derived" when HOLD_BRACKET_COPIES lays them out by place from the live bracket setting). One the definition holds
-    keeps the table's name, values and note (a record FRAME_PROOFS fills keeps its values and note from there), its
+    "derived" when CUSTOM_SHOOT_BRACKETS lays them out by place from the live bracket setting). One the definition holds
+    keeps the table's name, values and note (a record HAND_PROOFS fills keeps its values and note from there), its
     in_sets set afresh from the entry and `cs` (laid_in_sets); one it lacks is added, laid out like the record `like`
     names (its area, tab, group, order and modes) and from the run's newest download (`cs`: size, count, memory-set
     presence by new_in_sets), when the definition holds that record and the download holds this one; else it is said
@@ -381,21 +398,23 @@ def new_records(doc: dict, by_key: dict, tables, ev: dict, cs, over: dict, chang
             doc["settings"].remove(s)
             by_key.pop(s["key"], None)
             changed.append((s["key"], s["name"], "dropped", s["name"], "(no longer in NEW_RECORDS)"))
+    brackets = _tbl(tables, "CUSTOM_SHOOT_BRACKETS")
+    hp = _tbl(tables, "HAND_PROOFS")
     for k in _new_record_order(tables.NEW_RECORDS):
         info = tables.NEW_RECORDS[k]
-        bracket = k in tables.HOLD_BRACKET_COPIES
-        live = tables.HOLD_BRACKET_COPIES.get(k)
+        bracket = k in brackets
+        live = brackets.get(k)
         vals = [[i, lab] for i, (_, lab) in enumerate(sorted(by_key[live].get("values") or []))] \
             if bracket and live in by_key else info["values"]
         (derived if bracket else over)[k].update(
             {v: "derived" if bracket else "hand table" for v, _ in vals})
-        words = evidence_words(ev, ("NEW_RECORDS", "FILTER_FLAGS"), k)
+        words = evidence_words(ev, ("NEW_RECORDS",), k)
         m = FIELD.fullmatch(k)                       # refusals() stops any other key first
         off = int(m[3]) if m and m[3] is not None else None
         if k in by_key:                              # added before: keep its words current
             want = {"name": info["name"], "values": merged_values(vals, k, tables)}
             fix = {f: _copy(want[f]) for f in ("name", "values") if fix_differs(by_key[k], {f: want[f]})
-                   and not (k in tables.FRAME_PROOFS and f == "values")}
+                   and not (k in hp and f == "values")}
             if fix:
                 changed.append((k, by_key[k]["name"], ",".join(fix), None, info["name"]))
                 apply_fix(by_key[k], fix)
@@ -408,7 +427,7 @@ def new_records(doc: dict, by_key: dict, tables, ev: dict, cs, over: dict, chang
                     if by_key[k].get("scalar") is not True:
                         changed.append((k, by_key[k]["name"], "scalar", by_key[k].get("scalar"), True))
                         by_key[k]["scalar"] = True
-            if k not in tables.FRAME_PROOFS:
+            if k not in hp:
                 hand_note(by_key[k], info["note"], words, changed)
             laid_in_sets(by_key[k], info, cs, changed)
             continue
@@ -432,7 +451,7 @@ def new_records(doc: dict, by_key: dict, tables, ev: dict, cs, over: dict, chang
                  scalar="@" in k or "[" in k or rec.count == 1)
         if off is not None:
             s["index"] = 0x8000 | off
-        if words and k not in tables.FRAME_PROOFS:
+        if words and k not in hp:
             s["note_evidence"] = "; ".join(words)
         doc["settings"].append(s)
         by_key[k] = s
@@ -456,46 +475,64 @@ def value_fixes(by_key: dict, tables, over: dict, changed: list) -> None:
 
 
 def record_fixes(by_key: dict, tables, ev: dict, changed: list) -> None:
-    """RECORD_FIXES: a setting's name, tab, group, range or unit the camera proved wrong, or when it leaves it out
-    (inactive_when, null taking the definition's out; inactive_if and grey_in, camkit.grey_rules, never the entry's
-    looks), put on it, and its note, word for word, its evidence into note_evidence alone (hand_note); one the
-    definition does not hold yet is said; an inactive_if or grey_in no entry gives any more goes (grey_out)."""
-    for k, fix in tables.RECORD_FIXES.items():
+    """SETTING_OVERRIDES and GREY_RULES: a setting's name, tab, group, range, unit, modes or note the camera proved
+    wrong (SETTING_OVERRIDES), plus grey-out rules (GREY_RULES: inactive_when, null taking the definition's out,
+    grey_in, inactive_if, inactive_rules, option_inactive, never overwriting name, never copying looks). Any rule no
+    longer in GREY_RULES goes (grey_out)."""
+    grey_sources = dict(getattr(tables, "GREY_RULES", None) or {})
+    overrides = getattr(tables, "SETTING_OVERRIDES", None) or {}
+    for k, fix in overrides.items():
         if k not in by_key:
             print(f"  record fix  {k} {fix['name'][:40]!r}: the definition has no such setting yet, not applied")
             continue
-        rest = {f: x for f, x in public_fix(fix).items() if f != "note"}
+        pub = public_fix(fix)
+        rest = {f: x for f, x in pub.items() if f != "note"}
         if fix_differs(by_key[k], rest):
             changed.append((k, by_key[k]["name"], "name", by_key[k]["name"], fix["name"]))
             apply_fix(by_key[k], _copy(rest))
         if "note" in fix:
-            hand_note(by_key[k], fix["note"], evidence_words(ev, ("RECORD_FIXES",), k), changed)
-    grey_out(by_key, tables.RECORD_FIXES, changed)
+            hand_note(by_key[k], fix["note"], evidence_words(ev, ("SETTING_OVERRIDES",), k), changed)
+    for k, rule in grey_sources.items():
+        if k not in by_key:
+            if k not in overrides:
+                label = str(rule.get("name") or k)[:40]
+                print(f"  grey rule   {k} {label!r}: the definition has no such setting yet, not applied")
+            continue
+        grey_only = {f: x for f, x in public_fix(rule).items() if f in _GREY_FIELDS}
+        if grey_only and fix_differs(by_key[k], grey_only):
+            first_f = next(f for f in grey_only if fix_differs(by_key[k], {f: grey_only[f]}))
+            changed.append((k, by_key[k]["name"], first_f, by_key[k].get(first_f), grey_only[first_f]))
+            apply_fix(by_key[k], _copy(grey_only))
+    grey_out(by_key, grey_sources, changed)
 
 
 def public_fix(fix: dict) -> dict:
-    """A RECORD_FIXES entry as its setting takes it: without its looks (the hand evidence's, put back into the entry by
-    the ILCE-1M2's pass), which never reach the definition (camkit.grey_rules)."""
+    """A SETTING_OVERRIDES / GREY_RULES entry as its setting takes it: without its looks (the hand evidence's, put back
+    into the entry by the ILCE-1M2's pass), which never reach the definition (camkit.grey_rules)."""
     return {f: x for f, x in fix.items() if f not in grey_rules.EVIDENCE}
 
 
 def grey_out(by_key: dict, fixes: dict, changed: list) -> None:
-    """grey_in and inactive_if are the hand tables' alone (RECORD_FIXES): a setting whose entry no longer gives one
-    loses it, said."""
+    """grey_in, inactive_if, inactive_rules and option_inactive are GREY_RULES' alone: a setting whose entry no longer
+    gives one loses it, said."""
     for k, s in by_key.items():
         for f in grey_rules.FIELDS:
             if f in s and f not in (fixes.get(k) or {}):
-                print(f"  record fix  {k} {f}: taken out, RECORD_FIXES no longer gives it")
+                print(f"  grey rule   {k} {f}: taken out, GREY_RULES no longer gives it")
                 changed.append((k, s["name"], f, s[f], None))
                 del s[f]
 
 
+def _grey_looks(ev: dict, k: str):
+    return part(ev, "GREY_RULES", k).get("looks")
+
+
 def grey_look_gaps(fixes: dict, ev: dict, names: list) -> list:
-    """Each side of a RECORD_FIXES entry's grey_in or inactive_if its looks do not prove (camkit.grey_rules.
+    """Each side of a GREY_RULES entry's grey_in or inactive_if its looks do not prove (camkit.grey_rules.
     look_problems; `ev`, the hand evidence by table and key, gives the looks; `names`, the camera's shooting modes),
     "<key> <what is missing>" each."""
     return [f"{k} {p}" for k, fix in fixes.items()
-            for p in grey_rules.look_problems(fix, part(ev, "RECORD_FIXES", k).get("looks"), names)]
+            for p in grey_rules.look_problems(fix, _grey_looks(ev, k), names)]
 
 
 def camera_modes(camera: str) -> list:
@@ -512,8 +549,8 @@ def grey_look_stop(camera: str, gaps: list) -> str:
     looks the hand evidence does not give whole (`gaps`, grey_look_gaps')."""
     from . import hand_evidence
     return (f"schema_update: nothing done. The hand evidence, {paths.shown(hand_evidence.path(camera))}, does not prove "
-            f"every side of these RECORD_FIXES entries: {'; '.join(gaps)}. Each grey_in or inactive_if rests on looks "
-            "the kit made (\"looks\" in the entry's RECORD_FIXES part; docs/DATA_CONTRACTS.md, \"When the camera greys a "
+            f"every side of these GREY_RULES entries: {'; '.join(gaps)}. Each grey_in or inactive_if rests on looks "
+            "the kit made (\"looks\" in the entry's GREY_RULES part; docs/DATA_CONTRACTS.md, \"When the camera greys a "
             "row\"): add the looks that prove the missing side, or take the entry out of the tables until they exist, "
             "then run the command again.")
 
@@ -523,12 +560,12 @@ def state_proofs_out(by_key: dict, reasons: dict, by_hand: set, changed: list) -
     held, a flag every load flips) keeps no proof, whatever a run read there: a proof an earlier write gave it
     (a view-only readout's, which the proof runs read but never chose) is taken out, said, for its values are what the
     camera held when the run looked, which another owner's mapping would not find (docs/decisions/0016), and the reason
-    is written in its place. A key the table says so of that also has a hand proof (`by_hand`, the FRAME_PROOFS entries
+    is written in its place. A key the table says so of that also has a hand proof (`by_hand`, the HAND_PROOFS entries
     the hand evidence proves) stops the write, in either pass, nothing written: the two tables say opposite things of
     it, and only the mapper knows which holds. Returns the keys whose proof went."""
     clash = sorted(k for k, (kind, _day, _why) in reasons.items() if kind == "state" and k in by_hand)
     if clash:
-        sys.exit(f"unproved: {', '.join(clash)}: UNPROVED says the camera keeps it for itself, FRAME_PROOFS' hand "
+        sys.exit(f"unproved: {', '.join(clash)}: UNPROVED says the camera keeps it for itself, HAND_PROOFS' hand "
                  "evidence proves it: take one out (docs/DATA_CONTRACTS.md, the hand tables); nothing written")
     out = []
     for k, (kind, _day, _why) in reasons.items():
@@ -593,10 +630,10 @@ def unproved(doc: dict, by_key: dict, tables, ev: dict, changed: list, taken_out
 
 
 def extra_values(by_key: dict, tables, over: dict, changed: list) -> None:
-    """PP7_VALUES: values outside the camera's lists that its files hold, added to the setting's values ("hand table";
+    """EXTRA_VALUES: values outside the camera's lists that its files hold, added to the setting's values ("hand table";
     counted unless a proof or a NOT_OFFERED held mark covers them); an entry for a setting the definition lacks is
     said, not applied."""
-    for (k, v), lab in tables.PP7_VALUES.items():
+    for (k, v), lab in _tbl(tables, "EXTRA_VALUES").items():
         over[k][v] = "hand table"
         if k not in by_key:
             print(f"  extra value  {k} {v}: the definition has no such setting yet, not applied")
@@ -658,7 +695,7 @@ def _credit_registered(k: str, s: dict, fp: dict, proof: dict, got: dict | None,
 
 
 def frame_proofs(by_key: dict, tables, ev: dict, over: dict, changed: list, registered: dict, allowed: dict) -> None:
-    """FRAME_PROOFS: what a record holds (its note, word for word; the note's evidence and the owner's word for a
+    """HAND_PROOFS: what a record holds (its note, word for word; the note's evidence and the owner's word for a
     never-open row, from the hand evidence, into note_evidence alone, hand_note) and its values' names ("hand table",
     counted unless a proof covers them; a place on a grid losing its range); and, where the hand evidence gives one, its
     hand proof: the values or a sample, with the run, day and menu rows the evidence names (hand_proof_gaps refuses
@@ -667,6 +704,7 @@ def frame_proofs(by_key: dict, tables, ev: dict, over: dict, changed: list, regi
     `allowed`. A record the definition does not hold is said; a hand proof an earlier run wrote that the hand evidence
     no longer gives is taken out, and said."""
     proofs = hand_proofs(ev)
+    hp_table = _tbl(tables, "HAND_PROOFS")
 
     def recopied(k, s):
         """A copy of a family whose copies' modes are not known yet: writer/copies.py gives it its live setting's
@@ -683,7 +721,7 @@ def frame_proofs(by_key: dict, tables, ev: dict, over: dict, changed: list, regi
         for k, s in by_key.items()
         if (s.get("proved") or {}).get(BY_HAND)
         and k not in proofs
-        and not (k in tables.FRAME_PROOFS and k in registered)
+        and not (k in hp_table and k in registered)
     ]
     for k, s in stale:
         if not recopied(k, s):
@@ -691,19 +729,19 @@ def frame_proofs(by_key: dict, tables, ev: dict, over: dict, changed: list, regi
     for k, s in stale:                  # a copy goes with its live setting's proof, once that one has none left
         if recopied(k, s) and not (by_key.get(s["copy_of"]) or {}).get("proved"):
             retract(k, s)
-    for k, fp in tables.FRAME_PROOFS.items():
+    for k, fp in hp_table.items():
         s = by_key.get(k)
         if s is None:
             print(f"  frame proof  {k}: the definition has no such setting (NEW_RECORDS adds a record found by hand), "
                   "not applied")
             continue
         hp = proofs.get(k) or {}
-        words = evidence_words(ev, ("FRAME_PROOFS",), k)
-        allowance = part(ev, "FRAME_PROOFS", k).get("allowance")
+        words = evidence_words(ev, ("HAND_PROOFS",), k)
+        allowance = part(ev, "HAND_PROOFS", k).get("allowance")
         hand_note(s, fp["note"], words + ([allowance] if allowance else []), changed)
         if "values" in fp:
             over[k].update({v: "hand table" for v, _ in fp["values"]})
-            values = merged_values(fp["values"], k, tables)     # with the record's VALUE_FIXES and PP7_VALUES
+            values = merged_values(fp["values"], k, tables)     # with the record's VALUE_FIXES and EXTRA_VALUES
             if fix_differs(s, {"values": values}):
                 changed.append((k, s["name"], "values", None, str(values)[:40]))
                 apply_fix(s, {"values": _copy(values)})
@@ -963,7 +1001,7 @@ def menu_tab(menu, row: str) -> str:
 
 def checklist_setting(key: str, row: str, proved: dict, menu, tables, cs) -> dict | None:
     """A schema entry for a record proved through a checklist that the definition lacked (`cs`: the run's download),
-    using NEW_CHECK_NAMES for the setting name and LATE_COPY for the note suffix."""
+    using NEW_CHECK_NAMES for the setting name and DEFERRED_WRITE_NOTES for the note suffix."""
     m = re.fullmatch(r"global:0x([0-9a-f]+)(?:\[(\d+)\])?", key)
     if not m:
         return None
@@ -994,9 +1032,10 @@ def checklist_setting(key: str, row: str, proved: dict, menu, tables, cs) -> dic
     else:
         words = ("Included in DISP cycle", "Not included") if row.startswith("DISP") else ("Ticked", "Not ticked")
         values = sorted([[on, words[0]], [off, words[1]]]) if on is not None and off is not None else []
+    notes = getattr(tables, "DEFERRED_WRITE_NOTES", None) or {}
     s = {"key": key, "area": "global", "id": rid, "name": tables.NEW_CHECK_NAMES.get(key, f"{row}: {box}"),
          "source": "Menu", "tab": tab, "group": row.split(" > ")[0], "order": 9000, "values": values,
-         "note": "One checkbox of this menu row." + tables.LATE_COPY.get(rid, ""),
+         "note": "One checkbox of this menu row." + notes.get(rid, ""),
          "in_sets": cs.get(1, rid) is not None, "scalar": True, "size": rec.size, "count": rec.count, "modes": ""}
     if slot is not None:
         s["index"] = slot
@@ -1004,15 +1043,16 @@ def checklist_setting(key: str, row: str, proved: dict, menu, tables, cs) -> dic
 
 
 def checklist_fixes(doc: dict, by_key: dict, tables, changed: list) -> None:
-    """Apply NEW_CHECK_NAMES and LATE_COPY onto existing checklist settings as well as newly created ones."""
-    if not tables.NEW_CHECK_NAMES and not tables.LATE_COPY:
+    """Apply NEW_CHECK_NAMES and DEFERRED_WRITE_NOTES onto existing checklist settings as well as newly created ones."""
+    notes = getattr(tables, "DEFERRED_WRITE_NOTES", None) or {}
+    if not tables.NEW_CHECK_NAMES and not notes:
         return
     for k, name in tables.NEW_CHECK_NAMES.items():
         s = by_key.get(k)
         if s is not None and s.get("name") != name:
             changed.append((k, s["name"], "name", s.get("name"), name))
             s["name"] = name
-    for rid, suffix in tables.LATE_COPY.items():
+    for rid, suffix in notes.items():
         want = "One checkbox of this menu row." + suffix
         for s in doc["settings"]:
             if s.get("area") == "global" and s.get("id") == rid \
@@ -1058,7 +1098,7 @@ def spelled_names(by_key: dict, spelled: dict, over: dict, derived: dict, say: b
 
 
 def hold_chosen(proved_now, old_values, start_only) -> set:
-    """The codes a hold's proofs chose, which EV_DOWN_FROM_20's hold names "hand table" (the rest "counted"): this run's
+    """The codes a hold's proofs chose, which HOLD_EV_SCALES' hold names "hand table" (the rest "counted"): this run's
     proofs, and the definition's from before that a counted line still wrote, never a start-only value."""
     now = set(proved_now)
     return now | (set(old_values) - (set(start_only) - now))
@@ -1066,8 +1106,8 @@ def hold_chosen(proved_now, old_values, start_only) -> set:
 
 def ev_down_from_20(by_key: dict, proved: dict, old_proved: dict, written: dict, start_only: dict,
                     tables, over: dict, changed: list) -> None:
-    """EV_DOWN_FROM_20: label each code by quarter stops down from 20; proved values become "hand table", others "counted"."""
-    for k in sorted(set(tables.EV_DOWN_FROM_20) & set(by_key)):
+    """HOLD_EV_SCALES: label each code by quarter stops down from 20; proved values become "hand table", others "counted"."""
+    for k in sorted(set(_tbl(tables, "HOLD_EV_SCALES", default=())) & set(by_key)):
         chose = hold_chosen(proved.get(k, ()), old_proved.get(k, set()) & written.get(k, set()), start_only[k])
         for pair in by_key[k].get("values") or []:
             if not isinstance(pair[0], int):
@@ -1126,7 +1166,7 @@ def renew_line(s: dict, line: str, ev_like: re.Pattern) -> bool:
 
 def hold_tables(by_key: dict, proved: dict, report: list, over: dict, derived: dict, changed: list,
                 rules: dict, run: Path, split_note: bool = True) -> None:
-    """HOLD_TABLES: check a hold's proofs against its live setting (direct or mirrored) and derive its values once
+    """CUSTOM_SHOOT_COPIES: check a hold's proofs against its live setting (direct or mirrored) and derive its values once
     the live setting is proved in full."""
     if not rules:
         return

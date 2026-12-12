@@ -118,7 +118,7 @@ ROWS = [
 ]
 # a made-up camera's tables, one entry or more of each table the plain pass reads
 TABLES = {
-    "RECORD_FIXES": {"global:0x04d2": {"name": "Speed of the thing", "note": "What the speed does."}},
+    "SETTING_OVERRIDES": {"global:0x04d2": {"name": "Speed of the thing", "note": "What the speed does."}},
     "NEW_RECORDS": {
         "global:0x0051": {"like": "global:0x01d8", "name": "A found flag", "values": [[0, "Off"], [1, "On"]], "note": ""},
         "global:0x0052": {"like": "global:0x01d8", "name": "A working value", "values": [],
@@ -130,10 +130,10 @@ TABLES = {
         "global:0x006a": {"like": "global:0x01d8", "name": "A point's X", "values": [], "note": ""},
         "global:0x006e": {"like": "global:0x01d8", "name": "A point's Y", "values": [], "note": ""}},
     "NEW_LIKE": {"global:0x0053": {"like": "global:0x01d8", "name": "Drive Mode (third)"}},
-    "FRAME_PROOFS": {"global:0x0051": {"note": "What the flag holds.", "values": [[0, "Off"], [1, "On"]]}},
+    "HAND_PROOFS": {"global:0x0051": {"note": "What the flag holds.", "values": [[0, "Off"], [1, "On"]]}},
     "CAROUSEL": [["global:0x04d2", 2, "Middle"]],
     "VALUE_FIXES": [["global:0x01d8", 1, "Continuous"]],
-    "PP7_VALUES": [["global:0x04d2", 6, "Turbo"]],
+    "EXTRA_VALUES": [["global:0x04d2", 6, "Turbo"]],
     "NOT_OFFERED": [{"key": "global:0x04d2", "values": [6], "walk": "^Shooting > Speed\\b", "why": "Not on its list.",
                      "menu": "Shooting > Speed"}],
     "VIDEO_SYSTEM_VALUES": {"global:0x04d2": {"NTSC": [0], "PAL": [4]}},
@@ -147,9 +147,9 @@ TABLES = {
 }
 # its mapper's hand evidence: a hand proof, a note's evidence, a reason's day, what shows a mark
 EVIDENCE = {
-    "FRAME_PROOFS": {"global:0x0051": {"proved": [0, 1], "run": "kit2_hand", "date": "2026-11-12",
+    "HAND_PROOFS": {"global:0x0051": {"proved": [0, 1], "run": "kit2_hand", "date": "2026-11-12",
                                        "menu": "Setup > Hand row", "note+": "(seen on the camera, 2026-11-12)"}},
-    "RECORD_FIXES": {"global:0x04d2": {"note+": "(runs/kit2_hand)"}},
+    "SETTING_OVERRIDES": {"global:0x04d2": {"note+": "(runs/kit2_hand)"}},
     "UNPROVED": {"global:0x0052": {"1": "2026-11-12"}},
     "NOT_OFFERED": {"0": {"$key": "global:0x04d2", "evidence": "the row walked whole in Movie mode, 2026-11-12"}},
     "KEEPS_APART": {"global:0x0050": {"0": {"$setting": "global:0x01d8", "evidence": "runs kit2_apart_*, 2026-11-12",
@@ -192,10 +192,10 @@ def test_each_table_the_plain_pass_reads_takes_effect_and_its_evidence_stays_pri
     assert drive["values"] == [[0, "Single Shooting"], [1, "Continuous"]]
     assert ev["global:0x01d8"]["proved"]["names"] == {"0": "two readers", "1": "hand table"}
     assert [2, "Middle"] in speed["values"] and ev["global:0x04d2"]["proved"]["names"]["2"] == "hand table"
-    # RECORD_FIXES, its note's evidence apart; PP7_VALUES; NOT_OFFERED, its evidence apart; VIDEO_SYSTEM_VALUES
+    # SETTING_OVERRIDES, its note's evidence apart; EXTRA_VALUES; NOT_OFFERED, its evidence apart; VIDEO_SYSTEM_VALUES
     assert speed["name"] == "Speed of the thing" and speed["note"] == "What the speed does."
     assert ev["global:0x04d2"]["note_evidence"] == "runs/kit2_hand"
-    # PP7_VALUES: listed, but named, not proved (no proof covers it, no held mark): "counted", not offered outside
+    # EXTRA_VALUES: listed, but named, not proved (no proof covers it, no held mark): "counted", not offered outside
     # Expert mode (not among the public proof's values)
     assert [6, "Turbo"] in speed["values"] and ev["global:0x04d2"]["proved"]["names"]["6"] == "counted"
     assert 6 not in speed["proved"]["values"]
@@ -204,7 +204,7 @@ def test_each_table_the_plain_pass_reads_takes_effect_and_its_evidence_stays_pri
     assert speed["video_system_values"] == {"NTSC": [0], "PAL": [4]}
     # CONTEXT_WORDS: the proof's row in its new words (the row is evidence)
     assert ev["global:0x04d2"]["proved"]["menu"] == ["Shooting > Speed [Movie mode]"]
-    # NEW_RECORDS and FRAME_PROOFS: the record found by hand, its hand proof's run, day and row in the evidence only
+    # NEW_RECORDS and HAND_PROOFS: the record found by hand, its hand proof's run, day and row in the evidence only
     flag = by["global:0x0051"]
     assert (flag["name"], flag["values"], flag["note"]) == ("A found flag", [[0, "Off"], [1, "On"]], "What the flag holds.")
     assert flag["proved"] == {"values": [0, 1]} and ev["global:0x0051"]["source"] == "Derived"
@@ -305,7 +305,7 @@ def test_write_stops_without_the_hand_evidence_the_tables_need(tmp_path, monkeyp
     import schema_update as S
     c = Cam(tmp_path, monkeypatch)
     c.report(ROWS[:1])
-    for table, entry in (("FRAME_PROOFS", {"global:0x01d8": {"note": "What it holds."}}),
+    for table, entry in (("HAND_PROOFS", {"global:0x01d8": {"note": "What it holds."}}),
                          ("UNPROVED", {"global:0x01d8": ["state", None, "Why."]}),
                          ("NOT_OFFERED", [{"key": "global:0x01d8", "values": [5], "walk": "^Shooting", "why": "W.",
                                            "menu": "Drive Mode"}]),
@@ -322,10 +322,10 @@ def test_write_stops_without_the_hand_evidence_the_tables_need(tmp_path, monkeyp
         assert "would drop those proofs" in words and '"tables": {}' in words
         assert not c.target.exists()
         c.write(capsys, write=False)                       # a look needs no evidence
-    c.tables(RECORD_FIXES={"global:0x01d8": {"name": "Drive"}})
+    c.tables(SETTING_OVERRIDES={"global:0x01d8": {"name": "Drive"}})
     c.write(capsys)
     assert json.loads(c.target.read_text(encoding="utf-8"))["settings"][0]["name"] == "Drive"
-    c.tables(FRAME_PROOFS={"global:0x01d8": {"note": "What it holds."}})
+    c.tables(HAND_PROOFS={"global:0x01d8": {"note": "What it holds."}})
     c.hand_evidence()
     c.write(capsys)
     assert next(s for s in json.loads(c.target.read_text(encoding="utf-8"))["settings"]
@@ -338,22 +338,16 @@ def test_a_hand_proof_without_its_run_day_or_row_is_refused(tmp_path, monkeypatc
     own, which no other camera's runs share)."""
     c = Cam(tmp_path, monkeypatch)
     c.report(ROWS[:1])
-    c.tables(FRAME_PROOFS={"global:0x01d8": {"note": "What it holds."}})
-    c.hand_evidence(FRAME_PROOFS={"global:0x01d8": {"proved": [0], "date": "2026-11-12"}})
+    c.tables(HAND_PROOFS={"global:0x01d8": {"note": "What it holds."}})
+    c.hand_evidence(HAND_PROOFS={"global:0x01d8": {"proved": [0], "date": "2026-11-12"}})
     with pytest.raises(SystemExit) as got:
         c.write(capsys, write=False)
     assert "global:0x01d8 (no run, menu)" in str(got.value.code) and "nothing done" in str(got.value.code)
 
 
-SHAPED = {"FRAME_STEPS": [["Standard", "Spot M", 30, 20]]}
-
-
 @pytest.mark.parametrize("tables, words", [
-    *[({name: value}, name) for name, value in SHAPED.items()],
-    ({"FILTER_FLAGS": {"global:0x0001": {"like": "global:0x0002", "name": "A", "values": [], "note": ""}}},
-     "FILTER_FLAGS' entry 'global:0x0001': written only through NEW_RECORDS'"),
-    ({"HOLD_BRACKET_COPIES": {"global:0x0001": "global:0x0002"}},
-     "HOLD_BRACKET_COPIES's 'global:0x0001': read only for a NEW_RECORDS entry, and NEW_RECORDS does not hold it"),
+    ({"CUSTOM_SHOOT_BRACKETS": {"global:0x0001": "global:0x0002"}},
+     "CUSTOM_SHOOT_BRACKETS's 'global:0x0001': read only for a NEW_RECORDS entry, and NEW_RECORDS does not hold it"),
     ({"NEW_WHOLE_LABELS": ["global:0x0001"]}, "read only for a NEW_LIKE record"),
     ({"COPY_MODES": [["Stills"], ["Movie"]]}, "COPY_MODES: read only with COPIES' families"),
     ({"COPIES": {"global:0x0001": ["global:0x0002", "global:0x0003"]}, "COPY_MODES_UNKNOWN": ["global:0x0009"]},
@@ -381,8 +375,19 @@ def test_a_table_the_plain_pass_does_not_read_is_refused_in_plain_words(tmp_path
         c.write(capsys)
     said = str(got.value.code)
     assert words in said and p.name in said and "nothing done" in said and "would change nothing" in said, said
-    assert "the plain pass reads RECORD_FIXES" in said and not c.target.exists()
+    assert "the plain pass reads SETTING_OVERRIDES" in said and not c.target.exists()
     assert not (next(iter(tables)) in hand_facts.A1_PASS_ONLY)
+
+
+def test_frame_steps_is_in_provers_and_no_reader_table_is_refused(monkeypatch):
+    """FRAME_STEPS is read by framepos_run (PROVERS) and accepted without refusal; NO_READER tables still refuse."""
+    assert "FRAME_STEPS" in hand_facts.PROVERS
+    t_steps = hand_tables.Tables(**{**hand_tables.empty(), "FRAME_STEPS": {("Standard", "Spot M"): (30, 20)}},
+                                 HAND_EVIDENCE=None)
+    assert hand_facts.refusals(t_steps) == []
+    monkeypatch.setattr(hand_facts, "NO_READER", {"UNUSED_TABLE": "held out for test"})
+    t_unused = hand_tables.Tables(**hand_tables.empty(), UNUSED_TABLE=["x"], HAND_EVIDENCE=None)
+    assert hand_facts.refusals(t_unused) == ["UNUSED_TABLE (held out for test)"]
 
 
 def test_no_hand_tables_and_empty_tables_give_the_plain_pass_as_before(tmp_path, monkeypatch, capsys):
@@ -416,28 +421,27 @@ CANARIES = ("kit2_cnryrun", "zebrarun", "2026-01-02", "Jan 2nd", "00777_cnry.DAT
 
 
 def canary_tables() -> dict:
-    """TABLES and an entry of each other table a piece of evidence lands on (a FILTER_FLAGS entry NEW_RECORDS takes in,
-    a FRAME_PROOFS note on the working value), with KEEP_LABELS and NEW_WHOLE_LABELS, so every table the plain pass
+    """TABLES and an entry of each other table a piece of evidence lands on (an inlined NEW_RECORDS entry,
+    a HAND_PROOFS note on the working value), with KEEP_LABELS and NEW_WHOLE_LABELS, so every table the plain pass
     reads is there."""
     t = json.loads(json.dumps(TABLES))
     t["KEEP_LABELS"], t["NEW_WHOLE_LABELS"] = ["global:0x0050"], ["global:0x0053"]
-    t["FILTER_FLAGS"] = {"global:0x0068": {"like": "global:0x01d8", "name": "A filter flag",
-                                           "values": [[0, "Off"], [1, "On"]], "note": "A flag."}}
-    t["NEW_RECORDS"]["global:0x0068"] = {"$ref": "#/FILTER_FLAGS/global:0x0068"}
-    t["FRAME_PROOFS"]["global:0x0052"] = {"note": "Working value note."}
+    t["NEW_RECORDS"]["global:0x0068"] = {"like": "global:0x01d8", "name": "A filter flag",
+                                         "values": [[0, "Off"], [1, "On"]], "note": "A flag."}
+    t["HAND_PROOFS"]["global:0x0052"] = {"note": "Working value note."}
     return t
 
 
 WELL_FORMED = {     # every evidence field, each with canaries beside a run or a day, as the docs show evidence
-    "FRAME_PROOFS": {
+    "HAND_PROOFS": {
         "global:0x0051": {"proved": [0, 1], "run": "kit2_cnryrun zebrarun", "date": "2026-01-02 Jan 2nd",
                           "menu": ["CNRYMENU > Hand row 00778_cnry.png"],
                           "note+": "(CNRYNOTE seen by CNRYPERSON in zebrarun, 00777_cnry.DAT, 2026-01-02)",
                           "allowance": "the owner allowed CNRYALLOW remotely, 2026-01-02"},
         "global:0x0052": {"note+": "(runs/kit2_cnryrun CNRYPERSON)"}},
-    "RECORD_FIXES": {"global:0x04d2": {"note+": "(runs/kit2_cnryrun, CNRYNOTE, 00777_cnry.DAT)"}},
-    "NEW_RECORDS": {"global:0x0051": {"note+": "(CNRYNOTE by CNRYPERSON 2026-01-02)"}},
-    "FILTER_FLAGS": {"global:0x0068": {"note+": "(CNRYNOTE zebrarun 2026-01-02)"}},
+    "SETTING_OVERRIDES": {"global:0x04d2": {"note+": "(runs/kit2_cnryrun, CNRYNOTE, 00777_cnry.DAT)"}},
+    "NEW_RECORDS": {"global:0x0051": {"note+": "(CNRYNOTE by CNRYPERSON 2026-01-02)"},
+                    "global:0x0068": {"note+": "(CNRYNOTE zebrarun 2026-01-02)"}},
     "UNPROVED": {"global:0x0052": {"1": "2026-01-02 CNRYPERSON Jan 2nd"}},
     "NOT_OFFERED": {"0": {"$key": "global:0x04d2", "evidence": "CNRYNOFF CNRYPERSON walked in zebrarun, 2026-01-02",
                           "files": ["00777_cnry.DAT"]}},
@@ -445,10 +449,10 @@ WELL_FORMED = {     # every evidence field, each with canaries beside a run or a
     "KEEPS_APART": {"global:0x0050": {"0": {"$setting": "global:0x01d8", "evidence": "CNRYNOTE kit2_cnryrun zebrarun 2026-01-02",
                                            "untick": "CNRYPERSON saw it in zebrarun, 00777_cnry.DAT, Jan 2nd"}}}}
 BARE = {            # the same fields worded with no run folder and no ISO day, as a mapper might write them
-    "FRAME_PROOFS": {"global:0x0051": {"proved": [0, 1], "run": "zebrarun", "date": "Jan 2nd", "menu": "CNRYMENU > Row",
+    "HAND_PROOFS": {"global:0x0051": {"proved": [0, 1], "run": "zebrarun", "date": "Jan 2nd", "menu": "CNRYMENU > Row",
                                        "note+": "(CNRYNOTE seen by CNRYPERSON in zebrarun)",
                                        "allowance": "CNRYPERSON allowed CNRYALLOW remotely"}},
-    "RECORD_FIXES": {"global:0x04d2": {"note+": "(CNRYPERSON; 2026-01-02)"}},
+    "SETTING_OVERRIDES": {"global:0x04d2": {"note+": "(CNRYPERSON; 2026-01-02)"}},
     "NEW_RECORDS": {"global:0x0051": {"note+": "seen by CNRYPERSON"}},
     "UNPROVED": {"global:0x0052": {"1": "Jan 2nd"}},
     "NOT_OFFERED": {"0": {"$key": "global:0x04d2", "evidence": "CNRYNOFF CNRYPERSON"}},
@@ -502,15 +506,15 @@ def test_no_piece_of_hand_evidence_reaches_a_public_file(tmp_path, monkeypatch, 
 
 
 @pytest.mark.parametrize("evidence, words", [
-    ({"RECORD_FIXES": {"global:0x04d2": {"group": "CNRYGROUP"}}}, "'RECORD_FIXES' 'global:0x04d2' holds 'group'"),
-    ({"FRAME_PROOFS": {"global:0x0052": {"values": [[0, "CNRYLABEL"]]}}}, "'FRAME_PROOFS' 'global:0x0052' holds 'values'"),
+    ({"SETTING_OVERRIDES": {"global:0x04d2": {"group": "CNRYGROUP"}}}, "'SETTING_OVERRIDES' 'global:0x04d2' holds 'group'"),
+    ({"HAND_PROOFS": {"global:0x0052": {"values": [[0, "CNRYLABEL"]]}}}, "'HAND_PROOFS' 'global:0x0052' holds 'values'"),
     ({"NOT_OFFERED": {"0": {"$key": "global:0x04d2", "held": True}}}, "'NOT_OFFERED' '0' holds 'held'"),
     ({"NEW_RECORDS": {"global:0x0052": {"tab": "CNRYTAB"}}}, "'NEW_RECORDS' 'global:0x0052' holds 'tab'"),
     ({"KEEP_LABELS": {"global:0x0050": {}}}, "'tables' holds 'KEEP_LABELS'"),
     ({"NOT_OFFERED": {"0": {"evidence": "CNRYNOFF"}}}, "NOT_OFFERED [0]: no \"$key\""),
     ({"NOT_OFFERED": {"0": {"$key": "global:0x01d8", "evidence": "CNRYNOFF"}}}, "NOT_OFFERED [0]: its \"$key\" is not"),
-    ({"FRAME_PROOFS": {"global:0x0099": {"note+": "(CNRYNOTE)"}}}, "FRAME_PROOFS 'global:0x0099': the tables have no"),
-    ({"RECORD_FIXES": {"global:0x0050": {"note+": "(CNRYNOTE)"}}}, "RECORD_FIXES 'global:0x0050': \"note+\" for an entry"),
+    ({"HAND_PROOFS": {"global:0x0099": {"note+": "(CNRYNOTE)"}}}, "HAND_PROOFS 'global:0x0099': the tables have no"),
+    ({"SETTING_OVERRIDES": {"global:0x0050": {"note+": "(CNRYNOTE)"}}}, "SETTING_OVERRIDES 'global:0x0050': \"note+\" for an entry"),
 ])
 def test_hand_evidence_that_is_not_evidence_is_refused(tmp_path, monkeypatch, capsys, evidence, words):
     """The plain pass takes from the hand evidence only what its JSON Schema allows, evidence fields table by table, so
@@ -520,7 +524,7 @@ def test_hand_evidence_that_is_not_evidence_is_refused(tmp_path, monkeypatch, ca
     is read or written, naming the file, the table, the key and the field, never a value it holds."""
     c = Cam(tmp_path, monkeypatch)
     t = canary_tables()
-    t["RECORD_FIXES"]["global:0x0050"] = {"name": "A flag, renamed"}
+    t["SETTING_OVERRIDES"]["global:0x0050"] = {"name": "A flag, renamed"}
     c.tables(**t)
     c.hand_evidence(**evidence)
     c.report(ROWS)
@@ -535,20 +539,20 @@ def test_hand_evidence_that_is_not_evidence_is_refused(tmp_path, monkeypatch, ca
 def test_a_value_a_hand_table_names_is_named_not_proved(tmp_path, monkeypatch, capsys):
     """A value a hand table names is named, not proved: without a proof (the report's, or a hand proof with its
     evidence) or a NOT_OFFERED mark that the camera holds it, its name's source is "counted", so the editor offers it
-    in Expert mode only (it is not among the public proof's values): a FRAME_PROOFS entry's values the report does not
-    prove, NEW_RECORDS' values beyond the hand proof's, a PP7_VALUES value; a held mark makes one offered ("hand table").
+    in Expert mode only (it is not among the public proof's values): a HAND_PROOFS entry's values the report does not
+    prove, NEW_RECORDS' values beyond the hand proof's, an EXTRA_VALUES value; a held mark makes one offered ("hand table").
     A value fix for a value no setting lists is said, not applied."""
     c = Cam(tmp_path, monkeypatch)
-    c.tables(FRAME_PROOFS={"global:0x01d8": {"note": "Drive.", "values": [[0, "Single"], [1, "Cont"], [2, "Self"],
+    c.tables(HAND_PROOFS={"global:0x01d8": {"note": "Drive.", "values": [[0, "Single"], [1, "Cont"], [2, "Self"],
                                                                           [3, "Bracket"]]},
                            "global:0x0051": {"note": "Flag."}},
-             PP7_VALUES=[["global:0x04d2", 9, "Ghost"], ["global:0x04d2", 8, "Held one"]],
+             EXTRA_VALUES=[["global:0x04d2", 9, "Ghost"], ["global:0x04d2", 8, "Held one"]],
              NOT_OFFERED=[{"key": "global:0x04d2", "values": [8], "walk": "^Shooting > Speed\\b", "why": "W.",
                            "menu": "Speed", "held": True}],
              NEW_RECORDS={"global:0x0051": {"like": "global:0x01d8", "name": "Flag",
                                             "values": [[0, "Off"], [1, "On"], [2, "Turbo"]], "note": ""}},
              VALUE_FIXES=[["global:0x0050", 7, "Seven"]])
-    c.hand_evidence(FRAME_PROOFS={"global:0x0051": {"proved": [0], "run": "kit2_x", "date": "2026-11-12", "menu": "M"}},
+    c.hand_evidence(HAND_PROOFS={"global:0x0051": {"proved": [0], "run": "kit2_x", "date": "2026-11-12", "menu": "M"}},
                     NOT_OFFERED={"0": {"$key": "global:0x04d2", "evidence": "walked whole, 2026-11-12"}})
     c.report(ROWS)
     c.accept({"kind": "one value short", "key": "global:0x04d2"})   # its list one short of the counted 9 (no start's)
@@ -644,10 +648,10 @@ def test_a_row_of_boxes_gives_numbers_sampled_on_their_line_named_as_the_camera_
     A second write gives the same file."""
     c = Cam(tmp_path, monkeypatch)
     c.tables(NEW_LIKE={"global:0x0de0": {"like": "global:0x01d8", "name": "Zebra Level > Custom 1 > Lower Limit"}},
-             RECORD_FIXES={"global:0x0de4": {"name": "Zebra Level > Custom 1 > Range", "range": [1, 10],
-                                             "inactive_when": GREY},
-                           "global:0x0de0": {"name": "Zebra Level > Custom 1 > Lower Limit", "range": [50, 109]},
-                           "global:0x0de2": {"name": "Zebra Level > Custom 1 > Standard", "range": [0, 109]}})
+             SETTING_OVERRIDES={"global:0x0de4": {"name": "Zebra Level > Custom 1 > Range", "range": [1, 10]},
+                                "global:0x0de0": {"name": "Zebra Level > Custom 1 > Lower Limit", "range": [50, 109]},
+                                "global:0x0de2": {"name": "Zebra Level > Custom 1 > Standard", "range": [0, 109]}},
+             GREY_RULES={"global:0x0de4": {"name": "Zebra Level > Custom 1 > Range", "inactive_when": GREY}})
     c.report([ROWS[0], *ZEBRA])
     c.write(capsys)
     pub, ev, text = c.written()
@@ -671,14 +675,14 @@ def test_stale_hand_evidence_is_refused_in_plain_words_in_either_pass(tmp_path, 
     import schema_update as S
     c = Cam(tmp_path, monkeypatch)
     c.report(ROWS)
-    c.tables(RECORD_FIXES={"global:0x04d2": {"name": "Speed"}})
-    c.hand_evidence(FRAME_PROOFS={"global:0x0051": {"note+": "(seen, 2026-11-12)"}})
+    c.tables(SETTING_OVERRIDES={"global:0x04d2": {"name": "Speed"}})
+    c.hand_evidence(HAND_PROOFS={"global:0x0051": {"note+": "(seen, 2026-11-12)"}})
     monkeypatch.setattr(S, "RUN_ROOT", c.root)
     monkeypatch.setattr(S, "RUN", c.run)
     monkeypatch.setattr(sys, "argv", ["schema_update.py"])
     with pytest.raises(hand_evidence.Refused) as got:
         S.main()
-    assert "FRAME_PROOFS 'global:0x0051': the tables have no such entry" in str(got.value)
+    assert "HAND_PROOFS 'global:0x0051': the tables have no such entry" in str(got.value)
     with pytest.raises(hand_evidence.Refused) as got:
         hand_tables.load(CAM)
     words = str(got.value)
@@ -687,13 +691,13 @@ def test_stale_hand_evidence_is_refused_in_plain_words_in_either_pass(tmp_path, 
 
 
 def test_entries_that_cannot_take_effect_are_said(tmp_path, monkeypatch, capsys):
-    """Each entry for a setting the definition lacks (VALUE_FIXES, PP7_VALUES, KEEP_LABELS, UNPROVED,
-    VIDEO_SYSTEM_VALUES, RECORD_FIXES) and a CONTEXT_WORDS pattern that matches no row is said, "not applied", as the
+    """Each entry for a setting the definition lacks (VALUE_FIXES, EXTRA_VALUES, KEEP_LABELS, UNPROVED,
+    VIDEO_SYSTEM_VALUES, SETTING_OVERRIDES) and a CONTEXT_WORDS pattern that matches no row is said, "not applied", as the
     pass goes; the definition is written all the same."""
     c = Cam(tmp_path, monkeypatch)
-    c.tables(VALUE_FIXES=[["global:0x0999", 1, "X"]], PP7_VALUES=[["global:0x0999", 2, "Y"]],
+    c.tables(VALUE_FIXES=[["global:0x0999", 1, "X"]], EXTRA_VALUES=[["global:0x0999", 2, "Y"]],
              KEEP_LABELS=["global:0x0999"], UNPROVED={"global:0x0999": ["state", None, "W."]},
-             VIDEO_SYSTEM_VALUES={"global:0x0999": {"NTSC": [1], "PAL": []}}, RECORD_FIXES={"global:0x0999": {"name": "Z"}},
+             VIDEO_SYSTEM_VALUES={"global:0x0999": {"NTSC": [1], "PAL": []}}, SETTING_OVERRIDES={"global:0x0999": {"name": "Z"}},
              CONTEXT_WORDS={"never matches": "x"})
     c.hand_evidence()
     c.report(ROWS)
@@ -715,12 +719,12 @@ def test_a_hand_proof_in_the_wrong_file_or_without_its_run_names_the_file(tmp_pa
     naming the hand evidence file."""
     c = Cam(tmp_path, monkeypatch)
     c.report(ROWS)
-    p = c.tables(FRAME_PROOFS={"global:0x01d8": {"note": "N.", "proved": [0]}})
+    p = c.tables(HAND_PROOFS={"global:0x01d8": {"note": "N.", "proved": [0]}})
     with pytest.raises(hand_tables.Refused) as got:
         c.write(capsys, write=False)
-    assert p.name in str(got.value) and "'FRAME_PROOFS' 'global:0x01d8' holds 'proved'" in str(got.value)
-    c.tables(FRAME_PROOFS={"global:0x01d8": {"note": "N."}})
-    c.hand_evidence(FRAME_PROOFS={"global:0x01d8": {"proved": [0], "date": "2026-11-12"}})
+    assert p.name in str(got.value) and "'HAND_PROOFS' 'global:0x01d8' holds 'proved'" in str(got.value)
+    c.tables(HAND_PROOFS={"global:0x01d8": {"note": "N."}})
+    c.hand_evidence(HAND_PROOFS={"global:0x01d8": {"proved": [0], "date": "2026-11-12"}})
     with pytest.raises(SystemExit) as got:
         c.write(capsys, write=False)
     assert f"The hand evidence, {paths.shown(hand_evidence.path(CAM))}" in str(got.value.code)
@@ -731,7 +735,7 @@ def test_a_look_without_the_hand_evidence_says_what_write_would_stop_on(tmp_path
     """A dry run whose tables need the hand evidence, without that file, goes on and says, before anything else, what
     --write would stop on."""
     c = Cam(tmp_path, monkeypatch)
-    c.tables(FRAME_PROOFS={"global:0x01d8": {"note": "N."}})
+    c.tables(HAND_PROOFS={"global:0x01d8": {"note": "N."}})
     c.report(ROWS)
     _, said = c.write(capsys, write=False)
     assert said.startswith("note, before --write: schema_update: nothing written.") and f"{CAM}.hand.json" in said
@@ -743,8 +747,8 @@ def test_what_the_tables_no_longer_name_leaves_the_definition(tmp_path, monkeypa
     hand to take a wrong hand fact back."""
     c = Cam(tmp_path, monkeypatch)
     found = {"global:0x0051": {"like": "global:0x01d8", "name": "Flag", "values": [[0, "Off"], [1, "On"]], "note": ""}}
-    c.tables(NEW_RECORDS=found, FRAME_PROOFS={"global:0x0051": {"note": "Flag."}})
-    c.hand_evidence(FRAME_PROOFS={"global:0x0051": {"proved": [0, 1], "run": "kit2_x", "date": "2026-11-12", "menu": "M"}})
+    c.tables(NEW_RECORDS=found, HAND_PROOFS={"global:0x0051": {"note": "Flag."}})
+    c.hand_evidence(HAND_PROOFS={"global:0x0051": {"proved": [0, 1], "run": "kit2_x", "date": "2026-11-12", "menu": "M"}})
     c.report(ROWS)
     c.write(capsys)
     assert next(s for s in c.written()[0]["settings"] if s["key"] == "global:0x0051")["proved"] == {"values": [0, 1]}
@@ -770,13 +774,13 @@ def test_the_hand_evidence_check_says_what_the_plain_pass_would_refuse_and_nothi
     c.hand_evidence(**WELL_FORMED)
     assert hand_evidence.main(["--check"]) == 0
     assert "the plain pass takes it as it stands" in capsys.readouterr().out
-    c.hand_evidence(RECORD_FIXES={"global:0x04d2": {"group": "CNRYGROUP"}},
-                    NOT_OFFERED={"0": {"evidence": "CNRYNOFF"}}, FRAME_PROOFS={"global:0x0099": {"run": "zebrarun"}})
+    c.hand_evidence(SETTING_OVERRIDES={"global:0x04d2": {"group": "CNRYGROUP"}},
+                    NOT_OFFERED={"0": {"evidence": "CNRYNOFF"}}, HAND_PROOFS={"global:0x0099": {"run": "zebrarun"}})
     before = hand_evidence.path(CAM).read_bytes()
     assert hand_evidence.main(["--check"]) == 1
     out = capsys.readouterr().out
-    assert "'RECORD_FIXES' 'global:0x04d2' holds 'group'" in out and "NOT_OFFERED [0]: no \"$key\"" in out
-    assert "FRAME_PROOFS 'global:0x0099': the tables have no such entry" in out and "3 parts" in out
+    assert "'SETTING_OVERRIDES' 'global:0x04d2' holds 'group'" in out and "NOT_OFFERED [0]: no \"$key\"" in out
+    assert "HAND_PROOFS 'global:0x0099': the tables have no such entry" in out and "3 parts" in out
     assert not [w for w in ("CNRYGROUP", "CNRYNOFF", "zebrarun") if w in out]
     assert hand_evidence.path(CAM).read_bytes() == before
 
@@ -791,14 +795,14 @@ def published(c) -> tuple:
 
 def test_a_new_like_records_fill_never_makes_a_counted_value_checked(tmp_path, monkeypatch, capsys):
     """NEW_LIKE fills a gap at the start value with its sibling's labels: a value the sibling only names by a hand table
-    (PP7_VALUES, FRAME_PROOFS' values, renamed by VALUE_FIXES: counted there) stays counted on the record, and only the
+    (EXTRA_VALUES, HAND_PROOFS' values, renamed by VALUE_FIXES: counted there) stays counted on the record, and only the
     sibling's established values (its public proof's) are "derived"; a sibling found by hand (NEW_RECORDS, no proof)
     lends none checked. The record's public proof lists only those, on the run that lays it out and every later one."""
     c = Cam(tmp_path / "a", monkeypatch)
-    sibling = dict(FRAME_PROOFS={"global:0x01d8": {"note": "Drive.", "values": [[0, "Single Shooting"],
+    sibling = dict(HAND_PROOFS={"global:0x01d8": {"note": "Drive.", "values": [[0, "Single Shooting"],
                                                                                 [1, "Cont. Shooting"], [2, "Self"],
                                                                                 [3, "Bracket"]]}},
-                   PP7_VALUES=[["global:0x01d8", 9, "Ghost"]], VALUE_FIXES=[["global:0x01d8", 3, "Bracket set"]])
+                   EXTRA_VALUES=[["global:0x01d8", 9, "Ghost"]], VALUE_FIXES=[["global:0x01d8", 3, "Bracket set"]])
     c.tables(**sibling)                # the sibling first, its counted values written, then the record laid out like it
     fluor = {**ROWS[3], "records": {"global:0x0053": rec({"Fluor.: Warm White": 2})}}
     c.hand_evidence()
@@ -837,7 +841,7 @@ def test_a_reasons_day_or_a_marks_evidence_the_hand_evidence_no_longer_gives_is_
     c.report(ROWS)
     c.tables(UNPROVED={"global:0x01dc": ["state", None, "W."]},
              NEW_RECORDS={"global:0x01dc": {"like": "global:0x01d8", "name": "Copy", "values": [], "note": ""}},
-             PP7_VALUES=[["global:0x04d2", 6, "Turbo"]],
+             EXTRA_VALUES=[["global:0x04d2", 6, "Turbo"]],
              NOT_OFFERED=[{"key": "global:0x04d2", "values": [6], "walk": "^Shooting > Speed\\b", "why": "W.",
                            "menu": "Speed"}])
     day = {"UNPROVED": {"global:0x01dc": {"1": "2026-11-12"}}}
@@ -935,14 +939,14 @@ def test_a_record_found_by_hand_stays_while_a_report_row_names_it(tmp_path, monk
 
 def test_a_note_suffix_with_parts_settles_and_a_new_like_records_own_fixes_do_not_lay_it_out_again(tmp_path,
                                                                                                     monkeypatch, capsys):
-    """A "note+" holding parts ("seen; <day>") and a NEW_LIKE record with its own RECORD_FIXES tab and group: the second
+    """A "note+" holding parts ("seen; <day>") and a NEW_LIKE record with its own SETTING_OVERRIDES tab and group: the second
     run, a look included, changes nothing and says so."""
     c = Cam(tmp_path, monkeypatch)
     c.report([ROWS[0], ROWS[1], ROWS[3]])
-    c.tables(RECORD_FIXES={"global:0x04d2": {"name": "Speed", "note": "Speed note."},
-                           "global:0x0053": {"name": "Third", "tab": "Other tab", "group": "Other group"}},
+    c.tables(SETTING_OVERRIDES={"global:0x04d2": {"name": "Speed", "note": "Speed note."},
+                                "global:0x0053": {"name": "Third", "tab": "Other tab", "group": "Other group"}},
              NEW_LIKE={"global:0x0053": {"like": "global:0x01d8", "name": "Drive Mode (third)"}})
-    c.hand_evidence(RECORD_FIXES={"global:0x04d2": {"note+": "(seen; 2026-11-12)"}})
+    c.hand_evidence(SETTING_OVERRIDES={"global:0x04d2": {"note+": "(seen; 2026-11-12)"}})
     c.write(capsys)
     first = c.target.read_text(encoding="utf-8")
     for write in (True, False):
@@ -962,9 +966,9 @@ def test_a_copy_loses_a_hand_proof_its_live_setting_no_longer_has(tmp_path, monk
     found = {"like": "global:0x04d2", "values": [[0, "A"], [1, "B"]], "note": ""}
     c.tables(NEW_RECORDS={"global:0x01d8": {**found, "name": "Live"}, "global:0x01da": {**found, "name": "Live (copy 1)"},
                           "global:0x01dc": {**found, "name": "Live (copy 2)"}},
-             FRAME_PROOFS={"global:0x01d8": {"note": "Live."}},
+             HAND_PROOFS={"global:0x01d8": {"note": "Live."}},
              COPIES={"global:0x01d8": ["global:0x01da", "global:0x01dc"]}, COPY_MODES_UNKNOWN=["global:0x01d8"])
-    c.hand_evidence(FRAME_PROOFS={"global:0x01d8": {"proved": [0], "run": "kit2_x", "date": "2026-11-12", "menu": "M"}})
+    c.hand_evidence(HAND_PROOFS={"global:0x01d8": {"proved": [0], "run": "kit2_x", "date": "2026-11-12", "menu": "M"}})
     c.report(ROWS[1:])
     # each list one short of its counted 1, no start file's value: accepted (writer/listgaps.py)
     c.accept(*({"kind": "one value short", "key": k} for k in ("global:0x01d8", "global:0x01da", "global:0x01dc")))
@@ -1031,7 +1035,7 @@ FOUR = {"key": "global:0x04d2", "values": [4], "walk": "^Shooting > Speed\\b", "
 
 
 def speed(marks: list) -> dict:
-    return {"PP7_VALUES": [["global:0x04d2", 6, "Turbo"], ["global:0x04d2", 8, "Warp"]], "NOT_OFFERED": marks}
+    return {"EXTRA_VALUES": [["global:0x04d2", 6, "Turbo"], ["global:0x04d2", 8, "Warp"]], "NOT_OFFERED": marks}
 
 
 def marks_evidence(c) -> dict:
@@ -1107,12 +1111,12 @@ def test_a_chain_of_new_like_records_is_laid_out_and_judged_sibling_first(tmp_pa
     c = Cam(tmp_path, monkeypatch)
     rows = [ROWS[0], ROWS[3], {"row": "Shooting > Fluor2", "options": 2, "notices": [],
                                "records": {"global:0x0068": rec({"Fluor.: Warm White": 2, "Fluor.: Day": 5})}}]
-    c.tables(PP7_VALUES=[["global:0x01d8", 9, "Ghost"]])
+    c.tables(EXTRA_VALUES=[["global:0x01d8", 9, "Ghost"]])
     # each list one short of the counted 9, all down the chain, no start's value: accepted (writer/listgaps.py)
     c.accept(*({"kind": "one value short", "key": k} for k in ("global:0x01d8", "global:0x0053", "global:0x0068")))
     c.report(rows[:1])
     c.write(capsys)
-    c.tables(PP7_VALUES=[["global:0x01d8", 9, "Ghost"]], NEW_LIKE=like)
+    c.tables(EXTRA_VALUES=[["global:0x01d8", 9, "Ghost"]], NEW_LIKE=like)
     c.report(rows)
     texts = []
     for _ in range(2):
@@ -1183,9 +1187,9 @@ def test_a_write_never_drops_a_report_proofs_evidence_it_read_away(tmp_path, mon
 
 
 def test_promoted_hand_tables_all_work_in_the_plain_pass_and_keep_evidence_private(tmp_path, monkeypatch, capsys):
-    """The 12 formerly ILCE-1M2-only hand tables (NEW_CHECK_NAMES, LATE_COPY, EV_DOWN_FROM_20, HOLD_TABLES,
-    HOLD_BRACKET_COPIES, ISO_TABLE, LABEL_FIXES, GROUP_NAMES, MY_MENU_ROW, SHOOT_MODE_RECORDS, ORIENTED) work in
-    the plain pass without leaking evidence or Sony help text into public files, and repeat cleanly."""
+    """The 12 formerly ILCE-1M2-only hand tables (NEW_CHECK_NAMES, DEFERRED_WRITE_NOTES, HOLD_EV_SCALES,
+    CUSTOM_SHOOT_COPIES, CUSTOM_SHOOT_BRACKETS, ISO_TABLE, LABEL_FIXES, GROUP_NAMES, MY_MENU_ROW, SHOOT_MODE_RECORDS,
+    ORIENTED) work in the plain pass without leaking evidence or Sony help text into public files, and repeat cleanly."""
     import jsonschema
     import schema_update as S
     c = Cam(tmp_path, monkeypatch)
@@ -1247,13 +1251,13 @@ def test_promoted_hand_tables_all_work_in_the_plain_pass_and_keep_evidence_priva
              {"kind": "one value short", "key": "global:0x01da"})
     c.tables(
         NEW_CHECK_NAMES={"global:0x0051": "Named Checkbox"},
-        LATE_COPY={"0x0051": " Written later."},
-        EV_DOWN_FROM_20=["global:0x0bf9[1]"],
-        HOLD_TABLES={"global:0x0bf9[0]": {"live": "global:0x0340", "mirror": 40}},
-        HOLD_BRACKET_COPIES={"global:0x0e80": "global:0x04c6"},
+        DEFERRED_WRITE_NOTES={"0x0051": " Written later."},
+        HOLD_EV_SCALES=["global:0x0bf9[1]"],
+        CUSTOM_SHOOT_COPIES={"global:0x0bf9[0]": {"live": "global:0x0340", "mirror": 40}},
+        CUSTOM_SHOOT_BRACKETS={"global:0x0e80": "global:0x04c6"},
         NEW_RECORDS={"global:0x0e80": {"like": "global:0x04c6", "name": "Hold 1 Bracket", "values": [], "note": ""}},
-        FRAME_PROOFS={"global:0x0e80": {"note": "Hold 1 bracket copy."}},
-        PP7_VALUES=[["global:0x0bf9[1]", 12, "x"], ["global:0x0bf9[0]", 24, "hand"]],
+        HAND_PROOFS={"global:0x0e80": {"note": "Hold 1 bracket copy."}},
+        EXTRA_VALUES=[["global:0x0bf9[1]", 12, "x"], ["global:0x0bf9[0]", 24, "hand"]],
         ISO_TABLE="global:0x0334",
         LABEL_FIXES={"Sllp": "Slip"},
         GROUP_NAMES={"Sho...": "Shooting"},
@@ -1263,7 +1267,7 @@ def test_promoted_hand_tables_all_work_in_the_plain_pass_and_keep_evidence_priva
     )
     c.hand_evidence(
         NEW_RECORDS={"global:0x0e80": {"note+": "(CNRYPERSON)"}},
-        FRAME_PROOFS={"global:0x0e80": {"proved": [0], "run": "kit2_hand", "date": "2026-11-12",
+        HAND_PROOFS={"global:0x0e80": {"proved": [0], "run": "kit2_hand", "date": "2026-11-12",
                                         "menu": ["Reg. Custom Shoot Set > Hold 1 > Bracket"],
                                         "note+": "(CNRYNOTE)"}},
     )

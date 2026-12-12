@@ -65,11 +65,11 @@ def test_recall_custom_holds_share_their_labels():
 # ---------------------------------------------------------------- b. the holds' bracket places
 
 def bracket_rule():
-    """schema_update's rule, read from it: each hold record copies its live list (HOLD_BRACKET_COPIES), numbered by
+    """schema_update's rule, read from it: each hold record copies its live list (CUSTOM_SHOOT_BRACKETS), numbered by
     the live code's place in the live list from 0."""
     import schema_update as S
     out = {}
-    for hold, live in S.HOLD_BRACKET_COPIES.items():
+    for hold, live in S.CUSTOM_SHOOT_BRACKETS.items():
         codes = sorted(labels(BY_KEY[live]))
         out[hold] = (live, codes)
     return out

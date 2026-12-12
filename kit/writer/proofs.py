@@ -44,7 +44,7 @@ def drawn_values(s: dict, labels) -> list | None:
 
 def with_drawn(report: list, by_key: dict, sampled: dict, changed: list) -> None:
     """Each record the report's rows of boxes proved with numbers drawn with a sign or a suffix, written sampled
-    (`sampled`) and its range known (a RECORD_FIXES entry's): its values every number of the range as the camera draws
+    (`sampled`) and its range known (a SETTING_OVERRIDES entry's): its values every number of the range as the camera draws
     it (drawn_values), each change in `changed`. Both passes, after the record fixes."""
     for e in report:
         for k, r in e["records"].items():

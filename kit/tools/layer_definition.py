@@ -149,9 +149,9 @@ def _extract_clause_rules(field: str, val) -> list[dict]:
     return []
 
 
-def _apply_hand_grey_fixes(settings: list[dict], record_fixes: dict, stats: dict) -> None:
-    """Apply `RECORD_FIXES` grey rules only when both target setting and all referenced blockers are camera-proved."""
-    if not record_fixes:
+def _apply_hand_grey_fixes(settings: list[dict], grey_rules_tbl: dict, stats: dict) -> None:
+    """Apply `GREY_RULES` grey rules only when both target setting and all referenced blockers are camera-proved."""
+    if not grey_rules_tbl:
         return
     by_slot: dict[tuple[int, int | None], list[dict]] = {}
     for s in settings:
@@ -161,7 +161,7 @@ def _apply_hand_grey_fixes(settings: list[dict], record_fixes: dict, stats: dict
 
     for s in settings:
         key = s.get("key")
-        fix = record_fixes.get(key)
+        fix = grey_rules_tbl.get(key)
         if not isinstance(fix, dict):
             continue
         grey_keys = [f for f in _GREY_FIX_FIELDS if f in fix]
@@ -207,9 +207,9 @@ def _apply_hand_grey_fixes(settings: list[dict], record_fixes: dict, stats: dict
                 stats["grey_rules_applied"] += 1
 
 
-def _apply_hand_record_fixes(setting: dict, record_fixes: dict) -> int:
-    """Apply public `RECORD_FIXES` `tab` and `group` overrides to a camera-proved setting in place."""
-    fix = record_fixes.get(setting.get("key"))
+def _apply_hand_record_fixes(setting: dict, setting_overrides: dict) -> int:
+    """Apply public `SETTING_OVERRIDES` `tab` and `group` overrides to a camera-proved setting in place."""
+    fix = setting_overrides.get(setting.get("key"))
     if not isinstance(fix, dict):
         return 0
     changed = 0
@@ -350,12 +350,14 @@ def layer(base_doc: dict, overlay_doc: dict, *, apply_hand_fixes: bool = True) -
     camera_key = f"{model}_fw{firmware}"
     label_fixes: dict = {}
     value_fixes: dict = {}
-    record_fixes: dict = {}
+    setting_overrides: dict = {}
+    grey_rules_tbl: dict = {}
     if apply_hand_fixes and definitions.camera_file(camera_key).exists():
         tables = hand_tables.load(camera_key, evidence=False)
         label_fixes = dict(tables.LABEL_FIXES)
         value_fixes = dict(tables.VALUE_FIXES)
-        record_fixes = dict(tables.RECORD_FIXES)
+        setting_overrides = dict(tables.SETTING_OVERRIDES)
+        grey_rules_tbl = dict(tables.GREY_RULES)
 
     base_tier = _tier(base_pub)
     ov_tier = _tier(ov_pub)
@@ -395,7 +397,7 @@ def layer(base_doc: dict, overlay_doc: dict, *, apply_hand_fixes: bool = True) -
             s_out = _strip_camera_tier(base_s) if base_proved else _tag_unverified(base_s, base_tier)
             if base_proved:
                 stats["label_fixes_applied"] += len(_apply_hand_label_fixes(s_out, label_fixes, value_fixes))
-                _apply_hand_record_fixes(s_out, record_fixes)
+                _apply_hand_record_fixes(s_out, setting_overrides)
             merged_settings.append(s_out)
             stats["kept_base"] += 1
             stats["skipped_empty_sampled"].append(key)
@@ -405,13 +407,13 @@ def layer(base_doc: dict, overlay_doc: dict, *, apply_hand_fixes: bool = True) -
             s_out = _tag_unverified(base_s, base_tier)
             if base_proved:
                 stats["label_fixes_applied"] += len(_apply_hand_label_fixes(s_out, label_fixes, value_fixes))
-                _apply_hand_record_fixes(s_out, record_fixes)
+                _apply_hand_record_fixes(s_out, setting_overrides)
             merged_settings.append(s_out)
             stats["kept_base"] += 1
         elif not base_proved:
             s_out = _promote_setting(base_s, ov_s, base_tabs, stats)
             stats["label_fixes_applied"] += len(_apply_hand_label_fixes(s_out, label_fixes, value_fixes))
-            _apply_hand_record_fixes(s_out, record_fixes)
+            _apply_hand_record_fixes(s_out, setting_overrides)
             merged_settings.append(s_out)
             stats["promoted"] += 1
         else:
@@ -421,7 +423,7 @@ def layer(base_doc: dict, overlay_doc: dict, *, apply_hand_fixes: bool = True) -
             fixed_o = _apply_hand_label_fixes(o_copy, label_fixes, value_fixes)
             stats["label_fixes_applied"] += len(fixed_b) + len(fixed_o - fixed_b)
             s_out = _merge_setting(b_copy, o_copy, stats)
-            _apply_hand_record_fixes(s_out, record_fixes)
+            _apply_hand_record_fixes(s_out, setting_overrides)
             merged_settings.append(s_out)
             stats["merged"] += 1
 
@@ -434,7 +436,7 @@ def layer(base_doc: dict, overlay_doc: dict, *, apply_hand_fixes: bool = True) -
                 continue
             s_out = _strip_camera_tier(ov_s)
             stats["label_fixes_applied"] += len(_apply_hand_label_fixes(s_out, label_fixes, value_fixes))
-            _apply_hand_record_fixes(s_out, record_fixes)
+            _apply_hand_record_fixes(s_out, setting_overrides)
             merged_settings.append(s_out)
             stats["added"] += 1
 
@@ -456,8 +458,8 @@ def layer(base_doc: dict, overlay_doc: dict, *, apply_hand_fixes: bool = True) -
         merged["tabs"] = merged_tabs
     merged["settings"] = merged_settings
     merged = _with_provenance(merged, base_pub.get("provenance"), final_tier)
-    if apply_hand_fixes and record_fixes:
-        _apply_hand_grey_fixes(merged["settings"], record_fixes, stats)
+    if apply_hand_fixes and grey_rules_tbl:
+        _apply_hand_grey_fixes(merged["settings"], grey_rules_tbl, stats)
 
     camera_key = definitions.key(merged)
     if definitions.camera_file(camera_key).exists():

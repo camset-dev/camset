@@ -106,7 +106,7 @@ def camera(tmp_path, monkeypatch):
     (ddir / f"{CAM}.json").write_text(json.dumps(doc), encoding="utf-8")
     (ddir / f"{CAM}.evidence.json").write_text(json.dumps({"settings": BASE_EVIDENCE}), encoding="utf-8")
     (ddir / f"{CAM}.hand.json").write_text(json.dumps({
-        "hand_format": 2, "camera": CAM, "tables": {"FRAME_PROOFS": {
+        "hand_format": 2, "camera": CAM, "tables": {"HAND_PROOFS": {
             "global:0x0101": {"proved": [0, 1], "run": "kit2_hand", "date": "2026-11-12", "menu": "Bravo"}}}}),
         encoding="utf-8")
     data = tmp_path / "data" / CAM
@@ -118,7 +118,7 @@ def camera(tmp_path, monkeypatch):
                                                                       {"item": "a thing"}],
                                "header_rows": []}}), encoding="utf-8")
     (data / f"hand_tables_{CAM}.json").write_text(json.dumps({
-        "camera": CAM, "FRAME_PROOFS": {"global:0x0101": {"values": [[0, "Off"], [1, "On"]], "note": "by hand"}},
+        "camera": CAM, "HAND_PROOFS": {"global:0x0101": {"values": [[0, "Off"], [1, "On"]], "note": "by hand"}},
         "MY_MENU_ROW": "My Menu Setting > Add Item"}), encoding="utf-8")
     (data / f"help_guide_menu_{CAM}.jsonl").write_text("".join(json.dumps(h) + "\n" for h in HELP), encoding="utf-8")
     monkeypatch.setattr(definitions, "DIR", ddir)
@@ -2434,7 +2434,7 @@ def test_ungreyed_handles_indexed_blockers_and_compound_inactive_rules(tmp_path,
 
 
 def test_public_frame_proofs_without_hand_evidence_never_claim_proved_by_hand(tmp_path):
-    """Item 14: FRAME_PROOFS in public hand_tables never marks a row or values 'proved by hand' without private .hand.json."""
+    """Item 14: HAND_PROOFS in public hand_tables never marks a row or values 'proved by hand' without private .hand.json."""
     dpath = tmp_path / f"{CAM}.json"
     ddir = tmp_path / "data"
     ddir.mkdir()
@@ -2448,7 +2448,7 @@ def test_public_frame_proofs_without_hand_evidence_never_claim_proved_by_hand(tm
     (tmp_path / f"{CAM}.evidence.json").write_text(json.dumps({"settings": {}}), encoding="utf-8")
     (ddir / f"camera_{CAM}.json").write_text(json.dumps(doc["camera"]), encoding="utf-8")
     (ddir / f"hand_tables_{CAM}.json").write_text(json.dumps({
-        "FRAME_PROOFS": {"global:0x0101": {"values": [0, 1], "menu": "Bravo"}}
+        "HAND_PROOFS": {"global:0x0101": {"values": [0, 1], "menu": "Bravo"}}
     }), encoding="utf-8")
     looks = tmp_path / "looks.jsonl"
     looks.write_text("", encoding="utf-8")
@@ -2468,7 +2468,7 @@ def test_public_frame_proofs_without_hand_evidence_never_claim_proved_by_hand(tm
     # Private .hand.json marks only its listed proved values
     (tmp_path / f"{CAM}.hand.json").write_text(json.dumps({
         "hand_format": 2, "camera": CAM,
-        "tables": {"FRAME_PROOFS": {"global:0x0101": {"proved": [0], "menu": "Bravo", "date": "2026-11-12"}}}
+        "tables": {"HAND_PROOFS": {"global:0x0101": {"proved": [0], "menu": "Bravo", "date": "2026-11-12"}}}
     }), encoding="utf-8")
     src_with_hand = coverage.load_sources(CAM, public=False, definition=dpath, data_dir=ddir, looks=looks,
                                          runs_root=tmp_path / "no_runs", records={"global:0x0101": (1, 1)})

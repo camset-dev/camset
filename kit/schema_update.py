@@ -188,33 +188,36 @@ from writer.hand_facts import by_lines_of  # noqa: E402
 # patch. Read when first asked for (_hand: main's ILCE-1M2 pass and the helpers that read one; or a name read from
 # outside, __getattr__), never when this file is imported: the proof viewer imports it for its help helpers, whatever
 # the camera. main changes none of them, so a second run in one process starts from them as read
-HAND_TABLES = ("CAROUSEL", "CONTEXT_WORDS", "COPIES", "COPY_MODES", "COPY_MODES_UNKNOWN", "KEEPS_APART", "LIMIT_PAIRS",
-               "FRAME_TRAVEL", "EV_DOWN_FROM_20", "FRAME_PROOFS", "GROUP_NAMES", "HAND_EVIDENCE", "HOLD_BRACKET_COPIES", "HOLD_TABLES",
-               "ISO_TABLE", "KEEP_LABELS", "LABEL_FIXES", "LATE_COPY", "MY_MENU_EMPTY", "MY_MENU_ROW", "NEW_CHECK_NAMES",
-               "NEW_LIKE", "NEW_RECORDS", "NEW_WHOLE_LABELS", "NOT_OFFERED", "ORIENTED", "PICKER_LISTS", "PP7_VALUES",
-               "RECORD_FIXES", "SHOOT_MODE_RECORDS", "UNPROVED", "VALUE_FIXES", "VIDEO_SYSTEM_VALUES")
+HAND_TABLES = ("CAROUSEL", "CONTEXT_WORDS", "COPIES", "COPY_MODES", "COPY_MODES_UNKNOWN", "CUSTOM_SHOOT_BRACKETS",
+               "CUSTOM_SHOOT_COPIES", "DEFERRED_WRITE_NOTES", "EXTRA_VALUES", "FRAME_TRAVEL", "GREY_RULES",
+               "GROUP_NAMES", "HAND_EVIDENCE", "HAND_PROOFS", "HOLD_EV_SCALES", "ISO_TABLE", "KEEP_LABELS",
+               "KEEPS_APART", "LABEL_FIXES", "LIMIT_PAIRS", "MY_MENU_EMPTY", "MY_MENU_ROW", "NEW_CHECK_NAMES",
+               "NEW_LIKE", "NEW_RECORDS", "NEW_WHOLE_LABELS", "NOT_OFFERED", "ORIENTED", "PICKER_LISTS",
+               "SETTING_OVERRIDES", "SHOOT_MODE_RECORDS", "UNPROVED", "VALUE_FIXES", "VIDEO_SYSTEM_VALUES")
 
 
 def _hand():
     """The ILCE-1M2's hand tables, read the first time they are asked for: HAND and each name of HAND_TABLES bound to
     them then, and never again."""
-    global HAND, CAROUSEL, CONTEXT_WORDS, COPIES, COPY_MODES, COPY_MODES_UNKNOWN, KEEPS_APART, LIMIT_PAIRS, FRAME_TRAVEL, \
-        EV_DOWN_FROM_20, FRAME_PROOFS, GROUP_NAMES, HAND_EVIDENCE, HOLD_BRACKET_COPIES, HOLD_TABLES, ISO_TABLE, \
-        KEEP_LABELS, LABEL_FIXES, LATE_COPY, MY_MENU_EMPTY, MY_MENU_ROW, NEW_CHECK_NAMES, NEW_LIKE, NEW_RECORDS, \
-        NEW_WHOLE_LABELS, NOT_OFFERED, ORIENTED, PICKER_LISTS, PP7_VALUES, RECORD_FIXES, SHOOT_MODE_RECORDS, UNPROVED, \
-        VALUE_FIXES, VIDEO_SYSTEM_VALUES
+    global HAND, CAROUSEL, CONTEXT_WORDS, COPIES, COPY_MODES, COPY_MODES_UNKNOWN, CUSTOM_SHOOT_BRACKETS, \
+        CUSTOM_SHOOT_COPIES, DEFERRED_WRITE_NOTES, EXTRA_VALUES, FRAME_TRAVEL, GREY_RULES, GROUP_NAMES, \
+        HAND_EVIDENCE, HAND_PROOFS, HOLD_EV_SCALES, ISO_TABLE, KEEP_LABELS, KEEPS_APART, LABEL_FIXES, LIMIT_PAIRS, \
+        MY_MENU_EMPTY, MY_MENU_ROW, NEW_CHECK_NAMES, NEW_LIKE, NEW_RECORDS, NEW_WHOLE_LABELS, NOT_OFFERED, ORIENTED, \
+        PICKER_LISTS, SETTING_OVERRIDES, SHOOT_MODE_RECORDS, UNPROVED, VALUE_FIXES, VIDEO_SYSTEM_VALUES
     if "HAND" in globals():
         return HAND
     h = hand_tables.load(paths.A1II)
     CAROUSEL, CONTEXT_WORDS, COPIES, COPY_MODES = h.CAROUSEL, h.CONTEXT_WORDS, h.COPIES, h.COPY_MODES
     COPY_MODES_UNKNOWN, KEEPS_APART, FRAME_TRAVEL = h.COPY_MODES_UNKNOWN, h.KEEPS_APART, h.FRAME_TRAVEL
     LIMIT_PAIRS = h.LIMIT_PAIRS
-    EV_DOWN_FROM_20, FRAME_PROOFS, GROUP_NAMES, HAND_EVIDENCE = h.EV_DOWN_FROM_20, h.FRAME_PROOFS, h.GROUP_NAMES, h.HAND_EVIDENCE
-    HOLD_BRACKET_COPIES, HOLD_TABLES, ISO_TABLE, KEEP_LABELS = h.HOLD_BRACKET_COPIES, h.HOLD_TABLES, h.ISO_TABLE, h.KEEP_LABELS
-    LABEL_FIXES, LATE_COPY, MY_MENU_EMPTY, MY_MENU_ROW = h.LABEL_FIXES, h.LATE_COPY, h.MY_MENU_EMPTY, h.MY_MENU_ROW
+    CUSTOM_SHOOT_BRACKETS, CUSTOM_SHOOT_COPIES = h.CUSTOM_SHOOT_BRACKETS, h.CUSTOM_SHOOT_COPIES
+    DEFERRED_WRITE_NOTES, EXTRA_VALUES = h.DEFERRED_WRITE_NOTES, h.EXTRA_VALUES
+    GREY_RULES, GROUP_NAMES, HAND_EVIDENCE, HAND_PROOFS = h.GREY_RULES, h.GROUP_NAMES, h.HAND_EVIDENCE, h.HAND_PROOFS
+    HOLD_EV_SCALES, ISO_TABLE, KEEP_LABELS, LABEL_FIXES = h.HOLD_EV_SCALES, h.ISO_TABLE, h.KEEP_LABELS, h.LABEL_FIXES
+    MY_MENU_EMPTY, MY_MENU_ROW = h.MY_MENU_EMPTY, h.MY_MENU_ROW
     NEW_CHECK_NAMES, NEW_LIKE, NEW_RECORDS, NEW_WHOLE_LABELS = h.NEW_CHECK_NAMES, h.NEW_LIKE, h.NEW_RECORDS, h.NEW_WHOLE_LABELS
-    NOT_OFFERED, ORIENTED, PICKER_LISTS, PP7_VALUES = h.NOT_OFFERED, h.ORIENTED, h.PICKER_LISTS, h.PP7_VALUES
-    RECORD_FIXES, SHOOT_MODE_RECORDS, UNPROVED, VALUE_FIXES = h.RECORD_FIXES, h.SHOOT_MODE_RECORDS, h.UNPROVED, h.VALUE_FIXES
+    NOT_OFFERED, ORIENTED, PICKER_LISTS = h.NOT_OFFERED, h.ORIENTED, h.PICKER_LISTS
+    SETTING_OVERRIDES, SHOOT_MODE_RECORDS, UNPROVED, VALUE_FIXES = h.SETTING_OVERRIDES, h.SHOOT_MODE_RECORDS, h.UNPROVED, h.VALUE_FIXES
     VIDEO_SYSTEM_VALUES = h.VIDEO_SYSTEM_VALUES
     HAND = h
     return HAND
@@ -375,9 +378,9 @@ def reading(label) -> object:
 
 
 def hold_tables(by_key: dict, proved: dict, report: list, over: dict, derived: dict, changed: list) -> None:
-    """A Recall Custom hold's copy of a live setting (HOLD_TABLES)."""
+    """A Recall Custom hold's copy of a live setting (CUSTOM_SHOOT_COPIES)."""
     _hand()
-    hand_facts.hold_tables(by_key, proved, report, over, derived, changed, HOLD_TABLES, RUN, split_note=False)
+    hand_facts.hold_tables(by_key, proved, report, over, derived, changed, CUSTOM_SHOOT_COPIES, RUN, split_note=False)
 
 
 def hold_table_lines(by_key: dict, proved: dict, menus: dict, changed: list) -> None:
@@ -392,7 +395,7 @@ def renew_line(s: dict, line: str, ev_like: re.Pattern) -> bool:
 
 
 def hold_chosen(proved_now, old_values, start_only) -> set:
-    """The codes a hold's proofs chose, which EV_DOWN_FROM_20's hold names "hand table" (the rest "counted")."""
+    """The codes a hold's proofs chose, which HOLD_EV_SCALES' hold names "hand table" (the rest "counted")."""
     return hand_facts.hold_chosen(proved_now, old_values, start_only)
 
 
@@ -475,7 +478,7 @@ def new_setting(key: str, row: str, proved: dict, menu=()) -> dict | None:
     from camkit import camset
     cs = camset.read(run_start())
     return hand_facts.checklist_setting(
-        key, row, proved, menu, SimpleNamespace(NEW_CHECK_NAMES=NEW_CHECK_NAMES, LATE_COPY=LATE_COPY), cs)
+        key, row, proved, menu, SimpleNamespace(NEW_CHECK_NAMES=NEW_CHECK_NAMES, DEFERRED_WRITE_NOTES=DEFERRED_WRITE_NOTES), cs)
 
 
 HELP = RUN_ROOT / "kit2_help"
@@ -534,7 +537,7 @@ def attach_help(doc, report, proofs=(), frame_proofs=None, help_dir=None, shoot_
     """The camera's own help (In-Camera Guide) for a setting's menu row (kit/help_run.py:
     every page's rows; prove_run --help-text: list and dialog rows in submenus too) and for each option
     it proved, by stored value. Read in the mode the setting was proved in when the walk has it there;
-    the words a second reader confirmed (kit/help_reads.py). `frame_proofs`: main's copy of FRAME_PROOFS, the values
+    the words a second reader confirmed (kit/help_reads.py). `frame_proofs`: main's copy of HAND_PROOFS, the values
     it filled in among it (else the table as read).
     Sony's wording, the owner's choice: main() moves it into the private help file (kit/camkit/help_files.py),
     never into the published schema. Settings with nothing read keep what they had, and so does a setting whose help
@@ -628,9 +631,9 @@ def attach_help(doc, report, proofs=(), frame_proofs=None, help_dir=None, shoot_
                 text = option_text(ctx, path, lab)
                 if text and isinstance(v, int):
                     texts[(k, v)].add(text)
-    # settings proved outside the report (FRAME_PROOFS: the Screen Reader's), by their menu row and
+    # settings proved outside the report (HAND_PROOFS: the Screen Reader's), by their menu row and
     # their own value labels
-    for k, fp in (FRAME_PROOFS if frame_proofs is None else frame_proofs).items():
+    for k, fp in (HAND_PROOFS if frame_proofs is None else frame_proofs).items():
         if k not in by_key or not fp.get("menu") or not fp.get("values"):
             continue
         for menu in fp["menu"] if isinstance(fp["menu"], list) else [fp["menu"]]:     # one row or several
@@ -748,12 +751,16 @@ def _load_pass_state(a, target: Path) -> SimpleNamespace:
         sys.exit(missing)
     # a hand proof the hand evidence gives names its run, day and menu row there, as the plain pass asks, by the same
     # rule (the tables hold the evidence put back): no default stands in for one (hand_facts.hand_proof_stop)
-    gaps = hand_facts.hand_proof_gaps({"FRAME_PROOFS": FRAME_PROOFS})
+    gaps = hand_facts.hand_proof_gaps({"HAND_PROOFS": HAND_PROOFS})
     if gaps:
         sys.exit(hand_facts.hand_proof_stop(paths.A1II, gaps))
     # a grey_in or inactive_if rests on the kit's looks of each side, which the hand evidence puts back into its entry
     # (camkit.grey_rules): checked where that evidence is, by the plain pass's rule
-    gaps = hand_facts.grey_look_gaps(RECORD_FIXES, {"RECORD_FIXES": RECORD_FIXES}, hand_facts.camera_modes(paths.A1II)) \
+    grey_sources = dict(GREY_RULES)
+    for k, fix in SETTING_OVERRIDES.items():
+        if isinstance(fix, dict) and any(f in fix for f in (*hand_facts._GREY_FIELDS, "looks")):
+            grey_sources[k] = fix
+    gaps = hand_facts.grey_look_gaps(grey_sources, {"GREY_RULES": grey_sources}, hand_facts.camera_modes(paths.A1II)) \
         if HAND_EVIDENCE is not None else []
     if gaps:
         sys.exit(hand_facts.grey_look_stop(paths.A1II, gaps))
@@ -1106,7 +1113,7 @@ def _apply_report_proofs(doc: dict, by_key: dict, report: list, ctx: SimpleNames
                 if out != pair[1]:
                     changed.append((x["key"], x["name"], pair[0], pair[1], out))
                     labs[pair[0]] = pair[1] = out
-    for k in EV_DOWN_FROM_20 & set(by_key):
+    for k in HOLD_EV_SCALES & set(by_key):
         chose = hold_chosen(proved.get(k, ()), set((by_key[k].get("proved") or {}).get("values") or ()) & written.get(k, set()),
                             start_only[k])
         for pair in by_key[k].get("values") or []:
@@ -1117,7 +1124,7 @@ def _apply_report_proofs(doc: dict, by_key: dict, report: list, ctx: SimpleNames
             if pair[1] != ev_label(pair[0]):
                 changed.append((k, by_key[k]["name"], pair[0], pair[1], ev_label(pair[0])))
                 pair[1] = ev_label(pair[0])
-    # a hold's copy of a live setting named by the live table once that is proved in full (HOLD_TABLES), and a hold
+    # a hold's copy of a live setting named by the live table once that is proved in full (CUSTOM_SHOOT_COPIES), and a hold
     # proved in full lending its table to the other holds, each with what proves it in the note's evidence
     hold_tables(by_key, proved, report, over, derived, changed)
     hold_table_lines(by_key, proved, menus, changed)
@@ -1226,7 +1233,7 @@ def _apply_report_proofs(doc: dict, by_key: dict, report: list, ctx: SimpleNames
     if staging_keys:
         print(f"staging slots: {len(staging_keys)} hold working-copy slots detected from lockstep hold proofs")
     kept_old = {}                      # the old values each proof keeps that this report did not credit (kept_proof)
-    by_lines = by_lines_of(FRAME_PROOFS)
+    by_lines = by_lines_of(HAND_PROOFS)
     for k in proved:
         s = by_key[k]
         # the run of its latest proof: the main run's, dated DATE as ever, or another run's (AF Area Registration's, the
@@ -1325,16 +1332,16 @@ def _apply_hand_tables_and_fixes(target: Path, doc: dict, by_key: dict, report: 
     # this run's copy of the table: what it fills in (a bracket copy's labels) and what the definition takes from it
     # never reaches the table as read (review B7)
     new_records = copy.deepcopy(NEW_RECORDS)
-    for k, live in HOLD_BRACKET_COPIES.items():
+    for k, live in CUSTOM_SHOOT_BRACKETS.items():
         if live in by_key:                           # the live list's labels, by place from 0
             new_records[k]["values"] = [[i, lab] for i, (_, lab) in enumerate(sorted(by_key[live]["values"]))]
     for k, info in new_records.items():
-        (derived if k in HOLD_BRACKET_COPIES else over)[k].update(
-            {v: "derived" if k in HOLD_BRACKET_COPIES else "hand table" for v, _ in info["values"]})
+        (derived if k in CUSTOM_SHOOT_BRACKETS else over)[k].update(
+            {v: "derived" if k in CUSTOM_SHOOT_BRACKETS else "hand table" for v, _ in info["values"]})
         if k in by_key:                              # added before: keep its words current
-            # a record FRAME_PROOFS fills keeps its values and note from there
+            # a record HAND_PROOFS fills keeps its values and note from there
             fix = {f: info[f] for f in ("name", "values", "note") if fix_differs(by_key[k], {f: info[f]})
-                   and not (k in FRAME_PROOFS and f in ("values", "note"))}
+                   and not (k in HAND_PROOFS and f in ("values", "note"))}
             if fix:
                 changed.append((k, by_key[k]["name"], ",".join(fix), None, info["name"]))
                 apply_fix(by_key[k], fix)
@@ -1372,16 +1379,28 @@ def _apply_hand_tables_and_fixes(target: Path, doc: dict, by_key: dict, report: 
             if pair[0] == v and pair[1] != lab:
                 changed.append((k, by_key[k]["name"], v, pair[1], lab))
                 pair[1] = lab
-    for k, fix in RECORD_FIXES.items():
-        fix = hand_facts.public_fix(fix)            # never its looks (the hand evidence's)
-        if k in by_key and fix_differs(by_key[k], fix):
+    grey_sources = dict(GREY_RULES)
+    for k, fix in SETTING_OVERRIDES.items():
+        pub = hand_facts.public_fix(fix)            # never its looks (the hand evidence's)
+        grey_part = {f: x for f, x in pub.items() if f in hand_facts._GREY_FIELDS}
+        if grey_part:
+            grey_sources[k] = grey_part
+        rest = {f: x for f, x in pub.items() if f not in hand_facts._GREY_FIELDS}
+        if k in by_key and rest and fix_differs(by_key[k], rest):
             # said by what changes: the name where it does, else the first field that does (a range alone is no name
             # changing to itself), a note by its first words
             s = by_key[k]
-            f = next(f for f in ("name", *fix) if fix_differs(s, {f: fix[f]}))
-            changed.append((k, s["name"], f, None, fix[f][:60]) if f == "note" else (k, s["name"], f, s.get(f), fix[f]))
-            apply_fix(s, fix)
-    hand_facts.grey_out(by_key, RECORD_FIXES, changed)      # grey_in, inactive_if: the tables' alone
+            f = next(f for f in ("name", *rest) if fix_differs(s, {f: rest[f]}))
+            changed.append((k, s["name"], f, None, rest[f][:60]) if f == "note" else (k, s["name"], f, s.get(f), rest[f]))
+            apply_fix(s, rest)
+    for k, rule in grey_sources.items():
+        grey_only = {f: x for f, x in hand_facts.public_fix(rule).items() if f in hand_facts._GREY_FIELDS}
+        if k in by_key and grey_only and fix_differs(by_key[k], grey_only):
+            s = by_key[k]
+            f = next(f for f in grey_only if fix_differs(s, {f: grey_only[f]}))
+            changed.append((k, s["name"], f, s.get(f), grey_only[f]))
+            apply_fix(s, grey_only)
+    hand_facts.grey_out(by_key, grey_sources, changed)      # grey_in, inactive_if: the tables' alone
     with_drawn(report, by_key, sampled, changed)    # a box's numbers drawn "±5" or "100+", named so over its range
     # PP7-PP9 (elements 6-8 of each profile array) are not on this body's menu: the list
     # offers PP1-PP6, PP10, PP11 in Stills and Movie mode alike, and Log Shooting on greys it out.
@@ -1460,18 +1479,18 @@ def _apply_hand_tables_and_fixes(target: Path, doc: dict, by_key: dict, report: 
                 changed.append((k, r["name"], "name", r["name"], fix["name"]))
                 apply_fix(r, fix)
     # the two copies of each Creative Look's base look (0x0f9b, 0x0fbb): their note and their hand proof, the values
-    # the camera itself writes there, are their FRAME_PROOFS entries' (the proof's run, day and row the hand
+    # the camera itself writes there, are their HAND_PROOFS entries' (the proof's run, day and row the hand
     # evidence's); the note is put here, before the reasons below, and the values are named by 0x0cbe's proved list,
     # the built-in looks holding their own number in every file, as 0x0cbe's do
     looks = ("global:0x0f9b[", "global:0x0fbb[")
     for k, r in by_key.items():
-        fp = FRAME_PROOFS.get(k) if k.startswith(looks) else None
+        fp = HAND_PROOFS.get(k) if k.startswith(looks) else None
         if fp is not None and not note_is(r, fp["note"]):
             changed.append((k, r["name"], "note", None, fp["note"][:60]))
             put_note(r, fp["note"])
     base_labels = (by_key.get("global:0x0cbe[10]") or {}).get("values") or []
     # this run's copy of the table, the look copies named by that list in it, never in the table as read (review B7)
-    frame_proofs = copy.deepcopy(FRAME_PROOFS)
+    frame_proofs = copy.deepcopy(HAND_PROOFS)
     for k, fp in frame_proofs.items():
         if k.startswith(looks):
             fp["values"] = base_labels
@@ -1483,7 +1502,7 @@ def _apply_hand_tables_and_fixes(target: Path, doc: dict, by_key: dict, report: 
     # . A reason whose day the hand evidence does not give is written without one, as the plain pass writes
     # it (hand_facts.unproved): one an earlier write gave a day loses it on purpose, said, and the write is told so
     # (taken_out), never a day of null. A value the camera keeps or computes for itself (kind "state": how the camera is
-    # held) keeps no proof: the one a view-only readout kept from an older run goes first, and one FRAME_PROOFS proves
+    # held) keeps no proof: the one a view-only readout kept from an older run goes first, and one HAND_PROOFS proves
     # by hand too stops the write (hand_facts.state_proofs_out, as the plain pass does)
     taken_out = set()
     by_hand = {k for k, fp in frame_proofs.items() if {"proved", "sampled"} & set(fp)}
@@ -1523,7 +1542,7 @@ def _apply_hand_tables_and_fixes(target: Path, doc: dict, by_key: dict, report: 
                                   **({"date": w["date"]} if w.get("date") else {})}
         else:
             r.pop("unproved_sets", None)
-    for (k, v), lab in PP7_VALUES.items():
+    for (k, v), lab in EXTRA_VALUES.items():
         over[k][v] = "hand table"
         if k in by_key and v not in {x for x, _ in by_key[k].get("values") or []}:
             changed.append((k, by_key[k]["name"], v, None, lab))
@@ -1732,7 +1751,7 @@ def _apply_hand_tables_and_fixes(target: Path, doc: dict, by_key: dict, report: 
     in_sets, took = with_in_sets_proved(doc, mirrors), with_allowances(doc, allowed)
     without_set_twins(doc)              # a record a memory set's own setting describes is shown once in a set
     # every setting whose note says the owner's word, from the proof lines (with_allowances) or a hand table's own
-    # "allowance" (FRAME_PROOFS), its evidence split from the note or not yet
+    # "allowance" (HAND_PROOFS), its evidence split from the note or not yet
     carry = sum(1 for s in doc["settings"] if ALLOWANCE.search(f"{s.get('note_evidence') or ''} {s.get('note') or ''}"))
     print(f"in sets: {in_sets} live settings whose memory copy a registration was seen to take "
           f"({', '.join(sorted({m['run'] for m in mirrors.values()})) or 'none'}); allowances: {took} settings took the "

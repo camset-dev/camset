@@ -3,10 +3,11 @@ definition (docs/decisions/0016, 0020), read from the camera's own public data f
 
     data/<model>_fw<fw>/hand_tables_<model>_fw<fw>.json        schemas/hand-tables.schema.json says each table
 
-each table under its name: records whose name or note the camera proved wrong (RECORD_FIXES), records the menus never
-write, found by hand (NEW_RECORDS, FILTER_FLAGS, NEW_LIKE, FRAME_PROOFS), value names no proof can give (CAROUSEL,
-VALUE_FIXES, KEEP_LABELS, ...), the pickers whose lists were walked whole (PICKER_LISTS), the values the menus never
-offer (NOT_OFFERED), the copies the camera keeps (COPIES) and the switches that keep a family's copies apart
+each table under its name: settings whose name, tab, group, range, unit, modes or note the camera proved wrong
+(SETTING_OVERRIDES), grey-out rules proved on the camera (GREY_RULES), records the menus never write, found by hand
+(NEW_RECORDS, NEW_LIKE, HAND_PROOFS), value names no proof can give (CAROUSEL,
+VALUE_FIXES, EXTRA_VALUES, KEEP_LABELS, ...), the pickers whose lists were walked whole (PICKER_LISTS), the values the
+menus never offer (NOT_OFFERED), the copies the camera keeps (COPIES) and the switches that keep a family's copies apart
 (KEEPS_APART), the limits it keeps in order (LIMIT_PAIRS), how far each focus frame travels (FRAME_TRAVEL), why a
 record cannot be proved (UNPROVED), the rows the records name otherwise than the camera draws them (ROW_NAMES,
 which camkit.row_names reads for every comparison of a row's name), the camera's menus by shooting mode (MENUS) and
@@ -20,13 +21,12 @@ evidence, kept in the private overlay (private/evidence/<model>_fw<fw>.hand.json
 load() (writer/hand_evidence.py). A camera with no file has every table empty.
 
 load() gives each table in the shape the writer reads: a set for a list of keys (KEEP_LABELS, NEW_WHOLE_LABELS,
-EV_DOWN_FROM_20; COPY_MODES_UNKNOWN a frozenset), a dict by (key, value) for a table of [key, value, label] rows
-(CAROUSEL, VALUE_FIXES, PP7_VALUES) and by (option, area) for FRAME_STEPS' [option, area, x, y], record ids for
-LATE_COPY's "0x16bd", tuples where the writer unpacks (NEW_LIKE's (like, name), UNPROVED's (kind, day, why),
+HOLD_EV_SCALES; COPY_MODES_UNKNOWN a frozenset), a dict by (key, value) for a table of [key, value, label] rows
+(CAROUSEL, VALUE_FIXES, EXTRA_VALUES) and by (option, area) for FRAME_STEPS' [option, area, x, y], record ids for
+DEFERRED_WRITE_NOTES' "0x16bd", tuples where the writer unpacks (NEW_LIKE's (like, name), UNPROVED's (kind, day, why),
 NOT_OFFERED's and PICKER_LISTS' table, COPY_MODES), a compiled pattern for ORIENTED, and every other table as the file
-has it, in the file's order. A NEW_RECORDS entry {"$ref": "#/FILTER_FLAGS/<key>"} is FILTER_FLAGS' entry of the same
-key, one object in both tables, so the evidence put on it lands once (hand_evidence._suffixed). The tables are made in
-those shapes before the evidence is put back, as the Python module that held them before they were data made them.
+has it, in the file's order. The tables are made in those shapes before the
+evidence is put back, as the Python module that held them before they were data made them.
 
 The file is contributed data, so the reader takes nothing on trust that the writer would trip on later: each table's
 JSON type, each entry's type and the fields the writer reads, the value lists' [code, name] pairs, every pattern the
@@ -34,10 +34,9 @@ writer runs, Python's regular expressions the maintainer reviews in a pull reque
 each tried once with its words; NOT_OFFERED's walks; PICKER_LISTS' keys and walks; ORIENTED, with the group the writer
 reads), and My Menu's empty line, whose one field is {code}. A file that is not JSON (NaN and Infinity included), nested
 past what the parser follows, for another camera, with a table the kit does not know, a key or a row twice, a table or
-an entry out of its shape, a pattern that does not compile, or a $ref anywhere but a NEW_RECORDS entry naming
-FILTER_FLAGS' entry of the same key, is refused in plain words (Refused), naming the file and the table. What else an
-entry may hold is the JSON Schema's, which the commit hooks and CI check. A file saved with a byte order mark (Windows
-Notepad's) reads as one without.
+an entry out of its shape, or a pattern that does not compile is refused in plain words (Refused), naming the file
+and the table. What else an entry may hold is the JSON Schema's, which the commit hooks and CI check. A file saved
+with a byte order mark (Windows Notepad's) reads as one without.
 """
 import json
 import re
@@ -51,11 +50,11 @@ from . import hand_evidence
 # every table the kit reads, by how the file holds it (load() makes each the shape the writer reads); the file's own
 # keys beside them
 TABLES = {
-    "RECORD_FIXES": "entries", "FILTER_FLAGS": "entries", "NEW_RECORDS": "new_records", "NEW_LIKE": "new_like",
-    "NEW_WHOLE_LABELS": "set", "NEW_CHECK_NAMES": "words", "LATE_COPY": "record_ids", "ZONE": "values",
-    "FRAME_STEPS": "steps", "FRAME_TRAVEL": "frame_travel", "FRAME_PROOFS": "entries", "CAROUSEL": "rows",
-    "VALUE_FIXES": "rows", "PP7_VALUES": "rows",
-    "KEEP_LABELS": "set", "EV_DOWN_FROM_20": "set", "HOLD_TABLES": "entries", "HOLD_BRACKET_COPIES": "words",
+    "SETTING_OVERRIDES": "entries", "GREY_RULES": "grey_rules", "NEW_RECORDS": "new_records", "NEW_LIKE": "new_like",
+    "NEW_WHOLE_LABELS": "set", "NEW_CHECK_NAMES": "words", "DEFERRED_WRITE_NOTES": "record_ids", "ZONE": "values",
+    "FRAME_STEPS": "steps", "FRAME_TRAVEL": "frame_travel", "HAND_PROOFS": "entries", "CAROUSEL": "rows",
+    "VALUE_FIXES": "rows", "EXTRA_VALUES": "rows",
+    "KEEP_LABELS": "set", "HOLD_EV_SCALES": "set", "CUSTOM_SHOOT_COPIES": "entries", "CUSTOM_SHOOT_BRACKETS": "words",
     "ISO_TABLE": "text", "LABEL_FIXES": "words", "GROUP_NAMES": "words", "MY_MENU_ROW": "text",
     "MY_MENU_EMPTY": "my_menu_empty", "SHOOT_MODE_RECORDS": "lists", "PICKER_LISTS": "picker_lists",
     "NOT_OFFERED": "not_offered", "VIDEO_SYSTEM_VALUES": "entries", "COPIES": "lists", "COPY_MODES": "tuple", "COPY_MODES_UNKNOWN": "frozenset",
@@ -64,23 +63,23 @@ TABLES = {
     "MENUS": "menus", "HAND_PLACES": "hand_places", "ROW_ICONS": "row_icons", "SCREEN_PANES": "screen_panes",
     "SIDE_EFFECTS": "words",
 }
+GREY_FIELDS = ("inactive_when", *grey_rules.FIELDS)
 OWN_KEYS = ("$schema", "_comment", "camera")
-EMPTY = {"entries": dict, "new_records": dict, "new_like": dict, "words": dict, "lists": dict, "context_words": dict,
-         "my_menu_empty": dict, "set": set, "frozenset": frozenset, "record_ids": dict, "values": list, "steps": dict,
-         "rows": dict, "text": lambda: None, "not_offered": list, "tuple": tuple, "unproved": dict,
-         "pattern": lambda: None, "picker_lists": dict, "keeps_apart": dict, "limit_pairs": dict,
+EMPTY = {"entries": dict, "grey_rules": dict, "new_records": dict, "new_like": dict, "words": dict, "lists": dict,
+         "context_words": dict, "my_menu_empty": dict, "set": set, "frozenset": frozenset, "record_ids": dict,
+         "values": list, "steps": dict, "rows": dict, "text": lambda: None, "not_offered": list, "tuple": tuple,
+         "unproved": dict, "pattern": lambda: None, "picker_lists": dict, "keeps_apart": dict, "limit_pairs": dict,
          "frame_travel": dict, "row_names": dict, "menus": list, "hand_places": dict, "row_icons": dict,
          "screen_panes": dict}
-REF = "#/FILTER_FLAGS/"         # the one $ref a file may hold: a NEW_RECORDS entry that is FILTER_FLAGS' own
 PLACED_KEY = re.compile(r"(global|set):0x[0-9a-f]{4}(\[\d+\]|@\d+)?")          # a setting's key (HAND_PLACES)
 ICON_WORDS = r"[A-Za-z][A-Za-z&-]*( [A-Za-z][A-Za-z&-]*)?"          # what a row's icon means, in words (ROW_ICONS)
 # the fields of an entry the writer reads, by table, each with the JSON type it must have ("values": [code, name] pairs)
 NEW_RECORD = {"like": str, "name": str, "values": "values", "note": str}
-FIELDS = {"RECORD_FIXES": {"name": str}, "FILTER_FLAGS": NEW_RECORD, "NEW_RECORDS": NEW_RECORD,
-          "FRAME_PROOFS": {"note": str}, "HOLD_TABLES": {"live": str, "mirror": (int, type(None))},
+FIELDS = {"SETTING_OVERRIDES": {"name": str}, "NEW_RECORDS": NEW_RECORD,
+          "HAND_PROOFS": {"note": str}, "CUSTOM_SHOOT_COPIES": {"live": str, "mirror": (int, type(None))},
           "VIDEO_SYSTEM_VALUES": {"NTSC": list, "PAL": list}}
 # fields read when an entry has them
-MAYBE = {"FRAME_PROOFS": ("values",)}             # each a value list
+MAYBE = {"HAND_PROOFS": ("values",)}             # each a value list
 JSON_TYPE = {dict: "an object", list: "an array", str: "a string", int: "a whole number", float: "a decimal number",
              type(None): "null", bool: "true or false"}
 MAX_DEPTH = 64  # no hand table nests anywhere near this deep (C stack limits vary by OS and Python)
@@ -107,8 +106,8 @@ class Refused(SystemExit, ValueError):
 
 
 class Tables(types.SimpleNamespace):
-    """A camera's hand tables, each an attribute under its name (TABLES), and HAND_EVIDENCE: the hand evidence file
-    put back into them, or None (none there, or load(evidence=False))."""
+    """A camera's hand tables, each an attribute under its canonical name (TABLES), and HAND_EVIDENCE: the hand
+    evidence file put back into them, or None (none there, or load(evidence=False))."""
 
 
 def empty() -> dict:
@@ -172,7 +171,7 @@ def active(evidence: bool = False) -> Tables:
 def read(p: Path, camera: str) -> dict:
     """The tables the file at `p` holds, each in the shape the writer reads, for the camera `camera`; Refused, in plain
     words, for a file that is not JSON, another camera's file, a table the kit does not know, a key or a row twice, a
-    table or an entry out of its shape, a pattern that does not compile, or a $ref it does not take."""
+    table or an entry out of its shape, or a pattern that does not compile."""
     p = Path(p)
     try:
         raw = p.read_text(encoding="utf-8-sig")
@@ -206,12 +205,6 @@ def read(p: Path, camera: str) -> dict:
             raise _refused(p, "it is nested deeper than the reader follows (no hand table nests so deep)") from None
         except (TypeError, ValueError, KeyError, IndexError, AttributeError, re.error) as e:
             raise _refused(p, f"{name} is not in its shape ({type(e).__name__}: {e})") from None
-    for k, e in (out.get("NEW_RECORDS") or {}).items():
-        if "$ref" in e:
-            if e != {"$ref": REF + k} or k not in (out.get("FILTER_FLAGS") or {}):
-                raise _refused(p, f"NEW_RECORDS[{k!r}] is {e!r}: a $ref there is only ever FILTER_FLAGS' entry of the "
-                                  f"same key, {{\"$ref\": \"{REF}{k}\"}}, and FILTER_FLAGS must hold it")
-            out["NEW_RECORDS"][k] = out["FILTER_FLAGS"][k]     # one entry in both tables
     return out
 
 
@@ -367,9 +360,10 @@ def _pairs(x, where: str) -> list:
 
 
 def _grey_fix(k, e: dict) -> None:
-    """A RECORD_FIXES entry's grey fields in their shapes (camkit.grey_rules; the camera's mode names and the row's menus
-    are the writer's to check): an inactive_when an object, or null to take the definition's out; an inactive_if
-    inactive_when's keys with a family or hdmi_device; inactive_rules, option_inactive; a grey_in some mode names."""
+    """A SETTING_OVERRIDES / GREY_RULES entry's grey fields in their shapes (camkit.grey_rules; the camera's mode names and
+    the row's menus are the writer's to check): an inactive_when an object, or null to take the definition's out; an
+    inactive_if inactive_when's keys with a family or hdmi_device; inactive_rules, option_inactive; a grey_in some mode
+    names."""
     bad = []
     if "inactive_when" in e and e["inactive_when"] is not None:
         iw = _need(e["inactive_when"], dict, f"{k!r}'s 'inactive_when'")
@@ -393,13 +387,23 @@ def _pattern(text, where: str) -> re.Pattern:
 def _shaped(name: str, kind: str, raw):
     """A table as the file holds it (`raw`), made the shape the writer reads (`kind`, TABLES); _Shape, saying where
     and what was expected, for one out of its shape."""
-    if kind in ("entries", "new_records"):
+    if kind == "grey_rules":
         for k, e in _need(raw, dict, "the table").items():
             _need(e, dict, repr(k))
             if "$ref" in e:
-                if kind != "new_records":
-                    raise _Shape(f"{k!r} is a $ref, which only a NEW_RECORDS entry may be")
-                continue
+                raise _Shape(f"{k!r} is a $ref, which only a NEW_RECORDS entry may be")
+            extra = sorted(set(e) - {"name", *GREY_FIELDS})
+            if extra:
+                raise _Shape(f"{k!r} holds {', '.join(map(repr, extra))}, which a grey rule does not have")
+            if "name" in e:
+                _need(e["name"], str, f"{k!r}'s 'name'")
+            if not any(f in e for f in GREY_FIELDS):
+                raise _Shape(f"{k!r} has no grey rule ({', '.join(GREY_FIELDS)})")
+            _grey_fix(k, e)
+        return raw
+    if kind in ("entries", "new_records"):
+        for k, e in _need(raw, dict, "the table").items():
+            _need(e, dict, repr(k))
             for f, t in FIELDS[name].items():
                 if f not in e:
                     raise _Shape(f"{k!r} has no {f!r}")
@@ -410,12 +414,14 @@ def _shaped(name: str, kind: str, raw):
             for f in MAYBE.get(name) or ():
                 if f in e:
                     _values(e[f], f"{k!r}'s {f!r}")
-            if "live_only" in e and name in ("NEW_RECORDS", "FILTER_FLAGS") and \
+            if "live_only" in e and name == "NEW_RECORDS" and \
                     (e["live_only"] is not True or not str(k).startswith("global:")):
                 raise _Shape(f"{k!r}'s 'live_only' is only ever true, on a live record (\"global:0x....\"): it keeps "
                              "the record out of the memory sets")
-            if name == "RECORD_FIXES":
-                _grey_fix(k, e)
+            if name == "SETTING_OVERRIDES":
+                for f in GREY_FIELDS:
+                    if f in e:
+                        raise _Shape(f"{k!r} holds grey rule {f!r}, which belongs in GREY_RULES, not SETTING_OVERRIDES")
         return raw
     if kind == "words":
         for k, v in _need(raw, dict, "the table").items():

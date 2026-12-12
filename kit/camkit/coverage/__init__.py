@@ -8,7 +8,7 @@ first status that applies. The ledger is GENERATED each time from the sources th
     the definition          menu, settings (proved, not_offered, unproved_reason, inactive_when, row, row_mode), and
                             with its private evidence the menu rows a proof went through (placement of an unplaced
                             setting; a row of no setting a proof went through takes the setting it proved)
-    the hand tables         FRAME_PROOFS (a hand proof), MY_MENU_ROW (where the My Menu slots are set)
+    the hand tables         HAND_PROOFS (a hand proof), MY_MENU_ROW (where the My Menu slots are set)
     the camera file         volatile_records, my_menu, save_load_excluded (Sony's Save/Load list, as data)
     camkit.safety           each row's class (never_open) and what opens it today (lift_class: --network; owner_class:
                             --owner; allow_refused: --allow; owner_may_approve: an approved motion decision; never)

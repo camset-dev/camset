@@ -8,7 +8,7 @@
     "line": "An empty place stores {code}."
   },
   "ISO_TABLE": "global:0x0330",
-  "HOLD_TABLES": {
+  "CUSTOM_SHOOT_COPIES": {
     "global:0x0bfe[0]": {
       "live": "global:0x0330",
       "mirror": null
@@ -34,7 +34,7 @@
       "mirror": 40
     }
   },
-  "EV_DOWN_FROM_20": [
+  "HOLD_EV_SCALES": [
     "global:0x0bf6[0]",
     "global:0x0bf6[1]",
     "global:0x0bf6[2]"
@@ -1648,7 +1648,7 @@
       "menu": "My Menu Setting > Add Item"
     }
   ],
-  "RECORD_FIXES": {
+  "SETTING_OVERRIDES": {
     "global:0x01d3": {
       "tab": "My Menu",
       "group": "My Menu Setting",
@@ -1712,26 +1712,13 @@
       "name": "Black Gamma Range (movie)"
     },
     "global:0x05ab[0]": {
+      "name": "Black Gamma Level",
       "tab": "Exposure/Color",
       "group": "Picture Profile PP1",
-      "name": "Black Gamma Level",
       "range": [
         -7,
         7
-      ],
-      "inactive_when": {
-        "record": 1319,
-        "index": 0,
-        "name": "Gamma",
-        "values": [
-          11,
-          12,
-          13,
-          14
-        ],
-        "unlock": 0,
-        "unlock_label": "Movie"
-      }
+      ]
     },
     "global:0x05c1[0]": {
       "tab": "Exposure/Color",
@@ -1863,61 +1850,9 @@
       ]
     },
     "global:0x0737[0]": {
-      "tab": "Exposure/Color",
-      "group": "Picture Profile PP1",
       "name": "Color Mode",
-      "option_inactive": [
-        {
-          "option_values": [
-            0,
-            1,
-            2,
-            3,
-            4,
-            5,
-            6,
-            8,
-            9
-          ],
-          "all": [
-            {
-              "record": 1319,
-              "index": 0,
-              "name": "Gamma",
-              "values": [
-                11,
-                12,
-                13,
-                14
-              ],
-              "unlock": 0,
-              "unlock_label": "Movie"
-            }
-          ]
-        },
-        {
-          "option_values": [
-            10,
-            11
-          ],
-          "all": [
-            {
-              "record": 1319,
-              "index": 0,
-              "name": "Gamma",
-              "values": [],
-              "except": [
-                11,
-                12,
-                13,
-                14
-              ],
-              "unlock": 11,
-              "unlock_label": "HLG"
-            }
-          ]
-        }
-      ]
+      "tab": "Exposure/Color",
+      "group": "Picture Profile PP1"
     },
     "global:0x074d[0]": {
       "tab": "Exposure/Color",
@@ -2206,26 +2141,13 @@
       "name": "Black Gamma Range (movie)"
     },
     "global:0x05ab[1]": {
+      "name": "Black Gamma Level",
       "tab": "Exposure/Color",
       "group": "Picture Profile PP2",
-      "name": "Black Gamma Level",
       "range": [
         -7,
         7
-      ],
-      "inactive_when": {
-        "record": 1319,
-        "index": 1,
-        "name": "Gamma",
-        "values": [
-          11,
-          12,
-          13,
-          14
-        ],
-        "unlock": 0,
-        "unlock_label": "Movie"
-      }
+      ]
     },
     "global:0x05c1[1]": {
       "tab": "Exposure/Color",
@@ -2648,26 +2570,13 @@
       "name": "Black Gamma Range (movie)"
     },
     "global:0x05ab[2]": {
+      "name": "Black Gamma Level",
       "tab": "Exposure/Color",
       "group": "Picture Profile PP3",
-      "name": "Black Gamma Level",
       "range": [
         -7,
         7
-      ],
-      "inactive_when": {
-        "record": 1319,
-        "index": 2,
-        "name": "Gamma",
-        "values": [
-          11,
-          12,
-          13,
-          14
-        ],
-        "unlock": 0,
-        "unlock_label": "Movie"
-      }
+      ]
     },
     "global:0x05c1[2]": {
       "tab": "Exposure/Color",
@@ -3090,26 +2999,13 @@
       "name": "Black Gamma Range (movie)"
     },
     "global:0x05ab[3]": {
+      "name": "Black Gamma Level",
       "tab": "Exposure/Color",
       "group": "Picture Profile PP4",
-      "name": "Black Gamma Level",
       "range": [
         -7,
         7
-      ],
-      "inactive_when": {
-        "record": 1319,
-        "index": 3,
-        "name": "Gamma",
-        "values": [
-          11,
-          12,
-          13,
-          14
-        ],
-        "unlock": 0,
-        "unlock_label": "Movie"
-      }
+      ]
     },
     "global:0x05c1[3]": {
       "tab": "Exposure/Color",
@@ -3532,26 +3428,13 @@
       "name": "Black Gamma Range (movie)"
     },
     "global:0x05ab[4]": {
+      "name": "Black Gamma Level",
       "tab": "Exposure/Color",
       "group": "Picture Profile PP5",
-      "name": "Black Gamma Level",
       "range": [
         -7,
         7
-      ],
-      "inactive_when": {
-        "record": 1319,
-        "index": 4,
-        "name": "Gamma",
-        "values": [
-          11,
-          12,
-          13,
-          14
-        ],
-        "unlock": 0,
-        "unlock_label": "Movie"
-      }
+      ]
     },
     "global:0x05c1[4]": {
       "tab": "Exposure/Color",
@@ -3974,26 +3857,13 @@
       "name": "Black Gamma Range (movie)"
     },
     "global:0x05ab[5]": {
+      "name": "Black Gamma Level",
       "tab": "Exposure/Color",
       "group": "Picture Profile PP6",
-      "name": "Black Gamma Level",
       "range": [
         -7,
         7
-      ],
-      "inactive_when": {
-        "record": 1319,
-        "index": 5,
-        "name": "Gamma",
-        "values": [
-          11,
-          12,
-          13,
-          14
-        ],
-        "unlock": 0,
-        "unlock_label": "Movie"
-      }
+      ]
     },
     "global:0x05c1[5]": {
       "tab": "Exposure/Color",
@@ -4416,26 +4286,13 @@
       "name": "Black Gamma Range (movie)"
     },
     "global:0x05ab[9]": {
+      "name": "Black Gamma Level",
       "tab": "Exposure/Color",
       "group": "Picture Profile PP10",
-      "name": "Black Gamma Level",
       "range": [
         -7,
         7
-      ],
-      "inactive_when": {
-        "record": 1319,
-        "index": 9,
-        "name": "Gamma",
-        "values": [
-          11,
-          12,
-          13,
-          14
-        ],
-        "unlock": 0,
-        "unlock_label": "Movie"
-      }
+      ]
     },
     "global:0x05c1[9]": {
       "tab": "Exposure/Color",
@@ -4858,26 +4715,13 @@
       "name": "Black Gamma Range (movie)"
     },
     "global:0x05ab[10]": {
+      "name": "Black Gamma Level",
       "tab": "Exposure/Color",
       "group": "Picture Profile PP11",
-      "name": "Black Gamma Level",
       "range": [
         -7,
         7
-      ],
-      "inactive_when": {
-        "record": 1319,
-        "index": 10,
-        "name": "Gamma",
-        "values": [
-          11,
-          12,
-          13,
-          14
-        ],
-        "unlock": 0,
-        "unlock_label": "Movie"
-      }
+      ]
     },
     "global:0x05c1[10]": {
       "tab": "Exposure/Color",
@@ -6613,16 +6457,7 @@
         50,
         109
       ],
-      "unit": "",
-      "inactive_when": {
-        "record": 3583,
-        "name": "Zebra Level > Custom 1 > Type",
-        "values": [
-          0
-        ],
-        "unlock": 1,
-        "unlock_label": "Lower Limit"
-      }
+      "unit": ""
     },
     "global:0x0e03": {
       "name": "Zebra Level > Custom 1 > Standard",
@@ -6630,16 +6465,7 @@
         0,
         109
       ],
-      "unit": "",
-      "inactive_when": {
-        "record": 3583,
-        "name": "Zebra Level > Custom 1 > Type",
-        "values": [
-          1
-        ],
-        "unlock": 0,
-        "unlock_label": "Std+Range"
-      }
+      "unit": ""
     },
     "global:0x0e05": {
       "name": "Zebra Level > Custom 1 > Range",
@@ -6647,16 +6473,7 @@
         1,
         10
       ],
-      "unit": "",
-      "inactive_when": {
-        "record": 3583,
-        "name": "Zebra Level > Custom 1 > Type",
-        "values": [
-          1
-        ],
-        "unlock": 0,
-        "unlock_label": "Std+Range"
-      }
+      "unit": ""
     },
     "global:0x0e07": {
       "name": "Zebra Level > Custom 2 > Type"
@@ -6667,16 +6484,7 @@
         50,
         109
       ],
-      "unit": "",
-      "inactive_when": {
-        "record": 3591,
-        "name": "Zebra Level > Custom 2 > Type",
-        "values": [
-          0
-        ],
-        "unlock": 1,
-        "unlock_label": "Lower Limit"
-      }
+      "unit": ""
     },
     "global:0x0e0b": {
       "name": "Zebra Level > Custom 2 > Standard",
@@ -6684,16 +6492,7 @@
         0,
         109
       ],
-      "unit": "",
-      "inactive_when": {
-        "record": 3591,
-        "name": "Zebra Level > Custom 2 > Type",
-        "values": [
-          1
-        ],
-        "unlock": 0,
-        "unlock_label": "Std+Range"
-      }
+      "unit": ""
     },
     "global:0x0e0d": {
       "name": "Zebra Level > Custom 2 > Range",
@@ -6701,16 +6500,7 @@
         1,
         10
       ],
-      "unit": "",
-      "inactive_when": {
-        "record": 3591,
-        "name": "Zebra Level > Custom 2 > Type",
-        "values": [
-          1
-        ],
-        "unlock": 0,
-        "unlock_label": "Std+Range"
-      }
+      "unit": ""
     },
     "global:0x0c4a": {
       "tab": "Exposure/Color",
@@ -7479,144 +7269,6 @@
     },
     "global:0x0b67": {
       "name": "ISO Range Limit (Maximum, movie)"
-    },
-    "global:0x1397": {
-      "inactive_when": {
-        "record": 727,
-        "name": "Shutter Type",
-        "values": [
-          0
-        ],
-        "unlock": 1,
-        "unlock_label": "Electronic Shutter"
-      },
-      "name": "Pre-Capture"
-    },
-    "global:0x0288": {
-      "inactive_when": {
-        "record": 470,
-        "name": "File Format",
-        "values": [
-          0,
-          1,
-          2,
-          3
-        ],
-        "unlock": 4,
-        "unlock_label": "HEIF"
-      },
-      "name": "HLG Still Image"
-    },
-    "global:0x1057": {
-      "inactive_when": {
-        "record": 4167,
-        "name": "Log Shooting",
-        "values": [
-          0
-        ],
-        "unlock": 1,
-        "unlock_label": "On (Flexible ISO)"
-      },
-      "name": "Select LUT"
-    },
-    "global:0x105a": {
-      "name": "Display LUT",
-      "inactive_when": null,
-      "inactive_rules": [
-        {
-          "all": [
-            {
-              "record": 4167,
-              "name": "Log Shooting",
-              "values": [
-                0
-              ],
-              "unlock": 1,
-              "unlock_label": "On (Flexible ISO)"
-            }
-          ],
-          "family": [
-            "Movie",
-            "S&Q"
-          ]
-        },
-        {
-          "all": [
-            {
-              "record": 1150,
-              "name": "Gamma Display Assist",
-              "values": [
-                0
-              ],
-              "unlock": 1,
-              "unlock_label": "Off"
-            }
-          ],
-          "family": [
-            "Stills"
-          ]
-        }
-      ]
-    },
-    "global:0x1049": {
-      "inactive_when": {
-        "record": 4167,
-        "name": "Log Shooting",
-        "values": [
-          0
-        ],
-        "unlock": 1,
-        "unlock_label": "On (Flexible ISO)"
-      },
-      "name": "Color Gamut"
-    },
-    "global:0x104b": {
-      "inactive_when": {
-        "record": 4167,
-        "name": "Log Shooting",
-        "values": [
-          0
-        ],
-        "unlock": 1,
-        "unlock_label": "On (Flexible ISO)"
-      },
-      "name": "Embed LUT File"
-    },
-    "global:0x0334": {
-      "inactive_when": {
-        "record": 684,
-        "name": "Exposure Ctrl Type",
-        "values": [
-          0
-        ],
-        "unlock": 1,
-        "unlock_label": "Flexible Exp. Mode"
-      },
-      "name": "Av Auto/Manual Switch"
-    },
-    "global:0x0336": {
-      "inactive_when": {
-        "record": 684,
-        "name": "Exposure Ctrl Type",
-        "values": [
-          0
-        ],
-        "unlock": 1,
-        "unlock_label": "Flexible Exp. Mode"
-      },
-      "name": "Tv Auto/Manual Switch"
-    },
-    "global:0x0338": {
-      "inactive_when": {
-        "record": 684,
-        "name": "Exposure Ctrl Type",
-        "values": [
-          0
-        ],
-        "unlock": 1,
-        "unlock_label": "Flexible Exp. Mode"
-      },
-      "name": "ISO Auto/Manual Set"
     },
     "set:0x0198": {
       "name": "Spot focus point X (current)",
@@ -8887,6 +8539,579 @@
       "name": "Recognition Target",
       "group": "Recognition Target"
     },
+    "global:0x04d2": {
+      "name": "D-Range Optimizer / D-Range Optimizer"
+    },
+    "global:0x1238": {
+      "name": "Framing Stabilizer / On"
+    },
+    "global:0x1359": {
+      "name": "Copy > Target Img (Rating) [Disp Set of Multi Media = Follow PB Settings]: ★"
+    },
+    "global:0x135a": {
+      "name": "Copy > Target Img (Rating) [Disp Set of Multi Media = Follow PB Settings]: ★★"
+    },
+    "global:0x135b": {
+      "name": "Copy > Target Img (Rating) [Disp Set of Multi Media = Follow PB Settings]: ★★★"
+    },
+    "global:0x135c": {
+      "name": "Copy > Target Img (Rating) [Disp Set of Multi Media = Follow PB Settings]: ★★★★"
+    },
+    "global:0x135d": {
+      "name": "Copy > Target Img (Rating) [Disp Set of Multi Media = Follow PB Settings]: ★★★★★"
+    },
+    "global:0x135e": {
+      "name": "Copy > Target Img (Rating) [Disp Set of Multi Media = Follow PB Settings]: ★OFF"
+    },
+    "global:0x01d6": {
+      "name": "File Format (one slot)"
+    },
+    "global:0x01d8": {
+      "name": "RAW File Type (one slot)"
+    },
+    "global:0x01da": {
+      "name": "JPEG/HEIF Quality (one slot)"
+    },
+    "global:0x01dc": {
+      "name": "JPEG/HEIF Quality (one slot, copy)"
+    },
+    "global:0x01de": {
+      "name": "JPEG/HEIF Image Size (one slot)"
+    },
+    "global:0x01e0": {
+      "name": "JPEG/HEIF Image Size (one slot, copy)"
+    },
+    "global:0x01e2": {
+      "name": "File Format (Slot 1)"
+    },
+    "global:0x01e4": {
+      "name": "RAW File Type (Slot 1)"
+    },
+    "global:0x01e6": {
+      "name": "JPEG/HEIF Quality (Slot 1)"
+    },
+    "global:0x01e8": {
+      "name": "JPEG/HEIF Quality (Slot 1, copy)"
+    },
+    "global:0x01ea": {
+      "name": "JPEG/HEIF Image Size (Slot 1)"
+    },
+    "global:0x01ec": {
+      "name": "JPEG/HEIF Image Size (Slot 1, copy)"
+    },
+    "global:0x01ee": {
+      "name": "File Format (Slot 2)"
+    },
+    "global:0x01f0": {
+      "name": "RAW File Type (Slot 2)"
+    },
+    "global:0x01f2": {
+      "name": "JPEG/HEIF Quality (Slot 2)"
+    },
+    "global:0x01f4": {
+      "name": "JPEG/HEIF Quality (Slot 2, copy)"
+    },
+    "global:0x01f6": {
+      "name": "JPEG/HEIF Image Size (Slot 2)"
+    },
+    "global:0x01f8": {
+      "name": "JPEG/HEIF Image Size (Slot 2, copy)"
+    },
+    "global:0x01fc": {
+      "name": "Movie File Format"
+    },
+    "global:0x1816": {
+      "name": "Movie file format is HD (flag)",
+      "note": "Written with Movie File Format (0x01fc): 1 under XAVC S HD and XAVC S-I HD, 8 under 4K formats."
+    },
+    "global:0x1a52": {
+      "name": "Rec Frame Rate (active format)",
+      "note": "The frame rate of the active movie format, written with Rec Frame Rate and with Movie File Format."
+    },
+    "set:0x00c8": {
+      "name": "Finder Frame Rate (memory sets)"
+    },
+    "global:0x049e": {
+      "name": "Shutter When Pwr OFF",
+      "group": "Shutter When Pwr OFF"
+    },
+    "global:0x03d3": {
+      "name": "Cnct. while Power OFF",
+      "group": "Cnct. while Power OFF"
+    },
+    "global:0x12de": {
+      "name": "Wi-Fi Connect",
+      "group": "Wi-Fi Connect"
+    },
+    "global:0x0076": {
+      "name": "Bluetooth Function",
+      "group": "Bluetooth Function"
+    },
+    "global:0x03fd": {
+      "name": "Bluetooth Function",
+      "group": "Bluetooth Function"
+    },
+    "global:0x03f5": {
+      "name": "Bluetooth Rmt Ctrl",
+      "group": "Bluetooth Rmt Ctrl"
+    },
+    "global:0x007d": {
+      "name": "Airplane Mode",
+      "group": "Airplane Mode"
+    },
+    "global:0x03fe": {
+      "name": "Airplane Mode",
+      "group": "Airplane Mode"
+    },
+    "global:0x048b": {
+      "name": "USB LUN Setting",
+      "group": "USB LUN Setting"
+    },
+    "global:0x048c": {
+      "name": "USB Power Supply",
+      "tab": "",
+      "group": "USB Power Supply"
+    },
+    "global:0x0238": {
+      "name": "Unknown (follows NTSC/PAL)",
+      "tab": "",
+      "group": "NTSC/PAL Selector"
+    },
+    "global:0x0403": {
+      "name": "Custom Key/Dial Set. / Front dial @4.229.218",
+      "group": "Custom Key/Dial Set. / Front dial @4.229.218"
+    },
+    "global:0x0407": {
+      "name": "Custom Key/Dial Set. / Rear Dial R @4.229.322",
+      "group": "Custom Key/Dial Set. / Rear Dial R @4.229.322"
+    },
+    "global:0x0413": {
+      "name": "Custom Key/Dial Set. / Multi-Slc Center Btn @1.key.0",
+      "group": "Custom Key/Dial Set. / Multi-Slc Center Btn @1.key.0"
+    },
+    "global:0x041d": {
+      "name": "Custom Key/Dial Set. / movie: Front dial @4.229.218",
+      "group": "Custom Key/Dial Set. / movie: Front dial @4.229.218"
+    },
+    "global:0x0421": {
+      "name": "Custom Key/Dial Set. / movie: Rear Dial R @4.229.322",
+      "group": "Custom Key/Dial Set. / movie: Rear Dial R @4.229.322"
+    },
+    "global:0x042d": {
+      "name": "Custom Key/Dial Set. / movie: Multi-Slc Center Btn @1.key.0",
+      "group": "Custom Key/Dial Set. / movie: Multi-Slc Center Btn @1.key.0"
+    },
+    "global:0x045b[2]": {
+      "name": "My Dial Settings / Front dial / 3",
+      "group": "My Dial Settings / Front dial / 3"
+    },
+    "global:0x0461[0]": {
+      "name": "My Dial Settings / Rear Dial R @448,248",
+      "group": "My Dial Settings / Rear Dial R @448,248"
+    },
+    "global:0x0461[1]": {
+      "name": "My Dial Settings / Rear Dial R @516,248",
+      "group": "My Dial Settings / Rear Dial R @516,248"
+    },
+    "global:0x0461[2]": {
+      "name": "My Dial Settings / Rear Dial R @588,248",
+      "group": "My Dial Settings / Rear Dial R @588,248"
+    }
+  },
+  "GREY_RULES": {
+    "global:0x05ab[0]": {
+      "name": "Black Gamma Level",
+      "inactive_when": {
+        "record": 1319,
+        "index": 0,
+        "name": "Gamma",
+        "values": [
+          11,
+          12,
+          13,
+          14
+        ],
+        "unlock": 0,
+        "unlock_label": "Movie"
+      }
+    },
+    "global:0x0737[0]": {
+      "name": "Color Mode",
+      "option_inactive": [
+        {
+          "option_values": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            8,
+            9
+          ],
+          "all": [
+            {
+              "record": 1319,
+              "index": 0,
+              "name": "Gamma",
+              "values": [
+                11,
+                12,
+                13,
+                14
+              ],
+              "unlock": 0,
+              "unlock_label": "Movie"
+            }
+          ]
+        },
+        {
+          "option_values": [
+            10,
+            11
+          ],
+          "all": [
+            {
+              "record": 1319,
+              "index": 0,
+              "name": "Gamma",
+              "values": [],
+              "except": [
+                11,
+                12,
+                13,
+                14
+              ],
+              "unlock": 11,
+              "unlock_label": "HLG"
+            }
+          ]
+        }
+      ]
+    },
+    "global:0x05ab[1]": {
+      "name": "Black Gamma Level",
+      "inactive_when": {
+        "record": 1319,
+        "index": 1,
+        "name": "Gamma",
+        "values": [
+          11,
+          12,
+          13,
+          14
+        ],
+        "unlock": 0,
+        "unlock_label": "Movie"
+      }
+    },
+    "global:0x05ab[2]": {
+      "name": "Black Gamma Level",
+      "inactive_when": {
+        "record": 1319,
+        "index": 2,
+        "name": "Gamma",
+        "values": [
+          11,
+          12,
+          13,
+          14
+        ],
+        "unlock": 0,
+        "unlock_label": "Movie"
+      }
+    },
+    "global:0x05ab[3]": {
+      "name": "Black Gamma Level",
+      "inactive_when": {
+        "record": 1319,
+        "index": 3,
+        "name": "Gamma",
+        "values": [
+          11,
+          12,
+          13,
+          14
+        ],
+        "unlock": 0,
+        "unlock_label": "Movie"
+      }
+    },
+    "global:0x05ab[4]": {
+      "name": "Black Gamma Level",
+      "inactive_when": {
+        "record": 1319,
+        "index": 4,
+        "name": "Gamma",
+        "values": [
+          11,
+          12,
+          13,
+          14
+        ],
+        "unlock": 0,
+        "unlock_label": "Movie"
+      }
+    },
+    "global:0x05ab[5]": {
+      "name": "Black Gamma Level",
+      "inactive_when": {
+        "record": 1319,
+        "index": 5,
+        "name": "Gamma",
+        "values": [
+          11,
+          12,
+          13,
+          14
+        ],
+        "unlock": 0,
+        "unlock_label": "Movie"
+      }
+    },
+    "global:0x05ab[9]": {
+      "name": "Black Gamma Level",
+      "inactive_when": {
+        "record": 1319,
+        "index": 9,
+        "name": "Gamma",
+        "values": [
+          11,
+          12,
+          13,
+          14
+        ],
+        "unlock": 0,
+        "unlock_label": "Movie"
+      }
+    },
+    "global:0x05ab[10]": {
+      "name": "Black Gamma Level",
+      "inactive_when": {
+        "record": 1319,
+        "index": 10,
+        "name": "Gamma",
+        "values": [
+          11,
+          12,
+          13,
+          14
+        ],
+        "unlock": 0,
+        "unlock_label": "Movie"
+      }
+    },
+    "global:0x0e01": {
+      "name": "Zebra Level > Custom 1 > Lower Limit",
+      "inactive_when": {
+        "record": 3583,
+        "name": "Zebra Level > Custom 1 > Type",
+        "values": [
+          0
+        ],
+        "unlock": 1,
+        "unlock_label": "Lower Limit"
+      }
+    },
+    "global:0x0e03": {
+      "name": "Zebra Level > Custom 1 > Standard",
+      "inactive_when": {
+        "record": 3583,
+        "name": "Zebra Level > Custom 1 > Type",
+        "values": [
+          1
+        ],
+        "unlock": 0,
+        "unlock_label": "Std+Range"
+      }
+    },
+    "global:0x0e05": {
+      "name": "Zebra Level > Custom 1 > Range",
+      "inactive_when": {
+        "record": 3583,
+        "name": "Zebra Level > Custom 1 > Type",
+        "values": [
+          1
+        ],
+        "unlock": 0,
+        "unlock_label": "Std+Range"
+      }
+    },
+    "global:0x0e09": {
+      "name": "Zebra Level > Custom 2 > Lower Limit",
+      "inactive_when": {
+        "record": 3591,
+        "name": "Zebra Level > Custom 2 > Type",
+        "values": [
+          0
+        ],
+        "unlock": 1,
+        "unlock_label": "Lower Limit"
+      }
+    },
+    "global:0x0e0b": {
+      "name": "Zebra Level > Custom 2 > Standard",
+      "inactive_when": {
+        "record": 3591,
+        "name": "Zebra Level > Custom 2 > Type",
+        "values": [
+          1
+        ],
+        "unlock": 0,
+        "unlock_label": "Std+Range"
+      }
+    },
+    "global:0x0e0d": {
+      "name": "Zebra Level > Custom 2 > Range",
+      "inactive_when": {
+        "record": 3591,
+        "name": "Zebra Level > Custom 2 > Type",
+        "values": [
+          1
+        ],
+        "unlock": 0,
+        "unlock_label": "Std+Range"
+      }
+    },
+    "global:0x1397": {
+      "name": "Pre-Capture",
+      "inactive_when": {
+        "record": 727,
+        "name": "Shutter Type",
+        "values": [
+          0
+        ],
+        "unlock": 1,
+        "unlock_label": "Electronic Shutter"
+      }
+    },
+    "global:0x0288": {
+      "name": "HLG Still Image",
+      "inactive_when": {
+        "record": 470,
+        "name": "File Format",
+        "values": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "unlock": 4,
+        "unlock_label": "HEIF"
+      }
+    },
+    "global:0x1057": {
+      "name": "Select LUT",
+      "inactive_when": {
+        "record": 4167,
+        "name": "Log Shooting",
+        "values": [
+          0
+        ],
+        "unlock": 1,
+        "unlock_label": "On (Flexible ISO)"
+      }
+    },
+    "global:0x105a": {
+      "name": "Display LUT",
+      "inactive_when": null,
+      "inactive_rules": [
+        {
+          "all": [
+            {
+              "record": 4167,
+              "name": "Log Shooting",
+              "values": [
+                0
+              ],
+              "unlock": 1,
+              "unlock_label": "On (Flexible ISO)"
+            }
+          ],
+          "family": [
+            "Movie",
+            "S&Q"
+          ]
+        },
+        {
+          "all": [
+            {
+              "record": 1150,
+              "name": "Gamma Display Assist",
+              "values": [
+                0
+              ],
+              "unlock": 1,
+              "unlock_label": "Off"
+            }
+          ],
+          "family": [
+            "Stills"
+          ]
+        }
+      ]
+    },
+    "global:0x1049": {
+      "name": "Color Gamut",
+      "inactive_when": {
+        "record": 4167,
+        "name": "Log Shooting",
+        "values": [
+          0
+        ],
+        "unlock": 1,
+        "unlock_label": "On (Flexible ISO)"
+      }
+    },
+    "global:0x104b": {
+      "name": "Embed LUT File",
+      "inactive_when": {
+        "record": 4167,
+        "name": "Log Shooting",
+        "values": [
+          0
+        ],
+        "unlock": 1,
+        "unlock_label": "On (Flexible ISO)"
+      }
+    },
+    "global:0x0334": {
+      "name": "Av Auto/Manual Switch",
+      "inactive_when": {
+        "record": 684,
+        "name": "Exposure Ctrl Type",
+        "values": [
+          0
+        ],
+        "unlock": 1,
+        "unlock_label": "Flexible Exp. Mode"
+      }
+    },
+    "global:0x0336": {
+      "name": "Tv Auto/Manual Switch",
+      "inactive_when": {
+        "record": 684,
+        "name": "Exposure Ctrl Type",
+        "values": [
+          0
+        ],
+        "unlock": 1,
+        "unlock_label": "Flexible Exp. Mode"
+      }
+    },
+    "global:0x0338": {
+      "name": "ISO Auto/Manual Set",
+      "inactive_when": {
+        "record": 684,
+        "name": "Exposure Ctrl Type",
+        "values": [
+          0
+        ],
+        "unlock": 1,
+        "unlock_label": "Flexible Exp. Mode"
+      }
+    },
     "global:0x0472": {
       "name": "Touch Func. in Shooting",
       "inactive_if": {
@@ -9766,71 +9991,6 @@
         }
       ]
     },
-    "global:0x01d6": {
-      "name": "File Format (one slot)"
-    },
-    "global:0x01d8": {
-      "name": "RAW File Type (one slot)"
-    },
-    "global:0x01da": {
-      "name": "JPEG/HEIF Quality (one slot)"
-    },
-    "global:0x01dc": {
-      "name": "JPEG/HEIF Quality (one slot, copy)"
-    },
-    "global:0x01de": {
-      "name": "JPEG/HEIF Image Size (one slot)"
-    },
-    "global:0x01e0": {
-      "name": "JPEG/HEIF Image Size (one slot, copy)"
-    },
-    "global:0x01e2": {
-      "name": "File Format (Slot 1)"
-    },
-    "global:0x01e4": {
-      "name": "RAW File Type (Slot 1)"
-    },
-    "global:0x01e6": {
-      "name": "JPEG/HEIF Quality (Slot 1)"
-    },
-    "global:0x01e8": {
-      "name": "JPEG/HEIF Quality (Slot 1, copy)"
-    },
-    "global:0x01ea": {
-      "name": "JPEG/HEIF Image Size (Slot 1)"
-    },
-    "global:0x01ec": {
-      "name": "JPEG/HEIF Image Size (Slot 1, copy)"
-    },
-    "global:0x01ee": {
-      "name": "File Format (Slot 2)"
-    },
-    "global:0x01f0": {
-      "name": "RAW File Type (Slot 2)"
-    },
-    "global:0x01f2": {
-      "name": "JPEG/HEIF Quality (Slot 2)"
-    },
-    "global:0x01f4": {
-      "name": "JPEG/HEIF Quality (Slot 2, copy)"
-    },
-    "global:0x01f6": {
-      "name": "JPEG/HEIF Image Size (Slot 2)"
-    },
-    "global:0x01f8": {
-      "name": "JPEG/HEIF Image Size (Slot 2, copy)"
-    },
-    "global:0x01fc": {
-      "name": "Movie File Format"
-    },
-    "global:0x1816": {
-      "name": "Movie file format is HD (flag)",
-      "note": "Written with Movie File Format (0x01fc): 1 under XAVC S HD and XAVC S-I HD, 8 under 4K formats."
-    },
-    "global:0x1a52": {
-      "name": "Rec Frame Rate (active format)",
-      "note": "The frame rate of the active movie format, written with Rec Frame Rate and with Movie File Format."
-    },
     "global:0x028a": {
       "name": "Color Space",
       "inactive_when": {
@@ -9969,95 +10129,6 @@
           "Stills"
         ]
       }
-    },
-    "set:0x00c8": {
-      "name": "Finder Frame Rate (memory sets)"
-    },
-    "global:0x049e": {
-      "name": "Shutter When Pwr OFF",
-      "group": "Shutter When Pwr OFF"
-    },
-    "global:0x03d3": {
-      "name": "Cnct. while Power OFF",
-      "group": "Cnct. while Power OFF"
-    },
-    "global:0x12de": {
-      "name": "Wi-Fi Connect",
-      "group": "Wi-Fi Connect"
-    },
-    "global:0x0076": {
-      "name": "Bluetooth Function",
-      "group": "Bluetooth Function"
-    },
-    "global:0x03fd": {
-      "name": "Bluetooth Function",
-      "group": "Bluetooth Function"
-    },
-    "global:0x03f5": {
-      "name": "Bluetooth Rmt Ctrl",
-      "group": "Bluetooth Rmt Ctrl"
-    },
-    "global:0x007d": {
-      "name": "Airplane Mode",
-      "group": "Airplane Mode"
-    },
-    "global:0x03fe": {
-      "name": "Airplane Mode",
-      "group": "Airplane Mode"
-    },
-    "global:0x048b": {
-      "name": "USB LUN Setting",
-      "group": "USB LUN Setting"
-    },
-    "global:0x048c": {
-      "name": "USB Power Supply",
-      "tab": "",
-      "group": "USB Power Supply"
-    },
-    "global:0x0238": {
-      "name": "Unknown (follows NTSC/PAL)",
-      "tab": "",
-      "group": "NTSC/PAL Selector"
-    },
-    "global:0x0403": {
-      "name": "Custom Key/Dial Set. / Front dial @4.229.218",
-      "group": "Custom Key/Dial Set. / Front dial @4.229.218"
-    },
-    "global:0x0407": {
-      "name": "Custom Key/Dial Set. / Rear Dial R @4.229.322",
-      "group": "Custom Key/Dial Set. / Rear Dial R @4.229.322"
-    },
-    "global:0x0413": {
-      "name": "Custom Key/Dial Set. / Multi-Slc Center Btn @1.key.0",
-      "group": "Custom Key/Dial Set. / Multi-Slc Center Btn @1.key.0"
-    },
-    "global:0x041d": {
-      "name": "Custom Key/Dial Set. / movie: Front dial @4.229.218",
-      "group": "Custom Key/Dial Set. / movie: Front dial @4.229.218"
-    },
-    "global:0x0421": {
-      "name": "Custom Key/Dial Set. / movie: Rear Dial R @4.229.322",
-      "group": "Custom Key/Dial Set. / movie: Rear Dial R @4.229.322"
-    },
-    "global:0x042d": {
-      "name": "Custom Key/Dial Set. / movie: Multi-Slc Center Btn @1.key.0",
-      "group": "Custom Key/Dial Set. / movie: Multi-Slc Center Btn @1.key.0"
-    },
-    "global:0x045b[2]": {
-      "name": "My Dial Settings / Front dial / 3",
-      "group": "My Dial Settings / Front dial / 3"
-    },
-    "global:0x0461[0]": {
-      "name": "My Dial Settings / Rear Dial R @448,248",
-      "group": "My Dial Settings / Rear Dial R @448,248"
-    },
-    "global:0x0461[1]": {
-      "name": "My Dial Settings / Rear Dial R @516,248",
-      "group": "My Dial Settings / Rear Dial R @516,248"
-    },
-    "global:0x0461[2]": {
-      "name": "My Dial Settings / Rear Dial R @588,248",
-      "group": "My Dial Settings / Rear Dial R @588,248"
     }
   },
   "NEW_RECORDS": {
@@ -10559,28 +10630,124 @@
       "note": ""
     },
     "global:0x134e": {
-      "$ref": "#/FILTER_FLAGS/global:0x134e"
+      "like": "global:0x1370",
+      "name": "Playback Filter Condition: Date (box)",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ],
+      "note": "The box of the Date condition on the Playback Filter Condition screen: choosing a value ticks it, Enter on the ticked box unticks it and keeps the value."
     },
     "global:0x1378": {
-      "$ref": "#/FILTER_FLAGS/global:0x1378"
+      "like": "global:0x1370",
+      "name": "Playback Filter Condition: Date never set",
+      "values": [
+        [
+          0,
+          "Set once"
+        ],
+        [
+          1,
+          "Never set"
+        ]
+      ],
+      "note": "1 until a value is first chosen for the Date condition, 0 from then on whatever the box. A settings file sets it."
     },
     "global:0x134f": {
-      "$ref": "#/FILTER_FLAGS/global:0x134f"
+      "like": "global:0x1370",
+      "name": "Playback Filter Condition: Folder (box)",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ],
+      "note": "The box of the Folder condition on the Playback Filter Condition screen: choosing a value ticks it, Enter on the ticked box unticks it and keeps the value."
     },
     "global:0x1379": {
-      "$ref": "#/FILTER_FLAGS/global:0x1379"
+      "like": "global:0x1370",
+      "name": "Playback Filter Condition: Folder never set",
+      "values": [
+        [
+          0,
+          "Set once"
+        ],
+        [
+          1,
+          "Never set"
+        ]
+      ],
+      "note": "1 until a value is first chosen for the Folder condition, 0 from then on whatever the box. A settings file sets it."
     },
     "global:0x1351": {
-      "$ref": "#/FILTER_FLAGS/global:0x1351"
+      "like": "global:0x1370",
+      "name": "Playback Filter Condition: Still Image File Format (box)",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ],
+      "note": "The box of the Still Image File Format condition on the Playback Filter Condition screen: choosing a value ticks it, Enter on the ticked box unticks it and keeps the value."
     },
     "global:0x137b": {
-      "$ref": "#/FILTER_FLAGS/global:0x137b"
+      "like": "global:0x1370",
+      "name": "Playback Filter Condition: Still Image File Format never set",
+      "values": [
+        [
+          0,
+          "Set once"
+        ],
+        [
+          1,
+          "Never set"
+        ]
+      ],
+      "note": "1 until a value is first chosen for the Still Image File Format condition, 0 from then on whatever the box. A settings file sets it."
     },
     "global:0x1352": {
-      "$ref": "#/FILTER_FLAGS/global:0x1352"
+      "like": "global:0x1370",
+      "name": "Playback Filter Condition: Movie File Format (box)",
+      "values": [
+        [
+          0,
+          "Not ticked"
+        ],
+        [
+          1,
+          "Ticked"
+        ]
+      ],
+      "note": "The box of the Movie File Format condition on the Playback Filter Condition screen: choosing a value ticks it, Enter on the ticked box unticks it and keeps the value."
     },
     "global:0x137c": {
-      "$ref": "#/FILTER_FLAGS/global:0x137c"
+      "like": "global:0x1370",
+      "name": "Playback Filter Condition: Movie File Format never set",
+      "values": [
+        [
+          0,
+          "Set once"
+        ],
+        [
+          1,
+          "Never set"
+        ]
+      ],
+      "note": "1 until a value is first chosen for the Movie File Format condition, 0 from then on whatever the box. A settings file sets it."
     },
     "global:0x1371": {
       "like": "global:0x1370",
@@ -15679,7 +15846,7 @@
       "live_only": true
     }
   },
-  "FRAME_PROOFS": {
+  "HAND_PROOFS": {
     "set:0x0196": {
       "values": [
         [
@@ -18496,128 +18663,6 @@
         ]
       ],
       "note": "4 under NTSC and 3 under PAL: follows NTSC/PAL Selector (live global record only; set:0x0238 is Memory slot filled)."
-    }
-  },
-  "FILTER_FLAGS": {
-    "global:0x134e": {
-      "like": "global:0x1370",
-      "name": "Playback Filter Condition: Date (box)",
-      "values": [
-        [
-          0,
-          "Not ticked"
-        ],
-        [
-          1,
-          "Ticked"
-        ]
-      ],
-      "note": "The box of the Date condition on the Playback Filter Condition screen: choosing a value ticks it, Enter on the ticked box unticks it and keeps the value."
-    },
-    "global:0x1378": {
-      "like": "global:0x1370",
-      "name": "Playback Filter Condition: Date never set",
-      "values": [
-        [
-          0,
-          "Set once"
-        ],
-        [
-          1,
-          "Never set"
-        ]
-      ],
-      "note": "1 until a value is first chosen for the Date condition, 0 from then on whatever the box. A settings file sets it."
-    },
-    "global:0x134f": {
-      "like": "global:0x1370",
-      "name": "Playback Filter Condition: Folder (box)",
-      "values": [
-        [
-          0,
-          "Not ticked"
-        ],
-        [
-          1,
-          "Ticked"
-        ]
-      ],
-      "note": "The box of the Folder condition on the Playback Filter Condition screen: choosing a value ticks it, Enter on the ticked box unticks it and keeps the value."
-    },
-    "global:0x1379": {
-      "like": "global:0x1370",
-      "name": "Playback Filter Condition: Folder never set",
-      "values": [
-        [
-          0,
-          "Set once"
-        ],
-        [
-          1,
-          "Never set"
-        ]
-      ],
-      "note": "1 until a value is first chosen for the Folder condition, 0 from then on whatever the box. A settings file sets it."
-    },
-    "global:0x1351": {
-      "like": "global:0x1370",
-      "name": "Playback Filter Condition: Still Image File Format (box)",
-      "values": [
-        [
-          0,
-          "Not ticked"
-        ],
-        [
-          1,
-          "Ticked"
-        ]
-      ],
-      "note": "The box of the Still Image File Format condition on the Playback Filter Condition screen: choosing a value ticks it, Enter on the ticked box unticks it and keeps the value."
-    },
-    "global:0x137b": {
-      "like": "global:0x1370",
-      "name": "Playback Filter Condition: Still Image File Format never set",
-      "values": [
-        [
-          0,
-          "Set once"
-        ],
-        [
-          1,
-          "Never set"
-        ]
-      ],
-      "note": "1 until a value is first chosen for the Still Image File Format condition, 0 from then on whatever the box. A settings file sets it."
-    },
-    "global:0x1352": {
-      "like": "global:0x1370",
-      "name": "Playback Filter Condition: Movie File Format (box)",
-      "values": [
-        [
-          0,
-          "Not ticked"
-        ],
-        [
-          1,
-          "Ticked"
-        ]
-      ],
-      "note": "The box of the Movie File Format condition on the Playback Filter Condition screen: choosing a value ticks it, Enter on the ticked box unticks it and keeps the value."
-    },
-    "global:0x137c": {
-      "like": "global:0x1370",
-      "name": "Playback Filter Condition: Movie File Format never set",
-      "values": [
-        [
-          0,
-          "Set once"
-        ],
-        [
-          1,
-          "Never set"
-        ]
-      ],
-      "note": "1 until a value is first chosen for the Movie File Format condition, 0 from then on whatever the box. A settings file sets it."
     }
   },
   "VALUE_FIXES": [

@@ -62,8 +62,8 @@ def test_the_a1_hand_tables_name_both_pairs_and_the_lower_end_by_its_name():
     same sets; the file fits its JSON Schema."""
     T = hand_tables.load(A1, evidence=False)
     assert T.LIMIT_PAIRS == A1_PAIRS
-    assert [T.RECORD_FIXES[k]["name"] for k in LOWERS] == ["ISO Range Limit (lower)"] * 3
-    assert [T.RECORD_FIXES[k]["name"] for k in UPPERS] == ["ISO Range Limit (upper)"] * 3
+    assert [T.SETTING_OVERRIDES[k]["name"] for k in LOWERS] == ["ISO Range Limit (lower)"] * 3
+    assert [T.SETTING_OVERRIDES[k]["name"] for k in UPPERS] == ["ISO Range Limit (upper)"] * 3
     for lower, e in A1_PAIRS.items():
         lo, up = PUB_BY[lower], PUB_BY[e["upper"]]
         assert lo["values"] == up["values"] and len(lo["values"]) > 2, lower

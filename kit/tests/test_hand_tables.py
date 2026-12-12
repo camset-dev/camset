@@ -65,13 +65,13 @@ def test_a_made_up_camera_runs_the_plain_pass_with_its_own_tables(monkeypatch, t
                         got.append(tables))
     generic.generic_main(definitions.path(CAM), Path("/nowhere") / CAM / "kit2_pass2", False)
     (tables,) = got
-    assert (sorted(tables.KEEP_LABELS), tables.NOT_OFFERED, tables.FRAME_PROOFS) == (["global:0x0001"], [], {})
+    assert (sorted(tables.KEEP_LABELS), tables.NOT_OFFERED, tables.HAND_PROOFS) == (["global:0x0001"], [], {})
 
 
 def test_the_a1_iis_tables_are_in_the_shapes_the_writer_reads():
     """The a1 II's file read without evidence: key lists are sets, rows tuple-keyed dicts in the file's order, a
-    reason a (kind, day, why) tuple, a not-offered mark's table a tuple, the orientation pattern compiled, and each of
-    FILTER_FLAGS' entries NEW_RECORDS' own object, first in NEW_RECORDS as the file lists them."""
+    reason a (kind, day, why) tuple, a not-offered mark's table a tuple, the orientation pattern compiled, and every
+    entry under its canonical table name."""
     T = hand_tables.load(A1, evidence=False)
     assert T.HAND_EVIDENCE is None
     assert isinstance(T.KEEP_LABELS, set) and isinstance(T.COPY_MODES_UNKNOWN, frozenset)
@@ -79,14 +79,13 @@ def test_the_a1_iis_tables_are_in_the_shapes_the_writer_reads():
     assert T.VALUE_FIXES[("global:0x118b", 1)] == "Time-lapse" and T.FRAME_STEPS[("Large", "Custom 1")] == (56, 38)
     assert all(isinstance(v, tuple) and len(v) == 3 and v[1] is None for v in T.UNPROVED.values())
     assert T.NEW_LIKE["global:0x0b63"] == ("global:0x0b65", "ISO Range Limit (upper)")
-    assert T.LATE_COPY[0x16bd].startswith(" The second copy of this box") and isinstance(T.COPY_MODES, tuple)
+    assert T.DEFERRED_WRITE_NOTES[0x16bd].startswith(" The second copy of this box") and isinstance(T.COPY_MODES, tuple)
     assert T.NOT_OFFERED[0]["table"] == ("Custom Key/Dial Set.", "Dial/Wheel")
     assert T.PICKER_LISTS["Fn Menu (Playback)"]["table"] == ("Fn Menu Settings (playback)", None)
     assert T.ORIENTED.search("Focus Area [Switch V/H AF Area = AF Point + AF Area, camera grip up]")[1] == "grip up"
     assert T.ORIENTED.search("Focus Area [Switch V/H AF Area = AF Point + AF Area, camera grip down, Vertical Display "
                              "Off]")[1] == "grip down"
-    assert all(T.NEW_RECORDS[k] is e for k, e in T.FILTER_FLAGS.items())
-    assert list(T.NEW_RECORDS)[:len(T.FILTER_FLAGS)] == list(T.FILTER_FLAGS)
+    assert len(T.NEW_RECORDS) >= 28
     assert set(vars(T)) == set(hand_tables.TABLES) | {"HAND_EVIDENCE"}
 
 
@@ -102,7 +101,7 @@ def test_the_shipped_file_holds_no_key_and_no_row_twice():
             return dict(pairs)
         doc = json.loads(p.read_text(encoding="utf-8"), object_pairs_hook=once)
         assert twice == [], (p.name, twice)
-        for name in ("CAROUSEL", "VALUE_FIXES", "PP7_VALUES", "FRAME_STEPS"):
+        for name in ("CAROUSEL", "VALUE_FIXES", "EXTRA_VALUES", "FRAME_STEPS"):
             rows = [tuple(r[:2]) for r in doc.get(name) or []]
             assert len(rows) == len(set(rows)), (p.name, name)
         hand_tables.read(p, p.parent.name)              # and the reader takes it
@@ -136,7 +135,7 @@ DEEP = 100000                      # deeper than Python's parser follows
 
 @pytest.mark.parametrize("text, words", [
     # a key or a row twice, another camera, an unknown table, not JSON
-    ('{"camera": "ILCE-0X0_fw1.00", "RECORD_FIXES": {"global:0x0001": {"name": "A"}, "global:0x0001": {"name": "B"}}}',
+    ('{"camera": "ILCE-0X0_fw1.00", "SETTING_OVERRIDES": {"global:0x0001": {"name": "A"}, "global:0x0001": {"name": "B"}}}',
      "'global:0x0001' is there twice"),
     (j(CAROUSEL=[["global:0x0001", 1, "A"], ["global:0x0001", 1, "B"]]), "CAROUSEL holds ('global:0x0001', 1) twice"),
     (j(KEEP_LABELS=["global:0x0001", "global:0x0001"]), "KEEP_LABELS holds 'global:0x0001' twice"),
@@ -151,7 +150,7 @@ DEEP = 100000                      # deeper than Python's parser follows
      "nested deeper than the reader follows"),
     # a table of the wrong JSON type: refused, never iterated as another (a string as a list of its letters)
     (j(NEW_LIKE=[]), "NEW_LIKE is not in its shape: the table is an array, not an object"),
-    (j(LATE_COPY=["x"]), "LATE_COPY is not in its shape: the table is an array, not an object"),
+    (j(DEFERRED_WRITE_NOTES=["x"]), "DEFERRED_WRITE_NOTES is not in its shape: the table is an array, not an object"),
     (j(UNPROVED=[]), "UNPROVED is not in its shape: the table is an array, not an object"),
     (j(NOT_OFFERED={"global:0x0001": NOT_OFFERED}), "NOT_OFFERED is not in its shape: the table is an object, not an array"),
     (j(KEEP_LABELS="abc"), "KEEP_LABELS is not in its shape: the table is a string, not an array"),
@@ -160,7 +159,7 @@ DEEP = 100000                      # deeper than Python's parser follows
     (j(CAROUSEL={"global:0x0001": {"1": "A"}}), "CAROUSEL is not in its shape: the table is an object, not an array"),
     (j(FRAME_STEPS={"Standard": {}}), "FRAME_STEPS is not in its shape: the table is an object, not an array"),
     (j(ZONE={"0": "Centre"}), "ZONE is not in its shape: the table is an object, not an array"),
-    (j(RECORD_FIXES=[]), "RECORD_FIXES is not in its shape: the table is an array, not an object"),
+    (j(SETTING_OVERRIDES=[]), "SETTING_OVERRIDES is not in its shape: the table is an array, not an object"),
     (j(ISO_TABLE=["global:0x0334"]), "ISO_TABLE is not in its shape: the table is an array, not a string"),
     (j(MY_MENU_EMPTY="(empty)"), "MY_MENU_EMPTY is not in its shape: the table is a string, not an object"),
     # an entry or an item of the wrong type, or without a field the writer reads
@@ -175,19 +174,19 @@ DEEP = 100000                      # deeper than Python's parser follows
     (j(COPY_MODES=["Stills"]), "COPY_MODES is not in its shape: item 0 is a string, not an array"),
     (j(NEW_LIKE={"global:0x0001": ["global:0x0002", "A"]}), "'global:0x0001' is an array, not an object"),
     (j(NEW_LIKE={"global:0x0001": {"name": "A"}}), "NEW_LIKE is not in its shape: 'global:0x0001' has no 'like'"),
-    (j(LATE_COPY={"5821": "x"}), "LATE_COPY is not in its shape: '5821' is not a record id"),
-    (j(LATE_COPY={"0x16bd": 1}), "LATE_COPY is not in its shape: '0x16bd' is a whole number, not a string"),
+    (j(DEFERRED_WRITE_NOTES={"5821": "x"}), "DEFERRED_WRITE_NOTES is not in its shape: '5821' is not a record id"),
+    (j(DEFERRED_WRITE_NOTES={"0x16bd": 1}), "DEFERRED_WRITE_NOTES is not in its shape: '0x16bd' is a whole number, not a string"),
     (j(CAROUSEL=[["global:0x0001", "1", "A"]]), "row 0 is ['global:0x0001', '1', 'A'], not [key, value, label]"),
     (j(CAROUSEL=["global:0x0001"]), "row 0 is 'global:0x0001', not [key, value, label]"),
     (j(VALUE_FIXES=[["global:0x0001", True, "A"]]), "VALUE_FIXES is not in its shape: row 0 is"),
     (j(FRAME_STEPS=[["Standard", "Spot M", 30]]), "FRAME_STEPS is not in its shape: row 0 is"),
-    (j(FRAME_PROOFS={"global:0x0001": "A note."}), "FRAME_PROOFS is not in its shape: 'global:0x0001' is a string"),
-    (j(FRAME_PROOFS={"global:0x0001": {"values": []}}), "FRAME_PROOFS is not in its shape: 'global:0x0001' has no 'note'"),
-    (j(FRAME_PROOFS={"global:0x0001": {"note": "N.", "values": [[0, "A", 1]]}}),
+    (j(HAND_PROOFS={"global:0x0001": "A note."}), "HAND_PROOFS is not in its shape: 'global:0x0001' is a string"),
+    (j(HAND_PROOFS={"global:0x0001": {"values": []}}), "HAND_PROOFS is not in its shape: 'global:0x0001' has no 'note'"),
+    (j(HAND_PROOFS={"global:0x0001": {"note": "N.", "values": [[0, "A", 1]]}}),
      "'global:0x0001''s 'values'[0] is [0, 'A', 1], not a [code, name] pair"),
     (j(NEW_RECORDS={"global:0x0001": {k: v for k, v in ENTRY.items() if k != "values"}}), "'global:0x0001' has no 'values'"),
-    (j(FILTER_FLAGS={"global:0x0001": {**ENTRY, "like": 3}}), "'global:0x0001''s 'like' is a whole number, not a string"),
-    (j(HOLD_TABLES={"global:0x0001": {"live": "global:0x0002", "mirror": "40"}}), "'mirror' is a string, not a whole number or null"),
+    (j(NEW_RECORDS={"global:0x0001": {**ENTRY, "like": 3}}), "'global:0x0001''s 'like' is a whole number, not a string"),
+    (j(CUSTOM_SHOOT_COPIES={"global:0x0001": {"live": "global:0x0002", "mirror": "40"}}), "'mirror' is a string, not a whole number or null"),
     (j(VIDEO_SYSTEM_VALUES={"global:0x0001": {"NTSC": []}}), "'global:0x0001' has no 'PAL'"),
     (j(ZONE=[[0, "Centre"], ["1", "Up"]]), "ZONE is not in its shape: the table[1] is ['1', 'Up'], not a [code, name] pair"),
     (j(COPIES={"global:0x0001": "global:0x0002"}), "COPIES is not in its shape: 'global:0x0001' is a string, not an array"),
@@ -281,22 +280,17 @@ DEEP = 100000                      # deeper than Python's parser follows
     (j(MY_MENU_EMPTY={"label": "(empty)", "line": "An empty place stores {x}."}), "holds a brace that is not {code}"),
     (j(MY_MENU_EMPTY={"label": "(empty)", "line": "Stores {code.__class__}."}), "holds a brace that is not {code}"),
     (j(MY_MENU_EMPTY={"label": "(empty)", "line": "Stores {code}}."}), "holds a brace that is not {code}"),
-    # a $ref only ever a NEW_RECORDS entry naming FILTER_FLAGS' entry of the same key
-    (j(NEW_RECORDS={"global:0x0002": {"$ref": "#/FILTER_FLAGS/global:0x0001"}}, FILTER_FLAGS={"global:0x0001": ENTRY}),
-     "a $ref there is only ever FILTER_FLAGS' entry of the same key"),
-    (j(NEW_RECORDS={"global:0x0001": {"$ref": "#/FILTER_FLAGS/global:0x0001"}}), "FILTER_FLAGS must hold it"),
-    (j(FILTER_FLAGS={"global:0x0001": {"$ref": "#/NEW_RECORDS/global:0x0001"}}),
-     "FILTER_FLAGS is not in its shape: 'global:0x0001' is a $ref, which only a NEW_RECORDS entry may be"),
-    (j(RECORD_FIXES={"global:0x0001": {"$ref": "#/FILTER_FLAGS/global:0x0001"}}), "is a $ref, which only a NEW_RECORDS"),
+    (j(SETTING_OVERRIDES={"global:0x0001": {"name": "A", "grey_in": ["Movie"]}}),
+     "holds grey rule 'grey_in', which belongs in GREY_RULES, not SETTING_OVERRIDES"),
+    (j(NEW_RECORDS={"global:0x0001": {"$ref": "#/FILTER_FLAGS/global:0x0001"}}), "'global:0x0001' has no 'like'"),
 ])
 def test_a_tables_file_that_does_not_fit_is_refused_in_plain_words(monkeypatch, tmp_path, text, words):
     """A key or a row twice, another camera's file, a table the kit does not know, a file that is not JSON (NaN and
     Infinity too) or nests past what the parser follows, a table or an entry of the wrong JSON type (never a string
     iterated as a list of its letters) or without a field the writer reads, a pattern or a replacement that does not
-    compile, My Menu's empty line with a field other than {code}, a $ref anywhere but a NEW_RECORDS entry naming
-    FILTER_FLAGS' entry of the same key: refused as the file is read, before the writer trips on it, nothing read, the
-    file and the table named and what was expected said; a SystemExit with no traceback, and a ValueError for a caller
-    that reports and goes on."""
+    compile, My Menu's empty line with a field other than {code}, or grey rules inside SETTING_OVERRIDES: refused as
+    the file is read, before the writer trips on it, nothing read, the file and the table named and what was expected
+    said; a SystemExit with no traceback, and a ValueError for a caller that reports and goes on."""
     p = a_camera(monkeypatch, tmp_path, text)
     with pytest.raises(hand_tables.Refused) as got:
         hand_tables.load(CAM)
@@ -350,37 +344,33 @@ def test_my_menus_empty_line_takes_the_code_as_text(monkeypatch):
 
 def test_the_hand_evidence_is_put_back_into_the_tables_read_from_the_file(monkeypatch, tmp_path):
     """load() puts the camera's hand evidence back once the tables are in their shapes: a note's evidence after the
-    note, once on an entry FILTER_FLAGS and NEW_RECORDS share though both tables carry it, a reason's day into its
-    tuple, a not-offered mark's evidence by its key, a proof's fields into a FRAME_PROOFS entry; load(evidence=False)
-    leaves them out, and evidence for an entry the file lacks is refused."""
+    note, a reason's day into its tuple, a not-offered mark's evidence by its key, a proof's fields into a HAND_PROOFS
+    entry; load(evidence=False) leaves them out, and evidence for an entry the file lacks is refused."""
     entry = {"like": "global:0x0003", "name": "A box", "values": [[0, "Not ticked"], [1, "Ticked"]], "note": "A box."}
     a_camera(monkeypatch, tmp_path, {
-        "FILTER_FLAGS": {"global:0x0001": entry},
-        "NEW_RECORDS": {"global:0x0001": {"$ref": "#/FILTER_FLAGS/global:0x0001"},
+        "NEW_RECORDS": {"global:0x0001": entry,
                         "global:0x0002": {"like": "global:0x0003", "name": "B", "values": [], "note": ""}},
-        "FRAME_PROOFS": {"global:0x0002": {"note": "What B holds."}},
+        "HAND_PROOFS": {"global:0x0002": {"note": "What B holds."}},
         "UNPROVED": {"global:0x0004": ["state", None, "A working value."]},
         "NOT_OFFERED": [{"key": "global:0x0005", "values": [3], "walk": "^Row$", "why": "Not on the list.", "menu": "Row"}]})
     evidence = hand_evidence.path(CAM)
     evidence.write_text(json.dumps({"hand_format": hand_evidence.FORMAT, "camera": CAM, "tables": {
-        "FILTER_FLAGS": {"global:0x0001": {"note+": "(seen, 2026-01-02)"}},
         "NEW_RECORDS": {"global:0x0001": {"note+": "(seen, 2026-01-02)"}},
-        "FRAME_PROOFS": {"global:0x0002": {"proved": [0], "run": "kit2_x", "date": "2026-01-02", "menu": "Row"}},
+        "HAND_PROOFS": {"global:0x0002": {"proved": [0], "run": "kit2_x", "date": "2026-01-02", "menu": "Row"}},
         "UNPROVED": {"global:0x0004": {"1": "2026-01-02"}},
         "NOT_OFFERED": {"0": {"$key": "global:0x0005", "evidence": "walked whole"}}}}), encoding="utf-8")
     got = hand_tables.load(CAM)
     assert evidence == got.HAND_EVIDENCE
-    assert got.NEW_RECORDS["global:0x0001"] is got.FILTER_FLAGS["global:0x0001"]
-    assert got.FILTER_FLAGS["global:0x0001"]["note"] == "A box. (seen, 2026-01-02)"
-    assert got.FRAME_PROOFS["global:0x0002"] == {"note": "What B holds.", "proved": [0], "run": "kit2_x",
-                                                 "date": "2026-01-02", "menu": "Row"}
+    assert got.NEW_RECORDS["global:0x0001"]["note"] == "A box. (seen, 2026-01-02)"
+    assert got.HAND_PROOFS["global:0x0002"] == {"note": "What B holds.", "proved": [0], "run": "kit2_x",
+                                                "date": "2026-01-02", "menu": "Row"}
     assert got.UNPROVED["global:0x0004"] == ("state", "2026-01-02", "A working value.")
     assert got.NOT_OFFERED[0]["evidence"] == "walked whole"
     public = hand_tables.load(CAM, evidence=False)
-    assert public.HAND_EVIDENCE is None and public.FILTER_FLAGS["global:0x0001"]["note"] == "A box."
+    assert public.HAND_EVIDENCE is None and public.NEW_RECORDS["global:0x0001"]["note"] == "A box."
     assert hand_evidence.public_tables(CAM)["UNPROVED"] == {"global:0x0004": ("state", None, "A working value.")}
     hand_evidence.path(CAM).write_text(json.dumps({"hand_format": hand_evidence.FORMAT, "camera": CAM, "tables": {
-        "FRAME_PROOFS": {"global:0x0099": {"run": "kit2_x"}}}}), encoding="utf-8")
+        "HAND_PROOFS": {"global:0x0099": {"run": "kit2_x"}}}}), encoding="utf-8")
     with pytest.raises(ValueError, match="no entry 'global:0x0099'"):
         hand_tables.load(CAM)
 
@@ -455,7 +445,7 @@ def test_a_sentence_the_tables_repeat_is_said_alike_in_every_note(group):
     each repeated sentence again in every note of its group: they stay word for word alike, the Zone places' values are
     ZONE, and each group's count is the camera's."""
     keys, marker = REPEATED[group]
-    fp = hand_tables.load(A1, evidence=False).FRAME_PROOFS
+    fp = hand_tables.load(A1, evidence=False).HAND_PROOFS
     tails = {fp[k]["note"][fp[k]["note"].index(marker):] if marker else fp[k]["note"] for k in keys}
     assert len(tails) == 1, (group, tails)
     if "Zone" in group:
@@ -541,3 +531,20 @@ def test_my_menu_slot_names_and_menu_codes():
     assert by_key["global:0x0503"]["menu_code"] == 999
     keys = list(by_key["global:0x02f5"].keys())
     assert keys.index("menu_code") == keys.index("count") + 1
+
+
+@pytest.mark.parametrize("legacy_name, sample", [
+    ("RECORD_FIXES", {"global:0x0001": {"name": "A"}}),
+    ("FRAME_PROOFS", {"global:0x0001": {"note": "Hand proof."}}),
+    ("FILTER_FLAGS", {"global:0x0001": ENTRY}),
+    ("PP7_VALUES", [["global:0x0001", 9, "Extra"]]),
+    ("EV_DOWN_FROM_20", ["global:0x0001"]),
+    ("HOLD_TABLES", {"global:0x0001": {"live": "global:0x0002", "mirror": None}}),
+    ("HOLD_BRACKET_COPIES", {"global:0x0001": "global:0x0002"}),
+    ("LATE_COPY", {"0x0001": " Deferred note."}),
+])
+def test_removed_legacy_hand_table_names_are_refused(monkeypatch, tmp_path, legacy_name, sample):
+    """Clean break: deprecated legacy hand_tables names are refused by the reader."""
+    a_camera(monkeypatch, tmp_path, {legacy_name: sample})
+    with pytest.raises(hand_tables.Refused, match=f"the kit knows no table '{legacy_name}'"):
+        hand_tables.load(CAM, evidence=False)

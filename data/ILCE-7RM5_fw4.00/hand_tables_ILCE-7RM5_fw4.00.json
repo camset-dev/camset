@@ -464,7 +464,7 @@
       "note": "The exposure mode the memory recalls: P 1, A 2, S 3 and M 4, as the ILCE-1M2 numbers them. Written when the slot is registered; a settings file sets it, and the dial's recall follows it, not the registration-only record 0x0f00."
     }
   },
-  "FRAME_PROOFS": {
+  "HAND_PROOFS": {
     "global:0x0053": {
       "note": "Picture Profile: 0 is Off, 1 to 11 are PP1 to PP11. Choosing a profile writes 0x0053, 0x0e9c and 0x0e9e alike, and nothing else.",
       "values": [
@@ -977,7 +977,7 @@
     "● 3 (Slow)": "3 (Slow)",
     "●8 (Fast)": "8 (Fast)"
   },
-  "RECORD_FIXES": {
+  "SETTING_OVERRIDES": {
     "global:0x01dd": {
       "name": "JPEG or HEIF (1st record)",
       "note": "Written with JPEG/HEIF Switch (0x01cf): 1 under JPEG, 2 under HEIF(4:2:0) and HEIF(4:2:2) alike (every download the camera wrote agrees). The a1 II keeps File Format (Slot 1) and (Slot 2) at the like place (0x01e6, 0x01f2), with RAW 0 there; 0 is not seen on this body."
@@ -1132,7 +1132,9 @@
       "name": "Recognition Target",
       "tab": "Focus",
       "group": "Subject Recognition"
-    },
+    }
+  },
+  "GREY_RULES": {
     "global:0x027f": {
       "name": "Long Exposure NR",
       "inactive_when": {

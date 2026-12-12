@@ -668,7 +668,7 @@ def test_the_writer_stops_on_a_main_tile_that_shows_an_expert_only_setting(tmp_p
     said = str(e.value.code)
     assert f"camera_{key}.json" in said and "tile 'Numerator' shows set:0x0180@290" in said and "take the key off the tile" in said
     # on no row, or on Camera Set. Memory's row given by hand (HAND_PLACES), which counts as none
-    assert "it stands on no camera row" in said and "its name holds 'numerator'" in said and "RECORD_FIXES" in said
+    assert "it stands on no camera row" in said and "its name holds 'numerator'" in said and "SETTING_OVERRIDES" in said
 
 
 def _test_camera(tmp_path, monkeypatch, tiles=()):

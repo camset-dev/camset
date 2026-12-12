@@ -23,8 +23,9 @@ DAY_OR_RUN = re.compile(r"\b20\d\d-\d\d-\d\d\b|kit2_|runs[/\\]|\.(?:DAT|png|jpg)
 EVIDENCE_KEYS = {"run", "date", "proved", "sampled", "linear", "allowance", "evidence", "files"}
 # what the hand evidence may hold, by table: evidence only, so no public fact hides in the private file either
 # (a note's evidence is its suffix, "note+": hand_evidence never replaces a public note)
-EVIDENCE_FIELDS = {"FRAME_PROOFS": {"note+", "proved", "sampled", "linear", "run", "date", "menu", "allowance"},
-                   "NEW_RECORDS": {"note+"}, "FILTER_FLAGS": {"note+"}, "RECORD_FIXES": {"note+", "looks"},
+EVIDENCE_FIELDS = {"HAND_PROOFS": {"note+", "proved", "sampled", "linear", "run", "date", "menu", "allowance"},
+                   "NEW_RECORDS": {"note+"},
+                   "SETTING_OVERRIDES": {"note+"}, "GREY_RULES": {"looks"},
                    "NOT_OFFERED": {"$key", "$values", "evidence", "files"}, "VIDEO_SYSTEM_VALUES": {"evidence"},
                    "PICKER_LISTS": {"evidence"}, "KEEPS_APART": {"$setting", "evidence", "untick"},
                    "FRAME_TRAVEL": {"evidence"}, "LIMIT_PAIRS": {"evidence"},
@@ -74,10 +75,10 @@ def test_the_schema_refuses_a_hand_proofs_evidence_in_an_entry():
     check = jsonschema.Draft202012Validator(schema)
     doc = json.loads(datafiles.hand_tables_file(paths.A1II).read_text(encoding="utf-8"))
     check.validate(doc)
-    for name, key, field, value in (("FRAME_PROOFS", "set:0x019a", "run", "x"), ("FRAME_PROOFS", "set:0x019a", "proved", [0]),
-                                    ("FRAME_PROOFS", "global:0x0052", "allowance", "x"),
-                                    ("FRAME_PROOFS", "global:0x0018", "linear", True),
-                                    ("RECORD_FIXES", "global:0x0df2", "note+", "x"),
+    for name, key, field, value in (("HAND_PROOFS", "set:0x019a", "run", "x"), ("HAND_PROOFS", "set:0x019a", "proved", [0]),
+                                    ("HAND_PROOFS", "global:0x0052", "allowance", "x"),
+                                    ("HAND_PROOFS", "global:0x0018", "linear", True),
+                                    ("SETTING_OVERRIDES", "global:0x0df2", "note+", "x"),
                                     ("NEW_RECORDS", "set:0x023c", "date", "x"), ("NOT_OFFERED", 0, "evidence", "x"),
                                     ("NOT_OFFERED", 0, "files", ["a.DAT"]), ("UNPROVED", "global:0x0c46", 1, "x"),
                                     ("MY_MENU_EMPTY", None, "line+", "x"), ("VIDEO_SYSTEM_VALUES", "global:0x0202",
@@ -108,8 +109,8 @@ def test_the_hand_evidence_schema_takes_evidence_and_nothing_else():
     empty = {"$schema": hand_evidence.SCHEMA_REF, "hand_format": hand_evidence.FORMAT, "camera": "ILCE-0X0_fw1.00",
              "tables": {}}
     check.validate(empty)
-    for bad in ({**empty, "tables": {"FRAME_PROOFS": {"global:0x0001": {"name": "A"}}}},
-                {**empty, "tables": {"RECORD_FIXES": {"global:0x0001": {"note": "A whole note."}}}},
+    for bad in ({**empty, "tables": {"HAND_PROOFS": {"global:0x0001": {"name": "A"}}}},
+                {**empty, "tables": {"SETTING_OVERRIDES": {"global:0x0001": {"note": "A whole note."}}}},
                 {**empty, "tables": {"KEEPS_APART": {"global:0x0001": {"0": {"untick_sets": 0}}}}},
                 {**empty, "tables": {"KEEPS_APART": {"global:0x0001": {"first": {"evidence": "x"}}}}},
                 {**empty, "tables": {"KEEP_LABELS": {}}}, {**empty, "hand_format": 1},
@@ -125,17 +126,17 @@ def test_without_its_evidence_a_table_says_what_the_camera_is_and_nothing_of_how
     monkeypatch.setattr(definitions, "EVIDENCE_DIR", tmp_path)
     T = hand_tables.load(paths.A1II)
     assert T.HAND_EVIDENCE is None and vars(hand_tables.load(paths.A1II, evidence=False)) == vars(T)
-    assert {k: set(fp) - {"note", "values"} for k, fp in T.FRAME_PROOFS.items() if set(fp) - {"note", "values"}} == {}
+    assert {k: set(fp) - {"note", "values"} for k, fp in T.HAND_PROOFS.items() if set(fp) - {"note", "values"}} == {}
     assert not [m["key"] for m in T.NOT_OFFERED if {"evidence", "files"} & set(m)]
     assert not [k for k, e in T.VIDEO_SYSTEM_VALUES.items() if set(e) - {"NTSC", "PAL"}]
     assert {date for _, date, _ in T.UNPROVED.values()} == {None}
-    notes = [fp["note"] for fp in T.FRAME_PROOFS.values()] + [T.MY_MENU_EMPTY["line"]]
-    notes += [e.get("note") or "" for table in (T.NEW_RECORDS, T.RECORD_FIXES) for e in table.values()]
+    notes = [fp["note"] for fp in T.HAND_PROOFS.values()] + [T.MY_MENU_EMPTY["line"]]
+    notes += [e.get("note") or "" for table in (T.NEW_RECORDS, T.SETTING_OVERRIDES, T.GREY_RULES) for e in table.values()]
     assert not [n for n in notes if DAY_OR_RUN.search(n)]
     # the same keys, in the same order, as with the evidence put back: the evidence adds to entries, never makes one
     assert not [name for name, e in T.PICKER_LISTS.items() if "evidence" in e]
-    for name in ("FRAME_PROOFS", "NEW_RECORDS", "RECORD_FIXES", "NOT_OFFERED", "VIDEO_SYSTEM_VALUES", "UNPROVED",
-                 "PICKER_LISTS"):
+    for name in ("HAND_PROOFS", "NEW_RECORDS", "SETTING_OVERRIDES", "GREY_RULES", "NOT_OFFERED", "VIDEO_SYSTEM_VALUES",
+                 "UNPROVED", "PICKER_LISTS"):
         mine, theirs = getattr(T, name), getattr(whole, name)
         assert (list(mine) if isinstance(mine, dict) else len(mine)) == \
             (list(theirs) if isinstance(theirs, dict) else len(theirs)), name

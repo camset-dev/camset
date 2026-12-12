@@ -177,8 +177,8 @@ def test_cli_list_stop_file_and_subprocess_aggregation(tmp_path, monkeypatch, ca
             sub_dir.mkdir(parents=True, exist_ok=True)
             (sub_dir / "draft_grey_rules.json").write_text(
                 json.dumps({
-                    "RECORD_FIXES": {"global:0x116a": {"inactive_when": {"record": 0x046C, "name": "Touch Operation", "values": [0], "unlock": 1, "unlock_label": "On"}}},
-                    "evidence": {"RECORD_FIXES": {"global:0x116a": {"looks": [{"run": sub_dir.name, "line": 1, "mode": "Stills", "drawn": "grey", "blocker": 0, "kit_set": ["mode", "blocker"]}]}}},
+                    "GREY_RULES": {"global:0x116a": {"inactive_when": {"record": 0x046C, "name": "Touch Operation", "values": [0], "unlock": 1, "unlock_label": "On"}}},
+                    "evidence": {"GREY_RULES": {"global:0x116a": {"looks": [{"run": sub_dir.name, "line": 1, "mode": "Stills", "drawn": "grey", "blocker": 0, "kit_set": ["mode", "blocker"]}]}}},
                     "unmatched_targets": {},
                     "problems": {},
                 }),
@@ -201,7 +201,7 @@ def test_cli_list_stop_file_and_subprocess_aggregation(tmp_path, monkeypatch, ca
     assert "--sweep" in called[1][0] and "--hdmi" in called[1][0]
 
     agg = json.loads((stop_dir / "draft_grey_rules.json").read_text(encoding="utf-8"))
-    assert "global:0x116a" in agg["RECORD_FIXES"]
+    assert "global:0x116a" in agg["GREY_RULES"]
     assert len(agg["cross_mode_shoot_mode_looks"]) == 1
 
     # EXIT_UNRESTORED must propagate cleanly

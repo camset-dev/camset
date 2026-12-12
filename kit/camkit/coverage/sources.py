@@ -39,7 +39,7 @@ class Sources:
         self.camera = camera
         self.definition = {}
         self.hand = {}
-        self.hand_proved = {}       # FRAME_PROOFS private proved values per key: {key: set[int]}
+        self.hand_proved = {}       # HAND_PROOFS private proved values per key: {key: set[int]}
         self.camera_file = {}
         self.help_rows = []
         self.looks = []             # [(line, look)]
@@ -121,8 +121,9 @@ def load_sources(camera: str, *, public: bool = False, definition: Path = None, 
         if hand_p.exists():
             he = _read_json(hand_p)
             if isinstance(he, dict) and he.get("camera") == camera:
-                fp_ev = (he.get("tables") or {}).get("FRAME_PROOFS") or {}
-                public_fp = src.hand.get("FRAME_PROOFS") or {}
+                tabs = he.get("tables") or {}
+                fp_ev = tabs.get("HAND_PROOFS") or {}
+                public_fp = src.hand.get("HAND_PROOFS") or {}
                 for k, entry in fp_ev.items():
                     if k in public_fp and isinstance(entry, dict) and isinstance(entry.get("proved"), list) and entry["proved"]:
                         src.hand_proved[k] = set(entry["proved"])

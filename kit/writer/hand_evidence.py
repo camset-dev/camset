@@ -61,7 +61,7 @@ def path(camera: str) -> Path:
 
 
 SCHEMA_REF = "../../schemas/hand-evidence.schema.json"      # the "$schema" the file names, from private/evidence/
-# the tables whose entries the hand evidence completes in the definition: a FRAME_PROOFS entry's hand proof (its values
+# the tables whose entries the hand evidence completes in the definition: a HAND_PROOFS entry's hand proof (its values
 # or sample, run, day and menu rows), an UNPROVED reason's day, what shows a NOT_OFFERED mark, how a PICKER_LISTS
 # picker's list was walked whole (without it the list is not cut), what proved a KEEPS_APART entry (without it the entry,
 # or its untick_sets, is not written), what measured a FRAME_TRAVEL entry (without it the entry is not written). A
@@ -69,8 +69,8 @@ SCHEMA_REF = "../../schemas/hand-evidence.schema.json"      # the "$schema" the 
 # SCREEN_PANES is deliberately absent: its entries state camera facts (which record is a two-pane screen's master,
 # which pane a member proved by another route shows), the same for every mapper of that model and firmware, and the
 # writer applies them whatever the evidence file holds (writer/fromdata.py with_screens), so none is lost without it.
-# A pane taken from the evidence paths' own grammar is a FRAME_PROOFS entry's evidence, and FRAME_PROOFS is here.
-COMPLETES = ("FRAME_PROOFS", "UNPROVED", "NOT_OFFERED", "PICKER_LISTS", "KEEPS_APART", "FRAME_TRAVEL")
+# A pane taken from the evidence paths' own grammar is a HAND_PROOFS entry's evidence, and HAND_PROOFS is here.
+COMPLETES = ("HAND_PROOFS", "UNPROVED", "NOT_OFFERED", "PICKER_LISTS", "KEEPS_APART", "FRAME_TRAVEL")
 
 
 def missing(camera: str, found, tables: dict) -> str | None:
@@ -200,11 +200,12 @@ def plain_problems(doc: dict, camera: str, tables: dict) -> list:
     The words name where, never what: a "$values" that does not match is said so, not shown."""
     out = schema_problems(doc, "hand-evidence")
     for name, patch in ((doc.get("tables") or {}) if isinstance(doc.get("tables"), dict) else {}).items():
-        table = tables.get(name)
         if name == "MY_MENU_EMPTY":
+            table = tables.get(name)
             if isinstance(patch, dict) and "line+" in patch and not table:
                 out.append(f"{name}: \"line+\" for an empty MY_MENU_EMPTY table")
             continue
+        table = tables.get(name)
         if table is None or not isinstance(patch, dict):
             continue                                     # a table it does not know: the schema's line says so
         marks = {}                                       # setting key -> how many marks the table gives it
@@ -328,8 +329,7 @@ def _same(old, new) -> bool:
 
 
 def _suffixed(old, add, where: str) -> str:
-    """The public string `old` and the evidence `add` after it, one space between (`add` alone after an empty one);
-    once: an entry two tables share (FILTER_FLAGS' and NEW_RECORDS') gets it from both, and keeps one copy."""
+    """The public string `old` and the evidence `add` after it, one space between (`add` alone after an empty one)."""
     if not isinstance(old, str) or not isinstance(add, str):
         raise ValueError(f"{where}: adds to a string only")
     if old == add or old.endswith(f" {add}"):

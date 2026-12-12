@@ -493,7 +493,7 @@ def test_hand_label_and_value_fixes_applied_to_base_and_overlay(tmp_path, monkey
     table_data = hand_tables.empty()
     table_data["LABEL_FIXES"] = {"ISO50": "ISO 50"}
     table_data["VALUE_FIXES"] = {("global:0x0012", 1): "JPEG Fine"}
-    table_data["RECORD_FIXES"] = {
+    table_data["SETTING_OVERRIDES"] = {
         "global:0x032d": {"name": "ISO", "tab": "Shooting", "group": "Exposure"},
         "global:0x0099": {"name": "Draft ISO", "tab": "Shooting", "group": "Should Not Change"},
     }
@@ -546,7 +546,7 @@ def test_hand_grey_rules_applied_only_to_proved_targets_and_blockers(tmp_path, m
     table_data = hand_tables.empty()
     proved_rule = {"record": 0x0053, "name": "Picture Profile", "values": [1], "unlock": 0, "unlock_label": "Off"}
     unproved_rule = {"record": 0x048f, "name": "Rec. Media", "values": [1], "unlock": 0, "unlock_label": "On"}
-    table_data["RECORD_FIXES"] = {
+    table_data["GREY_RULES"] = {
         "global:0x036a": {"name": "Creative Look", "inactive_when": proved_rule},
         "global:0x027f": {"name": "Long Exposure NR", "inactive_when": None},
         "global:0x0280": {"name": "BlockedByDraft", "inactive_when": unproved_rule},
@@ -608,7 +608,7 @@ def test_cli_refresh_hand_fixes_without_overlay(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(definitions, "camera_file", lambda _k: cam_path)
     table_data = hand_tables.empty()
     rule = {"record": 0x0053, "name": "Picture Profile", "values": [1], "unlock": 0, "unlock_label": "Off"}
-    table_data["RECORD_FIXES"] = {"global:0x036a": {"name": "Creative Look", "inactive_when": rule}}
+    table_data["GREY_RULES"] = {"global:0x036a": {"name": "Creative Look", "inactive_when": rule}}
     monkeypatch.setattr(hand_tables, "load", lambda _k, evidence=True: hand_tables.Tables(**table_data, HAND_EVIDENCE=None))
 
     base = _doc([

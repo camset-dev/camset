@@ -32,7 +32,7 @@ STATUSES = (
                                            "setting or inferred is not said; the private form, which reads the proof's "
                                            "names, says which (docs/decisions/0025)."),
     ("proved by hand", "A hand-table fact with hand evidence: the owner set it by hand and the kit diffed the camera's "
-                       "downloads before and after (a FRAME_PROOFS entry the definition does not carry yet, or a hand "
+                       "downloads before and after (a HAND_PROOFS entry the definition does not carry yet, or a hand "
                        "look that changed records)."),
     ("sampled", "A number scale proved by samples not on one line (sampled.linear null): its values are derived, not "
                 "all chosen (privately those its proof names \"sampled\", publicly those it lists). A row, when every "

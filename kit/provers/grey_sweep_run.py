@@ -745,9 +745,10 @@ def aggregate_draft_rules(run_root: Path, run_name: str, mode_name: str, schedul
                     sub = json.loads(draft_f.read_text(encoding="utf-8"))
                 except (OSError, ValueError):
                     continue
-                for k, v in (sub.get("RECORD_FIXES") or {}).items():
+                for k, v in (sub.get("GREY_RULES") or {}).items():
                     combined_fixes[k] = v
-                for k, v in ((sub.get("evidence") or {}).get("RECORD_FIXES") or {}).items():
+                ev_part = sub.get("evidence") or {}
+                for k, v in (ev_part.get("GREY_RULES") or {}).items():
                     combined_looks[k] = v
                 for k, v in (sub.get("unmatched_targets") or {}).items():
                     combined_unmatched[k] = v
@@ -777,8 +778,8 @@ def aggregate_draft_rules(run_root: Path, run_name: str, mode_name: str, schedul
     out = {
         "mode": mode_name,
         "run": run_name,
-        "RECORD_FIXES": combined_fixes,
-        "evidence": {"RECORD_FIXES": combined_looks},
+        "GREY_RULES": combined_fixes,
+        "evidence": {"GREY_RULES": combined_looks},
         "unmatched_targets": combined_unmatched,
         "undecoded_blockers": combined_undecoded,
         "unverified_candidates": combined_unverified,
@@ -1068,7 +1069,7 @@ def main(argv: list[str] | None = None) -> int:
     write_json(run.dir / "draft_grey_rules.json", aggregated, indent=1)
     print(
         f"wrote {paths.shown(run.dir / 'draft_grey_rules.json')}: "
-        f"{len(aggregated['RECORD_FIXES'])} draft rule setting(s), "
+        f"{len(aggregated['GREY_RULES'])} draft rule setting(s), "
         f"{len(aggregated['unmatched_targets'])} unmatched, "
         f"{len(aggregated['cross_mode_shoot_mode_looks'])} cross-mode shoot-mode look(s)",
         flush=True,

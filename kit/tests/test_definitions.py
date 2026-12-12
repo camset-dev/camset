@@ -2909,8 +2909,8 @@ def test_a_hold_takes_the_live_table_when_every_proof_fits(monkeypatch):
                "values": [[v, f"{(v - 20) / 4:+.1f} EV"] for v in range(0, 41, 4)]}
     hold_ev = {"key": "global:0x0bf9[0]", "name": "Exposure Comp.", "values": [[v, "hand"] for v in range(0, 41, 4)]}
     by_key = {s["key"]: s for s in (live_iso, hold_iso, live_ev, hold_ev)}
-    monkeypatch.setattr(S, "HOLD_TABLES", {"global:0x0c01[0]": {"live": "global:0x0334", "mirror": None},
-                                           "global:0x0bf9[0]": {"live": "global:0x0340", "mirror": 40}})
+    monkeypatch.setattr(S, "CUSTOM_SHOOT_COPIES", {"global:0x0c01[0]": {"live": "global:0x0334", "mirror": None},
+                                                   "global:0x0bf9[0]": {"live": "global:0x0340", "mirror": 40}})
     report = [{"row": "hold 1 > ISO", "records": {"global:0x0c01[0]": {"proved": {"ISO AUTO": 0, "ISO 50": 2}, "notes": []}}},
               {"row": "hold 1 > EV", "records": {"global:0x0bf9[0]": {"proved": {"+4.0": 4, "‡0.0": 20}, "notes": []}}}]
     proved = {"global:0x0334": {0, 2, 4, 5, 6}, "global:0x0c01[0]": {0, 2}, "global:0x0340": {20},
@@ -3523,9 +3523,9 @@ def test_registered_af_areas_carry_no_hand_proof():
     evidence: twelve records, none with a proof of the table's own (their proof is the report's), every name standing
     against the lines' labels (KEEP_LABELS)."""
     import schema_update as S
-    reg_note = hand_tables.load(A1, evidence=False).FRAME_PROOFS["global:0x0e7a"]["note"]
-    reg = [k for k, fp in S.FRAME_PROOFS.items() if fp["note"].startswith(reg_note)]
-    assert len(reg) == 12 and all("proved" not in S.FRAME_PROOFS[k] for k in reg) and set(reg) <= S.KEEP_LABELS
+    reg_note = hand_tables.load(A1, evidence=False).HAND_PROOFS["global:0x0e7a"]["note"]
+    reg = [k for k, fp in S.HAND_PROOFS.items() if fp["note"].startswith(reg_note)]
+    assert len(reg) == 12 and all("proved" not in S.HAND_PROOFS[k] for k in reg) and set(reg) <= S.KEEP_LABELS
 
 
 @needs_evidence
@@ -3535,8 +3535,8 @@ def test_registered_af_areas_are_proved_by_their_proof_lines_alone(tmp_path, mon
     once listed that no proof line credits goes, and their names stand against the lines' labels (KEEP_LABELS). A
     record left out of the report keeps the proof it has. Made-up report."""
     import schema_update as S
-    reg = [k for k, fp in S.FRAME_PROOFS.items() if fp.get("menu") == "AF Area Registration On, Fn held on the shooting screen"]
-    assert len(reg) == 12 and all("proved" not in S.FRAME_PROOFS[k] for k in reg) and set(reg) <= S.KEEP_LABELS
+    reg = [k for k, fp in S.HAND_PROOFS.items() if fp.get("menu") == "AF Area Registration On, Fn held on the shooting screen"]
+    assert len(reg) == 12 and all("proved" not in S.HAND_PROOFS[k] for k in reg) and set(reg) <= S.KEEP_LABELS
     row = "AF Area Registration On, Fn held on the shooting screen [made-up state]"
     report = A1_REPORT + [{"row": row, "options": 1, "notices": [], "kinds": ["list"], "records": {
         "global:0x0e76": {"verdict": "agrees", "schema_name": "x", "proved": {"Tracking: Wide": 0}, "linear": None,
@@ -3756,7 +3756,7 @@ def frame_notes(T) -> dict:
     """The public notes the frame steps live in, from the hand tables `T` read without evidence: the spot's point
     note (its frame positions part, "point"), a vertical point's ("vertical"), a Custom box's place note ("box") and a
     box copy's ("copy")."""
-    fp = T.FRAME_PROOFS
+    fp = T.HAND_PROOFS
     return {"point": fp["set:0x019c"]["note"], "vertical": fp["set:0x01c0"]["note"], "box": fp["set:0x1327"]["note"],
             "copy": fp["set:0x1333"]["note"]}
 
@@ -3803,22 +3803,22 @@ def test_the_frame_steps_come_from_one_table_in_the_public_files():
     entry = log[log.index("- The notes of the ILCE-1M2's focus point"):]
     entry = entry[:entry.index("\n- ")]
     assert facts["point"] in notes["point"] and facts["point"] in notes["vertical"] and facts["box"] in notes["box"]
-    assert facts["all"] in amt_note and facts["all"] in row and facts["all"] in T.FRAME_PROOFS["global:0x03a3"]["note"]
+    assert facts["all"] in amt_note and facts["all"] in row and facts["all"] in T.HAND_PROOFS["global:0x03a3"]["note"]
     written = {k: PUB_BY[k] for k in FRAMEPOS + boxes + ["global:0x03a3"] if k in PUB_BY}
     for k, s in written.items():
         want = "all" if k == "global:0x03a3" else "box" if k in boxes else "point" if k not in FRAMEPOS[:6] else None
         assert want is None or facts[want] in s["note"], k
     for k in FRAMEPOS[6:] + boxes:                     # and as the hand tables say them
         want = "box" if k in boxes else "point"
-        assert facts[want] in T.FRAME_PROOFS[k]["note"], k
+        assert facts[want] in T.HAND_PROOFS[k]["note"], k
     # how far each Custom box's step is known across its sizes: each note that gives it says so, in the same words
     for k in boxes + ["global:0x03a3"]:
-        assert BOX_STEP_SIZE in T.FRAME_PROOFS[k]["note"], k
-    assert not [k for k in FRAMEPOS if BOX_STEP_SIZE in T.FRAME_PROOFS[k]["note"]]
+        assert BOX_STEP_SIZE in T.HAND_PROOFS[k]["note"], k
+    assert not [k for k in FRAMEPOS if BOX_STEP_SIZE in T.HAND_PROOFS[k]["note"]]
     assert row.index(facts["all"]) < row.index(BOX_STEP_SIZE)     # and the model page's row, after its steps
-    for text in (notes["point"], notes["vertical"], amt_note, row, T.FRAME_PROOFS["global:0x03a3"]["note"]):
+    for text in (notes["point"], notes["vertical"], amt_note, row, T.HAND_PROOFS["global:0x03a3"]["note"]):
         assert LARGE_SPOT in text, text
-    assert CENTRE in amt_note and CENTRE in T.FRAME_PROOFS["global:0x03a3"]["note"]
+    assert CENTRE in amt_note and CENTRE in T.HAND_PROOFS["global:0x03a3"]["note"]
     assert "twice Standard's" not in amt_note and "twice Standard's" not in row
     forbidden = re.compile(r"\b(?:edge|limit|travel|near|side|stood|further)\b|\b(?:stop|short|border|boundar|clamp|corner)\w*"
                            r"|\b(?:less|more) than\b|on the way|from the centre", re.I)
@@ -3830,7 +3830,7 @@ def test_the_frame_steps_come_from_one_table_in_the_public_files():
         return re.sub(geometry, "", text)
     texts = [*notes.values(), amt_note, row, entry]
     texts += [s["note"] for k, s in written.items() if k not in FRAMEPOS[:6]]
-    texts += [T.FRAME_PROOFS[k]["note"] for k in FRAMEPOS[6:] + boxes]
+    texts += [T.HAND_PROOFS[k]["note"] for k in FRAMEPOS[6:] + boxes]
     for text in texts:
         assert not re.search(r"\d", bare(text)) and not forbidden.search(text), (bare(text), text)
     for text in (notes["point"], notes["box"]):
@@ -3838,8 +3838,8 @@ def test_the_frame_steps_come_from_one_table_in_the_public_files():
     assert "a step AF Frame Move Amt sets, under Standard the same for Spot S, M, L and XL and Expand Spot and smaller for Spot XS" in notes["point"]
     assert "differ" not in notes["box"] and "moving with the presses" in notes["box"] and "moved Custom 1's box" in notes["box"]
     assert "Spot XS's step is smaller than Spot M's across (and, under Large, up and down too)" in entry
-    assert not {"values", "proved", "sampled", "run", "date"} & set(S.FRAME_PROOFS["global:0x03a3"])
-    assert "global:0x03a3" not in S.by_lines_of(S.FRAME_PROOFS)
+    assert not {"values", "proved", "sampled", "run", "date"} & set(S.HAND_PROOFS["global:0x03a3"])
+    assert "global:0x03a3" not in S.by_lines_of(S.HAND_PROOFS)
 
 
 @needs_evidence
@@ -3864,22 +3864,22 @@ def test_tonights_hand_tables_hold_proofs_only():
     remote = {"global:0x0051": 16, "global:0x03c4": 16, "global:0x12c8": 6, "global:0x0479": 16, "global:0x0052": 5,
               "global:0x0c89": 5, "global:0x047d": 5}
     for k, n in remote.items():
-        assert set(S.FRAME_PROOFS[k]) <= {"note", "allowance"}, k        # no values, no proof: the report's stand
-        assert "every value since proved on the camera by the kit" in S.FRAME_PROOFS[k]["note"], k
+        assert set(S.HAND_PROOFS[k]) <= {"note", "allowance"}, k        # no values, no proof: the report's stand
+        assert "every value since proved on the camera by the kit" in S.HAND_PROOFS[k]["note"], k
         p = by_key[k]["proved"]
         assert (p["run"] == "kit2_pass2" or (k == "global:0x0479" and p.get("run") and not p.get("by_hand"))) and p["values"] == list(range(n)), k
         assert not {"sampled", "inferred"} & set(p), k
         assert set(p["names"]) == {str(v) for v in range(n)}, k
         assert set(p["names"].values()) <= {"vision model", "two readers", "one reader"}, k
-        assert not re.search(r"on (?:that|one) line|factory", S.FRAME_PROOFS[k]["note"]), k
+        assert not re.search(r"on (?:that|one) line|factory", S.HAND_PROOFS[k]["note"]), k
     for k in ("global:0x0052", "global:0x0c89", "global:0x047d"):
         assert [lab for _, lab in by_key[k]["values"]] == ["-2", "-1", "±0", "+1", "+2"], k
-        named = [int(code) for code in re.findall(r"[-+±]?\d+ (?:was|is) (\d+)", S.FRAME_PROOFS[k]["note"])]
-        assert named == [0, 4], (k, S.FRAME_PROOFS[k]["note"])           # the ends only, no value a round held
+        named = [int(code) for code in re.findall(r"[-+±]?\d+ (?:was|is) (\d+)", S.HAND_PROOFS[k]["note"])]
+        assert named == [0, 4], (k, S.HAND_PROOFS[k]["note"])           # the ends only, no value a round held
     for k in ("global:0x0c89", "global:0x047d"):
-        assert "opens only with the finder in use" in S.FRAME_PROOFS[k]["note"], k
-    assert S.FRAME_PROOFS["global:0x0052"]["allowance"].startswith("the owner allowed Monitor Brightness remotely")
-    assert S.FRAME_PROOFS["global:0x0c89"]["allowance"].startswith("the owner allowed Viewfinder Bright. remotely")
+        assert "opens only with the finder in use" in S.HAND_PROOFS[k]["note"], k
+    assert S.HAND_PROOFS["global:0x0052"]["allowance"].startswith("the owner allowed Monitor Brightness remotely")
+    assert S.HAND_PROOFS["global:0x0c89"]["allowance"].startswith("the owner allowed Viewfinder Bright. remotely")
     framepos = ["set:0x019a", "set:0x0f0b", "set:0x0f0d", "set:0x0f2c", "set:0x0f2e", "set:0x0f30", "set:0x019c",
                 "set:0x019e", "set:0x01be", "set:0x01c0", "set:0x01c2", "set:0x01c4", "set:0x01c6", "set:0x01c8"]
     T = hand_tables.load(A1, evidence=False)              # the public tables: the facts, no runs
@@ -3893,7 +3893,7 @@ def test_tonights_hand_tables_hold_proofs_only():
     for phrase in facts.values():
         assert set(re.findall(r"\d+", phrase.replace("Custom 1", ""))) <= steps, phrase
     # each sentence where it belongs, word for word
-    amt_note = S.FRAME_PROOFS["global:0x03a3"]["note"]
+    amt_note = S.HAND_PROOFS["global:0x03a3"]["note"]
     row = next(ln for ln in (ROOT / "docs" / "models" / "ILCE-1M2_fw4.00.md").read_text(encoding="utf-8").splitlines()
                if ln.startswith("| Focus frame position |"))
     log = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
@@ -3917,24 +3917,24 @@ def test_tonights_hand_tables_hold_proofs_only():
             text = text.replace(phrase, "")
         return re.sub(geometry, "", text)
     texts = [*notes.values(), amt_note, row, entry]
-    texts += [S.FRAME_PROOFS[k]["note"] for k in framepos[6:] + list(boxes)]
+    texts += [S.HAND_PROOFS[k]["note"] for k in framepos[6:] + list(boxes)]
     texts += [f"{s['note']} ({s.get('note_evidence', '')})" for k, s in written.items() if k not in framepos[:6]]
     for text in texts:
         assert not re.search(r"\d", bare(text)) and not forbidden.search(text), (bare(text), text)
     # the public notes (the hand tables file) say the facts; the runs that show them are the hand evidence's, put back
-    # into the entries' notes (S.FRAME_PROOFS: the spot's point records, a Custom box's place)
+    # into the entries' notes (S.HAND_PROOFS: the spot's point records, a Custom box's place)
     for text in (notes["point"], notes["box"]):
         assert "AF Frame Move Amt Standard" in text and "kit2_" not in text, text
-    for text in (S.FRAME_PROOFS["set:0x019c"]["note"], S.FRAME_PROOFS[next(iter(boxes))]["note"]):
+    for text in (S.HAND_PROOFS["set:0x019c"]["note"], S.HAND_PROOFS[next(iter(boxes))]["note"]):
         assert "AF Frame Move Amt Standard" in text and "kit2_framepos_amt" in text, text
     assert ("a step AF Frame Move Amt sets, under Standard the same for Spot S, M, L and XL and Expand Spot and smaller for Spot XS"
-            in notes["point"]) and "led to each of the nine places" in S.FRAME_PROOFS["set:0x019a"]["note"]
+            in notes["point"]) and "led to each of the nine places" in S.HAND_PROOFS["set:0x019a"]["note"]
     assert "differ" not in notes["box"] and "moving with the presses" in notes["box"]
     assert "moved Custom 1's box" in notes["box"] and "Spot XS's step is smaller than Spot M's across (and, under Large, up and down too)" in entry
     # AF Frame Move Amt's note is a note only, its evidence a sentence of its own: its proof stays the report's (pass
     # 2's, by the menu), merged with the definition's (by_lines_of takes it not)
-    assert not {"values", "proved", "sampled", "run", "date"} & set(S.FRAME_PROOFS["global:0x03a3"])
-    assert "global:0x03a3" not in S.by_lines_of(S.FRAME_PROOFS)
+    assert not {"values", "proved", "sampled", "run", "date"} & set(S.HAND_PROOFS["global:0x03a3"])
+    assert "global:0x03a3" not in S.by_lines_of(S.HAND_PROOFS)
     # the public note, then its evidence after it (the hand evidence's "note+"), and in the definition the public note
     # alone, its evidence apart (note_evidence)
     assert ". (set by the menu and measured through Stills slot 1's registrations, runs kit2_framepos_amt and " \
@@ -3946,13 +3946,13 @@ def test_tonights_hand_tables_hold_proofs_only():
         proof = by_key["global:0x03a3"]["proved"]
         assert proof["values"] == [0, 1] and "AF Frame Move Amt" in proof["menu"] and proof["run"] == "kit2_pass2"
     for k in framepos:
-        assert S.FRAME_PROOFS[k]["allowance"] == "the owner allowed Camera Set. Memory remotely, 2026-11-09", k
+        assert S.HAND_PROOFS[k]["allowance"] == "the owner allowed Camera Set. Memory remotely, 2026-11-09", k
         if k in by_key:
             assert "the owner allowed Camera Set. Memory remotely, 2026-11-09" in by_key[k]["note_evidence"], k
-    assert S.FRAME_PROOFS["global:0x12e1"]["proved"] == [0, 1, 2]
+    assert S.HAND_PROOFS["global:0x12e1"]["proved"] == [0, 1, 2]
     assert len(boxes) == 26 and all(info["like"] == "set:0x019c" for info in boxes.values())
     for k in boxes:
-        fp = S.FRAME_PROOFS[k]
+        fp = S.HAND_PROOFS[k]
         assert fp["sampled"] == 2 and fp["run"] == "kit2_framepos" and "Custom box" in fp["menu"], k
         assert facts["box"] in fp["note"], k        # the steps a press moved, no place (checked above)
     for k in boxes:
@@ -3964,7 +3964,7 @@ def test_tonights_hand_tables_hold_proofs_only():
 
 
 def test_a_note_only_hand_table_entry_leaves_the_definitions_proof_to_be_merged():
-    """by_lines_of: a FRAME_PROOFS entry that lists values but gives no proof (the Registered AF area records) is proved
+    """by_lines_of: a HAND_PROOFS entry that lists values but gives no proof (the Registered AF area records) is proved
     by the report's lines alone; one with a note only (AF Frame Move Amt's, 2026-11-09) or with its own proof is not,
     so the proof a definition holds for it is merged with the report's (kept_proof): a value a counted line still
     wrote that a later report fails to show is kept, an old menu row never is."""
@@ -3973,9 +3973,9 @@ def test_a_note_only_hand_table_entry_leaves_the_definitions_proof_to_be_merged(
     made_up = {"a": {"note": "x", "values": [[0, "A"]], "menu": "M"}, "b": {"note": "y", "allowance": "z"},
                "c": {"note": "x", "values": [[0, "A"]], "proved": [0]}, "d": {"note": "x", "sampled": 2}}
     assert S.by_lines_of(made_up) == {"a"}
-    real = S.by_lines_of(S.FRAME_PROOFS)
+    real = S.by_lines_of(S.HAND_PROOFS)
     assert "global:0x03a3" not in real and {"global:0x0e7a", "global:0x0f8c"} <= real
-    assert all("values" in S.FRAME_PROOFS[k] for k in real)
+    assert all("values" in S.HAND_PROOFS[k] for k in real)
     old = {"run": "kit2_x", "date": "2026-01-02", "menu": ["Row", "Row [Movie mode]"], "values": [0, 1]}
     new = {"run": "kit2_x", "date": "2026-01-03", "menu": ["Row"], "values": [1]}
     kept, said = kept_proof(old, new, written=frozenset({0, 1}))
@@ -3987,7 +3987,7 @@ def test_the_base_look_copies_say_one_note_and_take_their_names_from_the_look_in
     entries of the a1 II's hand tables: one note, said again in each entry, word for word what the definition says,
     and no values of their own (the a1 II's pass names them by 0x0cbe's list as it writes); their hand proofs, the
     values the camera writes there, are the hand evidence's."""
-    fp = hand_tables.load(A1, evidence=False).FRAME_PROOFS
+    fp = hand_tables.load(A1, evidence=False).HAND_PROOFS
     looks = [k for k in fp if k.startswith(("global:0x0f9b[", "global:0x0fbb["))]
     assert looks == [f"global:{arr}[{i}]" for arr in ("0x0f9b", "0x0fbb") for i in range(18)]
     assert len({fp[k]["note"] for k in looks}) == 1 and not [k for k in looks if set(fp[k]) != {"note"}]
@@ -3997,15 +3997,16 @@ def test_the_base_look_copies_say_one_note_and_take_their_names_from_the_look_in
 
 
 def test_the_published_definition_carries_every_record_fix_and_no_reason_the_tables_do_not_give():
-    """What the a1 II's hand tables say of a record is what its published definition says: every RECORD_FIXES field but
-    the note (a note's evidence apart) word for word (0x0f24's range among them), and every reason
+    """What the a1 II's hand tables say of a record is what its published definition says: every SETTING_OVERRIDES and
+    GREY_RULES field but the note (a note's evidence apart) word for word (0x0f24's range among them), and every reason
     no proof can reach a setting is an UNPROVED entry's or the PP7-PP9 rule's, the one its own pass still applies by
     group."""
     T = hand_tables.load(A1, evidence=False)
-    assert {k: {f: (PUB_BY[k].get(f), v) for f, v in fix.items() if f != "note" and PUB_BY[k].get(f) != v}
-            for k, fix in T.RECORD_FIXES.items() if k not in PUB_BY or
-            any(PUB_BY[k].get(f) != v for f, v in fix.items() if f != "note")} == {}
-    assert T.RECORD_FIXES["global:0x0f24"]["range"] == PUB_BY["global:0x0f24"]["range"] == [0, 639]
+    for table in (T.SETTING_OVERRIDES, T.GREY_RULES):
+        assert {k: {f: (PUB_BY[k].get(f), v) for f, v in fix.items() if f != "note" and PUB_BY[k].get(f) != v}
+                for k, fix in table.items() if k not in PUB_BY or
+                any(PUB_BY[k].get(f) != v for f, v in fix.items() if f != "note")} == {}
+    assert T.SETTING_OVERRIDES["global:0x0f24"]["range"] == PUB_BY["global:0x0f24"]["range"] == [0, 639]
     pp = ("Picture Profile PP7", "Picture Profile PP8", "Picture Profile PP9")
     assert [s["key"] for s in PUB["settings"] if s.get("unproved_reason") and s["key"] not in T.UNPROVED
             and s.get("group") not in pp] == []
@@ -4098,7 +4099,7 @@ def test_the_a1_pass_puts_its_tables_on_the_look_copies_and_the_record_fixes(alt
     FRAME_PROOFS note, and puts a RECORD_FIXES range on its record (0x0f24), saying the range, never a name that
     changes to itself."""
     said, by, _ = altered_a1_run
-    fp = hand_tables.load(A1, evidence=False).FRAME_PROOFS
+    fp = hand_tables.load(A1, evidence=False).HAND_PROOFS
     looks = [k for k in by if k.startswith(("global:0x0f9b[", "global:0x0fbb["))]
     assert len(looks) == 36 and all(by[k]["values"] == by["global:0x0cbe[10]"]["values"] for k in looks)
     assert all(by[k]["note"] == fp[k]["note"] for k in looks)
@@ -4126,7 +4127,7 @@ def test_the_a1_pass_writes_grey_in_and_inactive_if_and_takes_a_nulled_rule_out(
     inactive_if since). Made-up entries and looks on the altered pass."""
     import schema_update as S
     both = ("mode", "blocker")
-    rf = S.RECORD_FIXES
+    rf = S.GREY_RULES
     monkeypatch.setitem(rf, "global:0x02e9", dict(rf["global:0x02e9"], grey_in=["S&Q", "Time-lapse"], looks=[
         grey_look("S&Q", "grey", help="shoot mode"), grey_look("Time-lapse", "grey", help="shoot mode"),
         grey_look("Movie", "white")]))
@@ -4151,7 +4152,7 @@ def test_the_a1_pass_stops_on_a_grey_entry_its_looks_do_not_prove(monkeypatch):
     definition, naming the entry and the side missing (the plain pass stops alike: hand_facts.grey_look_gaps). Made-up
     entry; a look, so nothing is written."""
     import schema_update as S
-    monkeypatch.setitem(S.RECORD_FIXES, "global:0x02e9", dict(S.RECORD_FIXES["global:0x02e9"], grey_in=["S&Q"],
+    monkeypatch.setitem(S.GREY_RULES, "global:0x02e9", dict(S.GREY_RULES["global:0x02e9"], grey_in=["S&Q"],
                                                               looks=[grey_look("S&Q", "grey", help="none")]))
     monkeypatch.setattr(S, "HAND_EVIDENCE", Path("/nowhere") / "made-up hand evidence")
     monkeypatch.setattr(S, "RUN_ROOT", Path("/nowhere") / A1)
@@ -4182,13 +4183,13 @@ def test_from_data_refuses_a_grey_in_outside_the_rows_menus_and_a_rule_on_the_li
 
 
 def test_the_a1_pass_stops_on_a_hand_proof_without_its_run_day_or_row(monkeypatch):
-    """A hand proof the hand evidence gives (FRAME_PROOFS with "proved" or "sampled") names its run, day and menu row
+    """A hand proof the hand evidence gives (HAND_PROOFS with "proved" or "sampled") names its run, day and menu row
     there: the a1 II's pass stops before it reads the definition on one that does not, or names one empty, naming the
     record and what it lacks, by the plain pass's rule and words (hand_facts.hand_proof_gaps; no default stands in for
     them). Made-up entries; a look, so nothing is written."""
     import schema_update as S
-    monkeypatch.setitem(S.FRAME_PROOFS, "global:0x0001", {"note": "Made up.", "proved": [0], "run": "kit2_x"})
-    monkeypatch.setitem(S.FRAME_PROOFS, "global:0x0002", {"note": "Made up.", "sampled": 2, "run": "", "date": "d",
+    monkeypatch.setitem(S.HAND_PROOFS, "global:0x0001", {"note": "Made up.", "proved": [0], "run": "kit2_x"})
+    monkeypatch.setitem(S.HAND_PROOFS, "global:0x0002", {"note": "Made up.", "sampled": 2, "run": "", "date": "d",
                                                           "menu": "Row"})
     monkeypatch.setattr(S, "RUN_ROOT", Path("/nowhere") / A1)
     monkeypatch.setattr(sys, "argv", ["schema_update.py"])

@@ -1,7 +1,7 @@
 """When the camera greys a row that inactive_when cannot say truly: a setting's grey_in (the shooting modes in which
 the camera draws its row grey whatever the file holds) and inactive_if (inactive_when's rule, true only in some
 shooting modes, `family`, or only with a device on the HDMI socket, `hdmi_device`), the hand tables' alone
-(RECORD_FIXES), and the private looks that must prove each side (the hand evidence's RECORD_FIXES part, "looks").
+(GREY_RULES), and the private looks that must prove each side (the hand evidence's GREY_RULES part, "looks").
 
 The modes are the camera's own names for its shooting modes (camera.live_mode's, the a1 II's Stills, Movie, S&Q and
 Time-lapse), never menu names: the S&Q menu serves both S&Q Motion and Time-lapse, so a fact that differs between them
@@ -16,8 +16,8 @@ import re
 
 RULE_KEYS = ("record", "index", "name", "values", "except", "unlock", "unlock_label")  # inactive_when's, kept in inactive_if
 CONDITIONS = ("family", "hdmi_device")      # what inactive_if adds: the modes it holds in, a device on the HDMI socket
-FIELDS = ("grey_in", "inactive_if", "inactive_rules", "option_inactive")  # hand tables' alone (RECORD_FIXES)
-EVIDENCE = ("looks",)                       # a RECORD_FIXES entry's private fields (the hand evidence): never copied
+FIELDS = ("grey_in", "inactive_if", "inactive_rules", "option_inactive")  # hand tables' alone (GREY_RULES)
+EVIDENCE = ("looks",)                       # a GREY_RULES entry's private fields (the hand evidence): never copied
 DRAWN = ("grey", "white")                   # what a look saw of the row
 KIT_SET = ("mode", "blocker", "blockers")   # what the kit set in a look's run
 HDMI = ("in", "out")                        # the HDMI cable in a look, as the chain's context line gives it
@@ -430,7 +430,7 @@ def _clause_look_problems(clause: dict, all_clauses: list, subset_looks: list, p
 
 
 def look_problems(fix: dict, looks, names: list = ()) -> list:
-    """The sides of a RECORD_FIXES entry's grey_in, inactive_if, inactive_rules or option_inactive (`fix`) its looks
+    """The sides of a GREY_RULES entry's grey_in, inactive_if, inactive_rules or option_inactive (`fix`) its looks
     (the hand evidence's, `looks`) do not prove, one line each, never a value."""
     if not any(k in fix for k in FIELDS):
         return []

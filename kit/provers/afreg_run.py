@@ -20,7 +20,7 @@ AF Area Registration On, holding Fn on the shooting screen copies the orientatio
 "Registered AF area" records: its kind, its area (the 24 Focus Area options, numbered as the live memory 0x0f46) and,
 for a Tracking option, its start area in two numberings; with Switch V/H AF Area Off one hold writes all three
 orientations' copies. The a1 II's hand tables (data/ILCE-1M2_fw4.00/hand_tables_ILCE-1M2_fw4.00.json: their
-FRAME_PROOFS and NEW_RECORDS entries, and RECORD_FIXES) name them and their values.
+HAND_PROOFS and NEW_RECORDS entries, and SETTING_OVERRIDES) name them and their values.
 
 --areas: labels as the definition names the area record's values ("Spot: S", "Tracking: Custom 2"), comma-separated;
 "missing", the values the area record's proofs have not covered; or "all". --list prints the plan and the codes each
@@ -129,7 +129,7 @@ VH = {None: "Off", "level": "AF Point + AF Area", "down": "AF Point + AF Area", 
 # definition names them; read from the start download (vertical_display), never set by a run
 VD_ROW, VD_ON, VD_OFF = "Vertical Display", "On", "Off"
 PARTS = ("area", "kind", "Tracking start area", "Tracking start area, alt numbering")
-NAME = "Registered AF area: {part} ({orientation})"            # their names in the hand tables (RECORD_FIXES, NEW_RECORDS)
+NAME = "Registered AF area: {part} ({orientation})"            # their names in the hand tables (SETTING_OVERRIDES, NEW_RECORDS)
 # the owner's word for the hold, given per run as --allow: Fn held on the shooting screen with AF Area Registration On
 # registers the area (a registration: the playbook's rule 2), a press the kit makes there only when named (decision 21)
 FN_HOLD = "Fn hold on the shooting screen"

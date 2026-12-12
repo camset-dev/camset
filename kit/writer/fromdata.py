@@ -37,7 +37,7 @@ EXPERT_WORDS = ("copy", "flag", "alt numbering", "working", "in use", "toggle", 
 # the words of a record's mapping that a setting off every camera row may still carry in its name ("Drive Mode (third
 # record)", "Memory 1: Shutter speed: numerator", the SDK's "Unknown (...)"): such a setting is the kit's, not the
 # photographer's, so Expert mode only, whatever its source. A setting on a camera row keeps its place in
-# the lists; its name is the kit's to make plain (RECORD_FIXES), and test_definitions' "mapping words" test holds it.
+# the lists; its name is the kit's to make plain (SETTING_OVERRIDES), and test_definitions' "mapping words" test holds it.
 MAPPING_WORDS = re.compile(r"\brecord\b|slot memory|numerator|denominator|raw stop|mirror|kind memory|copy\)|\(inferred|"
                            r"\bthird\b|second record|\bsdk\b|\bunknown\b|\(flag\b", re.I)
 NO_ROW = "it stands on no camera row"            # expert_why's words for MAPPING_WORDS' rule, which a refusal tells apart
@@ -785,11 +785,11 @@ def _from_data(doc: dict, rebuild: bool | str = None) -> dict:
         raise hand_tables.Refused(f"{definitions.key(doc)}: {why}. Nothing was written: prove the row in the mode of each "
                                   "menu the records share, or give them rows by hand (HAND_PLACES), then run the "
                                   "command again.")
-    grey = grey_rules.problems(doc)          # grey_in, inactive_if (RECORD_FIXES): the camera's modes, the row's menus
+    grey = grey_rules.problems(doc)          # grey_in, inactive_if (GREY_RULES): the camera's modes, the row's menus
     if grey:
         raise hand_tables.Refused(f"{definitions.key(doc)}: {'; '.join(grey[:6])}"
                                   f"{f' (and {len(grey) - 6} more)' if len(grey) > 6 else ''}. Nothing was written: "
-                                  "correct those RECORD_FIXES entries (docs/DATA_CONTRACTS.md, \"When the camera greys a "
+                                  "correct those GREY_RULES entries (docs/DATA_CONTRACTS.md, \"When the camera greys a "
                                   "row\"), then run the command again.")
     hit = main_tile_expert(doc)
     if hit is not None:
@@ -811,7 +811,7 @@ def _from_data(doc: dict, rebuild: bool | str = None) -> dict:
         why = main_tile_refusal(doc, lambda x: because)
         if (because or "").startswith(NO_ROW):
             what = ("take the key off the tile in the camera file, or prove the setting through its row on the camera or "
-                    "give it a plain name (RECORD_FIXES)")
+                    "give it a plain name (SETTING_OVERRIDES)")
         else:
             what = ("take the key off the tile in the camera file: a tile shows the photographer's own setting, never a "
                     "copy, a place or a working record of it")
@@ -838,7 +838,7 @@ def reset_refusal(doc: dict) -> str | None:
 
 def reset_names(doc: dict, write: bool) -> int:
     """data/<model>_fw<fw>/settings_reset_<model>_fw<fw>.json's setting names and tabs refreshed from the definition by
-    key, nothing else in it touched (a setting renamed in RECORD_FIXES reads the same there): the definition is where a
+    key, nothing else in it touched (a setting renamed in SETTING_OVERRIDES reads the same there): the definition is where a
     name or tab is corrected. The public file is the reset file's one source, written and edited by the mapper by hand
     (camkit.datafiles); the kit keeps no private half of it. Written with write, and only when a name or tab differs;
     a file that is not lean is never rewritten: with write that stops (datafiles.Refused, before anything is written:

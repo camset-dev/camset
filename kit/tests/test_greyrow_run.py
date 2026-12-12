@@ -578,11 +578,11 @@ def test_sweep_downloads_dat_handles_refused_option_and_drafts_valid_rules(tmp_p
     assert [o["dat"] for o in obs_lines] == ["dat/sweep-00.DAT", "dat/sweep-01.DAT"]
 
     drafts = json.loads((run_dir / "draft_grey_rules.json").read_text(encoding="utf-8"))
-    fix = drafts["RECORD_FIXES"]["global:0x1476"]
+    fix = drafts["GREY_RULES"]["global:0x1476"]
     assert fix["inactive_if"]["hdmi_device"] is True
     assert fix["inactive_if"]["values"] == [1]
     assert fix["inactive_if"]["unlock"] == 0
-    looks_ev = drafts["evidence"]["RECORD_FIXES"]["global:0x1476"]["looks"]
+    looks_ev = drafts["evidence"]["GREY_RULES"]["global:0x1476"]["looks"]
     assert grey_rules.shape_problems(looks_ev, ["Stills", "Movie"]) == []
     assert len(drafts["problems"].get("global:0x1476") or []) == 1
     assert "HDMI cable out" in drafts["problems"]["global:0x1476"][0]
@@ -850,9 +850,9 @@ def test_draft_rules_from_sweep_excludes_subparams_copies_unverified_and_splits_
         },
     }
     drafts = G.draft_rules_from_sweep(summary, [], "kit2_grey_test", doc)
-    assert set(drafts["RECORD_FIXES"]) == {"global:0x036a", "global:0x034b"}
-    assert "global:0x0d20[0]" not in drafts["RECORD_FIXES"]
-    assert "global:0x0e9c" not in drafts["RECORD_FIXES"]
+    assert set(drafts["GREY_RULES"]) == {"global:0x036a", "global:0x034b"}
+    assert "global:0x0d20[0]" not in drafts["GREY_RULES"]
+    assert "global:0x0e9c" not in drafts["GREY_RULES"]
     assert set(drafts["unverified_candidates"]) == {"global:0x0490"}
     assert drafts["unverified_candidates"]["global:0x0490"]["target_unverified"] is True
     assert set(drafts["undecoded_blockers"]) == {"No Decode"}

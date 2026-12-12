@@ -1041,7 +1041,7 @@ def test_a_hand_tables_file_that_names_a_run_or_a_day_is_refused(tmp_path, monke
     d = tmp_path / "data" / cam
     d.mkdir(parents=True)
     f = d / f"hand_tables_{cam}.json"
-    dirty = {"camera": cam, "FRAME_PROOFS": {
+    dirty = {"camera": cam, "HAND_PROOFS": {
         "global:0x0001": {"note": "Proved on 2026-01-02 (runs/kit2_x)."},
         "global:0x0002": {"note": "Seen in runs\\x and on frame 00145_enter.png, downloads 00420_after.DAT and a.jpg."}}}
     f.write_text(json.dumps(dirty), encoding="utf-8")
@@ -1053,7 +1053,7 @@ def test_a_hand_tables_file_that_names_a_run_or_a_day_is_refused(tmp_path, monke
         "names '2026-01-02'", "names 'kit2_'", "names 'runs/'", "names 'runs\\\\'", "names the file '00145_enter.png'",
         "names the file '00420_after.DAT'", "names the file 'a.jpg'"]
     assert C.blob_problems(f"data/{cam}/hand_tables_{cam}.json", json.dumps(dirty))
-    f.write_text(json.dumps({"camera": cam, "FRAME_PROOFS": {"global:0x0001": {"note": "What it holds."}}}),
+    f.write_text(json.dumps({"camera": cam, "HAND_PROOFS": {"global:0x0001": {"note": "What it holds."}}}),
                  encoding="utf-8")
     assert C.data_problems() == []
     from camkit import ROOT, datafiles, paths

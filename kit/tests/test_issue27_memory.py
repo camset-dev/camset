@@ -519,14 +519,14 @@ def test_exposure_mode_lines_and_prove_to_hand_facts(M, R, P2, tmp_path, monkeyp
 
     by_key = {s["key"]: s for s in doc["settings"]}
     tables = SimpleNamespace(
-        FRAME_PROOFS={
+        HAND_PROOFS={
             "set:0x0bca": {
                 "note": "Exposure mode.",
                 "values": [[1, "Program Auto"], [2, "Aperture Priority"], [3, "Shutter Priority"], [4, "Manual Exposure"]],
             },
         },
         VALUE_FIXES={},
-        PP7_VALUES={},
+        EXTRA_VALUES={},
         COPY_MODES_UNKNOWN=set(),
         COPIES={},
     )
@@ -616,8 +616,8 @@ def test_generic_and_hand_facts_16bit_offsets_and_like_order(tmp_path, monkeypat
         "global:0x018c@288": {"like": "global:0x0100", "name": "Aperture Field", "values": [[280, "F2.8"]], "note": "n"},
     }
     tables2 = SimpleNamespace(
-        NEW_RECORDS=new_recs, HOLD_BRACKET_COPIES={}, FILTER_FLAGS={}, NEW_LIKE={}, VALUE_FIXES={}, PP7_VALUES={},
-        FRAME_PROOFS={}, NEW_WHOLE_LABELS=set(), COPIES={}, COPY_MODES={}, COPY_MODES_UNKNOWN=set(), KEEPS_APART={},
+        NEW_RECORDS=new_recs, CUSTOM_SHOOT_BRACKETS={}, NEW_LIKE={}, VALUE_FIXES={}, EXTRA_VALUES={},
+        HAND_PROOFS={}, NEW_WHOLE_LABELS=set(), COPIES={}, COPY_MODES={}, COPY_MODES_UNKNOWN=set(), KEEPS_APART={},
         A1_PASS_ONLY={}, NO_READER={},
     )
     changed2 = []

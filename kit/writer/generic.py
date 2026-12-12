@@ -171,9 +171,9 @@ def generic(doc: dict, report: list, run: Path, date: str, tables=None, unresolv
     table") whatever the proof read; a KEEP_LABELS record's values keep the definition's names (a value it does not
     name yet takes the camera's label), its conflicts added to `unresolved` for the gate; a record NEW_LIKE names is
     laid out like its sibling once every row is read (lay_like: the report's order changes nothing, and a later run
-    lays out one an earlier run could not); a FRAME_PROOFS entry listing values with no hand proof is proved by the
+    lays out one an earlier run could not); a HAND_PROOFS entry listing values with no hand proof is proved by the
     report's lines alone (hand_facts.by_lines); then the hand facts (writer/hand_facts.py: NEW_RECORDS, VALUE_FIXES,
-    RECORD_FIXES, UNPROVED, PP7_VALUES, FRAME_PROOFS, a registration's allowance into `allowed`, what the tables no
+    SETTING_OVERRIDES, GREY_RULES, UNPROVED, EXTRA_VALUES, HAND_PROOFS, a registration's allowance into `allowed`, what the tables no
     longer name taken out, the entries that cannot take effect said) before a disputed record loses its proof, the
     pickers' lists cut to their walks (PICKER_LISTS, the definition's sample file `sample` checked) and the
     not-offered marks (NOT_OFFERED) before the names' sources are set (hand_facts.name_sources, as the ILCE-1M2's
@@ -392,7 +392,7 @@ def generic(doc: dict, report: list, run: Path, date: str, tables=None, unresolv
     hand_facts.unproved(doc, by_key, T, E, changed, taken_out)
     hand_facts.extra_values(by_key, T, over, changed)
     hand_facts.ev_down_from_20(by_key, proved, old_proved, written, start_only, T, over, changed)
-    hand_facts.hold_tables(by_key, proved, report, over, derived, changed, T.HOLD_TABLES, run)
+    hand_facts.hold_tables(by_key, proved, report, over, derived, changed, T.CUSTOM_SHOOT_COPIES, run)
     hand_facts.hold_table_lines(by_key, proved, menus, T.KEEP_LABELS, run, changed)
     staging_keys = apply_staging_slots(
         doc, by_key, lines[0] if lines else [], proved, menus, came, derived, changed, allowed,
@@ -404,7 +404,7 @@ def generic(doc: dict, report: list, run: Path, date: str, tables=None, unresolv
         new = {"run": by, "date": day, "menu": sorted(menus[sk]), "values": sorted(proved[sk])}
         ss["proved"], _ = kept_proof(ss.get("proved"), new, frozenset(), frozenset(written.get(sk, ())))
     named.update(staging_keys)
-    hand_facts.frame_proofs(by_key, T, E, over, changed, mirrored_values(run) if T.FRAME_PROOFS else {}, allowed)
+    hand_facts.frame_proofs(by_key, T, E, over, changed, mirrored_values(run) if T.HAND_PROOFS else {}, allowed)
     hand_facts.not_found(by_key, T)
     disputed_out(doc, disputed & set(by_key))
     hand_facts.walked_lists(doc, T, E, report, run, sample)
@@ -485,10 +485,10 @@ def lay_like(doc: dict, by_key: dict, k: str, rows: list, tables, run: Path, cs,
     proved = {v for _e, r, _row in rows if not r.get("sampled_from_start") for v in r["proved"].values()
               if not isinstance(v, (list, dict))}
     fill = {v for v, _ in fresh["values"] if v not in proved}
-    fix = tables.RECORD_FIXES.get(k) or {}
+    fix = (getattr(tables, "SETTING_OVERRIDES", None) or {}).get(k) or {}
     names = {name, fix.get("name")}
-    # laid out otherwise: a name, tab, group or order unlike the layout's, its own RECORD_FIXES' fields counted as the
-    # layout's (they are put on it after, hand_facts.record_fixes)
+    # laid out otherwise: a name, tab, group or order unlike the layout's, its own SETTING_OVERRIDES' fields counted
+    # as the layout's (they are put on it after, hand_facts.record_fixes)
     differs = s is not None and (s.get("name") not in names
                                  or any(s.get(f) != fix.get(f, fresh.get(f)) for f in ("tab", "group", "order")))
     if s is None:
@@ -549,7 +549,7 @@ def generic_main(target: Path, run: Path, write: bool, force: bool = False, acce
         sys.exit(hand_facts.hand_proof_stop(camera, gaps))
     # a grey_in or inactive_if rests on the kit's looks of each side, in the hand evidence (camkit.grey_rules): checked
     # where that evidence is (a clone without it writes the public entries as they stand)
-    gaps = hand_facts.grey_look_gaps(T.RECORD_FIXES, E, hand_facts.camera_modes(camera)) if T.HAND_EVIDENCE else []
+    gaps = hand_facts.grey_look_gaps(T.GREY_RULES, E, hand_facts.camera_modes(camera)) if T.HAND_EVIDENCE else []
     if gaps:
         sys.exit(hand_facts.grey_look_stop(camera, gaps))
     if missing:                                 # a look goes on, and says what --write would stop on
@@ -648,7 +648,7 @@ def plain(target: Path, run: Path, write: bool, force: bool, accept_stale: bool,
             counted = [r for i, r in enumerate(all_p) if i not in cut]
         else:
             counted = []
-        schema_update.attach_help(doc, report, counted, frame_proofs=tables.FRAME_PROOFS, help_dir=hdir,
+        schema_update.attach_help(doc, report, counted, frame_proofs=tables.HAND_PROOFS, help_dir=hdir,
                                   shoot_mode_records=tables.SHOOT_MODE_RECORDS)
         sony = help_files.taken(doc)
     elif tables.SHOOT_MODE_RECORDS:

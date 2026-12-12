@@ -2676,7 +2676,7 @@ def test_the_ledger_never_credits_a_line_the_camera_did_not_apply(ledger_camera)
 
     import test_coverage as T
     hand = ledger_camera.data / f"hand_tables_{T.CAM}.json"           # Bravo not proved by hand here
-    hand.write_text(json.dumps({**json.loads(hand.read_text(encoding="utf-8")), "FRAME_PROOFS": {}}), encoding="utf-8")
+    hand.write_text(json.dumps({**json.loads(hand.read_text(encoding="utf-8")), "HAND_PROOFS": {}}), encoding="utf-8")
     T.write_proofs(ledger_camera, "kit2_pass2", [OLD_REFUSED, GREY_LINE], attempts=["A"])
     led = T.ledger(validity=True)
     e = T.row(led, "Bravo")
@@ -2814,7 +2814,7 @@ def test_an_option_only_the_reader_called_grey_is_no_refusal_for_the_writer_the_
                                            encoding="utf-8")
     assert dict(SU.blocked(tmp_path)) == {"Bravo": [("On", "This operation or setting not available as follows Alpha On")]}
     hand = ledger_camera.data / f"hand_tables_{T.CAM}.json"
-    hand.write_text(json.dumps({**json.loads(hand.read_text(encoding="utf-8")), "FRAME_PROOFS": {}}), encoding="utf-8")
+    hand.write_text(json.dumps({**json.loads(hand.read_text(encoding="utf-8")), "HAND_PROOFS": {}}), encoding="utf-8")
     T.write_proofs(ledger_camera, "kit2_pass2", [PIXEL_REFUSED, READER_ALONE], attempts=["A"])
     led = T.ledger(validity=True)
     values = {o["key"]: o for o in led.options}["global:0x0101"]["values"]

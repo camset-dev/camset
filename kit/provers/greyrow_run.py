@@ -592,7 +592,7 @@ def draft_rules_from_sweep(
     doc: dict | None,
     hdmi: str | None = None,
 ) -> dict:
-    """Build schema-compatible draft RECORD_FIXES and private look evidence from a completed sweep."""
+    """Build schema-compatible draft GREY_RULES and private look evidence from a completed sweep."""
     blocker_path = list(summary.get("blocker") or [])
     mode = str(summary.get("mode") or "Stills")
     hdmi_eff = hdmi or summary.get("hdmi")
@@ -753,8 +753,8 @@ def draft_rules_from_sweep(
         "blocker": blocker_path,
         "mode": mode,
         "hdmi": hdmi_eff,
-        "RECORD_FIXES": draft_fixes,
-        "evidence": {"RECORD_FIXES": draft_looks},
+        "GREY_RULES": draft_fixes,
+        "evidence": {"GREY_RULES": draft_looks},
         "unmatched_targets": unmatched_targets,
         "undecoded_blockers": undecoded_blockers,
         "unverified_candidates": unverified_candidates,

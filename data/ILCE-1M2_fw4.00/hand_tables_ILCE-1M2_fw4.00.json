@@ -1,8 +1,8 @@
 {
   "$schema": "../../schemas/hand-tables.schema.json",
-  "_comment": "The ILCE-1M2 firmware 4.00's hand tables: what the mapping found by hand about the camera and the rules the writer applies to its definition, the same for every owner of this model and firmware. kit/schema_update.py reads them (kit/writer/hand_tables.py); edit them here, by hand. How, when and from which state each hand fact was proved is the mapper's evidence, kept in the private overlay (private/evidence/ILCE-1M2_fw4.00.hand.json) and put back when the kit reads this file, never written here (docs/decisions/0016). A NEW_RECORDS entry {\"$ref\": \"#/FILTER_FLAGS/<key>\"} is FILTER_FLAGS' own entry. schemas/hand-tables.schema.json says what each table holds.",
+  "_comment": "The ILCE-1M2 firmware 4.00's hand tables: what the mapping found by hand about the camera and the rules the writer applies to its definition, the same for every owner of this model and firmware. kit/schema_update.py reads them (kit/writer/hand_tables.py); edit them here, by hand. How, when and from which state each hand fact was proved is the mapper's evidence, kept in the private overlay (private/evidence/ILCE-1M2_fw4.00.hand.json) and put back when the kit reads this file, never written here (docs/decisions/0016). schemas/hand-tables.schema.json says what each table holds.",
   "camera": "ILCE-1M2_fw4.00",
-  "RECORD_FIXES": {
+  "SETTING_OVERRIDES": {
     "set:0x14b4": {
       "name": "Custom 1 box: height",
       "range": [
@@ -145,451 +145,35 @@
     },
     "global:0x073b[0]": {
       "name": "Color Mode",
-      "note": "Picture Profile parameter (array element). While the profile's Gamma is HLG, the list offers only BT.2020 and 709, and the menu shows BT.2020 as the Color Mode whatever this holds, until a Color Mode is chosen there; under the other Gammas tried it offers the other nine.",
-      "option_inactive": [
-        {
-          "option_values": [
-            0,
-            1,
-            2,
-            3,
-            4,
-            5,
-            6,
-            8,
-            9
-          ],
-          "all": [
-            {
-              "record": 1323,
-              "index": 0,
-              "name": "Gamma",
-              "values": [
-                11,
-                12,
-                13,
-                14
-              ],
-              "unlock": 0,
-              "unlock_label": "Movie"
-            }
-          ]
-        },
-        {
-          "option_values": [
-            10,
-            11
-          ],
-          "all": [
-            {
-              "record": 1323,
-              "index": 0,
-              "name": "Gamma",
-              "values": [],
-              "except": [
-                11,
-                12,
-                13,
-                14
-              ],
-              "unlock": 11,
-              "unlock_label": "HLG"
-            }
-          ]
-        }
-      ]
+      "note": "Picture Profile parameter (array element). While the profile's Gamma is HLG, the list offers only BT.2020 and 709, and the menu shows BT.2020 as the Color Mode whatever this holds, until a Color Mode is chosen there; under the other Gammas tried it offers the other nine."
     },
     "global:0x073b[1]": {
       "name": "Color Mode",
-      "note": "Picture Profile parameter (array element). While the profile's Gamma is HLG, the list offers only BT.2020 and 709, and the menu shows BT.2020 as the Color Mode whatever this holds, until a Color Mode is chosen there; under the other Gammas tried it offers the other nine.",
-      "option_inactive": [
-        {
-          "option_values": [
-            0,
-            1,
-            2,
-            3,
-            4,
-            5,
-            6,
-            8,
-            9
-          ],
-          "all": [
-            {
-              "record": 1323,
-              "index": 1,
-              "name": "Gamma",
-              "values": [
-                11,
-                12,
-                13,
-                14
-              ],
-              "unlock": 0,
-              "unlock_label": "Movie"
-            }
-          ]
-        },
-        {
-          "option_values": [
-            10,
-            11
-          ],
-          "all": [
-            {
-              "record": 1323,
-              "index": 1,
-              "name": "Gamma",
-              "values": [],
-              "except": [
-                11,
-                12,
-                13,
-                14
-              ],
-              "unlock": 11,
-              "unlock_label": "HLG"
-            }
-          ]
-        }
-      ]
+      "note": "Picture Profile parameter (array element). While the profile's Gamma is HLG, the list offers only BT.2020 and 709, and the menu shows BT.2020 as the Color Mode whatever this holds, until a Color Mode is chosen there; under the other Gammas tried it offers the other nine."
     },
     "global:0x073b[2]": {
       "name": "Color Mode",
-      "note": "Picture Profile parameter (array element). While the profile's Gamma is HLG, the list offers only BT.2020 and 709, and the menu shows BT.2020 as the Color Mode whatever this holds, until a Color Mode is chosen there; under the other Gammas tried it offers the other nine.",
-      "option_inactive": [
-        {
-          "option_values": [
-            0,
-            1,
-            2,
-            3,
-            4,
-            5,
-            6,
-            8,
-            9
-          ],
-          "all": [
-            {
-              "record": 1323,
-              "index": 2,
-              "name": "Gamma",
-              "values": [
-                11,
-                12,
-                13,
-                14
-              ],
-              "unlock": 0,
-              "unlock_label": "Movie"
-            }
-          ]
-        },
-        {
-          "option_values": [
-            10,
-            11
-          ],
-          "all": [
-            {
-              "record": 1323,
-              "index": 2,
-              "name": "Gamma",
-              "values": [],
-              "except": [
-                11,
-                12,
-                13,
-                14
-              ],
-              "unlock": 11,
-              "unlock_label": "HLG"
-            }
-          ]
-        }
-      ]
+      "note": "Picture Profile parameter (array element). While the profile's Gamma is HLG, the list offers only BT.2020 and 709, and the menu shows BT.2020 as the Color Mode whatever this holds, until a Color Mode is chosen there; under the other Gammas tried it offers the other nine."
     },
     "global:0x073b[3]": {
       "name": "Color Mode",
-      "note": "Picture Profile parameter (array element). While the profile's Gamma is HLG, the list offers only BT.2020 and 709, and the menu shows BT.2020 as the Color Mode whatever this holds, until a Color Mode is chosen there; under the other Gammas tried it offers the other nine.",
-      "option_inactive": [
-        {
-          "option_values": [
-            0,
-            1,
-            2,
-            3,
-            4,
-            5,
-            6,
-            8,
-            9
-          ],
-          "all": [
-            {
-              "record": 1323,
-              "index": 3,
-              "name": "Gamma",
-              "values": [
-                11,
-                12,
-                13,
-                14
-              ],
-              "unlock": 0,
-              "unlock_label": "Movie"
-            }
-          ]
-        },
-        {
-          "option_values": [
-            10,
-            11
-          ],
-          "all": [
-            {
-              "record": 1323,
-              "index": 3,
-              "name": "Gamma",
-              "values": [],
-              "except": [
-                11,
-                12,
-                13,
-                14
-              ],
-              "unlock": 11,
-              "unlock_label": "HLG"
-            }
-          ]
-        }
-      ]
+      "note": "Picture Profile parameter (array element). While the profile's Gamma is HLG, the list offers only BT.2020 and 709, and the menu shows BT.2020 as the Color Mode whatever this holds, until a Color Mode is chosen there; under the other Gammas tried it offers the other nine."
     },
     "global:0x073b[4]": {
       "name": "Color Mode",
-      "note": "Picture Profile parameter (array element). While the profile's Gamma is HLG, the list offers only BT.2020 and 709, and the menu shows BT.2020 as the Color Mode whatever this holds, until a Color Mode is chosen there; under the other Gammas tried it offers the other nine.",
-      "option_inactive": [
-        {
-          "option_values": [
-            0,
-            1,
-            2,
-            3,
-            4,
-            5,
-            6,
-            8,
-            9
-          ],
-          "all": [
-            {
-              "record": 1323,
-              "index": 4,
-              "name": "Gamma",
-              "values": [
-                11,
-                12,
-                13,
-                14
-              ],
-              "unlock": 0,
-              "unlock_label": "Movie"
-            }
-          ]
-        },
-        {
-          "option_values": [
-            10,
-            11
-          ],
-          "all": [
-            {
-              "record": 1323,
-              "index": 4,
-              "name": "Gamma",
-              "values": [],
-              "except": [
-                11,
-                12,
-                13,
-                14
-              ],
-              "unlock": 11,
-              "unlock_label": "HLG"
-            }
-          ]
-        }
-      ]
+      "note": "Picture Profile parameter (array element). While the profile's Gamma is HLG, the list offers only BT.2020 and 709, and the menu shows BT.2020 as the Color Mode whatever this holds, until a Color Mode is chosen there; under the other Gammas tried it offers the other nine."
     },
     "global:0x073b[5]": {
       "name": "Color Mode",
-      "note": "Picture Profile parameter (array element). While the profile's Gamma is HLG, the list offers only BT.2020 and 709, and the menu shows BT.2020 as the Color Mode whatever this holds, until a Color Mode is chosen there; under the other Gammas tried it offers the other nine.",
-      "option_inactive": [
-        {
-          "option_values": [
-            0,
-            1,
-            2,
-            3,
-            4,
-            5,
-            6,
-            8,
-            9
-          ],
-          "all": [
-            {
-              "record": 1323,
-              "index": 5,
-              "name": "Gamma",
-              "values": [
-                11,
-                12,
-                13,
-                14
-              ],
-              "unlock": 0,
-              "unlock_label": "Movie"
-            }
-          ]
-        },
-        {
-          "option_values": [
-            10,
-            11
-          ],
-          "all": [
-            {
-              "record": 1323,
-              "index": 5,
-              "name": "Gamma",
-              "values": [],
-              "except": [
-                11,
-                12,
-                13,
-                14
-              ],
-              "unlock": 11,
-              "unlock_label": "HLG"
-            }
-          ]
-        }
-      ]
+      "note": "Picture Profile parameter (array element). While the profile's Gamma is HLG, the list offers only BT.2020 and 709, and the menu shows BT.2020 as the Color Mode whatever this holds, until a Color Mode is chosen there; under the other Gammas tried it offers the other nine."
     },
     "global:0x073b[9]": {
       "name": "Color Mode",
-      "note": "Picture Profile parameter (array element). While the profile's Gamma is HLG, the list offers only BT.2020 and 709, and the menu shows BT.2020 as the Color Mode whatever this holds, until a Color Mode is chosen there; under the other Gammas tried it offers the other nine.",
-      "option_inactive": [
-        {
-          "option_values": [
-            0,
-            1,
-            2,
-            3,
-            4,
-            5,
-            6,
-            8,
-            9
-          ],
-          "all": [
-            {
-              "record": 1323,
-              "index": 9,
-              "name": "Gamma",
-              "values": [
-                11,
-                12,
-                13,
-                14
-              ],
-              "unlock": 0,
-              "unlock_label": "Movie"
-            }
-          ]
-        },
-        {
-          "option_values": [
-            10,
-            11
-          ],
-          "all": [
-            {
-              "record": 1323,
-              "index": 9,
-              "name": "Gamma",
-              "values": [],
-              "except": [
-                11,
-                12,
-                13,
-                14
-              ],
-              "unlock": 11,
-              "unlock_label": "HLG"
-            }
-          ]
-        }
-      ]
+      "note": "Picture Profile parameter (array element). While the profile's Gamma is HLG, the list offers only BT.2020 and 709, and the menu shows BT.2020 as the Color Mode whatever this holds, until a Color Mode is chosen there; under the other Gammas tried it offers the other nine."
     },
     "global:0x073b[10]": {
       "name": "Color Mode",
-      "note": "Picture Profile parameter (array element). While the profile's Gamma is HLG, the list offers only BT.2020 and 709, and the menu shows BT.2020 as the Color Mode whatever this holds, until a Color Mode is chosen there; under the other Gammas tried it offers the other nine.",
-      "option_inactive": [
-        {
-          "option_values": [
-            0,
-            1,
-            2,
-            3,
-            4,
-            5,
-            6,
-            8,
-            9
-          ],
-          "all": [
-            {
-              "record": 1323,
-              "index": 10,
-              "name": "Gamma",
-              "values": [
-                11,
-                12,
-                13,
-                14
-              ],
-              "unlock": 0,
-              "unlock_label": "Movie"
-            }
-          ]
-        },
-        {
-          "option_values": [
-            10,
-            11
-          ],
-          "all": [
-            {
-              "record": 1323,
-              "index": 10,
-              "name": "Gamma",
-              "values": [],
-              "except": [
-                11,
-                12,
-                13,
-                14
-              ],
-              "unlock": 11,
-              "unlock_label": "HLG"
-            }
-          ]
-        }
-      ]
+      "note": "Picture Profile parameter (array element). While the profile's Gamma is HLG, the list offers only BT.2020 and 709, and the menu shows BT.2020 as the Color Mode whatever this holds, until a Color Mode is chosen there; under the other Gammas tried it offers the other nine."
     },
     "global:0x0e04": {
       "name": "ISO AUTO Max (movie)",
@@ -600,43 +184,7 @@
     },
     "global:0x0053": {
       "name": "Picture Profile",
-      "note": "No 7-9: PP7-PP9 are not on this body's menu (see their records). 12-15, offered in Movie mode only, are the Help Guide's PPLUT1-PPLUT4: profiles that apply an imported user LUT, shown as User1-User4.",
-      "inactive_rules": [
-        {
-          "all": [
-            {
-              "record": 4127,
-              "name": "Log Shooting",
-              "values": [
-                1
-              ],
-              "unlock": 0,
-              "unlock_label": "Off"
-            }
-          ],
-          "family": [
-            "Movie",
-            "S&Q",
-            "Time-lapse"
-          ]
-        },
-        {
-          "all": [
-            {
-              "record": 652,
-              "name": "HLG Still Image",
-              "values": [
-                0
-              ],
-              "unlock": 1,
-              "unlock_label": "Off"
-            }
-          ],
-          "family": [
-            "Stills"
-          ]
-        }
-      ]
+      "note": "No 7-9: PP7-PP9 are not on this body's menu (see their records). 12-15, offered in Movie mode only, are the Help Guide's PPLUT1-PPLUT4: profiles that apply an imported user LUT, shown as User1-User4."
     },
     "set:0x0f32": {
       "name": "Zone position memory (vertical, grip down, grid index)"
@@ -699,18 +247,7 @@
     "global:0x1476": {
       "name": "Aspect Marker Level",
       "tab": "Shooting",
-      "group": "Marker Display",
-      "inactive_when": null,
-      "inactive_if": {
-        "record": 1180,
-        "name": "HDMI Info. Display",
-        "values": [
-          0
-        ],
-        "unlock": 1,
-        "unlock_label": "Off",
-        "hdmi_device": true
-      }
+      "group": "Marker Display"
     },
     "global:0x1479": {
       "name": "Aspect Marker Level (Playback)",
@@ -772,15 +309,6 @@
         50,
         109
       ],
-      "inactive_when": {
-        "record": 3550,
-        "name": "Zebra Level > Custom 1 > Type",
-        "values": [
-          0
-        ],
-        "unlock": 1,
-        "unlock_label": "Lower Limit"
-      },
       "note": "Drawn 50+ to 109+, stored as the number. Custom 1 draws it only with Type on Lower Limit."
     },
     "global:0x0de2": {
@@ -789,15 +317,6 @@
         0,
         109
       ],
-      "inactive_when": {
-        "record": 3550,
-        "name": "Zebra Level > Custom 1 > Type",
-        "values": [
-          1
-        ],
-        "unlock": 0,
-        "unlock_label": "Std+Range"
-      },
       "note": "Drawn and stored as the number, 0 to 109. Custom 1 draws it only with Type on Std+Range."
     },
     "global:0x0de4": {
@@ -806,15 +325,6 @@
         1,
         10
       ],
-      "inactive_when": {
-        "record": 3550,
-        "name": "Zebra Level > Custom 1 > Type",
-        "values": [
-          1
-        ],
-        "unlock": 0,
-        "unlock_label": "Std+Range"
-      },
       "note": "Drawn ±1 to ±10, stored as the number. Custom 1 draws it only with Type on Std+Range."
     },
     "global:0x0de6": {
@@ -827,15 +337,6 @@
         50,
         109
       ],
-      "inactive_when": {
-        "record": 3558,
-        "name": "Zebra Level > Custom 2 > Type",
-        "values": [
-          0
-        ],
-        "unlock": 1,
-        "unlock_label": "Lower Limit"
-      },
       "note": "Drawn 50+ to 109+, stored as the number. Custom 2 draws it only with Type on Lower Limit."
     },
     "global:0x0dea": {
@@ -844,15 +345,6 @@
         0,
         109
       ],
-      "inactive_when": {
-        "record": 3558,
-        "name": "Zebra Level > Custom 2 > Type",
-        "values": [
-          1
-        ],
-        "unlock": 0,
-        "unlock_label": "Std+Range"
-      },
       "note": "Drawn and stored as the number, 0 to 109. Custom 2 draws it only with Type on Std+Range."
     },
     "global:0x0dec": {
@@ -861,15 +353,6 @@
         1,
         10
       ],
-      "inactive_when": {
-        "record": 3558,
-        "name": "Zebra Level > Custom 2 > Type",
-        "values": [
-          1
-        ],
-        "unlock": 0,
-        "unlock_label": "Std+Range"
-      },
       "note": "Drawn ±1 to ±10, stored as the number. Custom 2 draws it only with Type on Std+Range."
     },
     "global:0x0473": {
@@ -877,17 +360,6 @@
     },
     "global:0x04d2": {
       "name": "ISO AUTO Min. SS: automatic speed",
-      "inactive_when": {
-        "record": 4278,
-        "name": "Exposure mode (P/A/S/M)",
-        "values": [
-          0,
-          3,
-          4
-        ],
-        "unlock": 1,
-        "unlock_label": "P"
-      },
       "note": "Used when ISO AUTO Min. SS (0x0336) is 0 (automatic); Right/Left on that option."
     },
     "global:0x0256": {
@@ -904,16 +376,7 @@
     },
     "global:0x116a": {
       "name": "Framing Stabilizer",
-      "note": "On 0, Off 1; the On option's second choice, On: Center or On: Manual, is 0x1188. Greyed while Touch Operation (0x0470) is Off: it opens once Touch Operation is On.",
-      "inactive_when": {
-        "record": 1136,
-        "name": "Touch Operation",
-        "values": [
-          2
-        ],
-        "unlock": 0,
-        "unlock_label": "On"
-      }
+      "note": "On 0, Off 1; the On option's second choice, On: Center or On: Manual, is 0x1188. Greyed while Touch Operation (0x0470) is Off: it opens once Touch Operation is On."
     },
     "global:0x1188": {
       "name": "Framing Stabilizer: subject position",
@@ -993,15 +456,6 @@
     },
     "global:0x0284": {
       "name": "Proxy Rec. Settings",
-      "inactive_when": {
-        "record": 642,
-        "name": "Proxy File Format",
-        "values": [
-          1
-        ],
-        "unlock": 0,
-        "unlock_label": "XAVC HS HD"
-      },
       "note": "Movie and S&Q menus. Under Proxy File Format XAVC HS HD the list offers 16M 4:2:0 10bit (0) and 9M 4:2:0 10bit (1). Under XAVC S HD the row is greyed and shows 6M 4:2:0 8bit whatever the record holds. Changing the Proxy File Format does not rewrite the record. Code 3 is what Initialize and Camera Settings Reset write, and no menu choice writes it; under XAVC HS HD a record holding 3 shows as 9M 4:2:0 10bit."
     },
     "global:0x01dc": {
@@ -1535,80 +989,6 @@
       "name": "Fn Menu (Playback): Lower 6",
       "note": "Playback Fn Menu slot (function code)"
     },
-    "global:0x0336": {
-      "name": "ISO AUTO Min. SS",
-      "inactive_when": {
-        "record": 4278,
-        "name": "Exposure mode (P/A/S/M)",
-        "values": [
-          0,
-          3,
-          4
-        ],
-        "unlock": 1,
-        "unlock_label": "P"
-      }
-    },
-    "global:0x037b": {
-      "name": "Focus Mode",
-      "inactive_when": {
-        "record": 5043,
-        "name": "Focus Mode Dial",
-        "values": [
-          0
-        ],
-        "unlock": 1,
-        "unlock_label": "Set with Menu"
-      }
-    },
-    "global:0x0df6": {
-      "name": "Focus Mode",
-      "inactive_when": {
-        "record": 5043,
-        "name": "Focus Mode Dial",
-        "values": [
-          0
-        ],
-        "unlock": 1,
-        "unlock_label": "Set with Menu"
-      }
-    },
-    "global:0x0df8": {
-      "name": "Focus Mode",
-      "inactive_when": {
-        "record": 5043,
-        "name": "Focus Mode Dial",
-        "values": [
-          0
-        ],
-        "unlock": 1,
-        "unlock_label": "Set with Menu"
-      }
-    },
-    "global:0x102f": {
-      "name": "Select LUT",
-      "inactive_when": {
-        "record": 4127,
-        "name": "Log Shooting",
-        "values": [
-          0
-        ],
-        "unlock": 1,
-        "unlock_label": "On (Flexible ISO)"
-      }
-    },
-    "global:0x13d5": {
-      "name": "Focus Mode",
-      "inactive_when": {
-        "record": 5043,
-        "name": "Focus Mode Dial",
-        "values": [
-          0
-        ],
-        "unlock": 1,
-        "unlock_label": "Set with Menu"
-      }
-    },
     "global:0x0312": {
       "name": "Fixed Speed STBY"
     },
@@ -1617,394 +997,32 @@
     },
     "global:0x03dd": {
       "name": "Save HEIF Size",
-      "inactive_when": {
-        "record": 472,
-        "name": "JPEG/HEIF Switch",
-        "values": [
-          0
-        ],
-        "unlock": 1,
-        "unlock_label": "HEIF(4:2:0)"
-      },
       "note": "Remote Shoot Setting > Save HEIF Size, the row the menu draws in place of Save JPEG Size (0x03dc) while JPEG/HEIF Switch is on HEIF(4:2:0): Large Size 0, Small Size 1, the codes Save JPEG Size uses. With the switch on JPEG the row is not drawn."
-    },
-    "global:0x0338": {
-      "name": "Av Auto/Manual Switch",
-      "inactive_when": {
-        "record": 688,
-        "name": "Exposure Ctrl Type",
-        "values": [
-          0
-        ],
-        "unlock": 1,
-        "unlock_label": "Flexible Exp. Mode"
-      }
-    },
-    "global:0x033a": {
-      "name": "Tv Auto/Manual Switch",
-      "inactive_when": {
-        "record": 688,
-        "name": "Exposure Ctrl Type",
-        "values": [
-          0
-        ],
-        "unlock": 1,
-        "unlock_label": "Flexible Exp. Mode"
-      }
-    },
-    "global:0x033c": {
-      "name": "ISO Auto/Manual Set",
-      "inactive_when": {
-        "record": 688,
-        "name": "Exposure Ctrl Type",
-        "values": [
-          0
-        ],
-        "unlock": 1,
-        "unlock_label": "Flexible Exp. Mode"
-      }
-    },
-    "global:0x1021": {
-      "name": "Color Gamut",
-      "inactive_when": {
-        "record": 4127,
-        "name": "Log Shooting",
-        "values": [
-          0
-        ],
-        "unlock": 1,
-        "unlock_label": "On (Flexible ISO)"
-      }
-    },
-    "global:0x1023": {
-      "name": "Embed LUT File",
-      "inactive_when": {
-        "record": 4127,
-        "name": "Log Shooting",
-        "values": [
-          0
-        ],
-        "unlock": 1,
-        "unlock_label": "On (Flexible ISO)"
-      }
-    },
-    "global:0x1032": {
-      "name": "Display LUT",
-      "inactive_when": null,
-      "inactive_rules": [
-        {
-          "all": [
-            {
-              "record": 4127,
-              "name": "Log Shooting",
-              "values": [
-                0
-              ],
-              "unlock": 1,
-              "unlock_label": "On (Flexible ISO)"
-            }
-          ],
-          "family": [
-            "Movie",
-            "S&Q",
-            "Time-lapse"
-          ]
-        },
-        {
-          "all": [
-            {
-              "record": 1154,
-              "name": "Gamma Display Assist",
-              "values": [
-                0
-              ],
-              "unlock": 1,
-              "unlock_label": "Off"
-            }
-          ],
-          "family": [
-            "Stills"
-          ]
-        }
-      ]
-    },
-    "global:0x036f": {
-      "name": "D-Range Optimizer",
-      "inactive_when": null,
-      "inactive_rules": [
-        {
-          "all": [
-            {
-              "record": 83,
-              "name": "Picture Profile",
-              "values": [],
-              "except": [
-                0
-              ],
-              "unlock": 0,
-              "unlock_label": "Off"
-            }
-          ]
-        },
-        {
-          "all": [
-            {
-              "record": 4127,
-              "name": "Log Shooting",
-              "values": [
-                1
-              ],
-              "unlock": 0,
-              "unlock_label": "Off"
-            }
-          ],
-          "family": [
-            "Movie",
-            "S&Q",
-            "Time-lapse"
-          ]
-        },
-        {
-          "all": [
-            {
-              "record": 652,
-              "name": "HLG Still Image",
-              "values": [
-                0
-              ],
-              "unlock": 1,
-              "unlock_label": "Off"
-            }
-          ],
-          "family": [
-            "Stills"
-          ]
-        }
-      ]
     },
     "global:0x02e9": {
       "name": "Audio Recording",
-      "modes": "movie",
-      "grey_in": [
-        "S&Q",
-        "Time-lapse"
-      ]
+      "modes": "movie"
     },
     "global:0x0018": {
       "name": "Audio Input Master Level",
-      "modes": "movie",
-      "grey_in": [
-        "S&Q",
-        "Time-lapse"
-      ]
+      "modes": "movie"
     },
     "global:0x116e": {
       "name": "Auto Framing",
-      "modes": "movie",
-      "grey_in": [
-        "S&Q",
-        "Time-lapse"
-      ]
+      "modes": "movie"
     },
     "global:0x0498": {
       "name": "Movie HDMI Output Time Code",
-      "modes": "still image, movie",
-      "grey_in": [
-        "S&Q",
-        "Time-lapse"
-      ]
-    },
-    "global:0x0476": {
-      "name": "Touch Func. in Shooting",
-      "inactive_if": {
-        "record": 1180,
-        "name": "HDMI Info. Display",
-        "values": [
-          0
-        ],
-        "unlock": 1,
-        "unlock_label": "Off",
-        "hdmi_device": true
-      }
+      "modes": "still image, movie"
     },
     "global:0x1195": {
-      "name": "Touch Focus: AE",
-      "inactive_if": {
-        "record": 1180,
-        "name": "HDMI Info. Display",
-        "values": [
-          0
-        ],
-        "unlock": 1,
-        "unlock_label": "Off",
-        "hdmi_device": true
-      }
+      "name": "Touch Focus: AE"
     },
     "global:0x1196": {
-      "name": "Touch Tracking: AE",
-      "inactive_if": {
-        "record": 1180,
-        "name": "HDMI Info. Display",
-        "values": [
-          0
-        ],
-        "unlock": 1,
-        "unlock_label": "Off",
-        "hdmi_device": true
-      }
+      "name": "Touch Tracking: AE"
     },
     "global:0x1197": {
-      "name": "Touch Shutter: AE",
-      "inactive_if": {
-        "record": 1180,
-        "name": "HDMI Info. Display",
-        "values": [
-          0
-        ],
-        "unlock": 1,
-        "unlock_label": "Off",
-        "hdmi_device": true
-      }
-    },
-    "global:0x0499": {
-      "name": "REC Control",
-      "inactive_when": {
-        "record": 1176,
-        "name": "Movie HDMI Output Time Code",
-        "values": [
-          1
-        ],
-        "unlock": 0,
-        "unlock_label": "On"
-      }
-    },
-    "global:0x02ff": {
-      "name": "Zoom Range",
-      "inactive_rules": [
-        {
-          "all": [
-            {
-              "record": 584,
-              "name": "S&Q Frame Rate",
-              "values": [
-                0,
-                1,
-                2,
-                3
-              ],
-              "unlock": 4,
-              "unlock_label": "60fps"
-            }
-          ],
-          "family": [
-            "S&Q"
-          ]
-        },
-        {
-          "all": [
-            {
-              "record": 664,
-              "name": "Recording Media",
-              "values": [
-                0,
-                1,
-                2
-              ],
-              "unlock": 3,
-              "unlock_label": "Sort Recording"
-            },
-            {
-              "record": 474,
-              "name": "File Format (one slot)",
-              "values": [
-                0,
-                1,
-                2
-              ],
-              "unlock": 3,
-              "unlock_label": "JPEG"
-            }
-          ],
-          "family": [
-            "Stills"
-          ]
-        },
-        {
-          "all": [
-            {
-              "record": 664,
-              "name": "Recording Media",
-              "values": [
-                3
-              ],
-              "unlock": 0,
-              "unlock_label": "Slot 1"
-            },
-            {
-              "record": 486,
-              "name": "File Format (Slot 1)",
-              "values": [
-                0
-              ],
-              "unlock": 1,
-              "unlock_label": "JPEG"
-            }
-          ],
-          "family": [
-            "Stills"
-          ]
-        },
-        {
-          "all": [
-            {
-              "record": 664,
-              "name": "Recording Media",
-              "values": [
-                3
-              ],
-              "unlock": 0,
-              "unlock_label": "Slot 1"
-            },
-            {
-              "record": 498,
-              "name": "File Format (Slot 2)",
-              "values": [
-                0
-              ],
-              "unlock": 1,
-              "unlock_label": "JPEG"
-            }
-          ],
-          "family": [
-            "Stills"
-          ]
-        }
-      ]
-    },
-    "global:0x02f4": {
-      "name": "Time Code Run",
-      "grey_in": [
-        "S&Q"
-      ]
-    },
-    "global:0x16ab": {
-      "name": "Time Code Run",
-      "grey_in": [
-        "S&Q"
-      ]
-    },
-    "global:0x0332": {
-      "name": "Auto Slow Shutter",
-      "grey_in": [
-        "S&Q"
-      ]
-    },
-    "global:0x0492": {
-      "name": "Rec. Media dur HDMI Output",
-      "grey_in": [
-        "S&Q",
-        "Time-lapse"
-      ]
+      "name": "Touch Shutter: AE"
     },
     "set:0x0c65": {
       "name": "WB fine-tune A-B (Custom 1)",
@@ -2280,6 +1298,1095 @@
       "range": [
         0,
         4095000
+      ]
+    },
+    "global:0x05af[0]": {
+      "name": "Black Gamma Level"
+    },
+    "global:0x05af[1]": {
+      "name": "Black Gamma Level"
+    },
+    "global:0x05af[2]": {
+      "name": "Black Gamma Level"
+    },
+    "global:0x05af[3]": {
+      "name": "Black Gamma Level"
+    },
+    "global:0x05af[4]": {
+      "name": "Black Gamma Level"
+    },
+    "global:0x05af[5]": {
+      "name": "Black Gamma Level"
+    },
+    "global:0x05af[9]": {
+      "name": "Black Gamma Level"
+    },
+    "global:0x05af[10]": {
+      "name": "Black Gamma Level"
+    }
+  },
+  "GREY_RULES": {
+    "global:0x073b[0]": {
+      "name": "Color Mode",
+      "option_inactive": [
+        {
+          "option_values": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            8,
+            9
+          ],
+          "all": [
+            {
+              "record": 1323,
+              "index": 0,
+              "name": "Gamma",
+              "values": [
+                11,
+                12,
+                13,
+                14
+              ],
+              "unlock": 0,
+              "unlock_label": "Movie"
+            }
+          ]
+        },
+        {
+          "option_values": [
+            10,
+            11
+          ],
+          "all": [
+            {
+              "record": 1323,
+              "index": 0,
+              "name": "Gamma",
+              "values": [],
+              "except": [
+                11,
+                12,
+                13,
+                14
+              ],
+              "unlock": 11,
+              "unlock_label": "HLG"
+            }
+          ]
+        }
+      ]
+    },
+    "global:0x073b[1]": {
+      "name": "Color Mode",
+      "option_inactive": [
+        {
+          "option_values": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            8,
+            9
+          ],
+          "all": [
+            {
+              "record": 1323,
+              "index": 1,
+              "name": "Gamma",
+              "values": [
+                11,
+                12,
+                13,
+                14
+              ],
+              "unlock": 0,
+              "unlock_label": "Movie"
+            }
+          ]
+        },
+        {
+          "option_values": [
+            10,
+            11
+          ],
+          "all": [
+            {
+              "record": 1323,
+              "index": 1,
+              "name": "Gamma",
+              "values": [],
+              "except": [
+                11,
+                12,
+                13,
+                14
+              ],
+              "unlock": 11,
+              "unlock_label": "HLG"
+            }
+          ]
+        }
+      ]
+    },
+    "global:0x073b[2]": {
+      "name": "Color Mode",
+      "option_inactive": [
+        {
+          "option_values": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            8,
+            9
+          ],
+          "all": [
+            {
+              "record": 1323,
+              "index": 2,
+              "name": "Gamma",
+              "values": [
+                11,
+                12,
+                13,
+                14
+              ],
+              "unlock": 0,
+              "unlock_label": "Movie"
+            }
+          ]
+        },
+        {
+          "option_values": [
+            10,
+            11
+          ],
+          "all": [
+            {
+              "record": 1323,
+              "index": 2,
+              "name": "Gamma",
+              "values": [],
+              "except": [
+                11,
+                12,
+                13,
+                14
+              ],
+              "unlock": 11,
+              "unlock_label": "HLG"
+            }
+          ]
+        }
+      ]
+    },
+    "global:0x073b[3]": {
+      "name": "Color Mode",
+      "option_inactive": [
+        {
+          "option_values": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            8,
+            9
+          ],
+          "all": [
+            {
+              "record": 1323,
+              "index": 3,
+              "name": "Gamma",
+              "values": [
+                11,
+                12,
+                13,
+                14
+              ],
+              "unlock": 0,
+              "unlock_label": "Movie"
+            }
+          ]
+        },
+        {
+          "option_values": [
+            10,
+            11
+          ],
+          "all": [
+            {
+              "record": 1323,
+              "index": 3,
+              "name": "Gamma",
+              "values": [],
+              "except": [
+                11,
+                12,
+                13,
+                14
+              ],
+              "unlock": 11,
+              "unlock_label": "HLG"
+            }
+          ]
+        }
+      ]
+    },
+    "global:0x073b[4]": {
+      "name": "Color Mode",
+      "option_inactive": [
+        {
+          "option_values": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            8,
+            9
+          ],
+          "all": [
+            {
+              "record": 1323,
+              "index": 4,
+              "name": "Gamma",
+              "values": [
+                11,
+                12,
+                13,
+                14
+              ],
+              "unlock": 0,
+              "unlock_label": "Movie"
+            }
+          ]
+        },
+        {
+          "option_values": [
+            10,
+            11
+          ],
+          "all": [
+            {
+              "record": 1323,
+              "index": 4,
+              "name": "Gamma",
+              "values": [],
+              "except": [
+                11,
+                12,
+                13,
+                14
+              ],
+              "unlock": 11,
+              "unlock_label": "HLG"
+            }
+          ]
+        }
+      ]
+    },
+    "global:0x073b[5]": {
+      "name": "Color Mode",
+      "option_inactive": [
+        {
+          "option_values": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            8,
+            9
+          ],
+          "all": [
+            {
+              "record": 1323,
+              "index": 5,
+              "name": "Gamma",
+              "values": [
+                11,
+                12,
+                13,
+                14
+              ],
+              "unlock": 0,
+              "unlock_label": "Movie"
+            }
+          ]
+        },
+        {
+          "option_values": [
+            10,
+            11
+          ],
+          "all": [
+            {
+              "record": 1323,
+              "index": 5,
+              "name": "Gamma",
+              "values": [],
+              "except": [
+                11,
+                12,
+                13,
+                14
+              ],
+              "unlock": 11,
+              "unlock_label": "HLG"
+            }
+          ]
+        }
+      ]
+    },
+    "global:0x073b[9]": {
+      "name": "Color Mode",
+      "option_inactive": [
+        {
+          "option_values": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            8,
+            9
+          ],
+          "all": [
+            {
+              "record": 1323,
+              "index": 9,
+              "name": "Gamma",
+              "values": [
+                11,
+                12,
+                13,
+                14
+              ],
+              "unlock": 0,
+              "unlock_label": "Movie"
+            }
+          ]
+        },
+        {
+          "option_values": [
+            10,
+            11
+          ],
+          "all": [
+            {
+              "record": 1323,
+              "index": 9,
+              "name": "Gamma",
+              "values": [],
+              "except": [
+                11,
+                12,
+                13,
+                14
+              ],
+              "unlock": 11,
+              "unlock_label": "HLG"
+            }
+          ]
+        }
+      ]
+    },
+    "global:0x073b[10]": {
+      "name": "Color Mode",
+      "option_inactive": [
+        {
+          "option_values": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            8,
+            9
+          ],
+          "all": [
+            {
+              "record": 1323,
+              "index": 10,
+              "name": "Gamma",
+              "values": [
+                11,
+                12,
+                13,
+                14
+              ],
+              "unlock": 0,
+              "unlock_label": "Movie"
+            }
+          ]
+        },
+        {
+          "option_values": [
+            10,
+            11
+          ],
+          "all": [
+            {
+              "record": 1323,
+              "index": 10,
+              "name": "Gamma",
+              "values": [],
+              "except": [
+                11,
+                12,
+                13,
+                14
+              ],
+              "unlock": 11,
+              "unlock_label": "HLG"
+            }
+          ]
+        }
+      ]
+    },
+    "global:0x0053": {
+      "name": "Picture Profile",
+      "inactive_rules": [
+        {
+          "all": [
+            {
+              "record": 4127,
+              "name": "Log Shooting",
+              "values": [
+                1
+              ],
+              "unlock": 0,
+              "unlock_label": "Off"
+            }
+          ],
+          "family": [
+            "Movie",
+            "S&Q",
+            "Time-lapse"
+          ]
+        },
+        {
+          "all": [
+            {
+              "record": 652,
+              "name": "HLG Still Image",
+              "values": [
+                0
+              ],
+              "unlock": 1,
+              "unlock_label": "Off"
+            }
+          ],
+          "family": [
+            "Stills"
+          ]
+        }
+      ]
+    },
+    "global:0x1476": {
+      "name": "Aspect Marker Level",
+      "inactive_when": null,
+      "inactive_if": {
+        "record": 1180,
+        "name": "HDMI Info. Display",
+        "values": [
+          0
+        ],
+        "unlock": 1,
+        "unlock_label": "Off",
+        "hdmi_device": true
+      }
+    },
+    "global:0x0de0": {
+      "name": "Zebra Level > Custom 1 > Lower Limit",
+      "inactive_when": {
+        "record": 3550,
+        "name": "Zebra Level > Custom 1 > Type",
+        "values": [
+          0
+        ],
+        "unlock": 1,
+        "unlock_label": "Lower Limit"
+      }
+    },
+    "global:0x0de2": {
+      "name": "Zebra Level > Custom 1 > Standard",
+      "inactive_when": {
+        "record": 3550,
+        "name": "Zebra Level > Custom 1 > Type",
+        "values": [
+          1
+        ],
+        "unlock": 0,
+        "unlock_label": "Std+Range"
+      }
+    },
+    "global:0x0de4": {
+      "name": "Zebra Level > Custom 1 > Range",
+      "inactive_when": {
+        "record": 3550,
+        "name": "Zebra Level > Custom 1 > Type",
+        "values": [
+          1
+        ],
+        "unlock": 0,
+        "unlock_label": "Std+Range"
+      }
+    },
+    "global:0x0de8": {
+      "name": "Zebra Level > Custom 2 > Lower Limit",
+      "inactive_when": {
+        "record": 3558,
+        "name": "Zebra Level > Custom 2 > Type",
+        "values": [
+          0
+        ],
+        "unlock": 1,
+        "unlock_label": "Lower Limit"
+      }
+    },
+    "global:0x0dea": {
+      "name": "Zebra Level > Custom 2 > Standard",
+      "inactive_when": {
+        "record": 3558,
+        "name": "Zebra Level > Custom 2 > Type",
+        "values": [
+          1
+        ],
+        "unlock": 0,
+        "unlock_label": "Std+Range"
+      }
+    },
+    "global:0x0dec": {
+      "name": "Zebra Level > Custom 2 > Range",
+      "inactive_when": {
+        "record": 3558,
+        "name": "Zebra Level > Custom 2 > Type",
+        "values": [
+          1
+        ],
+        "unlock": 0,
+        "unlock_label": "Std+Range"
+      }
+    },
+    "global:0x04d2": {
+      "name": "ISO AUTO Min. SS: automatic speed",
+      "inactive_when": {
+        "record": 4278,
+        "name": "Exposure mode (P/A/S/M)",
+        "values": [
+          0,
+          3,
+          4
+        ],
+        "unlock": 1,
+        "unlock_label": "P"
+      }
+    },
+    "global:0x116a": {
+      "name": "Framing Stabilizer",
+      "inactive_when": {
+        "record": 1136,
+        "name": "Touch Operation",
+        "values": [
+          2
+        ],
+        "unlock": 0,
+        "unlock_label": "On"
+      }
+    },
+    "global:0x0284": {
+      "name": "Proxy Rec. Settings",
+      "inactive_when": {
+        "record": 642,
+        "name": "Proxy File Format",
+        "values": [
+          1
+        ],
+        "unlock": 0,
+        "unlock_label": "XAVC HS HD"
+      }
+    },
+    "global:0x0336": {
+      "name": "ISO AUTO Min. SS",
+      "inactive_when": {
+        "record": 4278,
+        "name": "Exposure mode (P/A/S/M)",
+        "values": [
+          0,
+          3,
+          4
+        ],
+        "unlock": 1,
+        "unlock_label": "P"
+      }
+    },
+    "global:0x037b": {
+      "name": "Focus Mode",
+      "inactive_when": {
+        "record": 5043,
+        "name": "Focus Mode Dial",
+        "values": [
+          0
+        ],
+        "unlock": 1,
+        "unlock_label": "Set with Menu"
+      }
+    },
+    "global:0x0df6": {
+      "name": "Focus Mode",
+      "inactive_when": {
+        "record": 5043,
+        "name": "Focus Mode Dial",
+        "values": [
+          0
+        ],
+        "unlock": 1,
+        "unlock_label": "Set with Menu"
+      }
+    },
+    "global:0x0df8": {
+      "name": "Focus Mode",
+      "inactive_when": {
+        "record": 5043,
+        "name": "Focus Mode Dial",
+        "values": [
+          0
+        ],
+        "unlock": 1,
+        "unlock_label": "Set with Menu"
+      }
+    },
+    "global:0x102f": {
+      "name": "Select LUT",
+      "inactive_when": {
+        "record": 4127,
+        "name": "Log Shooting",
+        "values": [
+          0
+        ],
+        "unlock": 1,
+        "unlock_label": "On (Flexible ISO)"
+      }
+    },
+    "global:0x13d5": {
+      "name": "Focus Mode",
+      "inactive_when": {
+        "record": 5043,
+        "name": "Focus Mode Dial",
+        "values": [
+          0
+        ],
+        "unlock": 1,
+        "unlock_label": "Set with Menu"
+      }
+    },
+    "global:0x03dd": {
+      "name": "Save HEIF Size",
+      "inactive_when": {
+        "record": 472,
+        "name": "JPEG/HEIF Switch",
+        "values": [
+          0
+        ],
+        "unlock": 1,
+        "unlock_label": "HEIF(4:2:0)"
+      }
+    },
+    "global:0x0338": {
+      "name": "Av Auto/Manual Switch",
+      "inactive_when": {
+        "record": 688,
+        "name": "Exposure Ctrl Type",
+        "values": [
+          0
+        ],
+        "unlock": 1,
+        "unlock_label": "Flexible Exp. Mode"
+      }
+    },
+    "global:0x033a": {
+      "name": "Tv Auto/Manual Switch",
+      "inactive_when": {
+        "record": 688,
+        "name": "Exposure Ctrl Type",
+        "values": [
+          0
+        ],
+        "unlock": 1,
+        "unlock_label": "Flexible Exp. Mode"
+      }
+    },
+    "global:0x033c": {
+      "name": "ISO Auto/Manual Set",
+      "inactive_when": {
+        "record": 688,
+        "name": "Exposure Ctrl Type",
+        "values": [
+          0
+        ],
+        "unlock": 1,
+        "unlock_label": "Flexible Exp. Mode"
+      }
+    },
+    "global:0x1021": {
+      "name": "Color Gamut",
+      "inactive_when": {
+        "record": 4127,
+        "name": "Log Shooting",
+        "values": [
+          0
+        ],
+        "unlock": 1,
+        "unlock_label": "On (Flexible ISO)"
+      }
+    },
+    "global:0x1023": {
+      "name": "Embed LUT File",
+      "inactive_when": {
+        "record": 4127,
+        "name": "Log Shooting",
+        "values": [
+          0
+        ],
+        "unlock": 1,
+        "unlock_label": "On (Flexible ISO)"
+      }
+    },
+    "global:0x1032": {
+      "name": "Display LUT",
+      "inactive_when": null,
+      "inactive_rules": [
+        {
+          "all": [
+            {
+              "record": 4127,
+              "name": "Log Shooting",
+              "values": [
+                0
+              ],
+              "unlock": 1,
+              "unlock_label": "On (Flexible ISO)"
+            }
+          ],
+          "family": [
+            "Movie",
+            "S&Q",
+            "Time-lapse"
+          ]
+        },
+        {
+          "all": [
+            {
+              "record": 1154,
+              "name": "Gamma Display Assist",
+              "values": [
+                0
+              ],
+              "unlock": 1,
+              "unlock_label": "Off"
+            }
+          ],
+          "family": [
+            "Stills"
+          ]
+        }
+      ]
+    },
+    "global:0x036f": {
+      "name": "D-Range Optimizer",
+      "inactive_when": null,
+      "inactive_rules": [
+        {
+          "all": [
+            {
+              "record": 83,
+              "name": "Picture Profile",
+              "values": [],
+              "except": [
+                0
+              ],
+              "unlock": 0,
+              "unlock_label": "Off"
+            }
+          ]
+        },
+        {
+          "all": [
+            {
+              "record": 4127,
+              "name": "Log Shooting",
+              "values": [
+                1
+              ],
+              "unlock": 0,
+              "unlock_label": "Off"
+            }
+          ],
+          "family": [
+            "Movie",
+            "S&Q",
+            "Time-lapse"
+          ]
+        },
+        {
+          "all": [
+            {
+              "record": 652,
+              "name": "HLG Still Image",
+              "values": [
+                0
+              ],
+              "unlock": 1,
+              "unlock_label": "Off"
+            }
+          ],
+          "family": [
+            "Stills"
+          ]
+        }
+      ]
+    },
+    "global:0x02e9": {
+      "name": "Audio Recording",
+      "grey_in": [
+        "S&Q",
+        "Time-lapse"
+      ]
+    },
+    "global:0x0018": {
+      "name": "Audio Input Master Level",
+      "grey_in": [
+        "S&Q",
+        "Time-lapse"
+      ]
+    },
+    "global:0x116e": {
+      "name": "Auto Framing",
+      "grey_in": [
+        "S&Q",
+        "Time-lapse"
+      ]
+    },
+    "global:0x0498": {
+      "name": "Movie HDMI Output Time Code",
+      "grey_in": [
+        "S&Q",
+        "Time-lapse"
+      ]
+    },
+    "global:0x0476": {
+      "name": "Touch Func. in Shooting",
+      "inactive_if": {
+        "record": 1180,
+        "name": "HDMI Info. Display",
+        "values": [
+          0
+        ],
+        "unlock": 1,
+        "unlock_label": "Off",
+        "hdmi_device": true
+      }
+    },
+    "global:0x1195": {
+      "name": "Touch Focus: AE",
+      "inactive_if": {
+        "record": 1180,
+        "name": "HDMI Info. Display",
+        "values": [
+          0
+        ],
+        "unlock": 1,
+        "unlock_label": "Off",
+        "hdmi_device": true
+      }
+    },
+    "global:0x1196": {
+      "name": "Touch Tracking: AE",
+      "inactive_if": {
+        "record": 1180,
+        "name": "HDMI Info. Display",
+        "values": [
+          0
+        ],
+        "unlock": 1,
+        "unlock_label": "Off",
+        "hdmi_device": true
+      }
+    },
+    "global:0x1197": {
+      "name": "Touch Shutter: AE",
+      "inactive_if": {
+        "record": 1180,
+        "name": "HDMI Info. Display",
+        "values": [
+          0
+        ],
+        "unlock": 1,
+        "unlock_label": "Off",
+        "hdmi_device": true
+      }
+    },
+    "global:0x0499": {
+      "name": "REC Control",
+      "inactive_when": {
+        "record": 1176,
+        "name": "Movie HDMI Output Time Code",
+        "values": [
+          1
+        ],
+        "unlock": 0,
+        "unlock_label": "On"
+      }
+    },
+    "global:0x02ff": {
+      "name": "Zoom Range",
+      "inactive_rules": [
+        {
+          "all": [
+            {
+              "record": 584,
+              "name": "S&Q Frame Rate",
+              "values": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "unlock": 4,
+              "unlock_label": "60fps"
+            }
+          ],
+          "family": [
+            "S&Q"
+          ]
+        },
+        {
+          "all": [
+            {
+              "record": 664,
+              "name": "Recording Media",
+              "values": [
+                0,
+                1,
+                2
+              ],
+              "unlock": 3,
+              "unlock_label": "Sort Recording"
+            },
+            {
+              "record": 474,
+              "name": "File Format (one slot)",
+              "values": [
+                0,
+                1,
+                2
+              ],
+              "unlock": 3,
+              "unlock_label": "JPEG"
+            }
+          ],
+          "family": [
+            "Stills"
+          ]
+        },
+        {
+          "all": [
+            {
+              "record": 664,
+              "name": "Recording Media",
+              "values": [
+                3
+              ],
+              "unlock": 0,
+              "unlock_label": "Slot 1"
+            },
+            {
+              "record": 486,
+              "name": "File Format (Slot 1)",
+              "values": [
+                0
+              ],
+              "unlock": 1,
+              "unlock_label": "JPEG"
+            }
+          ],
+          "family": [
+            "Stills"
+          ]
+        },
+        {
+          "all": [
+            {
+              "record": 664,
+              "name": "Recording Media",
+              "values": [
+                3
+              ],
+              "unlock": 0,
+              "unlock_label": "Slot 1"
+            },
+            {
+              "record": 498,
+              "name": "File Format (Slot 2)",
+              "values": [
+                0
+              ],
+              "unlock": 1,
+              "unlock_label": "JPEG"
+            }
+          ],
+          "family": [
+            "Stills"
+          ]
+        }
+      ]
+    },
+    "global:0x02f4": {
+      "name": "Time Code Run",
+      "grey_in": [
+        "S&Q"
+      ]
+    },
+    "global:0x16ab": {
+      "name": "Time Code Run",
+      "grey_in": [
+        "S&Q"
+      ]
+    },
+    "global:0x0332": {
+      "name": "Auto Slow Shutter",
+      "grey_in": [
+        "S&Q"
+      ]
+    },
+    "global:0x0492": {
+      "name": "Rec. Media dur HDMI Output",
+      "grey_in": [
+        "S&Q",
+        "Time-lapse"
       ]
     },
     "global:0x0482": {
@@ -2736,7 +2843,7 @@
       ]
     }
   },
-  "FILTER_FLAGS": {
+  "NEW_RECORDS": {
     "global:0x1290": {
       "like": "global:0x12b7",
       "name": "Playback Filter Condition: Still Images/Movies (box)",
@@ -3156,92 +3263,6 @@
         ]
       ],
       "note": "1 until a value is first chosen for the Movie File Format condition, 0 from then on whatever the box. A settings file sets it."
-    }
-  },
-  "NEW_RECORDS": {
-    "global:0x1290": {
-      "$ref": "#/FILTER_FLAGS/global:0x1290"
-    },
-    "global:0x12ba": {
-      "$ref": "#/FILTER_FLAGS/global:0x12ba"
-    },
-    "global:0x1293": {
-      "$ref": "#/FILTER_FLAGS/global:0x1293"
-    },
-    "global:0x12bd": {
-      "$ref": "#/FILTER_FLAGS/global:0x12bd"
-    },
-    "global:0x1294": {
-      "$ref": "#/FILTER_FLAGS/global:0x1294"
-    },
-    "global:0x12be": {
-      "$ref": "#/FILTER_FLAGS/global:0x12be"
-    },
-    "global:0x1295": {
-      "$ref": "#/FILTER_FLAGS/global:0x1295"
-    },
-    "global:0x12bf": {
-      "$ref": "#/FILTER_FLAGS/global:0x12bf"
-    },
-    "global:0x1296": {
-      "$ref": "#/FILTER_FLAGS/global:0x1296"
-    },
-    "global:0x12c0": {
-      "$ref": "#/FILTER_FLAGS/global:0x12c0"
-    },
-    "global:0x1297": {
-      "$ref": "#/FILTER_FLAGS/global:0x1297"
-    },
-    "global:0x12c1": {
-      "$ref": "#/FILTER_FLAGS/global:0x12c1"
-    },
-    "global:0x1298": {
-      "$ref": "#/FILTER_FLAGS/global:0x1298"
-    },
-    "global:0x12c2": {
-      "$ref": "#/FILTER_FLAGS/global:0x12c2"
-    },
-    "global:0x1282": {
-      "$ref": "#/FILTER_FLAGS/global:0x1282"
-    },
-    "global:0x1283": {
-      "$ref": "#/FILTER_FLAGS/global:0x1283"
-    },
-    "global:0x1284": {
-      "$ref": "#/FILTER_FLAGS/global:0x1284"
-    },
-    "global:0x1285": {
-      "$ref": "#/FILTER_FLAGS/global:0x1285"
-    },
-    "global:0x1286": {
-      "$ref": "#/FILTER_FLAGS/global:0x1286"
-    },
-    "global:0x1287": {
-      "$ref": "#/FILTER_FLAGS/global:0x1287"
-    },
-    "global:0x128e": {
-      "$ref": "#/FILTER_FLAGS/global:0x128e"
-    },
-    "global:0x12b8": {
-      "$ref": "#/FILTER_FLAGS/global:0x12b8"
-    },
-    "global:0x128f": {
-      "$ref": "#/FILTER_FLAGS/global:0x128f"
-    },
-    "global:0x12b9": {
-      "$ref": "#/FILTER_FLAGS/global:0x12b9"
-    },
-    "global:0x1291": {
-      "$ref": "#/FILTER_FLAGS/global:0x1291"
-    },
-    "global:0x12bb": {
-      "$ref": "#/FILTER_FLAGS/global:0x12bb"
-    },
-    "global:0x1292": {
-      "$ref": "#/FILTER_FLAGS/global:0x1292"
-    },
-    "global:0x12bc": {
-      "$ref": "#/FILTER_FLAGS/global:0x12bc"
     },
     "global:0x16c2": {
       "like": "global:0x16c1",
@@ -10332,7 +10353,7 @@
     "global:0x1904": "Finder: Histogram exposure display",
     "global:0x1905": "Finder: Level exposure display"
   },
-  "LATE_COPY": {
+  "DEFERRED_WRITE_NOTES": {
     "0x16bd": " The second copy of this box: 0 until the Rating Set screen is first saved (or Rating is put on a key), so a 0 in a file never saved there says nothing about the box; the first copy (0x0f96) is the one to read.",
     "0x16be": " The second copy of this box: 0 until the Rating Set screen is first saved (or Rating is put on a key), so a 0 in a file never saved there says nothing about the box; the first copy (0x0f97) is the one to read.",
     "0x16bf": " The second copy of this box: 0 until the Rating Set screen is first saved (or Rating is put on a key), so a 0 in a file never saved there says nothing about the box; the first copy (0x0f98) is the one to read.",
@@ -11235,7 +11256,7 @@
       ]
     }
   },
-  "FRAME_PROOFS": {
+  "HAND_PROOFS": {
     "set:0x019a": {
       "values": [
         [
@@ -18967,7 +18988,7 @@
       "ISO 102400"
     ]
   ],
-  "PP7_VALUES": [
+  "EXTRA_VALUES": [
     [
       "global:0x052b[6]",
       15,
@@ -19571,12 +19592,12 @@
     "global:0x12b8",
     "global:0x12b9"
   ],
-  "EV_DOWN_FROM_20": [
+  "HOLD_EV_SCALES": [
     "global:0x0bf9[0]",
     "global:0x0bf9[1]",
     "global:0x0bf9[2]"
   ],
-  "HOLD_TABLES": {
+  "CUSTOM_SHOOT_COPIES": {
     "global:0x0c01[0]": {
       "live": "global:0x0334",
       "mirror": null
@@ -19602,7 +19623,7 @@
       "mirror": 40
     }
   },
-  "HOLD_BRACKET_COPIES": {
+  "CUSTOM_SHOOT_BRACKETS": {
     "global:0x0e80": "global:0x04c6",
     "global:0x0e84": "global:0x04c8",
     "global:0x0e88": "global:0x04ca",

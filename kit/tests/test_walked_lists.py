@@ -900,26 +900,26 @@ def test_a_value_the_camera_keeps_for_itself_keeps_no_proof(capsys):
     doc = {"settings": list(by_key.values())}
     by_key["global:0x0ccc"]["proved"] = {"values": [1, 2]}
     T = hand_tables.Tables(**{**hand_tables.empty(), "UNPROVED": reasons}, HAND_EVIDENCE=None)
-    hand_facts.unproved(doc, by_key, T, {"FRAME_PROOFS": {"global:0x0fde": {"proved": [1]}}}, [])
+    hand_facts.unproved(doc, by_key, T, {"HAND_PROOFS": {"global:0x0fde": {"proved": [1]}}}, [])
     assert "proved" not in by_key["global:0x0ccc"] and by_key["global:0x0fde"]["proved"]
     assert by_key["global:0x0ccc"]["unproved_reason"] == {"kind": "state", "why": "How the camera is held."}
     T = hand_tables.load(A1, evidence=False)
-    assert all(T.UNPROVED[k][0] == "state" and set(T.FRAME_PROOFS[k]) == {"note"} for k in ("global:0x0fde", "global:0x0fe0"))
+    assert all(T.UNPROVED[k][0] == "state" and set(T.HAND_PROOFS[k]) == {"note"} for k in ("global:0x0fde", "global:0x0fe0"))
 
 
 def test_a_state_reason_and_a_hand_proof_of_one_key_stop_the_write():
-    """UNPROVED saying the camera keeps a value for itself and FRAME_PROOFS' hand evidence proving it are opposite
+    """UNPROVED saying the camera keeps a value for itself and HAND_PROOFS' hand evidence proving it are opposite
     claims: either pass stops the write, nothing written, naming the key and both tables (the a1 II's pass calls
-    state_proofs_out with its FRAME_PROOFS' hand proofs, the plain pass with the hand evidence's)."""
+    state_proofs_out with its HAND_PROOFS' hand proofs, the plain pass with the hand evidence's)."""
     reasons = {"global:0x0fde": ("state", None, "A working value.")}
     by_key = {"global:0x0fde": setting("global:0x0fde", [1], proved={"values": [1]})}
     with pytest.raises(SystemExit) as stop:
         hand_facts.state_proofs_out(by_key, reasons, {"global:0x0fde"}, [])
-    assert "global:0x0fde" in str(stop.value) and "UNPROVED" in str(stop.value) and "FRAME_PROOFS" in str(stop.value)
+    assert "global:0x0fde" in str(stop.value) and "UNPROVED" in str(stop.value) and "HAND_PROOFS" in str(stop.value)
     T = hand_tables.Tables(**{**hand_tables.empty(), "UNPROVED": reasons}, HAND_EVIDENCE=None)
     with pytest.raises(SystemExit, match="take one out"):
         hand_facts.unproved({"settings": list(by_key.values())}, by_key, T,
-                            {"FRAME_PROOFS": {"global:0x0fde": {"proved": [1]}}}, [])
+                            {"HAND_PROOFS": {"global:0x0fde": {"proved": [1]}}}, [])
     assert by_key["global:0x0fde"]["proved"] == {"values": [1]}
 
 
@@ -1025,12 +1025,12 @@ def test_the_custom_key_notes_say_the_count_of_their_proved_lists():
     playback Fn Menu's places say no more that their codes were inferred."""
     T = hand_tables.load(A1, evidence=False)
     by = {s["key"]: s for s in a1_doc()["settings"]}
-    said = {k: fix["note"] for k, fix in T.RECORD_FIXES.items() if fix.get("note", "").startswith("Offers the ")}
+    said = {k: fix["note"] for k, fix in T.SETTING_OVERRIDES.items() if fix.get("note", "").startswith("Offers the ")}
     assert len(said) == 37
     for k, note in said.items():
         n = int(re.fullmatch(r"Offers the (\d+) functions this key's picker lists\.", note)[1])
-        assert n == len(by[k]["proved"]["values"]) and T.RECORD_FIXES[k]["name"] == by[k]["name"], k
-    assert {T.RECORD_FIXES[f"global:0x12e7[{i}]"]["note"] for i in range(12)} == {"Playback Fn Menu slot (function code)"}
+        assert n == len(by[k]["proved"]["values"]) and T.SETTING_OVERRIDES[k]["name"] == by[k]["name"], k
+    assert {T.SETTING_OVERRIDES[f"global:0x12e7[{i}]"]["note"] for i in range(12)} == {"Playback Fn Menu slot (function code)"}
     assert T.LABEL_FIXES["ErAspect Marker Disp."] == "Aspect Marker Disp."
 
 

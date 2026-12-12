@@ -145,7 +145,7 @@ def test_importing_the_writer_reads_no_hand_tables():
             "import schema_update as S\n"
             "from schema_update import DISABLED_RE, LOOKALIKES, counted_proofs, help_rows, proved_rows\n"
             "assert read == [] and 'HAND' not in vars(S), read\n"
-            "assert isinstance(S.FRAME_PROOFS, dict) and len(read) == 1 and S.HAND.FRAME_PROOFS is S.FRAME_PROOFS\n"
+            "assert isinstance(S.HAND_PROOFS, dict) and len(read) == 1 and S.HAND.HAND_PROOFS is S.HAND_PROOFS\n"
             "assert all(n in vars(S) and getattr(S, n) is getattr(S.HAND, n) for n in S.HAND_TABLES)\n"
             "S.UNPROVED, S.COPIES\n"
             "assert len(read) == 1\n")

@@ -14,7 +14,7 @@ moved with the multi-selector on the shooting screen, slot 1 registered again, t
 
 The camera (the a1 II, firmware 4.00): moving a focus frame on the shooting screen changes no live record; registering
 a memory slot copies its place into that slot's memory set (its hand tables,
-data/ILCE-1M2_fw4.00/hand_tables_ILCE-1M2_fw4.00.json, ZONE and the point records' FRAME_PROOFS notes: the Zone's
+data/ILCE-1M2_fw4.00/hand_tables_ILCE-1M2_fw4.00.json, ZONE and the point records' HAND_PROOFS notes: the Zone's
 place on its 3 x 3 grid in six records, the Spot point's X and Y on the 640 x 480 grid, 320, 240 the centre;
 runs/<model>_fw<fw>/kit2_frame_reg registered nine zone places and two spot moves one by one). Which records the
 other areas (Expand Spot, Custom 1-3, the Tracking areas) keep their place in is what this run finds.

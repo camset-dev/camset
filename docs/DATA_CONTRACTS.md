@@ -106,7 +106,7 @@ Outside Expert mode, the editor unlocks only values proved on the camera via `pr
   several modes. A menu's view dims a row only where the rule holds in every mode the view stands for: the file's own
   mode when it is one of the menu's, else all of the menu's modes. Otherwise the view says the condition beside the row,
   and it never dims on a cable it cannot see.
-- **Where they come from:** `grey_in`, `inactive_if`, `inactive_rules`, and `option_inactive` come from `RECORD_FIXES`
+- **Where they come from:** `grey_in`, `inactive_if`, `inactive_rules`, and `option_inactive` come from `GREY_RULES`
   alone; an older `inactive_when` may have no entry. `"inactive_when": null` takes a rule found wrong out, and any of
   those fields that the tables stop giving leaves the definition.
 - **What the writer refuses:**
@@ -223,15 +223,19 @@ into the definition by hand (the playbook, Phase 6). `kit/writer/hand_tables.py`
 
 {{ schema_fields("hand-tables") }}
 
-A `RECORD_FIXES` entry:
+A `SETTING_OVERRIDES` entry:
 
 {{ schema_fields("hand-tables", "$defs/record_fix") }}
 
-A `NEW_RECORDS` or `FILTER_FLAGS` entry:
+A `GREY_RULES` entry:
+
+{{ schema_fields("hand-tables", "$defs/grey_rule") }}
+
+A `NEW_RECORDS` entry:
 
 {{ schema_fields("hand-tables", "$defs/new_record") }}
 
-A `FRAME_PROOFS` entry:
+A `HAND_PROOFS` entry:
 
 {{ schema_fields("hand-tables", "$defs/frame_proof") }}
 
@@ -287,13 +291,13 @@ What each table's evidence holds (`tables`):
 
 {{ schema_fields("hand-evidence", "properties/tables") }}
 
-A `FRAME_PROOFS` entry's evidence:
+A `HAND_PROOFS` entry's evidence:
 
-{{ schema_fields("hand-evidence", "properties/tables/properties/FRAME_PROOFS/additionalProperties") }}
+{{ schema_fields("hand-evidence", "properties/tables/properties/HAND_PROOFS/additionalProperties") }}
 
-A look behind a `RECORD_FIXES` entry's `grey_in`, `inactive_if`, `inactive_rules` or `option_inactive`:
+A look behind a `GREY_RULES` entry's `grey_in`, `inactive_if`, `inactive_rules` or `option_inactive`:
 
-{{ schema_fields("hand-evidence", "properties/tables/properties/RECORD_FIXES/additionalProperties/properties/looks/items") }}
+{{ schema_fields("hand-evidence", "properties/tables/properties/GREY_RULES/additionalProperties/properties/looks/items") }}
 
 ## The menu tree: the camera's menus
 
