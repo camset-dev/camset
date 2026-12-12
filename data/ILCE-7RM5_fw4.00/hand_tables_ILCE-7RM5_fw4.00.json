@@ -1132,6 +1132,3374 @@
       "name": "Recognition Target",
       "tab": "Focus",
       "group": "Subject Recognition"
+    },
+    "global:0x027f": {
+      "name": "Long Exposure NR",
+      "inactive_when": {
+        "record": 724,
+        "name": "Shutter Type",
+        "values": [
+          1
+        ],
+        "unlock": 0,
+        "unlock_label": "Mechanical Shutter"
+      }
+    },
+    "global:0x0490": {
+      "name": "Output Resolution",
+      "inactive_when": {
+        "record": 1167,
+        "name": "Rec. Media dur HDMI Output",
+        "values": [
+          1
+        ],
+        "unlock": 0,
+        "unlock_label": "On"
+      }
+    },
+    "global:0x036a": {
+      "name": "Creative Look",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d00[10]": {
+      "name": "Base Look",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d00[11]": {
+      "name": "Base Look",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d00[12]": {
+      "name": "Base Look",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d00[13]": {
+      "name": "Base Look",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d00[14]": {
+      "name": "Base Look",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d00[15]": {
+      "name": "Base Look",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d20[0]": {
+      "name": "Contrast",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d20[1]": {
+      "name": "Contrast",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d20[2]": {
+      "name": "Contrast",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d20[3]": {
+      "name": "Contrast",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d20[4]": {
+      "name": "Contrast",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d20[5]": {
+      "name": "Contrast",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d20[6]": {
+      "name": "Contrast",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d20[7]": {
+      "name": "Contrast",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d20[8]": {
+      "name": "Contrast",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d20[9]": {
+      "name": "Contrast",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d20[10]": {
+      "name": "Contrast",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d20[11]": {
+      "name": "Contrast",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d20[12]": {
+      "name": "Contrast",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d20[13]": {
+      "name": "Contrast",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d20[14]": {
+      "name": "Contrast",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d20[15]": {
+      "name": "Contrast",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d20[16]": {
+      "name": "Contrast",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d20[17]": {
+      "name": "Contrast",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d40[0]": {
+      "name": "Highlights",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d40[1]": {
+      "name": "Highlights",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d40[2]": {
+      "name": "Highlights",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d40[3]": {
+      "name": "Highlights",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d40[4]": {
+      "name": "Highlights",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d40[5]": {
+      "name": "Highlights",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d40[6]": {
+      "name": "Highlights",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d40[7]": {
+      "name": "Highlights",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d40[8]": {
+      "name": "Highlights",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d40[9]": {
+      "name": "Highlights",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d40[10]": {
+      "name": "Highlights",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d40[11]": {
+      "name": "Highlights",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d40[12]": {
+      "name": "Highlights",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d40[13]": {
+      "name": "Highlights",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d40[14]": {
+      "name": "Highlights",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d40[15]": {
+      "name": "Highlights",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d40[16]": {
+      "name": "Highlights",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d40[17]": {
+      "name": "Highlights",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d80[0]": {
+      "name": "Shadows",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d80[1]": {
+      "name": "Shadows",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d80[2]": {
+      "name": "Shadows",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d80[3]": {
+      "name": "Shadows",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d80[4]": {
+      "name": "Shadows",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d80[5]": {
+      "name": "Shadows",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d80[6]": {
+      "name": "Shadows",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d80[7]": {
+      "name": "Shadows",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d80[8]": {
+      "name": "Shadows",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d80[9]": {
+      "name": "Shadows",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d80[10]": {
+      "name": "Shadows",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d80[11]": {
+      "name": "Shadows",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d80[12]": {
+      "name": "Shadows",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d80[13]": {
+      "name": "Shadows",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d80[14]": {
+      "name": "Shadows",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d80[15]": {
+      "name": "Shadows",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d80[16]": {
+      "name": "Shadows",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0d80[17]": {
+      "name": "Shadows",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0da0[0]": {
+      "name": "Fade",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0da0[1]": {
+      "name": "Fade",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0da0[2]": {
+      "name": "Fade",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0da0[3]": {
+      "name": "Fade",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0da0[4]": {
+      "name": "Fade",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0da0[5]": {
+      "name": "Fade",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0da0[6]": {
+      "name": "Fade",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0da0[7]": {
+      "name": "Fade",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0da0[8]": {
+      "name": "Fade",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0da0[9]": {
+      "name": "Fade",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0da0[10]": {
+      "name": "Fade",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0da0[11]": {
+      "name": "Fade",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0da0[12]": {
+      "name": "Fade",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0da0[13]": {
+      "name": "Fade",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0da0[14]": {
+      "name": "Fade",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0da0[15]": {
+      "name": "Fade",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0da0[16]": {
+      "name": "Fade",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0da0[17]": {
+      "name": "Fade",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0dc0[0]": {
+      "name": "Saturation",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0dc0[1]": {
+      "name": "Saturation",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0dc0[2]": {
+      "name": "Saturation",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0dc0[3]": {
+      "name": "Saturation",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0dc0[4]": {
+      "name": "Saturation",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0dc0[5]": {
+      "name": "Saturation",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0dc0[6]": {
+      "name": "Saturation",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0dc0[7]": {
+      "name": "Saturation",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0dc0[8]": {
+      "name": "Saturation",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0dc0[9]": {
+      "name": "Saturation",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0dc0[10]": {
+      "name": "Saturation",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0dc0[11]": {
+      "name": "Saturation",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0dc0[12]": {
+      "name": "Saturation",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0dc0[13]": {
+      "name": "Saturation",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0dc0[14]": {
+      "name": "Saturation",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0dc0[15]": {
+      "name": "Saturation",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0dc0[16]": {
+      "name": "Saturation",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0dc0[17]": {
+      "name": "Saturation",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0de0[0]": {
+      "name": "Sharpness",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0de0[1]": {
+      "name": "Sharpness",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0de0[2]": {
+      "name": "Sharpness",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0de0[3]": {
+      "name": "Sharpness",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0de0[4]": {
+      "name": "Sharpness",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0de0[5]": {
+      "name": "Sharpness",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0de0[6]": {
+      "name": "Sharpness",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0de0[7]": {
+      "name": "Sharpness",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0de0[8]": {
+      "name": "Sharpness",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0de0[9]": {
+      "name": "Sharpness",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0de0[10]": {
+      "name": "Sharpness",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0de0[11]": {
+      "name": "Sharpness",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0de0[12]": {
+      "name": "Sharpness",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0de0[13]": {
+      "name": "Sharpness",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0de0[14]": {
+      "name": "Sharpness",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0de0[15]": {
+      "name": "Sharpness",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0de0[16]": {
+      "name": "Sharpness",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0de0[17]": {
+      "name": "Sharpness",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e00[0]": {
+      "name": "Sharpness Range",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e00[1]": {
+      "name": "Sharpness Range",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e00[2]": {
+      "name": "Sharpness Range",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e00[3]": {
+      "name": "Sharpness Range",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e00[4]": {
+      "name": "Sharpness Range",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e00[5]": {
+      "name": "Sharpness Range",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e00[6]": {
+      "name": "Sharpness Range",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e00[7]": {
+      "name": "Sharpness Range",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e00[8]": {
+      "name": "Sharpness Range",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e00[9]": {
+      "name": "Sharpness Range",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e00[10]": {
+      "name": "Sharpness Range",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e00[11]": {
+      "name": "Sharpness Range",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e00[12]": {
+      "name": "Sharpness Range",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e00[13]": {
+      "name": "Sharpness Range",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e00[14]": {
+      "name": "Sharpness Range",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e00[15]": {
+      "name": "Sharpness Range",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e00[16]": {
+      "name": "Sharpness Range",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e00[17]": {
+      "name": "Sharpness Range",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e20[0]": {
+      "name": "Clarity",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e20[1]": {
+      "name": "Clarity",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e20[2]": {
+      "name": "Clarity",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e20[3]": {
+      "name": "Clarity",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e20[4]": {
+      "name": "Clarity",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e20[5]": {
+      "name": "Clarity",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e20[6]": {
+      "name": "Clarity",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e20[7]": {
+      "name": "Clarity",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e20[8]": {
+      "name": "Clarity",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e20[9]": {
+      "name": "Clarity",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e20[10]": {
+      "name": "Clarity",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e20[11]": {
+      "name": "Clarity",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e20[12]": {
+      "name": "Clarity",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e20[13]": {
+      "name": "Clarity",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e20[14]": {
+      "name": "Clarity",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e20[15]": {
+      "name": "Clarity",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e20[16]": {
+      "name": "Clarity",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0e20[17]": {
+      "name": "Clarity",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x0368": {
+      "name": "D-Range Optimizer",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
     }
   },
   "VALUE_FIXES": [
