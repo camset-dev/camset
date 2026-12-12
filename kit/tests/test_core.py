@@ -275,7 +275,7 @@ def test_menu_focus_follows_the_rows_panel():
 
 def test_each_frame_keeps_its_own_planes():
     """The pixel reader's planes are computed once per frame. They were one dict updated in place: a frame's planes
-    became the next frame's under a caller still reading them, and pass1_labels reads frames on eight threads."""
+    became the next frame's under a caller still reading them, and crawl_labels reads frames on eight threads."""
     import threading
     import numpy as np
     one = np.zeros((480, 640, 3), np.uint8)
@@ -1356,7 +1356,7 @@ def test_table_jobs_keep_which_row_of_a_repeated_label(tmp_path, monkeypatch):
 def test_saved_function_left_out_unless_planned():
     # a slot saved on a passed-over function (Recall Custom hold) or outside the sample is chosen
     # last only to put it back; its label would tell the user's assignment, so the report drops it
-    import pass2_report as R
+    import proof_report as R
     import prove_run as P
     job = {"labels": ["AF-On", "Recall Custom hold 1", "Rating", "Protect"], "plan": [0, 2]}
     assert [P.table_planned(job, k) for k in range(4)] == [True, False, True, False]
@@ -1369,7 +1369,7 @@ def test_saved_function_left_out_unless_planned():
 def test_hold_speed_named_by_the_continuous_rows_only():
     # a hold keeps its continuous speed (0x0bf1) when a bracket is registered: that option says
     # nothing about it, while Drive Mode (0x0bed) takes every option (2026-10-31)
-    import pass2_report as R
+    import proof_report as R
 
     def opt(label, bed=None, bf1=None):
         ch = [{"key": "global:0x0bed", "before": [4, 0, 0, 4], "after": [bed, 0, 0, bed]}] if bed is not None else []
@@ -1384,7 +1384,7 @@ def test_hold_speed_named_by_the_continuous_rows_only():
 
 
 def test_seen_change_outranks_nothing_changed_and_each_run_keeps_its_start():
-    import pass2_report as R
+    import proof_report as R
     ch = lambda b, a: [{"key": "global:0x02b5", "before": b, "after": a}]
     # a visit that missed its option (nothing changed) after one that set it: the change stands
     opts = {0: {"kind": "list", "label": "Self-timer(Single)", "changes": ch(0, 5), "applied": True, "base": "a"},
@@ -1400,7 +1400,7 @@ def test_seen_change_outranks_nothing_changed_and_each_run_keeps_its_start():
 def test_a_box_keeps_its_own_records_not_the_ones_it_pushes():
     # ISO AUTO Minimum above Maximum raises Maximum too (Movie mode, 2026-11-01): Maximum's records
     # moved on 3 of Minimum's visits, so they are Maximum's row's, not Minimum's
-    import pass2_report as R
+    import proof_report as R
 
     def opt(i, mn, mx=None):
         ch = [{"key": "global:0x0dfa", "before": 3, "after": mn}]
@@ -1414,7 +1414,7 @@ def test_a_box_keeps_its_own_records_not_the_ones_it_pushes():
 
 
 def test_two_value_axis_keeps_its_own_record_and_inferred_labels_are_listed():
-    import pass2_report as R
+    import proof_report as R
     # WB Bracket Hi/Lo: one test visit (Hi), the held Lo last. The carousel's own row chose the option
     # and wrote 0x02b5 = 11; the axis visit also wrote 0x04ca, which is the axis's
     opts = {1: {"kind": "axis", "option": "White Balance Bracket", "label": "White Balance Bracket: Hi",
@@ -1443,7 +1443,7 @@ def test_two_value_axis_keeps_its_own_record_and_inferred_labels_are_listed():
 def test_name_rule_weighs_the_map_the_ocr_and_the_vision_reading(monkeypatch):
     # the map's label L, the bar's OCR S and the vision model's V (2026-11-07): OCR never wins alone, vision breaks
     # ties, and a reading far from both is a dispute beside the map's label
-    import pass2_report as R
+    import proof_report as R
     monkeypatch.setattr(R, "ROW_NAMES", set())
     o = lambda label, shown=None, vlm=None: {"kind": "list", "label": label, "shown": shown, "vlm": vlm}
     assert R.name_of(o("Low", "Lw", "Low")) == ("Low", "two readers", None)                       # V ~ L
@@ -1476,7 +1476,7 @@ def test_name_rule_weighs_the_map_the_ocr_and_the_vision_reading(monkeypatch):
 def test_ocr_s_dagger_before_a_zero_is_the_camera_s_plus_minus(monkeypatch):
     # OCR reads the ± before a step's zero as ‡ ("‡0") where the vision model reads "±0", as camkit.live's VALUE_FOLD
     # and scale_number already take it: report_proofs reads the line as "±0", which the schema's "±0 EV" names
-    import pass2_report as R
+    import proof_report as R
     monkeypatch.setattr(R, "ROW_NAMES", set())
     o = {"kind": "list", "label": "‡0", "shown": "‡0", "vlm": "±0"}
     assert R.judge({R.name_of(o)[0]: 6}, {6: "±0 EV"})[0] == "conflict"
@@ -1492,7 +1492,7 @@ def test_ocr_s_dagger_before_a_zero_is_the_camera_s_plus_minus(monkeypatch):
 def test_a_value_carried_over_from_the_option_before_is_not_credited():
     # one attempt of a list row: C moves 0x0001 only, A also writes 0x0002 = 5, B leaves 0x0002 where A put it while
     # 0x0001 moves on; the saved option comes back last and changes nothing. 0x0002 = 5 is A's, not B's
-    import pass2_report as R
+    import proof_report as R
     ch = lambda **kv: [{"key": f"global:{k[1:]}", "before": 0, "after": v} for k, v in kv.items()]
     row = lambda i, label, dat, changes: {"path": ["Row"], "kind": "list", "index": i, "label": label, "attempt": "t",
                                          "dat": dat, "changes": changes}
@@ -1515,7 +1515,7 @@ def test_an_option_that_changed_nothing_is_credited_with_its_own_sessions_start_
     # "Follow" (the saved one then, 882) in a session of its own changed nothing either. befores knows only the bases
     # of proofs that moved the record, so the later base is read from its file: "Follow" is 882, never the first
     # session's code (Fn Menu Movie Lower 6, 2026-11-07; the first session's function and code made up)
-    import pass2_report as R
+    import proof_report as R
     o = lambda i, label, base, changes: {"path": ["Fn Menu Settings"], "kind": "table", "option": "Movie Lower / 6",
                                         "opens": "picker", "index": i, "label": label, "shown": label, "applied": True,
                                         "planned": True, "base": base, "changes": changes}
@@ -1533,7 +1533,7 @@ def test_an_option_that_changed_nothing_is_credited_with_its_own_sessions_start_
 
 def test_picker_twins_keep_their_own_values():
     # "• AEL hold" is listed twice (42 and 44) with two codes: each keeps its own, named by its place
-    import pass2_report as R
+    import proof_report as R
     o = lambda i, code: {"path": ["Custom Key Setting"], "kind": "table", "option": "AEL Button", "opens": "picker",
                          "index": i, "label": "• AEL hold", "shown": "AEL hold", "applied": True, "planned": True,
                          "changes": [{"key": "global:0x041c", "before": 1, "after": code}]}
@@ -1546,7 +1546,7 @@ def test_picker_twins_keep_their_own_values():
 
 
 def test_judge_takes_a_contained_label_only_when_no_other_holds_it():
-    import pass2_report as R
+    import proof_report as R
     # the schema's "Hi" under the camera's "Cont. Shooting: Hi+" is no agreement while "...: Hi" is proved too
     vals = {"Cont. Shooting: Hi": 1, "Cont. Shooting: Hi+": 2}
     assert R.judge(vals, {1: "Hi", 2: "Hi"})[0] == "conflict"
@@ -1639,7 +1639,7 @@ def test_a_function_with_a_screen_of_its_own_is_credited_with_the_keys_record_al
     # choosing a Recall Custom hold on a key opens its registration, which copies the hold into the working slot
     # (0x18cb[3]); MENU leaves it and the key holds the function (2026-11-07): the key's record is the function's
     # value, the working copy is the screen's doing and credited to nothing
-    import pass2_report as R
+    import proof_report as R
     key = lambda a, b: {"key": "global:0x041c", "before": 600, "after": a} if b is None else \
         {"key": "global:0x18cb[3]", "before": 5, "after": a}
     opts = {1: {"kind": "table", "label": "AF-On", "applied": True, "dat": "1.DAT", "planned": True,
@@ -1661,7 +1661,7 @@ def test_a_function_with_a_screen_of_its_own_is_credited_with_the_keys_record_al
 
 def test_picker_codes_checked_across_slots():
     # sampled slots rest on one code per function everywhere; a slot that breaks it is named
-    import pass2_report as R
+    import proof_report as R
     rep = [{"row": "Fn Menu Settings / Still Upper / 1", "records": {"global:0x0445[0]": {"proved": {"Zebra Level": 289, "AF-On": 4}}}},
            {"row": "Fn Menu Settings / Still Upper / 2", "records": {"global:0x0445[1]": {"proved": {"Zebra Level": 289}}}},
            {"row": "Fn Menu Settings / Movie Upper / 1", "records": {"global:0x0451[0]": {"proved": {"Zebra Level": 290}}}},
@@ -2296,12 +2296,12 @@ def test_a_single_option_display_proof_needs_both_readers_and_a_known_record(mon
 
 
 def test_pass3_pal_entries_name_what_a_walk_needs():
-    """pass3_run's PAL entries (the owner set NTSC/PAL to PAL by hand, 2026-11-06): each names its menu switch (a row
+    """unblock_run's PAL entries (the owner set NTSC/PAL to PAL by hand, 2026-11-06): each names its menu switch (a row
     and the option), the map its labels come from, the OSD scan, a run folder of its own, the context, the rows it
     proves, and runs only when --only names it; an entry with "first" names the state chosen before (row, option,
     map), and its map is the walk an earlier PAL entry made. None is switched by a file (decision 6)."""
-    import pass3_run
-    pal = [b for b in pass3_run.BLOCKERS if b.get("name", "").startswith("PAL ")]
+    import unblock_run
+    pal = [b for b in unblock_run.BLOCKERS if b.get("name", "").startswith("PAL ")]
     assert len(pal) == 13
     for b in pal:
         assert {"row", "to", "map", "walk", "scan", "run", "context", "rows"} <= set(b) and "set" not in b, b["name"]
@@ -2319,10 +2319,10 @@ def test_pass3_pal_entries_name_what_a_walk_needs():
 def test_pass3_only_selects_the_named_entries():
     """--only runs the blockers it names (by name, else the first label of the row); without it every blocker but
     those run only on request, so no PAL entry runs unasked."""
-    import pass3_run
-    assert [b["name"] for b in pass3_run.selected(["PAL XAVC S 4K", "PAL S&Q"])] == ["PAL XAVC S 4K", "PAL S&Q"]
-    assert [b["row"] for b in pass3_run.selected(["Shutter Type"])] == [["Shutter Type"]]
-    plain = pass3_run.selected(None)
+    import unblock_run
+    assert [b["name"] for b in unblock_run.selected(["PAL XAVC S 4K", "PAL S&Q"])] == ["PAL XAVC S 4K", "PAL S&Q"]
+    assert [b["row"] for b in unblock_run.selected(["Shutter Type"])] == [["Shutter Type"]]
+    plain = unblock_run.selected(None)
     assert plain and not any(b.get("on_request") for b in plain)
     assert not any(b.get("name", "").startswith("PAL") for b in plain)
 
@@ -2331,35 +2331,35 @@ def test_pass3_walk_steps_and_the_first_states(monkeypatch):
     """A blocker's walk: one crawl per walked row, the labels, the third reader, the run's own map (--own, never pass
     1's map_all.json), the proofs over that map in the blocker's scan, context, eyes and rows. The third reader failing
     stops nothing; the labels failing stops the map and the proofs. Its state: each "first" switch, then its own."""
-    import pass3_run
+    import unblock_run
     calls, codes = [], {}
 
     def step(args, log):
         calls.append(args[1:])
         return codes.get(Path(next(a for a in args[1:] if a.startswith("kit/"))).stem, 0)
-    monkeypatch.setattr(pass3_run, "step", step)
-    b = next(b for b in pass3_run.BLOCKERS if b.get("name") == "PAL XAVC S 4K from 25p")
-    folder, scan = pass3_run.RUN_ROOT / b["run"], str(pass3_run.RUN_ROOT / b["scan"])
+    monkeypatch.setattr(unblock_run, "step", step)
+    b = next(b for b in unblock_run.BLOCKERS if b.get("name") == "PAL XAVC S 4K from 25p")
+    folder, scan = unblock_run.RUN_ROOT / b["run"], str(unblock_run.RUN_ROOT / b["scan"])
     codes["tiebreak"] = 1
-    assert pass3_run.walk_and_prove(b, None) == 0
+    assert unblock_run.walk_and_prove(b, None) == 0
     assert calls == [
         ["-u", "kit/crawl_run.py", "--run", b["run"], "--start-label", "Movie Settings", "--limit", "1", "--scan", scan],
-        ["kit/pass1_labels.py", str(folder)],
+        ["kit/crawl_labels.py", str(folder)],
         ["-u", "kit/tiebreak.py", str(folder)],
-        ["kit/pass1_map.py", "--own", str(folder)],
+        ["kit/crawl_map.py", "--own", str(folder)],
         ["-u", "kit/prove_run.py", "--map", str(folder / "map.json"), "--retry-failed", "--scan", scan,
          "--context", b["context"], "--eyes", "osd-all", "--rows", "Movie Settings > Rec Frame Rate"]]
     calls.clear()
-    codes.update(pass1_labels=1)
-    assert pass3_run.walk_and_prove(b, None) == 1
-    assert [c[1] if c[0] == "-u" else c[0] for c in calls] == ["kit/crawl_run.py", "kit/pass1_labels.py"]
+    codes.update(crawl_labels=1)
+    assert unblock_run.walk_and_prove(b, None) == 1
+    assert [c[1] if c[0] == "-u" else c[0] for c in calls] == ["kit/crawl_run.py", "kit/crawl_labels.py"]
     switched = []
-    monkeypatch.setattr(pass3_run, "switch", lambda link, hdmi, run, cycle, model, x: switched.append((x["row"], x["to"])))
-    monkeypatch.setattr(pass3_run.time, "sleep", lambda s: None)
-    pass3_run.enter_state(None, None, None, [], {}, b)
+    monkeypatch.setattr(unblock_run, "switch", lambda link, hdmi, run, cycle, model, x: switched.append((x["row"], x["to"])))
+    monkeypatch.setattr(unblock_run.time, "sleep", lambda s: None)
+    unblock_run.enter_state(None, None, None, [], {}, b)
     assert switched == [(["File Format"], "XAVC S 4K"), (["Movie Settings", "Rec Frame Rate"], "25p")]
     switched.clear()
-    pass3_run.enter_state(None, None, None, [], {}, next(x for x in pass3_run.BLOCKERS if x.get("name") == "PAL S&Q"))
+    unblock_run.enter_state(None, None, None, [], {}, next(x for x in unblock_run.BLOCKERS if x.get("name") == "PAL S&Q"))
     assert switched == [(["File Format"], "XAVC S 4K")]
 
 
@@ -2825,7 +2825,7 @@ def test_the_batch_tools_that_build_their_own_readers_are_named():
     callers = sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / "kit").rglob("*.py")
                      if "tests" not in p.parts and p.name != "vlm.py" and "__pycache__" not in p.parts
                      and re.search(r"\bmake_reader\(", p.read_text(encoding="utf-8")))
-    assert callers == ["kit/help_reads.py", "kit/page_model.py", "kit/pass1_labels.py", "kit/tiebreak.py"]
+    assert callers == ["kit/crawl_labels.py", "kit/help_reads.py", "kit/page_model.py", "kit/tiebreak.py"]
     assert all(c in " ".join(vlm.__doc__.split()) for c in callers)
 
 
@@ -3478,7 +3478,7 @@ def test_help_walk_reads_the_lit_row_through_ocr_slips():
 
 def test_help_goes_to_the_setting_and_its_options_by_value(tmp_path, monkeypatch):
     # the In-Camera Guide read by kit/help_run.py (a row) and prove_run --help-text (its options)
-    import schema_update as U
+    import definition_update as U
     monkeypatch.setattr(U, "HELP", tmp_path)
     (tmp_path / "help.jsonl").write_text(json.dumps(
         {"context": "Movie mode", "breadcrumb": "Shooting > Shooting Display", "label": "Grid Line Display",
@@ -3504,7 +3504,7 @@ def test_a_rewrite_keeps_help_that_is_still_the_guide_of_a_row_the_record_was_pr
     general guide. A setting's help that is still word for word the guide of a row one of its counted proofs went
     through is kept; one that is no row's guide any more (a reading corrected since) is replaced as before. Made-up
     texts."""
-    import schema_update as U
+    import definition_update as U
     monkeypatch.setattr(U, "HELP", tmp_path)
     (tmp_path / "help.jsonl").write_text("".join(json.dumps(r) + "\n" for r in [
         {"context": "Movie mode", "label": "Fast Shoot Mode", "text": "Picks the exposure for fast shooting."},
@@ -3527,7 +3527,7 @@ def test_a_rewrite_keeps_help_that_is_still_the_guide_of_a_row_the_record_was_pr
 
 def test_option_help_matches_labels_read_with_lookalikes_or_icon_text(tmp_path, monkeypatch):
     # proofs read "120р" (a Cyrillic р) and "XAVCS XAVC S HD HD" (the icon's text too), 2026-11-02
-    import schema_update as U
+    import definition_update as U
     monkeypatch.setattr(U, "HELP", tmp_path)
     (tmp_path / "option_help.jsonl").write_text("".join(json.dumps(
         {"path": p, "index": i, "label": lab, "text": t, "context": "Movie mode"}) + "\n" for p, i, lab, t in [
@@ -3555,7 +3555,7 @@ def test_option_help_matches_labels_read_with_lookalikes_or_icon_text(tmp_path, 
 
 def test_a_number_fields_guide_follows_the_rows_help(tmp_path, monkeypatch):
     # ISO Range Limit: the row's guide, then each field's own (2026-11-02); a rerun adds nothing
-    import schema_update as U
+    import definition_update as U
     monkeypatch.setattr(U, "HELP", tmp_path)
     (tmp_path / "help.jsonl").write_text(json.dumps(
         {"context": "Stills mode", "label": "ISO Range Limit", "text": "Chooses the allowed bounds for manual ISO selection."}) + "\n", encoding="utf-8")
@@ -3642,7 +3642,7 @@ def test_help_extras_tells_a_rows_guide_from_its_options():
 
 def test_shoot_mode_descriptions_go_on_each_familys_mode_record(tmp_path, monkeypatch):
     # the carousel's own text per mode (2026-11-02): by the record's labels, letters or full names
-    import schema_update as U
+    import definition_update as U
     monkeypatch.setattr(U, "HELP", tmp_path)
     (tmp_path / "carousel_help.jsonl").write_text("".join(json.dumps(
         {"family": f, "label": lab, "text": t, "frames": [fr]}) + "\n" for f, lab, t, fr in [
@@ -4237,7 +4237,7 @@ def test_a_vision_reading_of_one_part_or_beside_two_agreeing_readers_is_no_dispu
     map's label as one reader; one reading something else on the screen ("Fast", the scale's end) while the map and
     the bar's OCR read the name alike leaves two readers; a vision reading far from a lone map label is still a
     dispute (2026-11-07, with the offline re-read's 1,304 readings)."""
-    import pass2_report as R
+    import proof_report as R
     monkeypatch.setattr(R, "ROW_NAMES", set())
     o = lambda label, shown=None, vlm=None: {"kind": "list", "label": label, "shown": shown, "vlm": vlm}
     assert R.part_of("5 Images", "2.0 EV 5 Img.") and R.part_of("2 Images (+)", "0.3 EV 2 Img. +")
@@ -4250,7 +4250,7 @@ def test_a_vision_reading_of_one_part_or_beside_two_agreeing_readers_is_no_dispu
 def test_an_add_item_proofs_vision_reading_of_another_row_or_a_group_does_not_count(monkeypatch, tmp_path):
     # the picker's option is a menu row itself: the reader's "AF/MF" (the page's group) or "Composite RAW Sht." (the
     # row beside it) over "Preset Focus/Zoom" is the header or a neighbour read, not a dispute (2026-11-07)
-    import pass2_report as R
+    import proof_report as R
     monkeypatch.setattr(R, "ROW_NAMES", set())
     monkeypatch.setattr(R, "MENU_NAMES", {R.norm("AF/MF"), R.norm("Composite RAW Sht."), R.norm("Preset Focus/Zoom")})
     o = lambda label, shown, vlm, mm=True: {"kind": "list", "label": label, "shown": shown, "vlm": vlm,
@@ -4378,7 +4378,7 @@ def test_a_groups_name_matches_without_the_icon_glyph_each_reader_glues_on():
 def test_the_report_credits_kept_side_records_to_no_option_and_mirrored_copies_to_their_box(monkeypatch):
     # prove_run's put-back notes (attempts.jsonl "put_back", 2026-11-07): Exposure Ctrl Type = Flexible Exp. Mode
     # reassigns keys the camera then keeps; Rating Set(Custom Key)'s second copies mirror each box's tick
-    import pass2_report as R
+    import proof_report as R
     monkeypatch.setattr(R, "PUT_BACK", {
         "a1": {"kept": ["global:0x0421"], "not_offered": []},
         "a2": {"kept": [], "not_offered": [], "mirrors": {"global:0x16be": {"box": "★★", "ticked": 1}}}})
@@ -4404,11 +4404,11 @@ def test_the_report_credits_kept_side_records_to_no_option_and_mirrored_copies_t
 
 
 def test_a_side_write_to_another_rows_record_is_not_this_rows_value():
-    # pass2_report.values_of (2026-11-07): ISO Auto/Manual Set = Auto puts ISO on AUTO; what ISO held before is the
+    # proof_report.values_of (2026-11-07): ISO Auto/Manual Set = Auto puts ISO on AUTO; what ISO held before is the
     # ISO row's, not "Manual"'s. S&Q Shoot Mode's two options both carry the S&Q exposure mode the camera set on
     # entering S&Q Motion: not the row's. A record the row takes through several values, or one named for the row,
     # stays the row's
-    import pass2_report as R
+    import proof_report as R
     o = lambda path, i, label, changes: {"kind": "list", "path": path, "index": i, "label": label, "applied": True,
                                         "dat": f"{label}.DAT", "base": "b.DAT",
                                         "changes": [{"key": k, "before": b, "after": a} for k, b, a in changes]}
@@ -4479,8 +4479,8 @@ def test_the_hdmi_feed_reads_ffmpeg_errors_as_they_come(tmp_path):
 
 def test_a_scale_number_reads_kelvin_ev_sixths_and_nothing_else():
     """scale_number: the numbers a menu lists as a scale, with an option's name in front, OCR's Cyrillic letters, ± for
-    zero and a signed fraction; a frame rate, a shutter speed or a word is no scale (pass2_report.scale_line)."""
-    import pass2_report as R
+    zero and a signed fraction; a frame rate, a shutter speed or a word is no scale (proof_report.scale_line)."""
+    import proof_report as R
     assert R.scale_number("С.Temp./Filter: 6000 K") == (6000.0, "K"), "Cyrillic С and the option's name in front"
     assert R.scale_number("-0.3 EV") == (-0.3, "EV") and R.scale_number("±0") == (0.0, "")
     assert R.scale_number("+2/6") == (pytest.approx(1 / 3), "") and R.scale_number("-6/6") == (-1.0, "")
@@ -4493,7 +4493,7 @@ def test_a_sampled_list_or_axis_of_numbers_gets_the_line_rule():
     """scale_verdict: a list or carousel axis of numbers in one unit that sampled the definition's longer list gets
     linear (the colour temperature: 2500/3200/6000/9900 K stored (K - 2500) / 100), one off the line False, and a
     list proved whole none, whatever its numbers; labels of two units or words give none."""
-    import pass2_report as R
+    import proof_report as R
     temp = {"T: 2500 K": 0, "T: 3200 K": 7, "T: 6000 K": 35, "T: 9900 K": 74}
     s = {"values": [[v, f"{2500 + 100 * v} K"] for v in range(75)]}
     axis = {0: {"kind": "axis"}}
@@ -4514,7 +4514,7 @@ def test_a_row_of_boxes_reads_its_numbers_as_the_boxes_draw_them():
     is 5, Lower Limit "100+" 100), never a list's label so ("±0" is a signed list's zero, "100+" Zebra Level's own
     option); scale_verdict then gives a box's samples their line, one off it False, and the same labels off a row of
     boxes none."""
-    import pass2_report as R
+    import proof_report as R
     assert (R.num("±5", True), R.num("100+", True), R.num("70", True), R.num("-3", True)) == (5, 100, 70, -3)
     assert R.num("±5") is None and R.num("100+") is None and R.num("±0") is None
     for text in ("±5+", "Std+Range", "Lower Limit", "ISO 100", "5.5+", "+", ""):
@@ -4557,7 +4557,7 @@ def test_the_white_balance_grid_is_checked_within_one_preset_and_context(tmp_pat
     report printed "20 records off the axis lines" for presets 0-11 (2026-11-08). Within one context the corners and
     the inside point lie on each axis's line, and a point off it is still caught. Made-up records, preset and starts
     (the Movie grid's -2500 included)."""
-    import pass2_report as R
+    import proof_report as R
     use, still, movie = "global:0x0001", "global:0x0002", "global:0x0003"
     proofs = []
     for ctx, own, start in ((None, still, 0), ("Movie mode", movie, -2500)):
@@ -4584,7 +4584,7 @@ def test_an_axis_credits_the_value_it_held_to_its_last_visit(monkeypatch):
     own row writes (Focus Area's full memory holds the option it opened on) or a live readout (ISO in use), nor when
     another label wrote that value, nor with the row unknown. With no visit of the last visit's own attempt, the value
     is read from its base file, never taken from another attempt's start."""
-    import pass2_report as R
+    import proof_report as R
     key, full = "global:0x0001", "global:0x0002"
     o = lambda label, after, final=False: {
         "kind": "axis", "option": "Auto", "label": label, "final": final, "applied": True, "base": "b.DAT",
@@ -4618,7 +4618,7 @@ def test_an_axis_row_of_two_sessions_credits_only_what_a_session_saw_take_two_va
     through two values, or the sessions wrote it two; one each session held at one value is the state the session
     entered, never credited to the axis's labels. A label proved in two sessions keeps the line that wrote the record.
     Made-up lines."""
-    import pass2_report as R
+    import proof_report as R
     st, mode = "global:0x0367", "global:0x13e2"
 
     def t(label, base, ch):
@@ -4639,7 +4639,7 @@ def test_a_record_another_row_owns_that_every_option_credits_one_value_is_no_set
     definition names otherwise, moved with the state the row's choice put the camera in, not with the choice: a question
     for a person ("not one to one"), which the writer leaves out (no name, no place) and the gate counts. A record the
     row's options take through two values, one no other row owns, or one whose names agree, is judged as before."""
-    import pass2_report as R
+    import proof_report as R
     s = {"values": [[0, "Auto"], [1, "Daylight"]]}
     vals = {"P": 1, "A": 1, "S": 1, "M": 1}
     assert R.moved_by_the_state("global:0x0367", vals, frozenset({"global:0x0367"}), s)
@@ -4654,7 +4654,7 @@ def test_a_value_a_hand_rule_names_is_still_no_plain_options_write():
     option kept them, a hand rule naming them or not. Rating's copies (0x16bd...), which Rating Set's screen writes
     and the AEL key's next option kept, were credited to the key once KEEP_LABELS named them, and every playback key
     took "Ticked" as a function (2026-11-08)."""
-    import pass2_report as R
+    import proof_report as R
     copy = "global:0x16bd"
     opts = {0: {"kind": "table", "label": "Rating", "own_screen": {"kind": "checklist"}, "dat": "a.DAT",
                 "changes": [{"key": "global:0x0441", "before": 354, "after": 337}, {"key": copy, "before": 0, "after": 1}]},
@@ -4670,12 +4670,12 @@ def test_a_value_a_hand_rule_names_is_still_no_plain_options_write():
 
 def test_the_clone_guard_says_a_kit_writer_running_meanwhile_can_cause_it():
     """conftest.guard_the_clones_files fails a test that changed the clone's data/ or private/evidence/; its words say
-    that a kit command writing those files at the same time as the tests (schema_update.py --write in another
+    that a kit command writing those files at the same time as the tests (definition_update.py --write in another
     terminal) can cause it too, so the person runs the tests again rather than hunting the test."""
     from conftest import guard_words
     words = guard_words(["data/X/settings_reset_X.json"])
     assert "data/X/settings_reset_X.json" in words and "at the same time as the tests" in words
-    assert "kit/schema_update.py --write" in words
+    assert "kit/definition_update.py --write" in words
 
 
 def test_jobs_creative_look_icon_frames_without_a1ii_table(tmp_path, monkeypatch):
@@ -4706,7 +4706,7 @@ def test_jobs_creative_look_icon_frames_without_a1ii_table(tmp_path, monkeypatch
 
 
 def test_jobs_sidelist_with_empty_prove_scope(tmp_path, monkeypatch):
-    """When pass2_scope has empty 'prove', Picture Profile > option 1 sidelists are still scheduled for PP1."""
+    """When scope has empty 'prove', Picture Profile > option 1 sidelists are still scheduled for PP1."""
     import json
     from proving import base as pb, jobs as pj
 

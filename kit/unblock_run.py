@@ -1,7 +1,7 @@
 """Pass 3: rows greyed by another setting. Switch the blocker, walk and prove what it opened, put
 everything back.
 
-    .venv/bin/python -u kit/pass3_run.py [--only "Shutter Type"]
+    .venv/bin/python -u kit/unblock_run.py [--only "Shutter Type"]
 
 Per blocker (BLOCKERS: the camera's own reason for each greyed row, kit2_pass1/greyed.json); every run folder here
 is in the camera's runs/<model>_fw<fw>/ (camkit.paths), and so are the BLOCKERS' "scan", "map" and "run":
@@ -12,8 +12,8 @@ is in the camera's runs/<model>_fw<fw>/ (camkit.paths), and so are the BLOCKERS'
      blocker there, nothing walked, and the start file goes back on;
   2. walk the opened row as pass 1 does (kit/crawl_run.py, into kit2_pass3), by the run's --scan (and eyes) unless the
      blocker names a scan of its own, as the proofs in step 4 are;
-  3. read its labels and build that run's map (kit/pass1_labels.py; kit/tiebreak.py, the third reader
-     where the first two differ; kit/pass1_map.py --own, that run's map only, not pass 1's map_all.json);
+  3. read its labels and build that run's map (kit/crawl_labels.py; kit/tiebreak.py, the third reader
+     where the first two differ; kit/crawl_map.py --own, that run's map only, not pass 1's map_all.json);
   4. prove its rows (kit/prove_run.py --map kit2_pass3/map.json): their base is the switched
      state, and a failed row restores that state;
   5. upload the start file and check nothing differs from it.
@@ -38,7 +38,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from camkit import ROOT, camset, models, paths, session  # noqa: E402
-from camkit import safety  # noqa: E402   (a refused press; the tests reach the confirmation judge as pass3_run.safety)
+from camkit import safety  # noqa: E402   (a refused press; the tests reach the confirmation judge as unblock_run.safety)
 from camkit.frames import eyes_from_config  # noqa: E402
 from camkit.link import Link, LinkError, StopRequested  # noqa: E402
 from camkit.live import LiveCamera, text_of  # noqa: E402
@@ -389,8 +389,8 @@ def scan_of(b: dict) -> list:
 
 def walk_and_prove(b, log) -> int:
     """A blocker's rows walked and proved in its state, each a step of its own (kit/crawl_run.py one row per
-    "walk"; the labels, kit/pass1_labels.py; the third reader, kit/tiebreak.py, for the options the first two read
-    differently, whose failure stops nothing: the map lists what stays unresolved; the run's own map, kit/pass1_map.py
+    "walk"; the labels, kit/crawl_labels.py; the third reader, kit/tiebreak.py, for the options the first two read
+    differently, whose failure stops nothing: the map lists what stays unresolved; the run's own map, kit/crawl_map.py
     --own, so pass 1's map_all.json is not touched; kit/prove_run.py over that map). A blocker may walk with another
     scan into a run folder of its own (Movie mode's file formats) and name the rows to prove: --rows
     proves every option again. The exit of the first walk, labels or map step that failed (no proof then), else 0."""
@@ -400,10 +400,10 @@ def walk_and_prove(b, log) -> int:
     for row in [b["walk"]] if isinstance(b["walk"], str) else b["walk"]:
         rc = rc or step([PY, "-u", "kit/crawl_run.py", "--run", folder.name, "--start-label", row,
                          "--limit", "1"] + scan_args, log)
-    rc = rc or step([PY, "kit/pass1_labels.py", str(folder)], log)
+    rc = rc or step([PY, "kit/crawl_labels.py", str(folder)], log)
     if rc == 0:
         step([PY, "-u", "kit/tiebreak.py", str(folder)], log)
-    rc = rc or step([PY, "kit/pass1_map.py", "--own", str(folder)], log)
+    rc = rc or step([PY, "kit/crawl_map.py", "--own", str(folder)], log)
     if rc == 0:
         args = [PY, "-u", "kit/prove_run.py", "--map", str(folder / "map.json"), "--retry-failed"] + scan_args
         args += ["--context", b["context"]] if b.get("context") else []

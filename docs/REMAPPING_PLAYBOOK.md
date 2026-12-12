@@ -22,7 +22,7 @@ wrote the value. Nothing is copied from another model or from documentation with
   can reach gets an `UNPROVED` entry there, its kind and why, instead of staying "not proved".
 - The definition, `editor/definitions/<model>_fw<fw>.json`
   ([decision 19](decisions/0019-definitions-are-files-one-per-model-and-firmware.md)), which
-  `kit/schema_update.py --write` writes last, with that camera the one the kit works on (Phase 6), never another
+  `kit/definition_update.py --write` writes last, with that camera the one the kit works on (Phase 6), never another
   camera's; its record names,
   `docs/formats/sony_camset_ids_<model>_fw<fw>.ksy`, go with it. The owner opens their files with it the same day
   (Settings > Camera support & web page > Add definition…). How each thing was proved stays with the owner, in
@@ -220,7 +220,7 @@ whatever the run folder: `--keep` does not always refuse a second made with anot
 **Seen, or inferred.** A value is *seen* when choosing its option changed the record to it. A row's own start is
 inferred (its visit changes nothing), and that is sound: one option per row. Where two or more options leave a record
 alone, the report lists them (`inferred`) and the definition does not, since one is the owner's own value (decision
-16); `kit/pass2_report.py` holds the rules for "nothing changed". A two-value axis's held value is seen only when the
+16); `kit/proof_report.py` holds the rules for "nothing changed". A two-value axis's held value is seen only when the
 axis is proved again from a start file the camera wrote holding the other value.
 
 Before calling a model done, check the evidence offline: each proof's frames against its label, and the report's rules
@@ -251,7 +251,7 @@ auto-escalation; default sampled brackets, flash reg, and custom-shoot ranges; a
 Every kit command here runs with the venv's Python, as `.venv/bin/python -u kit/page_scan.py …`
 (`.venv\Scripts\python` on Windows).
 
-**What the kit cannot yet do on a body other than the a1 II (ILCE-1M2).** Plan without these: legacy `kit/pass3_run.py`
+**What the kit cannot yet do on a body other than the a1 II (ILCE-1M2).** Plan without these: legacy `kit/unblock_run.py`
 (which stops before it connects, since its blocker table is the a1 II's — use the generic Stage 3b workflow instead:
 `kit/tools/grey_harvest.py` + `kit/provers/grey_sweep_run.py`, or `unattended.py`'s `unlock_prove` → `grey_harvest` →
 `grey_sweep` → `grey_sweep_modes`); and
@@ -277,7 +277,7 @@ physical action (section 9).
 `kit/tools/coverage.py --todo` (plus `kit/tools/equipment_sweep.py --list` when checking newly attached accessories).
 Use `--skip-settled` on `kit/prove_run.py` or target specific rows with `--rows`, `--retry-failed`, or `--redo` instead
 of re-proving settled items; reserve `--skip-settled` on `kit/crawl_run.py` for single-run `--own` checks rather than
-full Phase 1 `map_all.json` builds (holes fail `pass1_map.py` without `--own`). Finish with Phase 6 to refresh the
+full Phase 1 `map_all.json` builds (holes fail `crawl_map.py` without `--own`). Finish with Phase 6 to refresh the
 report, definition, and coverage ledger.
 
 **Phase map and optimal execution order.** Phases 1 to 6 define the topics below; when running unattended
@@ -288,7 +288,7 @@ report, definition, and coverage ledger.
 - **Phase 4 (other modes)** → Movie and S&Q scans, crawls, mode proofs, and `Different Set for Still/Mv` (`KEEPS_APART`)
 - **Phase 3 (greyed-out settings)** → Stage 3a (`unlock_prove`) before **Stage 3b (`grey_harvest` → `grey_sweep` → `grey_sweep_modes`)**, which runs *after* mode passes so earlier runs populate `grey_observations.jsonl`
 - **Phase 5 (sessions with the owner)** → Batched physical checks (`--needs hand`: mode dial, grip orientation, memory slots across dials/modes, DISP, NTSC/PAL, optional resets), one physical action per message; re-run Stage 3b if physical states added observations *(own-words help text goes in `help_<model>_fw<fw>.json`, and private camera help capture is in [section 16, step 9](#16-new-model-first-day))*
-- **Phase 6 (report and definition)** → `replay_proofs`, `pass2_report`, `menu_tree`, `schema_update --write` (or `layer_definition.py` for incremental contributors), `build_docs`, `coverage --write --check`
+- **Phase 6 (report and definition)** → `replay_proofs`, `proof_report`, `menu_tree`, `definition_update --write` (or `layer_definition.py` for incremental contributors), `build_docs`, `coverage --write --check`
 
 ### Phase 1: map the menu
 
@@ -307,11 +307,11 @@ report, definition, and coverage ledger.
    is recorded as `notice` and left with MENU: the crawl never presses Enter, so the screen behind the notice is not
    mapped. Where that notice is a plain explanation with a single OK, name the row and the notice's whole text for one
    run, `--info-ok "ROW=PHRASE"` (section 8, "A row whose screen sits behind an information notice").
-5. **Option labels and the map:** `kit/pass1_labels.py <crawl>`, `kit/tiebreak.py <crawl>`, then
-   `kit/pass1_map.py <crawl> [<crawl> ...]` (`--dry-run` first), which writes `kit2_pass1/map_all.json`, the map Phase 2
+5. **Option labels and the map:** `kit/crawl_labels.py <crawl>`, `kit/tiebreak.py <crawl>`, then
+   `kit/crawl_map.py <crawl> [<crawl> ...]` (`--dry-run` first), which writes `kit2_pass1/map_all.json`, the map Phase 2
    reads. Fix a label that came off a black or wrong frame by hand in `map.json`, saying how in the entry's `by` field;
    making the map again keeps it.
-6. **Scope.** In `kit2_pass1/pass2_scope_draft.json`, exclude rows the rules forbid, put rows that change or blank HDMI
+6. **Scope.** In `kit2_pass1/scope_draft.json`, exclude rows the rules forbid, put rows that change or blank HDMI
    in the OSD group, and exclude anything that governs the remote session; write each decision with its date and reason
    in `decisions`.
 
@@ -405,7 +405,7 @@ a known start file and saw the row grey or white (`kit/provers/mode_switch.py --
 which reads the row's grey with nothing pressed on it), every value classified before the entry is written. The words
 stay in `runs/`.
 
-`kit/pass3_run.py` turns each blocker off in the menu, walks and proves what that opened, then restores. Its blockers
+`kit/unblock_run.py` turns each blocker off in the menu, walks and proves what that opened, then restores. Its blockers
 that were switched by writing values into a file and uploading it are retired, and the script refuses them (rule 12).
 For a state that needs another start file (File Format slots swapped, a gamma that allows Black Gamma), set it on the
 camera, download it, and prove from it with `kit/prove_run.py --start`. On any body but the ILCE-1M2 the script stops
@@ -451,7 +451,7 @@ and `kit/tools/coverage.py --record` for the row it settles.
 - **Memories registered in two modes and two dial positions:** the memories' own records.
 - **DISP on the monitor and in the finder:** the display layouts.
 - **NTSC/PAL Selector:** runs may switch between NTSC and PAL directly (handling the restart); the rows whose lists change in it are
-  walked and proved through `kit/pass3_run.py --only` entries (the ILCE-1M2 only, Phase 3) over the OSD (`CAMSET_EYES=osd`), the two-box screens
+  walked and proved through `kit/unblock_run.py --only` entries (the ILCE-1M2 only, Phase 3) over the OSD (`CAMSET_EYES=osd`), the two-box screens
   with `kit/provers/boxes_run.py`; then the run switches back, and a download checks the camera is as before.
 - **Camera Settings Reset, then Initialize,** run by the owner: a download before and after each, the test values set
   through the menus, never by a file (rule 12), and never sound, light, motion, network, keys or dials. (The a1 II's
@@ -464,19 +464,19 @@ and `kit/tools/coverage.py --record` for the row it settles.
 After new proofs, run these in order.
 
 1. `kit/tools/replay_proofs.py` after any change to the parser, the container block or the volatile list.
-2. `kit/pass2_report.py`: per row, records and value labels against the definition (agrees, wording, missing, conflict,
+2. `kit/proof_report.py`: per row, records and value labels against the definition (agrees, wording, missing, conflict,
    new). A run made only to check the kit carries no proof-run mark (remove the `proof_run.json` a prover wrote): its
    proofs, made in whatever state the camera was then, would be read beside the mapping's (decision 16).
 3. `kit/tools/menu_tree.py --crawl <crawl> [--crawl ...]` (`--dry-run` first), and each other mode's
    (`--mode Movie --scan <the Movie page scan> [--crawl <its crawl>]`, S&Q likewise): the writer places each setting on
-   its row from it. Then `kit/schema_update.py`, a dry run, then `--write` when its changes read right. What the mapping finds by hand goes
+   its row from it. Then `kit/definition_update.py`, a dry run, then `--write` when its changes read right. What the mapping finds by hand goes
    into the hand tables file, written by hand ([which tables a new model's pass reads](DATA_CONTRACTS.md#the-hand-tables-file-what-the-mapping-found-by-hand)),
    how each was proved into the hand evidence file
    ([the hand evidence file](DATA_CONTRACTS.md#the-hand-evidence-file-how-each-hand-fact-was-proved)). Fix the kit's
    rules or the hand tables, never the definition by hand. When contributing onto an existing Draft or `mixed` definition
    without the earlier mapper's private runs, layer your public result with `kit/tools/layer_definition.py`
    ([Layering a second mapper's proofs](DATA_CONTRACTS.md#layering-a-second-mappers-proofs)), then run
-   `kit/schema_update.py --from-data --write` and `kit/tools/build_docs.py --write`.
+   `kit/definition_update.py --from-data --write` and `kit/tools/build_docs.py --write`.
 4. `--write` refuses (exit 1) while the report holds a question
    `private/evidence/<model>_fw<fw>/accepted_<model>_fw<fw>.json` does not accept: settle each with a proof, or look at
    it and accept it with why ([the accepted file](DATA_CONTRACTS.md#the-accepted-file-what-the-report-leaves-open)).
@@ -569,8 +569,8 @@ Each line is a symptom, then its cause, then what to do.
   notice. Look at the notice's frame first. Only for a notice that explains and asks nothing (no "?", no Cancel or
   second button, nothing its OK starts, applies, sends or deletes; when unsure, ask the owner), walk the row alone,
   named as the camera writes it, with the notice's whole text as one unbroken phrase:
-  `kit/crawl_run.py --start-label ROW --limit 1 --info-ok "ROW=PHRASE"`; then `kit/pass1_labels.py`, `kit/tiebreak.py`
-  and `kit/pass1_map.py --own` on that crawl, and `kit/prove_run.py --map <that crawl>/map.json --rows ROW --info-ok
+  `kit/crawl_run.py --start-label ROW --limit 1 --info-ok "ROW=PHRASE"`; then `kit/crawl_labels.py`, `kit/tiebreak.py`
+  and `kit/crawl_map.py --own` on that crawl, and `kit/prove_run.py --map <that crawl>/map.json --rows ROW --info-ok
   "ROW=PHRASE"`. One row per `--info-ok`, never a never-open row, never with `--network`; the crawl prints the notice's
   text when the phrase leaves part of it out. The kit presses that OK once a visit and only on the notice as named,
   else records `notice (named, not passed: ...)` and the prover fails the row; the camera's own Enter check judges it
@@ -675,7 +675,7 @@ After the owner's Initialize, before the next run (after Reset Network Set., the
 
 - Every row of every mode's map is proved, or excluded with a written reason, and `kit/tools/coverage.py --todo` lists
   nothing you could still do without equipment, a decision or a kit fix.
-- `kit/pass2_report.py` shows no unexplained conflict or missing value, and `kit/schema_update.py` (without `--write`)
+- `kit/proof_report.py` shows no unexplained conflict or missing value, and `kit/definition_update.py` (without `--write`)
   prints its gate line with every open question accepted. Every proved record has value labels the camera showed, and
   the inferred ones (section 6) are only on readouts and flags.
 - The evidence was re-checked offline (section 6).
@@ -683,14 +683,14 @@ After the owner's Initialize, before the next run (after Reset Network Set., the
   file cannot set carry a note saying so.
 - The `data/<model>_fw<fw>/` folder holds the files [Data files](DATA_CONTRACTS.md#what-a-mapping-delivers) lists as
   required, `kit/tools/coverage.py --check` passes, and the model's page is in `docs/models/`. The definition is as
-  `kit/schema_update.py --write` wrote it, opens the owner's files in the editor, and no other camera's definition
+  `kit/definition_update.py --write` wrote it, opens the owner's files in the editor, and no other camera's definition
   changed; `kit/tools/check_public.py --all` exits 0, and its evidence stays in `private/`. When contributing
   additional proofs onto a shared Draft or `mixed` definition without the earlier mapper's private runs, layer your
   public result with `kit/tools/layer_definition.py` ([Layering a second mapper's proofs](DATA_CONTRACTS.md#layering-a-second-mappers-proofs))
   rather than overwriting the shared file directly.
 - The camera holds the owner's own file again: an upload, then a download that differs only in the records a file
   cannot set.
-- No setting is listed in fewer camera menus than its top row stands in. `kit/schema_update.py` prints any it finds
+- No setting is listed in fewer camera menus than its top row stands in. `kit/definition_update.py` prints any it finds
   ("menus: N settings below M rows ..."); crawl or prove them in those menus' modes (DATA_CONTRACTS, the camera's
   menus).
 - The tests pass (`kit/tests`, `cargo test` in `editor/`), and the notes and the memory map are current.
@@ -730,7 +730,7 @@ block):
    (`prove_run --help-text`) once Phase 1's maps exist: C4 opens it where the footer draws the help
    button, and the kit sends it on no other screen (decision 7, rule 13). Then
    `kit/help_reads.py` reads every saved guide frame again with the VLM readers, where OCR slips. For the ILCE-1M2,
-   `schema_update.py --write` puts the text they settled on into your `private/help/` (decision 13); for a new model
+   `definition_update.py --write` puts the text they settled on into your `private/help/` (decision 13); for a new model
    it stays in its `runs/<model>_fw<fw>/` until that model's help reading is wired into its definition (the
    ILCE-1M2's tables do it for that body only).
 

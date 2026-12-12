@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from camkit import ROOT, datafiles, definitions, paths  # noqa: E402
 from writer import hand_evidence, hand_tables  # noqa: E402
 # imported before any test points the kit at a data folder of its own: it binds the a1 II's tables as it is imported
-import schema_update  # noqa: E402,F401
+import definition_update  # noqa: E402,F401
 
 A1 = paths.A1II
 CAM = "ILCE-0X0_fw1.00"             # a made-up camera
@@ -35,7 +35,7 @@ def a_camera(monkeypatch, tmp_path, tables=None, camera=CAM) -> Path:
 
 def test_a_camera_with_no_hand_tables_file_has_every_table_empty(monkeypatch, tmp_path):
     """Another mapper's camera, with no hand tables file: every table the writer reads is there and empty, in its
-    shape, and no evidence is put back; kit/schema_update.py gives it the plain pass, as before the tables were data
+    shape, and no evidence is put back; kit/definition_update.py gives it the plain pass, as before the tables were data
     (test_definitions.py: test_the_a1_pass_runs_for_the_a1_definition_only)."""
     a_camera(monkeypatch, tmp_path)
     got = hand_tables.load(CAM)
@@ -47,17 +47,17 @@ def test_a_camera_with_no_hand_tables_file_has_every_table_empty(monkeypatch, tm
 
 
 def test_a_made_up_camera_runs_the_plain_pass_with_its_own_tables(monkeypatch, tmp_path):
-    """A camera other than the a1 II takes the plain pass (schema_update dispatches to generic_main), and the plain
-    pass reads that camera's own hand tables, never the a1 II's that schema_update binds for its own pass
+    """A camera other than the a1 II takes the plain pass (definition_update dispatches to generic_main), and the plain
+    pass reads that camera's own hand tables, never the a1 II's that definition_update binds for its own pass
     (kit/tests/test_plain_hand_tables.py has what each table does there)."""
-    import schema_update as S
+    import definition_update as S
     from writer import generic
     a_camera(monkeypatch, tmp_path, {"KEEP_LABELS": ["global:0x0001"]})
     called = []
     monkeypatch.setattr(S, "generic_main", lambda target, run, write, force=False, accept_stale=False, accept_lost=None:
                         called.append(target.stem))
     monkeypatch.setattr(S, "RUN_ROOT", Path("/nowhere") / CAM)
-    monkeypatch.setattr(sys, "argv", ["schema_update.py"])
+    monkeypatch.setattr(sys, "argv", ["definition_update.py"])
     S.main()
     assert called == [CAM]
     got = []
@@ -329,11 +329,11 @@ def test_a_tables_file_saved_with_a_byte_order_mark_reads(monkeypatch, tmp_path)
 
 
 def test_my_menus_empty_line_takes_the_code_as_text(monkeypatch):
-    """schema_update puts the camera file's empty code into My Menu's empty line in place of {code}, as text: the
+    """definition_update puts the camera file's empty code into My Menu's empty line in place of {code}, as text: the
     line is data, so it is never formatted (a field there would run on the code), and the reader refuses any other
     brace in it."""
     import collections
-    import schema_update as S
+    import definition_update as S
     monkeypatch.setattr(S, "MY_MENU_EMPTY", {"label": "(empty)", "line": "An empty place stores {code}."})
     slot = {"key": "global:0x0c8a[0]", "area": "global", "id": 3210, "index": 0, "name": "My Menu 1: 1",
             "values": [[2, "x"]], "note": ""}

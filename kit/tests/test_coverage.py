@@ -982,9 +982,9 @@ def test_the_crawl_skips_a_settled_row_only_with_skip_settled(camera, capsys):
     assert told == [False, True] and presses == ["right"]
 
 
-def test_pass1_map_refuses_a_crawl_that_skipped(camera, capsys):
-    """A --skip-settled crawl's map has holes: kit/pass1_map.py refuses it for pass 1's map, and --own says so."""
-    import pass1_map
+def test_crawl_map_refuses_a_crawl_that_skipped(camera, capsys):
+    """A --skip-settled crawl's map has holes: kit/crawl_map.py refuses it for pass 1's map, and --own says so."""
+    import crawl_map
     run = camera.runs / "kit2_crawl_skip"
     run.mkdir()
     (run / "rows.jsonl").write_text(json.dumps({"page": "1/1", "label": "Alpha",
@@ -992,9 +992,9 @@ def test_pass1_map_refuses_a_crawl_that_skipped(camera, capsys):
     (run / "options.jsonl").write_text(json.dumps({"path": ["Kilo"], "kind": "list", "index": 0, "frame": "f1.png",
                                                    "ocr": "Off", "agreed": True}) + "\n", encoding="utf-8")
     with pytest.raises(SystemExit) as e:
-        pass1_map.main([str(run)])
+        crawl_map.main([str(run)])
     assert "skipped 1 rows" in str(e.value) and "holes" in str(e.value)
-    pass1_map.main([str(run), "--own"])
+    crawl_map.main([str(run), "--own"])
     assert "has holes there" in capsys.readouterr().out
     assert coverage.crawl_skipped(camera.runs / "kit2_crawl") == 0
 

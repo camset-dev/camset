@@ -1,5 +1,5 @@
 """The camera owner's dated statements, kept in the camera's reviewed scope beside the owner decisions (its "decisions"
-list, runs/<model>_fw<fw>/kit2_pass1/pass2_scope_draft.json, never committed: docs/decisions/0018):
+list, runs/<model>_fw<fw>/kit2_pass1/scope_draft.json, never committed: docs/decisions/0018):
 
     {"date": "YYYY-MM-DD", "cards": "blank", "why": "..."}      every card in the camera holds nothing the owner wants
                                                                  kept, and the cards stay in for the whole mapping

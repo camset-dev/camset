@@ -66,7 +66,7 @@ def a_run(tmp_path: Path, files=("sample",)) -> Path:
 # ---------------------------------------------------------------- the proofs' camera
 
 def test_proofs_from_another_body_are_refused(tmp_path):
-    import schema_update as S
+    import definition_update as S
     assert S.model_refused(a_run(tmp_path / "a"), DOC) == ""
     why = S.model_refused(a_run(tmp_path / "b", ("other",)), DOC)
     assert "ILCE-7M5" in why and "editor/definitions/ILCE-7M5_fw4.00.json" in why and "0019" in why
@@ -81,7 +81,7 @@ def test_ntsc_and_pal_downloads_of_one_firmware_are_one_camera(tmp_path):
     """The camera wrote 04 00 00 on NTSC and 04 00 01 on PAL, nothing else changed (2026-11-06): its third byte is the
     video system, so a run holding both is one camera and firmware, and its proofs go into that firmware's definition.
     A second firmware is still refused, its files named with their video system."""
-    import schema_update as S
+    import definition_update as S
     run = a_run(tmp_path / "a")
     pal = saved_on(run / "dat" / "00002_pal.DAT")
     assert models.header(pal) == models.header(SAMPLE) == ("ILCE-1M2", "4.00")
@@ -108,18 +108,18 @@ def test_ntsc_and_pal_downloads_of_one_firmware_are_one_camera(tmp_path):
 
 def test_report_refuses_another_body_unless_told(tmp_path, monkeypatch):
     """The report compares a run with the definition of the camera the kit works on: another body's run is refused,
-    and so is a camera with no definition yet, unless --no-schema says to compare with none."""
+    and so is a camera with no definition yet, unless --no-definition says to compare with none."""
     run = a_run(tmp_path, ("other",))
     (run / "proofs.jsonl").write_text("", encoding="utf-8")
     monkeypatch.setenv("CAMSET_CAMERA", A1)
-    r = subprocess.run([sys.executable, str(ROOT / "kit" / "pass2_report.py"), str(run)], capture_output=True,
+    r = subprocess.run([sys.executable, str(ROOT / "kit" / "proof_report.py"), str(run)], capture_output=True,
                        text=True, timeout=120)
-    assert r.returncode != 0 and "ILCE-7M5" in r.stderr and "--no-schema" in r.stderr
+    assert r.returncode != 0 and "ILCE-7M5" in r.stderr and "--no-definition" in r.stderr
     monkeypatch.setenv("CAMSET_CAMERA", "ILCE-7M5_fw4.00")              # a camera with no definition yet
-    r = subprocess.run([sys.executable, str(ROOT / "kit" / "pass2_report.py"), str(run)], capture_output=True,
+    r = subprocess.run([sys.executable, str(ROOT / "kit" / "proof_report.py"), str(run)], capture_output=True,
                        text=True, timeout=120)
-    assert r.returncode != 0 and "no definition of ILCE-7M5_fw4.00 yet" in r.stderr and "--no-schema" in r.stderr
-    r = subprocess.run([sys.executable, str(ROOT / "kit" / "pass2_report.py"), str(run), "--no-schema"],
+    assert r.returncode != 0 and "no definition of ILCE-7M5_fw4.00 yet" in r.stderr and "--no-definition" in r.stderr
+    r = subprocess.run([sys.executable, str(ROOT / "kit" / "proof_report.py"), str(run), "--no-definition"],
                        capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stderr
     assert json.loads(Path(run / "report.json").read_text(encoding="utf-8")) == []
@@ -163,7 +163,7 @@ def made_base(run: Path, name: str, values: dict) -> str:
 
 
 def counted(run):
-    import pass2_report as R
+    import proof_report as R
     proofs = R.proofs_of(run)
     return R.rows_of(run, proofs, R.unfinished(proofs, R.attempts_done(run), R.failing_frames(run)))
 
@@ -233,14 +233,14 @@ def test_every_failed_attempt_of_a_carousel_axis_is_left_out_back_to_its_start(t
 
 
 def test_two_values_for_one_label_is_a_conflict(tmp_path):
-    import pass2_report as R
+    import proof_report as R
     proofs = [proof("B", 1, [("global:0x0001", 0, 1)], "a1", frame=10), proof("A", 0, [], "a1", frame=12),
               proof("B", 1, [("global:0x0001", 0, 3)], "a2", frame=20), proof("A", 0, [], "a2", frame=22)]
     run = write_run(tmp_path, proofs, done=["a1", "a2"])
     rows = counted(run)
     notes = R.not_one_to_one(R.proofs_of(run), "Drive Mode", "global:0x0001", {}, {"list"})
     assert notes and notes[0]["kind"] == "not one to one"
-    import schema_update as S
+    import definition_update as S
     assert S.mixed({"notes": notes}) and not S.mixed({"notes": []})
     assert rows["Drive Mode"][1]["changes"][0]["after"] == 3
 
@@ -253,14 +253,14 @@ def test_the_report_lists_a_label_that_wrote_two_values(tmp_path, monkeypatch):
               proof("B", 1, [("global:0x0001", 0, 3)], "a2", frame=20), proof("A", 0, [], "a2", frame=22)]
     run = write_run(tmp_path, proofs, done=["a1", "a2"])
     monkeypatch.setenv("CAMSET_CAMERA", A1)
-    r = subprocess.run([sys.executable, str(ROOT / "kit" / "pass2_report.py"), str(run)], capture_output=True,
+    r = subprocess.run([sys.executable, str(ROOT / "kit" / "proof_report.py"), str(run)], capture_output=True,
                        text=True, timeout=120)
     assert r.returncode == 0, r.stderr[-600:]
     assert "not one to one" in r.stdout and "the label wrote 2 different values" in r.stdout
 
 
 def test_two_labels_one_value_in_a_one_record_list(tmp_path):
-    import pass2_report as R
+    import proof_report as R
     opts = {1: proof("B", 1, [("global:0x0001", 0, 4)]), 2: proof("C", 2, [("global:0x0001", 0, 4)]),
             0: proof("A", 0, [])}
     recs = R.values_of(opts)
@@ -273,7 +273,7 @@ def test_one_label_writing_one_value_under_two_keys_is_one_option():
     """A grid's lines (keyed by their attempt: option_key) beside two walks' lines of the same options, each label
     writing one value, the put-back A held at three places: every line kept, four options, one to one. Two labels
     writing one value are still two options of one value."""
-    import pass2_report as R
+    import proof_report as R
 
     def grid(label, k, after=None, final=False):
         line = proof(label, ["grid", 0, k], [] if after is None else [("global:0x0001", 0, after)], "g", frame=40 + k)
@@ -296,12 +296,12 @@ def test_one_label_writing_one_value_under_two_keys_is_one_option():
 
 
 def test_a_display_proof_counts_as_a_seen_value_and_reaches_the_definition(tmp_path):
-    """A single-option list's display proof (prove_run's "proof": "display", nothing chosen): pass2_report takes the
+    """A single-option list's display proof (prove_run's "proof": "display", nothing chosen): proof_report takes the
     value its row's record held as the one its label writes, seen and not inferred, its name backed by the readers
-    that read it (never "held", which told the value a record held, decision 16), and schema_update's plain pass
+    that read it (never "held", which told the value a record held, decision 16), and definition_update's plain pass
     labels that value with it and counts it proved. Made-up value 99."""
-    import pass2_report as R
-    import schema_update as S
+    import proof_report as R
+    import definition_update as S
     shown = {"path": ["Movie Settings", "Rec Frame Rate"], "kind": "list", "proof": "display", "index": 0,
              "label": "25p", "shown": "25p", "vlm": "25p", "chosen_frame": "00002_right.png", "base": "00001_x.DAT",
              "dat": "00001_x.DAT", "changes": [], "held": [{"key": "global:0x0202", "value": 99}], "notice": None,
@@ -309,7 +309,7 @@ def test_a_display_proof_counts_as_a_seen_value_and_reaches_the_definition(tmp_p
     inferred = {}
     assert R.values_of({0: shown}, inferred=inferred) == {"global:0x0202": {"25p": 99}} and inferred == {}
     run = write_run(tmp_path, [shown], done=["d1"])
-    r = subprocess.run([sys.executable, str(ROOT / "kit" / "pass2_report.py"), str(run), "--no-schema"],
+    r = subprocess.run([sys.executable, str(ROOT / "kit" / "proof_report.py"), str(run), "--no-definition"],
                        capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stderr
     report = json.loads(Path(run / "report.json").read_text(encoding="utf-8"))
@@ -331,7 +331,7 @@ def test_the_plain_pass_names_a_grids_ends_and_zero_and_keeps_it_sampled(tmp_pat
     only the walk's put-back gave (the value the grid held when it began, made-up A2.5 here) is named nowhere
     (decision 16). A grid off its line keeps its names too. The review of 2026-11-08 found the grid losing every
     name."""
-    import schema_update as S
+    import definition_update as S
     run = a_run(tmp_path)
     rec = lambda proved, linear: {"verdict": "new", "schema_name": None, "proved": proved, "linear": linear, "notes": []}
     report = [{"row": "White Balance / grid 0 [Movie mode]", "options": 7, "kinds": ["wbgrid"], "notices": [],
@@ -426,11 +426,11 @@ def test_every_definition_is_ordered_by_name_on_every_os(monkeypatch):
 
 
 def test_the_definitions_round_trip_through_their_data():
-    """What the kit takes from data/ (kit/schema_update.py's from_data: "$schema" and "definition_format", the camera
+    """What the kit takes from data/ (kit/definition_update.py's from_data: "$schema" and "definition_format", the camera
     section, the memory copies' names, the project's own help, the Expert marks, the notes' evidence apart) gives every
     committed definition back byte for byte: rewriting a definition from the same data changes nothing, and nothing in
     it was edited by hand."""
-    import schema_update as S
+    import definition_update as S
     for p, doc in definitions.every():
         assert S.text(S.from_data(doc)) == p.read_text(encoding="utf-8"), p.name
 
@@ -465,8 +465,8 @@ def test_a_picker_sample_from_the_held_option_is_written_as_a_count(tmp_path):
     listing none of its values and naming none from its readings: the three would tell the held option to anyone who
     knows the camera's list (decision 16). A whole walk, which leaves out only a few functions with a screen of their
     own, keeps its values; so does a list row. Made-up codes."""
-    import pass2_report as R
-    import schema_update as S
+    import proof_report as R
+    import definition_update as S
     sample = {r["index"]: r for r in picker_sample()}
     assert R.sampled_from_start(sample)
     whole = {r["index"]: r for r in picker_sample(places=[i for i in range(20) if i not in (5, 11)])}
@@ -475,7 +475,7 @@ def test_a_picker_sample_from_the_held_option_is_written_as_a_count(tmp_path):
     put_back = {**sample, 3: {**sample[7], "index": 3, "planned": False}}         # a put-back is no visit
     assert R.sampled_from_start(put_back)
     run = write_run(tmp_path, picker_sample(), done=["s1"])
-    r = subprocess.run([sys.executable, str(ROOT / "kit" / "pass2_report.py"), str(run), "--no-schema"],
+    r = subprocess.run([sys.executable, str(ROOT / "kit" / "proof_report.py"), str(run), "--no-definition"],
                        capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stderr
     (entry,) = json.loads(Path(run / "report.json").read_text(encoding="utf-8"))
@@ -518,14 +518,14 @@ def side_list(places, start: int, n: int, changed_by=lambda i: 200 + i) -> dict:
 
 
 def test_a_start_or_put_back_is_no_proof_in_a_list_walked_in_part(tmp_path):
-    """pass2_report.start_lines: in a list or side list walked in part (places left out between the first and the
+    """proof_report.start_lines: in a list or side list walked in part (places left out between the first and the
     farthest), the line that is its session's first sight or last choice and changes nothing (the option the camera
     held, chosen to start from or to put it back) credits nothing: its value is only what the start held, the odd one
     out among the options chosen (decision 16). The report keeps it apart ("start_only", held_back); a value some other
     line proved by a real change stays; a whole walk keeps its start, one option among all. The writer then keeps no
     such value from an older definition (kept_proof's `gone`, and no counted line wrote it). Made-up codes."""
-    import pass2_report as R
-    import schema_update as S
+    import proof_report as R
+    import definition_update as S
     part = side_list([0, 6, 12, 7], start=7, n=13)
     held = {}
     assert R.start_lines(part) == {0, 7}
@@ -547,10 +547,10 @@ def test_a_start_or_put_back_is_no_proof_in_a_list_walked_in_part(tmp_path):
 
 
 def test_a_holds_chosen_codes_leave_out_a_value_only_its_start_accounted_for():
-    """schema_update.hold_chosen, which EV_DOWN_FROM_20's holds name "hand table" by (the rest "counted"): this run's
+    """definition_update.hold_chosen, which HOLD_EV_SCALES's holds name "hand table" by (the rest "counted"): this run's
     proofs and the definition's earlier ones, but not a value only a start line accounted for (the hold's own, put back
     last) that no proof here holds; one a proof here holds stays. Made-up codes."""
-    import schema_update as S
+    import definition_update as S
     assert S.hold_chosen({1, 5, 9}, [1, 5, 9, 14], {14}) == {1, 5, 9}
     assert S.hold_chosen({1, 5, 9, 14}, [1, 5, 9, 14], {14}) == {1, 5, 9, 14}
     assert S.hold_chosen({1, 5}, [1, 5, 9], set()) == {1, 5, 9}                # an old proof kept, as kept_proof does
@@ -560,7 +560,7 @@ def test_a_whole_table_credits_its_start_from_its_put_back():
     """A table walked whole but for its start, which only the put-back line chose ("planned": false), credits the
     start from that line, as a whole walk does its own start, so the start is named as its neighbours are; a sample
     from the start does not. Made-up codes."""
-    import pass2_report as R
+    import proof_report as R
     whole = {r["index"]: r for r in picker_sample(n=6, places=[1, 2, 3, 4, 5])}
     whole[0] = {**picker_sample(n=6, places=[0])[0], "planned": False}
     assert R.values_of(whole)["global:0x042b"]["Function 0"] == 100
@@ -572,7 +572,7 @@ def test_a_whole_table_credits_its_start_from_its_put_back():
 def test_no_context_says_a_state_was_found():
     """menu_row, for every camera (the plain pass's rows too): a proof context's "as found" goes, the rest of the
     context stays, and a context of nothing else goes whole; nothing says how a camera was found (decision 16)."""
-    import schema_update as S
+    import definition_update as S
     assert S.menu_row("Monitor Brightness [stills, as found]", frozenset()) == "Monitor Brightness"
     assert S.menu_row("Monitor Brightness [as found]", frozenset()) == "Monitor Brightness"
     assert S.menu_row("A > B [as found, Movie mode]", frozenset()) == "A > B [Movie mode]"
@@ -895,7 +895,7 @@ def test_the_shipped_hand_tables_keep_apart_only_what_was_proved():
     assert {s["key"]: s["keeps_apart"] for s in doc["settings"] if "keeps_apart" in s} == public
 
 
-# the shipped definition gets its keeps_apart at the next kit/schema_update.py --write, on the machine that holds the
+# the shipped definition gets its keeps_apart at the next kit/definition_update.py --write, on the machine that holds the
 # a1 II's runs and hand evidence: until then this is expected to fail, and from then on it must pass
 @pytest.mark.xfail(not any("keeps_apart" in s for s in DOC["settings"]), strict=True,
                    reason="the shipped definition is written again with KEEPS_APART at the next --write")
@@ -915,7 +915,7 @@ def test_each_main_page_reads_its_own_modes_copy():
     copy), so a page reading it would show another mode's values in a file saved in that mode. No page reads the
     record in use of such a setting, nor another mode's copy. A family whose copies' modes are not known yet
     (COPY_MODES_UNKNOWN: Exposure Comp.) is read through its setting."""
-    import schema_update as S
+    import definition_update as S
     known = {live: cs for live, cs in S.COPIES.items() if live not in S.COPY_MODES_UNKNOWN}
     stills = {cs[0] for cs in known.values()}
     movie = {cs[1] for cs in known.values()}
@@ -1004,7 +1004,7 @@ def test_the_shipped_copies_carry_their_modes_and_the_live_mode_is_named():
     """The shipped definition names the live settings' mode record (camera.live_mode, its values the memory sets'
     modes), and every copy of every family carries copy_for, the hand table's modes for that copy's place (COPY_MODES),
     PP7-PP9's included."""
-    import schema_update as S
+    import definition_update as S
     live = DOC["camera"]["live_mode"]
     assert set(live["modes"].values()) <= set(DOC["camera"]["memory_sets"]["modes"])
     by = {s["key"]: s for s in DOC["settings"]}
@@ -1016,7 +1016,7 @@ def test_the_shipped_copies_carry_their_modes_and_the_live_mode_is_named():
 def test_no_copy_shares_its_settings_name():
     """A copy never takes its setting's name: an editor shows a copy in a row of its own, so the rows are told apart
     by name ("… (stills)", "… (movie)", or a copy whose mode is not known yet named as a copy)."""
-    import schema_update as S
+    import definition_update as S
     by = {s["key"]: s for s in DOC["settings"]}
     assert not [c for live, cs in S.COPIES.items() for c in cs if by[c]["name"] == by[live]["name"]]
     assert len({by[c]["name"] for live, cs in S.COPIES.items() if "[" not in live for c in (live, *cs)}) == \
@@ -1027,7 +1027,7 @@ def test_no_setting_lists_the_records_a_proof_wrote_together():
     """No written_with in the shipped definition, nor in one the writer passes: which records a proof wrote together is
     the report's; in a definition it told how the camera was set when the proofs were made (which of a family's copies
     a choice wrote, decision 16). without_written_with takes an old list out (from_data), and the schema refuses it."""
-    import schema_update as S
+    import definition_update as S
     assert not [s["key"] for s in DOC["settings"] if "written_with" in s]
     doc = {"settings": [{"key": "a", "written_with": ["b"]}, {"key": "b"}]}
     assert S.without_written_with(doc) == 1 and doc == {"settings": [{"key": "a"}, {"key": "b"}]}
@@ -1041,7 +1041,7 @@ def test_the_shipped_copies_are_the_hand_tables_and_each_copy_names_its_setting(
     """The shipped definition's copies are the hand tables' COPIES (the Picture Profile parameters in use, PP1-PP11, and the
     profile in use among them, each with its Stills and Movie copy), and every copy_of names a setting that lists that
     copy: the two fields agree, as the editor's step that writes the copies needs."""
-    import schema_update as S
+    import definition_update as S
     got = {s["key"]: s["copies"] for s in DOC["settings"] if "copies" in s}
     assert got == S.COPIES
     assert "global:0x04e9[0]" in got and got["global:0x0053"] == ["global:0x0e12", "global:0x0e14"]
@@ -1122,7 +1122,7 @@ def test_video_system_values_come_from_the_rows_walked_under_each_system(tmp_pat
 def test_from_data_puts_the_camera_file_and_the_format_in_place_in_the_public_file():
     """The public definition alone (a fresh clone, CI), made old (no format, an old schema, the camera section stale),
     is brought up to date from data/: from_data gives the shipped public file byte for byte."""
-    import schema_update as S
+    import definition_update as S
     old = json.loads(json.dumps(PUB))
     old.pop("definition_format")
     old["$schema"] = "../schemas/camset-schema.schema.json"
@@ -1134,7 +1134,7 @@ def test_from_data_puts_the_camera_file_and_the_format_in_place_in_the_public_fi
 def test_from_data_puts_the_camera_file_and_the_format_in_place():
     """An old definition (no format, the camera section stale, no Expert marks) is brought up to date from data/: the
     Expert marks that rest on how a meaning was found (source, evidence) come back from the whole."""
-    import schema_update as S
+    import definition_update as S
     old = json.loads(json.dumps(DOC))
     old.pop("definition_format")
     old["$schema"] = "../schemas/camset-schema.schema.json"
@@ -1151,7 +1151,7 @@ def test_a_definition_takes_only_its_own_cameras_help(tmp_path, monkeypatch, cap
     firmware of the a1 II, none of the a1 II's help: not the a1 II's own file, which is not named for them, nor a copy
     of it renamed for them, refused for the model and firmware it carries inside, and said so. The a1 II's definition
     still takes its own."""
-    import schema_update as S
+    import definition_update as S
     data = tmp_path / "data"
     shutil.copytree(ROOT / "data" / A1, data / A1)
     monkeypatch.setattr(definitions, "DATA", data)
@@ -1178,7 +1178,7 @@ def test_a_definition_takes_only_its_own_cameras_help(tmp_path, monkeypatch, cap
 def test_a_notes_evidence_is_apart_from_what_it_says_in_the_public_file():
     """split_evidence takes the runs and the days that prove a note out of what it says, and no public note holds any:
     no run's folder, no day in a parenthesis or a last clause, so splitting it again changes nothing."""
-    import schema_update as S
+    import definition_update as S
     assert S.split_evidence("Off 0, On 1 (2026-11-02). View only.") == ("Off 0, On 1. View only.", "2026-11-02")
     assert S.split_evidence("Movie menu only; menu-verified 2026-10-23.") == ("Movie menu only.", "menu-verified 2026-10-23")
     said = "Only since the reset was run on 2026-10-30: before it, 0."
@@ -1195,7 +1195,7 @@ def test_a_notes_evidence_is_apart_from_what_it_says():
     """The runs and the days that prove a note go into "note_evidence" (shown in Expert mode only), right after
     "note", and the note keeps what it says: no run's folder in any note, and no day in a parenthesis or a last
     clause. Splitting again changes nothing, and a note written whole (as a run writes it) is split by from_data."""
-    import schema_update as S
+    import definition_update as S
     assert S.split_evidence("Off 0, On 1 (2026-11-02). View only.") == ("Off 0, On 1. View only.", "2026-11-02")
     assert S.split_evidence("It writes HEIF 4 (RAW 0 and RAW & HEIF 2: runs/kit2_q, 2026-11-03).") == \
         ("It writes HEIF 4.", "RAW 0 and RAW & HEIF 2: runs/kit2_q, 2026-11-03")
@@ -1224,7 +1224,7 @@ def test_a_note_line_is_added_once_and_a_whole_note_compares_with_its_evidence_a
     """A line a pass adds to a note goes in once, with one space before it and none in front, also when the note was
     split before (its evidence then goes after the note's own); a note a table writes whole is the same note once its
     evidence is apart, and writing another drops the old evidence."""
-    import schema_update as S
+    import definition_update as S
     line = "With it on, it writes only level (proved holding the camera each way, 2026-10-30)."
     s = {"key": "k", "note": ""}
     assert S.add_line(s, line) and s["note"] == line
@@ -1253,7 +1253,7 @@ def test_a_note_never_starts_or_ends_with_a_space_nor_holds_two():
     """from_data tidies every note and its evidence: no space in front or after, none doubled (110 of the ILCE-1M2's
     notes began with one, from before the history was cut); a tidy item is left as it was, and every committed
     definition's notes are tidy, so --from-data --write strips them once and keeps them clean."""
-    import schema_update as S
+    import definition_update as S
     assert S.with_tidy_note({"key": "k", "note": " Offers  the 95 functions. ", "note_evidence": "runs/kit2_a  "}) == \
         {"key": "k", "note": "Offers the 95 functions.", "note_evidence": "runs/kit2_a"}
     tidy = {"key": "k", "note": "Plain."}
@@ -1275,7 +1275,7 @@ def test_the_expert_settings_are_the_78_the_editor_once_picked():
     a1 II's same 78 as before the rule moved, on My Menu's 42 places, which the My Menu page edits, on the 60 fields
     of the memories' live copy (each memory set holds its own), on the 3 more on no camera row whose name holds a
     mapping word and on the 4 JPEG/HEIF copies the camera writes with their main record."""
-    import schema_update as S
+    import definition_update as S
     slots = S.mymenu_slots(DOC)
     mirror = S.mirror_of(DOC)
     # a row given by hand counts as none for the mapping words (the memories' shutter parts on Camera Set. Memory's row
@@ -1361,11 +1361,11 @@ def mapping_offenders(doc: dict) -> list:
 
 def test_mapping_words_never_reach_a_non_expert_field():
     """What a photographer reads holds none of the mapping's words (2026-11-07: 113 names and a group did, "Drive Mode
-    (third record)", "Other (from SDK)"). The kit makes it so (schema_update: MAPPING_WORDS marks a setting on no
-    camera row Expert-only, SETTING_GROUPS and RECORD_FIXES name, with_plain_words tidies), never the definition by
+    (third record)", "Other (from SDK)"). The kit makes it so (definition_update: MAPPING_WORDS marks a setting on no
+    camera row Expert-only, SETTING_GROUPS and SETTING_OVERRIDES name, with_plain_words tidies), never the definition by
     hand; and a dialog's button word never ends a refused option's reason. A row its proofs place a setting on shows
     it; a row given by hand (HAND_PLACES) never changes its mark: it shows under that row in Expert mode only."""
-    import schema_update as S
+    import definition_update as S
     bad = mapping_offenders(DOC)
     assert not bad, "mapping words a photographer reads:\n" + "\n".join(f"  {k} {f}: {t!r}" for k, f, t in bad)
     made = {"key": "global:0x0001", "name": "Drive Mode (third record)", "group": "Other (from SDK)"}
@@ -1383,7 +1383,7 @@ def test_mapping_words_never_reach_a_non_expert_field():
 def test_my_menus_places_are_expert_by_its_records():
     """My Menu's places are marked by the records camera.my_menu names, not by their names: a camera without My Menu
     marks none, and a place's record elsewhere in the file (a memory's copy) is not one."""
-    import schema_update as S
+    import definition_update as S
     slots = S.mymenu_slots(DOC)
     places = [s for s in DOC["settings"] if s["area"] == "global" and s["id"] in slots]
     assert len(slots) == 6 and len(places) == 42 and all(s.get("expert") for s in places)
@@ -1395,9 +1395,9 @@ def test_my_menus_places_are_expert_by_its_records():
 
 
 def test_the_mirror_stride_is_the_camera_files():
-    """schema_update places the live copy's fields by the camera file's mirror (element_bytes), not a number of its
+    """definition_update places the live copy's fields by the camera file's mirror (element_bytes), not a number of its
     own: global:0x018c@1248 is Movie Memory 1's field 288 on the a1 II."""
-    import schema_update as S
+    import definition_update as S
     m = S.mirror_of(DOC)
     assert m["element_bytes"] == 320 and m == S.mirror_of({"camera": datafiles.read_json(definitions.camera_file(A1))})
     assert S.mirror_place("global:0x018c@1248", m) == (4, 288)
@@ -1558,10 +1558,10 @@ def test_the_ksy_describes_the_a1_block():
 
 def test_a_new_camera_gets_its_own_definition_from_its_data_and_proofs(tmp_path, monkeypatch, capsys):
     """A camera with no definition yet (a made-up ILCE-7M5 firmware 4.00: the sample with another model name):
-    schema_update starts one from its data/ folder and the run's downloads, with the settings the report proves named
+    definition_update starts one from its data/ folder and the run's downloads, with the settings the report proves named
     by their menu rows, and writes it as editor/definitions/ILCE-7M5_fw4.00.json; none of the a1 II's tables touch it,
     and the a1 II's definition is not written. A second run gives the same file."""
-    import schema_update as S
+    import definition_update as S
     cam = "ILCE-7M5_fw4.00"
     data, defs = tmp_path / "data", tmp_path / "definitions"
     (data / cam).mkdir(parents=True)
@@ -1637,25 +1637,25 @@ def test_a_new_camera_gets_its_own_definition_from_its_data_and_proofs(tmp_path,
 
 
 def test_the_a1_pass_runs_for_the_a1_definition_only(monkeypatch):
-    """schema_update's ILCE-1M2 pass, its hand tables (data/ILCE-1M2_fw4.00/hand_tables_ILCE-1M2_fw4.00.json) and the
+    """definition_update's ILCE-1M2 pass, its hand tables (data/ILCE-1M2_fw4.00/hand_tables_ILCE-1M2_fw4.00.json) and the
     runs it reads are that definition's: any other camera, the a1 II at another firmware included, takes the plain pass
     (generic_main)."""
-    import schema_update as S
+    import definition_update as S
     called = []
     monkeypatch.setattr(S, "generic_main", lambda target, run, write, force=False, accept_stale=False, accept_lost=None:
                         called.append(target.stem))
     monkeypatch.setattr(S, "RUN_ROOT", Path("/nowhere") / "ILCE-1M2_fw5.00")
-    monkeypatch.setattr(sys, "argv", ["schema_update.py"])
+    monkeypatch.setattr(sys, "argv", ["definition_update.py"])
     S.main()
     assert called == ["ILCE-1M2_fw5.00"]
 
 
 def a1_run(tmp_path: Path, monkeypatch, report: list, proofs: list):
-    """The a1 II's full pass (schema_update.main) on a made-up run: a copy of the committed definition in a definitions
+    """The a1 II's full pass (definition_update.main) on a made-up run: a copy of the committed definition in a definitions
     folder of the test's own, the run's camera folder with the sample as every download, pass 1's Focus Area Limit row
     as the definition names its areas, the given report and proofs, no help read and no private help file written. Returns
-    (schema_update, the copy's path, a function that runs the pass with --write and returns what it printed)."""
-    import schema_update as S
+    (definition_update, the copy's path, a function that runs the pass with --write and returns what it printed)."""
+    import definition_update as S
     root = tmp_path / "runs" / A1
     run = a_run(root)
     for d in ("kit2_dial/dat", "kit2_pass1", "kit2_help"):
@@ -1682,7 +1682,7 @@ def a1_run(tmp_path: Path, monkeypatch, report: list, proofs: list):
     # a made-up run thins many lists and holds no start file, so the check of lists one value short (writer/listgaps.py,
     # tested on its own in test_truthful_proofs.py) would hold every write here: set aside
     monkeypatch.setattr(S.listgaps, "questions", lambda doc, run_root: [])
-    monkeypatch.setattr(sys, "argv", ["schema_update.py", "--write"])
+    monkeypatch.setattr(sys, "argv", ["definition_update.py", "--write"])
 
     def write(capsys):
         S.main()
@@ -1708,7 +1708,7 @@ A1_PROOFS = [{"path": ["Metering Mode"], "kind": "dialog", "index": i, "label": 
 
 @needs_evidence
 def test_the_a1_pass_runs_its_tables_on_a_made_up_run(tmp_path, monkeypatch, capsys):
-    """schema_update's full pass for the a1 II (main) runs through every table on a made-up run: a table a later name
+    """definition_update's full pass for the a1 II (main) runs through every table on a made-up run: a table a later name
     shadowed (a note fragment bound to CAROUSEL crashed every --write at CAROUSEL.get, 2026-11-06) fails it. The
     carousel's Spot keeps its own name, without the axis value it was read with."""
     S, target, write = a1_run(tmp_path, monkeypatch, A1_REPORT, A1_PROOFS)
@@ -1756,7 +1756,7 @@ def test_a_rerun_keeps_only_old_values_a_counted_line_still_wrote():
     replaced) nor an old count of samples, nor a value no counted line wrote (an older rule's credit of a start, the
     option a session found: decision 16); an old "inferred" is not kept, nor written from a new proof; a proof of
     another kind replaces the old one; nothing kept from nothing."""
-    import schema_update as S
+    import definition_update as S
     old = {"run": "r", "date": "d", "menu": ["A", "B"], "values": [0, 1, 2, 5], "inferred": [5]}
     new = {"run": "r", "date": "d", "menu": ["A"], "values": [0, 1], "inferred": [1]}
     got, said = S.kept_proof(old, new, written=frozenset({2}))
@@ -1773,10 +1773,10 @@ def test_a_rerun_keeps_only_old_values_a_counted_line_still_wrote():
     assert got == samples and said == [], "no older count, no older row"
 
 
-def test_no_name_in_schema_update_is_bound_twice():
-    """Every table and function of schema_update.py and its parts (kit/writer/) is bound once at module level: a later
+def test_no_name_in_definition_update_is_bound_twice():
+    """Every table and function of definition_update.py and its parts (kit/writer/) is bound once at module level: a later
     binding shadows the first for every reader (a note fragment bound to CAROUSEL took the carousel table's place,
-    2026-11-06), and schema_update.py, which gives every part's names under its old place and binds each hand table
+    2026-11-06), and definition_update.py, which gives every part's names under its old place and binds each hand table
     under its name, imports no name twice. Loop names with a leading underscore are a loop's own and are left out;
     updates in place (|=, [k] =) are not bindings. The hand tables themselves are a data file now, where a key given
     twice is refused (test_hand_tables.py)."""
@@ -1806,8 +1806,8 @@ def test_no_name_in_schema_update_is_bound_twice():
                 bound.update((a.asname or a.name).split(".")[0] for a in node.names)
         return bound
 
-    every = {p: bound_in(p) for p in [ROOT / "kit" / "schema_update.py", *sorted((ROOT / "kit" / "writer").glob("*.py"))]}
-    assert "main" in every[ROOT / "kit" / "schema_update.py"] and "CAROUSEL" in every[ROOT / "kit" / "schema_update.py"]
+    every = {p: bound_in(p) for p in [ROOT / "kit" / "definition_update.py", *sorted((ROOT / "kit" / "writer").glob("*.py"))]}
+    assert "main" in every[ROOT / "kit" / "definition_update.py"] and "CAROUSEL" in every[ROOT / "kit" / "definition_update.py"]
     assert {p.name: [n for n, times in b.items() if times > 1 and not n.startswith("_")] for p, b in every.items()} == \
         {p.name: [] for p in every}
 
@@ -1846,7 +1846,7 @@ def test_the_a1_pass_gives_the_same_file_when_run_again(tmp_path, monkeypatch, c
 def test_snap_never_crosses_a_digit():
     """snap gives a reading the schema's name for it when the text is clearly the same, never one whose numbers differ:
     "Custom Look 1" and "Custom Look 2" are alike at 0.909 (2026-11-07, the reviewer's case)."""
-    import schema_update as S
+    import definition_update as S
     assert S.snap("Custom Look 2", ["Custom Look 1"]) == "Custom Look 2"
     assert S.snap("Custom Look 2", ["Custom Look 1", "Custom Look 2"]) == "Custom Look 2"
     assert S.snap("My Menu 12", ["My Menu 1", "My Menu 2"]) == "My Menu 12"
@@ -1860,8 +1860,8 @@ def test_a_picker_name_less_a_word_of_the_camera_is_no_agreement_and_the_reading
     back to the cut name, nor to a name with another word in a word's place ("Tv ..." for "Av ..."). An icon's capitals,
     an icon repeating the name, a lead every option draws and the kit's "(2)" are no word: those still agree. Made-up
     labels."""
-    import pass2_report as R
-    import schema_update as S
+    import proof_report as R
+    import definition_update as S
     monkeypatch.setattr(R, "SURE", {"AF Zqx Speed", "Qv Zqx Switch"})
     vals = {"AF Zqx Speed": 1, "Qv Zqx Switch": 2, "Zqx Hold (2)": 3, "MR Zqx Memory": 4, "Zqx Speed Mde": 5,
             "Zqx Other": 6, "50M L: 50M": 7}
@@ -1885,7 +1885,7 @@ def test_a_reading_that_is_another_values_name_in_the_list_is_no_cut_form(monkey
     """The review of 2026-11-20: a reading that is another value's schema name in the list ("S&Q Record Setting" for
     765 while 767 is named so) is no cut form, or the writer would give 765 its neighbour's name: the schema's name
     stands, as before the cut-word rule. Made-up labels."""
-    import pass2_report as R
+    import proof_report as R
     monkeypatch.setattr(R, "SURE", {"S&Q Zqx Setting", "AF Zqx Speed"})
     known = {765: "Zqx Setting", 767: "S&Q Zqx Setting", 1: "Zqx Speed"}
     verdict, notes = R.judge_functions({"S&Q Zqx Setting": 765, "AF Zqx Speed": 1}, known)
@@ -1896,7 +1896,7 @@ def test_a_reading_far_from_the_schema_label_stays_a_conflict_whatever_words_it_
     """The review of 2026-11-20: a reading far from the schema label (likeness under 0.6: "Off" read "Peaking Display
     Off", 0.3) was a conflict, a gate question; that the schema label is its last word makes it no "wording", which the
     gate never asks. Made-up labels."""
-    import pass2_report as R
+    import proof_report as R
     monkeypatch.setattr(R, "SURE", {"Zqx Display Off"})
     verdict, notes = R.judge_functions({"Zqx Display Off": 5}, {5: "Off"})
     assert R.close("Off", "Zqx Display Off") < 0.6 and [n["kind"] for n in notes] == ["conflict"] and verdict == "conflict"
@@ -1906,8 +1906,8 @@ def test_a_single_letter_is_no_word_and_snap_still_mends_a_one_letter_slip(monke
     """The review of 2026-11-20: a stray single letter after a name ("Monitor Brightness l") is no word the name lacks,
     and snap still mends a slip of one letter in a word of one ("S&d Record Setting" for "S&Q Record Setting", as it
     did before the word rule), while it never takes "Av" for "Tv", two words of their own. Made-up labels."""
-    import pass2_report as R
-    import schema_update as S
+    import proof_report as R
+    import definition_update as S
     from writer.labels import word_swapped
     monkeypatch.setattr(R, "SURE", {"Zqx Brightness l"})
     assert R.judge_functions({"Zqx Brightness l": 6}, {6: "Zqx Brightness"}) == ("agrees", [])
@@ -1920,7 +1920,7 @@ def af_crossing_row(option: str, key: str, sure: bool, schema: str | None = "Lvl
     """A made-up pass-2 row of the stills Fn Menu's picker at `option`, its slot `key` proving code 294, which the
     camera draws "AF Lvl for Crossing": against a definition naming it `schema` ("Lvl for Crossing", the first kit's
     cut name), a "wording" note, sure where two readers read it; against one naming it as drawn (schema None, a pass
-    over its own output), no note, as pass2_report judges it."""
+    over its own output), no note, as proof_report judges it."""
     note = [{"value": 294, "camera": "AF Lvl for Crossing", "schema": schema, "kind": "wording", "sure": sure}]
     return {"row": f"Fn Menu Settings / {option}", "options": 1, "notices": [],
             "records": {key: {"verdict": "wording" if schema else "agrees", "proved": {"AF Lvl for Crossing": 294},
@@ -2005,13 +2005,13 @@ def test_the_gate_refuses_an_unaccepted_conflict_and_passes_an_accepted_one(tmp_
     said = capsys.readouterr().out
     assert "refused" in str(stop.value) and "conflict" in said and "global:0x0284" in said
     assert target.read_bytes() == before                                  # nothing written
-    monkeypatch.setattr(sys, "argv", ["schema_update.py", "--write", "--force"])
+    monkeypatch.setattr(sys, "argv", ["definition_update.py", "--write", "--force"])
     said = write(capsys)
     assert "--force" in said and f"wrote {target}" in said
     accepted.write_text(json.dumps({"model": "ILCE-1M2", "firmware": "4.00", "accepted": [
         {"kind": "conflict", "key": "global:0x0284", "value": 1, "why": "the format names it", "date": "2026-11-07"}]}),
         encoding="utf-8")
-    monkeypatch.setattr(sys, "argv", ["schema_update.py", "--write"])
+    monkeypatch.setattr(sys, "argv", ["definition_update.py", "--write"])
     said = write(capsys)
     assert "every one accepted" in said and f"wrote {target}" in said
 
@@ -2019,7 +2019,7 @@ def test_the_gate_refuses_an_unaccepted_conflict_and_passes_an_accepted_one(tmp_
 def test_the_gate_lists_an_entry_that_answers_no_question(tmp_path, monkeypatch, capsys):
     """An accepted entry answers a question the report holds now; one that answers none (its question settled since)
     is listed to be taken out, so it hides no later question on its record. It does not stop the writer."""
-    import schema_update as S
+    import definition_update as S
     accepted = tmp_path / "accepted.json"
     accepted.write_text(json.dumps({"model": "M", "firmware": "1.00", "accepted": [
         {"kind": "conflict", "key": "global:0x0001", "why": "a hand rule names it", "date": "2026-11-08"},
@@ -2034,9 +2034,9 @@ def test_the_gate_lists_an_entry_that_answers_no_question(tmp_path, monkeypatch,
 
 def test_the_gate_reads_every_kind_and_a_missing_section_as_empty():
     """questions(): the report's records not one to one, new records the writer did not add, name disputes and
-    carried-over values outside a hand rule; a report without those sections (an older pass2_report) has none. An
+    carried-over values outside a hand rule; a report without those sections (an older proof_report) has none. An
     accepted entry covers its kind and key, and its value and label where it names them."""
-    import schema_update as S
+    import definition_update as S
     report = [{"row": "R", "records": {
         "global:0x0001": {"verdict": "conflict", "proved": {}, "notes": [{"kind": "not one to one", "value": None}]},
         "global:0x0002": {"verdict": "new", "proved": {"A": 1}, "notes": []},
@@ -2062,7 +2062,7 @@ def test_the_accepted_file_is_private_whole():
     """Each accepted entry is a ruling on one mapping's report, which another owner's mapping need not raise (decision
     16): the file is the mapper's, in private/evidence/<model>_fw<fw>/, never in a camera's data folder; the pull
     request carries the gate's count instead."""
-    import schema_update as S
+    import definition_update as S
     assert not list((ROOT / "data").glob("*/accepted_*.json"))
     assert S.accepted_file(A1) == definitions.EVIDENCE_DIR / A1 / f"accepted_{A1}.json"
 
@@ -2073,7 +2073,7 @@ def test_the_accepted_file_matches_its_schema_and_explains_each_entry():
     """The a1 II's accepted file against its JSON Schema, each entry with why; it holds no carried-over value (the
     value a record kept may be the camera's own setting, decision 16)."""
     import jsonschema
-    import schema_update as S
+    import definition_update as S
     p = S.accepted_file(A1)
     doc = json.loads(Path(p).read_text(encoding="utf-8"))
     jsonschema.Draft202012Validator(json.loads(Path(ROOT / "schemas" / "accepted.schema.json").read_text(encoding="utf-8"))).validate(doc)
@@ -2111,7 +2111,7 @@ def test_a_record_not_one_to_one_loses_its_proof_and_is_disputed(tmp_path, monke
                                              "notes": [{"value": None, "camera": "Multi, Center", "schema": None,
                                                         "kind": "not one to one"}]}}}]
     S, target, write = a1_run(tmp_path, monkeypatch, report, A1_PROOFS)
-    monkeypatch.setattr(sys, "argv", ["schema_update.py", "--write", "--force"])
+    monkeypatch.setattr(sys, "argv", ["definition_update.py", "--write", "--force"])
     write(capsys)
     got = next(s for s in definitions.load(target)["settings"] if s["key"] == "global:0x0350")
     assert "proved" not in got and got["disputed"] is True
@@ -2152,7 +2152,7 @@ def test_the_name_sources_are_one_list():
     "counted"). The editor holds no list of them and the definition's schema names none: a public definition says
     which values a proof checked, never where a name came from (decision 16). A source the kit adds later fails here
     before it can hide values or offer them silently."""
-    import schema_update as S
+    import definition_update as S
     assert set(S.NAME_SOURCES) == set(definitions.ESTABLISHING) | {"schema kept", "counted"}
     assert not set(definitions.ESTABLISHING) & ({"schema kept", "counted"} | RETIRED_SOURCES)
     rs = "\n".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "editor" / "src" / "schema").glob("*.rs")))
@@ -2171,7 +2171,7 @@ def test_no_disputed_setting_keeps_a_proof():
 def test_every_proved_value_says_what_backs_its_name():
     """proved.names in the shipped definition: every proved value of every setting has one of the sources, and a value
     no proof saw has one only where a rule, a hand table or a sampled scale named it."""
-    import schema_update as S
+    import definition_update as S
     assert set(S.NAME_SOURCES) == {"two readers", "one reader", "vision model", "schema kept", "hand table", "counted",
                                    "derived", "sampled"}
     missing, wrong = [], []
@@ -2195,7 +2195,7 @@ def test_with_names_ranks_its_sources():
     a rule's copy only where nothing read the value; a sampled scale's values as sampled. A value no option was seen
     to write (an old "inferred", a report's "inferred" label) is named by its readers like any other, and an old
     "held" is not kept: either told the value the record held when its proof began (decision 16)."""
-    import schema_update as S
+    import definition_update as S
     s = {"key": "k", "values": [[0, "A"], [1, "B"], [2, "C"], [3, "D"], [4, "E"], [5, "F"]],
          "proved": {"run": "r", "date": "d", "values": [0, 1, 2, 3, 5], "inferred": [3, 5],
                     "names": {"2": "two readers", "5": "held"}}}
@@ -2218,7 +2218,7 @@ def test_no_setting_says_which_values_no_option_wrote():
     on every write (from_data), the value
     staying proved and its name "one reader"; the definition's schema refuses both, naming the field or the source."""
     import jsonschema
-    import schema_update as S
+    import definition_update as S
     assert not [s["key"] for s in DOC["settings"] if "inferred" in (s.get("proved") or {})]
     assert not [s["key"] for s in DOC["settings"] if "held" in ((s.get("proved") or {}).get("names") or {}).values()]
     doc = {"settings": [{"key": "a", "proved": {"run": "r", "date": "d", "values": [0, 1], "inferred": [1],
@@ -2248,7 +2248,7 @@ def test_no_setting_carries_a_list_of_the_values_camera_files_held(capsys):
     Expert mode"); without_observed takes an old list out on every write, and the definition's schema refuses a
     setting that carries one, naming the field."""
     import jsonschema
-    import schema_update as S
+    import definition_update as S
     assert not [s["key"] for s in DOC["settings"] if "observed" in s]
     doc = {"settings": [{"key": "a", "observed": [1, 2]}, {"key": "b", "observed": []}, {"key": "c"}]}
     assert S.without_observed(doc) == 2 and doc == {"settings": [{"key": "a"}, {"key": "b"}, {"key": "c"}]}
@@ -2477,7 +2477,7 @@ def test_no_proof_or_note_is_the_value_a_run_began_on():
 
 def test_the_hold_exposure_comp_offers_only_what_its_proofs_chose():
     """A Recall Custom hold's Exposure Comp. (0x0bf9[0..2]) offers outside Expert mode only the codes its proofs chose
-    while the live Exposure Comp. (0x0340) is not proved in full: EV_DOWN_FROM_20 names the others by counting quarter
+    while the live Exposure Comp. (0x0340) is not proved in full: HOLD_EV_SCALES names the others by counting quarter
     stops, as the live list's thirds and halves are, which no line rule may infer (every value must be seen), so they
     are "counted", no camera's word. Once the live list is proved in full, hold_tables names them from it."""
     camera = camera_sources()
@@ -2495,7 +2495,7 @@ def test_the_hold_exposure_comp_offers_only_what_its_proofs_chose():
 def test_squashed_compares_without_case_or_spaces():
     """squashed: a menu's refusal names the option as the camera showed it, the list as a reader read it ("Black &
     White" refused, "Black&White" listed): compared without case or spaces they are one, another name is not."""
-    import schema_update as S
+    import definition_update as S
     assert S.squashed("Black & White") == S.squashed("black&white") and S.squashed("B&W") != S.squashed("Black&White")
 
 
@@ -2565,7 +2565,7 @@ def test_a_scaled_number_is_shown_as_the_camera_shows_it():
     """shown_as: Knee Point stores percent x 100 (7500 for 75%), found from the side-list proofs, not by record id, with
     the unit the camera's text shows; the whole family, the profiles off the menu (PP7-PP9) by their record's
     agreement. A number the camera shows as stored, or a label, gets none."""
-    import schema_update as S
+    import definition_update as S
     knee = [s for s in DOC["settings"] if s["name"].startswith(("Knee Auto Set Max Point", "Knee Manual Set Point"))]
     assert len(knee) == 66 and all(s.get("shown_as") == {"divide": 100, "decimals": 0} and s["unit"] == "%"
                                    for s in knee)
@@ -2595,7 +2595,7 @@ def test_a_sub_choices_value_never_names_its_option():
     alone when the row has a setting placed under that option or an axis proof for it; values the option itself tells
     apart ("Spot: XL", "Spot: L") and options with no sub-choice keep their tail (decision 16: the tail can be the
     camera's own setting)."""
-    import schema_update as S
+    import definition_update as S
     drive = {"key": "global:0x0001", "row": ["Drive Mode"]}
     delay = {"key": "global:0x0002", "row": ["Drive Mode"], "under_option": "Self-timer(Single)",
              "values": [[0, "10 sec"], [1, "5 sec"], [2, "2 sec"]]}
@@ -2617,7 +2617,7 @@ def test_a_sub_choice_never_starts_with_its_options_name():
     """The tail rule the other way round: a sub-choice's label without its option's name before it, the option read
     word by word ("Cont. Shooting: Hi" under Continuous Shooting is "Hi"); another head stays. In the shipped
     definition the hold's continuous speed reads "Hi", not "Cont. Shooting: Hi"."""
-    import schema_update as S
+    import definition_update as S
     assert S.same_option("Cont. Shooting", "Continuous Shooting") and not S.same_option("Cont. Bracket", "Continuous Shooting")
     assert S.option_prefix_out("Cont. Shooting: Hi", {"Continuous Shooting"}) == "Hi"
     assert S.option_prefix_out("Spot: L", {"Continuous Shooting"}) == "Spot: L"
@@ -2629,7 +2629,7 @@ def test_a_value_two_options_write_alike_gets_one_name():
     """A value two options write the same way gets their common start cut back to a word, two characters or more and
     not a bare number; else both names joined. The a1 II's one-slot File Format 4 is "HEIF", from HEIF(4:2:0) and
     HEIF(4:2:2)."""
-    import schema_update as S
+    import definition_update as S
     assert S.one_name(["HEIF(4:2:0)", "HEIF(4:2:2)"]) == "HEIF"
     assert S.one_name(["Fixed Speed STBY", "Fixed Speed REC"]) == "Fixed Speed"
     assert S.one_name(["1 sec", "10 sec"]) == "1 sec / 10 sec"
@@ -2641,7 +2641,7 @@ def test_one_name_per_code_in_a_picker_family():
     """family_name: a head the camera never showed loses ("Remote Zoom: Fixed Speed STBY": the screen shows an icon),
     so do a name cut short and an OCR slip of a fuller one; then two readers, then a reading at all, then full slots.
     The shipped Custom Key families name each code alike in every slot."""
-    import schema_update as S
+    import definition_update as S
     assert S.family_name({"Remote Zoom: Fixed Speed STBY": (8, 0), "Fixed Speed STBY": (6, 3)},
                          {"Fixed Speed STBY": "two readers"}) == "Fixed Speed STBY"
     assert S.family_name({"Fixed Speed SBY": (11, 3), "Fixed Speed STBY": (3, 1)}, {"Fixed Speed SBY": "one reader",
@@ -2663,7 +2663,7 @@ def test_one_name_per_code_in_a_picker_family():
 def test_a_value_shown_by_its_icon_or_without_its_unit_takes_the_cameras_words_in_the_public_file():
     """icon_word, and the public file alone: the JPEG/HEIF Quality records read Extra fine/Fine/Standard/Light, the S&Q
     rate 120fps beside 60fps, the movie mode record's M Manual Exposure, the one-slot File Format 4 HEIF."""
-    import schema_update as S
+    import definition_update as S
     assert S.icon_word("X.FINE Extra fine") == ("X.FINE", "Extra fine") and S.clean("STD Standard") == "Standard"
     assert S.icon_word("RAW Compressed") is None and S.icon_word("AF ON") is None
     for k in ("global:0x01ea", "global:0x01ec", "global:0x01f6", "global:0x01f8"):
@@ -2678,7 +2678,7 @@ def test_a_value_shown_by_its_icon_or_without_its_unit_takes_the_cameras_words()
     """icon_word: an icon's capitals and the words they stand for ("X.FINE Extra fine", "STD Standard") are the words;
     "RAW Compressed" is a name. The shipped JPEG/HEIF Quality records read Extra fine/Fine/Standard/Light, the S&Q rate
     120fps beside 60fps, and the movie mode record's M Manual Exposure, read off the Shoot Mode list (one reader)."""
-    import schema_update as S
+    import definition_update as S
     assert S.icon_word("X.FINE Extra fine") == ("X.FINE", "Extra fine") and S.clean("STD Standard") == "Standard"
     assert S.icon_word("RAW Compressed") is None and S.icon_word("AF ON") is None
     for k in ("global:0x01ea", "global:0x01ec", "global:0x01f6", "global:0x01f8"):
@@ -2692,7 +2692,7 @@ def test_a_value_shown_by_its_icon_or_without_its_unit_takes_the_cameras_words()
 def test_the_settings_reset_file_takes_the_definitions_names(tmp_path, monkeypatch):
     """reset_names: the settings reset file's names and tabs follow the definition by key, nothing else in it changes;
     the shipped one already agrees. The public file is the reset file's one source: no private half is written."""
-    import schema_update as S
+    import definition_update as S
     assert S.reset_names(DOC, False) == 0
     monkeypatch.setattr(definitions, "DATA", tmp_path)
     (tmp_path / A1).mkdir()
@@ -2713,7 +2713,7 @@ def test_an_add_item_proof_names_its_code_in_every_my_menu_slot():
     """My Menu Setting > Add Item (kit/provers/mymenu_run.py): the proof's page and slot took the code; the slots share
     one code table, so the code is named in every slot, as derived, and only the slot that took it is proved. A code
     the table lacks is added to all; a name the report's rule finds the same as the proof's stays."""
-    import schema_update as S
+    import definition_update as S
     slots = [{"key": f"global:0x{rec:04x}[{i}]", "area": "global", "id": rec, "index": i, "name": f"My Menu {p}: item {i + 1}",
               "values": [[2, "(empty)"], [10, "Image Quality Settings"], [101, "APS-C S35 Shooting"]]}
              for p, rec in ((1, 0x0c8a), (2, 0x0c91)) for i in range(3)]
@@ -2743,7 +2743,7 @@ def test_an_add_item_proof_names_its_code_in_every_my_menu_slot():
 def test_the_my_menu_slots_share_one_code_table():
     """The 42 My Menu slots of the shipped definition hold one code table, so every code an Add Item proof wrote is
     named alike in all of them."""
-    import schema_update as S
+    import definition_update as S
     records = S.mymenu_slots(DOC)
     slots = [s for s in DOC["settings"] if s["area"] == "global" and s["id"] in records and s.get("index") is not None]
     assert len(slots) == 42
@@ -2760,7 +2760,7 @@ def test_a_my_menu_name_the_table_holds_keeps_the_fuller_of_two_alike_readings()
     """The table's name and the proof's are two readings of one row when alike: the fuller stays ("Shot Mark with
     Shutter Button" over the OCR's "with Shutter Button"; "Fn Menu Settings" over "Menu Settings"), unless the
     table's is the proof's with an icon glyph glued on ("SISO Range Limit"); a name unlike the proof's gives way."""
-    import schema_update as S
+    import definition_update as S
     slots = [{"key": f"global:0x0c8a[{i}]", "area": "global", "id": 0x0c8a, "index": i, "name": f"My Menu 1: item {i + 1}",
               "values": [[2, "(empty)"], [2589, "Shot Mark with Shutter Button"], [2497, "Menu Settings"],
                          [248, "SISO Range Limit"], [2330, "AF/MF"]]} for i in range(2)]
@@ -2791,7 +2791,7 @@ def test_a_listed_scale_sampled_on_a_line_is_written_sampled():
     of one unit, fewer values proved than listed, both ends among them, and every listed value on the line through
     them; then the definition keeps how many and that they lie on a line, never which (one is the camera's own
     setting, decision 16)."""
-    import schema_update as S
+    import definition_update as S
     s = scale_setting()
     assert S.sampled_scale(s, {0, 7, 35, 74}), "the colour temperature's four proofs"
     assert not S.sampled_scale(s, {7, 35, 74}), "the low end not proved"
@@ -2864,7 +2864,7 @@ def test_an_arrays_slots_share_one_code_table():
     derived. Slots linked to none (no value proved alike, no refusal of another's label) lend and take nothing, slots
     without a proof (PP7-PP9) are left alone, and slots that disagree lend nothing. The count is of values named
     afresh: a rerun on what the definition then holds names none."""
-    import schema_update as S
+    import definition_update as S
     slot = lambda i, vals, **kw: {"key": f"global:0x073b[{i}]", "area": "global", "id": 0x073b, "index": i,
                                   "name": "Color Mode", "values": [list(v) for v in vals], **kw}
     pp1 = [(0, "Movie"), (1, "Still"), (10, "BT.2020")]
@@ -2895,11 +2895,11 @@ def test_an_arrays_slots_share_one_code_table():
 
 
 def test_a_hold_takes_the_live_table_when_every_proof_fits(monkeypatch):
-    """hold_tables (HOLD_TABLES): a Recall Custom hold's copy of a live setting, every proof's reading against the live
+    """hold_tables (CUSTOM_SHOOT_COPIES): a Recall Custom hold's copy of a live setting, every proof's reading against the live
     table, the code itself (ISO) or mirrored (Exposure Comp.: 40 minus the live code). All fitting, the evidence goes
     into the hold's note (counts in note_evidence, kept current); with the live table proved in full the hold's values
     are named from it as derived, a mirrored copy taking the live labels; one proof that does not fit stops the rule."""
-    import schema_update as S
+    import definition_update as S
     live_iso = {"key": "global:0x0334", "name": "ISO",
                 "values": [[0, "AUTO"], [2, "ISO 50"], [4, "ISO 80"], [5, "ISO 100"], [6, "ISO 125"]]}
     hold_iso = {"key": "global:0x0c01[0]", "name": "ISO", "note": "Reg. Custom Shoot Set",
@@ -2944,7 +2944,7 @@ def test_a_hold_proved_in_full_names_the_other_holds_that_agree():
     """hold_table_lines and hold_agrees, for any Reg. Custom Shoot Set item: a hold whose every value is proved (hold
     3's Aperture, 49 of 49; hold 3's Shutter Speed once the camera session proves its 62) names the other holds, each
     agreeing hold saying so in its note with the counts; a hold whose proofs disagree says nothing."""
-    import schema_update as S
+    import definition_update as S
     vals = [[0, "F1"], [1, "F1.1"], [2, "F1.2"]]
     holds = {f"global:0x0bdd[{i}]": {"key": f"global:0x0bdd[{i}]", "name": "Aperture", "note": "Reg. Custom Shoot Set",
                                      "values": [list(v) for v in vals]} for i in range(3)}
@@ -3061,12 +3061,12 @@ def test_the_shipped_marks_of_values_the_menus_never_offer():
 # ---------------------------------------------------------------- the camera's other proof runs (2026-11-09)
 
 def test_the_main_runs_report_reads_the_cameras_other_proof_runs(tmp_path):
-    """pass2_report reports the main run (kit2_pass2) with the run folders marked as proof runs (camkit.runs.PROOF_RUN,
+    """proof_report reports the main run (kit2_pass2) with the run folders marked as proof runs (camkit.runs.PROOF_RUN,
     which afreg_run.py and filter_run.py --run write), never an unmarked run such as one made to check the kit, whatever
     its name; another run, or --alone, by itself. A side run's proofs name their files with their run (two runs'
     "00001_before.DAT" are never one, and a base is read from its own run), its unfinished attempts are left out by its
     own attempts file, and a proof found in two folders counts once. Made-up proofs."""
-    import pass2_report as R
+    import proof_report as R
     from camkit import runs
     main = write_run(tmp_path, [proof("A", 0, [("global:0x0001", 0, 1)], "a1", frame=10)], done=["a1"])
     side = tmp_path / "kit2_afreg2"
@@ -3105,14 +3105,14 @@ def test_the_main_runs_report_reads_the_cameras_other_proof_runs(tmp_path):
 
 
 def test_a_proof_line_struck_by_hand_is_left_out_said_and_held_to_its_bytes(tmp_path, monkeypatch, capsys):
-    """pass2_report.struck_lines: a private file in the camera's evidence folder strikes proof lines by run, line
+    """proof_report.struck_lines: a private file in the camera's evidence folder strikes proof lines by run, line
     number and the line's own SHA-256; report_proofs leaves each out as if it were not there and says so, with why,
     every time. An entry whose line holds other bytes (a file that moved), or an entry out of its shape, stops the
     report; one naming a line the run does not hold strikes nothing (another run: a test's made-up one, where the
     mapper's file names the real run's lines). With no such file the report reads every line as before. Made-up
     proofs."""
     import hashlib
-    import pass2_report as R
+    import proof_report as R
     run = write_run(tmp_path, [proof(lab, i, [("global:0x0001", 9, i)], frame=10 + 2 * i)
                                for lab, i in (("A", 0), ("B", 1), ("C", 2))])
     monkeypatch.setattr(definitions, "EVIDENCE_DIR", tmp_path / "evidence")
@@ -3144,15 +3144,15 @@ def test_a_proof_line_struck_by_hand_is_left_out_said_and_held_to_its_bytes(tmp_
 
 
 def test_a_panels_slider_proved_where_the_camera_stood_gives_way_to_the_proofs_that_set_its_setup_row(tmp_path):
-    """pass2_report.stood_rows/stood_out: a panel's slider is there in one state of its setup row only, so its lines
+    """proof_report.stood_rows/stood_out: a panel's slider is there in one state of its setup row only, so its lines
     made where the camera stood ("stills, as found", which the writer strips to the bare row) told that state; once
     lines of the same row name the setup row set through the menu (scale_run.py --panel-row with its --set) and prove
     the same, the older row is left out of the report, and so of the definition's menu rows. A row whose lines prove
     something the setting lines do not is kept, and so is any row beside no setting line. Made-up proofs; and the
     ILCE-1M2's Monitor Brightness manual level, whose older row was such a one, lists only the row that names its
     setup."""
-    import pass2_report as R
-    import schema_update as S
+    import proof_report as R
+    import definition_update as S
     k, row, setup = "global:0x0052", ("Brightness",), "Brightness > Brightness Setup = Manual, stills"
     scale = [("-2", 0), ("-1", 1), ("+1", 3), ("±0", 2)]
     found = [dict(proof(lab, i, [(k, 2, i)] if i != 2 else [], "a1", frame=10 + 2 * n, path=row), context="stills, as found")
@@ -3196,7 +3196,7 @@ def test_the_monitor_brightness_slider_lists_only_the_row_that_names_its_setup()
 
 
 def test_a_row_that_names_less_state_gives_way_to_rows_of_the_same_row_that_name_more_and_prove_all_it_proves(tmp_path):
-    """pass2_report.stood_rows/stood_out, beyond a panel's slider: a hold made where the camera stood (no context, no
+    """proof_report.stood_rows/stood_out, beyond a panel's slider: a hold made where the camera stood (no context, no
     setup) can tell the state it depends on by the records it wrote (an AF area hold writes one orientation or all
     three, as Switch V/H AF Area says), so it gives way to holds proved again with the run's setup; an area whose kind
     record already held its kind leaves that record as it was, so "the same" is each option chosen with the same index
@@ -3206,7 +3206,7 @@ def test_a_row_that_names_less_state_gives_way_to_rows_of_the_same_row_that_name
     row ("Switch V/H AF Area Off" with no setup), one that proves a value the other rows do not, one whose name the
     other rows back with fewer readers, and a row beside lines naming fewer states than its own. Made-up proofs; and the
     ILCE-1M2's definition lists neither the bare registration row nor Focus Area's Movie mode row."""
-    import pass2_report as R
+    import proof_report as R
     menu = ("AF Area Registration On, Fn held on the shooting screen",)
     kind, area, area_v, setup = "global:0x0e7a", "global:0x0f80", "global:0x0f82", ["Switch V/H AF Area = Off"]
 
@@ -3275,13 +3275,13 @@ def test_the_definition_lists_focus_areas_movie_row_and_not_the_bare_registratio
 
 
 def test_lines_made_in_another_shooting_mode_never_stand_for_the_top_menus(tmp_path):
-    """pass2_report.stood_rows given the camera's shooting modes: a line whose context names another mode ("S&Q mode",
+    """proof_report.stood_rows given the camera's shooting modes: a line whose context names another mode ("S&Q mode",
     "Movie mode (dial set with the menu)") is that mode's menu's row, so lines of the top menu that name more state never
     stand for it (the a1 II's Zebra Level boxes in Movie and S&Q, beside Stills lines naming Shoot Mode M, were left
     out of the report and so of those menus, 2026-11-21); lines of one mode still stand for that mode's own. With no
     modes given (a run whose camera file names none) every line is the top menu's, as before; camera_modes reads the
     modes from the run's camera file. Made-up proofs."""
-    import pass2_report as R
+    import proof_report as R
     k, row = "global:0x0de2", ("Zebra Level", "Custom 1", "Standard")
     modes = ["Stills", "Movie", "S&Q", "Time-lapse"]
 
@@ -3318,14 +3318,14 @@ def test_lines_made_in_another_shooting_mode_never_stand_for_the_top_menus(tmp_p
 
 
 def test_a_stated_line_backs_a_change_only_under_the_same_option(tmp_path):
-    """pass2_report.stood_rows checks each change of the row's lines against the lines that stand for it chosen with the
+    """proof_report.stood_rows checks each change of the row's lines against the lines that stand for it chosen with the
     same option: one writing that record to that value, or one leaving it alone while its base download already holds
     that value; never a value pooled from another option. Case A (made up): the bare row's option A writes K = 5; the
     stated rows' A leaves K alone where their base holds 3 and their C writes K = 5. Pooled, A's 5 would read as backed,
     the bare row would go and the report would give A the base's 3 and C the 5, hiding a disagreement; so the row
     stays, and with the stated base holding 5 it goes. Case D: a side record the bare A wrote (S = 7), which the stated A
     leaves alone where its base holds 7: backed; where the base holds 4, not."""
-    import pass2_report as R
+    import proof_report as R
     k, side, ctx = "global:0x0e7a", "global:0x0f80", "Switch V/H AF Area = Off"
     row = ("Made Up Row",)
 
@@ -3351,13 +3351,13 @@ def test_a_stated_line_backs_a_change_only_under_the_same_option(tmp_path):
 
 
 def test_a_context_in_words_names_the_state_of_a_row_the_proofs_walk(tmp_path):
-    """pass2_report.state_row: a context item names a row's state as "Row = option", or in words, "Row option" or "Row:
+    """proof_report.state_row: a context item names a row's state as "Row = option", or in words, "Row option" or "Row:
     option", Row being a row the proofs walk (walked_rows), its option words holding no ":" of their own; an item naming
     no walked row names nothing. says_of: an item speaks of a row it names or a part of it, or, naming no row's state,
     holds its name as whole words that start no longer row's name; "Focus Area Limit = ..." says nothing of Focus Area.
     So a row with no context gives way to rows of the same row whose contexts name Recording Media's state in words, as
     pass 3's do, and prove all it proves; not where no proof walks a Recording Media row. Made-up proofs."""
-    import pass2_report as R
+    import proof_report as R
     walked = {R.norm(n): n for n in ("Recording Media", "Shoot Mode", "Exposure step", "File Format", "Focus Area",
                                      "Focus Area Limit", "Switch V/H AF Area", "Mode Dial Control Set")}
     said = {"Recording Media Sort Recording": "Recording Media", "Recording Media on one slot": "Recording Media",
@@ -3398,9 +3398,9 @@ def test_a_setting_tables_cells_are_named_by_their_row_as_all_its_cells_read_it(
     the values of the cells before it glued on ("File Format RAW" on Slot 2, "Rear Dial L -- --" on My Dial 3), and an
     icon before it as a letter or a mark: values the camera held (decision 16). match.table_row_label names a row by the
     stretch all its readings share, cleaned; table_jobs names new cells so, and match.cell_options renames the lines
-    written before by the walked cell at their place (pass2_report.report_proofs). A record named for the cell's row (File Format (Slot 1)) is that row's
+    written before by the walked cell at their place (proof_report.report_proofs). A record named for the cell's row (File Format (Slot 1)) is that row's
     though another row writes it too (own_name). The ILCE-1M2's definition names no table cell with a value glued on."""
-    import pass2_report as R
+    import proof_report as R
     from camkit import match
     assert match.table_row_label(["dFile Format", "•File Format RAW"]) == "File Format"
     assert match.table_row_label(["Tir Rear Dial R", "T Rear Dial R --", "T Rear Dial R -- --"]) == "Rear Dial R"
@@ -3447,12 +3447,12 @@ def test_no_table_cells_proof_row_has_a_value_glued_on():
 
 
 def test_a_record_proved_in_another_run_names_that_run_and_the_day_of_its_latest_proof(tmp_path):
-    """pass2_report: a proof of another run is dated by its own download in that run's link log (download_days), else
+    """proof_report: a proof of another run is dated by its own download in that run's link log (download_days), else
     by the day the run began (run_date); a main-run proof carries no day (the writer dates the main run as it always
     has). A record names the run of its latest proof (latest_run), the main run when only the main run proved it.
     Made-up runs and logs."""
     import datetime
-    import pass2_report as R
+    import proof_report as R
     day = lambda d: datetime.datetime.fromisoformat(f"{d}T12:00:00").timestamp()
     side = tmp_path / "kit2_side"
     side.mkdir()
@@ -3476,7 +3476,7 @@ def test_a_record_proved_in_another_run_names_that_run_and_the_day_of_its_latest
 def test_a_box_unticked_on_its_own_is_its_items_row_in_the_state_it_needs():
     """filter_run.py --untick's proof (label "Not ticked", index 0) is its item's row with the box ticked, apart from the
     chooser's options (its index 0 would take the first option's place) and credited with the box alone."""
-    import pass2_report as R
+    import proof_report as R
     untick = {"path": ["Playback Filter Condition", "Protect"], "kind": "list", "index": 0, "label": "Not ticked",
               "untick": True, "applied": True, "changes": [{"key": "global:0x0001", "before": 1, "after": 0}]}
     assert R.row_name(untick) == "Playback Filter Condition > Protect [box ticked]"
@@ -3489,7 +3489,7 @@ def test_a_non_tracking_hold_is_credited_no_tracking_start_area():
     """AF Area Registration: a Tracking area's hold writes the Tracking start area copies; any other area's hold copies
     the start area in use, the camera's own setting, which the prover keeps out of its changes. The report credits a
     start area copy to Tracking areas only (WRITTEN_BY), never to another area from "nothing changed". Made-up values."""
-    import pass2_report as R
+    import proof_report as R
     kind, start = "global:0x0e7a", "global:0x0e74"
     opts = {2: proof("Center Fix", 2, [(kind, 0, 2)], base="b1.DAT"),
             16: proof("Tracking: Spot L", 16, [(start, 7, 5), (kind, 2, 6)], base="b2.DAT")}
@@ -3503,7 +3503,7 @@ def test_a_record_a_proof_names_as_a_side_effect_is_never_credited_to_its_option
     "side_effects" (by key, as afreg_run writes them, or with its values, as a by-hand proof records them) is no value of
     that proof's option, whether the visit changed it or not, so "nothing changed" never credits what it held to the
     option; a proof that wrote the record is credited as ever. Made-up records and values."""
-    import pass2_report as R
+    import proof_report as R
     monkeypatch.setattr(R, "WRITTEN_BY", {})
     kind, copy = "global:0x0101", "global:0x0201"
     held = dict(proof("A", 0, [(kind, 0, 1)], base="b1.DAT", path=("Hold",)), side_effects=[copy])
@@ -3519,10 +3519,10 @@ def test_a_record_a_proof_names_as_a_side_effect_is_never_credited_to_its_option
 
 
 def test_registered_af_areas_carry_no_hand_proof():
-    """The Registered AF area records' hand table entries (FRAME_PROOFS, one note for the twelve), public or with its
+    """The Registered AF area records' hand table entries (HAND_PROOFS, one note for the twelve), public or with its
     evidence: twelve records, none with a proof of the table's own (their proof is the report's), every name standing
     against the lines' labels (KEEP_LABELS)."""
-    import schema_update as S
+    import definition_update as S
     reg_note = hand_tables.load(A1, evidence=False).HAND_PROOFS["global:0x0e7a"]["note"]
     reg = [k for k, fp in S.HAND_PROOFS.items() if fp["note"].startswith(reg_note)]
     assert len(reg) == 12 and all("proved" not in S.HAND_PROOFS[k] for k in reg) and set(reg) <= S.KEEP_LABELS
@@ -3530,11 +3530,11 @@ def test_registered_af_areas_carry_no_hand_proof():
 
 @needs_evidence
 def test_registered_af_areas_are_proved_by_their_proof_lines_alone(tmp_path, monkeypatch, capsys):
-    """The Registered AF area records' hand table entries (FRAME_PROOFS) name them, their values and the
-    note, and carries no proof (FRAME_PROOFS without "proved"): their proof is the report's, whole, so a value the table
+    """The Registered AF area records' hand table entries (HAND_PROOFS) name them, their values and the
+    note, and carries no proof (HAND_PROOFS without "proved"): their proof is the report's, whole, so a value the table
     once listed that no proof line credits goes, and their names stand against the lines' labels (KEEP_LABELS). A
     record left out of the report keeps the proof it has. Made-up report."""
-    import schema_update as S
+    import definition_update as S
     reg = [k for k, fp in S.HAND_PROOFS.items() if fp.get("menu") == "AF Area Registration On, Fn held on the shooting screen"]
     assert len(reg) == 12 and all("proved" not in S.HAND_PROOFS[k] for k in reg) and set(reg) <= S.KEEP_LABELS
     row = "AF Area Registration On, Fn held on the shooting screen [made-up state]"
@@ -3556,7 +3556,7 @@ def test_every_setting_no_proof_can_reach_says_why_in_a_kind_the_schema_knows():
     """Each setting without a proof that the a1 II's hand table names (UNPROVED) carries its reason, kind and why,
     and a reason is only ever on a setting with no proof; every kind is one the definition schema lists, each kind
     the table uses has words the editor shows, and the why is a photographer's (the mapping-words test reads it)."""
-    import schema_update as S
+    import definition_update as S
     schema = json.loads((ROOT / "schemas" / "definition.schema.json").read_text(encoding="utf-8"))
     props = schema["$defs"]["setting"]["properties"]
     kinds = props["unproved_reason"]["properties"]["kind"]["enum"]
@@ -3644,7 +3644,7 @@ def test_registration_mirror_lines_are_no_rows_and_feed_the_writer(tmp_path):
     leaves it out, registration_mirrors hands each live record its run, day, slot and allowance (keys only, never a
     value), mirrored_values the values registered into a memory record no live record holds; an unapplied line gives
     nothing, and an unmarked run is not read. Made-up lines."""
-    import pass2_report as R
+    import proof_report as R
     from camkit import runs
     main = write_run(tmp_path, [proof("A", 0, [("global:0x0001", 0, 1)], "a1", frame=10)], done=["a1"])
     side = tmp_path / "kit2_memtwins"
@@ -3671,7 +3671,7 @@ def test_registration_mirror_lines_are_no_rows_and_feed_the_writer(tmp_path):
 def test_a_proofs_allowance_reaches_the_records_it_proved():
     """record_allowances: the owner's word a proof line carries (prove_run.py and scale_run --allow) goes with the
     records its option's values come from; a row with none gives none. Made-up options."""
-    import pass2_report as R
+    import proof_report as R
     words = "the owner allowed Audio Signal Volume remotely, 2026-01-02"
     opts = {0: dict(proof("1", 0, [("global:0x0001", 2, 1)]), allowance=words), 1: proof("2", 1, [("global:0x0001", 1, 0)])}
     assert R.record_allowances(opts, {"1": 1, "2": 0}, {}) == [words]
@@ -3775,7 +3775,7 @@ def test_the_frame_steps_come_from_one_table_in_the_public_files():
     one. AF Frame Move Amt's note says where a press across the centre lands (CENTRE). AF Frame Move Amt's hand entry is a
     note only, its proof the report's; the Custom boxes' place records are 26 new memory set records laid out like the
     spot's."""
-    import schema_update as S
+    import definition_update as S
     T = hand_tables.load(A1, evidence=False)
     facts, notes = step_facts(T.FRAME_STEPS), frame_notes(T)
     steps = {n for xy in T.FRAME_STEPS.values() for v in xy if v is not None for n in re.findall(r"\d+", str(v))}
@@ -3850,7 +3850,7 @@ def test_tonights_hand_tables_hold_proofs_only():
     volume scales, the monitor's and the viewfinder's manual brightness and Finder Color Temp. proved on the camera
     since (runs/kit2_pass2, every value) keep a note alone in the hand tables (the two brightness rows' with their
     remote looks' allowance), and their proof is the report's, every code of the scale in table order, each named by
-    its readers as pass2_report.name_of gives; the viewfinder's two notes say its rows open only with the finder in
+    its readers as proof_report.name_of gives; the viewfinder's two notes say its rows open only with the finder in
     use; Custom slot last left is proved in full; the Custom boxes' place records are new memory set records laid out like the spot's, sampled from their two
     registrations; the steps a press moved under AF Frame Move Amt Standard and Large, which the step run set by the
     menu, come from one table (FRAME_STEPS) through its sentences (STEP_FACTS), which stand word for word in the notes,
@@ -3859,7 +3859,7 @@ def test_tonights_hand_tables_hold_proofs_only():
     frame stood; AF Frame Move Amt's note leaves its proof to
     the report; the records whose notes took the frame positions run's facts carry its allowance, as the records its
     proof lines credit do."""
-    import schema_update as S
+    import definition_update as S
     by_key = {s["key"]: s for s in DOC["settings"]}
     remote = {"global:0x0051": 16, "global:0x03c4": 16, "global:0x12c8": 6, "global:0x0479": 16, "global:0x0052": 5,
               "global:0x0c89": 5, "global:0x047d": 5}
@@ -3968,7 +3968,7 @@ def test_a_note_only_hand_table_entry_leaves_the_definitions_proof_to_be_merged(
     by the report's lines alone; one with a note only (AF Frame Move Amt's, 2026-11-09) or with its own proof is not,
     so the proof a definition holds for it is merged with the report's (kept_proof): a value a counted line still
     wrote that a later report fails to show is kept, an old menu row never is."""
-    import schema_update as S
+    import definition_update as S
     from writer.proofs import kept_proof
     made_up = {"a": {"note": "x", "values": [[0, "A"]], "menu": "M"}, "b": {"note": "y", "allowance": "z"},
                "c": {"note": "x", "values": [[0, "A"]], "proved": [0]}, "d": {"note": "x", "sampled": 2}}
@@ -3983,7 +3983,7 @@ def test_a_note_only_hand_table_entry_leaves_the_definitions_proof_to_be_merged(
 
 
 def test_the_base_look_copies_say_one_note_and_take_their_names_from_the_look_in_use():
-    """The two copies of each Creative Look's base look (0x0f9b, 0x0fbb, eighteen slots each) are FRAME_PROOFS
+    """The two copies of each Creative Look's base look (0x0f9b, 0x0fbb, eighteen slots each) are HAND_PROOFS
     entries of the a1 II's hand tables: one note, said again in each entry, word for word what the definition says,
     and no values of their own (the a1 II's pass names them by 0x0cbe's list as it writes); their hand proofs, the
     values the camera writes there, are the hand evidence's."""
@@ -4018,7 +4018,7 @@ def altered_pass(tmp: Path, mp) -> tuple:
     import contextlib
     import io
 
-    import schema_update as S
+    import definition_update as S
     _, target, _ = a1_run(tmp, mp, A1_REPORT, A1_PROOFS)
     definitions.evidence_path(target).unlink(missing_ok=True)
     doc = json.loads(target.read_text(encoding="utf-8"))
@@ -4040,7 +4040,7 @@ def altered_pass(tmp: Path, mp) -> tuple:
     # is the check's own test)
     if not hand_evidence.path(A1).exists():
         mp.setattr(S.hand_facts, "grey_look_gaps", lambda *a, **k: [])
-    mp.setattr(sys, "argv", ["schema_update.py", "--write", "--force"])
+    mp.setattr(sys, "argv", ["definition_update.py", "--write", "--force"])
     said = io.StringIO()
     with contextlib.redirect_stdout(said):
         S.main()
@@ -4096,7 +4096,7 @@ def test_a_reason_whose_day_the_hand_evidence_does_not_give_is_written_without_o
 
 def test_the_a1_pass_puts_its_tables_on_the_look_copies_and_the_record_fixes(altered_a1_run):
     """The a1 II's pass names the Base Look copies' values by the look in use's list (0x0cbe) and gives them their
-    FRAME_PROOFS note, and puts a RECORD_FIXES range on its record (0x0f24), saying the range, never a name that
+    HAND_PROOFS note, and puts a SETTING_OVERRIDES range on its record (0x0f24), saying the range, never a name that
     changes to itself."""
     said, by, _ = altered_a1_run
     fp = hand_tables.load(A1, evidence=False).HAND_PROOFS
@@ -4120,12 +4120,12 @@ def grey_look(mode, drawn, blocker=None, kit=("mode",), **more):
 
 
 def test_the_a1_pass_writes_grey_in_and_inactive_if_and_takes_a_nulled_rule_out(tmp_path, monkeypatch):
-    """RECORD_FIXES' grey_in and inactive_if reach the a1 II's written definition as the entries give them, the looks
+    """GREY_RULES' grey_in and inactive_if reach the a1 II's written definition as the entries give them, the looks
     that prove them (the hand evidence's, put back into each entry) reach neither the definition nor its evidence
     file, and "inactive_when": null takes the definition's rule out: one the committed definition carries with no
     table entry (Aspect Marker Level's, true only with a device on the HDMI socket, went so in pass 12 and is
     inactive_if since). Made-up entries and looks on the altered pass."""
-    import schema_update as S
+    import definition_update as S
     both = ("mode", "blocker")
     rf = S.GREY_RULES
     monkeypatch.setitem(rf, "global:0x02e9", dict(rf["global:0x02e9"], grey_in=["S&Q", "Time-lapse"], looks=[
@@ -4151,12 +4151,12 @@ def test_the_a1_pass_stops_on_a_grey_entry_its_looks_do_not_prove(monkeypatch):
     """A grey_in whose looks the hand evidence does not give whole stops the a1 II's pass before it reads the
     definition, naming the entry and the side missing (the plain pass stops alike: hand_facts.grey_look_gaps). Made-up
     entry; a look, so nothing is written."""
-    import schema_update as S
+    import definition_update as S
     monkeypatch.setitem(S.GREY_RULES, "global:0x02e9", dict(S.GREY_RULES["global:0x02e9"], grey_in=["S&Q"],
                                                               looks=[grey_look("S&Q", "grey", help="none")]))
     monkeypatch.setattr(S, "HAND_EVIDENCE", Path("/nowhere") / "made-up hand evidence")
     monkeypatch.setattr(S, "RUN_ROOT", Path("/nowhere") / A1)
-    monkeypatch.setattr(sys, "argv", ["schema_update.py"])
+    monkeypatch.setattr(sys, "argv", ["definition_update.py"])
     monkeypatch.setattr(definitions, "load", lambda *a, **k: pytest.fail("the definition was read"))
     with pytest.raises(SystemExit) as e:
         S.main()
@@ -4187,12 +4187,12 @@ def test_the_a1_pass_stops_on_a_hand_proof_without_its_run_day_or_row(monkeypatc
     there: the a1 II's pass stops before it reads the definition on one that does not, or names one empty, naming the
     record and what it lacks, by the plain pass's rule and words (hand_facts.hand_proof_gaps; no default stands in for
     them). Made-up entries; a look, so nothing is written."""
-    import schema_update as S
+    import definition_update as S
     monkeypatch.setitem(S.HAND_PROOFS, "global:0x0001", {"note": "Made up.", "proved": [0], "run": "kit2_x"})
     monkeypatch.setitem(S.HAND_PROOFS, "global:0x0002", {"note": "Made up.", "sampled": 2, "run": "", "date": "d",
                                                           "menu": "Row"})
     monkeypatch.setattr(S, "RUN_ROOT", Path("/nowhere") / A1)
-    monkeypatch.setattr(sys, "argv", ["schema_update.py"])
+    monkeypatch.setattr(sys, "argv", ["definition_update.py"])
     monkeypatch.setattr(definitions, "load", lambda *a, **k: pytest.fail("the definition was read"))
     with pytest.raises(SystemExit) as e:
         S.main()
@@ -4240,7 +4240,7 @@ def test_replay_reads_a_registration_mirror_by_what_its_record_holds_after(tmp_p
 def test_new_records_supports_offset_indexed_and_set_keys(tmp_path, monkeypatch):
     """NEW_RECORDS accepts @offset, [index], and set: keys, deriving area, scalar, tagged @offset index
     (0x8000 | offset) with range/unit copied from like, and bare integer index for [index] entries."""
-    import schema_update as S
+    import definition_update as S
     monkeypatch.setitem(S.NEW_RECORDS, "set:0x0180@276", {
         "like": "set:0x0180@260", "name": "Synthetic Movie @276", "values": [], "note": "", "in_sets": "set_only",
     })
@@ -4302,7 +4302,7 @@ def test_camset_definitions_dir_overrides_dir_without_moving_shipped(tmp_path, m
 def test_generic_populates_new_body_sampled_scales_without_leaking_owner_values(tmp_path):
     """BVA sampled scales on an unmapped body emit range/step (plain numeric) or full interpolated values
     (signed/unit scales), keeping proved strictly sampled and never publishing only the 4 sampled owner values."""
-    import schema_update as S
+    import definition_update as S
     run = a_run(tmp_path, ("other",))
     # Plain numeric 0..31 BVA sample (no hand tables, empty schema)
     plain_labels = [str(i) for i in range(32)]

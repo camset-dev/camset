@@ -148,7 +148,7 @@ def print_public(camera: str) -> None:
     (never this computer's looks or runs), so any clone prints the same bytes; nothing written. The bytes go under the
     text layer, which on Windows would write each newline as CR LF."""
     if not definitions.path(camera).exists():
-        sys.exit(f"no definition for {camera}: kit/schema_update.py --write makes one")
+        sys.exit(f"no definition for {camera}: kit/definition_update.py --write makes one")
     t = ledger.public_build_text(camera)
     why = ledger.public_problems(json.loads(t), t, camera=camera)
     if why:
@@ -232,7 +232,7 @@ def main(argv=None):
         return
     src = ledger.load_sources(camera, public=a.public_only, leads=a.leads)
     if not src.definition:
-        sys.exit(f"no definition for {camera}: kit/schema_update.py --write makes one")
+        sys.exit(f"no definition for {camera}: kit/definition_update.py --write makes one")
     led = ledger.build(camera, src=src, validity=bool(a.write or a.bundles or a.proofs or a.row))
     if a.row:
         # --public: the public build's word (the public sources and the allow-list), never the full build's

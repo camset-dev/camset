@@ -14,7 +14,7 @@ evidence, and is kept in the private overlay beside the definition's own evidenc
 put_back() puts that evidence back into the tables when the file is there (writer/hand_tables.load calls it last, once
 the tables are in the shapes the writer reads), so the writer reads them whole and writes the same definition and
 evidence file as before the split. Without it (a fresh clone, CI) the tables stay the public ones: --from-data and the
-checks need nothing more, and kit/schema_update.py --write, in either pass, refuses to write the definition of a camera
+checks need nothing more, and kit/definition_update.py --write, in either pass, refuses to write the definition of a camera
 whose tables hold entries the evidence completes (COMPLETES: a hand proof, a reason's day, what shows a not-offered
 mark, how a picker's list was walked whole, what proved a KEEPS_APART entry, what measured a FRAME_TRAVEL entry),
 which would lose them (missing). Its shape is schemas/hand-evidence.schema.json's; a mapper who proved none of
@@ -74,7 +74,7 @@ COMPLETES = ("HAND_PROOFS", "UNPROVED", "NOT_OFFERED", "PICKER_LISTS", "KEEPS_AP
 
 
 def missing(camera: str, found, tables: dict) -> str | None:
-    """Why kit/schema_update.py --write must not write the camera's definition, in plain words, or None: its hand tables
+    """Why kit/definition_update.py --write must not write the camera's definition, in plain words, or None: its hand tables
     (`tables`, {table name: table}) hold entries the hand evidence completes (COMPLETES) and the camera's hand evidence
     file was not found (`found` None, as writer/hand_tables.load's HAND_EVIDENCE says). Any camera, either pass. The
     words say where the file belongs, and how a mapper who proved none of those entries by hand says so: the file with
@@ -84,7 +84,7 @@ def missing(camera: str, found, tables: dict) -> str | None:
         return None
     from camkit import datafiles, paths
     empty = json.dumps({"$schema": SCHEMA_REF, "hand_format": FORMAT, "camera": camera, "tables": {}})
-    return (f"schema_update: nothing written. Part of the {camera} definition is proved by its hand tables "
+    return (f"definition_update: nothing written. Part of the {camera} definition is proved by its hand tables "
             f"({paths.shown(datafiles.hand_tables_file(camera))}: {', '.join(held)}), and what those proofs were (a "
             "hand proof's values, run and day, a reason's day, what shows a not-offered mark, how a picker's list was "
             "walked whole, what showed a switch keeping a family's copies apart, what measured a focus frame's "

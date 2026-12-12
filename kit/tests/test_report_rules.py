@@ -1,4 +1,4 @@
-"""Rules of pass 2's report (kit/pass2_report.py) that the proofs of 2026-11-19 turned into wrong results, each on
+"""Rules of pass 2's report (kit/proof_report.py) that the proofs of 2026-11-19 turned into wrong results, each on
 made-up proof lines (a row, a session or two, the lines that matter): a side list's put-back the camera would not let
 back ends its attempt and re-arms no older failure (rule A); a line that changed nothing in a record is credited with
 what its session started from only where that session's lines move the record (rule B); a put-back never takes the
@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import pass2_report as R  # noqa: E402
+import proof_report as R  # noqa: E402
 
 PATH = ["Picture Profile", "PP1", "Color Mode"]
 KEY = "global:0x0751"                    # made up: the side list's one record here

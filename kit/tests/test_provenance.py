@@ -55,7 +55,7 @@ def test_a_file_with_values_written_in_is_refused_even_in_dat(run):
     d = downloaded(run)
     cs = camset.read(d)
     rec = cs.get(0, 0x0489)
-    crafted = run.dat / "00002_p3-set.DAT"             # where pass3_run.file_switch used to write it
+    crafted = run.dat / "00002_p3-set.DAT"             # where unblock_run.file_switch used to write it
     crafted.write_bytes(camset.with_values(cs, {(0, 0x0489): bytes([(rec.raw[0] + 1) % 4]) + rec.raw[1:]}))
     with pytest.raises(provenance.NotADownload, match="0006"):
         provenance.check(crafted, run.root)
@@ -89,15 +89,15 @@ def test_make_sample_output_in_a_dat_folder_is_refused(run):
 
 
 def test_pass3_file_switch_is_retired():
-    """pass3_run's blockers "switched by a file" wrote values into the start file and uploaded it."""
-    import pass3_run
+    """unblock_run's blockers "switched by a file" wrote values into the start file and uploaded it."""
+    import unblock_run
 
     class NoUploads:
         def upload(self, path):
             raise AssertionError(f"uploaded {path}")
-    with pytest.raises(pass3_run.Failed, match="0006"):
-        pass3_run.file_switch(NoUploads(), SAMPLE, {0x01d8: 1})
-    assert "change the setting on the camera" in pass3_run.RETIRED
+    with pytest.raises(unblock_run.Failed, match="0006"):
+        unblock_run.file_switch(NoUploads(), SAMPLE, {0x01d8: 1})
+    assert "change the setting on the camera" in unblock_run.RETIRED
 
 
 def test_upload_check_refuses_a_file_not_in_the_manifest(tmp_path, own_runs):
@@ -238,8 +238,8 @@ def test_adopt_names_a_download_that_is_no_settings_file_and_takes_in_the_rest(o
 
 def test_the_newest_start_file_is_the_last_downloaded_not_the_last_name_as_text(tmp_path):
     """camkit.provenance.newest_start: the manifest's order is the order of download. Sorted as text, "93438_before.DAT"
-    came after "239606_before.DAT" and kit/schema_update.py read a new record's layout and its decision-16 fill from an
-    old download (2026-11-11); set_twins' --file default and schema_update.run_start take this one helper. A start file
+    came after "239606_before.DAT" and kit/definition_update.py read a new record's layout and its decision-16 fill from an
+    old download (2026-11-11); set_twins' --file default and definition_update.run_start take this one helper. A start file
     gone from the disk is passed over; under= keeps to one run folder; no start file at all is None."""
     pass2, other = Run("kit2_pass2", root=tmp_path / "runs"), Run("kit2_other", root=tmp_path / "runs")
     root = pass2.root
@@ -255,8 +255,8 @@ def test_the_newest_start_file_is_the_last_downloaded_not_the_last_name_as_text(
     assert provenance.newest_start(root, under=tmp_path / "elsewhere") is None
 
 
-def test_schema_update_reads_new_records_from_the_runs_newest_start_file(tmp_path, monkeypatch):
-    import schema_update as U
+def test_definition_update_reads_new_records_from_the_runs_newest_start_file(tmp_path, monkeypatch):
+    import definition_update as U
     pass2 = Run("kit2_pass2", root=tmp_path / "runs")
     monkeypatch.setattr(U, "RUN_ROOT", pass2.root)
     monkeypatch.setattr(U, "RUN", pass2.dir)
@@ -265,4 +265,4 @@ def test_schema_update_reads_new_records_from_the_runs_newest_start_file(tmp_pat
     for name in ("93438_before", "239606_before"):
         downloaded(pass2, name)
     assert U.run_start() == pass2.dat / "239606_before.DAT"
-    assert "glob(\"*_before.DAT\"))[-1]" not in (ROOT / "kit" / "schema_update.py").read_text(encoding="utf-8")
+    assert "glob(\"*_before.DAT\"))[-1]" not in (ROOT / "kit" / "definition_update.py").read_text(encoding="utf-8")

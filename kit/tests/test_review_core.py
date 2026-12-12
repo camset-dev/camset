@@ -645,7 +645,7 @@ def test_drive_reads_the_label_behind_an_icon_read_as_another_rows_letter(tmp_pa
     pass1 = tmp_path / "pass1"
     monkeypatch.setattr(base, "PASS1", pass1)
     pass1.mkdir()
-    (pass1 / "pass2_scope_draft.json").write_text(json.dumps({"prove": [], "exclude": {}, "decisions": [BLANK]}),
+    (pass1 / "scope_draft.json").write_text(json.dumps({"prove": [], "exclude": {}, "decisions": [BLANK]}),
                                                   encoding="utf-8")
     monkeypatch.setattr(drive, "row_labels", lambda doc: {"R", "G", "B", "Peaking Color", "Peaking Level"})
     values = {"peaking color": {"White", "Red"}, "peaking level": {"Mid", "High"}}

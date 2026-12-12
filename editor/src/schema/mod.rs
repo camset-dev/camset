@@ -1,4 +1,4 @@
-//! What each record means, written from the mapping work by `kit/schema_update.py` (via `kit/tools/build_docs.py`).
+//! What each record means, written from the mapping work by `kit/definition_update.py` (via `kit/tools/build_docs.py`).
 
 mod camera;
 mod load;

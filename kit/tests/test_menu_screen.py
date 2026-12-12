@@ -1,6 +1,6 @@
 """The Focus Area master-detail screen (decision 0028, rule 2): the two new optional definition fields --
 "screen": true on a two-pane master record (its option_tree is the camera's left rail) and "pane": "<rail entry
-label>" on each right-pane member, naming the rail entry whose pane shows it -- written by kit/schema_update.py
+label>" on each right-pane member, naming the rail entry whose pane shows it -- written by kit/definition_update.py
 from the SCREEN_PANES hand table and the evidence paths' own grammar ("Focus Area / Spot"), taken by
 schemas/definition.schema.json (and the table by schemas/hand-tables.schema.json), and laid out by
 camkit.menu_rows as one split-view line (rail + pane members), with an own row that holds sub-rows
@@ -11,7 +11,7 @@ Made-up cameras and settings; nothing talks to a camera and no owner value is he
 a1 II's evidence file was read for the shape of its paths alone, and every fixture below is made up.
 
 Golden regeneration expectations (documented, never done from this file): the shipped definition gains
-screen/pane only through kit/schema_update.py --write on the mapper's computer; once it has them, the editor's
+screen/pane only through kit/definition_update.py --write on the mapper's computer; once it has them, the editor's
 golden menu file changes shape -- CAMSET_BLESS=1 cargo test the_default_menu_is_the_golden_one, in editor/ --
 the Focus Area row becoming a ["screen", keys, depth] line, and kit/tests/test_menu_rows.py's
 test_the_default_menu_is_the_editors must then agree with the regenerated file. Until that bless both goldens
@@ -94,9 +94,9 @@ HAND_ZONE = {"set:0x0060": {"row": "Focus > Focus Area > Focus Area"}}
 
 def _screen_camera(tmp_path, monkeypatch, panes=None, hand_places=None):
     """A made-up camera TEST_fw1.00 in the test's own data/: its Focus tab's tree on this computer, its
-    SCREEN_PANES and HAND_PLACES tables as given; returns (schema_update, a fresh definition doc). The pattern
+    SCREEN_PANES and HAND_PLACES tables as given; returns (definition_update, a fresh definition doc). The pattern
     of kit/tests/test_menus.py's _test_camera, with no MENUS table: the places alone are the point."""
-    import schema_update as S
+    import definition_update as S
     key = "TEST_fw1.00"
     data = tmp_path / "data"
     (data / key).mkdir(parents=True)
@@ -116,7 +116,7 @@ def _screen_camera(tmp_path, monkeypatch, panes=None, hand_places=None):
     return S, doc(*copy.deepcopy(SETTINGS))
 
 
-# ---------------------------------------------------------------- the writer (kit/schema_update.py)
+# ---------------------------------------------------------------- the writer (kit/definition_update.py)
 
 def test_the_writer_puts_screen_on_the_master_and_pane_from_the_path_grammar(tmp_path, monkeypatch):
     """A two-pane screen is what its SCREEN_PANES hand table entry declares (the master record's key; its inner
@@ -300,7 +300,7 @@ def test_an_own_row_with_sub_rows_folds():
 
 def test_a_definition_without_the_fields_lays_out_as_before():
     """The golden guard: a definition without screen/pane (every old definition, and the shipped a1 II one
-    until kit/schema_update.py --write writes them) lays out exactly as today -- the screen's row a heading
+    until kit/definition_update.py --write writes them) lays out exactly as today -- the screen's row a heading
     with every record under it, the own row and its sub-rows as they were. This test passes on the code as it
     stands and must keep passing (the split-view helpers' own no-field cases are the test above's)."""
     r = split_rows(with_fields=False)

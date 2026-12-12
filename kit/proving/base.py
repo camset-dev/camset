@@ -48,7 +48,7 @@ def number(v: str):
 
 
 def finish_attempt(run, attempt: str, name: str, put_back: dict | None = None):
-    """The attempt ended as it began: kit/pass2_report.py counts only the proofs of attempts recorded here. `put_back`
+    """The attempt ended as it began: kit/proof_report.py counts only the proofs of attempts recorded here. `put_back`
     notes the records the put-back left differing and why that is no failure (put_back_leftovers)."""
     with open(run.dir / "attempts.jsonl", "a", encoding="utf-8", newline="\n") as f:
         f.write(json.dumps({"t": round(time.time(), 3), "attempt": attempt, "row": name, "complete": True,
@@ -71,7 +71,7 @@ def frame_file(map_path, fr: str):
     run both have 00263_right.png), so the run whose map recorded this row with this frame decides;
     the first folder holding the name is only the fallback."""
     if not _FRAME_RUN:
-        # a merged map (kit/pass1_map.py) names each row's crawl ("run"), whose shots/ hold its frames
+        # a merged map (kit/crawl_map.py) names each row's crawl ("run"), whose shots/ hold its frames
         for mp in dict.fromkeys((PASS1 / "map_all.json", MAP)):
             try:
                 rows = read_json(mp)["rows"]
@@ -116,7 +116,7 @@ class RestoreAfter(Exception):
 
 # How find_row found the row it is on, where not by OCR's reading of its bar: {row label: "lit letter"} for a lit
 # one-letter row OCR dropped and proving.screens.lit_letter labelled from two agreeing signs; at_label keeps
-# it, and Tagged writes it into the row's proof lines ("row_by"), so kit/pass2_report.py never takes such a line's move
+# it, and Tagged writes it into the row's proof lines ("row_by"), so kit/proof_report.py never takes such a line's move
 # of a record another row's proofs own as the row's setting. Private-run detail: proofs.jsonl alone (decision 16)
 ROW_BY: dict = {}
 

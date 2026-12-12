@@ -1,5 +1,5 @@
 """Where each setting sits on the camera's menus (kit/camkit/placement.py): the placement the proof viewer hangs records
-with and kit/schema_update.py writes into a definition ("row", "row_at", "under_option").
+with and kit/definition_update.py writes into a definition ("row", "row_at", "under_option").
 
 Run: .venv/bin/python -m pytest kit/tests/test_placement.py -q
 A made-up camera's menu tree and settings, then the a1 II's committed definition and data/; nothing talks to a camera.
@@ -14,7 +14,7 @@ from camkit import datafiles, definitions, placement
 from writer import hand_tables
 
 import proof_viewer as pv
-import schema_update as S
+import definition_update as S
 
 A1 = "ILCE-1M2_fw4.00"
 

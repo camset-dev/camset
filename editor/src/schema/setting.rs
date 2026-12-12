@@ -69,7 +69,7 @@ pub struct Setting {
     pub option_tree: Vec<OptionNode>,
     /// The master record of a two-pane camera screen (Focus Area: a scrollable left rail of entries, each opening a
     /// right pane of its own): the rail is `option_tree()`'s top level, and each record the pane of one rail entry
-    /// shows names that entry in its `pane`. Written by kit/schema_update.py from its SCREEN_PANES hand table, never
+    /// shows names that entry in its `pane`. Written by kit/definition_update.py from its SCREEN_PANES hand table, never
     /// derived from the tree's shape; a master whose `option_tree()` does not fit its values has no rail to draw and
     /// lays out as any other record (`menu_rows::lay_out`).
     #[serde(default)]
@@ -1033,7 +1033,7 @@ impl Setting {
     }
 }
 
-/// One top row of the camera's menus ("menu" in schemas/definition.schema.json, written by kit/schema_update.py from
+/// One top row of the camera's menus ("menu" in schemas/definition.schema.json, written by kit/definition_update.py from
 /// the camera's menu tree): the tab and camera group whose page holds it, its label as the tree names it (the labels
 /// a setting's `row` begins with, `#n` included), and its place (`order`, a counter over the whole tree). A row no
 /// placed setting of its tab and group claims (none whose `row[0]` is its label) is a row of the camera's menu a

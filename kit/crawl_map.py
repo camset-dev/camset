@@ -1,9 +1,9 @@
 """Merge pass 1's walks and label readings into one map: per row, its options in order, with labels.
 
-    .venv/bin/python kit/pass1_map.py [CRAWL ...] [--dry-run] [--replace]   # runs in the camera's runs/<model>_fw<fw>/
+    .venv/bin/python kit/crawl_map.py [CRAWL ...] [--dry-run] [--replace]   # runs in the camera's runs/<model>_fw<fw>/
 
 Each crawl's map goes into <crawl>/map.json, and every crawl's rows together into kit2_pass1/map_all.json, the map
-kit/prove_run.py, kit/axis_walk.py, kit/schema_update.py and the proof viewer read; each row there names its crawl
+kit/prove_run.py, kit/axis_walk.py, kit/definition_update.py and the proof viewer read; each row there names its crawl
 ("run"), whose shots/ hold its frames. A map_all.json that differs from the one made now is replaced only with
 --replace (the differences are listed); --dry-run writes nothing. Into a run folder a --network or --owner run marked,
 it writes owner-only (camkit.runs.private_if_marked). A crawl run with --skip-settled (kit/crawl_run.py) left out the
@@ -11,7 +11,7 @@ rows the coverage ledger had settled, so its map has holes: it is refused for ki
 a crawl only skipped as not seen opened on this body (camkit.first_open.SKIPPED) keeps the mapping made before of it.
 Each row's path is the one the camera draws where the crawl wrote an older name (camkit.row_names).
 
-Inputs: <run>/options.jsonl (kit/pass1_labels.py: OCR under the cursor + the second reader) and, if present,
+Inputs: <run>/options.jsonl (kit/crawl_labels.py: OCR under the cursor + the second reader) and, if present,
 <run>/tiebreak.jsonl (kit/tiebreak.py: the third role's readers where those two disagreed) and
 <run>/checked_labels.json ({frame: label} read by eye, which wins). The sources and the review list name the second
 reader "vllm" and the third "omlx", whatever readers play those roles (the servers that first did); a further third
@@ -118,7 +118,7 @@ def tie_label(line: dict) -> tuple:
 def build(run: Path) -> dict:
     """The crawl's map, {"rows": [{"path", "kind", "options": [{"index", "label", "source", "frame"}]}], "review"}."""
     if not (run / "options.jsonl").exists():       # never an empty map over the crawl's own (it may hold corrections)
-        sys.exit(f"{run}: no options.jsonl (kit/pass1_labels.py writes it); no map made")
+        sys.exit(f"{run}: no options.jsonl (kit/crawl_labels.py writes it); no map made")
     opts = jsonl.read(run / "options.jsonl")
     ties = {t["frame"]: t for t in jsonl.read(run / "tiebreak.jsonl")}
     # labels read by eye off the frame, keyed by frame: they win over every reader (star ratings, which
@@ -237,7 +237,7 @@ def main(argv=None):
     ap.add_argument("--replace", action="store_true", help=f"replace a {MAP_ALL} that differs from the one made now")
     ap.add_argument("--own", action="store_true",
                     help=f"write each crawl's own map.json and leave {MAP_ALL} alone: a walk of one row in one state "
-                         "(kit/pass3_run.py) is no part of pass 1's map")
+                         "(kit/unblock_run.py) is no part of pass 1's map")
     a = ap.parse_args(argv)
     runs = [paths.run_path(c) for c in a.crawls]
     # a crawl given --skip-settled did not open the rows the coverage ledger settled: its map has a hole at each

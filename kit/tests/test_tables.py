@@ -186,10 +186,10 @@ def test_a_line_no_walked_cell_matches_keeps_its_own_name_and_is_reported():
 
 def test_with_no_table_file_every_old_cell_keeps_a_name_of_its_own(tmp_path):
     """No tables.json: no line is merged with another by its reading; each keeps its own, with its place, and the
-    report says so (pass2_report: UNWALKED_CELLS, the row's "cell_name", report.md). A Fn Menu tile and a line named
+    report says so (proof_report: UNWALKED_CELLS, the row's "cell_name", report.md). A Fn Menu tile and a line named
     by its place stay as they were."""
     import json
-    import pass2_report as R
+    import proof_report as R
     from camkit import match
     lines = [legacy("dFile Format / SLOT 1", 376, 120), legacy("•File Format RAW / SLOT 2", 548, 120),
              {**legacy("Still Upper / 1", 0, 0, path=("Fn Menu Settings",)), "screen": "fnmenu"},

@@ -1,5 +1,5 @@
 """The guard on a row found by its lit letter alone (2026-11-21): a proof line made after find_row found its row through
-proving.screens.lit_letter carries "row_by": "lit letter" (proving.base.ROW_BY, written by Tagged), and pass2_report
+proving.screens.lit_letter carries "row_by": "lit letter" (proving.base.ROW_BY, written by Tagged), and proof_report
 takes such a line's change to a record another row's proofs own as a conflict ("not one to one": shown by key, not
 applied by the writer, an open question at the gate), never as the row's own setting. No other line has the field, so
 the report and the write on today's proofs come out as before. The field stays in proofs.jsonl and the private
@@ -71,7 +71,7 @@ def lines(lit_m: bool):
 def report_of(tmp_path, proofs):
     import test_definitions as D
     run = D.write_run(tmp_path, proofs)
-    r = subprocess.run([sys.executable, str(ROOT / "kit" / "pass2_report.py"), str(run), "--no-schema"],
+    r = subprocess.run([sys.executable, str(ROOT / "kit" / "proof_report.py"), str(run), "--no-definition"],
                        capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stderr
     return {e["row"]: e for e in json.loads((run / "report.json").read_text(encoding="utf-8"))}

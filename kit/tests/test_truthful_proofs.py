@@ -120,7 +120,7 @@ def test_both_passes_set_the_names_one_way():
     """The a1 II's own pass and the plain pass name values through one step (hand_facts.name_sources: a hand table's
     name no proof and no shared list backs counted, then with_names), so neither lists a hand-table-only name as
     proved (review 2026-11-18, finding 19)."""
-    import schema_update as S
+    import definition_update as S
     from writer import generic
     assert "_apply_hand_tables_and_fixes(" in inspect.getsource(S.main)
     for f in (S._apply_hand_tables_and_fixes, generic.generic):
@@ -144,7 +144,7 @@ def test_a_table_cell_proved_under_an_older_reading_of_its_row_is_the_plans_cell
     readings its lines give at that height, is a row the plan holds (plan_keys); a key the plan holds as it is stays.
     A row that really is another ("Rear Dial L" against the plan's "Rear Dial R", "Tv Auto/Manual Switch" against "Av
     Auto/Manual Switch") is no plan cell, so a rule that no longer fires is never revived by a likeness."""
-    import schema_update as S
+    import definition_update as S
     plan = {"My Dial Settings / Front dial / *i", "My Dial Settings / Front dial / 2", "My Dial Settings / Front dial",
             "My Dial Settings / Rear Dial R", "My Dial Settings / Rear Dial R / *2", "My Dial Settings / Rear Dial R / *3",
             "My Dial Settings / 17 Rear Dial L / *2", "Shutter / Av Auto/Manual Switch / x"}
@@ -192,7 +192,7 @@ def test_both_passes_name_a_copys_values_from_its_setting():
     """The a1 II's own pass and the plain pass both run copy_names once the copies are written (with_copies) and the
     names set, so a copy proved on every value but the one it held at its start never shows that value as the one gap
     in its list (decision 16)."""
-    import schema_update as S
+    import definition_update as S
     from writer import generic
     assert "_apply_hand_tables_and_fixes(" in inspect.getsource(S.main)
     for f in (S._apply_hand_tables_and_fixes, generic.plain):
@@ -264,7 +264,7 @@ def test_both_passes_check_their_lists_one_value_short(tmp_path, monkeypatch, ca
     """The plain pass, a look and a write: a list its proofs now leave one value short, the value the camera's start
     file holds, is printed with the gate line and counted in it, and --write refuses it; the a1 II's own pass runs the
     same check before its gate."""
-    import schema_update as S
+    import definition_update as S
     from writer import listgaps as gaps
     c = Cam(tmp_path, monkeypatch)
     c.report(ROWS)
@@ -427,11 +427,11 @@ def test_non_linear_and_from_start_sampled_never_claim_unproved_values():
     assert hand_facts.named_not_proved({"settings": [s_ok]}, {"global:0x0001": {1: "two readers", 2: "hand table"}}, {}) == 0
 
 
-def test_at_offset_fields_decode_signed_int16_across_copies_listgaps_offered_and_pass2_report(tmp_path, monkeypatch):
-    """@offset packed 16-bit signed LE fields decode identically in copies, listgaps, offered, and pass2_report."""
+def test_at_offset_fields_decode_signed_int16_across_copies_listgaps_offered_and_proof_report(tmp_path, monkeypatch):
+    """@offset packed 16-bit signed LE fields decode identically in copies, listgaps, offered, and proof_report."""
     import json
     import struct
-    import pass2_report as R
+    import proof_report as R
     from camkit import camset, definitions, paths
     from writer import copies, listgaps, offered
 

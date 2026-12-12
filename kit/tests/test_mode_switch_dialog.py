@@ -149,14 +149,14 @@ def test_a_screen_neither_list_nor_dialog_still_stops_as_before(ms):
 
 
 def test_dialog_labels_are_the_maps_labels_for_a_dialog_row_only(monkeypatch):
-    """dialog_labels: the labels of the mode's map where it holds the row as a dialog (pass3_run.labels_of), None for a
+    """dialog_labels: the labels of the mode's map where it holds the row as a dialog (unblock_run.labels_of), None for a
     list row or no map; list_labels keeps answering None for a dialog row (a list's walk never takes them)."""
     import mode_switch
-    import pass3_run
+    import unblock_run
     import framepos_run
     monkeypatch.setattr(framepos_run, "mode_map", lambda mode, path=None: "map.json")
     kinds = {("Picture Profile",): (PP, "dialog"), ("File Format",): (["XAVC S HD"], "list")}
-    monkeypatch.setattr(pass3_run, "labels_of", lambda path, mp: kinds[tuple(path)])
+    monkeypatch.setattr(unblock_run, "labels_of", lambda path, mp: kinds[tuple(path)])
     assert mode_switch.dialog_labels(["Picture Profile"], "Movie") == PP
     assert mode_switch.dialog_labels(["File Format"], "Movie") is None
     assert mode_switch.list_labels(["Picture Profile"], "Movie") is None

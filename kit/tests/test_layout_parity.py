@@ -30,7 +30,7 @@ settings[] array is never sorted, so both other faces disagree with the camera: 
 numbers directly (a page's rows like BULB Timer Settings', Movie-only rows like Auto Slow Shutter) sit on
 the 9000 fallback after the numbered ones. The `row_at` tests below pass on the definition as it stands
 and guard the camera layout while the fix lands; the numbering and array tests fail until the writer
-derives the definition's order from the camera layout and kit/schema_update.py --write rebuilds
+derives the definition's order from the camera layout and kit/definition_update.py --write rebuilds
 editor/definitions/ILCE-1M2_fw4.00.json. Comparisons keep only what both sides hold (common_order, as
 kit/tests/test_menu_parity.py does): rows the definition does not map are skipped, and neither side's
 extra rows reorder the common ones.

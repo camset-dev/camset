@@ -1,6 +1,6 @@
-"""K-10: what a new camera's mapping hands in is written by the kit: pass 1's map_all.json (kit/pass1_map.py), which
-prove_run, axis_walk, schema_update and the proof viewer read, and the menu tree (kit/tools/menu_tree.py), the
-mapper's own, on whose rows schema_update places each setting. On a made-up page scan and two made-up crawls in the test's own runs (CAMSET_RUNS, a camera
+"""K-10: what a new camera's mapping hands in is written by the kit: pass 1's map_all.json (kit/crawl_map.py), which
+prove_run, axis_walk, definition_update and the proof viewer read, and the menu tree (kit/tools/menu_tree.py), the
+mapper's own, on whose rows definition_update places each setting. On a made-up page scan and two made-up crawls in the test's own runs (CAMSET_RUNS, a camera
 of no one's); nothing talks to a camera, and nothing is written into data/.
 """
 import json
@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from camkit import ROOT, datafiles, definitions, paths  # noqa: E402
 
 import menu_tree  # noqa: E402
-import pass1_map  # noqa: E402
+import crawl_map  # noqa: E402
 import proof_viewer  # noqa: E402
 
 
@@ -73,65 +73,65 @@ def camera(own_runs):
     return root
 
 
-def test_pass1_map_writes_map_all_from_the_crawls(camera, capsys):
+def test_crawl_map_writes_map_all_from_the_crawls(camera, capsys):
     target = camera / "kit2_pass1" / "map_all.json"
-    pass1_map.main(["kit2_crawl", "kit2_crawl_play", "--dry-run"])
+    crawl_map.main(["kit2_crawl", "kit2_crawl_play", "--dry-run"])
     assert not target.exists() and not (camera / "kit2_crawl" / "map.json").exists()          # --dry-run: nothing
     assert "--dry-run: nothing written" in capsys.readouterr().out
-    got = pass1_map.main(["kit2_crawl", "kit2_crawl_play"])
+    got = crawl_map.main(["kit2_crawl", "kit2_crawl_play"])
     assert json.loads(target.read_text(encoding="utf-8")) == got
     rows = {tuple(r["path"]): r for r in got["rows"]}
     assert [o["label"] for o in rows[("Aspect Ratio",)]["options"]] == ["3:2", "4:3", "16:9"]     # the first's kept
     assert rows[("Aspect Ratio",)]["run"] == "kit2_crawl" and rows[("Rotate Display",)]["run"] == "kit2_crawl_play"
     assert "Aspect Ratio: in kit2_crawl and kit2_crawl_play; kit2_crawl's kept" in capsys.readouterr().out
     assert (camera / "kit2_crawl" / "map.json").exists() and (camera / "kit2_crawl_play" / "map.json").exists()
-    pass1_map.main(["kit2_crawl", "kit2_crawl_play"])
+    crawl_map.main(["kit2_crawl", "kit2_crawl_play"])
     assert "is current" in capsys.readouterr().out
     # a map_all that differs (one crawl only now) is left as it is, unless --replace
     with pytest.raises(SystemExit, match="--replace"):
-        pass1_map.main(["kit2_crawl"])
+        crawl_map.main(["kit2_crawl"])
     assert "gone Rotate Display" in capsys.readouterr().out
-    pass1_map.main(["kit2_crawl", "--replace"])
+    crawl_map.main(["kit2_crawl", "--replace"])
     assert {tuple(r["path"]) for r in json.loads(target.read_text(encoding="utf-8"))["rows"]} == set(rows) - {("Rotate Display",)}
 
 
-def test_pass1_map_own_writes_the_crawls_map_and_leaves_map_all_alone(camera, capsys):
-    """--own (kit/pass3_run.py's walk of one row in one state): the crawl's own map.json is written and returned, and
+def test_crawl_map_own_writes_the_crawls_map_and_leaves_map_all_alone(camera, capsys):
+    """--own (kit/unblock_run.py's walk of one row in one state): the crawl's own map.json is written and returned, and
     kit2_pass1/map_all.json is neither written nor compared, so a small map that differs from it is no failure (before
     --own the walk's map exited 1 against map_all.json and pass 3 skipped every proof). Without --own, as before."""
     target = camera / "kit2_pass1" / "map_all.json"
-    pass1_map.main(["kit2_crawl", "kit2_crawl_play"])
+    crawl_map.main(["kit2_crawl", "kit2_crawl_play"])
     whole = target.read_bytes()
     capsys.readouterr()
-    got = pass1_map.main(["kit2_crawl_play", "--own"])                  # exits 0: no SystemExit
+    got = crawl_map.main(["kit2_crawl_play", "--own"])                  # exits 0: no SystemExit
     assert json.loads((camera / "kit2_crawl_play" / "map.json").read_text(encoding="utf-8")) == got
     assert [r["path"] for r in got["rows"]] == [["Rotate Display"], ["Aspect Ratio"]] and "run" not in got["rows"][0]
     assert target.read_bytes() == whole
     assert "map_all.json" not in capsys.readouterr().out
     target.unlink()
-    pass1_map.main(["kit2_crawl", "--own"])
+    crawl_map.main(["kit2_crawl", "--own"])
     assert not target.exists()                                          # nor started where there is none
-    pass1_map.main(["kit2_crawl", "kit2_crawl_play"])
+    crawl_map.main(["kit2_crawl", "kit2_crawl_play"])
     with pytest.raises(SystemExit, match="--replace"):                  # without it, the old rule stands
-        pass1_map.main(["kit2_crawl_play"])
+        crawl_map.main(["kit2_crawl_play"])
 
 
 def test_a_label_fixed_by_hand_in_map_json_is_kept(camera):
     """The playbook: a label that came off a wrong frame is fixed by hand in map.json, with "by"; making the map
     again keeps it, and map_all carries it."""
-    pass1_map.main(["kit2_crawl"])
+    crawl_map.main(["kit2_crawl"])
     mp = camera / "kit2_crawl" / "map.json"
     m = json.loads(mp.read_text(encoding="utf-8"))
     row = next(r for r in m["rows"] if r["path"] == ["Drive Mode"])
     row["options"][1].update(label="Cont. Shooting", by="read off the frame by eye")
     mp.write_text(json.dumps(m), encoding="utf-8")
-    got = pass1_map.main(["kit2_crawl", "--replace"])
+    got = crawl_map.main(["kit2_crawl", "--replace"])
     again = next(r for r in got["rows"] if r["path"] == ["Drive Mode"])["options"][1]
     assert (again["label"], again["source"], again["by"]) == ("Cont. Shooting", "by hand", "read off the frame by eye")
 
 
 def test_the_viewer_finds_a_row_frames_in_its_own_crawl(camera, monkeypatch):
-    pass1_map.main(["kit2_crawl", "kit2_crawl_play"])
+    crawl_map.main(["kit2_crawl", "kit2_crawl_play"])
     for name in ("00010_down.png", "00011_down.png", "00050_down.png"):
         crawl = "kit2_crawl_play" if name.startswith("0005") else "kit2_crawl"
         (camera / crawl / "shots").mkdir(parents=True, exist_ok=True)
@@ -143,7 +143,7 @@ def test_the_viewer_finds_a_row_frames_in_its_own_crawl(camera, monkeypatch):
 
 
 def test_menu_tree_from_the_scan_and_the_crawls(camera, tmp_path, capsys):
-    pass1_map.main(["kit2_crawl"])
+    crawl_map.main(["kit2_crawl"])
     out = tmp_path / "menu_tree.json"
     doc = menu_tree.main(["--crawl", "kit2_crawl", "--out", str(out), "--dry-run"])
     assert not out.exists() and "nothing written" in capsys.readouterr().out
@@ -178,7 +178,7 @@ def test_a_modes_menu_goes_beside_the_stills_menu(camera, tmp_path, capsys):
     """--mode writes another shooting mode's menu into the tree's "modes" from that mode's own scan (a scan alone:
     each page's top rows, "seen") and crawls, leaving the Stills menu as it is; a mode there already, or the Stills
     menu, is replaced only with --replace, and replacing the Stills menu keeps the modes."""
-    pass1_map.main(["kit2_crawl"])
+    crawl_map.main(["kit2_crawl"])
     scan = camera / "kit2_page_scan_movie"
     scan.mkdir()
     (scan / "model.json").write_text(json.dumps([
@@ -223,7 +223,7 @@ def test_a_later_crawl_is_folded_into_the_tree_by_label(camera, tmp_path, capsys
     tree lacks under a row it knows is added past its last row at its own slot and never past a gap, a row the tree had
     walked keeps what it read (a slip in the later reading changes nothing), and a label no top row bears is said and
     left out. --dry-run writes nothing; a second fold changes nothing; the menu's source names the crawl."""
-    pass1_map.main(["kit2_crawl"])
+    crawl_map.main(["kit2_crawl"])
     out = tmp_path / "menu_tree.json"
     menu_tree.main(["--crawl", "kit2_crawl", "--out", str(out)])
     crawl = camera / "kit2_fin_crawl_x"
@@ -371,7 +371,7 @@ def test_a_tree_from_a_walk_names_no_sub_choice(camera, tmp_path):
     """A carousel row of a crawl's map whose option the walk read on its sub-choice ("Cont.: Mid", made up) is written
     by its own name ("Cont."); held_choices finds what a tree would still carry, and --carousel-names names an
     existing tree's options by the rule, the rest as it was."""
-    pass1_map.main(["kit2_crawl"])
+    crawl_map.main(["kit2_crawl"])
     out = tmp_path / "menu_tree.json"
     doc = menu_tree.main(["--crawl", "kit2_crawl", "--out", str(out)])
     assert menu_tree.held_choices(doc) == []

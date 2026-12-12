@@ -45,7 +45,7 @@ def R():
 
 @pytest.fixture(scope="module")
 def P2():
-    return _load_module("pass2_report", "") if False else importlib.import_module("pass2_report")
+    return _load_module("proof_report", "") if False else importlib.import_module("proof_report")
 
 
 def _schema_registry():
@@ -436,7 +436,7 @@ def test_exposure_mode_lines_and_prove_to_hand_facts(M, R, P2, tmp_path, monkeyp
                                                 int(line["record"].split("0x")[1], 16)).value() != line["index"]
         assert R.mirror_held(files_by_name[line["dat"]], line) == line["index"]
 
-    # End-to-end mocked prove_exposure_modes -> pass2_report.mirrored_values -> hand_facts.frame_proofs (not hp!)
+    # End-to-end mocked prove_exposure_modes -> proof_report.mirrored_values -> hand_facts.frame_proofs (not hp!)
     monkeypatch.setattr(definitions, "EVIDENCE_DIR", tmp_path / "ev")
     monkeypatch.setitem(M.FILLED_MARK, "ILCE-7RM5", (0x023C, (3, 4)))
     memory_profile.save_seen_lit("ILCE-7RM5_fw4.00", {"1": "0001.png"})

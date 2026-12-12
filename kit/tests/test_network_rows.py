@@ -837,7 +837,7 @@ def scope_file(own_runs, monkeypatch):
 
     def write(*decisions, exclude=None):
         pass1.mkdir(parents=True, exist_ok=True)
-        f = pass1 / "pass2_scope_draft.json"
+        f = pass1 / "scope_draft.json"
         f.write_text(json.dumps({"prove": [], "exclude": exclude or {}, "decisions": list(decisions)}), encoding="utf-8")
         return f
     return write
@@ -1743,8 +1743,8 @@ def test_make_reader_builds_no_reader_that_is_not_local_while_local_only(built, 
     assert names == ["local"]
 
 
-def test_pass1_labels_reads_a_network_runs_frames_with_a_local_reader_only(built, tmp_path, monkeypatch):
-    import pass1_labels
+def test_crawl_labels_reads_a_network_runs_frames_with_a_local_reader_only(built, tmp_path, monkeypatch):
+    import crawl_labels
     from camkit import vlm
     names, write, asked = built
     rows = [{"label": "Bluetooth Rmt Ctrl", "kind": "list", "frames": ["00002_down.png", "00003_down.png"],
@@ -1756,25 +1756,25 @@ def test_pass1_labels_reads_a_network_runs_frames_with_a_local_reader_only(built
     def frames(paths):
         read.extend(p.name for p in paths)
         return {}, {}
-    monkeypatch.setattr(pass1_labels, "read_frames", frames)
-    monkeypatch.setattr(pass1_labels, "load", lambda p: SimpleNamespace(image=None))
-    monkeypatch.setattr(pass1_labels, "screen", SimpleNamespace(read=lambda f: SimpleNamespace(kind="list", bar=None)))
+    monkeypatch.setattr(crawl_labels, "read_frames", frames)
+    monkeypatch.setattr(crawl_labels, "load", lambda p: SimpleNamespace(image=None))
+    monkeypatch.setattr(crawl_labels, "screen", SimpleNamespace(read=lambda f: SimpleNamespace(kind="list", bar=None)))
     for name, mark in (("plain", False), ("net", True)):
         folder = marked(tmp_path / name, mark)
         (folder / "rows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
         shots(folder, "00002_down.png", "00003_down.png", "00005_down.png", "00007_down.png")
-    monkeypatch.setattr(sys, "argv", ["pass1_labels.py", str(tmp_path / "plain")])
+    monkeypatch.setattr(sys, "argv", ["crawl_labels.py", str(tmp_path / "plain")])
     write([HOSTED, LOCAL], {"second": "hosted"})
-    pass1_labels.main()                              # no mark: the configured second reader, as ever
+    crawl_labels.main()                              # no mark: the configured second reader, as ever
     assert names == ["hosted"] and vlm.LOCAL_ONLY is False
     names.clear()
     read.clear()
-    monkeypatch.setattr(sys, "argv", ["pass1_labels.py", str(tmp_path / "net")])
+    monkeypatch.setattr(sys, "argv", ["crawl_labels.py", str(tmp_path / "net")])
     with pytest.raises(SystemExit, match="not a local reader"):
-        pass1_labels.main()
+        crawl_labels.main()
     assert names == [] and read == [] and vlm.LOCAL_ONLY is True        # nothing built, no frame read
     write([HOSTED, LOCAL], {"second": "local"})
-    pass1_labels.main()
+    crawl_labels.main()
     assert names == ["local"] and "00005_down.png" not in read
     lines = [json.loads(x) for x in (tmp_path / "net" / "options.jsonl").read_text(encoding="utf-8").splitlines()]
     assert [x["frame"] for x in lines] == ["00002_down.png", "00003_down.png", "00007_down.png"]
@@ -3964,14 +3964,14 @@ def test_a_withheld_screen_keeps_a_letter_or_two_only_as_a_row_label_of_its_own_
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX modes")
 def test_a_tool_writes_owner_only_into_a_folder_a_network_run_marked(own_runs, monkeypatch):
-    """Item 5: kit/pass1_labels.py wrote options.jsonl 0644 into a run folder the --network run had sealed owner-only.
+    """Item 5: kit/crawl_labels.py wrote options.jsonl 0644 into a run folder the --network run had sealed owner-only.
     A tool that writes into a run folder carrying the LOCAL_ONLY (or NO_READER) marker makes the process write
     owner-only and the folder owner-only (camkit.runs.private_if_marked, Run.make_private's helpers): options.jsonl
     0600, one left from before tightened too; a folder without the marker as ever."""
     import os
     import stat
 
-    import pass1_labels
+    import crawl_labels
     from camkit import runs, vlm
     run = Run("kit2_net", root=own_runs / TEST_CAMERA)
     (run.dir / "rows.jsonl").write_text(json.dumps({"label": "Drive Mode", "frames": []}) + "\n", encoding="utf-8")
@@ -3982,9 +3982,9 @@ def test_a_tool_writes_owner_only_into_a_folder_a_network_run_marked(own_runs, m
     for name, value in (("readers", lambda stop=False: [{"name": "local"}]), ("role", lambda name: {"parallel": 1}),
                         ("make_reader", lambda cfg, **kw: SimpleNamespace(ask=lambda b, p: {})),
                         ("read_frames", lambda frames: ({}, {}))):
-        monkeypatch.setattr(pass1_labels, name, value)
-    monkeypatch.setattr(sys, "argv", ["pass1_labels.py", str(run.dir)])
-    pass1_labels.main()
+        monkeypatch.setattr(crawl_labels, name, value)
+    monkeypatch.setattr(sys, "argv", ["crawl_labels.py", str(run.dir)])
+    crawl_labels.main()
     assert stat.S_IMODE((run.dir / "options.jsonl").stat().st_mode) == 0o600
     assert stat.S_IMODE(run.dir.stat().st_mode) == 0o700 and runs.UMASK_FLOOR == 0o077
     # a file written new after it is owner-only too

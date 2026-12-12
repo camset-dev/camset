@@ -21,7 +21,7 @@ again. The draft is printed, never written into a file.
 The fingerprint is then looked up in the definitions' "layouts" (editor/definitions/<model>_fw<fw>.json, one per model
 and firmware, docs/decisions/0019). A known fingerprint names the definition and its model page (docs/models/); an
 unknown one means a new model or firmware, mapped as docs/REMAPPING_PLAYBOOK.md's "New model: first day" says, whose
-definition kit/schema_update.py --write writes.
+definition kit/definition_update.py --write writes.
 
 --camera reads ModelName, SoftwareVersion and the lens from the SDK, then downloads the settings and identifies that
 file. The body's serial number is never printed. The download goes into that camera's own folder,
@@ -67,7 +67,7 @@ def known(sig: str, model: str) -> list[str]:
                    f"records may have moved, so prove before trusting it (the editor opens the file with the nearest "
                    f"firmware's definition, view only where the records differ)")
     return out or ["UNKNOWN layout: a new model or firmware. Map it (docs/REMAPPING_PLAYBOOK.md, \"New model: first "
-                   "day\"); kit/schema_update.py --write then writes its definition, "
+                   "day\"); kit/definition_update.py --write then writes its definition, "
                    "editor/definitions/<model>_fw<fw>.json, which the editor takes with Add definition..."]
 
 

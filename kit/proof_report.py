@@ -1,6 +1,6 @@
 """Pass 2's proofs against the camera's definition: what the camera showed vs what the definition says.
 
-    .venv/bin/python kit/pass2_report.py [kit2_pass2]          # a run in the camera's runs/<model>_fw<fw>/, or a path
+    .venv/bin/python kit/proof_report.py [kit2_pass2]          # a run in the camera's runs/<model>_fw<fw>/, or a path
 
 Per proved row: the records its options changed and, per option, label -> value. Each row is
 compared with the definition of the camera the kit works on, editor/definitions/<model>_fw<fw>.json (camkit.paths;
@@ -17,14 +17,14 @@ key "global:0x...", values [[value, label], ...]):
 Values only: the camera's start values are never printed (generated docs never show the user's
 own settings). Writes <run>/report.json.
 
-    .venv/bin/python kit/pass2_report.py [RUN] [--no-schema] [--alone]
+    .venv/bin/python kit/proof_report.py [RUN] [--no-definition] [--alone]
 
-The main run (kit2_pass2, which kit/schema_update.py writes the definition from) is reported with the camera's other
+The main run (kit2_pass2, which kit/definition_update.py writes the definition from) is reported with the camera's other
 proof runs, the run folders a prover marked as one (camkit.runs.PROOF_RUN: kit/provers/afreg_run.py's, filter_run.py
 --run's; proof_runs): each run's attempts and failures say which of its own proofs count, each proof made in another run
 names its files with that run ("kit2_afreg2/00054_after-wide.DAT", qualified), and a proof found in two folders counts
 once (report_proofs). Any other run is reported by itself; --alone reports the main run by itself into
-report_alone.json and report_alone.md, leaving report.json, which schema_update reads, as it is. A checklist box
+report_alone.json and report_alone.md, leaving report.json, which definition_update reads, as it is. A checklist box
 unticked on its own (filter_run.py --untick) is its item's row in the state "box ticked" (row_name).
 
 A list that offered one option only is proved by its display (prove_run's "proof": "display"): the label read off
@@ -41,7 +41,7 @@ A registration mirror line ("kind": "registration mirror": kit/provers/memreg_ru
 menu and a memory slot registered to see the slot's copy take it; kit/provers/framepos_run.py --zone-grid's, a frame's
 place registered, which no live record holds) is no row's proof: report_proofs leaves it out of the rows, and
 registration_mirrors (the live records whose memory copy a registration was seen to take) and mirrored_values (the
-values a registration wrote into a memory record no live record holds) read the applied ones for kit/schema_update.py.
+values a registration wrote into a memory record no live record holds) read the applied ones for kit/definition_update.py.
 A proof line made with the owner's word for a never-open row ("allowance": "the owner allowed <row> remotely, <date>",
 runner.allowed_or_exit) gives its words to the records it proved ("allowances"), which the writer carries into each
 setting's note evidence.
@@ -60,7 +60,7 @@ the camera was found in). A setting table's cell is named by its row as all the 
 values the cells before it held glued on: the walked table's name of the cell at the proof's place (match.cell_options;
 one no walked cell matches keeps its own reading with its place, and the report lists it). A label that wrote
 two values, or two labels of a one-record list row that wrote one value, is a conflict ("not one to one")
-that kit/schema_update.py does not apply (tables and carousels' axes too; a picker's twins, one function listed
+that kit/definition_update.py does not apply (tables and carousels' axes too; a picker's twins, one function listed
 twice, are told apart by their place: "AEL hold (2)"). There two lines of one label that wrote one value are one
 option, whatever their index, and so are a grid's line and another walk's line of the same pair in the options a row
 counts (proved_options).
@@ -79,7 +79,7 @@ definition counts its proofs and lists none of its values, which would tell that
 option before while
 other records moved is carried over: reported ("carried_over", report.md) and not credited to the option's label,
 except where a hand rule already names that record. The run's downloads must be that definition's camera and firmware
-(camkit.models); --no-schema reports a run with every record "new": another body's, or a camera's with no definition
+(camkit.models); --no-definition reports a run with every record "new": another body's, or a camera's with no definition
 yet.
 """
 import argparse
@@ -693,7 +693,7 @@ def struck_lines(camera: str) -> dict:
             out[(e["run"], e["line"])] = e
         return out
     except (OSError, ValueError, KeyError, TypeError) as e:
-        sys.exit(f"pass2_report: {p.name} cannot be read as struck proof lines ({e}): nothing reported")
+        sys.exit(f"proof_report: {p.name} cannot be read as struck proof lines ({e}): nothing reported")
 
 
 def _read_proofs(part: Path, struck: dict | None = None, gone: list | None = None) -> list:
@@ -705,7 +705,7 @@ def _read_proofs(part: Path, struck: dict | None = None, gone: list | None = Non
         hit = struck.get((part.name, n))
         if hit is not None:
             if hashlib.sha256(raw.encode("utf-8")).hexdigest() != hit["sha256"]:
-                sys.exit(f"pass2_report: {struck_file(part.parent.name).name} strikes {part.name} line {n}, whose "
+                sys.exit(f"proof_report: {struck_file(part.parent.name).name} strikes {part.name} line {n}, whose "
                          "bytes are not the ones it names (the file moved or changed): nothing reported; correct "
                          "the entry, or take it out")
             if gone is not None:
@@ -719,7 +719,7 @@ def proofs_of(run: Path) -> list:
     return _read_proofs(run)
 
 
-MAIN_RUN = runs.MAIN_RUN       # the run the definition is written from (kit/schema_update.py's RUN)
+MAIN_RUN = runs.MAIN_RUN       # the run the definition is written from (kit/definition_update.py's RUN)
 # the proof runs read beside it (proof_runs) are the run folders marked as one (runs.PROOF_RUN): kit/provers/afreg_run.py
 # keeps its proofs in a run of its own and marks it, filter_run.py marks the run --run names, and proof lines recorded
 # by hand into a run's own folder need the mark written with them (the a1 II's AF Area Registration).
@@ -732,7 +732,7 @@ QUALIFIED = re.compile(r"(\w[\w.-]*)/([^/]+)")     # "<run>/<file>": a file as q
 
 def proof_runs(run: Path, alone: bool = False) -> list:
     """The run folders one report reads, in order: the run (when it holds proofs.jsonl), then, for the camera's main
-    run (MAIN_RUN, which kit/schema_update.py writes the definition from), the camera's other proof runs (the folders
+    run (MAIN_RUN, which kit/definition_update.py writes the definition from), the camera's other proof runs (the folders
     marked runs.PROOF_RUN) that hold non-empty proofs, by name. Another run, or alone, is read by itself."""
     if alone or run.name != MAIN_RUN:
         return [run] if (run / "proofs.jsonl").exists() else []
@@ -1209,7 +1209,7 @@ def stood_rows(proofs: list, skip: set = frozenset(), modes=()) -> dict:
 def stood_on(proofs: list, skip: set = frozenset(), reported=None, modes=()) -> set:
     """Indices into proofs that do not count: the lines of the rows stood_rows finds, a row the report kept (its name
     among `reported`, report.json's rows: stood_out found a value or a reader there the rows that stand for it lack)
-    aside. kit/schema_update.py reads them so: a value only they wrote is not kept from an older definition
+    aside. kit/definition_update.py reads them so: a value only they wrote is not kept from an older definition
     (writer.proofs.written_values). `modes`: stood_rows'."""
     return {i for row, (own, _) in stood_rows(proofs, skip, modes).items() if reported is None or row not in reported
             for i in own}
@@ -2443,7 +2443,7 @@ def sampled_from_start(opts: dict) -> bool:
     held (kit/table_walk.py, walk_options), so a row that chose only some of its places stepped from that option a
     fixed way, and whoever knows the camera's list could tell the held option from the values it proves
     (docs/decisions/0016). A walk of the whole list leaves out only the few functions with a screen of their own; the
-    put-back (planned false) counts as no visit. The values stay in this report; kit/schema_update.py writes such a
+    put-back (planned false) counts as no visit. The values stay in this report; kit/definition_update.py writes such a
     record's proof as a count ("sampled", "from_start")."""
     if not opts or any(o["kind"] != "table" for o in opts.values()):
         return False
@@ -2482,11 +2482,11 @@ def _parse_args():
     ap = argparse.ArgumentParser()
     ap.add_argument("run", nargs="?", default="kit2_pass2", type=paths.run_arg,
                     help="the proofs' run (a run in the camera's runs/<model>_fw<fw>/, or a path)")
-    ap.add_argument("--no-schema", action="store_true",
+    ap.add_argument("--no-definition", action="store_true",
                     help="compare with no definition (every record is new): another body's run, or a camera's with "
                          "no definition yet")
     ap.add_argument("--alone", action="store_true",
-                    help=f"the run's own proofs only, into report_alone.json (report.json, which schema_update reads, "
+                    help=f"the run's own proofs only, into report_alone.json (report.json, which definition_update reads, "
                          f"stays as it is); by default the main run ({MAIN_RUN}) is reported with the camera's other "
                          f"proof runs (those marked {runs.PROOF_RUN}; proof_runs)")
     a = ap.parse_args()
@@ -2505,18 +2505,18 @@ def _load_run_context(a) -> SimpleNamespace:
     target = definitions.active()
     # the menu tree the report checks readings against is the mapper's own: one still in data/ is moved first
     datafiles.stop_if_left(target.stem, "the pass-2 report")
-    if not target.exists() and not a.no_schema:
-        sys.exit(f"no definition of {target.stem} yet ({target.relative_to(ROOT).as_posix()}): --no-schema reports "
-                 "the run without comparing it with any definition, and kit/schema_update.py --write starts it")
+    if not target.exists() and not a.no_definition:
+        sys.exit(f"no definition of {target.stem} yet ({target.relative_to(ROOT).as_posix()}): --no-definition reports "
+                 "the run without comparing it with any definition, and kit/definition_update.py --write starts it")
     doc = definitions.load(target) if target.exists() else {"settings": []}
     for part in parts:
         why = models.refused(part, doc["model"], doc["layouts"][0]["firmware"],
                              f"editor/definitions/{target.name}") if target.exists() else ""
-        if why and not a.no_schema:
-            sys.exit(f"{why}. --no-schema reports the run without comparing it with any definition.")
+        if why and not a.no_definition:
+            sys.exit(f"{why}. --no-definition reports the run without comparing it with any definition.")
     if len(parts) > 1 or (parts and parts[0] != run):
         print(f"proofs read from {len(parts)} runs: {', '.join(p.name for p in parts)}", flush=True)
-    schema = {} if a.no_schema else {s["key"]: s for s in doc["settings"]}
+    schema = {} if a.no_definition else {s["key"]: s for s in doc["settings"]}
     try:
         cam = models.of_run(run) if (run / "dat").exists() else None
         if cam is None:
@@ -2609,7 +2609,7 @@ def _judge_record(key: str, vals: dict, name: str, opts: dict, ctx: SimpleNamesp
                              "schema": {str(v): lab for v, lab in (s.get("values") or [])} if s else None}
     if key in inferred:
         # the labels taken from "nothing changed" (values_of), for a person reading this report (it stays in
-        # the camera's runs/): kit/schema_update.py writes nothing of them, as one is the row's start
+        # the camera's runs/): kit/definition_update.py writes nothing of them, as one is the row's start
         rec_out["inferred"] = inferred[key]
     if from_start or key in crossed:
         rec_out["sampled_from_start"] = True     # a count in the definition, never these values
@@ -2665,7 +2665,7 @@ def _build_row_entry(name: str, opts: dict, ctx: SimpleNamespace) -> tuple[dict,
         entry["cell_name"] = f"its own reading, with its place: {UNWALKED_CELLS[name]}"
     boxes = box_row(opts)
     if boxes:
-        entry["boxes"] = True       # its numbers read as the boxes draw them (num), here and in kit/schema_update.py
+        entry["boxes"] = True       # its numbers read as the boxes draw them (num), here and in kit/definition_update.py
     screens = screen_records(opts, kept_over)
     for c in carried:
         if c["row"] == name and c["key"] in screens:
@@ -2762,7 +2762,7 @@ def _print_report_summary(a, ctx: SimpleNamespace, report: list, name_disputes: 
     mixed = [(e["row"], k, n) for e in report for k, r in e["records"].items() for n in r["notes"]
              if n["kind"] == "not one to one"]
     if mixed:
-        print(f"\nnot one to one ({len(mixed)}; kit/schema_update.py leaves these records out until they are proved "
+        print(f"\nnot one to one ({len(mixed)}; kit/definition_update.py leaves these records out until they are proved "
               "again):")
         for row, k, n in mixed[:40]:
             print(f"  {k} {row[:50]}: {n['camera']!r} {n['why']}")

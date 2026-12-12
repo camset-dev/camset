@@ -54,8 +54,8 @@ One session, bracketed as every run is (decision 15; runner.prover_session):
      Memory", <setting>], "kind": "registration mirror", "record": "set:<id>", "live": "global:<id>", "index": <the
      option's code>, "label": <the option>, "base": A, "changed": B, "dat"/"after": C, "changes": the copy's change
      from A to C, "applied": mirrored, ...}. The run folder is marked as one of the camera's proof runs
-     (camkit.runs.PROOF_RUN): kit/pass2_report.py keeps the lines out of its rows and its registration_mirrors hands
-     each mirrored live record to kit/schema_update.py, which marks that setting's memory copy proved
+     (camkit.runs.PROOF_RUN): kit/proof_report.py keeps the lines out of its rows and its registration_mirrors hands
+     each mirrored live record to kit/definition_update.py, which marks that setting's memory copy proved
      ("in_sets_proved": the run, the day, the slot) and adds the line's allowance to its note's evidence.
   e. The start file goes back on and the restore is checked (exit EXIT_UNRESTORED when it did not take). Three records
      of the slot no settings file sets (NOT_BY_FILE): the slot's filled mark, its registration family and the exposure

@@ -57,7 +57,7 @@ row ROW put on the option through its menu row (mode_switch.set_row), a download
 item changed), a download. Two registrations are needed in one session, so that the record is seen to change both ways:
 the restore at a run's end puts the start file back, so a second run would find the element as the first found it.
 One proof line per registration (kind "registration mirror", as kit/provers/memreg_run.py's and framepos_run.py's, so
-pass 2's report keeps it out of its rows and hands it to kit/schema_update.py as a value a registration wrote):
+pass 2's report keeps it out of its rows and hands it to kit/definition_update.py as a value a registration wrote):
 "record" the --record key, "element" the hold's (hold 1's is 0), "index" the option's code in the camera's definition
 (the one setting at ROW), "label" the option; applied only when the live record holds that code in the
 download after it was set and the element changed to it at Register from the download before (one that held the code
@@ -110,7 +110,7 @@ POP_Y0, POP_DY = 118, 50                 # the popup's first option centre and p
 # another body's. The ILCE-1M2 keeps them in 0x0f46; on another body, prove Focus Area and name its record --order-from
 ORDER_KEY = "global:0x0f46"
 FOCUS_AREA_ROW = "Focus Area"
-MIRROR_KIND = "registration mirror"     # --follow's proof lines: kit/pass2_report.py's MIRROR_KIND
+MIRROR_KIND = "registration mirror"     # --follow's proof lines: kit/proof_report.py's MIRROR_KIND
 RECORD_KEY = re.compile(r"(global|set(\d+)):0x([0-9a-f]{4})")
 
 
@@ -313,7 +313,7 @@ def focus_area_order(key: str = ORDER_KEY, where=None) -> list:
     if not p.exists():
         sys.exit(f"--counted names a hold's Focus Area rows in the camera's own Focus Area order, which is read from "
                  f"its definition, and the {camera} has none yet ({paths.shown(p)}). Prove Focus Area on this camera "
-                 "first (prove_run on the Focus Area row), write the definition (kit/schema_update.py --write), then "
+                 "first (prove_run on the Focus Area row), write the definition (kit/definition_update.py --write), then "
                  "run again; or prove the item without --counted")
     s = next((s for s in definitions.load_public(p)["settings"] if s.get("key") == key), None)
     if s is None or not s.get("values") or (s.get("row") or [None])[-1] != FOCUS_AREA_ROW:
@@ -321,7 +321,7 @@ def focus_area_order(key: str = ORDER_KEY, where=None) -> list:
             (f"names no values for {key}" if not s.get("values") else f"has {key} on another row than Focus Area")
         sys.exit(f"--counted names a hold's Focus Area rows in the camera's own Focus Area order, and the {camera}'s "
                  f"definition ({paths.shown(p)}) {why}. Prove Focus Area on this camera first (prove_run on the "
-                 "Focus Area row), write the definition (kit/schema_update.py --write), and pass --order-from with the "
+                 "Focus Area row), write the definition (kit/definition_update.py --write), and pass --order-from with the "
                  "key of the live setting whose values are the menu's Focus Area options in code order (the "
                  f"ILCE-1M2's is {ORDER_KEY}); or prove the item without --counted")
     return [v for _, v in sorted(s["values"])]

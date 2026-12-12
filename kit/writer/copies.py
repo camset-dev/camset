@@ -68,7 +68,7 @@ ROW_MODES = ("Stills", "Movie", "S&Q", "Time-lapse")          # the modes a row'
 def row_mode(row: str) -> str:
     """The shooting mode a proof row was made in, as the kit reads a proof's context everywhere (camkit.placement.
     mode_of: "ISO [Movie mode]" is Movie, "[S&Q mode]" S&Q, "[Time-lapse mode]" Time-lapse); a row whose context names
-    none is the Stills menu's (the report names a silent proof's own mode in its row: pass2_report.with_mode)."""
+    none is the Stills menu's (the report names a silent proof's own mode in its row: proof_report.with_mode)."""
     return placement.mode_of(row, ROW_MODES) or placement.TOP_MODE
 
 

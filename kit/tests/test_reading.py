@@ -95,18 +95,18 @@ def test_canonical_cleans_a_reading_one_way_and_keeps_its_case():
 def old_tables() -> dict:
     """The look-alike tables the kit kept before camkit.reading, by where they live."""
     import boxes_run
-    import pass2_report
+    import proof_report
     from proving import screens
     from writer import labels
     return {"camkit.match.CYRILLIC": match.CYRILLIC, "camkit.match.LOOKALIKES": match.LOOKALIKES,
             "camkit.safety (the guards)": safety._GUARD_LOOKALIKES, "writer.labels.LATIN": labels.LATIN,
-            "pass2_report.LOOKALIKE": pass2_report.LOOKALIKE, "provers.boxes_run.LOOKALIKE": boxes_run.LOOKALIKE,
+            "proof_report.LOOKALIKE": proof_report.LOOKALIKE, "provers.boxes_run.LOOKALIKE": boxes_run.LOOKALIKE,
             "proving.screens.CELL_LOOKALIKES": screens.CELL_LOOKALIKES}
 
 
 # Where canonical does not do what an old table does, table by table, and why; it does every other entry alike
 DIFFERS = {
-    "pass2_report.LOOKALIKE": {RARROW: "the camera's own arrow is a sign and stays (pass2_report.norm drops it after)"},
+    "proof_report.LOOKALIKE": {RARROW: "the camera's own arrow is a sign and stays (proof_report.norm drops it after)"},
     "proving.screens.CELL_LOOKALIKES": {CYR_ZE_CAP: "a digit's look-alike: taken in a code (code_same), never by canonical",
                                         CYR_ZE: "a digit's look-alike: taken in a code (code_same), never by canonical",
                                         "(": "a sign read for a code's C: taken in a code (code_same)"},
@@ -619,9 +619,9 @@ def test_votes_and_agree_never_part(eyes):
 
 
 def test_number_key_is_the_scale_rule_and_keeps_a_fraction():
-    """number_key is what pass2_report.scale_key(scale_clean()) makes of a scale's number (the next step moves that
+    """number_key is what proof_report.scale_key(scale_clean()) makes of a scale's number (the next step moves that
     rule here), but keeps "/" and the seconds mark, and reads full-width digits through NFKC."""
-    import pass2_report as R
+    import proof_report as R
     for t in ("+2", "2", "-1", f"{MINUS}1", f"{EN_DASH}1", f"{FULLWIDTH_HYPHEN}3", f"{PLUS_MINUS}0", f"{DOUBLE_DAGGER}0",
               "+-0", "+0", "-0", "0", "80%", "80", "-15", "+15", "1.5", "Fast", ""):
         assert number_key(t) == R.scale_key(R.scale_clean(t)), t
@@ -1575,7 +1575,7 @@ def test_read_takes_only_the_stakes_and_kinds_it_knows(eyes):
 # module moved onto camkit.reading leaves this list, and none joins it: it only gets shorter (docs/decisions/0022).
 READ_BY_THEMSELVES = [
     "kit/camkit/live.py", "kit/crawl_run.py", "kit/drive.py", "kit/help_reads.py", "kit/help_run.py",
-    "kit/page_model.py", "kit/pass1_labels.py",
+    "kit/page_model.py", "kit/crawl_labels.py",
     "kit/provers/afreg_run.py", "kit/provers/boxes_run.py", "kit/provers/bracket_run.py",
     "kit/provers/customshoot_run.py", "kit/provers/filter_run.py", "kit/provers/grid_run.py",
     "kit/provers/mode_switch.py", "kit/provers/mymenu_run.py", "kit/provers/orient_run.py",

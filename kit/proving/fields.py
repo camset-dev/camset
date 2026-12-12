@@ -220,7 +220,7 @@ def _settings() -> list:
 
 
 def readouts() -> set:
-    """The records the camera's definition marks "view only" (live readouts, as pass2_report takes them), each copy too:
+    """The records the camera's definition marks "view only" (live readouts, as proof_report takes them), each copy too:
     Limits leaves them out. Empty with no definition."""
     return {k.split("[")[0] for s in _settings() if "view only" in (s.get("note") or "").lower()
             for k in [s.get("key"), *(s.get("copies") or [])] if k}

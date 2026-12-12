@@ -1,5 +1,5 @@
 """The camera's options, nested (kit/camkit/option_tree.py): a carousel's main options with the choices on their own
-axis, from pass 2's dialog and axis proofs, written into a definition as "option_tree" by kit/schema_update.py.
+axis, from pass 2's dialog and axis proofs, written into a definition as "option_tree" by kit/definition_update.py.
 
 Run: .venv/bin/python -m pytest kit/tests/test_option_tree.py -q
 Made-up proofs and settings, then the a1 II's committed definition; nothing talks to a camera.
@@ -103,7 +103,7 @@ def test_what_the_camera_does_not_nest_gets_no_tree():
 def test_a_value_the_option_holds_off_its_axis_gets_no_tree():
     """A value matched to an option by the option's own name ("Dot"), when the option's axis has no such choice, has
     no place in the camera's order: the setting gets no tree, and why, where tree() used to raise ValueError (and
-    kit/schema_update.py with it)."""
+    kit/definition_update.py with it)."""
     values = [[0, "Wide"], [1, "Dot"], [2, "Dot: XL"], [3, "Dot: L"], [4, "Dot: M"], [5, "Dot: S"], [6, "Slot 1"],
               [7, "Slot 2"], [8, "Slot 3"], [9, "Follow: Wide"], [10, "Follow: Dot XL"], [11, "Follow: Dot S"]]
     got, why = O.tree(values, O.rows(AREA)[("Area",)])
@@ -143,7 +143,7 @@ def test_a_setting_of_the_same_values_shares_the_tree():
 
 
 def test_the_tree_sits_after_the_values_and_goes_when_the_proofs_give_none(tmp_path):
-    import schema_update as S
+    import definition_update as S
     s = setting("whole", VALUES, note="n")
     placed = O.with_tree(s, [{"label": "Wide", "value": 0}])
     assert list(placed) == ["key", "name", "order", "row", "row_at", "values", "option_tree", "note"]
@@ -174,7 +174,7 @@ def test_option_trees_command_prints_the_audit_and_writes_only_with_write(tmp_pa
     target = definitions.path(A1)
     before = target.read_bytes()
     env = {**os.environ, "CAMSET_RUNS": str(tmp_path), "CAMSET_CAMERA": A1}
-    out = subprocess.run([sys.executable, str(ROOT / "kit" / "schema_update.py"), "--option-trees"], env=env,
+    out = subprocess.run([sys.executable, str(ROOT / "kit" / "definition_update.py"), "--option-trees"], env=env,
                          capture_output=True, text=True, check=True).stdout
     assert "tree  global:0x0f46 Focus Area memory (horizontal)" in out
     assert "Spot [XL, L, M, S, XS]" in out and "Custom [Custom 1, Custom 2, Custom 3]" in out

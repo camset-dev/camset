@@ -2,7 +2,7 @@
 service with "api_key_env") and Claude (camkit.claude_reader), in parallel.
 
 Each reader answers the same question about the same frame; the callers decide what the readers agree on (a label two
-sources read alike: page_model.py's vote, pass1_map.py, tiebreak.py) and flag the rest for review.
+sources read alike: page_model.py's vote, crawl_map.py, tiebreak.py) and flag the rest for review.
 Answers are cached under the camera's runs (runs/<model>_fw<fw>/_cache/vlm) by image + prompt + model, so re-reads
 are free (cache_key, cached, keep: every reader keeps its answers the same way).
 Readers and endpoints come from private/config.json ("readers"). A camera run that asks a reader checks, before it
@@ -17,7 +17,7 @@ during the run; it never asks about a black frame (BlackFrame), and after DOWN_A
 role's reader nothing for DOWN_FOR seconds (ReaderDown). The third role may name several readers, asked in turn where
 OCR and the second differ (voters, each under its own key: voter_key); the start check says when no third reader is of
 another model than the second (one_family), whose answers are then one vote. The batch tools that read a whole run's frames afterwards build their readers themselves
-(make_reader) and get no stand-in: kit/tiebreak.py, kit/pass1_labels.py, kit/page_model.py and kit/help_reads.py;
+(make_reader) and get no stand-in: kit/tiebreak.py, kit/crawl_labels.py, kit/page_model.py and kit/help_reads.py;
 kit/tools/reader_census.py --questions, which measures the questions themselves on recorded frames, asks a reader it
 names through ask_named_reader. A --network run (docs/decisions/0008) asks local readers only (LOCAL_ONLY) and marks
 its run folder so (LOCAL_MARKER); every tool that reads a run folder's frames afterwards looks for that mark

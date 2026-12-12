@@ -1,15 +1,15 @@
 """Rebuild the generated files that are committed, from their one source (the pre-commit hook runs this).
 
     .venv/bin/python kit/tools/build_docs.py                  # write them; every definition is left as it is
-    .venv/bin/python kit/tools/build_docs.py --write-schema   # and first rewrite the active camera's definition
+    .venv/bin/python kit/tools/build_docs.py --write-definition # and first rewrite the active camera's definition
     .venv/bin/python kit/tools/build_docs.py --definitions    # and first every definition's parts from data/
     .venv/bin/python kit/tools/build_docs.py --check          # list the stale ones
 
 The definitions are editor/definitions/<model>_fw<fw>.json, one per model and firmware (docs/decisions/0019).
---write-schema runs kit/schema_update.py --write, which rewrites the definition of the camera the kit works on
+--write-definition runs kit/definition_update.py --write, which rewrites the definition of the camera the kit works on
 (camkit.paths: --camera, CAMSET_CAMERA or private/config.json) from its tables, data/ and that camera's proof runs in
-runs/<model>_fw<fw>/: only on the machine that holds them, by whoever maps that camera, and schema_update.py refuses
-runs whose downloads are another camera's. --definitions runs kit/schema_update.py --from-data --write, which brings
+runs/<model>_fw<fw>/: only on the machine that holds them, by whoever maps that camera, and definition_update.py refuses
+runs whose downloads are another camera's. --definitions runs kit/definition_update.py --from-data --write, which brings
 every definition's parts from data/ (the camera section, the project's own help, the format, the Expert marks, the
 notes' evidence apart) up to date without runs, after a camera file or help file there was edited. The pre-commit
 hook passes neither (kit/tests/test_build_docs.py checks), so a commit never rewrites a definition.
@@ -20,7 +20,7 @@ refuses a page without the camera's own runs. --no-viewer (the pre-commit hook) 
 
 Each fact is edited in one place only (docs/decisions/0014, whose table maps them).
 Committed because other tools read them as files:
-  editor/definitions/<model>_fw<fw>.json kit/schema_update.py, with --write-schema or --definitions only
+  editor/definitions/<model>_fw<fw>.json kit/definition_update.py, with --write-definition or --definitions only
   docs/formats/sony_camset_ids_<model>_fw<fw>.ksy
                                          kit/tools/camset_ksy.py: each definition's record names, one file per
                                          definition; the hand-written format imports the reference definition's
@@ -790,13 +790,12 @@ def stale() -> list:
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true", help="only list the generated files that are out of date")
-    ap.add_argument("--write-schema", action="store_true",
+    ap.add_argument("--write-definition", action="store_true",
                     help="first rewrite the definition of the camera the kit works on from its runs "
-                         "(kit/schema_update.py --write; never the pre-commit hook)")
+                         "(kit/definition_update.py --write; never the pre-commit hook)")
     ap.add_argument("--definitions", action="store_true",
                     help="first bring every definition's parts from data/ up to date, without runs "
-                         "(kit/schema_update.py --from-data --write; never the pre-commit hook)")
-    ap.add_argument("--no-schema", action="store_true", help=argparse.SUPPRESS)    # the default since --write-schema
+                         "(kit/definition_update.py --from-data --write; never the pre-commit hook)")
     ap.add_argument("--no-viewer", action="store_true", help="leave the local proof viewer as it is (the pre-commit hook)")
     a = ap.parse_args(argv)
     if a.check:
@@ -804,20 +803,20 @@ def main(argv=None):
         print("\n".join(f"stale: {p}" for p in out) or "all generated files are current")
         sys.exit(1 if out else 0)
     # the runs are looked at only for the schema and the viewer: the hook (--no-viewer) never does
-    root = paths.run_root(required=False) if (a.write_schema or not a.no_viewer) else None
+    root = paths.run_root(required=False) if (a.write_definition or not a.no_viewer) else None
     have_runs = root is not None and (root / "kit2_pass2" / "report.json").exists()
     if a.definitions:
-        subprocess.run([PY, str(ROOT / "kit" / "schema_update.py"), "--from-data", "--write"], check=True)
-    if a.write_schema and have_runs:
+        subprocess.run([PY, str(ROOT / "kit" / "definition_update.py"), "--from-data", "--write"], check=True)
+    if a.write_definition and have_runs:
         mine = f"editor/definitions/{root.name}.json"
-        subprocess.run([PY, str(ROOT / "kit" / "schema_update.py"), "--write"], check=True, stdout=subprocess.DEVNULL,
+        subprocess.run([PY, str(ROOT / "kit" / "definition_update.py"), "--write"], check=True, stdout=subprocess.DEVNULL,
                        env={**os.environ, paths.ENV: root.name})
         print(f"wrote {mine}, {root.name}'s definition")
-    elif a.write_schema:
+    elif a.write_definition:
         where = f"{paths.shown(root)}/kit2_pass2" if root is not None else "runs/ (no camera named)"
         print(f"no proof runs in {where}: every definition left as it is")
     elif not a.definitions:
-        print("every definition left as it is (--write-schema rewrites the active camera's from its runs, "
+        print("every definition left as it is (--write-definition rewrites the active camera's from its runs, "
               "--definitions every one's parts from data/)")
     doc = reference()
     for p, make in GENERATED.items():

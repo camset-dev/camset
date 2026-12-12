@@ -854,10 +854,10 @@ def build_plan(
             })
             stage_steps.append({
                 "title": f"pass 1 labels ({crawl_run})",
-                "run": ["kit/pass1_labels.py", crawl_run],
+                "run": ["kit/crawl_labels.py", crawl_run],
             })
             use_own = (in_mode != "Stills") or has_map
-            map_cmd = ["kit/pass1_map.py", crawl_run, *(["--own"] if use_own else [])]
+            map_cmd = ["kit/crawl_map.py", crawl_run, *(["--own"] if use_own else [])]
             stage_steps.append({
                 "title": f"pass 1 map ({crawl_run})",
                 "run": map_cmd,
@@ -1576,7 +1576,7 @@ def build_plan(
             if proofs_exist or proving_scheduled:
                 stage_steps.append({
                     "title": "pass 2 report",
-                    "run": ["kit/pass2_report.py", *([] if has_def else ["--no-schema"])],
+                    "run": ["kit/proof_report.py", *([] if has_def else ["--no-definition"])],
                 })
             if has_def:
                 stage_steps.append({"title": "update leads", "run": ["kit/tools/leads.py", "--write"]})

@@ -24,8 +24,8 @@ the start file (the camera restarts on an upload), a new session opens, and the 
 First a lap of the picker (Down until the first item comes round) lists the items in order, so a stopped run resumes
 by (page, label); it is kept in the run's mymenu_items.json with the shooting mode and the page scan it was made with,
 and taken again only in that mode with that scan (kept_lap). Only Add Item is ever opened: never Sort, Delete Item, Delete Page or Delete All. Proofs go to
-runs/<model>_fw<fw>/kit2_pass2/proofs.jsonl as kind "list", path ["My Menu Setting", "Add Item"]; kit/pass2_report.py
-credits each slot's new code with its label, and kit/schema_update.py names a code proved in one slot in all 42.
+runs/<model>_fw<fw>/kit2_pass2/proofs.jsonl as kind "list", path ["My Menu Setting", "Add Item"]; kit/proof_report.py
+credits each slot's new code with its label, and kit/definition_update.py names a code proved in one slot in all 42.
 """
 import argparse
 import json

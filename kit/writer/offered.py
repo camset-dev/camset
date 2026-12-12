@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 from camkit import match, row_names
-from pass2_report import alike, element_changes, row_name, strip_icon
+from proof_report import alike, element_changes, row_name, strip_icon
 
 # a report row's context, after its menu path and cell ("... / Still Upper / 1 [Movie mode]")
 CONTEXT = re.compile(r" \[[^\]]*\]$")
@@ -221,7 +221,7 @@ def walk_problem(row: str, item: dict, proofs: list) -> str | None:
 
 def line_code(p: dict, key: str) -> int | None:
     """The code a proof line wrote into `key` (a record, or one slot of an array record, "global:0x0445[3]"): the
-    value it changed there, against the run's start (pass2_report.element_changes); None where it changed nothing
+    value it changed there, against the run's start (proof_report.element_changes); None where it changed nothing
     there (it chose the option the camera held)."""
     for c in element_changes(p) if "changes" in p else ():
         if c["key"] == key and isinstance(c["after"], int) and not isinstance(c["after"], bool):
@@ -758,9 +758,9 @@ SYSTEM_WORD = re.compile(r"\[[^\]]*\b(NTSC|PAL)\b[^\]]*\]")
 
 
 def proof_file(run_root: Path, run: Path, dat: str) -> Path | None:
-    """A proof's download: one named with its run in front (pass2_report.qualified) in that run's dat/ or at its top,
+    """A proof's download: one named with its run in front (proof_report.qualified) in that run's dat/ or at its top,
     else in the main run's dat/."""
-    from pass2_report import QUALIFIED
+    from proof_report import QUALIFIED
     m = QUALIFIED.fullmatch(dat or "")
     places = [run_root / m[1] / "dat" / m[2], run_root / m[1] / m[2]] if m else [run / "dat" / (dat or "")]
     return next((p for p in places if dat and p.exists()), None)
@@ -772,7 +772,7 @@ def row_systems(report: list, proofs: list, run_root: Path, run: Path) -> dict:
     and the context's word, where it names one, agreeing. A row whose downloads say two systems, none, or another than
     its context is printed and left out."""
     from camkit import camset
-    from pass2_report import row_name
+    from proof_report import row_name
     named = {k for e in report if SYSTEM_WORD.search(e["row"]) for k in e["records"]}
     rows = {e["row"] for e in report if set(e["records"]) & named}
     files = {}

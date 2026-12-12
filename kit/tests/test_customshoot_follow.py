@@ -412,17 +412,17 @@ def test_the_sessions_restore_check_leaves_out_the_working_copy_which_the_put_ba
 
 
 def test_pass_2s_report_reads_the_lines_as_values_a_registration_wrote_and_no_rows_proof(world):
-    """The lines reach kit/schema_update.py as pass2_report's mirrored_values (a record no live record holds, each code
+    """The lines reach kit/definition_update.py as proof_report's mirrored_values (a record no live record holds, each code
     with its label), never as a memory copy of a live setting (registration_mirrors: they name no "live") nor as a
     row's proofs (report_proofs leaves the kind out)."""
-    import pass2_report
+    import proof_report
     world["go"]()
     run = world["run_dir"]
-    got = pass2_report.mirrored_values(run)
+    got = proof_report.mirrored_values(run)
     assert list(got) == [KEY] and got[KEY]["values"] == {0: "0.5EV", 1: "0.3EV"}
     assert "Reg. Custom Shoot Set" in got[KEY]["allowance"]
-    assert pass2_report.registration_mirrors(run) == {}
-    assert pass2_report.report_proofs(run)[0] == []
+    assert proof_report.registration_mirrors(run) == {}
+    assert proof_report.report_proofs(run)[0] == []
 
 
 def test_a_failure_part_way_restores_puts_the_working_copy_back_and_exits_incomplete(world, capsys):

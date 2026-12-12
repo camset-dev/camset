@@ -13,7 +13,7 @@ what backs it (kit/writer/proofs.py NAME_SOURCES). The audit takes:
            camkit.reading.QUESTIONS, as kit/tools/reader_census.py names them) but one a hand table pins, which only
            --sources brings in; or with --all every name
   frame    the proof line that backs the name, as the pass-2 report credits it (kit2_pass2/report.json: a row, a
-           record and the label credited with the value; kit/pass2_report.py's report_proofs and rows_of: the latest
+           record and the label credited with the value; kit/proof_report.py's report_proofs and rows_of: the latest
            line of each option, its own run's frame; a carousel axis's line by its own label, as the report credits
            it): of several, a line with its frame on disk that is no carousel's put-back visit, then one whose report
            source is the definition's, then one whose label is the published name, then the newest frame. Its kind of
@@ -27,13 +27,13 @@ what backs it (kit/writer/proofs.py NAME_SOURCES). The audit takes:
            looked in and never written, so an answer kept there is not asked again; --parallel, --timeout, --minutes
            (each reader's), --max-questions, --fail-run and --dry-run as the census has them
   judging  the question is whether the name is spelled as drawn, not only whether a reader picks its option: a vote
-           is right only where the reading spells the published name (pass2_report.same_label and
+           is right only where the reading spells the published name (proof_report.same_label and
            camkit.reading.said_key alike: case, spacing and a full stop forgiven, a small l for an I never), or,
            where that name is a part of the line the camera draws, the part of the reading in its place (after or
            before the colon: "DRO Bracket: Hi" for Hi), or the name alone of the options held in it as a whole word,
            what else it holds an icon (a look's base: its code, "PT" of "PT(Portrait)", character by character); on
            a function picker, a reading of which the name is a cut form, the name less a word of the camera's
-           (pass2_report.cut_words: "AF Transition Speed" for "Transition Speed"; an icon's capitals, an icon
+           (proof_report.cut_words: "AF Transition Speed" for "Transition Speed"; an icon's capitals, an icon
            repeating the name, a lead every line of the row draws are no word), and that spells no other option of
            the row, is never right but a vote of its own ("cut form"); a reading
            that picks the option by the census's rule (judge: a loose likeness, an icon left out, the closest option)
@@ -68,7 +68,7 @@ kit/tools/check_public.py refuses any file under it, so it never reaches a commi
 It changes nothing: not the definition, not a map, not a proof line, nothing in the runs but its own file. A name found
 wrong, read by eye on its frame, is pinned in the camera's hand table (VALUE_FIXES, [key, code, name], in
 data/<model>_fw<fw>/hand_tables_<model>_fw<fw>.json) and the definition rebuilt (kit/rebuild.py --write): its source is
-then "hand table". A crawl's checked_labels.json corrects pass 1's map (kit/pass1_map.py), which a proof line already
+then "hand table". A crawl's checked_labels.json corrects pass 1's map (kit/crawl_map.py), which a proof line already
 made does not read again: it reaches a name only through the row's next proof.
 """
 import argparse
@@ -81,7 +81,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import pass2_report as p2  # noqa: E402
+import proof_report as p2  # noqa: E402
 import reader_census as rc  # noqa: E402
 from camkit import definitions, paths, reading, row_names, runs, vlm  # noqa: E402
 from writer.proofs import NAME_SOURCES, mixed, reader_source  # noqa: E402
@@ -108,7 +108,7 @@ class Name:
     reader_census.Item judged against the published name), question; why: the reason it is left out, or None;
     hosted_why: why a hosted reader is sent its frame for no reading, or None; part: how the published name stands in
     the label the run recorded where it is not the whole of it (part_of), or None; drawn: the row's options as the runs
-    recorded them (an icon column every line draws: pass2_report.cut_words)."""
+    recorded them (an icon column every line draws: proof_report.cut_words)."""
 
     def __init__(self, key, value, name, source):
         self.key, self.value, self.name, self.source = key, str(value), name, source
@@ -146,7 +146,7 @@ def credits(report: list) -> dict:
 
 
 def option_lines(main: Path, camera: str) -> tuple:
-    """(proofs, {row: {label: [(line, after)]}}) of the runs the report reads, as kit/pass2_report.py takes them: every
+    """(proofs, {row: {label: [(line, after)]}}) of the runs the report reads, as kit/proof_report.py takes them: every
     proof qualified with its run (report_proofs), the latest line of each option that counts (rows_of), each under the
     label the report credits it by (a carousel axis's line by its own label, as axis_values credits it; any other by
     name_of, with the run's rows and the camera's menu tree as its main() gives them, a picker's twins told apart). A
@@ -155,8 +155,8 @@ def option_lines(main: Path, camera: str) -> tuple:
     p2.ROW_NAMES.clear()
     p2.MENU_NAMES.clear()
     proofs, skip, _, _, _ = p2.report_proofs(main)
-    # each row by its older name and as the camera draws it (camkit.row_names), as pass2_report.main reads them; the
-    # report's rows and rows_of's keys both take the camera's name (pass2_report.row_name)
+    # each row by its older name and as the camera draws it (camkit.row_names), as proof_report.main reads them; the
+    # report's rows and rows_of's keys both take the camera's name (proof_report.row_name)
     p2.ROW_NAMES.update(p2.norm(re.split(r" \[", p)[0]) for r in proofs
                         for p in (*(r.get("path") or []), *row_names.renamed(r.get("path") or [])))
     tree = definitions.menu_tree_file(camera)
@@ -178,7 +178,7 @@ def option_lines(main: Path, camera: str) -> tuple:
                 for state in ("ticked", "unticked"):
                     out[row][f"{box.get('label')}: {state}"].append((o, state == now))
                 continue
-            # a carousel axis's row credits each line's own label (pass2_report.axis_values), any other row the name
+            # a carousel axis's row credits each line's own label (proof_report.axis_values), any other row the name
             # name_of gives it (OCR's reading at OK where it is close to the label: a carousel's)
             lab = o["label"] if o.get("kind") == "axis" else twins.get(i) or p2.name_of(o)[0]
             out[row][str(lab)].append((o, None))
@@ -186,7 +186,7 @@ def option_lines(main: Path, camera: str) -> tuple:
 
 
 def own_run(r: dict) -> str:
-    """The run folder a proof line's files are in (kit/pass2_report.py qualified)."""
+    """The run folder a proof line's files are in (kit/proof_report.py qualified)."""
     return r.get("run") or runs.MAIN_RUN
 
 
@@ -325,7 +325,7 @@ def no_item(r: dict) -> str:
 
 
 def tick_state(name) -> bool | None:
-    """Whether a checklist value's name says its box is ticked or not, by the report's own rule (pass2_report.TICKED
+    """Whether a checklist value's name says its box is ticked or not, by the report's own rule (proof_report.TICKED
     and UNTICKED, as judge_ticks reads the schema's words: "Allowed (ticked)", "Registered", "Included in DISP cycle"
     ticked; "Excluded", "Not ticked", "Off" not); None for a name neither says ("None", "Unit"), left out."""
     t = str(name or "")
@@ -455,10 +455,10 @@ def local_readers(cfgs: list, names: list) -> tuple:
 
 
 def held(name, text) -> int:
-    """How a name is held in a reading, as kit/pass2_report.py's contained() weighs a label held in another (kept():
+    """How a name is held in a reading, as kit/proof_report.py's contained() weighs a label held in another (kept():
     without case, spaces or OCR look-alikes, a point between digits kept): 2 as a whole word, 1 anywhere (three
     characters or more), 0 not. A name that is only one segment of a slash compound in the reading ("Off" of
-    "Auto/Off") is not held, as contained() denies it (pass2_report.only_a_segment)."""
+    "Auto/Off") is not held, as contained() denies it (proof_report.only_a_segment)."""
     k = p2.kept(name)
     if not k or k not in p2.kept(text):
         return 0
@@ -480,7 +480,7 @@ def within(text, options: list) -> int | None:
 
 def part_of(recorded: str, name: str) -> str | None:
     """How a published name stands in the label the run recorded for its option, where it is not the whole label
-    (pass2_report.same_label): "after" (a carousel axis's value after its option and a colon: "Hi" of "DRO Bracket:
+    (proof_report.same_label): "after" (a carousel axis's value after its option and a colon: "Hi" of "DRO Bracket:
     Hi"), "before" (an option-only record's option: "DRO Bracket" of "DRO Bracket: Lo"), "held" (the name held in it
     otherwise: an icon OCR read in front, a word of the axis value left out), else None (the whole label)."""
     if p2.same_label(recorded, name):
@@ -494,7 +494,7 @@ def part_of(recorded: str, name: str) -> str | None:
 
 
 def same_text(text: str, name: str) -> bool:
-    """A reading and a name spelled alike: pass2_report.same_label, and camkit.reading.said_key alike, so that only
+    """A reading and a name spelled alike: proof_report.same_label, and camkit.reading.said_key alike, so that only
     case, spacing, a full stop at a word's edge, brackets and commas are forgiven, never OCR's slips same_label lets
     through for a label's sake (a small l for a capital I: "lmg." is not "Img."; "sec", "second" or "seconds" left out:
     "5" is not "5 sec", "Curtain Shutter" not "Second Curtain Shutter")."""
@@ -526,12 +526,12 @@ def spelled(n: Name, text: str) -> bool:
 
 
 def cut_form(n: Name, text: str) -> bool:
-    """The published name is the reading less a leading or trailing word of the camera's (pass2_report.cut_words: an
+    """The published name is the reading less a leading or trailing word of the camera's (proof_report.cut_words: an
     icon's capitals, an icon that repeats the name, a lead every line of the row draws and the kit's "(2)" are no word),
     where the name stands for the whole line: never a carousel axis's part after or before its colon, nor a look's code,
     which are parts by design, and never a reading that spells another option of the row, which names that option
     ("S&Q Record Setting" where 765 and 767 are both functions of the list). A function picker's name alone, as the
-    writer's rule is (pass2_report.judge_functions): a list's or a scale's name the run recorded with its unit, tail or
+    writer's rule is (proof_report.judge_functions): a list's or a scale's name the run recorded with its unit, tail or
     an icon's letters ("8" of "8 shots", "2" of "2 Sec") is read whole as before."""
     if n.kind != "table picker" or any(same_text(text, o) for o in n.item.options if o != n.name):
         return False
@@ -619,7 +619,7 @@ def audit(root: Path, args) -> tuple:
     definition publishes as {(key, value): name}) of one audit of the camera whose run root is root."""
     main = root / runs.MAIN_RUN
     if not (main / "report.json").is_file():
-        sys.exit(f"{paths.shown(main / 'report.json')}: no pass-2 report (kit/pass2_report.py writes it); nothing audited")
+        sys.exit(f"{paths.shown(main / 'report.json')}: no pass-2 report (kit/proof_report.py writes it); nothing audited")
     report = json.loads((main / "report.json").read_text(encoding="utf-8"))
     target = Path(args.definition) if args.definition else definitions.active()
     names = published(definitions.load(target))

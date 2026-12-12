@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 from camkit import definitions, help_files, option_tree, paths
-from pass2_report import (has_proofs, latest_run, mirrored_values, num, proof_runs, registration_mirrors,
+from proof_report import (has_proofs, latest_run, mirrored_values, num, proof_runs, registration_mirrors,
                           report_proofs, scale_number)
 from runner import read_json
 
@@ -37,7 +37,7 @@ def newest_download(run: Path) -> Path:
                         if not p.name.startswith("_camlink_upload")),
                        key=lambda p: (p.stat().st_mtime, p.name))
     if not files:
-        sys.exit(f"schema_update: {run}/dat holds no settings file to read the layout from")
+        sys.exit(f"definition_update: {run}/dat holds no settings file to read the layout from")
     return files[-1]
 
 
@@ -48,7 +48,7 @@ def seed(camera: str, run: Path) -> dict:
     from camkit import camset
     cam = definitions.camera_file(camera)
     if not cam.exists():
-        sys.exit(f"schema_update: no camera file for {camera} ({cam}): write data/{camera}/camera_{camera}.json first, "
+        sys.exit(f"definition_update: no camera file for {camera} ({cam}): write data/{camera}/camera_{camera}.json first, "
                  "its container block and tab colours among it (docs/DATA_CONTRACTS.md; docs/REMAPPING_PLAYBOOK.md, "
                  "\"New model: first day\")")
     facts = read_json(cam)
@@ -68,7 +68,7 @@ def grid_labels(s: dict, proved: dict, changed: list) -> None:
     """A White Balance grid record's names in the plain pass, which has no range and step to name every point from:
     the camera's readout ("B7", "0", "A7") of the points every grid walk visits whatever the grid held, both ends of
     the axis and 0, into the setting's values where they lack it. The grid stays sampled, its proofs not listed, and a
-    point only the walk's put-back gave (kit/pass2_report.py's grid_values: the value the grid held when the walk
+    point only the walk's put-back gave (kit/proof_report.py's grid_values: the value the grid held when the walk
     began) is left out, for it is the camera's own setting (docs/decisions/0016)."""
     nums = [v for v in proved.values() if isinstance(v, (int, float))]
     if not nums:
@@ -192,7 +192,7 @@ def generic(doc: dict, report: list, run: Path, date: str, tables=None, unresolv
     by_key = {s["key"]: s for s in doc["settings"]}
     changed, menus, proved, sampled = [], collections.defaultdict(set), collections.defaultdict(set), {}
     from_start = collections.Counter()
-    start_only = collections.defaultdict(set)      # values only a start line credited (pass2_report.start_lines)
+    start_only = collections.defaultdict(set)      # values only a start line credited (proof_report.start_lines)
     came = collections.defaultdict(dict)       # the runs whose proofs proved each record, each its latest day
     readers, disputed = collections.defaultdict(dict), set()
     # what backs a value's name against the reading (a hand table's), and a rule's copy (a sibling's fill):
@@ -269,7 +269,7 @@ def generic(doc: dict, report: list, run: Path, date: str, tables=None, unresolv
                 came[k][by] = max(filter(None, (came[k].get(by), day)), default=None)
             start_only[k] |= {v for v in (r.get("start_only") or {}).values() if not isinstance(v, (list, dict))}
             if r.get("sampled_from_start"):
-                # a sample stepped from the option the camera held (pass2_report.sampled_from_start): a count, its values
+                # a sample stepped from the option the camera held (proof_report.sampled_from_start): a count, its values
                 # and their readings nowhere (docs/decisions/0016), unless another row walks the record whole
                 from_start[k] += r.get("sample_proofs", e["options"])
                 continue
@@ -526,7 +526,7 @@ def like_more(s: dict, e: dict, r: dict, whole: bool) -> None:
 
 def generic_main(target: Path, run: Path, write: bool, force: bool = False, accept_stale: bool = False,
                  accept_lost=None) -> dict:
-    """schema_update for any definition but the ILCE-1M2 firmware 4.00's: the plain pass, from a seed when the camera
+    """definition_update for any definition but the ILCE-1M2 firmware 4.00's: the plain pass, from a seed when the camera
     has no definition yet, with the camera's own hand tables and their evidence apart (writer/hand_tables.load_plain
     of target's camera: either file refused in plain words where it does not fit its JSON Schema, the evidence holding
     evidence fields only, every part on an entry the tables hold). Before anything else is read it stops, in plain
@@ -566,12 +566,12 @@ def plain(target: Path, run: Path, write: bool, force: bool, accept_stale: bool,
     camera = target.stem
     report_file = run / "report.json"
     if not report_file.exists():
-        sys.exit(f"schema_update: no pass-2 report in {run} (kit/pass2_report.py writes it)")
+        sys.exit(f"definition_update: no pass-2 report in {run} (kit/proof_report.py writes it)")
     doc = definitions.load(target) if target.exists() else seed(camera, run)
     rebuild = places_as_read(doc)           # on the definition as read, before this pass's proofs (from_data)
     why = model_refused(run, doc)
     if why:
-        sys.exit(f"schema_update: {why}")
+        sys.exit(f"definition_update: {why}")
     if not target.exists():
         print(f"{camera} has no definition yet: starting {paths.shown(target)} from data/{camera}/ "
               f"and {run.name}'s downloads")
@@ -640,7 +640,7 @@ def plain(target: Path, run: Path, write: bool, force: bool, accept_stale: bool,
     sony = None
     if hdir.is_dir() and any((hdir / n).exists() for n in ("help.jsonl", "option_help.jsonl", "drive_help.jsonl",
                                                           "field_help.jsonl", "carousel_help.jsonl")):
-        import schema_update
+        import definition_update
         had = help_files.taken(doc)
         help_files.put(doc, help_files.read(private, doc) or had)
         if has_proofs(run):
@@ -648,7 +648,7 @@ def plain(target: Path, run: Path, write: bool, force: bool, accept_stale: bool,
             counted = [r for i, r in enumerate(all_p) if i not in cut]
         else:
             counted = []
-        schema_update.attach_help(doc, report, counted, frame_proofs=tables.HAND_PROOFS, help_dir=hdir,
+        definition_update.attach_help(doc, report, counted, frame_proofs=tables.HAND_PROOFS, help_dir=hdir,
                                   shoot_mode_records=tables.SHOOT_MODE_RECORDS)
         sony = help_files.taken(doc)
     elif tables.SHOOT_MODE_RECORDS:

@@ -53,7 +53,7 @@ fn a_newer_format_is_refused_with_what_to_do() {
     let e = Schema::from_text(&a1_with(|v| v["definition_format"] = 3.into())).unwrap_err();
     assert_eq!(e, "needs a newer Camset Editor (definition format 3; this one reads up to 2)");
     let e = Schema::from_text(&a1_with(|v| v["definition_format"] = 1.into())).unwrap_err();
-    assert_eq!(e, "it was made by an older mapping kit (definition format 1), and this editor needs the newer form (format 2). Ask whoever made it for a new one (if you mapped the camera yourself: run kit/schema_update.py --write)");
+    assert_eq!(e, "it was made by an older mapping kit (definition format 1), and this editor needs the newer form (format 2). Ask whoever made it for a new one (if you mapped the camera yourself: run kit/definition_update.py --write)");
     let e = Schema::from_text(&a1_with(|v| { v.as_object_mut().unwrap().remove("definition_format"); })).unwrap_err();
     assert!(e.contains("no definition_format"), "{e}");
     let e = Schema::from_text(&a1_with(|v| v["definition_format"] = "one".into())).unwrap_err();

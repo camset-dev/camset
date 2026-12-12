@@ -2,7 +2,7 @@
 who wrote it (docs/decisions/0018).
 
     data/<model>_fw<firmware>/help_<model>_fw<firmware>.json   the project's own words; published, and merged into the
-                                                               definition by kit/schema_update.py
+                                                               definition by kit/definition_update.py
     private/help/help_<model>_fw<firmware>.json                the camera's In-Camera Guide text (Sony's); never published
 
 Both have one shape (schemas/help-file.schema.json): {"model", "firmware", "source", "settings": {key: {"help",

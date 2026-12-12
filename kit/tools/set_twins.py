@@ -6,7 +6,7 @@ one of its settings files, and the plain list rows a registration spot check can
 
 Each memory set (the file's sections 1-12 on the a1 II; section 1 is Memory 1, the dial's position 1) holds the same
 record ids, 1,057 of them. A set record whose id is also a live record's (section 0) is that id's twin. The definition
-flags a live setting "in_sets" when its id is in set 1 (kit/schema_update.py and kit/writer/generic.py: cs.get(1, rid)
+flags a live setting "in_sets" when its id is in set 1 (kit/definition_update.py and kit/writer/generic.py: cs.get(1, rid)
 is not None), and the editor's Memory views show those by the live name; a "set:" setting names a set record on its
 own. The records fall into:
   flagged      twins whose live record a definition setting names (every such setting is flagged in_sets);

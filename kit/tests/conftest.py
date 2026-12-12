@@ -297,7 +297,7 @@ def guard_the_clones_files():
 def guard_words(changed: list) -> str:
     """What guard_the_clones_files fails a test with: the files, and the other cause than the test itself."""
     return (f"the test changed the clone's own files: {changed}. If this test does not write them, a kit command that "
-            "writes them running at the same time as the tests can cause it (kit/schema_update.py --write, or a prover "
+            "writes them running at the same time as the tests can cause it (kit/definition_update.py --write, or a prover "
             "in another terminal): run the tests again once it has finished.")
 
 

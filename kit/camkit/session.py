@@ -19,7 +19,7 @@ file and ends restoring it).
     compared(start, after)                  the records that differ, said after one warning line when a file frames a
                                             record id twice in a section (camset.duplicates_note)
 
-crawl_run, drive, prove_run, pass3_run, help_run, table_walk, axis_walk, card_actions, the provers in kit/provers/ and
+crawl_run, drive, prove_run, unblock_run, help_run, table_walk, axis_walk, card_actions, the provers in kit/provers/ and
 upload_check (which a chain's upload steps run) end through finish and check_restore, so no runner leaves the
 camera changed without saying so, and none restores in a way of its own.
 """

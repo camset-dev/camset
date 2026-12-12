@@ -15,7 +15,7 @@ from camkit import safety  # noqa: E402
 from camkit.link import CameraRefused, Disconnected, LinkError, NetworkError  # noqa: E402
 from writer import hand_evidence  # noqa: E402
 # imported before any test points the kit at a data folder of its own: it binds the a1 II's tables as it is imported
-import schema_update  # noqa: E402,F401
+import definition_update  # noqa: E402,F401
 from test_plain_hand_tables import CAM, Cam, rec  # noqa: E402
 from test_review_ordered import pairs_doc  # noqa: E402
 

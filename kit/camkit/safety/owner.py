@@ -131,7 +131,7 @@ _OWNER_NEVER_RES = [(re.compile(rx), why) for rx, why in OWNER_NEVER]
 # Two more, whole labels as the camera writes them (an icon read before the label and the signs after it aside), each
 # judged in every reading: Cont. Play for Interval (Playback > Viewing) starts the continuous play of the
 # card's pictures as it opens (kit2_fin_look_contplay 00019), and Zoom (Shooting > Zoom) opens the zoom itself once Zoom
-# Range allows it (kit/pass3_run.py). Zoom is on this list alone, not on the never-open list's actions (_ACTIONS): there
+# Range allows it (kit/unblock_run.py). Zoom is on this list alone, not on the never-open list's actions (_ACTIONS): there
 # its name would also close the group Shooting > Zoom to the group column (group_refused), and with it the way to Zoom
 # Range, Custom Key Z. Speed and Remote Zoom Speed
 _ACTS_WHOLE = r"^(?:[^0-9a-z(]+|[0-9a-z]{1,2} )?(?:cont\. ?play for interval|zoom)[\s.:;,!?…]*$"

@@ -128,7 +128,7 @@ def test_every_runner_ends_through_the_helper():
         assert not re.search(r"def (verify_restore|restore_check)\b", text), p
         assert not re.search(r"print\(link\.upload\((start|before)\)", text), p
     users = {p.name for p in scripts if "session" in p.read_text(encoding="utf-8")}
-    assert {"crawl_run.py", "drive.py", "prove_run.py", "pass3_run.py", "help_run.py", "table_walk.py", "axis_walk.py",
+    assert {"crawl_run.py", "drive.py", "prove_run.py", "unblock_run.py", "help_run.py", "table_walk.py", "axis_walk.py",
             "card_actions.py", "upload_check.py", "scale_run.py", "boxes_run.py", "grid_run.py", "orient_run.py",
             "customshoot_run.py", "customshoot_values.py", "bracket_run.py", "shootmode_run.py"} <= users
 

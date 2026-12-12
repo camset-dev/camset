@@ -22,7 +22,7 @@ import focus_extras_run  # noqa: E402
 import framepos_run  # noqa: E402
 import memreg_run  # noqa: E402
 from mode_switch import MAY_OPEN, find, open_menu, set_row  # noqa: E402
-import pass3_run  # noqa: E402
+import unblock_run  # noqa: E402
 from prove_run import AXES, Failed, held_value  # noqa: E402
 from proving.nav import move_to, to_shooting  # noqa: E402
 from proving.options import option_index  # noqa: E402
@@ -80,7 +80,7 @@ def zone_label(code: int, zone_table=None) -> str:
 def resolve_row_labels(row_path: list[str], run_root: Path | None = None) -> tuple[list[str], str]:
     """Resolve `(labels, kind)` from `pass1/map_all.json`, fallback run maps under `run_root`, or active definition."""
     try:
-        return pass3_run.labels_of(row_path)
+        return unblock_run.labels_of(row_path)
     except SystemExit:
         pass
     want = [safety.plain(x) for x in row_path]
@@ -221,7 +221,7 @@ def run_box_defaults(a, run: Run, say) -> list[dict]:
     model_name, section, slot_tab, expected = _validate_slot_and_expected(a, run)
     scan_dir = in_mode(a.scan, a.in_mode)
     cycle, model = load_scan(scan_dir)
-    labels, kind = pass3_run.labels_of([ASPECT_ROW])
+    labels, kind = unblock_run.labels_of([ASPECT_ROW])
     if kind not in ("list", "sidelist") or not labels:
         raise Failed(f"{ASPECT_ROW}: expected list row in {scan_dir.name}, got {kind!r}")
     if a.list:
@@ -395,7 +395,7 @@ def run_wb_custom(a, run: Run, say) -> list[dict]:
     model_name, section, slot_tab, expected = _validate_slot_and_expected(a, run)
     scan_dir = in_mode(a.scan, a.in_mode)
     cycle, model = load_scan(scan_dir)
-    labels, kind = pass3_run.labels_of([WB_ROW])
+    labels, kind = unblock_run.labels_of([WB_ROW])
     if kind != "dialog" or not labels:
         raise Failed(f"{WB_ROW}: expected carousel in {scan_dir.name}, got {kind!r}")
     presets = wb_custom_presets(labels)
@@ -543,7 +543,7 @@ def run_afreg_memory(a, run: Run, say) -> list[dict]:
     model_name, section, slot_tab, expected = _validate_slot_and_expected(a, run)
     scan_dir = in_mode(a.scan, a.in_mode)
     cycle, model = load_scan(scan_dir)
-    labels, kind = pass3_run.labels_of([afreg_run.ROW])
+    labels, kind = unblock_run.labels_of([afreg_run.ROW])
     if kind != "dialog" or not labels:
         raise Failed(f"{afreg_run.ROW}: expected carousel in {scan_dir.name}, got {kind!r}")
     axes_doc = read_json(AXES) if Path(AXES).is_file() else {}
@@ -755,7 +755,7 @@ def run_afreg_zone_grid(a, run: Run, say) -> list[dict]:
 
     scan_dir = in_mode(a.scan, a.in_mode)
     cycle, model = load_scan(scan_dir)
-    labels, kind = pass3_run.labels_of([afreg_run.ROW])
+    labels, kind = unblock_run.labels_of([afreg_run.ROW])
     if kind != "dialog" or not labels:
         raise Failed(f"{afreg_run.ROW}: expected carousel in {scan_dir.name}, got {kind!r}")
     axes_doc = read_json(AXES) if Path(AXES).is_file() else {}

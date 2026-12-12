@@ -252,7 +252,7 @@ class Camera:
         pass1 = self.root / "kit2_pass1"
         self.mp.setattr(base, "PASS1", pass1)
         pass1.mkdir(parents=True, exist_ok=True)
-        (pass1 / "pass2_scope_draft.json").write_text(json.dumps({"prove": [], "exclude": {},
+        (pass1 / "scope_draft.json").write_text(json.dumps({"prove": [], "exclude": {},
                                                                   "decisions": list(decisions)}), encoding="utf-8")
 
     # ------------------------------------------------------------------ a run and what it left

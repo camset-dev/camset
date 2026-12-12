@@ -143,7 +143,7 @@ def test_a_card_or_action_row_is_named_by_its_path_and_a_label_known_twice_too()
 
 def test_a_scope_with_a_key_written_twice_or_tracked_by_git_is_refused(tmp_path):
     import runner
-    f = tmp_path / "pass2_scope_draft.json"
+    f = tmp_path / "scope_draft.json"
     f.write_text('{"decisions": [{"date": "2026-11-13", "lifts": "owner", "rows": ["Pairing"], "link_loss": false, '
                  '"link_loss": true, "why": "w"}]}', encoding="utf-8")
     with pytest.raises(SystemExit, match="written twice"):
@@ -155,6 +155,22 @@ def test_a_scope_with_a_key_written_twice_or_tracked_by_git_is_refused(tmp_path)
     subprocess.run(["git", "-C", str(tmp_path), "add", f.name], check=True)
     with pytest.raises(SystemExit, match="git tracks it"):
         runner.decisions_scope_or_exit(f, "--owner")
+
+
+def test_reviewed_scope_falls_back_to_legacy_pass2_scope_draft(tmp_path, monkeypatch):
+    """runner.reviewed_scope() defaults to scope_draft.json, falls back to pass2_scope_draft.json, and prefers new."""
+    import runner
+    from proving import base
+    pass1 = tmp_path / "kit2_pass1"
+    pass1.mkdir()
+    monkeypatch.setattr(base, "PASS1", pass1)
+    assert runner.reviewed_scope() == pass1 / "scope_draft.json"
+    legacy = pass1 / "pass2_scope_draft.json"
+    legacy.write_text('{"decisions": []}', encoding="utf-8")
+    assert runner.reviewed_scope() == legacy
+    canon = pass1 / "scope_draft.json"
+    canon.write_text('{"decisions": []}', encoding="utf-8")
+    assert runner.reviewed_scope() == canon
 
 
 def test_a_network_decision_never_says_what_only_an_owner_decision_says():
@@ -978,7 +994,7 @@ def scope_file(own_runs, monkeypatch):
 
     def write(*decisions):
         pass1.mkdir(parents=True, exist_ok=True)
-        f = pass1 / "pass2_scope_draft.json"
+        f = pass1 / "scope_draft.json"
         f.write_text(json.dumps({"prove": [], "exclude": {}, "decisions": [{**OWNER, **d} for d in decisions]}),
                      encoding="utf-8")
         return f
@@ -1992,7 +2008,7 @@ def test_a_chain_stops_after_a_step_that_confirmed_nothing_and_uploads_its_end_f
 def test_no_batch_tool_asks_a_reader_about_an_owner_runs_frames(tmp_path, monkeypatch):
     import camkit
     import help_reads
-    import pass1_labels
+    import crawl_labels
     import tiebreak
     import page_model
     from camkit import claude_reader
@@ -2015,7 +2031,7 @@ def test_no_batch_tool_asks_a_reader_about_an_owner_runs_frames(tmp_path, monkey
     cfg.write_text(json.dumps({"readers": [local, {**local, "name": "lan", "url": "http://192.168.1.50/v1"}],
                                "roles": {"second": "local", "third": "lan"}}), encoding="utf-8")
     monkeypatch.setattr(camkit, "CONFIG", cfg)
-    calls = [lambda: (monkeypatch.setattr(sys, "argv", ["pass1_labels.py", str(folder)]), pass1_labels.main()),
+    calls = [lambda: (monkeypatch.setattr(sys, "argv", ["crawl_labels.py", str(folder)]), crawl_labels.main()),
              lambda: (monkeypatch.setattr(sys, "argv", ["tiebreak.py", str(folder)]), tiebreak.main()),
              lambda: page_model.vlm_read_pages(folder),
              lambda: (monkeypatch.setattr(help_reads, "RUN", folder), help_reads.main()),
@@ -2294,7 +2310,7 @@ def test_owner_said_warns_that_a_registering_rows_first_enter_registers_and_noth
 def test_a_scope_git_could_not_judge_is_refused(tmp_path, monkeypatch):
     """Finding 7: only git's exit 1 says a file is untracked."""
     import runner
-    f = tmp_path / "pass2_scope_draft.json"
+    f = tmp_path / "scope_draft.json"
     f.write_text("{}", encoding="utf-8")
     (tmp_path / ".git").mkdir()
     for code, refused in ((0, True), (1, False), (128, True), (2, True)):

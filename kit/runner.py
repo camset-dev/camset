@@ -1950,14 +1950,20 @@ def info_ok_for(named: dict, row: str):
     return next((p for r, p in (named or {}).items() if want and safety.plain(r) == want), None)
 
 
-SCOPE_FILE = "pass2_scope_draft.json"       # the camera's reviewed scope, in pass 1's run (proving.jobs reads it)
+SCOPE_FILE = "scope_draft.json"       # the camera's reviewed scope, in pass 1's run (proving.jobs reads it)
+LEGACY_SCOPE_FILE = "pass2_scope_draft.json"
 
 
 def reviewed_scope() -> Path:
-    """The camera's reviewed scope, runs/<model>_fw<fw>/kit2_pass1/pass2_scope_draft.json: the file proving.jobs takes
-    the rows to prove and the owner's dated decisions from (proving.base.PASS1)."""
+    """The camera's reviewed scope, runs/<model>_fw<fw>/kit2_pass1/scope_draft.json (falling back to
+    pass2_scope_draft.json when present): the file proving.jobs takes the rows to prove and the owner's dated
+    decisions from (proving.base.PASS1)."""
     from proving import base
-    return base.PASS1 / SCOPE_FILE
+    scope = base.PASS1 / SCOPE_FILE
+    if scope.exists():
+        return scope
+    legacy = base.PASS1 / LEGACY_SCOPE_FILE
+    return legacy if legacy.exists() else scope
 
 
 def add_network_argument(ap) -> None:
@@ -1981,7 +1987,7 @@ LOOK_LAP = ("a look lap (--network, local readers only, no screen's text kept): 
 def log_network_decided(run, rows: dict, options=None) -> None:
     """The rows a network decision opens for this run, in its events.jsonl ("network_decided": {row: date}, and the
     options it lets the kit choose), and the run's folder marked as a --network run's (camkit.vlm.LOCAL_MARKER): the
-    tools that read its frames later (kit/pass1_labels.py, kit/tiebreak.py, kit/tools/reread_proofs.py...) then ask
+    tools that read its frames later (kit/crawl_labels.py, kit/tiebreak.py, kit/tools/reread_proofs.py...) then ask
     local readers only (camkit.vlm.local_only_runs)."""
     from camkit import vlm
     vlm.mark_local_only(run.dir)

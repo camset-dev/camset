@@ -4,7 +4,7 @@ camera shows scaled (shown_as), the old lists of the values camera files held ta
 on the values no option was seen to write taken out (without_held), the records a proof wrote together taken out
 (without_written_with), a list of numbers sampled on a line (sampled_scale), a box's numbers and their names as the
 camera draws them (box_numbers, drawn_values), one code table for an array's slots
-(one_slot_table), the mark on a record pass2_report found not one to one, a live setting's memory copy seen taken by a
+(one_slot_table), the mark on a record proof_report found not one to one, a live setting's memory copy seen taken by a
 registration (in_sets_proved), a live setting kept out of the memory sets where a set's own setting describes its
 record (without_set_twins), and the owner's allowance a proof carries in the note's evidence (with_allowances)."""
 import collections
@@ -14,7 +14,7 @@ import re
 from pathlib import Path
 
 from camkit import option_tree, row_names
-from pass2_report import (box_number, carried_over, element_changes, linear, num, row_name, rows_of,
+from proof_report import (box_number, carried_over, element_changes, linear, num, row_name, rows_of,
                           sampled_from_start, scale_number, stood_on)
 
 from .labels import clean, squashed, value_order
@@ -23,14 +23,14 @@ from .notes import add_evidence
 
 def box_numbers(e: dict, r: dict) -> bool:
     """A record a row of boxes proved with numbers alone (the report entry's "boxes", its labels read as the boxes
-    draw them, pass2_report.num: Zebra's "±5", "100+"): a number, proved by samples like a number field, whose labels
+    draw them, proof_report.num: Zebra's "±5", "100+"): a number, proved by samples like a number field, whose labels
     name no list."""
     return bool(e.get("boxes")) and bool(r["proved"]) and all(num(lab, True) is not None for lab in r["proved"])
 
 
 def drawn_values(s: dict, labels) -> list | None:
     """A box's numbers named as the camera draws them, every number of the setting's range: the proved labels all of
-    one shape with a sign or a suffix (pass2_report.box_number: Zebra's Range "±1" to "±10", its Lower Limit "50+" to
+    one shape with a sign or a suffix (proof_report.box_number: Zebra's Range "±1" to "±10", its Lower Limit "50+" to
     "109+"), each number in that shape. None for plain numbers (they need no names), labels of two shapes or none a
     box's, or a setting with no range yet."""
     drawn = [box_number(lab) for lab in labels]
@@ -57,7 +57,7 @@ def with_drawn(report: list, by_key: dict, sampled: dict, changed: list) -> None
 def sampled_scale(s: dict, codes) -> bool:
     """KIT_PLAN's line rule ("Sampling long number ranges") on a setting that lists its values (no range), the
     camera's side of it already found (the report's `linear`, from what the camera showed and stored; a hand table's
-    word for a by-hand proof): every label a number of one unit (pass2_report.scale_number: "2500 K", "+5/6 EV",
+    word for a by-hand proof): every label a number of one unit (proof_report.scale_number: "2500 K", "+5/6 EV",
     "12"), no number at two codes, fewer values proved than it lists (a list proved whole is no sample), at least three
     proved, the lowest and the highest number among them, and every value the list holds on the straight line through
     those two by its labels, so the values between are what the line says (Exposure Comp.'s list, thirds and halves
@@ -201,7 +201,7 @@ def kept_proof(old: dict | None, new: dict, gone: frozenset = frozenset(), writt
     an old menu row, an old count of samples, or an old value no counted line wrote: a definition written over an older
     one says what the proofs say today, so a row the report leaves out (made where the camera stood, a side effect, a
     hand table's proof since replaced by the kit's) or a value an older rule credited (a start line, the option a
-    session found) goes (docs/decisions/0016). `gone`: values only a start line accounted for (pass2_report.start_lines:
+    session found) goes (docs/decisions/0016). `gone`: values only a start line accounted for (proof_report.start_lines:
     a part walk's start or put-back), never kept even if written. No "inferred" is written: a definition never marks
     which values no option was seen to write. A proof of another kind (values where there were samples) is the new
     one."""
@@ -221,11 +221,11 @@ def kept_proof(old: dict | None, new: dict, gone: frozenset = frozenset(), writt
 
 def _counted(proofs: list, skip: set, reported=None, modes=()):
     """(line, its changes, which of them it carried over) of each proof line a row's own count takes: not cut short
-    (skip, as pass2_report.report_proofs gives it), not left out as made where the camera stood (stood_on, `reported`
+    (skip, as proof_report.report_proofs gives it), not left out as made where the camera stood (stood_on, `reported`
     the rows of the report the writer reads), not of a row sampled from the option the camera held (sampled_from_start:
     its values are a count, never listed, decision 16), applied and planned; its changes each change to a record or an
     array's slot (element_changes), and the keys of those carried over from the option before (carried_over). `modes`:
-    the camera's shooting modes, as the report reads them (pass2_report.stood_rows)."""
+    the camera's shooting modes, as the report reads them (proof_report.stood_rows)."""
     left = set(skip) | stood_on(proofs, skip, reported, modes)
     carried = {(c["dat"], c["key"]) for c in carried_over(proofs, left)}
     from_start = {name for name, opts in rows_of(None, proofs, left).items() if sampled_from_start(opts)}
@@ -238,7 +238,7 @@ def _counted(proofs: list, skip: set, reported=None, modes=()):
 
 
 def written_by_row(proofs: list, skip: set, reported=None, modes=()) -> dict:
-    """{the report's row (pass2_report.row_name): {key: the values that row's own counted lines wrote to it}}: each
+    """{the report's row (proof_report.row_name): {key: the values that row's own counted lines wrote to it}}: each
     line _counted takes, each of its changes to a value but one carried over from the option before."""
     out = collections.defaultdict(lambda: collections.defaultdict(set))
     for r, changes, carried in _counted(proofs, skip, reported, modes):
@@ -252,12 +252,12 @@ def still_values(proofs: list, skip: set, report: list, value_of=None, modes=())
     """{(the report's row, a record's key): the values a walk chose there with nothing to show}: each value a counted
     line of the row (_counted) chose, the camera keeping it (applied true), changing nothing at all, no record and no
     slot, where the row credits the line's own label with that value and the line's base download holds that value
-    for the record (`value_of(base, key)`, pass2_report.base_value by default): the walk's visit to the option the
+    for the record (`value_of(base, key)`, proof_report.base_value by default): the walk's visit to the option the
     camera held as it began (walked_whole). A line whose label the row credits with another value, whose base holds
     another (a put-back, another session's first sight), that changed another record, or with no diff ("changes"
     missing) gives none."""
     if value_of is None:
-        from pass2_report import base_value as value_of
+        from proof_report import base_value as value_of
     rows = {e["row"]: e for e in report}
     out = collections.defaultdict(set)
     for r, changes, _ in _counted(proofs, skip, set(rows), modes):
@@ -282,7 +282,7 @@ def written_values(proofs: list, skip: set, reported=None, by_row: dict = None) 
 
 
 def read_by_a_reader(said) -> bool:
-    """Whether pass2_report's word for what backs a label (a record's `names`) is a reader's reading of the screen:
+    """Whether proof_report's word for what backs a label (a record's `names`) is a reader's reading of the screen:
     two readers, one ("one reader (ocr)", "one reader (map)", a disputed one, OCR disagreeing), or the vision model;
     never a number the prover set ("number"), a box's or a grid's own reading, a carousel's or pixels."""
     return said in ("two readers", "vision model", "disputed", "ocr disagrees") or str(said or "").startswith("one reader")
@@ -358,7 +358,7 @@ def print_kept(kept: dict, by_key: dict) -> None:
 
 
 def mixed(record: dict) -> bool:
-    """pass2_report found the record's labels and values not one to one: nothing of it is applied."""
+    """proof_report found the record's labels and values not one to one: nothing of it is applied."""
     return any(n.get("kind") == "not one to one" for n in record.get("notes") or [])
 
 
@@ -379,7 +379,7 @@ RULE_SOURCES = ("derived", "hand table", "counted")
 
 
 def reader_source(said) -> str:
-    """pass2_report's word for what backs a name (`names`: "two readers", "one reader (map)", "ocr disagrees",
+    """proof_report's word for what backs a name (`names`: "two readers", "one reader (map)", "ocr disagrees",
     "disputed", a carousel's or a box's own reading...) in proved.names' words: two readers or the vision model alone
     as said; every other single reading, a disputed one among them (the map's label stood), one reader, and so is an
     older report's "held" (the label was read off the screen, whatever else backed it)."""
@@ -524,7 +524,7 @@ def with_scales(doc: dict, run: Path) -> int | None:
 
 
 def axis_value_rows(proofs: list) -> frozenset:
-    """The carousel axis rows (pass2_report names one "<item> / <option>") whose option is no option owning the axis
+    """The carousel axis rows (proof_report names one "<item> / <option>") whose option is no option owning the axis
     but the value the axis stood on when the row was walked: the option is one of the axis's own labels. ISO AUTO Min.
     SS's speeds are one line of values, Slower to Faster, and its row took the name of the one it stood on; Focus
     Area's Custom 1-3 likewise. Spot's sizes ("Spot: <size>") are an axis Spot owns, and keep their row's name. The option
@@ -546,7 +546,7 @@ AXIS_ROW = re.compile(r"(.*?) / ([^\[]*?)( \[.*\])?")
 FOUND_WORDS = re.compile(r"\bas[\s-]+found\b", re.I)
 AS_FOUND = re.compile(r"\s*\[([^\]]*\bas[\s-]+found\b[^\]]*)\]", re.I)
 # a proof's context in other words ({pattern: words}), filled by the camera's writer from its tables (the hand tables'
-# CONTEXT_WORDS: kit/schema_update.py's own pass fills it, the plain pass sets it while it runs, reworded): a context
+# CONTEXT_WORDS: kit/definition_update.py's own pass fills it, the plain pass sets it while it runs, reworded): a context
 # reworded in the runs after a definition kept its row, or a state as found that a proof does not need, which the runs
 # still hold. Renamed where a row enters the definition and in the rows a definition kept, so the old words go
 # (docs/decisions/0016)
@@ -666,7 +666,7 @@ def without_held(doc: dict) -> int:
 
 
 def disputed_out(doc: dict, keys: set) -> None:
-    """A record pass2_report found not one to one keeps no proof: its old one goes, and it is marked "disputed" until a
+    """A record proof_report found not one to one keeps no proof: its old one goes, and it is marked "disputed" until a
     proof settles it; every other setting loses an old mark."""
     for s in doc["settings"]:
         if s["key"] in keys:
@@ -679,7 +679,7 @@ def disputed_out(doc: dict, keys: set) -> None:
 
 
 def with_in_sets_proved(doc: dict, mirrors: dict) -> int:
-    """Each live setting whose memory copy a registration was seen to take (pass2_report.registration_mirrors: kind
+    """Each live setting whose memory copy a registration was seen to take (proof_report.registration_mirrors: kind
     "registration mirror", kit/provers/memreg_run.py) gets "in_sets_proved": {"run", "date", "slot"} right after
     "in_sets": the run, the day and the memory slot registered; a setting no line names loses an old one. A setting
     the definition does not keep in the sets (in_sets false) gets none, and is printed: the line would say otherwise.
@@ -744,16 +744,16 @@ def with_menu_modes(doc: dict, run: Path, save: bool = True) -> int:
     """Each proved setting's "menu_modes" in its proof, which is evidence (camkit.definitions.lean_proof publishes
     none of it): {a row its proofs went through, its labels " > " between: the modes the camera's own files say its
     proofs of that row were made in}, for the rows where its counted proofs name no mode in their context and the
-    live-mode record of their base downloads gives one other than the top-level menu's (kit/pass2_report.py
+    live-mode record of their base downloads gives one other than the top-level menu's (kit/proof_report.py
     silent_modes), and [] for a row whose every such proof lost its base download (no mode known: placement then counts
     it in no menu by its mode, not even the Still menu's, and still places its record by it). Placement takes them from
     the evidence alone
     (camkit.placement.menu_modes_of), so the definition is rebuilt from data/ and private/ without the runs, and a
     write over a pruned run keeps what the evidence says only where the proofs still give it. save: keep what was read
     in the camera's cache (a dry run keeps none). How many settings have any."""
-    import pass2_report
+    import proof_report
     from camkit import placement
-    lookup = pass2_report.silent_modes(Path(run), save=save)
+    lookup = proof_report.silent_modes(Path(run), save=save)
     n = 0
     for s in doc["settings"]:
         p = s.get("proved")

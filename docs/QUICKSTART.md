@@ -253,12 +253,12 @@ battery templates from the new camera's own frames (playbook, "New model: first 
 
 ## 8. Prove one setting
 
-The prover takes its exclusions from the reviewed scope, `runs/$CAM/kit2_pass1/pass2_scope_draft.json`. On a new
-machine, copy `data/pass2_scope_template.json` there and review it (playbook, "Order of work", Phase 1); until then it
+The prover takes its exclusions from the reviewed scope, `runs/$CAM/kit2_pass1/scope_draft.json`. On a new
+machine, copy `data/scope_template.json` there and review it (playbook, "Order of work", Phase 1); until then it
 falls back to the template.
 
 ```sh
-.venv/bin/python kit/pass1_labels.py kit2_crawl && .venv/bin/python kit/pass1_map.py kit2_crawl
+.venv/bin/python kit/crawl_labels.py kit2_crawl && .venv/bin/python kit/crawl_map.py kit2_crawl
 .venv/bin/python -u kit/prove_run.py --map kit2_crawl/map.json --rows "Grid Line Display" --start kit2_pass2/dat/NNNNN_start.DAT
 ```
 
@@ -296,9 +296,9 @@ python3 kit/setup.py --check                                  # what is set up, 
 .venv/bin/python -u kit/provers/scale_run.py --row "Monitor Brightness" [--full]   # scale/slider prover (>6-step scales sample by default; pass --full for every step)
 .venv/bin/python -u kit/prove_run.py --map kit2_play2/map.json --rows "Rating Set(Custom Key)" --retry-failed --start kit2_pass2/dat/NNNNN_start.DAT
 .venv/bin/python -u kit/page_scan.py --camera ILCE-7M4_fw2.00 --mode Stills --run kit2_page_scan   # any command: another camera's runs
-.venv/bin/python kit/schema_update.py [--write]               # the active camera's definition from its runs (playbook, Phase 6)
+.venv/bin/python kit/definition_update.py [--write]               # the active camera's definition from its runs (playbook, Phase 6)
 .venv/bin/python kit/tools/build_docs.py [--check]           # the generated files, the reader and the viewer (--check: list the stale ones)
-.venv/bin/python kit/tools/build_docs.py --write-schema       # the definition first, then the generated files
+.venv/bin/python kit/tools/build_docs.py --write-definition   # the definition first, then the generated files
 .venv/bin/python kit/tools/build_docs.py --definitions        # every definition's parts from data/ (after editing a camera file), no runs
 ```
 

@@ -113,7 +113,7 @@ def test_the_crawl_walks_the_five_rows_behind_the_answered_question(replay):
     assert row_summary.get("info_ok") == r.info_ok and len(row_summary.get("submenu", [])) == len(FIVE)
     rows = [(x.label, x.outcome) for x in r.walk.rows]
     # OCR alone reads the rows' icons as a bullet ("•Center"): the crawl's label reader asks the second reader too, and
-    # the labels pass (kit/pass1_labels.py) settles each label; the rows are the five
+    # the labels pass (kit/crawl_labels.py) settles each label; the rows are the five
     assert [lab.lstrip("• ") for lab, _ in rows] == FIVE, rows
     assert all(out == "walked" for _, out in rows), rows
     assert keys[-1] == "left" and w.state == "row"                                    # back on the row that opened them

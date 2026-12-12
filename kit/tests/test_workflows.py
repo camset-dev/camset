@@ -833,7 +833,7 @@ def test_cpp_self_tests_run_on_macos_and_windows_and_editor_ci_checks_packaging_
 
 def test_stats_uses_header_auth_and_precommit_matches_kit_ci_schemas():
     """stats.yml restricts to GitHub and passes credentials via http.extraheader instead of a URL; pre-commit covers
-    pass2-scope, help-guide-menu, and all of kit/camkit/ for docs-site."""
+    scope, help-guide-menu, and all of kit/camkit/ for docs-site."""
     stats = yaml.safe_load((ROOT / ".github" / "workflows" / "stats.yml").read_text(encoding="utf-8"))["jobs"]["stats"]
     assert stats["if"] == "github.server_url == 'https://github.com'"
     raw_stats = (ROOT / ".github" / "workflows" / "stats.yml").read_text(encoding="utf-8")
@@ -841,7 +841,7 @@ def test_stats_uses_header_auth_and_precommit_matches_kit_ci_schemas():
 
     hooks = yaml.safe_load((ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
     local = {h["id"]: h for r in hooks["repos"] if r["repo"] == "local" for h in r["hooks"]}
-    assert "pass2-scope.schema.json" in local["pass2-scope-json"]["entry"]
+    assert "scope.schema.json" in local["scope-json"]["entry"]
     assert "check_help_guide_menu.py" in local["help-guide-menu-jsonl"]["entry"]
     assert "kit/camkit/" in local["docs-site"]["files"]
     assert "check_help_guide_menu.py" in step(workflow()["jobs"]["kit"], "Help Guide menu list")["run"]

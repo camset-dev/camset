@@ -87,7 +87,7 @@ line and no proof line), applied when the record changed to the code from the do
 code unchanged may hold the camera's own place), its base that download (the place before, or zone-start for the
 first; the run named zone-start for every place, which kit/tools/replay_proofs.py allows: it checks what
 the record holds after); the run is marked as one of the camera's proof runs (camkit.runs.PROOF_RUN), so
-kit/pass2_report.py's mirrored_values hands the places to kit/schema_update.py, which names them proved. Alone the
+kit/proof_report.py's mirrored_values hands the places to kit/definition_update.py, which names them proved. Alone the
 flag runs the sweep only; with --areas the sweep first, then those areas. Codes, names and keys are all it prints: the
 start place and the presses that put the frame back (which tell it) stay in the run's files, except when the frame
 cannot be put back or the run stops with it moved: then the presses owed are printed, so the owner can finish by hand.
@@ -104,8 +104,8 @@ screens read as the grip runs read them (Vertical Display from the start downloa
 wrote by orientation (zone_group: the records every orientation writes, 0x019a, 0x0f0b and 0x0f0d, and that grip's
 copies) and any zone record that took another code ("other"). Its proof lines are the level sweep's kind, "registration
 mirror", for the records a registration held that way writes (sweep_records: the every-orientation records and the
-grip's own copies), each applied only where the record changed to the place's code: pass2_report.mirrored_values reads
-no context, and schema_update credits a value under the table's own label only, so they add the codes the level sweep
+grip's own copies), each applied only where the record changed to the place's code: proof_report.mirrored_values reads
+no context, and definition_update credits a value under the table's own label only, so they add the codes the level sweep
 proved and can contradict nothing; a copy that took a code of its own is credited nothing and shows in "other". The
 keys are not assumed to move the zone as level: the route check says what a place read as.
 
@@ -2274,7 +2274,7 @@ def prove(a, doc: dict, todo: list, focus: bool, drive: bool, context: str, allo
     from camkit.frames import eyes_from_config
     from camkit.runs import Run
     from mode_switch import MAY_OPEN
-    from pass3_run import labels_of
+    from unblock_run import labels_of
     from prove_run import AXES
     from runner import load_scan, prover_session, write_text
     mode, mp = getattr(a, "mode", "Stills"), getattr(a, "map", None)
@@ -2493,8 +2493,8 @@ def mode_setup(a, doc: dict, index: dict) -> None:
     if not a.map:
         sys.exit(f"framepos_run: no crawl of {a.mode} mode maps {ROW} (a kit2_crawl* run named for the mode, whose map.json "
                  f"has the row), and a run in {a.mode} mode plans from that mode's own map: map it in {a.mode} mode first "
-                 f"(kit/crawl_run.py --start-label '{ROW}' --limit 1 with this mode's page scan, then kit/pass1_labels.py, "
-                 "kit/tiebreak.py and kit/pass1_map.py --own, as kit/prove_run.py's notes say), or name a map that has it "
+                 f"(kit/crawl_run.py --start-label '{ROW}' --limit 1 with this mode's page scan, then kit/crawl_labels.py, "
+                 "kit/tiebreak.py and kit/crawl_map.py --own, as kit/prove_run.py's notes say), or name a map that has it "
                  "with --map <run>/map.json. Nothing was sent to the camera.")
     a.absent = absent_rows(a.mode, index, scan_rows(a.scan),
                            [VH_ROW, CIRC_ROW, AMT_ROW, afreg_run.FOCUS_ROW, afreg_run.DRIVE_ROW])
@@ -2507,7 +2507,7 @@ def plan_map(a) -> tuple:
     the camera as it is taken, so an axis another mode draws otherwise fails there, never chooses another area). In
     Stills (None, None) where either cannot be read, the plan printed without its routes (prove stops on them); in
     another mode its map must have the row, and no axis walk leaves the axes empty."""
-    from pass3_run import labels_of
+    from unblock_run import labels_of
     from prove_run import AXES
     if a.mode == "Stills":
         try:

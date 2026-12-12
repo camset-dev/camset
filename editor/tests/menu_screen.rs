@@ -3,7 +3,7 @@
 //! left rail; "pane" on each right-pane member, naming the rail entry whose pane shows it), the split-view
 //! line of `menu_rows` (`Line::Screen`, `screen_panes`, `also_kept`), and the collapse caret of an own row
 //! with sub-rows (AF Area Registration; folding applied to `Line::Heading` alone before). The fields are
-//! written by kit/schema_update.py and pinned on that side by kit/tests/test_menu_screen.py; the views that
+//! written by kit/definition_update.py and pinned on that side by kit/tests/test_menu_screen.py; the views that
 //! draw them (pages/menu_view.rs, the proof viewer) are the binary crate's, past this file's reach.
 //!
 //! Fixtures are made up (no owner value reaches a tracked file, decision 0016): a "Focus Area" screen row in
@@ -12,7 +12,7 @@
 //! Area Registration own row with two of the records it stores, and a row alone.
 //!
 //! Golden regeneration expectations (documented, never done from this file): the shipped definition gains
-//! screen/pane only through `kit/schema_update.py --write` on the mapper's computer. Once it has them, the
+//! screen/pane only through `kit/definition_update.py --write` on the mapper's computer. Once it has them, the
 //! golden menu file (editor/tests/data/menu_ILCE-1M2_fw4.00.json) changes shape -- the Focus Area row's
 //! heading and its records' lines becoming one ["screen", keys, depth] line -- written by
 //! `CAMSET_BLESS=1 cargo test the_default_menu_is_the_golden_one` (editor/src/pages/menu.rs), and
@@ -61,7 +61,7 @@ fn screen_rows(with_fields: bool) -> Vec<Vec<Setting>> {
 }
 
 /// The two new optional fields deserialize with serde defaults: absent, no screen and no pane (every old
-/// definition, and every setting of the shipped one until kit/schema_update.py --write writes them);
+/// definition, and every setting of the shipped one until kit/definition_update.py --write writes them);
 /// present, the flag and the rail entry's label. A wrong type is refused: "screen" is a flag, "pane" a
 /// label, and an editor of an older crate shows neither rather than a false one.
 #[test]
@@ -192,7 +192,7 @@ fn the_split_view_loses_no_record_the_other_views_walk() {
 }
 
 /// The golden guard: a definition without the fields (every old definition, and the shipped a1 II one until
-/// kit/schema_update.py --write writes them and the goldens are blessed) lays out exactly as today -- the
+/// kit/definition_update.py --write writes them and the goldens are blessed) lays out exactly as today -- the
 /// screen's row a heading with every record under it, the own row and its sub-rows as they were -- and
 /// `hidden` folds headings there as it always did.
 #[test]

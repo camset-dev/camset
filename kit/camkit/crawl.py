@@ -66,7 +66,7 @@ class RowResult:
     # the class a network decision lifted the row from (safety.lift_class), for a row the crawl opened because one names
     # it (network_open); "" for every other row. kit/crawl_run.py writes it as "network": the batch tools that read the
     # row's frames later ask local readers only (its run folder is marked: camkit.vlm.local_only_runs), and of an
-    # identity or connection row's frames keep no reader's text (kit/pass1_labels.py leaves them out)
+    # identity or connection row's frames keep no reader's text (kit/crawl_labels.py leaves them out)
     network: str = ""
     # a Wi-Fi or Bluetooth setting's notice, the row greyed ("This function is currently disabled."), as the kit keeps it
     # (safety.notice_kept: a notice it knows, naming no identity or credentials); on a plain crawl (no --network) any

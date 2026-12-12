@@ -1,4 +1,4 @@
-"""The definition writer's parts; kit/schema_update.py is the entry point and runs the ILCE-1M2's pass (docs/decisions/0019).
+"""The definition writer's parts; kit/definition_update.py is the entry point and runs the ILCE-1M2's pass (docs/decisions/0019).
 
     labels      the names values get: OCR slips mended, snapped to the definition's own, one name per code
     mirror      the memories' live copy: a field's memory set and offset, and its name
@@ -24,7 +24,7 @@
     hand_evidence  a hand table's evidence, kept in the private overlay and put back into its tables when there; the
                 stop when it is not there and the tables need it
 
-kit/schema_update.py keeps the pass that reads the camera's runs (its main, and the readers of runs/<model>_fw<fw>/:
-the help walks, the table walk, pass 1's map) and gives every name here under its old place (schema_update.clean),
-which kit/pass2_report.py, the proof viewer and the tests import.
+kit/definition_update.py keeps the pass that reads the camera's runs (its main, and the readers of runs/<model>_fw<fw>/:
+the help walks, the table walk, pass 1's map) and gives every name here under its old place (definition_update.clean),
+which kit/proof_report.py, the proof viewer and the tests import.
 """

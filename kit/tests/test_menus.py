@@ -450,7 +450,7 @@ def test_one_reading_of_a_proofs_context_for_placement_and_the_report():
     trailing parenthetical left out; the mode a path was proved in is the one an item names, and the report's state
     items are the same items. A Movie proof written "[Movie mode; Log Shooting On]" or "[Movie mode (dial set with the
     menu)]" is a Movie proof, in the Movie menu alone, as "[Movie mode]" is."""
-    import pass2_report
+    import proof_report
     every = ["Stills", "Movie", "S&Q", "Time-lapse"]
     assert placement.context_items("Movie mode (dial set with the menu); PP10 Gamma: Movie") == ["Movie mode", "PP10 Gamma: Movie"]
     assert placement.context_items("File Format: SLOT 1 JPEG, SLOT 2 RAW") == ["File Format: SLOT 1 JPEG", "SLOT 2 RAW"]
@@ -459,7 +459,7 @@ def test_one_reading_of_a_proofs_context_for_placement_and_the_report():
                        ("S&Q mode (Time-lapse)", "S&Q"), ("Stills, Set with Menu", "Stills"),
                        ("Shoot Mode A (dial set with the menu)", None), ("PP10 Gamma: Movie", None)):
         assert placement.mode_of(f"Row [{said}]", every) == mode, said
-        assert pass2_report.state_items({"context": said}) == placement.context_items(said), said
+        assert proof_report.state_items({"context": said}) == placement.context_items(said), said
     for said in ("Movie mode", "Movie mode; Log Shooting On", "Movie mode (dial set with the menu)"):
         d = doc(setting("global:0x0003", "Breathing Comp.", "Rec", f"Lens Compensation > Breathing Comp. [{said}]"))
         assert by_key(d)["global:0x0003"] == {"row_menus": ["Movie"]}, said
@@ -473,7 +473,7 @@ def test_with_no_menu_tree_the_definitions_menus_stay_as_they_are(tmp_path, monk
     with a grey_in keep their own row_menus in the made-up shape: a grey_in names modes of the menus that list its row,
     which the writer holds (camkit.grey_rules), and a clone keeps them as the definition has them."""
     import shutil
-    import schema_update as S
+    import definition_update as S
     key = definitions.key(json.loads((definitions.ROOT / "editor" / "definitions" / "ILCE-1M2_fw4.00.json").read_text(encoding="utf-8")))
     data = tmp_path / "data"
     shutil.copytree(definitions.data_dir(key), data / key)
@@ -535,7 +535,7 @@ def test_a_proof_whose_context_is_silent_takes_the_cameras_own_mode_for_placemen
     one whose base says Stills, or whose context names a mode, gives none; one whose base download is gone gives
     no mode at all (an empty list). The report's
     rows, and so what they credit, stay as the contexts give them, and proofs.jsonl is not rewritten."""
-    import pass2_report
+    import proof_report
     from camkit import camset, live_modes, paths
     from writer import proofs as writer_proofs
     key = paths.A1II
@@ -560,16 +560,16 @@ def test_a_proof_whose_context_is_silent_takes_the_cameras_own_mode_for_placemen
     text = "".join(json.dumps(x) + "\n" for x in lines)
     (run / "proofs.jsonl").write_text(text, encoding="utf-8")
     monkeypatch.setattr(live_modes, "CACHE", tmp_path / "live_mode.json")
-    rows = [pass2_report.row_name(r) for r in pass2_report.report_proofs(run)[0]]
+    rows = [proof_report.row_name(r) for r in proof_report.report_proofs(run)[0]]
     assert rows == ["Exposure Std. Adjust > Spot", "Exposure Std. Adjust > Multi", "Exposure Std. Adjust > Spot [S&Q mode]",
                     "Exposure Std. Adjust > Center"]
-    assert pass2_report.silent_modes(run, save=False) == {("global:0x0031", ("Exposure Std. Adjust", "Spot")): {"Movie"},
+    assert proof_report.silent_modes(run, save=False) == {("global:0x0031", ("Exposure Std. Adjust", "Spot")): {"Movie"},
                                                            ("global:0x0032", ("Exposure Std. Adjust", "Multi")): {"Stills"},
                                                            ("global:0x0034", ("Exposure Std. Adjust", "Center")): set()}
     assert not (tmp_path / "live_mode.json").exists()                                    # a dry run keeps nothing
-    assert pass2_report.silent_modes(run) and len(json.loads((tmp_path / "live_mode.json").read_text(encoding="utf-8"))["codes"]) == 2
+    assert proof_report.silent_modes(run) and len(json.loads((tmp_path / "live_mode.json").read_text(encoding="utf-8"))["codes"]) == 2
     monkeypatch.setattr(camset, "parse", lambda *a, **k: (_ for _ in ()).throw(AssertionError("read again")))
-    assert pass2_report.silent_modes(run)                                                 # from the cache
+    assert proof_report.silent_modes(run)                                                 # from the cache
     assert (run / "proofs.jsonl").read_text(encoding="utf-8") == text
     d = doc(setting("global:0x0031", "Spot", "Exposure", "Exposure Std. Adjust > Spot"),
             setting("global:0x0032", "Multi", "Exposure", "Exposure Std. Adjust > Multi"),
@@ -596,9 +596,9 @@ def test_a_definition_written_with_proofs_modes_is_rebuilt_alike_without_the_run
     rebuilt from data/ and private/ alone, with an empty runs folder and never a look at the runs, the same text twice,
     through the split into public file and evidence and back; and the top-level place takes them too (a row only
     Movie's and S&Q's menus have, proved silently in S&Q, is S&Q's, not the first mode's that has it)."""
-    import pass2_report
-    import schema_update as S
-    monkeypatch.setattr(pass2_report, "silent_modes", lambda *a, **k: (_ for _ in ()).throw(AssertionError("read the runs")))
+    import proof_report
+    import definition_update as S
+    monkeypatch.setattr(proof_report, "silent_modes", lambda *a, **k: (_ for _ in ()).throw(AssertionError("read the runs")))
     key = "TEST_fw1.00"
     data = tmp_path / "data"
     (data / key).mkdir(parents=True)
@@ -652,7 +652,7 @@ def test_the_writer_stops_on_a_main_tile_that_shows_an_expert_only_setting(tmp_p
     """Through from_data: a camera file whose Main tile shows an Expert-only setting as its own key stops the write in
     one plain sentence naming the camera file, the tile and the setting, and what to do."""
     import shutil
-    import schema_update as S
+    import definition_update as S
     pub = json.loads((definitions.ROOT / "editor" / "definitions" / "ILCE-1M2_fw4.00.json").read_text(encoding="utf-8"))
     key = definitions.key(pub)
     data = tmp_path / "data"
@@ -673,8 +673,8 @@ def test_the_writer_stops_on_a_main_tile_that_shows_an_expert_only_setting(tmp_p
 
 def _test_camera(tmp_path, monkeypatch, tiles=()):
     """A made-up camera TEST_fw1.00 in data/ of the test's own, its MENUS, the made-up tree TREE on this computer, and
-    the given Movie Main tiles; returns schema_update."""
-    import schema_update as S
+    the given Movie Main tiles; returns definition_update."""
+    import definition_update as S
     key = "TEST_fw1.00"
     data = tmp_path / "data"
     (data / key).mkdir(parents=True)
@@ -828,7 +828,7 @@ def _icon_camera(tmp_path, monkeypatch, hand_places, icons, dial_first=False):
     """A made-up camera whose Setup tab has two Custom Key/Dial Set. rows (a still camera's icon, a movie camera's) in
     Operation Customize, a Fn Menu Settings row there, and two more Custom Key/Dial Set. rows in Dial Customize, after
     them (or before them: `dial_first`, a later scan's order); its HAND_PLACES and ROW_ICONS as given; returns
-    (schema_update, the definition)."""
+    (definition_update, the definition)."""
     S = _test_camera(tmp_path, monkeypatch)
     key = "TEST_fw1.00"
     hand = tmp_path / "data" / key / f"hand_tables_{key}.json"
@@ -1058,7 +1058,7 @@ def test_from_data_writes_the_menus_from_the_tables_and_the_tree(tmp_path, monke
     hand tables becomes camera.menus, each placed setting gets its row_menus from the tree's menus, and a HAND_PLACES
     row places its record in every menu that has the row; with no MENUS table there is no camera.menus and no
     row_menus, the places as they were."""
-    import schema_update as S
+    import definition_update as S
     key = "TEST_fw1.00"
     data = tmp_path / "data"
     (data / key).mkdir(parents=True)
@@ -1284,7 +1284,7 @@ def test_the_writer_stops_on_records_of_one_row_with_overlapping_menus(tmp_path,
     """Through from_data: two records of one name in one place, one placed by its proofs (in the Still menu alone: Movie
     and S&Q never read the rows under Exposure Std. Adjust) and one by a row given by hand (in every menu with the top
     row), would show the row twice in the Still menu: the write stops, naming both records."""
-    import schema_update as S
+    import definition_update as S
     key = "TEST_fw1.00"
     data = tmp_path / "data"
     (data / key).mkdir(parents=True)

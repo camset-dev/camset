@@ -205,18 +205,18 @@ def test_set_row_finds_the_glued_lit_bar_on_its_first_pass(ms):
 
 def maps(tmp_path, monkeypatch) -> None:
     """A made-up pass 1 map (a Stills File Format list, STILLS) and a Movie crawl's map (File Format the movie
-    formats), where pass3_run and framepos_run's mode_map find them."""
+    formats), where unblock_run and framepos_run's mode_map find them."""
     import json
 
     import framepos_run
-    import pass3_run
+    import unblock_run
     for run, name, labels in (("kit2_pass1", "map_all.json", STILLS), ("kit2_crawl_movie", "map.json", MOVIE)):
         (tmp_path / run).mkdir()
         (tmp_path / run / name).write_text(json.dumps({"rows": [
             {"path": ["File Format"], "kind": "list", "options": [{"index": i, "label": x} for i, x in enumerate(labels)]}]}),
             encoding="utf-8")
-    monkeypatch.setattr(pass3_run, "RUN_ROOT", tmp_path)
-    monkeypatch.setattr(pass3_run, "PASS1", tmp_path / "kit2_pass1")
+    monkeypatch.setattr(unblock_run, "RUN_ROOT", tmp_path)
+    monkeypatch.setattr(unblock_run, "PASS1", tmp_path / "kit2_pass1")
     monkeypatch.setattr(framepos_run.paths, "run_root", lambda *a, **k: tmp_path)
 
 

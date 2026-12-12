@@ -36,7 +36,7 @@ SCHEMA_CHECKS = (
     ("schemas/settings-reset.schema.json", "data/*/settings_reset_*_fw*.json"),
     ("schemas/hand-tables.schema.json", "data/*/hand_tables_*_fw*.json"),
     ("schemas/coverage-seen.schema.json", "data/*/seen_*_fw*.json"),
-    ("schemas/pass2-scope.schema.json", "data/pass2_scope_template.json"),
+    ("schemas/scope.schema.json", "data/scope_template.json"),
 )
 
 

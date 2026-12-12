@@ -1034,7 +1034,7 @@ def test_main_proves_a_slider_over_a_picture_where_the_reader_outvotes_ocr_and_s
     reader asked about those frames only (and at each OK, for the line's second reading); 9's line is read by the marker
     and keeps OCR's reading as "ocr_outvoted", the others carry none. The report credits 9 to two readers, the marker and
     the vision model, which is what read it on that frame."""
-    import pass2_report as R
+    import proof_report as R
     S = scale_run_module()
     cam = picture_slider_cam(12)
     monkeypatch.setattr(S, "masked_lines", scale_ocr(value_lines=lambda b: ["92"] if cam.truth[cam.frame.path] == 9
@@ -2738,10 +2738,10 @@ def report_line(label, index, changes, **kw):
 
 
 def test_the_report_credits_no_line_the_camera_did_not_apply():
-    """kit/pass2_report.py: the option's applied proof stays its latest beside a later refused or grey line (rows_of);
+    """kit/proof_report.py: the option's applied proof stays its latest beside a later refused or grey line (rows_of);
     neither is credited (credited, values_of, record_runs, record_allowances), and a number field's refusal, which says
     what the camera kept, is credited as before."""
-    import pass2_report as R
+    import proof_report as R
     on = report_line("On", 1, [{"key": "global:0x0101", "before": 0, "after": 1}], allowance="the owner allowed On")
     refused = {**OLD_REFUSED, "allowance": "the owner allowed it"}
     grey = {**GREY_LINE, "index": 1, "label": "On"}
@@ -2758,7 +2758,7 @@ def test_the_report_credits_no_line_the_camera_did_not_apply():
 def test_a_grey_line_is_no_step_of_the_carried_over_sequence():
     """carried_over: A writes the two records, a grey option of the row is skipped, C keeps A's value of one record while
     the other moves: C's kept value is carried over (not C's), as it is without the grey line between them."""
-    import pass2_report as R
+    import proof_report as R
     a = report_line("A", 0, [{"key": "global:0x0101", "before": 0, "after": 1}, {"key": "global:0x0103", "before": 0,
                                                                                  "after": 1}])
     grey = {**GREY_LINE, "index": 1, "label": "B", "chosen_frame": "00011_c.png"}
@@ -2771,7 +2771,7 @@ def test_a_grey_line_is_no_step_of_the_carried_over_sequence():
 
 
 def test_the_report_lists_what_was_not_applied_and_how():
-    import pass2_report as R
+    import proof_report as R
     assert R.not_applied_entry(GREY_LINE) == {"label": "Off", "index": 0, "how": "greyed as drawn",
                                               "blocker": {"row": "Alpha"}, "reason_from": "notice"}
     tried = {**OLD_REFUSED, "greyed": "drawn", "entered": "for its reason", "changes": [], "blocker": {"row": "Alpha"},
@@ -2802,7 +2802,7 @@ def test_an_option_only_the_reader_called_grey_is_no_refusal_for_the_writer_the_
     camera refused, still does all three."""
     import json
 
-    import schema_update as SU
+    import definition_update as SU
     import test_coverage as T
     from camkit import coverage
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
@@ -2824,11 +2824,11 @@ def test_an_option_only_the_reader_called_grey_is_no_refusal_for_the_writer_the_
 
 
 def test_the_writer_reads_a_grey_lines_blocker_and_credits_no_refused_diff(tmp_path):
-    """kit/schema_update.py: the grey line's option is blocked with its row's blocker in the camera's own sentence (the
+    """kit/definition_update.py: the grey line's option is blocked with its row's blocker in the camera's own sentence (the
     row alone, never a value); a refused line's diff names no record the row went through."""
     import json
 
-    import schema_update as SU
+    import definition_update as SU
     (tmp_path / "proofs.jsonl").write_text(json.dumps(GREY_LINE) + "\n", encoding="utf-8")
     assert SU.blocked(tmp_path)["Bravo"] == [("Off", "This operation or setting not available as follows Alpha")]
     assert not SU.proved_rows([OLD_REFUSED]) and SU.proved_rows([report_line("On", 1, [{"key": "global:0x0101",

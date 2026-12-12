@@ -288,7 +288,7 @@ def walked_key(row: str, t: dict, page: dict, it: dict) -> tuple:
 
 def walked_rows(tables: dict, name: str) -> dict:
     """{the report's row name: the walked cell, key or tile} of one screen of kit/table_walk.py's tables.json (`name`, its
-    key there), every cell the walk saw, as kit/proving/tables.py names its jobs and kit/pass2_report.py its rows
+    key there), every cell the walk saw, as kit/proving/tables.py names its jobs and kit/proof_report.py its rows
     ("<menu path> / <cell's name>": walked_cell_names, walked_key): the way from a row of the report, whose proofs
     say which record the cell writes, to the list the walk read there. {} for a screen the file does not hold."""
     t = tables.get(name) or {}
@@ -355,7 +355,7 @@ def cell_options(proofs: list, tables: dict | None) -> tuple:
     whose place is the line's own "cell" [x, y], the place the guard, so two cells whose readings clean to one name are
     never one, nor is a cell another walk put elsewhere. A line no walked cell matches (no table file, or none at its
     place) keeps its own reading, cleaned (table_row_label), with its place after it ("... @x,y"): a name of its own,
-    never merged with another cell's, and returned with why, for the report to say (pass2_report). A line of another
+    never merged with another cell's, and returned with why, for the report to say (proof_report). A line of another
     kind, a Fn Menu tile, a key, or a cell named by its place ("... @x,y") stays as it was."""
     def cell(r):
         return r.get("kind") == "table" and r.get("screen", "table") == "table" and isinstance(r.get("option"), str) \

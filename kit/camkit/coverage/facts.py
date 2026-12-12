@@ -141,7 +141,7 @@ def blocker_of(text, labels) -> dict | None:
     return {"remote": REMOTE} if safety.NOTICE_REMOTE.search(t) else None
 
 
-# a registration's proof line (kit/pass2_report.py's MIRROR_KIND: memreg_run.py, framepos_run.py --zone-grid,
+# a registration's proof line (kit/proof_report.py's MIRROR_KIND: memreg_run.py, framepos_run.py --zone-grid,
 # customshoot_values.py --follow): one not applied says the record did not follow the registration, never that the
 # camera refused an option, so it is no "proof_refused" and no "greyed" fact
 MIRROR_KIND = "registration mirror"
@@ -150,7 +150,7 @@ MIRROR_KIND = "registration mirror"
 def reader_alone(p: dict) -> bool:
     """A proof line of an option only the second reader called grey, the camera never asked: written greyed as drawn
     with "greyed_by" "reader" and no notice of its own (proving.greyed: skipped with no key, its row's reason read on
-    another option). No refusal the camera gave, so no blocker is taken from it (here, proof_refused; schema_update's
+    another option). No refusal the camera gave, so no blocker is taken from it (here, proof_refused; definition_update's
     blocked) and it is no grey truth (kit/tools/reader_census.py's line_grey): the option stays open, as nobody tried
     it. One rule for the three."""
     return p.get("greyed") == "drawn" and p.get("greyed_by") == "reader" and not p.get("notice")

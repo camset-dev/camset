@@ -329,7 +329,7 @@ def add_skip_argument(ap, crawl: bool = False) -> None:
                         help="leave out the rows the coverage ledger has settled (docs/decisions/0023), each said in "
                              "one line; without it every row is opened as ever and the ledger's word on each is only "
                              "printed. The crawl's map.json then has holes where it skipped: a crawl meant to build "
-                             "pass 1's map must not skip (kit/pass1_map.py refuses such a crawl for kit2_pass1)")
+                             "pass 1's map must not skip (kit/crawl_map.py refuses such a crawl for kit2_pass1)")
     else:
         ap.add_argument("--skip-settled", action="store_true",
                         help="leave out a list or dialog row whose every planned option the coverage ledger has "
@@ -571,7 +571,7 @@ class CrawlGate:
                 _say(f"no coverage ledger ({'; '.join(why)}): nothing is settled, no row is skipped")
             elif self.skipping:
                 _say("--skip-settled: a row the ledger has settled is not opened, and this crawl's map.json has a hole "
-                     "there (kit/pass1_map.py refuses such a crawl for pass 1's map)")
+                     "there (kit/crawl_map.py refuses such a crawl for pass 1's map)")
         except (Exception, SystemExit) as e:    # noqa: BLE001
             self.led = None
             _failed("crawl_run.py's gate", e)

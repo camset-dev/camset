@@ -416,7 +416,7 @@ def arguments(argv=None):
 
 def not_offered(fails, path, name: str, frame: str) -> None:
     """A box not offered in this state, said and written to the run's failures (`fails`) as prove_run writes a row the
-    camera would not open: "blocked" (camkit.coverage: greyed in state; pass2_report: a row the camera would not open,
+    camera would not open: "blocked" (camkit.coverage: greyed in state; proof_report: a row the camera would not open,
     until a later proof of it), its path the box's proofs' (the row's, then the box's name)."""
     where = " > ".join([*path, name])
     print(f"{where}: {NOT_OFFERED} ({frame})", flush=True)

@@ -45,7 +45,7 @@ Then per area: MENU, Focus Area by the page scan, the carousel's option (Down/Up
 (Right/Left: the Spot sizes, Custom 1-3, the Tracking areas; kit2_axes/axes.json's values), OK, which closes the menu;
 a download (before-<area>), the menu lock's wait, Fn held 1500 ms on the shooting screen (Link.press with Fn allowed:
 safety.GUARDED_INPUTS), the message's wait, a download (after-<area>), the diff, and one proof line in the run's
-proofs.jsonl, the run marked as one of the camera's proof runs (camkit.runs.PROOF_RUN), which kit/pass2_report.py reads
+proofs.jsonl, the run marked as one of the camera's proof runs (camkit.runs.PROOF_RUN), which kit/proof_report.py reads
 beside the main run:
     {"path": [MENU], "kind": "list", "index": <the area's code>, "label": <the area>, "via", "dat", "base",
      "expected": [{"key", "value"}], "changes": <the registered records' changes>, "side_effects": [keys],
@@ -53,7 +53,7 @@ beside the main run:
 tagged with the context ("Switch V/H AF Area Off", and --context). A hold that changed nothing is recorded not applied,
 never as a proof. A non-Tracking option's hold also copies the live Tracking start area, the camera's own setting and no
 code of that option: those records are side effects, kept by key only (the downloads hold them), named whether the copy
-changed them or not, so the report never credits what they held to the area (pass2_report.side_named); so is any other
+changed them or not, so the report never credits what they held to the area (proof_report.side_named); so is any other
 record the hold changed that the plan does not expect. At the end the start
 file goes back on and is checked (exit EXIT_UNRESTORED when it did not take), which also puts the setup back.
 
@@ -787,7 +787,7 @@ def drive_single(cam, cycle, model):
     step, its words kept in the run's events.jsonl (kept_notice), never printed."""
     from camkit import ocr
     from mode_switch import find, text
-    from pass3_run import labels_of
+    from unblock_run import labels_of
     from prove_run import Failed
     from proving.screens import carousel_text, main_name, option_key, vlm_option
     labels, kind = labels_of([DRIVE_ROW])
@@ -993,7 +993,7 @@ def prove(a, doc: dict, todo: list, focus: bool, drive: bool, context: str, allo
     from camkit.runs import Run, mark_proof_run
     from camkit import camset
     from mode_switch import MAY_OPEN
-    from pass3_run import labels_of
+    from unblock_run import labels_of
     from prove_run import AXES, Failed, held_value
     from runner import close_screen, load_scan, proofs_file, prover_session
     labels, kind = labels_of([ROW])
@@ -1073,7 +1073,7 @@ def discover(a, focus: bool, drive: bool, allowance: str, probes: list | None = 
     from camkit.frames import eyes_from_config
     from camkit.runs import Run
     from mode_switch import MAY_OPEN
-    from pass3_run import labels_of
+    from unblock_run import labels_of
     from prove_run import AXES, to_shooting
     from proving.base import wait_lock
     from runner import changes_of, load_scan, prover_session
@@ -1191,7 +1191,7 @@ def main(argv=None) -> int:
     sets = [step_name(k, w) for k, w in setup_steps(a.grip, focus, drive, dials=available_dials())]
     print(f"{len(todo)} areas to register ({ORIENTATIONS[a.grip]}; context {context!r}; run {a.run}):", flush=True)
     try:
-        from pass3_run import labels_of
+        from unblock_run import labels_of
         from prove_run import AXES
         labels, _ = labels_of([ROW])
         axes = {o: info for o, info in read_json(AXES).get(ROW, {}).items() if len(info["values"]) > 1}

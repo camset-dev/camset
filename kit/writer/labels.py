@@ -6,7 +6,7 @@ import re
 import unicodedata
 
 from camkit import placement
-from pass2_report import close, cut_words
+from proof_report import close, cut_words
 
 LATIN = str.maketrans("СсАаЕеОоРрТтНМВК", "CcAaEeOoPpTtHMBK")
 
@@ -86,7 +86,7 @@ def snap(label: str, vocabulary: list) -> str:
     """A function's name read off a picker, replaced by the name the schema already uses for it
     anywhere when that is clearly the same text ("Subject Reccgnition AF", "faRegist. Face Priority"), and never one
     whose numbers differ, however alike the rest (snap never crosses a digit), one that is the reading less a word of
-    the camera's (pass2_report.cut_words: "Auto/Manual Switch" for "Av Auto/Manual Switch"), or one with another word in
+    the camera's (proof_report.cut_words: "Auto/Manual Switch" for "Av Auto/Manual Switch"), or one with another word in
     a word's place (word_swapped: "Tv Auto/Manual Switch" for it)."""
     key = lambda t: re.sub(r"[^a-z0-9★]", "", t.lower())
     digits = re.findall(r"\d+", label)
@@ -135,10 +135,10 @@ def option_prefix_out(label: str, options: set) -> str:
 def kept_source(final: str, read: str, sure: set) -> str | None:
     """The source of a picker slot's name where its own reading was not sure and its note was listed for review (the
     schema's name kept against it for the moment): None, its readers' own, where that reading agrees with the name the
-    slot ends with as pass 2's report judges a picker (pass2_report.judge_functions: no note), so that a pass over its
+    slot ends with as pass 2's report judges a picker (proof_report.judge_functions: no note), so that a pass over its
     own output, whose report holds no note there, says the same; "derived" where that name is a sure reading of the
     code on another slot of its family (`sure`: those readings, cleaned); else "schema kept"."""
-    from pass2_report import judge_functions, same_label
+    from proof_report import judge_functions, same_label
     if not judge_functions({read: 0}, {0: final})[1]:
         return None
     return "derived" if any(same_label(final, s) for s in sure) else "schema kept"
@@ -206,7 +206,7 @@ def family_name(names: dict, reads: dict) -> str:
 
 
 # the exposure modes' names and the letters a mode dial and older names give them: photography's own words, no
-# camera's (a value still named by its letter beside the names takes the name: schema_update)
+# camera's (a value still named by its letter beside the names takes the name: definition_update)
 MODE_LETTERS = {"Program Auto": "P", "Aperture Priority": "A", "Shutter Priority": "S", "Manual Exposure": "M"}
 
 

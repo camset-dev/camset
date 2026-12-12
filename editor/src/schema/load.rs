@@ -495,7 +495,7 @@ impl Schema {
                     return Err(format!("needs a newer Camset Editor (definition format {n}; this one reads up to {DEFINITION_FORMAT})"));
                 }
                 Some(n) if n >= 1 && n < OLDEST_DEFINITION_FORMAT as u64 => {
-                    return Err(format!("it was made by an older mapping kit (definition format {n}), and this editor needs the newer form ({}). Ask whoever made it for a new one (if you mapped the camera yourself: run kit/schema_update.py --write)", formats_read()));
+                    return Err(format!("it was made by an older mapping kit (definition format {n}), and this editor needs the newer form ({}). Ask whoever made it for a new one (if you mapped the camera yourself: run kit/definition_update.py --write)", formats_read()));
                 }
                 Some(n) if n >= 1 => {}
                 _ => return Err(format!("its definition_format is {f}, which is not a format this editor knows (it reads {})", formats_read())),

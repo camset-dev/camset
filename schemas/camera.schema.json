@@ -2,7 +2,7 @@
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "$id": "camera.schema.json",
  "title": "Camera facts (data/<model>_fw<fw>/camera_<model>_fw<fw>.json, a definition's camera section)",
- "description": "Camera-specific facts the editor reads, the file's container among them (docs/decisions/0020): edited in data/<model>_fw<fw>/camera_<model>_fw<fw>.json, copied into the definition (editor/definitions/<model>_fw<fw>.json) by kit/schema_update.py. Every key but the required ones is optional: a definition without one words things plainly or hides what it drives.",
+ "description": "Camera-specific facts the editor reads, the file's container among them (docs/decisions/0020): edited in data/<model>_fw<fw>/camera_<model>_fw<fw>.json, copied into the definition (editor/definitions/<model>_fw<fw>.json) by kit/definition_update.py. Every key but the required ones is optional: a definition without one words things plainly or hides what it drives.",
  "type": "object",
  "required": [
   "model",
@@ -273,7 +273,7 @@
      "description": "The mode each of its values means, named as memory_sets.modes names the modes (\"Stills\", \"Movie\", \"S&Q\", \"Time-lapse\")."
     }
    },
-   "description": "The mode of the live settings, as the definition's copy_for needs it to check a file: the live record that says the mode the file was saved in, and the mode each of its values means. A memory set's mode is the one memory_sets.modes lists it under. kit/schema_update.py checks it against the camera's downloads with the copies (kit/writer/copies.py) at every write: in each section, a setting with copies equals the copy for that section's mode (docs/DATA_CONTRACTS.md, \"A value kept in more than one record\"). It decides nothing of what follows an edit."
+   "description": "The mode of the live settings, as the definition's copy_for needs it to check a file: the live record that says the mode the file was saved in, and the mode each of its values means. A memory set's mode is the one memory_sets.modes lists it under. kit/definition_update.py checks it against the camera's downloads with the copies (kit/writer/copies.py) at every write: in each section, a setting with copies equals the copy for that section's mode (docs/DATA_CONTRACTS.md, \"A value kept in more than one record\"). It decides nothing of what follows an edit."
   },
   "mirrors": {
    "type": "array",

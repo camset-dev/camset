@@ -9,7 +9,7 @@ cell's tick ("checkgrid"); the cell's name is the subtitle over the grid (OCR), 
 labels before Enter. Down from the grid reaches the buttons; OK is the left one. The screen after OK is read by
 proving.commit.after_ok: a cell the camera will not untick ("Item not selected.", a refusal) is recorded as refused, and
 an information notice is closed with MENU, the visit applied (any notice was a refusal). Proofs go to
-runs/<model>_fw<fw>/kit2_pass2/proofs.jsonl as kind "checklist", so the report and schema_update read them unchanged;
+runs/<model>_fw<fw>/kit2_pass2/proofs.jsonl as kind "checklist", so the report and definition_update read them unchanged;
 the start file goes back on at the end and is checked.
 """
 import argparse

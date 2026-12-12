@@ -18,7 +18,7 @@ import afreg_run  # noqa: E402
 import framepos_run  # noqa: E402
 import memreg_run  # noqa: E402
 from mode_switch import MAY_OPEN, find, open_menu  # noqa: E402
-import pass3_run  # noqa: E402
+import unblock_run  # noqa: E402
 from prove_run import AXES, Failed, bar_text, info_notice_ok  # noqa: E402
 from runner import (  # noqa: E402
     LATEST_SCAN,
@@ -160,8 +160,11 @@ def _peek_memory_expected(scan_dir: Path, run: Run, allow, slot: str) -> frozens
 
 
 def _menu_context_scope(run: Run) -> dict:
-    p = run.root / "kit2_pass1" / "pass2_scope_draft.json"
-    return read_json(p) if p.is_file() else {}
+    for name in ("scope_draft.json", "pass2_scope_draft.json"):
+        p = run.root / "kit2_pass1" / name
+        if p.is_file():
+            return read_json(p)
+    return {}
 
 
 def _prepare_focus_continuous(cam, cycle, model, say) -> None:
@@ -252,7 +255,7 @@ def run_last_left(a, run: Run, say) -> list[dict]:
     """Prove `Spot size when Spot was last left` and `Tracking start area when Tracking was last left`."""
     scan_dir = in_mode(a.scan, a.in_mode)
     cycle, model = load_scan(scan_dir)
-    labels, kind = pass3_run.labels_of([afreg_run.ROW])
+    labels, kind = unblock_run.labels_of([afreg_run.ROW])
     if kind != "dialog" or not labels:
         raise Failed(f"{afreg_run.ROW}: no Focus Area carousel in {scan_dir.name}")
     axes_doc = read_json(AXES) if Path(AXES).is_file() else {}
@@ -390,7 +393,7 @@ def _set_focus_for_magnifier(cam, cycle, model, say) -> None:
         except Exception as exc:  # noqa: BLE001
             say(f"note: focus dial step skipped ({exc})")
     try:
-        fm_labels, _ = pass3_run.labels_of([afreg_run.FOCUS_ROW])
+        fm_labels, _ = unblock_run.labels_of([afreg_run.FOCUS_ROW])
     except SystemExit:
         fm_labels = []
     choice = pick_magnifier_focus_option(fm_labels) or "Manual Focus"

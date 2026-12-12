@@ -7,13 +7,13 @@ six commands and a bless, in an order kept in people's heads).
 Each step is a kit command of its own, run in turn with this Python and the camera (--camera, CAMSET_CAMERA or
 private/config.json: camkit.paths), its output shown as it prints it:
 
-  1. kit/pass2_report.py                  pass 2's report (it writes its report.json in the run folder, as always)
-  2. kit/schema_update.py                 the writer as a look, which ends on its gate line ("gate: N open questions
+  1. kit/proof_report.py                  pass 2's report (it writes its report.json in the run folder, as always)
+  2. kit/definition_update.py                 the writer as a look, which ends on its gate line ("gate: N open questions
                                           in the report, every one accepted ..."); without --write the rebuild ends
                                           here, and nothing of the definition, its evidence, the docs, the leads, the
                                           ledger or the editor's golden menu is written
   with --write, instead of 2:
-  2. kit/schema_update.py --write         the definition and its private evidence, written again until a write
+  2. kit/definition_update.py --write         the definition and its private evidence, written again until a write
                                           changes neither (nor the reset file), at most WRITES times, pass 2's report
                                           made again before each further write: a record first named in a write is
                                           still "new" in the report that write read, and its proofs are credited by
@@ -49,9 +49,9 @@ from camkit import ROOT, datafiles, definitions, paths  # noqa: E402
 WRITES = 3                  # the write run until it changes nothing, at most this many times
 # each step's command, from the repository's root (argv: the camera passed on to each)
 COMMANDS = {
-    "report": ["kit/pass2_report.py"],
-    "look": ["kit/schema_update.py"],
-    "write": ["kit/schema_update.py", "--write"],
+    "report": ["kit/proof_report.py"],
+    "look": ["kit/definition_update.py"],
+    "write": ["kit/definition_update.py", "--write"],
     "docs": ["kit/tools/build_docs.py", "--no-viewer"],
     "leads": ["kit/tools/leads.py", "--write"],
     "coverage": ["kit/tools/coverage.py", "--write"],

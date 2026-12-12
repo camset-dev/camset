@@ -1,10 +1,10 @@
 """Offline tests of kit/tools/build_docs.py: a commit never rewrites a definition (editor/definitions/*.json).
 
-Before 2026-11-05 the pre-commit hook ran build_docs.py, which ran kit/schema_update.py --write wherever
+Before 2026-11-05 the pre-commit hook ran build_docs.py, which ran kit/definition_update.py --write wherever
 runs/kit2_pass2/report.json existed, so a contributor mapping a second camera under that run name rewrote the a1 II's
-definition from their own proofs on every commit. Now only --write-schema writes a definition, and the hook never
+definition from their own proofs on every commit. Now only --write-definition writes a definition, and the hook never
 passes it; the runs are under their camera's folder (runs/<model>_fw<fw>/, camkit.paths), and since definitions are
-files per model and firmware (2026-11-06, docs/decisions/0019) --write-schema writes the active camera's own
+files per model and firmware (2026-11-06, docs/decisions/0019) --write-definition writes the active camera's own
 definition, never another's; --definitions brings every definition's parts from data/ up to date, and the hook never
 passes it either. The viewer is built from the active camera's runs alone.
 """
@@ -31,9 +31,9 @@ def test_the_hook_never_writes_the_definition():
     hooks = hook_entries()
     assert "build_docs.py" in hooks["build-generated"]
     for hook, entry in hooks.items():
-        assert "--write-schema" not in entry, hook
+        assert "--write-definition" not in entry, hook
         assert "--definitions" not in entry, hook
-        assert "schema_update" not in entry, hook
+        assert "definition_update" not in entry, hook
 
 
 @pytest.fixture
@@ -61,35 +61,35 @@ def clone(tmp_path, own_runs, monkeypatch):
 
 def test_build_docs_writes_the_definition_only_when_asked(clone, tmp_path, monkeypatch):
     """With the a1 II's runs and that camera active, the plain build leaves every definition alone;
-    --write-schema runs schema_update --write, for that camera."""
+    --write-definition runs definition_update --write, for that camera."""
     monkeypatch.setenv("CAMSET_CAMERA", A1)
     build_docs.main(["--no-viewer"])
-    assert not any("schema_update.py" in " ".join(c) for c, _ in clone)
-    build_docs.main(["--no-viewer", "--write-schema"])
-    assert [c[1:] for c, _ in clone] == [[str(tmp_path / "kit" / "schema_update.py"), "--write"]]
-    assert clone[0] == ([sys.executable, str(tmp_path / "kit" / "schema_update.py"), "--write"], A1)
+    assert not any("definition_update.py" in " ".join(c) for c, _ in clone)
+    build_docs.main(["--no-viewer", "--write-definition"])
+    assert [c[1:] for c, _ in clone] == [[str(tmp_path / "kit" / "definition_update.py"), "--write"]]
+    assert clone[0] == ([sys.executable, str(tmp_path / "kit" / "definition_update.py"), "--write"], A1)
 
 
 def test_another_camera_writes_its_own_definition(clone, own_runs, monkeypatch, capsys):
-    """A second camera active, with proof runs of its own: --write-schema runs schema_update --write for that camera,
+    """A second camera active, with proof runs of its own: --write-definition runs definition_update --write for that camera,
     which writes its own definition (editor/definitions/ILCE-7M5_fw1.00.json) and never the a1 II's; the viewer is
     built from that camera's runs, not the a1 II's."""
     (own_runs / "ILCE-7M5_fw1.00" / "kit2_pass2").mkdir(parents=True)
     (own_runs / "ILCE-7M5_fw1.00" / "kit2_pass2" / "report.json").write_text("{}", encoding="utf-8")
     monkeypatch.setenv("CAMSET_CAMERA", "ILCE-7M5_fw1.00")
-    build_docs.main(["--write-schema"])
-    assert [env for c, env in clone if "schema_update.py" in " ".join(c)] == ["ILCE-7M5_fw1.00"]
+    build_docs.main(["--write-definition"])
+    assert [env for c, env in clone if "definition_update.py" in " ".join(c)] == ["ILCE-7M5_fw1.00"]
     assert "wrote editor/definitions/ILCE-7M5_fw1.00.json" in capsys.readouterr().out
     assert [env for c, env in clone if "proof_viewer.py" in " ".join(c)] == ["ILCE-7M5_fw1.00"]
 
 
 def test_definitions_brings_every_definition_up_to_date_from_data(clone, monkeypatch, capsys):
-    """--definitions runs schema_update --from-data --write (no runs needed); the plain build never does."""
+    """--definitions runs definition_update --from-data --write (no runs needed); the plain build never does."""
     monkeypatch.delenv("CAMSET_CAMERA")
     build_docs.main(["--no-viewer"])
     assert not clone
     build_docs.main(["--no-viewer", "--definitions"])
-    assert [c[0][1:] for c in clone] == [[str(build_docs.ROOT / "kit" / "schema_update.py"), "--from-data", "--write"]]
+    assert [c[0][1:] for c in clone] == [[str(build_docs.ROOT / "kit" / "definition_update.py"), "--from-data", "--write"]]
 
 
 def test_the_viewer_is_built_for_the_active_camera(clone, own_runs, monkeypatch, capsys):

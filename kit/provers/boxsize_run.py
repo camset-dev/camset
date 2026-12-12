@@ -887,7 +887,7 @@ def body(s, a, run, hdmi, cycle, model, labels, axes, index, recs, rule, t, r, t
 def session_parts(a, doc: dict, box: str) -> tuple:
     """(labels, axes, route of the box, route of its Tracking form or None, its plan entry) from pass 1's map and the axis
     walk; exits where they do not name the box once."""
-    from pass3_run import labels_of
+    from unblock_run import labels_of
     from prove_run import AXES
     labels, kind = labels_of([F.ROW])
     if kind != "dialog":

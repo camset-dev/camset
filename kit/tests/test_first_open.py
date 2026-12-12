@@ -36,10 +36,10 @@ def scope(own_runs, monkeypatch):
 
     def write(*decisions):
         pass1.mkdir(parents=True, exist_ok=True)
-        f = pass1 / "pass2_scope_draft.json"
+        f = pass1 / "scope_draft.json"
         f.write_text(json.dumps({"prove": [], "exclude": {}, "decisions": list(decisions)}), encoding="utf-8")
         return f
-    write.file = pass1 / "pass2_scope_draft.json"
+    write.file = pass1 / "scope_draft.json"
     return write
 
 
@@ -104,7 +104,7 @@ def test_a_pipe_cannot_answer_owner_statement(own_runs):
     r = subprocess.run([sys.executable, str(ROOT / "kit" / "tools" / "owner_statement.py"), "cards"], input="blank\n",
                        capture_output=True, text=True, timeout=60)
     assert r.returncode != 0 and ("no terminal" in r.stderr or "agent" in r.stderr)
-    assert not (own_runs / TEST_CAMERA / "kit2_pass1" / "pass2_scope_draft.json").exists()
+    assert not (own_runs / TEST_CAMERA / "kit2_pass1" / "scope_draft.json").exists()
 
 
 # ------------------------------------------------------------------------------------------- seen opened on a body
@@ -889,8 +889,8 @@ def test_crawl_from_menu_hands_the_coverage_gate_the_first_opens_hold_and_counts
     assert "1 rows not seen opened on this body were skipped" in capsys.readouterr().out
 
 
-def test_pass1_map_keeps_the_mapping_of_a_row_a_later_lap_only_skipped(own_runs, capsys):
-    import pass1_map
+def test_crawl_map_keeps_the_mapping_of_a_row_a_later_lap_only_skipped(own_runs, capsys):
+    import crawl_map
     run = own_runs / TEST_CAMERA / "kit2_pass1"
     run.mkdir(parents=True)
     kept = {"path": ["Zoom"], "kind": "list", "options": [{"index": 0, "label": "On", "source": "ocr", "frame": "f"}]}
@@ -899,7 +899,7 @@ def test_pass1_map_keeps_the_mapping_of_a_row_a_later_lap_only_skipped(own_runs,
                                                    "ocr": "Off", "agreed": True}) + "\n", encoding="utf-8")
     (run / "rows.jsonl").write_text(json.dumps({"label": "Zoom", "outcome": f"{SKIPPED} (no statement)"}) + "\n",
                                     encoding="utf-8")
-    got = pass1_map.main(["kit2_pass1", "--own"])
+    got = crawl_map.main(["kit2_pass1", "--own"])
     assert [r["path"] for r in got["rows"]] == [["Grid"], ["Zoom"]] and "1 rows skipped as not seen" in capsys.readouterr().out
 
 

@@ -1,6 +1,6 @@
 {
   "$schema": "../../schemas/camera.schema.json",
-  "_comment": "Camera-specific facts the editor reads from its definition's \"camera\" section (editor/definitions/ILCE-1M2_fw4.00.json). Edit them here: kit/schema_update.py copies this file there whenever it writes the definition. Record ids are decimal numbers, but picture_profile_in_use's and personal_records', which only the kit reads, are hex strings as its record keys write them; the offsets in \"file\" are hex strings, as the docs write them (docs/decisions/0020).",
+  "_comment": "Camera-specific facts the editor reads from its definition's \"camera\" section (editor/definitions/ILCE-1M2_fw4.00.json). Edit them here: kit/definition_update.py copies this file there whenever it writes the definition. Record ids are decimal numbers, but picture_profile_in_use's and personal_records', which only the kit reads, are hex strings as its record keys write them; the offsets in \"file\" are hex strings, as the docs write them (docs/decisions/0020).",
   "model": "ILCE-1M2",
   "display_name": "α1 II",
   "section_counts": [

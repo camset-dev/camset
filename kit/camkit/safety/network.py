@@ -626,7 +626,7 @@ def identity_screen(text) -> str | None:
 
 # The notices the kit knows a greyed row answers Right with (camkit.crawl keeps one for a Wi-Fi or Bluetooth setting a
 # network decision opened: notice_kept), each its whole text once folded, spacing as one space and the OK button left
-# out: the camera's "This function is currently disabled." (kit/schema_update.py DISABLED_RE) and "This operation or
+# out: the camera's "This function is currently disabled." (kit/definition_update.py DISABLED_RE) and "This operation or
 # setting not available."; and the blocker form (_NOTICE_FOLLOWS), "... not available as follows" and, after it, the
 # setting that blocks it with its value (kit/proving/screens.py refuse_or_fail), of whose part after "as follows" only
 # the row label is kept, where it is a row label the kit knows, alone or with a value it knows for that row

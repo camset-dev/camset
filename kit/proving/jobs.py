@@ -90,7 +90,7 @@ def scope_file() -> dict:
     """The reviewed scope; a fresh machine, or a new camera, has none yet (runs/ is not versioned): the template's
     exclusions."""
     reviewed = reviewed_scope()
-    return read_json(reviewed if reviewed.exists() else ROOT / "data" / "pass2_scope_template.json")
+    return read_json(reviewed if reviewed.exists() else ROOT / "data" / "scope_template.json")
 
 
 def osd_group(scope: dict) -> set:
@@ -255,7 +255,7 @@ EVERY_MAX = 64          # --every proves a number scale in full up to this many 
 def every_value(todo: list) -> list:
     """--every: side lists and number fields proved at every value instead of the lowest, middle and highest, where
     the scale has EVERY_MAX values or fewer. The three samples and the straight line through them stand for the
-    values between (pass2_report's "linear"); proving a few scales in full checks that the line holds at every step
+    values between (proof_report's "linear"); proving a few scales in full checks that the line holds at every step
     of its family of encodings, with the sampling kept for the rest."""
     for j in todo:
         if j["kind"] == "sidelist" and len(j["values"]) <= EVERY_MAX:

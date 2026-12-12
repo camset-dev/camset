@@ -223,6 +223,6 @@ def test_row_options_reads_definition_path_returned_by_active(tmp_path, monkeypa
         encoding="utf-8",
     )
     monkeypatch.setattr(definitions, "active", lambda: def_path)
-    monkeypatch.setattr(memreg_extras_run.pass3_run, "labels_of", lambda p: (_ for _ in ()).throw(SystemExit(1)))
+    monkeypatch.setattr(memreg_extras_run.unblock_run, "labels_of", lambda p: (_ for _ in ()).throw(SystemExit(1)))
     opts, kind = memreg_extras_run.resolve_row_labels(["Color Space"], run_root=tmp_path / "empty")
     assert opts == ["sRGB", "AdobeRGB"] and kind == "list"

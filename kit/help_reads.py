@@ -9,7 +9,7 @@ where they differ, the second vision reader decides by agreeing with one of them
 agreement the first vision reader's text is used and the frame is listed for review.
 
 Results: runs/<model>_fw<fw>/kit2_help/help_reads.jsonl (the camera's runs, camkit.paths), one line per guide (its
-first frame), which schema_update uses for the text. Answers are cached (runs/<model>_fw<fw>/_cache/vlm), so a rerun
+first frame), which definition_update uses for the text. Answers are cached (runs/<model>_fw<fw>/_cache/vlm), so a rerun
 after more walking asks only the new frames. A help run folder a --network run marked (camkit.vlm.LOCAL_MARKER) is
 read by local readers only (camkit.vlm.local_only_runs).
 """

@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from camkit import ROOT, camset, datafiles, definitions, paths  # noqa: E402
 from writer import hand_evidence, hand_tables  # noqa: E402
 # imported before any test points the kit at a data folder of its own: it binds the a1 II's tables as it is imported
-import schema_update  # noqa: E402,F401
+import definition_update  # noqa: E402,F401
 from test_plain_hand_tables import Cam, rec  # noqa: E402
 
 A1 = paths.A1II
@@ -261,7 +261,7 @@ def a1_written(tmp_path_factory):
     import shutil
 
     from test_definitions import A1_PROOFS, A1_REPORT, a1_run
-    import schema_update as S
+    import definition_update as S
     tmp = tmp_path_factory.mktemp("ordered_a1")
     with pytest.MonkeyPatch.context() as mp:
         shutil.copytree(ROOT / "data" / A1, tmp / "data" / A1)
@@ -278,7 +278,7 @@ def a1_written(tmp_path_factory):
                                       {**e, "evidence": {f: "made up" for f in ("lower_moves_upper", "upper_moves_lower")
                                                          if e.get(f)}}
                                       for k, e in S.LIMIT_PAIRS.items()})
-        mp.setattr(sys, "argv", ["schema_update.py", "--write", "--force"])
+        mp.setattr(sys, "argv", ["definition_update.py", "--write", "--force"])
         said = io.StringIO()
         with contextlib.redirect_stdout(said):
             S.main()

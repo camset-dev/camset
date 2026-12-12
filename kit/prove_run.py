@@ -3,7 +3,7 @@
     .venv/bin/python -u kit/prove_run.py --rows "Lens Compensation > Shading Comp." [--rows ...] [--limit N]
 
 Jobs come from pass 1's map (kit2_pass1/map_all.json in the camera's runs/<model>_fw<fw>/, camkit.paths), limited
-to the reviewed scope (kit2_pass1/pass2_scope_draft.json, "prove"). List rows and carousels' main options so far.
+to the reviewed scope (kit2_pass1/scope_draft.json, "prove"). List rows and carousels' main options so far.
 
 Per row: open the list and read which option the cursor opened on (the saved value). Proofs start
 at the option after it and wrap round, so the last proof is the starting value and the row ends as
@@ -66,7 +66,7 @@ the row; the phrase accounting for all of the notice but 10 letters or digits; n
 nothing never-open, of identity or credentials; one button line, OK, lit; no other line naming a button, a choice or an
 action, or on or below the OK's band), and each proof line carries "info_ok": {"row", "passed", "frame"}; a notice it
 refuses fails the row with nothing pressed on it. A row with no map row of its own is mapped first:
-kit/crawl_run.py --start-label ROW --limit 1 --info-ok ..., then pass1_labels.py, tiebreak.py and pass1_map.py --own,
+kit/crawl_run.py --start-label ROW --limit 1 --info-ok ..., then crawl_labels.py, tiebreak.py and crawl_map.py --own,
 and --map that map. For checklist and table jobs (a table's or Custom Key/Dial Set.'s first-time screen, "Don't show
 this again." and OK, read as no known kind: proving.screens.notice_before), not with --network or --help-text.
 
@@ -478,7 +478,7 @@ def display_proof(job: dict, ocr_text: str, vlm_text: str, base_path: Path, held
     """A single-option list's proof line, kind "list" with "proof": "display": the option's label, as the map has it,
     and both readings of the screen (the OCR and the vision model must both name it), and the values its row's records
     hold in the download the proof starts from ("held", [{"key", "value"}]), which is "dat" and "base" both: nothing
-    is chosen, so nothing changes. kit/pass2_report.py takes each held value as the one that label writes."""
+    is chosen, so nothing changes. kit/proof_report.py takes each held value as the one that label writes."""
     label = job["labels"][0]
     for reader, t in (("OCR", ocr_text), ("the vision model", vlm_text)):
         if not _matches(t, [label]):
@@ -1439,7 +1439,7 @@ def _run_main(a, network, allowance, sets, body):
         if a.run == "kit2_pass2":
             sys.exit("--help-text writes no proofs: give it its own --run (kit2_help)")
         todo = [j for j in todo if j["kind"] in ("list", "dialog", "submenu")]
-    # the attempts prove_run finished: a cut-short attempt's proofs are left out of the report (pass2_report's
+    # the attempts prove_run finished: a cut-short attempt's proofs are left out of the report (proof_report's
     # unfinished), so its options are made again rather than skipped (the Still Fn tile's two cut passes and a dial
     # cell stopped by the STOP file)
     complete = {x["attempt"] for x in jsonl.read(run.dir / "attempts.jsonl") if x.get("complete")}

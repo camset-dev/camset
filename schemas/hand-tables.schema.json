@@ -2,7 +2,7 @@
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "$id": "hand-tables.schema.json",
  "title": "Hand tables (data/<model>_fw<firmware>/hand_tables_<model>_fw<firmware>.json)",
- "description": "What the mapping of one model and firmware found by hand about the camera, and the rules the writer applies to its definition: setting metadata overrides (SETTING_OVERRIDES), grey-out rules (GREY_RULES), records the menus never write (NEW_RECORDS, NEW_LIKE), hand-proved records (HAND_PROOFS), value names no proof can give, the pickers whose lists were walked whole, the values the menus never offer, the copies the camera keeps and the switches that keep a family's copies apart, the limits it keeps in order, how far each focus frame can travel, and why a record cannot be proved. Public, and the same for every owner of that model and firmware who maps it: written and edited by hand, never by a kit step. kit/writer/hand_tables.py reads it for kit/schema_update.py, and a camera without the file has every table empty. How, when, in which run and from which state each hand fact was proved is the mapper's evidence: kept in private/evidence/<model>_fw<firmware>.hand.json and put back into the tables as the kit reads them (kit/writer/hand_evidence.py, docs/decisions/0016), so no entry here carries a run, a day, a hand proof's values or the owner's word. Every table is optional. kit/schema_update.py applies them to the camera's definition: both passes read SETTING_OVERRIDES, GREY_RULES, NEW_RECORDS, NEW_LIKE, NEW_WHOLE_LABELS, HAND_PROOFS, CAROUSEL, VALUE_FIXES, EXTRA_VALUES, KEEP_LABELS, PICKER_LISTS, NOT_OFFERED, VIDEO_SYSTEM_VALUES, COPIES, COPY_MODES, COPY_MODES_UNKNOWN, KEEPS_APART, LIMIT_PAIRS, FRAME_TRAVEL, UNPROVED, CONTEXT_WORDS, MENUS, HAND_PLACES, ROW_ICONS, SCREEN_PANES, NEW_CHECK_NAMES, DEFERRED_WRITE_NOTES, HOLD_EV_SCALES, CUSTOM_SHOOT_COPIES, CUSTOM_SHOOT_BRACKETS, ISO_TABLE, LABEL_FIXES, GROUP_NAMES, MY_MENU_ROW, MY_MENU_EMPTY, SHOOT_MODE_RECORDS, ORIENTED (kit/writer/hand_facts.py), every comparison of a row's name reads ROW_NAMES on every camera (kit/camkit/row_names.py), and kit/provers/framepos_run.py reads FRAME_STEPS.",
+ "description": "What the mapping of one model and firmware found by hand about the camera, and the rules the writer applies to its definition: setting metadata overrides (SETTING_OVERRIDES), grey-out rules (GREY_RULES), records the menus never write (NEW_RECORDS, NEW_LIKE), hand-proved records (HAND_PROOFS), value names no proof can give, the pickers whose lists were walked whole, the values the menus never offer, the copies the camera keeps and the switches that keep a family's copies apart, the limits it keeps in order, how far each focus frame can travel, and why a record cannot be proved. Public, and the same for every owner of that model and firmware who maps it: written and edited by hand, never by a kit step. kit/writer/hand_tables.py reads it for kit/definition_update.py, and a camera without the file has every table empty. How, when, in which run and from which state each hand fact was proved is the mapper's evidence: kept in private/evidence/<model>_fw<firmware>.hand.json and put back into the tables as the kit reads them (kit/writer/hand_evidence.py, docs/decisions/0016), so no entry here carries a run, a day, a hand proof's values or the owner's word. Every table is optional. kit/definition_update.py applies them to the camera's definition: both passes read SETTING_OVERRIDES, GREY_RULES, NEW_RECORDS, NEW_LIKE, NEW_WHOLE_LABELS, HAND_PROOFS, CAROUSEL, VALUE_FIXES, EXTRA_VALUES, KEEP_LABELS, PICKER_LISTS, NOT_OFFERED, VIDEO_SYSTEM_VALUES, COPIES, COPY_MODES, COPY_MODES_UNKNOWN, KEEPS_APART, LIMIT_PAIRS, FRAME_TRAVEL, UNPROVED, CONTEXT_WORDS, MENUS, HAND_PLACES, ROW_ICONS, SCREEN_PANES, NEW_CHECK_NAMES, DEFERRED_WRITE_NOTES, HOLD_EV_SCALES, CUSTOM_SHOOT_COPIES, CUSTOM_SHOOT_BRACKETS, ISO_TABLE, LABEL_FIXES, GROUP_NAMES, MY_MENU_ROW, MY_MENU_EMPTY, SHOOT_MODE_RECORDS, ORIENTED (kit/writer/hand_facts.py), every comparison of a row's name reads ROW_NAMES on every camera (kit/camkit/row_names.py), and kit/provers/framepos_run.py reads FRAME_STEPS.",
  "type": "object",
  "required": [
   "camera"
@@ -115,7 +115,7 @@
   },
   "SIDE_EFFECTS": {
    "type": "object",
-   "description": "Records a row's options move as a side effect, by key, and the row they move with (its name as the pass-2 report writes it, matched from the start: \"Custom Key/Dial Set.\" covers every key of the table): no value of that row's options, so kit/pass2_report.py never credits them to it, and a value carried over in one is left to this rule. On the ILCE-7RM5 nine records' last copies ([3]) go back to their default the first time a session reassigns any key. No pass of the writer reads it.",
+   "description": "Records a row's options move as a side effect, by key, and the row they move with (its name as the pass-2 report writes it, matched from the start: \"Custom Key/Dial Set.\" covers every key of the table): no value of that row's options, so kit/proof_report.py never credits them to it, and a value carried over in one is left to this rule. On the ILCE-7RM5 nine records' last copies ([3]) go back to their default the first time a session reassigns any key. No pass of the writer reads it.",
    "propertyNames": {
     "$ref": "#/$defs/key"
    },
@@ -260,7 +260,7 @@
     "type": "string",
     "minLength": 1,
     "pattern": ".*\\S",
-    "description": "The slip exactly as the old crawl wrote it: the name is looked up whole (schema_update.py), so it holds the words it is to find, spaces and all, but never nothing."
+    "description": "The slip exactly as the old crawl wrote it: the name is looked up whole (definition_update.py), so it holds the words it is to find, spaces and all, but never nothing."
    },
    "additionalProperties": {
     "type": "string",
@@ -277,7 +277,7 @@
     "type": "string",
     "minLength": 1,
     "pattern": ".*\\S",
-    "description": "The name as it was read, looked up whole (schema_update.py): it holds the reading it is to mend, and never nothing."
+    "description": "The name as it was read, looked up whole (definition_update.py): it holds the reading it is to mend, and never nothing."
    },
    "additionalProperties": {
     "type": "string",
@@ -323,7 +323,7 @@
      "$ref": "#/$defs/key"
     }
    },
-   "description": "By shooting family, the records whose values that family's Shoot Mode carousel describes. Each family names at least one record: schema_update.py reads the list to give each of those records the carousel screen's text for the matching value, so a family naming none gets nothing."
+   "description": "By shooting family, the records whose values that family's Shoot Mode carousel describes. Each family names at least one record: definition_update.py reads the list to give each of those records the carousel screen's text for the matching value, so a family naming none gets nothing."
   },
   "PICKER_LISTS": {
    "type": "object",

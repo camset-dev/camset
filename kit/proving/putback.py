@@ -1,6 +1,6 @@
 """What a row's put-back may leave differing from its start without failing: records the camera keeps once an
 earlier option set them, a saved value the list does not offer, and copies of a checklist box's tick written from
-the first save on. The session's upload puts them back; kit/pass2_report.py reads the notes (attempts.jsonl)."""
+the first save on. The session's upload puts them back; kit/proof_report.py reads the notes (attempts.jsonl)."""
 
 
 def put_back_leftovers(changes: list, history: list) -> dict | None:

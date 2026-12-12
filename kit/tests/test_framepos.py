@@ -612,13 +612,13 @@ def test_list_prints_the_plan_and_a_run_needs_the_owners_word_for_camera_set_mem
     """--list prints the plan, the setup and the registration's leftovers note, touching no camera. Camera Set. Memory
     is a never-open action row: a run without --allow naming it stops before anything connects, and --allow never
     names Initialize."""
-    import pass3_run
+    import unblock_run
 
     def no_map(path):
         raise SystemExit("no pass 1 map")
     monkeypatch.setattr(F, "read_json", lambda path: made_up_doc())
     monkeypatch.setattr(F.definitions, "active", lambda *a, **k: "none.json")
-    monkeypatch.setattr(pass3_run, "labels_of", no_map)          # whichever map another test left pointed at
+    monkeypatch.setattr(unblock_run, "labels_of", no_map)          # whichever map another test left pointed at
     monkeypatch.setattr(F, "prove", lambda *a, **k: pytest.fail("no camera in a test"))
     assert F.main(["--list", "--areas", "Zone,Tracking: Spot M"]) == 0
     out = capsys.readouterr().out
@@ -637,13 +637,13 @@ def test_list_prints_the_plan_and_a_run_needs_the_owners_word_for_camera_set_mem
 def test_list_names_frame_move_amt_in_the_setup_and_the_run_carries_it(capsys, monkeypatch):
     """--frame-move-amt Large is set through the menu with the other setup rows, named in the context, and says how the
     step a press takes is read; a run hands it to prove; leave (the default) sets nothing."""
-    import pass3_run
+    import unblock_run
 
     def no_map(path):
         raise SystemExit("no pass 1 map")
     monkeypatch.setattr(F, "read_json", lambda path: made_up_doc())
     monkeypatch.setattr(F.definitions, "active", lambda *a, **k: "none.json")
-    monkeypatch.setattr(pass3_run, "labels_of", no_map)
+    monkeypatch.setattr(unblock_run, "labels_of", no_map)
     called = []
     monkeypatch.setattr(F, "prove", lambda *a, **k: called.append((a, k)) or 0)
     assert F.main(["--list", "--areas", "Spot: M", "--frame-move-amt", "Large"]) == 0
@@ -669,13 +669,13 @@ def test_list_with_moves_names_them_and_reads_the_step_on_their_axes_only(capsys
     goes back Left 1, a zone keeps its own, and the step line names the axes the moves are on (X over 1 Right press,
     no Y); a run hands the moves to prove in the plan; a bad value, or a plan of zones alone, stops before anything
     connects."""
-    import pass3_run
+    import unblock_run
 
     def no_map(path):
         raise SystemExit("no pass 1 map")
     monkeypatch.setattr(F, "read_json", lambda path: made_up_doc())
     monkeypatch.setattr(F.definitions, "active", lambda *a, **k: "none.json")
-    monkeypatch.setattr(pass3_run, "labels_of", no_map)
+    monkeypatch.setattr(unblock_run, "labels_of", no_map)
     called = []
     monkeypatch.setattr(F, "prove", lambda *a, **k: called.append((a, k)) or 0)
     assert F.main(["--list", "--areas", "Custom 1", "--frame-move-amt", "Large", "--moves", "Right 1"]) == 0
@@ -707,13 +707,13 @@ def test_list_with_moves_names_them_and_reads_the_step_on_their_axes_only(capsys
 def test_moves_without_the_check_back_say_nothing_tells_whether_the_frame_stayed_clear(capsys, monkeypatch):
     """--moves with --no-check-back is taken, with one plain line: without the check-back nothing tells whether the
     moves kept the frame clear of the limit of its travel. Without --moves, or with the check-back, no such line."""
-    import pass3_run
+    import unblock_run
 
     def no_map(path):
         raise SystemExit("no pass 1 map")
     monkeypatch.setattr(F, "read_json", lambda path: made_up_doc())
     monkeypatch.setattr(F.definitions, "active", lambda *a, **k: "none.json")
-    monkeypatch.setattr(pass3_run, "labels_of", no_map)
+    monkeypatch.setattr(unblock_run, "labels_of", no_map)
     said = ("--moves with --no-check-back: without the check-back nothing tells whether the moves kept the frame clear "
             "of the limit of its travel")
     assert F.main(["--list", "--areas", "Custom 1", "--moves", "Right 1", "--no-check-back"]) == 0
@@ -886,13 +886,13 @@ def test_an_unconfirmed_place_writes_no_proof_line_and_applies_nothing(tmp_path)
 
 def test_a_run_opens_no_never_open_row_but_camera_set_memory(monkeypatch):
     """--allow naming any other row stops the run before anything connects, as memreg_run's does."""
-    import pass3_run
+    import unblock_run
 
     def no_map(path):
         raise SystemExit("no pass 1 map")
     monkeypatch.setattr(F, "read_json", lambda path: made_up_doc())
     monkeypatch.setattr(F.definitions, "active", lambda *a, **k: "none.json")
-    monkeypatch.setattr(pass3_run, "labels_of", no_map)
+    monkeypatch.setattr(unblock_run, "labels_of", no_map)
     called = []
     monkeypatch.setattr(F, "prove", lambda *a, **k: called.append(a[-1]) or 0)
     with pytest.raises(SystemExit, match="opens no never-open row but Camera Set. Memory"):
@@ -903,13 +903,13 @@ def test_a_run_opens_no_never_open_row_but_camera_set_memory(monkeypatch):
 
 
 def test_list_shows_the_sweep_and_zone_grid_alone_plans_no_other_area(capsys, monkeypatch):
-    import pass3_run
+    import unblock_run
 
     def no_map(path):
         raise SystemExit("no pass 1 map")
     monkeypatch.setattr(F, "read_json", lambda path: made_up_doc())
     monkeypatch.setattr(F.definitions, "active", lambda *a, **k: "none.json")
-    monkeypatch.setattr(pass3_run, "labels_of", no_map)
+    monkeypatch.setattr(unblock_run, "labels_of", no_map)
     monkeypatch.setattr(F, "prove", lambda *a, **k: pytest.fail("no camera in a test"))
     assert F.main(["--list", "--zone-grid"]) == 0
     out = capsys.readouterr().out
@@ -950,13 +950,13 @@ def test_list_with_grip_prints_the_plan_and_the_context_with_the_grip(capsys, mo
     """--list --grip down prints the plan, the setup with Switch V/H AF Area = AF Point + AF Area and the context in
     afreg_run's words, touching no camera; the presses are the level ones, and no step a press takes is read from them
     (held vertically their directions are not taken to map onto X and Y). A run hands the grip to prove."""
-    import pass3_run
+    import unblock_run
 
     def no_map(path):
         raise SystemExit("no pass 1 map")
     monkeypatch.setattr(F, "read_json", lambda path: made_up_doc())
     monkeypatch.setattr(F.definitions, "active", lambda *a, **k: "none.json")
-    monkeypatch.setattr(pass3_run, "labels_of", no_map)
+    monkeypatch.setattr(unblock_run, "labels_of", no_map)
     called = []
     monkeypatch.setattr(F, "prove", lambda *a, **k: called.append((a, k)) or 0)
     assert F.main(["--list", "--areas", "Zone,Custom 1", "--grip", "down"]) == 0
@@ -1047,11 +1047,11 @@ def test_zone_grid_with_grip_level_is_refused_and_held_vertically_is_planned(mon
     connects. Held vertically (--grip down or up) the sweep is planned: the grip's setup (AF Point + AF Area) with Circ.
     of Focus Point set so the zone stops at an edge, what each registration writes, and the run handed the grip. A plan
     that would open Drive Mode's chooser held vertically (a Tracking area) needs --drive-mode leave."""
-    import pass3_run
+    import unblock_run
 
     def no_map(path):
         raise SystemExit("no pass 1 map")
-    monkeypatch.setattr(pass3_run, "labels_of", no_map)
+    monkeypatch.setattr(unblock_run, "labels_of", no_map)
     monkeypatch.setattr(F, "read_json", lambda path: edges_doc())
     monkeypatch.setattr(F.definitions, "active", lambda *a, **k: "none.json")
     called = []
@@ -1327,14 +1327,14 @@ def test_list_with_grip_level_prints_the_context_and_the_plan(capsys, monkeypatc
     """--list --grip level: the context "Switch V/H AF Area = AF Point + AF Area, camera level", the setup putting the
     row on AF Point + AF Area and the level plan; no camera. No record is checked for how the camera is held, with any
     grip: the a1 II has none (0x04e2, once taken for one, held the same however the camera was held)."""
-    import pass3_run
+    import unblock_run
 
     def no_map(path):
         raise SystemExit("no pass 1 map")
     doc = {"settings": list(grip_index().values())}
     monkeypatch.setattr(F, "read_json", lambda path: doc)
     monkeypatch.setattr(F.definitions, "active", lambda *a, **k: "none.json")
-    monkeypatch.setattr(pass3_run, "labels_of", no_map)
+    monkeypatch.setattr(unblock_run, "labels_of", no_map)
     monkeypatch.setattr(F, "prove", lambda *a, **k: pytest.fail("no camera in a test"))
     assert F.main(["--list", "--areas", "Zone,Custom 1", "--grip", "level"]) == 0
     out = capsys.readouterr().out
@@ -1505,11 +1505,11 @@ def test_held_vertically_the_display_decides_how_screens_are_read_and_the_contex
 
 
 def test_a_grip_proof_counts_for_the_orientation_it_names_whatever_vertical_display_was():
-    """The report's row for a grip run's proof (pass2_report.row_name: the path, then the context in brackets) is read
-    by the hand tables' ORIENTED pattern (kit/schema_update.py's notes on which orientation writes a record) as the
+    """The report's row for a grip run's proof (proof_report.row_name: the path, then the context in brackets) is read
+    by the hand tables' ORIENTED pattern (kit/definition_update.py's notes on which orientation writes a record) as the
     grip it names, with Vertical Display On or Off in the context as without it; a run with no grip names none."""
     import afreg_run
-    from pass2_report import row_name
+    from proof_report import row_name
     oriented = hand_tables.load(paths.A1II, evidence=False).ORIENTED
     for grip, words in (("level", "level"), ("down", "grip down"), ("up", "grip up")):
         for vertical in (None, "On", "Off"):
@@ -2230,13 +2230,13 @@ def test_list_with_edges_plans_every_movable_area_but_the_zones_and_sets_the_fra
     Circ. of Focus Point set to Does Not Circulate and AF Frame Move Amt to Standard through the menu first, both
     checked in the download after the setup, the registrations an area and how long the sweep should take; its own run
     folder. No camera."""
-    import pass3_run
+    import unblock_run
 
     def no_map(path):
         raise SystemExit("no pass 1 map")
     monkeypatch.setattr(F, "read_json", lambda path: edges_doc())
     monkeypatch.setattr(F.definitions, "active", lambda *a, **k: "none.json")
-    monkeypatch.setattr(pass3_run, "labels_of", no_map)
+    monkeypatch.setattr(unblock_run, "labels_of", no_map)
     called = []
     monkeypatch.setattr(F, "prove", lambda *a, **k: called.append((a, k)) or 0)
     assert F.main(["--list", "--edges"]) == 0
@@ -2300,11 +2300,11 @@ def test_list_with_put_back_plans_the_frames_the_run_left_held_as_it_held_them(c
     RUN held the camera (its lines' grip), under Standard with Circ. of Focus Point set, to its start registration in
     RUN by name; its own run folder. A line whose start no press reaches is said and left out. A run hands the session
     the grip, Standard and the plans; nothing to put back says so."""
-    import pass3_run
+    import unblock_run
 
     def no_map(path):
         raise SystemExit("no pass 1 map")
-    monkeypatch.setattr(pass3_run, "labels_of", no_map)
+    monkeypatch.setattr(unblock_run, "labels_of", no_map)
     called = []
     monkeypatch.setattr(F, "prove", lambda *a, **k: called.append((a, k)) or 0)
     back = dict(spot_xl_line(), area="Custom 1", code=109, back={"same": True})
@@ -2332,11 +2332,11 @@ def test_list_with_put_back_plans_the_frames_the_run_left_held_as_it_held_them(c
 def test_list_with_put_back_or_the_zone_grid_reaches_no_camera(no_camera, capsys, monkeypatch, tmp_path):
     """--list --put-back RUN and --list --zone-grid print their plans and send nothing, with or without the owner's word:
     no link, no session, no eyes, no run folder (the no_camera guard), and prove is never reached."""
-    import pass3_run
+    import unblock_run
 
     def no_map(path):
         raise SystemExit("no pass 1 map")
-    monkeypatch.setattr(pass3_run, "labels_of", no_map)
+    monkeypatch.setattr(unblock_run, "labels_of", no_map)
     monkeypatch.setattr(F, "prove", lambda *a, **k: pytest.fail("prove reached under --list"))
     run = put_back_run(tmp_path, monkeypatch, spot_xl_line())
     for words in ([], ["--allow", "Camera Set. Memory"]):
@@ -2929,7 +2929,7 @@ def test_prove_leaves_the_registered_sets_records_out_of_the_restore_check(monke
 
     import camkit.frames
     import camkit.runs
-    import pass3_run
+    import unblock_run
     import runner
     seen, maps = [], []
 
@@ -2941,7 +2941,7 @@ def test_prove_leaves_the_registered_sets_records_out_of_the_restore_check(monke
     monkeypatch.setattr(runner, "load_scan", lambda scan: (None, None))
     monkeypatch.setattr(camkit.runs, "Run", lambda name: SimpleNamespace(dir=tmp_path))
     monkeypatch.setattr(camkit.frames, "eyes_from_config", lambda run: None)
-    monkeypatch.setattr(pass3_run, "labels_of", lambda path, mp=None: maps.append(mp) or (MOVIE_CAROUSEL, "dialog"))
+    monkeypatch.setattr(unblock_run, "labels_of", lambda path, mp=None: maps.append(mp) or (MOVIE_CAROUSEL, "dialog"))
     monkeypatch.setattr(F, "read_json", lambda path: {"Focus Area": CAROUSEL_AXES})
     monkeypatch.setattr(F, "areas", lambda *x, **k: None)
     todo = F.edge_plan(mode_doc(), "Custom 1")

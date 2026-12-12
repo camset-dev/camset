@@ -20,7 +20,7 @@ The generated files other tools read as files stay committed (each definition's 
 compiled from the `.ksy`, the C++ safety lists), as do three lists in files written by hand (the decisions table,
 AGENTS.md's rules that are never broken, the nav's model pages): `kit/tools/build_docs.py` writes them, and the
 pre-commit hook runs it. A camera's definition is
-written only by `kit/schema_update.py --write`, never by the hook
+written only by `kit/definition_update.py --write`, never by the hook
 ([decision 19](0019-definitions-are-files-one-per-model-and-firmware.md)).
 
 | Fact | Edited in | Rendered or generated into |
@@ -54,6 +54,6 @@ lives.
 
 - A new generated file goes into `kit/tools/build_docs.py` and the pre-commit hook's list; CI's `build_docs.py
   --check` and a test (`kit/tests/test_build_docs.py`) fail when a committed one differs from what its source gives.
-- What a definition takes from `data/` alone is held to the same: `kit/schema_update.py --from-data` gives the
+- What a definition takes from `data/` alone is held to the same: `kit/definition_update.py --from-data` gives the
   committed definitions byte for byte (`kit/tests/test_definitions.py`), and `kit/tools/build_docs.py --definitions`
   brings them up to date after a camera file or help file is edited.

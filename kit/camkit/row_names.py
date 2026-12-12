@@ -5,8 +5,8 @@ path and the camera's own, labels from the top-level row with " > " between ({"P
 the label (page_model's icon_vote and camkit.crawl.icon_entry read it right of the icon since); the proof lines,
 crawls, seen records and walk patterns written before keep their names (nobody edits a run's line), and every
 comparison of a row's name exactly goes through here, so the older name and the camera's are one row: camkit.first_open's
-seen keys, kit/prove_run.py's --rows, kit/pass1_map.py's map, kit/tools/menu_tree.py, camkit.placement, the hand tables'
-walk patterns (writer/offered.py), the definition's proof rows (writer/proofs.menu_row), kit/pass2_report.py's row
+seen keys, kit/prove_run.py's --rows, kit/crawl_map.py's map, kit/tools/menu_tree.py, camkit.placement, the hand tables'
+walk patterns (writer/offered.py), the definition's proof rows (writer/proofs.menu_row), kit/proof_report.py's row
 names, kit/tools/proof_viewer.py and kit/tools/leads.py. No safety check ever sees a renamed name: the never-open list,
 the look lap's lists and its "seen" judge a row under the label the camera draws now (camkit.first_open.Seen.
 seen_as_drawn).

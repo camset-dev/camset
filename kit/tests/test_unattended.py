@@ -1071,7 +1071,7 @@ def test_unattended_body_agnostic_mode_switch_map_own_preflight_order_and_single
         allow_battery=True, high_temp=True,
     )
     assert "preflight.py" in multi_fresh["steps"][0]["run"][0]
-    mv_crawl = next(s["run"] for s in multi_fresh["steps"] if "pass1_map.py" in s["run"][0] and "movie" in " ".join(s["run"]))
+    mv_crawl = next(s["run"] for s in multi_fresh["steps"] if "crawl_map.py" in s["run"][0] and "movie" in " ".join(s["run"]))
     mv_prove = next(s["run"] for s in multi_fresh["steps"] if "prove_run.py" in s["run"][0] and "--map" in s["run"])
     assert "--own" in mv_crawl
     assert "kit2_crawl_movie/map.json" in mv_prove and "--full" in mv_prove

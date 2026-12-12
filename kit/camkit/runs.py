@@ -20,8 +20,8 @@ from pathlib import Path
 from . import jsonl, paths
 
 _NUMBERED = re.compile(r"^(\d{5,})_")          # five digits, more past 99999
-MAIN_RUN = "kit2_pass2"         # the camera's main proof run, which kit/schema_update.py writes the definition from
-# a run folder holding this file is one of the camera's proof runs: kit/pass2_report.py reads its proofs.jsonl beside the
+MAIN_RUN = "kit2_pass2"         # the camera's main proof run, which kit/definition_update.py writes the definition from
+# a run folder holding this file is one of the camera's proof runs: kit/proof_report.py reads its proofs.jsonl beside the
 # main run's (mark_proof_run). A prover that keeps its proofs in a run of its own writes it (kit/provers/afreg_run.py,
 # filter_run.py --run); a run made to check the kit never holds it, and removing it takes a run out of the report
 PROOF_RUN = "proof_run.json"
@@ -173,8 +173,8 @@ def private_if_marked(*places) -> list:
     """The run folders among `places` (each a run folder, or a file or folder inside one, looked for up to the runs
     folder) that a --network or --owner run marked (camkit.vlm.LOCAL_MARKER, NO_READER_MARKER: camkit.vlm.marked_runs),
     each made owner-only now (tighten_folder) and the process's umask set to 0077 (private_umask), as Run.make_private
-    makes a private run's own: every file a tool then writes into one (kit/pass1_labels.py's options.jsonl,
-    kit/pass1_map.py's map.json, kit/tiebreak.py's tiebreak.jsonl...) is 0600 and every folder 0700, on POSIX
+    makes a private run's own: every file a tool then writes into one (kit/crawl_labels.py's options.jsonl,
+    kit/crawl_map.py's map.json, kit/tiebreak.py's tiebreak.jsonl...) is 0600 and every folder 0700, on POSIX
     (options.jsonl was written 0644 into a run folder the run had sealed owner-only). [] when none is."""
     from . import vlm
     found = vlm.marked_runs(*places)

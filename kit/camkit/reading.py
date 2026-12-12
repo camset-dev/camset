@@ -107,7 +107,7 @@ from . import ConfigMissing, match, ocr, vlm
 
 # Letters the readers return for the Latin letters they are drawn as. Every look-alike table the kit kept before is in
 # here (camkit.match's CYRILLIC and LOOKALIKES, camkit.safety's guard table, proving.screens' cell letters,
-# pass2_report's, writer.labels' and provers.boxes_run's), with a few more marked "added".
+# proof_report's, writer.labels' and provers.boxes_run's), with a few more marked "added".
 _LETTERS = {
     # Cyrillic capitals
     "\u0405": "S",   # CYRILLIC CAPITAL LETTER DZE
@@ -194,7 +194,7 @@ _MARKS = str.maketrans({
     "\u2039": "<",   # SINGLE LEFT-POINTING ANGLE QUOTATION MARK
     "\u203A": ">",   # SINGLE RIGHT-POINTING ANGLE QUOTATION MARK
 })
-# every dash a hyphen (camkit.safety's; pass2_report's scale dashes are among them, and NFKC makes the full-width
+# every dash a hyphen (camkit.safety's; proof_report's scale dashes are among them, and NFKC makes the full-width
 # hyphen-minus one): HYPHEN to HORIZONTAL BAR, MINUS SIGN, SMALL EM DASH, SMALL HYPHEN-MINUS
 _DASHES = re.compile(r"[\u2010-\u2015\u2212\uFE58\uFE63]")
 
@@ -325,7 +325,7 @@ def number_key(text) -> str:
     (never left out: "1/|25" is 1/125, not 1/25), without the plus-minus sign, OCR's double dagger for it, spacing, a
     colon or a comma not between two digits and the ASCII punctuation that is no part of a number (+ - . % / and the
     seconds mark are), so that plus-minus zero, "+-0", "+0", "-0" and "-0.0" are all "0", "+2" is "2" and "80%" is
-    "80": the rule pass2_report.scale_key(scale_clean()) gives a scale's number, which keeps no "/", no '"' and no colon
+    "80": the rule proof_report.scale_key(scale_clean()) gives a scale's number, which keeps no "/", no '"' and no colon
     ("1/250" is not "1250" here, nor "4:3" "43"). A space or a comma between two digits stays, as a point read wrong
     ("F1 1" and "F1,1" are neither F1.1 nor F11). Any other sign stays (an arrow, a star): two labels it tells apart
     are never one number."""
@@ -449,7 +449,7 @@ def said_key(text, button: bool = False) -> str:
 
 def star_key(text) -> str:
     """A reading holding the camera's rating stars as two readings of it are compared: _unring's text without spacing,
-    in lower case. Stars are counted from pixels (pass2_report.name_of), and OCR reads them as "*" or "+": two readings
+    in lower case. Stars are counted from pixels (proof_report.name_of), and OCR reads them as "*" or "+": two readings
     with stars name one thing only when this is the same, whatever else they hold."""
     return re.sub(r"\s", "", _unring(str(text or ""))).lower()
 
@@ -719,7 +719,7 @@ def agree(a, b, expect: str, choices=()) -> bool:
       button   said_key alike, a 0 read for an O ("0K" is OK); a sign or a star more or less is another button
       text     said_key alike
     A label, number or code with rating stars agrees only when both read it alike but for spacing and case, whatever
-    the choices: stars are counted from pixels (pass2_report.name_of), and OCR reads them as "*" or "+"."""
+    the choices: stars are counted from pixels (proof_report.name_of), and OCR reads them as "*" or "+"."""
     if expect not in EXPECTS:
         raise ValueError(f"expect {expect!r}: one of {', '.join(EXPECTS)}")
     ca, cb = canonical(a), canonical(b)
@@ -762,7 +762,7 @@ class Vote:
 
 def tally(votes, expect: str, choices=()) -> tuple:
     """(a Vote whose reading stands, the eyes behind it), or (None, ()): a reading stands when votes from two or more
-    independent sources name it and no reading that names something else has as many (standing, which kit/pass1_map.py
+    independent sources name it and no reading that names something else has as many (standing, which kit/crawl_map.py
     counts by too). A source votes once: two readers of one model, or one reader asked twice, are one vote, and one
     whose readings do not all agree casts none (one model reading two things is not a vote on each side). Votes stand
     together only as a group whose every two members agree (agree, with the same choices: the one predicate, so a
@@ -793,7 +793,7 @@ def family_voted(votes, model) -> bool:
 
 def standing(said: list, same, source, backs=None) -> list | None:
     """The votes behind the reading that stands, in said's order, or None: the one counting rule, camkit.reading.tally's
-    and kit/pass1_map.py's (decision 22). said: votes that each read something; same(a, b): whether two of them name
+    and kit/crawl_map.py's (decision 22). said: votes that each read something; same(a, b): whether two of them name
     the same thing; source(v): what cast it (an OCR engine, a model family, a site's check); backs(v): whether it may
     back a reading (with options: it names one), else every vote may.
       - A source whose readings do not all agree with each other casts no vote at all: one model in two builds that

@@ -14,7 +14,7 @@ report, and the proof viewer, `kit/tools/proof_viewer.py`, which shows the owner
 screens and exists only where the kit has run) stays in `runs/`, never part of the submission. What is learned goes
 into `data/<model>_fw<fw>/` ([the files and how each is made](docs/DATA_CONTRACTS.md#what-a-mapping-delivers),
 [their shapes](docs/DATA_CONTRACTS.md)), with the notes the playbook's "What you deliver" names.
-The last step is the camera's own definition: `kit/schema_update.py --write`,
+The last step is the camera's own definition: `kit/definition_update.py --write`,
 with the owner's camera the one the kit works on, writes `editor/definitions/<model>_fw<fw>.json`
 ([decision 19](docs/decisions/0019-definitions-are-files-one-per-model-and-firmware.md)), never another camera's, lean:
 how, when and in which run each thing was proved goes into `private/evidence/<model>_fw<fw>.json`, which stays with
@@ -80,7 +80,7 @@ Before running kit commands, walk a new owner (or a returning owner rechecking a
 ### 1. New mapping vs. recheck
 
 - **New model or new firmware** (`kit/tools/identify.py --camera` prints `UNKNOWN layout` or `Same model, different layout`, or only a `Draft` definition exists): follow [QUICKSTART](docs/QUICKSTART.md) steps 0 to 6, then the playbook's [section 16](docs/REMAPPING_PLAYBOOK.md#16-new-model-first-day) ("New model: first day") before Phases 1 to 6. Any existing `Draft` definition is a planning hint only, never proof ([decision 6](docs/decisions/0006-no-hand-made-settings-files.md)).
-- **Recheck or incremental update** (`identify.py --camera` prints `KNOWN`, or the owner wants to re-verify rows after a firmware tweak, kit fix, or accessory change): start from the coverage ledger (`kit/tools/leads.py --write`, `kit/tools/coverage.py --todo`) so settled work is not repeated needlessly. Reuse prior settled rows with `--skip-settled` on `kit/crawl_run.py` / `kit/prove_run.py` (or target specific rows with `--rows`, `--retry-failed`, or `--redo`), then regenerate outputs in Phase 6 (`kit/pass2_report.py`, `kit/schema_update.py`, `kit/tools/coverage.py --check`). Note: a `--skip-settled` crawl skips settled rows and produces holes for `--own`, so full Phase 1 map rebuilds omit `--skip-settled`.
+- **Recheck or incremental update** (`identify.py --camera` prints `KNOWN`, or the owner wants to re-verify rows after a firmware tweak, kit fix, or accessory change): start from the coverage ledger (`kit/tools/leads.py --write`, `kit/tools/coverage.py --todo`) so settled work is not repeated needlessly. Reuse prior settled rows with `--skip-settled` on `kit/crawl_run.py` / `kit/prove_run.py` (or target specific rows with `--rows`, `--retry-failed`, or `--redo`), then regenerate outputs in Phase 6 (`kit/proof_report.py`, `kit/definition_update.py`, `kit/tools/coverage.py --check`). Note: a `--skip-settled` crawl skips settled rows and produces holes for `--own`, so full Phase 1 map rebuilds omit `--skip-settled`.
 
 ### 2. Attendance: unattended (remote-first) vs. interactive
 
@@ -121,7 +121,7 @@ Offer these three run presets (wall-clock estimates live in [playbook section 11
 2. **Recheck or incremental update (`KNOWN` camera):**
    1. Refresh local state and check what changed or remains: `kit/tools/identify.py --camera`, `kit/tools/leads.py --write`, `kit/tools/coverage.py --todo` (plus `kit/tools/equipment_sweep.py --list` if accessory-gated rows are in scope).
    2. Run targeted or `kit/tools/unattended.py` / `kit/tools/chain.py`-batched remote steps with the chosen preset (`--skip-settled` / `--rows` / `--retry-failed` / `--sample` / `--picker-sample-k` / `--picker-sample-diff`), then hand-check any remaining `--needs hand` items one action per message.
-   3. Finish with Phase 6 (`pass2_report.py`, `schema_update.py --write`, `build_docs.py`, `coverage.py --write --check`) and verify the owner's original file is restored on the camera.
+   3. Finish with Phase 6 (`proof_report.py`, `definition_update.py --write`, `build_docs.py`, `coverage.py --write --check`) and verify the owner's original file is restored on the camera.
 
 ## Where things go
 
@@ -133,17 +133,17 @@ Offer these three run presets (wall-clock estimates live in [playbook section 11
   it; name the camera in `private/config.json` (`"camera"`) or pass `--camera <model>_fw<fw>`
   ([QUICKSTART, "Where the runs go"](docs/QUICKSTART.md#where-the-runs-go)).
 - `data/<model>_fw<fw>/`: the results.
-- `editor/definitions/<model>_fw<fw>.json`: the camera's definition, which `kit/schema_update.py --write` writes from
+- `editor/definitions/<model>_fw<fw>.json`: the camera's definition, which `kit/definition_update.py --write` writes from
   those results and the proofs.
 
 ## Sending the results back
 
 A pull request with the submission bundle: the `data/<model>_fw<fw>/` folder (with the coverage ledger's seen file,
 never the ledger itself, which `kit/tools/coverage.py --print` prints from these files), the camera's definition
-(`editor/definitions/<model>_fw<fw>.json`, as `kit/schema_update.py --write` wrote it), its record names
+(`editor/definitions/<model>_fw<fw>.json`, as `kit/definition_update.py --write` wrote it), its record names
 (`docs/formats/sony_camset_ids_<model>_fw<fw>.ksy`; [what writes them](docs/DATA_CONTRACTS.md#what-a-mapping-delivers)),
 the model's page, and pasted into the description the pass-2 report's counts and conflicts and the gate line
-`kit/schema_update.py` prints without `--write` ("gate: … open questions …"); never another camera's definition, and
+`kit/definition_update.py` prints without `--write` ("gate: … open questions …"); never another camera's definition, and
 never the evidence file (`private/evidence/`). Every commit is signed off (`git commit -s`). [CONTRIBUTING.md](CONTRIBUTING.md) says what the maintainer
 checks and what a contribution must keep; [the template](.github/PULL_REQUEST_TEMPLATE.md) holds the checklist.
 

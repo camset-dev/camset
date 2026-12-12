@@ -1,6 +1,6 @@
 """grey_in and inactive_if (camkit.grey_rules): a row the camera greys in some shooting modes whatever the file holds,
 and inactive_when's rule true only in some modes or only with a device on the HDMI socket; their shapes in the hand
-tables, the definition and the hand evidence, the writer's handling of RECORD_FIXES (a null inactive_when takes the
+tables, the definition and the hand evidence, the writer's handling of GREY_RULES (a null inactive_when takes the
 rule out, the looks never reach the definition, the fields are the tables' alone), the looks each side needs, and what
 kit/tools/check_public.py holds a definition to. Made-up entries throughout."""
 import json

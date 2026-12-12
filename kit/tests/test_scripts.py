@@ -330,15 +330,15 @@ def test_a_close_in_a_body_that_gives_up_is_an_error_the_session_restores_after(
 
 
 def test_pass_threes_restore_that_cannot_connect_exits_unrestored(monkeypatch):
-    import pass3_run
+    import unblock_run
     from camkit.link import LinkError
 
     def no_link(run):
         raise LinkError("the camera does not answer")
-    monkeypatch.setattr(pass3_run, "Link", no_link)
-    monkeypatch.setattr(pass3_run, "eyes_from_config", lambda run: FakeEyes())
+    monkeypatch.setattr(unblock_run, "Link", no_link)
+    monkeypatch.setattr(unblock_run, "eyes_from_config", lambda run: FakeEyes())
     with pytest.raises(SystemExit) as stop:
-        pass3_run.restore("run", Path("00001_p3-start.DAT"))
+        unblock_run.restore("run", Path("00001_p3-start.DAT"))
     assert stop.value.code == runner.EXIT_UNRESTORED
 
 
@@ -607,7 +607,7 @@ def test_the_restores_need_no_reader_and_no_start_check(tmp_path, monkeypatch, o
     """A restore never needs a reader (docs/decisions/0015): pass 3's restore, mode_switch --restore and --forget, and
     prove_run's start file put back with nothing left to prove never call the start check, nor do the runs that ask no
     reader (upload_check, identify, page_scan, selftest, hdmi_watch, sdk_run, sdk_set)."""
-    import pass3_run
+    import unblock_run
     import prove_run
     from camkit import reading, vlm
     from camkit.link import LinkError
@@ -620,11 +620,11 @@ def test_the_restores_need_no_reader_and_no_start_check(tmp_path, monkeypatch, o
 
     def no_link(run):
         raise LinkError("the camera does not answer")
-    for module in (pass3_run, mode_switch):
+    for module in (unblock_run, mode_switch):
         monkeypatch.setattr(module, "Link", no_link)
         monkeypatch.setattr(module, "eyes_from_config", lambda run: FakeEyes())
     with pytest.raises(SystemExit) as stop:
-        pass3_run.restore("run", Path("00001_p3-start.DAT"))
+        unblock_run.restore("run", Path("00001_p3-start.DAT"))
     assert stop.value.code == runner.EXIT_UNRESTORED
     from conftest import TEST_CAMERA
     kept = own_runs / TEST_CAMERA / "kit2_pass2" / runner.SWITCH_KEPT
@@ -653,11 +653,11 @@ def test_the_restores_need_no_reader_and_no_start_check(tmp_path, monkeypatch, o
 
 
 def test_the_batch_tools_stop_with_a_sentence_when_no_reader_fits(tmp_path, monkeypatch):
-    """The batch tools that read a run's saved frames with no camera (pass1_labels, tiebreak) stop with a sentence,
+    """The batch tools that read a run's saved frames with no camera (crawl_labels, tiebreak) stop with a sentence,
     not a traceback, when private/config.json lists no reader, before anything is read; and tiebreak, whose third
     reader is the second one listed (or the one "roles" names), says so when only one is listed."""
     import camkit
-    import pass1_labels
+    import crawl_labels
     import tiebreak
     monkeypatch.setattr(camkit, "CONFIG", tmp_path / "config.json")
     camkit.CONFIG.write_text(json.dumps({"readers": []}), encoding="utf-8")
@@ -666,10 +666,10 @@ def test_the_batch_tools_stop_with_a_sentence_when_no_reader_fits(tmp_path, monk
 
     def never(*a, **k):
         raise AssertionError("a frame was read")
-    monkeypatch.setattr(pass1_labels, "read_frames", never)
-    monkeypatch.setattr(sys, "argv", ["pass1_labels.py", str(tmp_path)])
+    monkeypatch.setattr(crawl_labels, "read_frames", never)
+    monkeypatch.setattr(sys, "argv", ["crawl_labels.py", str(tmp_path)])
     with pytest.raises(camkit.ConfigMissing, match="lists no reader"):
-        pass1_labels.main()
+        crawl_labels.main()
     monkeypatch.setattr(sys, "argv", ["tiebreak.py", str(tmp_path)])
     with pytest.raises(camkit.ConfigMissing, match="lists no reader"):
         tiebreak.main()
@@ -714,46 +714,46 @@ def test_a_prover_session_restores_when_closing_fails_too(monkeypatch, capsys):
 # ---------------------------------------------------------------- pass 3: a blocker's switch put back
 
 def test_a_blocker_whose_switch_failed_part_way_is_put_back(monkeypatch, capsys):
-    """pass3_run: a Failed after the switch applied (the second of a blocker's "first" states, a choice before
+    """unblock_run: a Failed after the switch applied (the second of a blocker's "first" states, a choice before
     to_shooting gave up) went on to the next blocker with the camera switched; only a RuntimeError was put back. Now
     every failure after the start download restores the start file, and a restore that does not check out stops."""
-    import pass3_run
+    import unblock_run
     from proving.base import Failed
     restored, switched = [], []
-    monkeypatch.setattr(pass3_run, "Link", lambda run: FakeLink(run, []))
-    monkeypatch.setattr(pass3_run, "eyes_from_config", lambda run: FakeEyes())
-    monkeypatch.setattr(pass3_run, "to_shooting", lambda link, eyes, why: None)
-    monkeypatch.setattr(pass3_run.time, "sleep", lambda s: None)
-    monkeypatch.setattr(pass3_run.camset, "read", lambda p: types.SimpleNamespace(model=models.A1II, get=lambda *a: None))
+    monkeypatch.setattr(unblock_run, "Link", lambda run: FakeLink(run, []))
+    monkeypatch.setattr(unblock_run, "eyes_from_config", lambda run: FakeEyes())
+    monkeypatch.setattr(unblock_run, "to_shooting", lambda link, eyes, why: None)
+    monkeypatch.setattr(unblock_run.time, "sleep", lambda s: None)
+    monkeypatch.setattr(unblock_run.camset, "read", lambda p: types.SimpleNamespace(model=models.A1II, get=lambda *a: None))
 
     def enter_state(link, hdmi, run, cycle, model, b):
         switched.append(b["to"])
         raise Failed("no shooting screen for after the switch after MENU and 5 minutes")
-    monkeypatch.setattr(pass3_run, "enter_state", enter_state)
-    monkeypatch.setattr(pass3_run, "restore", lambda run, start: restored.append(start.name) or 0)
+    monkeypatch.setattr(unblock_run, "enter_state", enter_state)
+    monkeypatch.setattr(unblock_run, "restore", lambda run, start: restored.append(start.name) or 0)
     blockers = [{"row": ["Drive Mode"], "to": "Continuous Shooting", "walk": "x"},
                 {"row": ["Shutter Type"], "to": "Mechanical Shutter", "walk": "y"}]
-    pass3_run.run_blockers("run", [], {}, blockers, None)
+    unblock_run.run_blockers("run", [], {}, blockers, None)
     assert switched == ["Continuous Shooting", "Mechanical Shutter"]
     assert restored == ["00001_p3-start.DAT", "00001_p3-start.DAT"]
-    monkeypatch.setattr(pass3_run, "restore", lambda run, start: restored.append(start.name) or 2)
+    monkeypatch.setattr(unblock_run, "restore", lambda run, start: restored.append(start.name) or 2)
     restored.clear()
     switched.clear()
-    pass3_run.run_blockers("run", [], {}, blockers, None)
+    unblock_run.run_blockers("run", [], {}, blockers, None)
     assert switched == ["Continuous Shooting"] and "the camera may still be switched" in capsys.readouterr().out
     # a STOP (or a first Ctrl-C) at a press of the switch: cancelled with cleanup presses, the start file put back,
     # and the run stops there, as the STOP file asks (review 1: it escaped with the switch's list still open)
     cancels = []
-    monkeypatch.setattr(pass3_run, "to_shooting", lambda link, eyes, why: cancels.append(why))
-    monkeypatch.setattr(pass3_run, "restore", lambda run, start: restored.append(start.name) or 0)
+    monkeypatch.setattr(unblock_run, "to_shooting", lambda link, eyes, why: cancels.append(why))
+    monkeypatch.setattr(unblock_run, "restore", lambda run, start: restored.append(start.name) or 0)
 
     def stopped(link, hdmi, run, cycle, model, b):
         switched.append(b["to"])
         raise StopRequested("STOP file")
-    monkeypatch.setattr(pass3_run, "enter_state", stopped)
+    monkeypatch.setattr(unblock_run, "enter_state", stopped)
     restored.clear()
     switched.clear()
-    pass3_run.run_blockers("run", [], {}, blockers, None)
+    unblock_run.run_blockers("run", [], {}, blockers, None)
     assert switched == ["Continuous Shooting"] and restored == ["00001_p3-start.DAT"]
     assert "the cancel after a stop" in cancels and "as the STOP file asks" in capsys.readouterr().out
 
@@ -792,7 +792,7 @@ def test_a_page_scan_that_stops_still_restores(monkeypatch, capsys):
 
 def test_a_frame_the_ocr_helper_cannot_read_is_named_not_taken_for_one_without_text(tmp_path, monkeypatch):
     """camkit.ocr.read now raises when the Apple helper cannot read a frame (a line carrying "error"), where the frame
-    came back without text before: one torn PNG would end pass1_labels' batch of thousands. read_frames reads the
+    came back without text before: one torn PNG would end crawl_labels' batch of thousands. read_frames reads the
     others and names the one, with the helper's reason, for the caller to record as unread."""
     from camkit import ocr
     good, bad = tmp_path / "00001_down.png", tmp_path / "00002_down.png"
@@ -821,7 +821,7 @@ def test_a_frame_the_ocr_helper_cannot_read_is_named_not_taken_for_one_without_t
                                    RuntimeError("the OCR helper could not read every frame")])
 def test_an_ocr_engine_that_cannot_run_is_not_every_frame_unread(tmp_path, monkeypatch, error):
     """An engine that will not run (its library missing, its helper missing, not one frame read) once marked every
-    frame unread, and pass1_labels and page_model wrote their files over the old ones with nothing read (review 4):
+    frame unread, and crawl_labels and page_model wrote their files over the old ones with nothing read (review 4):
     it is OcrUnavailable, and the callers stop before writing."""
     from camkit import ocr
     frames = [tmp_path / "a.png", tmp_path / "b.png"]
@@ -833,22 +833,22 @@ def test_an_ocr_engine_that_cannot_run_is_not_every_frame_unread(tmp_path, monke
         runner.read_frames(frames, "apple")
 
 
-def test_pass1_labels_and_page_model_stop_before_writing_when_the_ocr_engine_cannot_run(tmp_path, monkeypatch):
+def test_crawl_labels_and_page_model_stop_before_writing_when_the_ocr_engine_cannot_run(tmp_path, monkeypatch):
     import page_model
-    import pass1_labels
+    import crawl_labels
 
     def unavailable(paths, eng=None):
         raise runner.OcrUnavailable("the OCR helper is not there (/kit/ocr/build/ocr): build it with kit/setup.py")
     (tmp_path / "rows.jsonl").write_text(json.dumps({"label": "Drive Mode", "kind": "list", "frames": ["00001_r.png"]})
                                          + "\n", encoding="utf-8")
     (tmp_path / "options.jsonl").write_text('{"frame": "kept"}\n', encoding="utf-8")
-    monkeypatch.setattr(pass1_labels, "read_frames", unavailable)
-    monkeypatch.setattr(pass1_labels, "readers", lambda stop=False: [{}])        # a reader listed
-    monkeypatch.setattr(pass1_labels, "role", lambda name: {})
-    monkeypatch.setattr(pass1_labels, "make_reader", lambda cfg: None)
-    monkeypatch.setattr(sys, "argv", ["pass1_labels.py", str(tmp_path)])
+    monkeypatch.setattr(crawl_labels, "read_frames", unavailable)
+    monkeypatch.setattr(crawl_labels, "readers", lambda stop=False: [{}])        # a reader listed
+    monkeypatch.setattr(crawl_labels, "role", lambda name: {})
+    monkeypatch.setattr(crawl_labels, "make_reader", lambda cfg: None)
+    monkeypatch.setattr(sys, "argv", ["crawl_labels.py", str(tmp_path)])
     with pytest.raises(SystemExit, match="options.jsonl left as it is"):
-        pass1_labels.main()
+        crawl_labels.main()
     assert (tmp_path / "options.jsonl").read_text(encoding="utf-8") == '{"frame": "kept"}\n'
     (tmp_path / "scan_rekeyed.json").write_text(json.dumps([{"kind": "menu", "page": "p1", "frame": "00001_r.png"}]),
                                                 encoding="utf-8")
@@ -879,9 +879,9 @@ def test_an_engine_error_of_any_kind_leaves_one_frame_unread(tmp_path, monkeypat
 
 
 def test_the_report_is_not_made_without_proofs(tmp_path):
-    """pass2_report on a folder with no proofs.jsonl wrote an empty report over the one before (review 2)."""
+    """proof_report on a folder with no proofs.jsonl wrote an empty report over the one before (review 2)."""
     (tmp_path / "report.json").write_text('[{"row": "kept"}]', encoding="utf-8")
-    r = subprocess.run([sys.executable, str(ROOT / "kit" / "pass2_report.py"), str(tmp_path), "--no-schema"],
+    r = subprocess.run([sys.executable, str(ROOT / "kit" / "proof_report.py"), str(tmp_path), "--no-definition"],
                        capture_output=True, text=True, timeout=120)
     assert r.returncode != 0 and "no proofs.jsonl" in r.stderr
     assert (tmp_path / "report.json").read_text(encoding="utf-8") == '[{"row": "kept"}]'
@@ -966,17 +966,17 @@ def test_a_read_only_file_refused_leaves_no_temporary_file(tmp_path, monkeypatch
 
 
 def test_pass_one_steps_stop_without_their_input(tmp_path, monkeypatch):
-    """camkit.jsonl.read gives [] for a missing file, where open() stopped: pass1_labels would then write an empty
-    options.jsonl over the old one, and pass1_map an empty map over the crawl's own (review 1). Both stop and say so."""
-    import pass1_labels
-    import pass1_map
+    """camkit.jsonl.read gives [] for a missing file, where open() stopped: crawl_labels would then write an empty
+    options.jsonl over the old one, and crawl_map an empty map over the crawl's own (review 1). Both stop and say so."""
+    import crawl_labels
+    import crawl_map
     (tmp_path / "options.jsonl").write_text('{"frame": "x"}\n', encoding="utf-8")
-    monkeypatch.setattr(sys, "argv", ["pass1_labels.py", str(tmp_path)])
+    monkeypatch.setattr(sys, "argv", ["crawl_labels.py", str(tmp_path)])
     with pytest.raises(SystemExit, match="no rows.jsonl"):
-        pass1_labels.main()
+        crawl_labels.main()
     assert (tmp_path / "options.jsonl").read_text(encoding="utf-8") == '{"frame": "x"}\n'
     with pytest.raises(SystemExit, match="no options.jsonl"):
-        pass1_map.build(tmp_path / "elsewhere")
+        crawl_map.build(tmp_path / "elsewhere")
 
 
 def test_the_page_scan_loads_with_each_position_read_again(tmp_path):
@@ -1602,10 +1602,10 @@ def test_no_runner_defaults_to_a_scan_only_the_a1_ii_has():
 
 
 def test_pass3_switch_and_run_blockers_clean_up_or_hold_on_open_screen(tmp_path, monkeypatch):
-    """Wave 1 Item 6: pass3_run.switch calls cancel_to_menu and to_shooting when Failed happens after Right;
+    """Wave 1 Item 6: unblock_run.switch calls cancel_to_menu and to_shooting when Failed happens after Right;
     run_blockers attempts to_shooting and falls back to hold_for_owner if an unrestorable screen remains open."""
     sys.path.insert(1, str(ROOT / "kit"))
-    import pass3_run
+    import unblock_run
     from camkit.runs import Run
     from proving.base import Failed
 
@@ -1624,27 +1624,27 @@ def test_pass3_switch_and_run_blockers_clean_up_or_hold_on_open_screen(tmp_path,
         def cancel_to_menu(self):
             calls.append("cancel_to_menu")
 
-    monkeypatch.setattr(pass3_run, "labels_of", lambda row, mp=None: (["A", "B"], "list"))
-    monkeypatch.setattr(pass3_run, "LiveCamera", DummyCam)
-    monkeypatch.setattr(pass3_run, "same_position", lambda a, b: True)
-    monkeypatch.setattr(pass3_run, "go_to", lambda cam, cyc, model, j, r0: 0)
-    monkeypatch.setattr(pass3_run, "enter_any", lambda cam, row, d: None)
+    monkeypatch.setattr(unblock_run, "labels_of", lambda row, mp=None: (["A", "B"], "list"))
+    monkeypatch.setattr(unblock_run, "LiveCamera", DummyCam)
+    monkeypatch.setattr(unblock_run, "same_position", lambda a, b: True)
+    monkeypatch.setattr(unblock_run, "go_to", lambda cam, cyc, model, j, r0: 0)
+    monkeypatch.setattr(unblock_run, "enter_any", lambda cam, row, d: None)
     idx_seq = iter([0, 1])
-    monkeypatch.setattr(pass3_run, "option_index", lambda cam, labels, kind: next(idx_seq))
-    monkeypatch.setattr(pass3_run, "option_key", lambda s: s)
-    monkeypatch.setattr(pass3_run, "main_name", lambda s, kind=None: s)
-    monkeypatch.setattr(pass3_run, "move_to", lambda cam, c, t, n, k: None)
-    monkeypatch.setattr(pass3_run, "after_ok", lambda cam, b: (_ for _ in ()).throw(Failed("bad after ok")))
-    monkeypatch.setattr(pass3_run, "to_shooting", lambda link, hdmi, why: calls.append(("to_shooting", why)))
+    monkeypatch.setattr(unblock_run, "option_index", lambda cam, labels, kind: next(idx_seq))
+    monkeypatch.setattr(unblock_run, "option_key", lambda s: s)
+    monkeypatch.setattr(unblock_run, "main_name", lambda s, kind=None: s)
+    monkeypatch.setattr(unblock_run, "move_to", lambda cam, c, t, n, k: None)
+    monkeypatch.setattr(unblock_run, "after_ok", lambda cam, b: (_ for _ in ()).throw(Failed("bad after ok")))
+    monkeypatch.setattr(unblock_run, "to_shooting", lambda link, hdmi, why: calls.append(("to_shooting", why)))
 
     with pytest.raises(Failed, match="bad after ok"):
-        pass3_run.switch("link", "hdmi", Run("p3", root=tmp_path), [{"screen": "s"}], None, {"row": ["M", "R"], "to": "B"})
+        unblock_run.switch("link", "hdmi", Run("p3", root=tmp_path), [{"screen": "s"}], None, {"row": ["M", "R"], "to": "B"})
     assert "cancel_to_menu" in calls and ("to_shooting", "after a switch that did not finish") in calls
 
     # run_blockers: enter_state raises Failed, to_shooting fails over a dialog, hold_for_owner holds with EXIT_RESTORE_BY_HAND
     start = ROOT / "editor" / "definitions" / "ILCE-1M2_fw4.00.DAT"
     held = []
-    monkeypatch.setattr(pass3_run, "eyes_from_config", lambda r: types.SimpleNamespace(attach=lambda l: None, close=lambda: None))
+    monkeypatch.setattr(unblock_run, "eyes_from_config", lambda r: types.SimpleNamespace(attach=lambda l: None, close=lambda: None))
 
     class FakeLink:
         def __init__(self, r):
@@ -1657,18 +1657,18 @@ def test_pass3_switch_and_run_blockers_clean_up_or_hold_on_open_screen(tmp_path,
             held.append("link_exited")
             return False
 
-    monkeypatch.setattr(pass3_run, "Link", FakeLink)
-    monkeypatch.setattr(pass3_run, "session_start", lambda *a, **k: start)
-    monkeypatch.setattr(pass3_run, "enter_state", lambda *a, **k: (_ for _ in ()).throw(Failed("stuck")))
-    monkeypatch.setattr(pass3_run, "to_shooting", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("still dialog")))
-    monkeypatch.setattr(pass3_run, "restorable_now", lambda link, hdmi: (None, "reads as 'dialog'"))
+    monkeypatch.setattr(unblock_run, "Link", FakeLink)
+    monkeypatch.setattr(unblock_run, "session_start", lambda *a, **k: start)
+    monkeypatch.setattr(unblock_run, "enter_state", lambda *a, **k: (_ for _ in ()).throw(Failed("stuck")))
+    monkeypatch.setattr(unblock_run, "to_shooting", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("still dialog")))
+    monkeypatch.setattr(unblock_run, "restorable_now", lambda link, hdmi: (None, "reads as 'dialog'"))
 
     def fake_hold(link, hdmi, st, why_not):
         held.append(("hold", st, why_not))
         raise SystemExit(runner.EXIT_RESTORE_BY_HAND)
 
-    monkeypatch.setattr(pass3_run, "hold_for_owner", fake_hold)
+    monkeypatch.setattr(unblock_run, "hold_for_owner", fake_hold)
     with pytest.raises(SystemExit) as stop:
-        pass3_run.run_blockers(Run("p3", root=tmp_path), [], None, [{"row": ["M", "R"], "to": "B", "prove": ["X"]}], tmp_path / "log.jsonl")
+        unblock_run.run_blockers(Run("p3", root=tmp_path), [], None, [{"row": ["M", "R"], "to": "B", "prove": ["X"]}], tmp_path / "log.jsonl")
     assert stop.value.code == runner.EXIT_RESTORE_BY_HAND
     assert ("hold", start, "reads as 'dialog'") in held

@@ -121,7 +121,7 @@ def line(q: dict) -> str:
 def refusal(held_ones: list) -> str:
     """--write's refusal for the gaps whose missing value a start file holds, naming each setting and the ways out."""
     keys = "\n".join(f"  {q['key']:22s} {q.get('row', '')[:56]}  ({line(q)})" for q in held_ones)
-    return (f"schema_update: refused to write: {len(held_ones)} public list{'s' if len(held_ones) != 1 else ''} would "
+    return (f"definition_update: refused to write: {len(held_ones)} public list{'s' if len(held_ones) != 1 else ''} would "
             "stop one value short of a value a start file of this camera held, which tells that value "
             f"(docs/decisions/0016, 0025):\n{keys}\nClear each one: {WAYS_OUT}. --force does not write past this, nor "
             "does a ruling in the accepted file.")

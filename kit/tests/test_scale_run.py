@@ -490,9 +490,9 @@ def test_a_choice_with_a_reader_one_off_fails_or_lands_on_its_number(rig, start)
 
 def test_a_line_the_reader_alone_read_is_one_reader_in_the_report(monkeypatch):
     """A scale line whose number the reader alone read on the frame chosen holds that one answer as label, shown and
-    vlm: kit/pass2_report.py's name_of credits it to the vision model alone, never to two readers; read by OCR, the
+    vlm: kit/proof_report.py's name_of credits it to the vision model alone, never to two readers; read by OCR, the
     same line with the reader's agreeing answer is two readers, as before."""
-    import pass2_report as R
+    import proof_report as R
     from writer.proofs import reader_source
     monkeypatch.setattr(R, "ROW_NAMES", set())
     line = {"path": PATH, "kind": "list", "index": 3, "label": "6", "shown": "6", "vlm": "6", "read_by": "reader",
@@ -512,7 +512,7 @@ def test_a_scale_line_ocr_read_is_two_readers_only_when_the_vision_model_read_th
     only when the vision model's reading is the same number, cleaned and keyed as scale_run compares numbers; its word
     for a scale's end ("Fast") or the next number leaves OCR alone, "one reader (ocr)" (the writer's "one reader"). A
     line that is no scale line keeps the old rule (the map and the bar's OCR alike are two readers)."""
-    import pass2_report as R
+    import proof_report as R
     from writer.proofs import reader_source
     monkeypatch.setattr(R, "ROW_NAMES", set())
     line = {"path": PATH, "kind": "list", "index": 3, "label": "6", "shown": "6", "vlm": vlm, "read_by": "ocr",
@@ -526,7 +526,7 @@ def test_a_scale_line_ocr_read_is_two_readers_only_when_the_vision_model_read_th
 
 def test_the_prover_and_the_report_read_a_scale_number_alike():
     """scale_run walks a scale with the report's own cleaning and key (one source): the same function objects."""
-    import pass2_report as R
+    import proof_report as R
     assert S.clean is R.scale_clean and S.key is R.scale_key
 
 
@@ -606,7 +606,7 @@ def drive(monkeypatch, tmp_path):
     reader(place, i) on its i-th question. With footer, the real open_row runs (the menu's way to the row made up, its
     Right opening the scale): OCR reads `title` at the top of every scale frame and footer(frame path, place) at its
     bottom, and the reader's footer answer is sees(frame path, place). Returns the slider, the lines, those
-    pass2_report counts (unfinished), the attempts finished, what main printed and the frames the reader was asked
+    proof_report counts (unfinished), the attempts finished, what main printed and the frames the reader was asked
     about the footer. A panel slider (cam.panel), or as_panel (the row given as --panel-row), runs the real open_row
     too, OCR reading the panel's setup option and its number where a panel draws them (shown(place): the number's
     text); args go on the command line after the row (--set, --allow, --context); index is the definition's settings
@@ -617,7 +617,7 @@ def drive(monkeypatch, tmp_path):
     import io
     import time as real_time
 
-    import pass2_report as R
+    import proof_report as R
     from camkit import jsonl
 
     def run(held, ocr_reads, reader, top=4, cam=None, footer=None, sees=None, title=PATH[0], shown=str, as_panel=None,
@@ -747,7 +747,7 @@ def order(held, top=4):
 def test_main_with_the_reader_right_lands_every_ok_and_finishes_the_row(drive, held):
     """With the reader right, whatever OCR reads: every OK lands on its value, every line's label is the number on the
     frame it was chosen on, the put-back ends on the held value, and the row's attempt is finished, so every line
-    counts (pass2_report.unfinished)."""
+    counts (proof_report.unfinished)."""
     for k in range(6):
         for ocr in itertools.combinations(range(5), k):
             got = drive(held, set(ocr), lambda place, i: str(place))
@@ -767,7 +767,7 @@ def test_main_three_misreads_stop_the_row_and_none_of_its_lines_counts(drive):
     """The held 1 read as 0 where the look opens and again where the first choice opens, then a 2 read as 1 once: the
     first choice counts its way onto the 2 and takes it as the 1 (no press can tell), but the next choice opens on the
     2 where the value last chosen was the 1, and stops the row. The wrong line was written; the row's attempt never
-    finished, so none of its lines counts (pass2_report.unfinished), and no attempt is recorded."""
+    finished, so none of its lines counts (proof_report.unfinished), and no attempt is recorded."""
     seen = {"ones": 0, "twos": 0}
 
     def reader(place, i):
@@ -995,7 +995,7 @@ def test_numbers_that_step_unevenly_stop_an_ocr_only_look(rig):
 
 
 def test_the_key_of_no_reading_is_empty():
-    import pass2_report as R
+    import proof_report as R
     assert R.scale_key(None) == R.scale_clean(None) == "" and S.key("") == ""
 
 
@@ -1105,7 +1105,7 @@ def test_main_reads_a_scale_whose_numbers_the_reader_gives_in_value(drive):
     """OCR reads no number and the reader gives every one in "value", "selected" empty: the row goes on and finishes,
     every line true to its frame, read by the reader, its "vlm" the number as the reader wrote it in "value", and the
     report counts each as one reader (the vision model); an OCR-read line the reader backs through "value" is two."""
-    import pass2_report as R
+    import proof_report as R
     got = drive(1, set(), lambda place, i: {"title": PATH[0], "selected": "", "value": str(place)})
     assert "stopped" not in got.out and len(got.attempts) == 1 and got.counted == got.lines
     assert got.shown == [int(ln["label"]) for ln in got.lines] == order(1)
@@ -1201,7 +1201,7 @@ def test_zero_is_labelled_plus_minus_however_ocr_spelled_it(drive, zero):
 def test_zero_the_reader_reads_is_labelled_plus_minus(drive, said):
     """OCR reads no number at zero; the reader says "0", "±0" or "+0": the line is "±0", read by the reader, and the
     report counts it as one reader (the vision model)."""
-    import pass2_report as R
+    import proof_report as R
     cam = Slider(3, panel=True)
 
     def reader(place, i):
@@ -1645,8 +1645,8 @@ def test_scale_run_sample_linear_signed_and_fallback():
     import io
     import json
     from camkit import camset
-    import pass2_report
-    import schema_update
+    import proof_report
+    import definition_update
 
     vals = [str(n) if n < 0 else ("0" if n == 0 else f"+{n}") for n in range(-7, 8)]
     probed = []
@@ -1683,8 +1683,8 @@ def test_scale_run_sample_linear_signed_and_fallback():
     assert all(p.get("sampled") is True for p in proofs)
     opts = {str(p["index"]): {"kind": "list", "label": p["label"], "scale": True, "sampled": True} for p in proofs}
     rec_vals = {p["label"]: (p["changes"][0]["after"] if p["changes"] else 7) for p in proofs}
-    assert pass2_report.scale_verdict(opts, {"list"}, "global:0x0abc", rec_vals, None, {}) is True
-    assert schema_update.scale_number("±0") == (0.0, "")
+    assert proof_report.scale_verdict(opts, {"list"}, "global:0x0abc", rec_vals, None, {}) is True
+    assert definition_update.scale_number("±0") == (0.0, "")
 
     # Non-linear curve (jump at upper half) falls back automatically to full sweep without sampled=True
     probed_nl = []

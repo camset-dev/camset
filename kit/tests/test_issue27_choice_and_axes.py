@@ -13,13 +13,13 @@ from camkit.camset import Camset, Record  # noqa: E402
 from camkit.coverage import gates  # noqa: E402
 import axis_walk  # noqa: E402
 import crawl_run  # noqa: E402
-import pass1_labels  # noqa: E402
-import pass1_map  # noqa: E402
-import pass2_report  # noqa: E402
+import crawl_labels  # noqa: E402
+import crawl_map  # noqa: E402
+import proof_report  # noqa: E402
 import prove_run  # noqa: E402
 from proving import base, greyed, jobs, options, screens  # noqa: E402
 from provers import mode_switch  # noqa: E402
-import schema_update  # noqa: E402
+import definition_update  # noqa: E402
 
 ORANGE = (220, 100, 10)
 WHITE = (230, 230, 230)
@@ -90,7 +90,7 @@ def test_sub_radios_and_drawn_grey_on_submenu_frames():
 
 
 def test_choice_folder_crawl_map_and_proving_pipeline(tmp_path, monkeypatch):
-    """Choice+folder submenus survive Crawl -> Map -> jobs -> prove -> pass2_report alongside plain child rows."""
+    """Choice+folder submenus survive Crawl -> Map -> jobs -> prove -> proof_report alongside plain child rows."""
     import prove_run as pr
 
     img_sub, _ = _submenu_radio_img(count=3, cursor=0, selected=0)
@@ -144,10 +144,10 @@ def test_choice_folder_crawl_map_and_proving_pipeline(tmp_path, monkeypatch):
     assert s_radio["radios"] is True and s_radio["options"] == 3 and len(s_radio["frames"]) == 3
     assert "options" not in s_plain and "frames" not in s_plain
 
-    yielded = list(pass1_labels.rows_with_frames([s_radio, s_plain]))
+    yielded = list(crawl_labels.rows_with_frames([s_radio, s_plain]))
     assert [(p, len(r["frames"])) for p, r in yielded] == [(("Recognition Target",), 3)]
 
-    # pass1_map + proving.jobs emits choice job for Recognition Target
+    # crawl_map + proving.jobs emits choice job for Recognition Target
     map_dir = tmp_path / "kit2_pass1"
     map_dir.mkdir(parents=True)
     (map_dir / "options.jsonl").write_text(
@@ -161,7 +161,7 @@ def test_choice_folder_crawl_map_and_proving_pipeline(tmp_path, monkeypatch):
         encoding="utf-8",
     )
     (map_dir / "tiebreak.jsonl").write_text("", encoding="utf-8")
-    built = pass1_map.build(map_dir)
+    built = crawl_map.build(map_dir)
     assert [r["path"] for r in built["rows"]] == [["Recognition Target"]]
     assert [o["label"] for o in built["rows"][0]["options"]] == opts
 
@@ -210,18 +210,18 @@ def test_choice_folder_crawl_map_and_proving_pipeline(tmp_path, monkeypatch):
     with pytest.raises(mode_switch.Failed, match="not a list or a dialog, or a sidelist"):
         mode_switch.set_row(SwitchCam(0), [], {}, ["Custom Radio Submenu"], "Bird", lambda _m: None)
 
-    # pass2_report, schema_update, coverage.gates support "submenu"
+    # proof_report, definition_update, coverage.gates support "submenu"
     assert gates.SKIPPED_KINDS == ("list", "dialog", "submenu")
     p_put_back = {"path": ["Recognition Target"], "kind": "submenu", "index": 0, "label": "Human", "dat": "0003.DAT",
                   "base": "0001.DAT", "changes": [], "final": True}
-    assert pass2_report.put_back_only(p_put_back, {("Recognition Target", "0001.DAT"): 3}) is True
-    assert pass2_report.unfinished([{"path": ["Recognition Target"], "kind": "submenu", "index": 0, "frame": "0002.png", "changes": []}], set(), {}) == set()
+    assert proof_report.put_back_only(p_put_back, {("Recognition Target", "0001.DAT"): 3}) is True
+    assert proof_report.unfinished([{"path": ["Recognition Target"], "kind": "submenu", "index": 0, "frame": "0002.png", "changes": []}], set(), {}) == set()
     opts_map = {
         0: {"kind": "submenu", "label": "Human", "changes": [{"key": "global:0x03a3", "before": 2, "after": 0}]},
         1: {"kind": "submenu", "label": "Animal", "changes": [{"key": "global:0x03a3", "before": 0, "after": 0}]},
     }
-    assert pass2_report.two_labels_one_value(opts_map, {"global:0x03a3": {0, 1}}) != {}
-    assert pass2_report.start_lines({
+    assert proof_report.two_labels_one_value(opts_map, {"global:0x03a3": {0, 1}}) != {}
+    assert proof_report.start_lines({
         0: {"kind": "submenu", "dat": "0002.DAT", "base": "0001.DAT"},
         2: {"kind": "submenu", "dat": "0003.DAT", "base": "0001.DAT"},
     }) == {0, 2}
@@ -233,7 +233,7 @@ def test_choice_folder_crawl_map_and_proving_pipeline(tmp_path, monkeypatch):
                     "applied": False, "notice": {"text": "blocked by mode"}, "frame": "g.png"}) + "\n",
         encoding="utf-8",
     )
-    blk = schema_update.blocked(run_p)
+    blk = definition_update.blocked(run_p)
     assert blk["Recognition Target"] == [("Bird", "blocked by mode")]
     assert pr.KINDS == ("list", "dialog", "fields", "sidelist", "checklist", "submenu")
 

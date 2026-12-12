@@ -18,7 +18,7 @@ it). A chooser that is no list (Date's calendar, Folder's list of the card's fol
 left with MENU. Execute Filter, Cancel Filter and Fn (Reset Condition, a confirmation) are never pressed.
 
 --run other than the main run (kit2_pass2) marks that run as one of the camera's proof runs (camkit.runs.PROOF_RUN), so
-kit/pass2_report.py reads its proofs beside the main run's; a run made only to check the kit loses its mark by hand.
+kit/proof_report.py reads its proofs beside the main run's; a run made only to check the kit loses its mark by hand.
 
 --untick also proves each box's value 0, "Not ticked": with the box ticked (by the item's own proof just
 made, else by choosing its chooser's option in force again), the cursor goes to the box column, a download is made, Enter
@@ -706,7 +706,7 @@ def main():
     a = ap.parse_args()
     run = Run(a.run)
     if mark_proof_run(run.dir, f"kit/provers/filter_run.py --run {run.dir.name}"):
-        print(f"{run.dir.name} is marked as one of the camera's proof runs: kit/pass2_report.py reads its proofs beside "
+        print(f"{run.dir.name} is marked as one of the camera's proof runs: kit/proof_report.py reads its proofs beside "
               f"{MAIN_RUN}'s", flush=True)
     say = lambda m: print(m, flush=True)
     cycle, model = load_scan(in_mode(a.scan, a.in_mode))

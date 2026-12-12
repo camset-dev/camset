@@ -419,11 +419,11 @@ def test_the_sdk_prover_exits_unrestored_when_its_restore_does_not_check_out(mon
 
 def test_an_sdk_refusal_is_no_menu_refusal_and_a_value_without_a_code_has_an_index_of_its_own(tmp_path):
     """A set the SDK's setter refused (sdk_run's proof: via "SDK ...", applied false) says nothing of the menu, so
-    schema_update.blocked() leaves it out of what becomes menu_blocked, where a menu's refusal goes. A value the
-    definition lacks is indexed "SDK <value>", which no code is, so pass2_report's latest proof per index keeps it
+    definition_update.blocked() leaves it out of what becomes menu_blocked, where a menu's refusal goes. A value the
+    definition lacks is indexed "SDK <value>", which no code is, so proof_report's latest proof per index keeps it
     beside the option whose code was its place in the run before."""
-    import pass2_report as R
-    import schema_update as SU
+    import proof_report as R
+    import definition_update as SU
     S = sdk_run_module()
     base, dat = Path("00001_base.DAT"), Path("00002_x.DAT")
     lacking = S.proof_line("Exposure Comp.", None, "+0.7 EV", "ExposureBiasCompensation", 700, dat, base, [], False, False)
@@ -631,14 +631,14 @@ def test_the_afreg_list_with_grip_level_plans_the_horizontal_records(capsys, mon
     the level copies alone: the context says so, the plan and "missing" read the horizontal records (no vertical copy
     expected; the vertical area records are the ones judge names if they move instead), and the setup puts the row on
     AF Point + AF Area. No --grip stays as it was: Off, every orientation expected. No camera."""
-    import pass3_run
+    import unblock_run
     A = afreg_module()
 
     def no_map(path):
         raise SystemExit("no pass 1 map")
     monkeypatch.setattr(A, "read_json", lambda path: afreg_doc())
     monkeypatch.setattr(A.definitions, "active", lambda *a, **k: "none.json")
-    monkeypatch.setattr(pass3_run, "labels_of", no_map)
+    monkeypatch.setattr(unblock_run, "labels_of", no_map)
     monkeypatch.setattr(A, "prove", lambda *a, **k: pytest.fail("no camera in a test"))
     assert A.main(["--list", "--areas", "Zone,Spot: L", "--grip", "level"]) == 0
     out = capsys.readouterr().out
@@ -711,7 +711,7 @@ def afreg_run_on(monkeypatch, tmp_path, A, doc: dict, areas: str, grip, on_hold:
     import camkit.runs
     import mode_switch
     import orient_run
-    import pass3_run
+    import unblock_run
     import prove_run
     import proving.screens
     import runner
@@ -748,7 +748,7 @@ def afreg_run_on(monkeypatch, tmp_path, A, doc: dict, areas: str, grip, on_hold:
     monkeypatch.setattr(A, "read_json", lambda path: {})                     # the axis walk: no axis
     monkeypatch.setattr(A, "choose_level", choose_level)
     monkeypatch.setattr(A, "set_setup_row", lambda cam, cycle, model, path, option: rows.append((path, option)))
-    monkeypatch.setattr(pass3_run, "labels_of", lambda path: (labels, "dialog"))
+    monkeypatch.setattr(unblock_run, "labels_of", lambda path: (labels, "dialog"))
     monkeypatch.setattr(runner, "load_scan", lambda scan: (None, None))
     monkeypatch.setattr(runner, "prover_session", session)
     monkeypatch.setattr(runner, "close_screen", lambda cam, link: None)
@@ -1012,7 +1012,7 @@ def test_drive_modes_notice_is_kept_in_the_run_and_never_entered_when_it_confirm
     A = afreg_module()
     import camkit.ocr
     import mode_switch
-    import pass3_run
+    import unblock_run
     import proving.screens
     from prove_run import Failed
     logged = []
@@ -1037,7 +1037,7 @@ def test_drive_modes_notice_is_kept_in_the_run_and_never_entered_when_it_confirm
         def refresh(self, tag):
             self.n += 1
     cam = Cam()
-    monkeypatch.setattr(pass3_run, "labels_of", lambda path: (["Single Shooting", "Cont. Shooting: Hi"], "dialog"))
+    monkeypatch.setattr(unblock_run, "labels_of", lambda path: (["Single Shooting", "Cont. Shooting: Hi"], "dialog"))
     monkeypatch.setattr(mode_switch, "find", lambda *a: None)
     monkeypatch.setattr(mode_switch, "text", lambda c: words if c.kind == "notice" else "Drive Mode Single Shooting")
     monkeypatch.setattr(camkit.ocr, "read", lambda paths: {p: None for p in paths})

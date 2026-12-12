@@ -133,7 +133,7 @@ def test_a_block_cut_short_ends_on_no_closing_proof():
 # ---------------------------------------------------------------- 4. the writer's and the ledger's low ones
 
 def test_importing_the_writer_reads_no_hand_tables():
-    """Review B7 (2026-11-18): kit/schema_update.py read the ILCE-1M2's hand tables and its private hand evidence when
+    """Review B7 (2026-11-18): kit/definition_update.py read the ILCE-1M2's hand tables and its private hand evidence when
     it was imported, and the proof viewer imports it for its help helpers, whatever the camera. Now nothing is read on
     import; a name read from outside (or main's ILCE-1M2 pass) reads them."""
     import subprocess
@@ -142,8 +142,8 @@ def test_importing_the_writer_reads_no_hand_tables():
             "read = []\n"
             "real = hand_tables.load\n"
             "hand_tables.load = lambda *a, **k: read.append(a) or real(*a, **k)\n"
-            "import schema_update as S\n"
-            "from schema_update import DISABLED_RE, LOOKALIKES, counted_proofs, help_rows, proved_rows\n"
+            "import definition_update as S\n"
+            "from definition_update import DISABLED_RE, LOOKALIKES, counted_proofs, help_rows, proved_rows\n"
             "assert read == [] and 'HAND' not in vars(S), read\n"
             "assert isinstance(S.HAND_PROOFS, dict) and len(read) == 1 and S.HAND.HAND_PROOFS is S.HAND_PROOFS\n"
             "assert all(n in vars(S) and getattr(S, n) is getattr(S.HAND, n) for n in S.HAND_TABLES)\n"
@@ -154,17 +154,17 @@ def test_importing_the_writer_reads_no_hand_tables():
 
 
 def test_a_second_a1_pass_in_one_process_starts_from_the_tables_as_read(tmp_path, monkeypatch, capsys):
-    """Review B7: main wrote into the module's tables (NEW_RECORDS' bracket copies, FRAME_PROOFS' Base Look copies),
+    """Review B7: main wrote into the module's tables (NEW_RECORDS' bracket copies, HAND_PROOFS' Base Look copies),
     so a second main() in one process started from changed tables. Two looks (no --write) on a made-up run leave every
     hand table as it was read."""
     import copy
 
-    import schema_update as S
+    import definition_update as S
     from test_definitions import A1_PROOFS, A1_REPORT, a1_run
     S._hand()
     before = {n: copy.deepcopy(getattr(S, n)) for n in S.HAND_TABLES}
     S, _target, _write = a1_run(tmp_path, monkeypatch, A1_REPORT, A1_PROOFS)
-    monkeypatch.setattr(sys, "argv", ["schema_update.py"])
+    monkeypatch.setattr(sys, "argv", ["definition_update.py"])
     S.main()
     first = capsys.readouterr().out
     assert {n for n in S.HAND_TABLES if getattr(S, n) != before[n]} == set()
@@ -178,7 +178,7 @@ def test_the_dial_runs_newest_download_is_found_by_the_manifest_or_its_number(tm
     elsewhere. Now the downloads manifest's last of the run, else the highest number, and plain words without one."""
     import pytest
 
-    import schema_update as S
+    import definition_update as S
     root = tmp_path / "runs" / "ILCE-1M2_fw4.00"
     monkeypatch.setattr(S, "RUN_ROOT", root)
     with pytest.raises(SystemExit) as e:
@@ -306,7 +306,7 @@ def test_the_a1_pass_keeps_0x0b8d_out_of_the_memory_sets(tmp_path, monkeypatch, 
     got = []
     real = S.from_data
     monkeypatch.setattr(S, "from_data", lambda doc, *more: got.append(real(doc, *more)) or got[-1])
-    monkeypatch.setattr(sys, "argv", ["schema_update.py"])
+    monkeypatch.setattr(sys, "argv", ["definition_update.py"])
     S.main()
     assert ("global:0x0b8d" in capsys.readouterr().out) == bool(was_in)
     by = {s["key"]: s for s in got[-1]["settings"]}

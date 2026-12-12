@@ -786,7 +786,7 @@ def test_a_list_proved_in_a_state_no_walk_names_is_not_cut():
 def test_without_the_hand_evidence_or_the_sample_a_list_stays_as_it_is():
     """An entry the hand evidence says nothing of (no "evidence" put back: a clone without the private overlay) keeps
     its settings' lists, said, as a not-offered mark without its walks would be refused; and with no sample the
-    factory values cannot be seen to be on the list, so no list is cut. (kit/schema_update.py --write stops before
+    factory values cannot be seen to be on the list, so no list is cut. (kit/definition_update.py --write stops before
     anything is read when the hand evidence file is not there: test_the_plain_pass_cuts_a_list_with_the_evidence_apart.)"""
     c = camera()
     refused(c, "the hand evidence says nothing of the walks", evidence=None)
@@ -886,7 +886,7 @@ def test_a_value_the_camera_keeps_for_itself_keeps_no_proof(capsys):
     held) keeps no proof, whatever a run read there: one an earlier write left (a view-only readout's) is taken out,
     said, and the reason written in its place, in the plain pass as in the a1 II's; a reason of another kind takes
     nothing out, and a hand proof with no state reason stands. The a1 II's "ISO in use (movie)" readouts, which the
-    camera works out itself, carry a state reason since 2026-11-19, their FRAME_PROOFS entries a note alone: the hand
+    camera works out itself, carry a state reason since 2026-11-19, their HAND_PROOFS entries a note alone: the hand
     proof they had listed the two ISOs one run set, which another owner's mapping would not find (decision 16)."""
     by_key = {"global:0x0ccc": setting("global:0x0ccc", [1, 2], proved={"values": [1, 2]}),
               "global:0x0fde": setting("global:0x0fde", [1], proved={"values": [1]}),
@@ -936,9 +936,9 @@ def test_the_plain_pass_cuts_a_list_with_the_evidence_apart(monkeypatch, tmp_pat
     run = tmp_path / "kit2_pass2"
     (tmp_path / "kit2_tables").mkdir()
     (tmp_path / "kit2_tables" / "tables.json").write_text(json.dumps(c.tables), encoding="utf-8")
-    import pass2_report
+    import proof_report
     monkeypatch.setattr(O, "sample_values", lambda path, keys: c.factory)
-    monkeypatch.setattr(pass2_report, "report_proofs", lambda r: (c.proofs, set()))
+    monkeypatch.setattr(proof_report, "report_proofs", lambda r: (c.proofs, set()))
     run.mkdir()
     (run / "proofs.jsonl").write_text("", encoding="utf-8")
     hand_facts.walked_lists(c.doc, T, {}, c.report, run, None)

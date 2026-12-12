@@ -102,7 +102,7 @@ def _check_depth(raw: str, limit: int = MAX_DEPTH) -> None:
 class Refused(SystemExit, ValueError):
     """A hand tables file the kit will not read as it stands, in plain words: what is wrong and what to do. A
     SystemExit, so a command stops with the words and no traceback; a ValueError too, for the callers that report a
-    table they could not read and go on (kit/pass2_report.py's hand_rules)."""
+    table they could not read and go on (kit/proof_report.py's hand_rules)."""
 
 
 class Tables(types.SimpleNamespace):

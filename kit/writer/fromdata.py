@@ -1,4 +1,4 @@
-"""The parts of a definition the kit takes from data/ alone, whatever the runs hold (kit/schema_update.py --from-data):
+"""The parts of a definition the kit takes from data/ alone, whatever the runs hold (kit/definition_update.py --from-data):
 the format and the camera section, the memory copies named from it, the project's own help, each setting's place on the
 camera's menus and its menu list, the Expert marks, the photographer's words, and each note tidy with its evidence apart. On the
 committed data it gives the committed definitions byte for byte (kit/tests/test_definitions.py)."""
@@ -19,7 +19,7 @@ from .proofs import without_held, without_observed, without_written_with
 def model_refused(run: Path, doc: dict) -> str:
     """Why the run's proofs may not go into this definition, or "": its downloads must be the definition's model
     and firmware (camkit.models)."""
-    from pass2_report import proof_runs
+    from proof_report import proof_runs
     target = f"editor/definitions/{definitions.key(doc)}.json"
     run = Path(run)
     parts = proof_runs(run) or [run]
@@ -742,7 +742,7 @@ def _from_data(doc: dict, rebuild: bool | str = None) -> dict:
     exactly as the definition has them, what the writer cannot rebuild left untouched. A grey_in, inactive_if or
     inactive_when out of camkit.grey_rules' shapes (a mode the row's menus do not serve, a rule on the live-mode record)
     stops it, nothing written. `rebuild`: places_as_read of the
-    definition as the pass read it, before its proofs (schema_update.main and the plain pass give it), else of `doc`.
+    definition as the pass read it, before its proofs (definition_update.main and the plain pass give it), else of `doc`.
     main() ends the same way, so on the committed data this gives the committed definition."""
     rebuild = places_as_read(doc) if rebuild is None else rebuild
     had_row = {s["key"] for s in doc["settings"] if "row" in s}          # the rows the definition holds as read
@@ -785,7 +785,7 @@ def _from_data(doc: dict, rebuild: bool | str = None) -> dict:
         raise hand_tables.Refused(f"{definitions.key(doc)}: {why}. Nothing was written: prove the row in the mode of each "
                                   "menu the records share, or give them rows by hand (HAND_PLACES), then run the "
                                   "command again.")
-    grey = grey_rules.problems(doc)          # grey_in, inactive_if (GREY_RULES): the camera's modes, the row's menus
+    grey = grey_rules.problems(doc) + grey_rules.reference_problems(doc)  # GREY_RULES: modes, menus, blocker refs
     if grey:
         raise hand_tables.Refused(f"{definitions.key(doc)}: {'; '.join(grey[:6])}"
                                   f"{f' (and {len(grey) - 6} more)' if len(grey) > 6 else ''}. Nothing was written: "
@@ -892,7 +892,7 @@ ACCEPT_LOST = "--accept-lost-menus"
 def lost_refusal(target, doc: dict, accepted=None) -> str | None:
     """Why the definition `doc` must not be written over the one at `target`, in plain words, or None: it would list
     settings in fewer camera menus than the definition there does (lost_menus), unless the run acknowledges exactly
-    that many (`accepted`: kit/schema_update.py's --accept-lost-menus N, a number so no steps file passes it by habit).
+    that many (`accepted`: kit/definition_update.py's --accept-lost-menus N, a number so no steps file passes it by habit).
     The words carry the rows themselves, grouped by row and the menus lost as the fewer-menus print groups them, and
     give the flag only after what must be decided first: most often the menu tree was not rebuilt."""
     if not Path(target).exists():
@@ -961,7 +961,7 @@ def refresh_from_data(write: bool, accept_stale: bool = False, accept_lost=None)
     planned = []
     for p, doc in definitions.every():
         if write:                                    # before from_data, which would read past a tree left in data/
-            datafiles.stop_if_left(definitions.key(doc), "kit/schema_update.py --from-data --write")
+            datafiles.stop_if_left(definitions.key(doc), "kit/definition_update.py --from-data --write")
         new = from_data(json.loads(json.dumps(doc)))
         ev = definitions.evidence_path(p)
         pub, evidence = definitions.split(new)

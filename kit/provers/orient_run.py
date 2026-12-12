@@ -38,7 +38,7 @@ from camkit.frames import eyes_from_config, upright_image  # noqa: E402
 from camkit.runs import Run  # noqa: E402
 from crawl_run import go_to  # noqa: E402
 from PIL import Image  # noqa: E402
-from pass3_run import labels_of  # noqa: E402
+from unblock_run import labels_of  # noqa: E402
 from prove_run import (AXES, Failed, enter_any, main_name, option_key, to_shooting,  # noqa: E402
                        vlm_option)
 from proving.base import LOCK_S, wait_lock  # noqa: E402

@@ -4,7 +4,7 @@
     .venv/bin/python kit/tools/owner_statement.py cards --withdraw   # a card the owner keeps is back in the camera
 
 The answer is kept dated in the camera's reviewed scope, beside the owner decisions (camkit.statements; the scope is
-started from data/pass2_scope_template.json where the camera has none yet). A row the kit has not yet seen opened on
+started from data/scope_template.json where the camera has none yet). A row the kit has not yet seen opened on
 this body opens only while the latest such statement says the cards are blank (camkit.first_open), and
 kit/tools/take_picture.py needs it too. It lifts no guard: the kit still never formats or deletes a card.
 
@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from camkit import ROOT, paths, statements  # noqa: E402
 from runner import statements_scope_or_exit  # noqa: E402
 
-TEMPLATE = ROOT / "data" / "pass2_scope_template.json"
+TEMPLATE = ROOT / "data" / "scope_template.json"
 QUESTION = ("The camera {camera}: every memory card in it holds nothing you want to keep, and these cards stay in it "
             "for the whole mapping. While mapping, the kit opens menu rows it has never opened on this body, and one of "
             "them could act on a card. This lifts nothing: the kit still never formats or deletes a card.")

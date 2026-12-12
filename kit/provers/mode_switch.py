@@ -275,9 +275,9 @@ def shoot_mode(cam, cycle, model, family: int, mode: str | None, say, auto: bool
 
 
 def _map_labels(path: list, mode: str) -> tuple:
-    """(labels, kind) of the row at `path` in the map of the shooting `mode` (pass3_run.labels_of): pass 1's in Stills,
+    """(labels, kind) of the row at `path` in the map of the shooting `mode` (unblock_run.labels_of): pass 1's in Stills,
     another mode's crawl as framepos_run.mode_map finds it for the row; (None, None) where no map of the mode has it."""
-    from pass3_run import labels_of
+    from unblock_run import labels_of
     mp = None
     if mode != "Stills":
         from framepos_run import mode_map

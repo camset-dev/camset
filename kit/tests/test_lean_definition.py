@@ -120,10 +120,10 @@ def test_from_data_keeps_a_lean_definitions_places():
 
 
 def test_two_sessions_giving_one_index_to_two_options_keep_both():
-    """pass2_report.rows_of: a list's index is its place as the session that walked it numbered it, so two sessions
+    """proof_report.rows_of: a list's index is its place as the session that walked it numbered it, so two sessions
     can give one index to two options (hold 2's Shoot Mode: Aperture Priority and, in another session, Manual Exposure
     at place 3). Both are kept (option_key); the same option seen again is that option's latest proof; a number field's index is its value, one option whatever its label shows of the other fields."""
-    import pass2_report as R
+    import proof_report as R
     line = lambda i, lab, kind="list", dat="d1": {"path": ["Hold", "Shoot Mode"], "kind": kind, "index": i,
                                                    "label": lab, "dat": dat}
     proofs = [line(3, "Aperture Priority"), line(2, "Program Auto"), line(3, "Manual Exposure", dat="d2"),
@@ -138,7 +138,7 @@ def test_two_sessions_giving_one_index_to_two_options_keep_both():
 
 def test_written_values_leave_out_a_sample_from_the_held_option():
     """writer.proofs.written_values: the lines of a table row sampled from the option the camera held
-    (pass2_report.sampled_from_start) credit nothing an older definition could keep: such a record's proof is a
+    (proof_report.sampled_from_start) credit nothing an older definition could keep: such a record's proof is a
     count, never its values (decision 16)."""
     from writer.proofs import written_values
     cell = lambda i: {"path": ["Keys"], "kind": "table", "option": "Fn", "index": i, "label": f"F{i}", "dat": f"d{i}",
@@ -361,9 +361,9 @@ def test_reading_a_path_never_moves_a_file(tmp_path, monkeypatch, capsys):
     assert "no menu tree at" in capsys.readouterr().err
     assert sorted(x.name for x in old.iterdir()) == listing and not private.exists(), "nothing moved"
     with pytest.raises(datafiles.Refused) as stop:
-        datafiles.stop_if_left(cam, "kit/schema_update.py --write")
+        datafiles.stop_if_left(cam, "kit/definition_update.py --write")
     words = str(stop.value.code)
-    assert "kit/schema_update.py --write" in words and "by hand" in words
+    assert "kit/definition_update.py --write" in words and "by hand" in words
     assert f"menu_tree_{cam}.json to " in words and f"evidence/{cam}/menu_tree_{cam}.json" in words
     assert "Traceback" not in words
     # check_public's refusal of such a file says where it goes
@@ -374,10 +374,10 @@ def test_reading_a_path_never_moves_a_file(tmp_path, monkeypatch, capsys):
 def test_a_reader_without_the_menu_tree_says_what_that_means(tmp_path, monkeypatch, capsys):
     """Where the camera's menu tree is not on this computer, the readers that go on without it say so in one line
     each, once, with what it means for what they give: the definition's menu list and places (fromdata), a pass-2
-    report's check of a reading against the menu's rows (pass2_report.menu_names), the proof viewer's menu."""
+    report's check of a reading against the menu's rows (proof_report.menu_names), the proof viewer's menu."""
     from camkit import datafiles
     from writer import fromdata
-    import pass2_report
+    import proof_report
     from tools import proof_viewer
     monkeypatch.setattr(definitions, "EVIDENCE_DIR", tmp_path)
     monkeypatch.setattr(datafiles, "_SAID_NO_TREE", set())
@@ -387,7 +387,7 @@ def test_a_reader_without_the_menu_tree_says_what_that_means(tmp_path, monkeypat
     assert fromdata.places(whole) is None and fromdata.places(whole) is None
     said = capsys.readouterr().err
     assert said.count("no menu tree at") == 1 and "menu list and each setting's place" in said
-    assert pass2_report.menu_names(tmp_path / "none.json") == set()
+    assert proof_report.menu_names(tmp_path / "none.json") == set()
     assert "no menu tree at" in capsys.readouterr().err
     assert proof_viewer.menu(doc, [], tmp_path) == []
     assert "not on the camera's own menu rows" in capsys.readouterr().err
@@ -720,9 +720,9 @@ def test_finish_write_checks_the_marker_and_says_each_case(tmp_path):
 
 
 def test_drop_stale_alone_only_lists_and_removes_with_write(tmp_path, monkeypatch, capsys):
-    """kit/schema_update.py --drop-stale lists the "stale" section (keys and fields) and removes nothing; with --write
+    """kit/definition_update.py --drop-stale lists the "stale" section (keys and fields) and removes nothing; with --write
     it removes it. --finish-write runs finish_write."""
-    import schema_update as S
+    import definition_update as S
     defs = tmp_path / "definitions"
     defs.mkdir()
     monkeypatch.setattr(definitions, "DIR", defs)
@@ -733,14 +733,14 @@ def test_drop_stale_alone_only_lists_and_removes_with_write(tmp_path, monkeypatc
     have["stale"] = {"settings": {"global:0x0009": {"proved": {"values": [1], "run": "kit2_q"}}}}
     ev.write_text(json.dumps(have, indent=1), encoding="utf-8")
     before = ev.read_bytes()
-    monkeypatch.setattr(sys, "argv", ["schema_update.py", "--drop-stale"])
+    monkeypatch.setattr(sys, "argv", ["definition_update.py", "--drop-stale"])
     S.main()
     out = capsys.readouterr().out
     assert "global:0x0009: proved" in out and "--drop-stale --write" in out and ev.read_bytes() == before
-    monkeypatch.setattr(sys, "argv", ["schema_update.py", "--drop-stale", "--write"])
+    monkeypatch.setattr(sys, "argv", ["definition_update.py", "--drop-stale", "--write"])
     S.main()
     assert "stale" not in json.loads(ev.read_text(encoding="utf-8"))
-    monkeypatch.setattr(sys, "argv", ["schema_update.py", "--finish-write"])
+    monkeypatch.setattr(sys, "argv", ["definition_update.py", "--finish-write"])
     with pytest.raises(definitions.Unfinished, match="nothing to finish"):
         S.main()
 

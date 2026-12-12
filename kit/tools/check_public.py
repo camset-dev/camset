@@ -61,7 +61,7 @@ Contents (text files, and the ASCII strings in binary ones):
   accepted file and no record shapes there (private whole), no coverage ledger's looks file, nor its public form,
   printed and never kept (docs/decisions/0023), no run's folder (runs/, or Windows' runs\\), kit2_ run name, ISO date
   or download's or frame's file name (.DAT, .png, .jpg; but the camera file's own sample and saved-file suffix) in any
-  of its files, and a reset file as lean as kit/schema_update.py writes it (no test's own words, no reading no test
+  of its files, and a reset file as lean as kit/definition_update.py writes it (no test's own words, no reading no test
   could tell).
 - Every help text in each definition (editor/definitions/<model>_fw<fw>.json) is the project's own, as its
   data/<model>_fw<fw>/help_<model>_fw<fw>.json has it, and that file says it is for the definition's own model and
@@ -1067,7 +1067,7 @@ def icons_disagree(doc: dict) -> list:
 
 
 MENU_WORDS = ("its camera menus say more than names and places ({why}): mend the camera's MENUS or HAND_PLACES table "
-              "or its menu tree, then write the definition again (kit/schema_update.py --write)")
+              "or its menu tree, then write the definition again (kit/definition_update.py --write)")
 
 
 def lean_problems() -> list:
@@ -1077,7 +1077,7 @@ def lean_problems() -> list:
     for p, doc in definition_files():
         found = definitions.evidence_in_public(doc, p.read_text(encoding="utf-8"))
         rel = p.relative_to(ROOT).as_posix()
-        out += [f"{rel}: carries evidence ({why}); kit/schema_update.py --write keeps it in private/evidence/"
+        out += [f"{rel}: carries evidence ({why}); kit/definition_update.py --write keeps it in private/evidence/"
                 for why in found[:5]]
         if len(found) > 5:
             out.append(f"{rel}: {len(found)} places of evidence in all")

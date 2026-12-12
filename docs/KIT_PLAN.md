@@ -74,11 +74,11 @@ prove them all. Under three values there is no line to test. Text option sets ar
 1's index counts from where the walk started. The rule also closes a list of numbers in one unit that the camera lists
 in full (White Balance's colour temperature) when both ends are among the samples and every listed value lies on the
 line, and each White Balance grid, whose corners and inside point must lie on each axis's line
-within one preset and context (`pass2_report.scale_line`, `grid_lines`). The definition then says only that the values lie on a line, never which
+within one preset and context (`proof_report.scale_line`, `grid_lines`). The definition then says only that the values lie on a line, never which
 were proved nor how many, since one of them is the owner's own setting (`kit/writer/proofs.py`, `sampled_scale`;
 decision 16).
 
-**Pass 3: dependencies** (`kit/pass3_run.py`). For each blocker listed in `pass3_run.BLOCKERS` (from pass 1's
+**Pass 3: dependencies** (`kit/unblock_run.py`). For each blocker listed in `unblock_run.BLOCKERS` (from pass 1's
 notices), the kit sets the listed value that frees the row in the menu, walks and proves the rows that opened, then
 restores the blocker and the start file. Each
 finding becomes the greyed setting's `inactive_when`, with the value that turns it on (`unlock`, `unlock_label`).
@@ -102,7 +102,7 @@ docstring.
   SDK value list, the values seen in files), at about twice that. Today each walk has a fixed budget.
 - **Known routes run blind:** travel along known moves sent as one burst, with one look at the end, and a wrong
   position found again from the page counter and breadcrumb. Not built.
-- **Pass 3 by search:** today its blockers and the values that free them are listed by hand (`pass3_run.BLOCKERS`).
+- **Pass 3 by search:** today its blockers and the values that free them are listed by hand (`unblock_run.BLOCKERS`).
   Trying a blocker's other values until the row turns on, following a chain when the notice then names a second
   blocker, starting from pass 2's side effects and the Help Guide's unseen rows, and re-scanning every page at each
   blocker value are not built.

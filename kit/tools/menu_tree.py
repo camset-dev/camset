@@ -9,14 +9,14 @@ scan's page model and the crawls' walks (its shape: schemas/menu-tree.schema.jso
 
 The tree is the mapper's own, private whole (camkit.datafiles, docs/decisions/0016): which rows the walk found greyed
 or could not read, which option lists it read and where each began are the state the camera stood in, so it is never
-submitted. kit/schema_update.py places each setting on its rows, and the definition's menu list and places are what
+submitted. kit/definition_update.py places each setting on its rows, and the definition's menu list and places are what
 is public of the menus.
 
 Runs named here are in the camera's runs/<model>_fw<fw>/ (camkit.paths), and the camera's key names the file. From
 the scan's model.json (kit/page_model.py): every page of the menus in the order of its counter ("5/65"), its tab and
 group from its breadcrumb, and each row's label as the readers settled it. From each crawl's rows.jsonl
 (kit/crawl_run.py): what the walk found at that row (walked, submenu with its rows, never opened and why, greyed or
-an information notice, unhandled), its screen kind; from its map.json (kit/pass1_map.py): the option labels in their
+an information notice, unhandled), its screen kind; from its map.json (kit/crawl_map.py): the option labels in their
 order, and a number field's count, first and last value. A row no crawl reached is "never" when the never-open list
 names it, "greyed" when the scan saw it greyed, else "seen". No value the camera held is written (decision 16): only
 the menus' own names, a carousel's options too (carousel_names: the walk reads an option with a second axis as it
@@ -80,7 +80,7 @@ def crawl_rows(crawl: Path) -> dict:
 
 def crawl_readings(crawl: Path) -> dict:
     """{path tuple: {an option's label: every reading of it}} from the crawl's options.jsonl (kit/crawl_run.py, read by
-    kit/pass1_labels.py: the label agreed, OCR's, the vision reader's "selected"), each path as the camera draws it
+    kit/crawl_labels.py: the label agreed, OCR's, the vision reader's "selected"), each path as the camera draws it
     (camkit.row_names); none without that file."""
     out = collections.defaultdict(lambda: collections.defaultdict(set))
     for r in jsonl.read(crawl / "options.jsonl", bad="skip") if (crawl / "options.jsonl").exists() else []:
@@ -132,7 +132,7 @@ def drawn_options(opts: list, readings: dict) -> dict:
 
 
 def crawl_map(crawl: Path) -> dict:
-    """{path tuple: the map's row} from the crawl's map.json (kit/pass1_map.py), when there is one, each path as the
+    """{path tuple: the map's row} from the crawl's map.json (kit/crawl_map.py), when there is one, each path as the
     camera draws it (camkit.row_names)."""
     f = crawl / "map.json"
     if not f.exists():
@@ -379,7 +379,7 @@ def tree(scan: Path, crawls: list, key: str, mode: str = None) -> dict:
     model_name, firmware = paths.split(key)
     names = ", ".join(c.name for c in crawls) or "none"
     source = (f"Written by kit/tools/menu_tree.py from the page scan {scan.name} (kit/page_model.py's page model) and "
-              f"the crawls {names} (kit/crawl_run.py, kit/pass1_map.py){f', in {mode} mode' if mode else ''}. Labels "
+              f"the crawls {names} (kit/crawl_run.py, kit/crawl_map.py){f', in {mode} mode' if mode else ''}. Labels "
               f"are as read on screen, {NAMED}; states and reasons are as the walk found them.")
     out = [{"tab": t, "pages": pages} for t, pages in tabs.items()]
     if mode:

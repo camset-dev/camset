@@ -6,7 +6,7 @@ The one place the kit knows where they are.
       ILCE-1M2_fw4.00.DAT    its sample (the camera section's "sample"): a file that body wrote, personal text removed
 
 A definition is named as data/<model>_fw<fw>/ and docs/models/<model>_fw<fw>.md are, and as the camera's runs are
-(runs/<model>_fw<fw>/, camkit.paths). kit/schema_update.py writes the definition of the camera the kit works on; the
+(runs/<model>_fw<fw>/, camkit.paths). kit/definition_update.py writes the definition of the camera the kit works on; the
 editor reads every one it finds (the shipped set, and the user's own folder, where Add definition... copies one).
 
 A definition is lean: it holds what the camera is, the same for every owner of that model and firmware who maps it
@@ -32,7 +32,7 @@ write() writes the evidence file first, then the public file, and refuses a defi
 whole or in part (check_write, lost_evidence). Before the evidence file it leaves a marker beside it
 (writing_marker: <evidence>.writing, holding the sha256 of the public file it is about to write) and removes it once
 the public file is in place: a write cut short is exactly one whose marker is still there. The next write stops on it,
-naming kit/schema_update.py --finish-write (cut_short), which writes the public file the marker names, projected from
+naming kit/definition_update.py --finish-write (cut_short), which writes the public file the marker names, projected from
 the evidence, only when its hash matches (finish_write).
 """
 import hashlib
@@ -217,7 +217,7 @@ def split(doc: dict) -> tuple:
             pub[k] = v
     lay = (doc.get("layouts") or [{}])[0]
     evidence = {"$comment": "Private: how, when and from which state each thing in the definition of the same name was "
-                            "proved (docs/decisions/0016). Written by kit/schema_update.py --write; never published.",
+                            "proved (docs/decisions/0016). Written by kit/definition_update.py --write; never published.",
                 "evidence_format": EVIDENCE_FORMAT, "model": lay.get("model") or doc.get("model", ""),
                 "firmware": lay.get("firmware", ""), "layouts": layouts, "settings": settings}
     if doc.get(STALE):
@@ -547,7 +547,7 @@ def lost_evidence(doc: dict, have: dict) -> list:
 
 class CutShort(SystemExit):
     """A write refused, in plain words: the last write of the definition was cut short (its marker is still there,
-    writing_marker), and kit/schema_update.py --finish-write finishes it."""
+    writing_marker), and kit/definition_update.py --finish-write finishes it."""
 
 
 def writing_marker(where) -> Path:
@@ -566,8 +566,8 @@ def cut_short(where) -> str | None:
     return (f"nothing written: the last write of {_where(where).name} was cut short: its marker "
             f"{paths.shown(marker)} is still there (a write leaves it while it writes the evidence file and then the "
             "definition, and removes it once both are in place). Finish that write first with\n"
-            "  .venv/bin/python kit/schema_update.py --finish-write\n"
-            "(on Windows: .venv\\Scripts\\python kit\\schema_update.py --finish-write), which writes the definition "
+            "  .venv/bin/python kit/definition_update.py --finish-write\n"
+            "(on Windows: .venv\\Scripts\\python kit\\definition_update.py --finish-write), which writes the definition "
             "that write was writing, checked against the marker, and nothing else, then run this command again.")
 
 
@@ -679,7 +679,7 @@ def stale_refusal(new: list, where) -> str | None:
             "now would leave that evidence aside for good. These (key and field):\n" + "\n".join(lines) +
             "\nIf the public definition is not as it should be, put it back (git restore, or the merge undone) and run "
             "again. If it is right, write with --accept-stale: the evidence is kept in the evidence file's \"stale\" "
-            "section, never published, and kit/schema_update.py --drop-stale --write removes it later.")
+            "section, never published, and kit/definition_update.py --drop-stale --write removes it later.")
 
 
 class Unfinished(SystemExit):
@@ -687,7 +687,7 @@ class Unfinished(SystemExit):
 
 
 def finish_write(where) -> tuple:
-    """kit/schema_update.py --finish-write: the write cut short (its marker there, writing_marker) finished: the public
+    """kit/definition_update.py --finish-write: the write cut short (its marker there, writing_marker) finished: the public
     file it was writing, projected from the evidence file as it stands (each setting's public proof the lean form of
     the whole proof the evidence holds for it, nothing else of the public file changed, the evidence file not
     touched), written only when its sha256 is the marker's, then the marker removed. Returns (the keys whose proofs it
@@ -757,8 +757,8 @@ def stale_summary(where) -> str | None:
         return None
     ev = evidence_path(_where(where))
     return (f"evidence: {len(owners)} settings or layouts have evidence kept aside in the \"stale\" section of "
-            f"{paths.shown(ev)} (it no longer fits the definition); look at it there (kit/schema_update.py "
-            "--drop-stale lists it), and kit/schema_update.py --drop-stale --write removes it once it is of no more use")
+            f"{paths.shown(ev)} (it no longer fits the definition); look at it there (kit/definition_update.py "
+            "--drop-stale lists it), and kit/definition_update.py --drop-stale --write removes it once it is of no more use")
 
 
 def drop_stale(where, write: bool = True) -> list:

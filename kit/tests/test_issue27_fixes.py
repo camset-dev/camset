@@ -17,7 +17,7 @@ from camkit import camset, runs, screen  # noqa: E402
 from camkit.frames import Frame  # noqa: E402
 import crawl_run  # noqa: E402
 import page_scan  # noqa: E402
-import pass2_report as R  # noqa: E402
+import proof_report as R  # noqa: E402
 import prove_run as P  # noqa: E402
 from proving import putback, tables as proving_tables  # noqa: E402
 import shootmode_run  # noqa: E402
@@ -25,8 +25,8 @@ import table_walk  # noqa: E402
 from tools import upload_check  # noqa: E402
 
 
-def test_pass2_report_runs_on_marked_side_run_without_main_proofs_jsonl(tmp_path):
-    """Item #7: pass2_report reads marked side proof runs even when kit2_pass2/ does not exist yet."""
+def test_proof_report_runs_on_marked_side_run_without_main_proofs_jsonl(tmp_path):
+    """Item #7: proof_report reads marked side proof runs even when kit2_pass2/ does not exist yet."""
     cam_root = tmp_path / "ILCE-1M2_fw4.00"
     main_run = cam_root / runs.MAIN_RUN
     side = cam_root / "kit2_side"
@@ -59,9 +59,9 @@ def test_pass2_report_runs_on_marked_side_run_without_main_proofs_jsonl(tmp_path
     proofs, skip, *_ = R.report_proofs(main_run)
     assert len(proofs) == 1 and skip == set()
 
-    # Run pass2_report.py CLI end-to-end when kit2_pass2/ itself does not exist on disk yet
+    # Run proof_report.py CLI end-to-end when kit2_pass2/ itself does not exist on disk yet
     res = subprocess.run(
-        [sys.executable, str(ROOT / "kit" / "pass2_report.py"), str(main_run), "--no-schema"],
+        [sys.executable, str(ROOT / "kit" / "proof_report.py"), str(main_run), "--no-definition"],
         capture_output=True,
         text=True,
         check=False,
@@ -239,7 +239,7 @@ def test_merged_tab_column_classifies_as_menu_and_navigators_recover(monkeypatch
 
 def test_checklist_untick_merged_rule_and_side_kept(monkeypatch):
     """Item #8f: untick_merged accepts records merged when boxes untick (including final all-back), and
-    pass2_report.side_kept keeps those merged keys out of the next box's credit."""
+    proof_report.side_kept keeps those merged keys out of the next box's credit."""
     labels = ["ISO", "Focus Mode"]
     ch = lambda key, before, after: camset.Change(0, int(key.split("0x")[1], 16), before, after)  # noqa: E731
     # Visit 0: tick ISO; Visit 1: untick ISO (ISO resets 0->5) + tick Focus Mode; Visit 2: (all back) untick Focus Mode (2->1)

@@ -1,6 +1,6 @@
 """Read the label of every option pass 1 walked, from the saved frames, off the camera loop.
 
-    .venv/bin/python kit/pass1_labels.py [kit2_pass1]          # a run in the camera's runs/<model>_fw<fw>/, or a path
+    .venv/bin/python kit/crawl_labels.py [kit2_pass1]          # a run in the camera's runs/<model>_fw<fw>/, or a path
 
 For each row in <run>/rows.jsonl with option frames (lists, carousels, checklists, grids, number
 fields), reads the text under the cursor with OCR (the configured engine, camkit.ocr), cropped where the pixel reader
@@ -87,7 +87,7 @@ def main():
         sys.exit(f"{e}: give the second role to a local reader (private/config.json \"roles\"); nothing read, "
                  f"{run / 'options.jsonl'} left as it is")
     # one torn frame must not end a batch of thousands, nor pass for a frame without text: it is named, its OCR
-    # reading left empty with the reason beside it ("ocr_unread"), and it never agrees, so pass1_map lists it for review
+    # reading left empty with the reason beside it ("ocr_unread"), and it never agrees, so crawl_map lists it for review
     try:
         ocr_lines, unread = read_frames([shots / fr for *_, fr in jobs])
     except OcrUnavailable as e:                     # the engine, not a frame: options.jsonl left as it is

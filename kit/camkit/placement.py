@@ -1,6 +1,6 @@
 """Where each setting sits on the camera's own menu: the row its proof went through, in the menus the kit walked
 (private/evidence/<model>_fw<firmware>/menu_tree_<model>_fw<firmware>.json, the mapper's own). One placement for the two that need it: the proof
-viewer (kit/tools/proof_viewer.py) hangs every record on its row with it, and kit/schema_update.py writes each
+viewer (kit/tools/proof_viewer.py) hangs every record on its row with it, and kit/definition_update.py writes each
 setting's place into the definition with it ("row", "row_at", "under_option", "row_tab", "row_group" and "row_mode":
 docs/DATA_CONTRACTS.md), so the editor lays a group's rows out as the camera does without the tree.
 
@@ -130,7 +130,7 @@ TRAILING = re.compile(r"\s*\([^()]*\)$")        # an item's trailing parenthetic
 
 
 def context_items(text: str) -> list:
-    """A proof's context as its items, the kit's one reading of it (mode_of here, kit/pass2_report.py's state_items):
+    """A proof's context as its items, the kit's one reading of it (mode_of here, kit/proof_report.py's state_items):
     split at each "," or ";" a space follows ("Movie mode; PP10 Gamma: Movie", "File Format: SLOT 1 JPEG, SLOT 2 RAW"),
     each item's trailing parenthetical left out ("Movie mode (dial set with the menu)" is "Movie mode", "S&Q mode
     (Time-lapse)" is "S&Q mode")."""
@@ -168,7 +168,7 @@ def mode_of(path: str, modes) -> str | None:
 
 class Place:
     """Where a record sits in the camera's own menu (the schema's "menu": tab, group, row label, order): by the
-    top-level row its proof went through, else by its group's name (kit/schema_update.py gives settings the
+    top-level row its proof went through, else by its group's name (kit/definition_update.py gives settings the
     camera's own group names; the cut breadcrumbs of older schemas, "Image Qua...", are still
     mended here). Records the menu does not
     list (Movie-only rows, SDK-only records, the memory mirrors) keep their schema group, after the camera's."""
@@ -486,7 +486,7 @@ def reach(t: "Tree", modes: list, paths: list, tab: str, near, name: str) -> tup
     menu has; else, the same way, a row in another tab of the menus (the row's tab is the setting's "row_tab"): the
     Stills menu's tabs in its order, then each mode's, by a path that leads there from a top row (the Custom Key cells
     on Setup's Custom Key/Dial Set. for a setting the definition keeps in Shooting); (None, None) when none leads to a
-    row. kit/schema_update.py writes a setting's place by it (settings()) and the proof viewer hangs its records by
+    row. kit/definition_update.py writes a setting's place by it (settings()) and the proof viewer hangs its records by
     it (grown())."""
     node, _ = t.hang(tab, paths, near, name)
     said = [mode_of(p, [n for n, _ in modes]) for p in paths]

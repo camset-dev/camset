@@ -6,7 +6,7 @@ A list, dialog, side list, axis or table proof in RUN's proofs.jsonl (a run in t
 path; kit2_pass2 by default) keeps the frame it chose its option on ("chosen_frame"). Proofs written while the vision
 reader was off carry no "vlm" reading; this asks the reader what the option under the cursor says on that frame
 (prove_run's question, camkit.vlm's PROMPTS["option"]) and appends one line per frame to RUN/readings.jsonl:
-{frame, kind, row, keys, label, reading, reader, date}. kit/pass2_report.py takes it as the "vlm" of a proof that has
+{frame, kind, row, keys, label, reading, reader, date}. kit/proof_report.py takes it as the "vlm" of a proof that has
 none, and its name rule weighs it with the map's label and the bar's OCR (the vision model breaks ties; a reading far
 from both is listed as a name dispute, never taken alone).
 
@@ -74,7 +74,7 @@ def main(argv=None):
     ap.add_argument("--all", action="store_true", help="ask again for every frame, also proofs with a reading")
     a = ap.parse_args(argv)
     run = Path(a.run)
-    from pass2_report import row_name
+    from proof_report import row_name
     from prove_run import PROMPTS, ask_second
     private_if_marked(run)                   # a --network or --owner run's folder: what it writes there 0600 too
     vlm.local_only_runs(run)                 # a --network run's frames: local readers only (ask_role, make_reader)
@@ -103,7 +103,7 @@ def main(argv=None):
                 spent = time.monotonic() - t0
                 print(f"  {n}/{len(jobs)} frames, {spent:.0f} s, about {spent / n * (len(jobs) - n):.0f} s left",
                       flush=True)
-    print(f"read {n} frames; kit/pass2_report.py takes them as the vision reading of the proofs without one", flush=True)
+    print(f"read {n} frames; kit/proof_report.py takes them as the vision reading of the proofs without one", flush=True)
 
 
 if __name__ == "__main__":

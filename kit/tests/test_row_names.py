@@ -224,7 +224,7 @@ def test_the_look_laps_seen_never_takes_an_older_name_even_of_the_one_kind(own_r
 
 
 def test_a_crawls_row_is_renamed_on_its_whole_path_at_once(named):
-    """first_open._crawl_rows keys a row on its whole path as the crawl wrote it, renamed at once (as kit/pass1_map.py's
+    """first_open._crawl_rows keys a row on its whole path as the crawl wrote it, renamed at once (as kit/crawl_map.py's
     unseen_only does), never a parent renamed and its rows then judged under the new parent."""
     from camkit import first_open
     opened, greyed = set(), set()
@@ -285,7 +285,7 @@ def test_prove_run_takes_a_row_asked_by_the_cameras_name_from_a_map_that_holds_t
 
 
 def test_pass1s_map_names_each_row_as_the_camera_draws_it(own_runs, named):
-    import pass1_map
+    import crawl_map
     run = own_runs / TEST_CAMERA / "kit2_crawl_x"
     run.mkdir(parents=True)
     (run / "options.jsonl").write_text("".join(json.dumps(o) + "\n" for o in [
@@ -293,7 +293,7 @@ def test_pass1s_map_names_each_row_as_the_camera_draws_it(own_runs, named):
          "vlm": {"selected": lab}, "agreed": True}
         for i, (lab, f) in enumerate([("100M 4:2:0 8bit", "00011_down.png"), ("60M 4:2:0 8bit", "00012_down.png")])]),
         encoding="utf-8")
-    m = pass1_map.build(run)
+    m = crawl_map.build(run)
     assert [r["path"] for r in m["rows"]] == [["S&Q Settings", "Record Setting"]]
 
 
@@ -332,16 +332,16 @@ def test_placement_reads_a_path_and_a_tree_written_with_older_names_as_the_camer
 
 
 def test_the_report_the_walk_patterns_the_definitions_rows_and_the_ledger_take_either_name(named):
-    """kit/pass2_report.py's row (and a failure's key), a NOT_OFFERED or PICKER_LISTS walk written with the older name
+    """kit/proof_report.py's row (and a failure's key), a NOT_OFFERED or PICKER_LISTS walk written with the older name
     (writer/offered.walk_matches), the definition's proof rows (writer/proofs.menu_row: the two proof rows the data pass
     of 2026-11-20 renamed through CONTEXT_WORDS, "S&Q Settings > S&Q Record Setting" and "Recording Media (Movie)",
     renamed so with no CONTEXT_WORDS at all) and the coverage ledger's find."""
-    import pass2_report
+    import proof_report
     from camkit import coverage
     from writer import offered, proofs
     line = {"path": ["S&Q Settings", "S&Q Record Setting"], "kind": "list", "context": "Movie mode, 120p"}
-    assert pass2_report.row_name(line) == "S&Q Settings > Record Setting [Movie mode, 120p]"
-    assert pass2_report.fail_key(line) == "S&Q Settings > Record Setting"
+    assert proof_report.row_name(line) == "S&Q Settings > Record Setting [Movie mode, 120p]"
+    assert proof_report.fail_key(line) == "S&Q Settings > Record Setting"
     assert offered.walk_matches(r"^Proxy Settings > Px Proxy Rec", "Proxy Settings > Proxy Recording [Movie mode]")
     assert offered.walk_matches(r"^Proxy Settings > Proxy Rec", "Proxy Settings > Px Proxy Recording")
     assert not offered.walk_matches(r"^Proxy Settings > Proxy File", "Proxy Settings > Proxy Recording")
@@ -360,9 +360,9 @@ def test_the_report_the_walk_patterns_the_definitions_rows_and_the_ledger_take_e
 def test_an_axis_row_named_after_its_value_loses_the_value_under_either_name(tmp_path, monkeypatch):
     """Decision 16: an axis row the report names after the value the axis stood on ("ISO > ISO AUTO Min. SS / 1/250",
     the camera's own setting when the row began) is named by its item alone in proved.menu, where its proof lines were
-    written with an older name ("MR ISO"): writer/proofs.axis_value_rows and schema_update.proof_shapes key the rows
+    written with an older name ("MR ISO"): writer/proofs.axis_value_rows and definition_update.proof_shapes key the rows
     as the camera draws them, as the report and menu_row name them (the review of 2026-11-20)."""
-    import schema_update
+    import definition_update
     from writer import proofs
     monkeypatch.setattr(definitions, "DATA", tmp_path / "data")
     hand_tables(tmp_path / "data", ROW_NAMES={"MR ISO": "ISO"})
@@ -373,7 +373,7 @@ def test_an_axis_row_named_after_its_value_loses_the_value_under_either_name(tmp
     with proofs.reworded({}):
         for row in ("ISO > ISO AUTO Min. SS / 1/250 [Stills mode]", "MR ISO > ISO AUTO Min. SS / 1/250 [Stills mode]"):
             assert proofs.menu_row(row, axis) == "ISO > ISO AUTO Min. SS [Stills mode]", row
-    kinds, pickers, axes = schema_update.proof_shapes(lines + [
+    kinds, pickers, axes = definition_update.proof_shapes(lines + [
         {"kind": "table", "path": ["MR ISO", "Picker Row"], "option": "Cell", "opens": "picker"}])
     assert kinds["ISO > ISO AUTO Min. SS"] == "axis" and ("ISO > ISO AUTO Min. SS", "1/250") in axes
     assert pickers == {"ISO > Picker Row / Cell"}
@@ -409,7 +409,7 @@ def test_the_viewer_the_leads_the_reports_own_names_and_a_not_offered_mark_take_
     report's walked rows and own name of a row, and the public not_offered mark's "menu", which a NOT_OFFERED entry
     written before the rename names by its older path."""
     import leads
-    import pass2_report
+    import proof_report
     import proof_viewer
     from writer import offered
     line = {"path": ["Proxy Settings", "Px Proxy Recording"], "kind": "list", "context": "Movie mode"}
@@ -419,8 +419,8 @@ def test_the_viewer_the_leads_the_reports_own_names_and_a_not_offered_mark_take_
     (run / "proofs.jsonl").write_text(json.dumps({**line, "dat": "00002_x.DAT", "base": "00001_y.DAT"}) + "\n",
                                       encoding="utf-8")
     assert leads.proof_rows(run) == {"00002_x.DAT": "Proxy Settings > Proxy Recording"}
-    assert pass2_report.own_name(line) == "Proxy Recording"
-    assert set(pass2_report.walked_rows([line]).values()) == {"Proxy Settings", "Proxy Recording"}
+    assert proof_report.own_name(line) == "Proxy Recording"
+    assert set(proof_report.walked_rows([line]).values()) == {"Proxy Settings", "Proxy Recording"}
     monkeypatch.setattr(offered, "why_not", lambda *a, **k: None)
     doc = {"settings": [{"key": "global:0x0284", "values": [[0, "On"], [3, "Held"]]}]}
     entry = {"key": "global:0x0284", "values": [3], "walk": "^Proxy Settings > Px Proxy Recording", "why": "No menu choice.",
@@ -569,11 +569,11 @@ def test_placement_reads_the_placed_definitions_own_row_names_whatever_camera_th
 
 def test_the_viewer_and_the_reports_silent_modes_rename_by_their_own_cameras_row_names(unnamed, monkeypatch, tmp_path):
     """The proof viewer places a definition's records by the paths the writer places them by, so by the DEFINITION's
-    camera's ROW_NAMES (proof_viewer.as_its_camera around records and menu); pass2_report.silent_modes names each row
+    camera's ROW_NAMES (proof_viewer.as_its_camera around records and menu); proof_report.silent_modes names each row
     by its RUN's camera's (the run's folder), whatever camera the kit works on (here the tests' made-up one): every
     camera row_names is asked for there is that camera, none the one the kit works on."""
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-    import pass2_report as R
+    import proof_report as R
     import proof_viewer as pv
     seen, real_name, real = [], row_names.renamed_name, row_names.renamed
     monkeypatch.setattr(row_names, "renamed_name", lambda path, camera=None: seen.append(camera) or real_name(path, camera))

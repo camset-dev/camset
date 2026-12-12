@@ -31,12 +31,12 @@ def test_a_program_started_without_the_packages_says_what_to_run_instead():
     python3 is. Started from kit/tools/ as the owner did, the command it gives runs from the camset folder, with the
     program's path from there and the same arguments, --camera too (camkit.paths takes it out of sys.argv)."""
     env = {**{k: v for k, v in os.environ.items() if k != "PYTHONPATH"}, "PYTHONUTF8": "1"}
-    r = subprocess.run([sys.executable, "-S", str(Path("..") / "pass2_report.py"), "--help", "--camera", TEST_CAMERA],
+    r = subprocess.run([sys.executable, "-S", str(Path("..") / "proof_report.py"), "--help", "--camera", TEST_CAMERA],
                        cwd=KIT / "tools", env=env, capture_output=True, text=True, encoding="utf-8")
     assert r.returncode == 1 and r.stdout == ""
     assert "Traceback" not in r.stderr and "ModuleNotFoundError" not in r.stderr
     windows = os.name == "nt"
-    assert f"{venv_python(windows)} {Path('kit', 'pass2_report.py')} --help --camera {TEST_CAMERA}" in r.stderr
+    assert f"{venv_python(windows)} {Path('kit', 'proof_report.py')} --help --camera {TEST_CAMERA}" in r.stderr
     assert start.go_to(ROOT)[1:] in r.stderr
     assert any(package in r.stderr.splitlines()[0] for package in start.requirements(ROOT).values())
 
@@ -63,13 +63,13 @@ def test_with_no_venv_yet_the_setup_comes_first(tmp_path, windows):
 @pytest.mark.parametrize("windows", [False, True])
 def test_with_a_venv_the_same_command_with_its_python(tmp_path, windows):
     """The trigger is the missing package, not which Python ran: a .venv there, another Python started the program."""
-    main = str(tmp_path / "kit" / "pass2_report.py")
-    text = start.words(tmp_path, ["pass2_report.py", "kit2_pass2"], main, "opencv-python-headless (cv2)",
+    main = str(tmp_path / "kit" / "proof_report.py")
+    text = start.words(tmp_path, ["proof_report.py", "kit2_pass2"], main, "opencv-python-headless (cv2)",
                        windows=windows, ours=False, there=True, version=(3, 15))
     head, *steps = text.splitlines()
     assert "opencv-python-headless (cv2) is missing" in head and "is in .venv (kit/setup.py made it)" in head
     assert "setup.py" not in "".join(steps) and len(steps) == 2
-    script = "kit\\pass2_report.py" if windows else "kit/pass2_report.py"
+    script = "kit\\proof_report.py" if windows else "kit/proof_report.py"
     assert steps[1] == f"  2. Run: {venv_python(windows)} {script} kit2_pass2"
 
 
@@ -125,7 +125,7 @@ def old_python() -> str | None:
     return None
 
 
-@pytest.mark.parametrize("program", ["tools/proof_viewer.py", "pass2_report.py", "tools/chain.py"])
+@pytest.mark.parametrize("program", ["tools/proof_viewer.py", "proof_report.py", "tools/chain.py"])
 def test_an_old_python_is_told_so_by_the_programs_themselves(program):
     """The real thing, where an old Python is there (macOS's own python3 is 3.9): the program and camkit must load far
     enough on it to say so, so new syntax in camkit/__init__.py, camkit/start.py or a program, or a module newer than
@@ -248,8 +248,8 @@ def test_a_missing_package_while_another_error_was_handled_keeps_its_traceback()
 def test_a_venv_whose_python_is_gone_is_said_truthfully(tmp_path, windows):
     """.venv/bin/python is a link to the Python .venv was made with: once that one is removed or upgraded away the link
     leads nowhere, and "kit/setup.py has not made it" would be untrue."""
-    main = str(tmp_path / "kit" / "pass2_report.py")
-    text = start.words(tmp_path, ["pass2_report.py"], main, "numpy", windows=windows, ours=False, there=False, gone=True,
+    main = str(tmp_path / "kit" / "proof_report.py")
+    text = start.words(tmp_path, ["proof_report.py"], main, "numpy", windows=windows, ours=False, there=False, gone=True,
                        version=(3, 15))
     head, *steps = text.splitlines()
     assert "The kit's own Python in .venv does not start: the Python it was made with is gone" in head

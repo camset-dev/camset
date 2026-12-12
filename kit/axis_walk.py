@@ -12,7 +12,7 @@ Results: runs/<model>_fw<fw>/kit2_axes/axes.json {row: {option: [axis values in 
 kit/prove_run.py on pass 1's map adds an axis job for every value the file lists; without it no second axis is proved,
 so walk the axes before proving.
 
---map: the carousels of a run's own map instead of pass 1's (kit/pass1_map.py --own's map.json in a crawl's folder,
+--map: the carousels of a run's own map instead of pass 1's (kit/crawl_map.py --own's map.json in a crawl's folder,
 read with that crawl's own frames; a row a switched state alone opens: Bracket Type with the drive mode dial on BRK). A
 row inside a submenu is reached by its path and keyed by it whole ("Bracket Settings > Bracket Type"). Each entry it
 writes names that map ("map": proving.base.map_key), and kit/prove_run.py --map with the same map proves those entries
@@ -43,7 +43,7 @@ MAP = None                       # --map: a run's own map.json (main sets it), e
 
 def map_frame(r: dict, fr: str):
     """A --map row's saved frame: in the crawl its row names ("run", a merged map's), else in the map's own crawl's
-    shots/ (pass1_map.py --own writes map.json beside them); None where it is not there. Frame numbers repeat across
+    shots/ (crawl_map.py --own writes map.json beside them); None where it is not there. Frame numbers repeat across
     runs, so pass 1's folders are never looked in for them."""
     root = Path(MAP).resolve().parent
     p = (root.parent / r["run"] / "shots" / fr) if r.get("run") else (root / "shots" / fr)
@@ -62,7 +62,7 @@ def axis_options() -> dict:
             by.setdefault(o["index"], o)
         labels, with_axis = [by[i]["label"] for i in sorted(by)], []
         for i in sorted(by):
-            # the row's own crawl first (pass1_map's "run")
+            # the row's own crawl first (crawl_map's "run")
             p = map_frame(r, by[i]["frame"]) if MAP else frame_file(r["path"], by[i]["frame"])
             if p and has_axis_glyphs(screen.read(load(p)).glyphs):
                 with_axis.append(by[i]["label"])
@@ -163,7 +163,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--rows", action="append", default=None)
     ap.add_argument("--map", default=None, type=paths.run_arg,
-                    help="a run's own map.json (kit/pass1_map.py --own) instead of pass 1's: kit2_crawl/map.json is in "
+                    help="a run's own map.json (kit/crawl_map.py --own) instead of pass 1's: kit2_crawl/map.json is in "
                          "the camera's runs/<model>_fw<fw>/")
     add_scan_argument(ap)
     a = ap.parse_args()

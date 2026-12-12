@@ -1,20 +1,20 @@
 """The third role's readers (camkit.vlm.voters: the third reader, or several asked in turn) for the options pass 1's OCR
-and second reader read differently; kit/pass1_map.py then takes the majority, one vote per model family.
+and second reader read differently; kit/crawl_map.py then takes the majority, one vote per model family.
 
     .venv/bin/python -u kit/tiebreak.py kit2_crawl_movie          # a run in the camera's runs/<model>_fw<fw>/
     .venv/bin/python -u kit/tiebreak.py kit2_pass1 --revote --was Qwen3.8-27B-4bit     # the lines already there
 
-Reads <run>/options.jsonl (kit/pass1_labels.py) and appends to <run>/tiebreak.jsonl, one line per
+Reads <run>/options.jsonl (kit/crawl_labels.py) and appends to <run>/tiebreak.jsonl, one line per
 option of a list, checklist or side list the two readers disagreed on; options already there are
-skipped, so it resumes. Carousels, grids and number fields are left to pass1_map's own rules.
+skipped, so it resumes. Carousels, grids and number fields are left to crawl_map's own rules.
 
 A line holds "frame", "path", "index", "ocr" (OCR's reading), "vllm" (the second reader's, from options.jsonl) and
 "omlx" (the first third reader's that answered), whatever readers play the roles (the names of the servers that first
 did); "voters", each further third reader that answered, in turn ({"reader": its name, "model", "selected": its
 reading}); "models", the model
 that read "vllm" (the second reader's, as configured) and "omlx" ({"vllm": ..., "omlx": ...}); and "winner", what the
-majority names (pass1_map.majority) or null; "third_only": true where third readers alone carry the majority, a reading
-neither OCR nor the second reader gave (pass1_map.third_only), which never stands on those later votes alone: the line
+majority names (crawl_map.majority) or null; "third_only": true where third readers alone carry the majority, a reading
+neither OCR nor the second reader gave (crawl_map.third_only), which never stands on those later votes alone: the line
 keeps every reading and no "winner", and the summary lists it for a look by eye.
 The third readers are asked in the order private/config.json gives them, each only while no reading stands: OCR, the
 second reader and the third readers asked so far, one vote per model family (camkit.reading.model_id), none for a
@@ -48,7 +48,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from camkit import jsonl, paths, runs, safety, vlm  # noqa: E402
 from camkit.reading import model_id  # noqa: E402
 from camkit.vlm import PROMPTS, NoReader, make_reader, readers  # noqa: E402
-from pass1_map import majority, settled, third_only, voices  # noqa: E402
+from crawl_map import majority, settled, third_only, voices  # noqa: E402
 
 BEFORE = "tiebreak.jsonl.before_revote"        # the file --revote wrote afresh, as it was
 FAIL_RUN = 3                                   # failures in a row after which a third reader is asked nothing more
@@ -156,8 +156,8 @@ def _ask_all(states: list, asking: list, read_image, on_missing=None) -> None:
 
 
 def settle(line: dict) -> dict:
-    """The line's "winner" (pass1_map.majority) and its "third_only" mark taken afresh from what it holds; a line third
-    readers alone carry keeps every reading, marked, and no winner (pass1_map.settled)."""
+    """The line's "winner" (crawl_map.majority) and its "third_only" mark taken afresh from what it holds; a line third
+    readers alone carry keeps every reading, marked, and no winner (crawl_map.settled)."""
     text, _ = majority(voices(line))
     line["winner"] = None if third_only(text, line) else text
     if third_only(text, line):
@@ -320,7 +320,7 @@ def revote(run: Path, recs: list, asking: list, second: dict, was: str | None) -
           f"--revote, {unanswered} that none answered ({len(missing)} of them with no frame under shots/) and {same} with "
           f"no third reader of another family to ask; "
           f"{changed} with another winner than before; {paths.shown(f)} written afresh (the old one kept as {BEFORE}); "
-          "kit/pass1_map.py makes the map again", flush=True)
+          "kit/crawl_map.py makes the map again", flush=True)
     said_missing(run, missing)
     said_alone(run, [line for line in out if line.get("third_only")])
 

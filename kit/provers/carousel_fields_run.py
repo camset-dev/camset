@@ -80,7 +80,7 @@ them; any other, the fields' values joined " | "), "box" and "read_by" the lit b
 the put-back and with it "whole" (False where the deadline cut the walk short), "attempt", "changes". A grid's lines
 say "walk": "grid", "index" ["grid", box 0's place, box 1's place from its low end], "field" and "value" box 1's; a
 named number's "walk": "number", "index" ["number", N], "value" the number its boxes make.
-kit/pass2_report.py credits a record moved by the lines of two fields or more, or by a grid's, with "label", a record
+kit/proof_report.py credits a record moved by the lines of two fields or more, or by a grid's, with "label", a record
 only one field's lines moved with that field's "value"; a put-back's value only where its walk was whole, as the value
 held would stand out among a part walk's (docs/decisions/0016), and never a named number's. A record every pair of a
 whole grid moved is no sample: every pair is listed, the one held among them.
@@ -110,7 +110,7 @@ from proving.screens import (box_answer, carousel_text, place, same_place, title
 from runner import (add_scan_argument, changes_of, close_screen, load_scan, menu_from_shooting, proofs_file,  # noqa: E402
                     prover_session, read_json, scan_position)
 
-VIA = "a carousel option's own fields"      # kit/pass2_report.py reads these lines by it (OPTION_FIELDS)
+VIA = "a carousel option's own fields"      # kit/proof_report.py reads these lines by it (OPTION_FIELDS)
 MOST = 12                                   # values a walk proves each way at most (--most)
 WORD = (100, 280, 640, 342)                 # where the camera writes the lit box's field name (camkit.live.BOX_WORD)
 PIC_TOL = 20                                # pixels two pictures of one box value may differ by (OSD frames: none)

@@ -27,7 +27,7 @@ from camkit import session  # noqa: E402
 # every runner a pin starts, and what one imports as it runs (mode_switch --set: boxes_run), imported here before any
 # part is made up: a module first imported while a part is made up would keep the made-up part for the tests after
 import axis_walk, boxes_run, card_actions, grid_run, help_run, mode_switch, mymenu_run, page_scan  # noqa: E402,F401,E401
-import pass3_run, prove_run, shootmode_run, table_walk  # noqa: E402,F401,E401
+import unblock_run, prove_run, shootmode_run, table_walk  # noqa: E402,F401,E401
 
 CHANGE = SimpleNamespace(key="global:0x0001", before=0, after=1)
 
@@ -546,14 +546,14 @@ def test_prove_run_stops_on_a_later_session_off_its_start_file_before_any_wait(w
 
 
 def test_pass_threes_switching_session(world, monkeypatch):
-    world.wire(pass3_run)
-    monkeypatch.setattr(pass3_run, "enter_state", lambda link, hdmi, run, cycle, model, b: world.say("switch") or [])
-    monkeypatch.setattr(pass3_run, "switch_took", lambda ch, moved: "")
-    monkeypatch.setattr(pass3_run, "walk_and_prove", lambda b, log: world.say("walk") or 0)
-    monkeypatch.setattr(pass3_run, "restore", lambda run, start: world.say(f"restore {start.name}") or 0)
+    world.wire(unblock_run)
+    monkeypatch.setattr(unblock_run, "enter_state", lambda link, hdmi, run, cycle, model, b: world.say("switch") or [])
+    monkeypatch.setattr(unblock_run, "switch_took", lambda ch, moved: "")
+    monkeypatch.setattr(unblock_run, "walk_and_prove", lambda b, log: world.say("walk") or 0)
+    monkeypatch.setattr(unblock_run, "restore", lambda run, start: world.say(f"restore {start.name}") or 0)
     from camkit.runs import Run
     blocker = {"row": ["Shutter Type"], "to": "Mechanical Shutter", "walk": "Long Exposure NR"}
-    assert pass3_run.run_blockers(Run("kit2_pass3"), [], {}, [blocker], None) is True
+    assert unblock_run.run_blockers(Run("kit2_pass3"), [], {}, [blocker], None) is True
     assert world.said == [
         "link", "attach", "to_shooting: the start download", "download p3-start", "lock wait (5 s at most)", "switch",
         "download p3-switched", "link closed", "eyes closed", "sleep 3", "walk", "sleep 3", "restore 00001_p3-start.DAT"]

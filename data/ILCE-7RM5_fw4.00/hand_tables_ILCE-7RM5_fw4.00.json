@@ -1,6 +1,6 @@
 {
   "$schema": "../../schemas/hand-tables.schema.json",
-  "_comment": "The ILCE-7RM5 firmware 4.00's hand tables: what the mapping found by hand about the camera and the rules the writer applies to its definition, the same for every owner of this model and firmware. kit/schema_update.py reads them (kit/writer/hand_tables.py); edit them here, by hand. How, when and from which state each hand fact was proved is the mapper's evidence, kept in the private overlay (private/evidence/ILCE-7RM5_fw4.00.hand.json) and put back when the kit reads this file, never written here (docs/decisions/0016). schemas/hand-tables.schema.json says what each table holds.",
+  "_comment": "The ILCE-7RM5 firmware 4.00's hand tables: what the mapping found by hand about the camera and the rules the writer applies to its definition, the same for every owner of this model and firmware. kit/definition_update.py reads them (kit/writer/hand_tables.py); edit them here, by hand. How, when and from which state each hand fact was proved is the mapper's evidence, kept in the private overlay (private/evidence/ILCE-7RM5_fw4.00.hand.json) and put back when the kit reads this file, never written here (docs/decisions/0016). schemas/hand-tables.schema.json says what each table holds.",
   "camera": "ILCE-7RM5_fw4.00",
   "MENUS": [
     {

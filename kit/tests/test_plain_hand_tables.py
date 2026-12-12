@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from camkit import ROOT, camset, datafiles, definitions, paths  # noqa: E402
 from writer import hand_evidence, hand_facts, hand_tables  # noqa: E402
 # imported before any test points the kit at a data folder of its own: it binds the a1 II's tables as it is imported
-import schema_update  # noqa: E402,F401
+import definition_update  # noqa: E402,F401
 
 A1 = paths.A1II
 CAM = "ILCE-7M5_fw4.00"             # made up: the a1 II's sample under another model name
@@ -38,7 +38,7 @@ class Cam:
         monkeypatch.setattr(definitions, "DIR", tmp_path / "definitions")
         monkeypatch.setattr(definitions, "EVIDENCE_DIR", self.evidence)
         (tmp_path / "definitions").mkdir()
-        import schema_update as S
+        import definition_update as S
         monkeypatch.setattr(S.help_files, "OWN", self.data)
         facts = {"$schema": "../../schemas/camera.schema.json", **json.loads(json.dumps(DOC["camera"]))}
         facts.update(model="ILCE-7M5", volatile_records=[], link_records=[])
@@ -90,8 +90,8 @@ class Cam:
             {"why": "made up", "date": "2026-11-13", **e} for e in entries]}), encoding="utf-8")
 
     def write(self, capsys, write: bool = True):
-        """The plain pass (schema_update's generic_main) on the run: (the definition it gave, what it printed)."""
-        import schema_update as S
+        """The plain pass (definition_update's generic_main) on the run: (the definition it gave, what it printed)."""
+        import definition_update as S
         doc = S.generic_main(self.target, self.run, write)
         return doc, capsys.readouterr().out
 
@@ -252,10 +252,10 @@ def test_each_table_the_plain_pass_reads_takes_effect_and_its_evidence_stays_pri
 def test_a_kept_label_keeps_the_definitions_names_and_its_conflict_goes_to_the_gate(tmp_path, monkeypatch, capsys):
     """KEEP_LABELS: a record proved by a row whose options do not name its values keeps the names the definition holds
     when a later report reads others, its proved values named "hand table", and the conflict the report notes is an
-    open question for the gate (--write refuses until it is accepted), as in the ILCE-1M2's pass; pass2_report's hand
+    open question for the gate (--write refuses until it is accepted), as in the ILCE-1M2's pass; proof_report's hand
     rules name the record for that camera (a value carried over in it is left to the rule). A value fix names a value
     the definition lists that no row of the run names (here the kept record's), as it does one a row names."""
-    import pass2_report as R
+    import proof_report as R
     c = Cam(tmp_path, monkeypatch)
     c.report(ROWS[2:3])
     c.write(capsys)
@@ -302,7 +302,7 @@ def test_write_stops_without_the_hand_evidence_the_tables_need(tmp_path, monkeyp
     evidence file here: --write stops before the definition is read, in plain words naming the file and how to say no
     entry was proved by hand; a look (no --write) goes on. Tables needing no evidence (a record fix) write without the
     file, and the file holding no evidence lets the write go on."""
-    import schema_update as S
+    import definition_update as S
     c = Cam(tmp_path, monkeypatch)
     c.report(ROWS[:1])
     for table, entry in (("HAND_PROOFS", {"global:0x01d8": {"note": "What it holds."}}),
@@ -366,7 +366,7 @@ def test_a_table_the_plain_pass_does_not_read_is_refused_in_plain_words(tmp_path
     """A table no writer pass reads (NO_READER), or an entry no table the plain pass reads would use, stops
     it before anything is read or written, in plain words naming the file, the table, that it would change nothing,
     and the tables the plain pass reads: a mapper who fills one in must not believe it took effect."""
-    import schema_update as S
+    import definition_update as S
     c = Cam(tmp_path, monkeypatch)
     c.report(ROWS[:1])
     p = c.tables(**tables)
@@ -669,17 +669,17 @@ def test_a_row_of_boxes_gives_numbers_sampled_on_their_line_named_as_the_camera_
 
 
 def test_stale_hand_evidence_is_refused_in_plain_words_in_either_pass(tmp_path, monkeypatch, capsys):
-    """Evidence for an entry the tables no longer hold: the plain pass, through schema_update.main, stops with the file,
+    """Evidence for an entry the tables no longer hold: the plain pass, through definition_update.main, stops with the file,
     the table, the key and what to do, no traceback; the ILCE-1M2's way of reading (put_back) stops so too (Refused, a
     ValueError still for the callers that catch one), naming the read-only check that lists every such part."""
-    import schema_update as S
+    import definition_update as S
     c = Cam(tmp_path, monkeypatch)
     c.report(ROWS)
     c.tables(SETTING_OVERRIDES={"global:0x04d2": {"name": "Speed"}})
     c.hand_evidence(HAND_PROOFS={"global:0x0051": {"note+": "(seen, 2026-11-12)"}})
     monkeypatch.setattr(S, "RUN_ROOT", c.root)
     monkeypatch.setattr(S, "RUN", c.run)
-    monkeypatch.setattr(sys, "argv", ["schema_update.py"])
+    monkeypatch.setattr(sys, "argv", ["definition_update.py"])
     with pytest.raises(hand_evidence.Refused) as got:
         S.main()
     assert "HAND_PROOFS 'global:0x0051': the tables have no such entry" in str(got.value)
@@ -738,7 +738,7 @@ def test_a_look_without_the_hand_evidence_says_what_write_would_stop_on(tmp_path
     c.tables(HAND_PROOFS={"global:0x01d8": {"note": "N."}})
     c.report(ROWS)
     _, said = c.write(capsys, write=False)
-    assert said.startswith("note, before --write: schema_update: nothing written.") and f"{CAM}.hand.json" in said
+    assert said.startswith("note, before --write: definition_update: nothing written.") and f"{CAM}.hand.json" in said
 
 
 def test_what_the_tables_no_longer_name_leaves_the_definition(tmp_path, monkeypatch, capsys):
@@ -1191,7 +1191,7 @@ def test_promoted_hand_tables_all_work_in_the_plain_pass_and_keep_evidence_priva
     CUSTOM_SHOOT_COPIES, CUSTOM_SHOOT_BRACKETS, ISO_TABLE, LABEL_FIXES, GROUP_NAMES, MY_MENU_ROW, SHOOT_MODE_RECORDS,
     ORIENTED) work in the plain pass without leaking evidence or Sony help text into public files, and repeat cleanly."""
     import jsonschema
-    import schema_update as S
+    import definition_update as S
     c = Cam(tmp_path, monkeypatch)
     priv_help = tmp_path / "private_help"
     monkeypatch.setattr(S.help_files, "PRIVATE", priv_help)

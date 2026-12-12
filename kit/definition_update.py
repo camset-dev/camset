@@ -1,11 +1,11 @@
 """Pass 2's proofs into the camera's definition (editor/definitions/<model>_fw<fw>.json, docs/decisions/0019): the
 camera's own labels, the values the definition lacked, and the evidence, as additive fields.
 
-    .venv/bin/python kit/pass2_report.py && .venv/bin/python kit/schema_update.py [--write]
-    .venv/bin/python kit/schema_update.py --from-data [--write]   # every definition's parts from data/ only, no runs
-    .venv/bin/python kit/schema_update.py --option-trees [--write]  # only the option trees from the runs, with the audit
-    .venv/bin/python kit/schema_update.py --drop-stale [--write]    # the evidence file's "stale" section listed (removed)
-    .venv/bin/python kit/schema_update.py --finish-write            # a write cut short (its marker left), finished
+    .venv/bin/python kit/proof_report.py && .venv/bin/python kit/definition_update.py [--write]
+    .venv/bin/python kit/definition_update.py --from-data [--write]   # every definition's parts from data/ only, no runs
+    .venv/bin/python kit/definition_update.py --option-trees [--write]  # only the option trees from the runs, with the audit
+    .venv/bin/python kit/definition_update.py --drop-stale [--write]    # the evidence file's "stale" section listed (removed)
+    .venv/bin/python kit/definition_update.py --finish-write            # a write cut short (its marker left), finished
 
 Per record proved on the camera (kit2_pass2/report.json in the camera's runs/<model>_fw<fw>/, camkit.paths):
   values        a proved value whose schema label differs gets the label the camera's screen showed
@@ -42,11 +42,11 @@ Per record proved on the camera (kit2_pass2/report.json in the camera's runs/<mo
   observed      taken out of every setting (without_observed): the old lists of the values camera files held
                 came from downloads, the owner's own settings among them (decision 16); an editor offers outside
                 Expert mode what `proved` establishes (docs/DATA_CONTRACTS.md)
-  disputed      true on a record pass2_report found not one to one: its proof is taken out (disputed_out)
+  disputed      true on a record proof_report found not one to one: its proof is taken out (disputed_out)
   in_sets_proved  {"run", "date", "slot"} on a live setting whose memory copy a registration was seen to take
-                (pass2_report.registration_mirrors: kit/provers/memreg_run.py's "registration mirror" lines), right
+                (proof_report.registration_mirrors: kit/provers/memreg_run.py's "registration mirror" lines), right
                 after in_sets (with_in_sets_proved); a memory record no live record holds (a frame's place) takes the
-                values its registrations wrote as proved (pass2_report.mirrored_values: framepos_run.py --zone-grid)
+                values its registrations wrote as proved (proof_report.mirrored_values: framepos_run.py --zone-grid)
   values        a picker's list walked whole (the hand table's PICKER_LISTS, its walks' evidence the hand
                 evidence's): each setting it covers lists exactly the codes the walks wrote, the first kit's union of
                 the camera's function codes taken out, each said (writer/offered.py walked_lists); before the
@@ -107,7 +107,7 @@ label tables and the rest: its data file, data/ILCE-1M2_fw4.00/hand_tables_ILCE-
 writer/hand_tables.py reads) and holds the fixes of that body below (the runs it reads, the rules it applies by a
 record's group or name, and by its key: the Base Look copies' records, 0x0f9b and 0x0fbb, whose values it names by
 "global:0x0cbe[10]"; TODO: those become hand table entries and the two passes one, docs/decisions/0020). Records
-pass2_report marks "not one to one" are left out and listed.
+proof_report marks "not one to one" are left out and listed.
 
 Any other camera's definition gets the plain pass (generic below): each proved value the label the camera showed, a
 record the definition lacks a setting named by its menu row, and the evidence, with that camera's own hand tables
@@ -134,7 +134,7 @@ every definition, without runs: after a camera file or help file in data/ was ed
 
 The parts are in kit/writer/ (its __init__ lists them): the hand tables' reader, the names values get, the notes and
 their evidence, the parts from data/, the gate and the plain pass. This file keeps the ILCE-1M2's pass (main) and the
-readers of that camera's runs it needs, and gives every name of those parts under its old place (schema_update.clean).
+readers of that camera's runs it needs, and gives every name of those parts under its old place (definition_update.clean).
 """
 import argparse
 import collections
@@ -148,7 +148,7 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from camkit import ROOT, datafiles, definitions, help_files, jsonl, models, option_tree, paths, placement, row_names  # noqa: E402,F401
 from camkit.match import LOOKALIKES  # noqa: E402   (Cyrillic letters OCR reads for Latin; the proof viewer imports it)
-from pass2_report import (close, has_proofs, latest_run, mirrored_values, num, proof_runs,  # noqa: E402,F401
+from proof_report import (close, has_proofs, latest_run, mirrored_values, num, proof_runs,  # noqa: E402,F401
                           registration_mirrors, report_proofs, row_name, scale_number)
 from runner import read_json  # noqa: E402
 import writer.gate  # noqa: E402,F401   (the tests point its accepted file at their own)
@@ -260,7 +260,7 @@ def blocked(run: Path) -> dict:
     later proof of the same option applied. A value the SDK's setter refused (kit/provers/sdk_run.py, "via" "SDK ...")
     is no menu's refusal: the menu may offer it all the same; nor is a value the camera did not keep but put another in
     its place ("kept": kit/provers/carousel_fields_run.py's number of shots 000, kept as 2). An index that is a list (a
-    carousel option's fields' [box, place]) is keyed as a tuple, as pass2_report.option_key keys it. A line of an option
+    carousel option's fields' [box, place]) is keyed as a tuple, as proof_report.option_key keys it. A line of an option
     only the reader called grey, never asked of the camera (camkit.coverage.reader_alone), is no refusal: left out."""
     from camkit.coverage import reader_alone
     last = {}
@@ -308,7 +308,7 @@ def dial_download() -> Path:
             return p
     files = [p for p in folder.glob("*.DAT") if own(p)] if folder.is_dir() else []
     if not files:
-        sys.exit(f"schema_update: nothing done: the ILCE-1M2's pass reads the layout of the records its hand tables add "
+        sys.exit(f"definition_update: nothing done: the ILCE-1M2's pass reads the layout of the records its hand tables add "
                  f"from a download of its kit2_dial run, and {paths.shown(folder)} holds none on this computer. Run it "
                  "where that camera's runs are, or put the run's downloads back there, then run the command again.")
     return max(files, key=lambda p: (int(re.match(r"\d*", p.name)[0] or -1), p.name))
@@ -504,7 +504,7 @@ DISABLED_RE = re.compile(r"\s*This function is currently disabled\.?\s*$", re.I)
 
 
 def proved_rows(proofs) -> dict:
-    """{record key: the rows (pass2_report.row_name) its proofs went through}, of the proofs given: the report's
+    """{record key: the rows (proof_report.row_name) its proofs went through}, of the proofs given: the report's
     counted ones (attach_help, and kit/tools/proof_viewer.py by counted_proofs)."""
     went = collections.defaultdict(set)
     for r in proofs:
@@ -516,9 +516,9 @@ def proved_rows(proofs) -> dict:
 
 
 def counted_proofs(run: Path) -> list:
-    """The proofs the report counts (pass2_report.report_proofs over the camera's proof runs, the unfinished left
-    out), as main() gives attach_help; [] for a run with no proofs or no report (kit/pass2_report.py writes
-    report.json: before it there are no counted proofs, and schema_update does not run)."""
+    """The proofs the report counts (proof_report.report_proofs over the camera's proof runs, the unfinished left
+    out), as main() gives attach_help; [] for a run with no proofs or no report (kit/proof_report.py writes
+    report.json: before it there are no counted proofs, and definition_update does not run)."""
     if not (has_proofs(Path(run)) and (Path(run) / "report.json").exists()):
         return []
     proofs, cut_short = report_proofs(Path(run))[:2]
@@ -542,7 +542,7 @@ def attach_help(doc, report, proofs=(), frame_proofs=None, help_dir=None, shoot_
     Sony's wording, the owner's choice: main() moves it into the private help file (kit/camkit/help_files.py),
     never into the published schema. Settings with nothing read keep what they had, and so does a setting whose help
     is still, word for word, the guide of a row one of its counted proofs went through (proofs: the report's, the
-    unfinished left out; pass2_report.row_name). Its "proved" menu lists only the rows of each option's latest proof,
+    unfinished left out; proof_report.row_name). Its "proved" menu lists only the rows of each option's latest proof,
     and those change as proofs are made again: S&Q Shoot Mode's proofs wrote global:0x13e2, its later
     ones (in Time-lapse) global:0x13e3, so its S&Q help gave way to the next row's, Shoot Mode's
     general guide, in the private help file."""
@@ -663,7 +663,7 @@ def attach_help(doc, report, proofs=(), frame_proofs=None, help_dir=None, shoot_
 
 def proof_shapes(proofs: list) -> tuple:
     """(kinds, pickers, axes) of the proof lines the report read, each by its row as the report names it
-    (pass2_report.row_name: the path as the camera draws it, camkit.row_names): {row: kind}, {"row / option"} of each
+    (proof_report.row_name: the path as the camera draws it, camkit.row_names): {row: kind}, {"row / option"} of each
     picker cell, {(row, option)} of each carousel axis. A line written with an older name is the camera's row, so an
     axis row named after the value the axis stood on keeps that value out of the definition (axis_tail_out)."""
     kinds, pickers, axes = {}, set(), set()
@@ -722,12 +722,12 @@ def _handle_mode_flags(a, target: Path) -> bool:
         return True
     if a.write and not a.dry_run:
         # the mapper's menu tree, accepted rulings and record shapes, if still at their old place in data/
-        datafiles.stop_if_left(target.stem, "kit/schema_update.py --write")
+        datafiles.stop_if_left(target.stem, "kit/definition_update.py --write")
     if a.option_trees:
         doc = definitions.load(target)
         why = model_refused(RUN, doc)
         if why:
-            sys.exit(f"schema_update: {why}")
+            sys.exit(f"definition_update: {why}")
         if with_option_trees(doc, RUN, audit=True) is not None and a.write and not a.dry_run:
             without_observed(doc)           # an old list of what the owner's files held is not written back
             without_held(doc)               # nor an old mark on the values no option was seen to write
@@ -756,11 +756,7 @@ def _load_pass_state(a, target: Path) -> SimpleNamespace:
         sys.exit(hand_facts.hand_proof_stop(paths.A1II, gaps))
     # a grey_in or inactive_if rests on the kit's looks of each side, which the hand evidence puts back into its entry
     # (camkit.grey_rules): checked where that evidence is, by the plain pass's rule
-    grey_sources = dict(GREY_RULES)
-    for k, fix in SETTING_OVERRIDES.items():
-        if isinstance(fix, dict) and any(f in fix for f in (*hand_facts._GREY_FIELDS, "looks")):
-            grey_sources[k] = fix
-    gaps = hand_facts.grey_look_gaps(grey_sources, {"GREY_RULES": grey_sources}, hand_facts.camera_modes(paths.A1II)) \
+    gaps = hand_facts.grey_look_gaps(GREY_RULES, {"GREY_RULES": GREY_RULES}, hand_facts.camera_modes(paths.A1II)) \
         if HAND_EVIDENCE is not None else []
     if gaps:
         sys.exit(hand_facts.grey_look_stop(paths.A1II, gaps))
@@ -771,7 +767,7 @@ def _load_pass_state(a, target: Path) -> SimpleNamespace:
     writer_proofs.CONTEXT_WORDS.update(CONTEXT_WORDS)      # this body's contexts the runs reworded (menu_row)
     why = model_refused(RUN, doc)
     if why:
-        sys.exit(f"schema_update: {why}")
+        sys.exit(f"definition_update: {why}")
     # the camera's own facts (tab colours, memory names, families, the container...) are edited in
     # data/<model>_fw<fw>/camera_<model>_fw<fw>.json only, the file of the definition's model and firmware
     doc = with_camera(doc)
@@ -781,7 +777,7 @@ def _load_pass_state(a, target: Path) -> SimpleNamespace:
     fa_names = focus_area_names(by_key)
     subs = [x for x in doc["settings"] if x.get("under_option") and x.get("row")]     # sub-choices (axis_tail_out)
     all_proofs, cut_short = [], set()
-    # every proof the report read (pass2_report.report_proofs: this run's and every other proof run's of the camera)
+    # every proof the report read (proof_report.report_proofs: this run's and every other proof run's of the camera)
     if has_proofs(RUN):
         all_proofs, cut_short = report_proofs(RUN)[:2]
     kinds, pickers, axes = proof_shapes(all_proofs)
@@ -789,10 +785,10 @@ def _load_pass_state(a, target: Path) -> SimpleNamespace:
     proved = collections.defaultdict(set)
     came = collections.defaultdict(dict)    # the runs whose proofs proved each record, each its latest day ("runs")
     sampled = {}
-    # records a table row proved only by a sample stepped from the option the camera held (pass2_report's
+    # records a table row proved only by a sample stepped from the option the camera held (proof_report's
     # "sampled_from_start"): how many proofs, written as a count unless another row walked the record whole
     from_start = collections.Counter()
-    # values only a start line credited (pass2_report's "start_only": a part walk's start or put-back): no proof, so
+    # values only a start line credited (proof_report's "start_only": a part walk's start or put-back): no proof, so
     # never kept from an older definition nor named by the hold tables as chosen, unless a line proves them
     start_only = collections.defaultdict(set)
     with_ = collections.defaultdict(set)
@@ -1237,7 +1233,7 @@ def _apply_report_proofs(doc: dict, by_key: dict, report: list, ctx: SimpleNames
     for k in proved:
         s = by_key[k]
         # the run of its latest proof: the main run's, dated DATE as ever, or another run's (AF Area Registration's, the
-        # filter boxes', a proof recorded with its run), dated by that proof's download (pass2_report.latest_run)
+        # filter boxes', a proof recorded with its run), dated by that proof's download (proof_report.latest_run)
         by_run, on = latest_run(came.get(k), RUN.name, DATE)
         new = {"run": by_run, "date": on, "menu": sorted(menus[k])}
         if k in sampled:
@@ -1379,28 +1375,23 @@ def _apply_hand_tables_and_fixes(target: Path, doc: dict, by_key: dict, report: 
             if pair[0] == v and pair[1] != lab:
                 changed.append((k, by_key[k]["name"], v, pair[1], lab))
                 pair[1] = lab
-    grey_sources = dict(GREY_RULES)
     for k, fix in SETTING_OVERRIDES.items():
-        pub = hand_facts.public_fix(fix)            # never its looks (the hand evidence's)
-        grey_part = {f: x for f, x in pub.items() if f in hand_facts._GREY_FIELDS}
-        if grey_part:
-            grey_sources[k] = grey_part
-        rest = {f: x for f, x in pub.items() if f not in hand_facts._GREY_FIELDS}
-        if k in by_key and rest and fix_differs(by_key[k], rest):
+        pub = hand_facts.public_fix(fix)
+        if k in by_key and pub and fix_differs(by_key[k], pub):
             # said by what changes: the name where it does, else the first field that does (a range alone is no name
             # changing to itself), a note by its first words
             s = by_key[k]
-            f = next(f for f in ("name", *rest) if fix_differs(s, {f: rest[f]}))
-            changed.append((k, s["name"], f, None, rest[f][:60]) if f == "note" else (k, s["name"], f, s.get(f), rest[f]))
-            apply_fix(s, rest)
-    for k, rule in grey_sources.items():
+            f = next(f for f in ("name", *pub) if fix_differs(s, {f: pub[f]}))
+            changed.append((k, s["name"], f, None, pub[f][:60]) if f == "note" else (k, s["name"], f, s.get(f), pub[f]))
+            apply_fix(s, pub)
+    for k, rule in GREY_RULES.items():
         grey_only = {f: x for f, x in hand_facts.public_fix(rule).items() if f in hand_facts._GREY_FIELDS}
         if k in by_key and grey_only and fix_differs(by_key[k], grey_only):
             s = by_key[k]
             f = next(f for f in grey_only if fix_differs(s, {f: grey_only[f]}))
             changed.append((k, s["name"], f, s.get(f), grey_only[f]))
             apply_fix(s, grey_only)
-    hand_facts.grey_out(by_key, grey_sources, changed)      # grey_in, inactive_if: the tables' alone
+    hand_facts.grey_out(by_key, GREY_RULES, changed)      # grey_in, inactive_if: the tables' alone
     with_drawn(report, by_key, sampled, changed)    # a box's numbers drawn "±5" or "100+", named so over its range
     # PP7-PP9 (elements 6-8 of each profile array) are not on this body's menu: the list
     # offers PP1-PP6, PP10, PP11 in Stills and Movie mode alike, and Log Shooting on greys it out.
@@ -1844,7 +1835,7 @@ def drop_stale(target: Path, write: bool) -> None:
     for part, what, f in got:
         print(f"  {'layout ' if part == 'layouts' else ''}{what}: {f}")
     print("removed from the evidence file" if write else
-          "nothing removed: kit/schema_update.py --drop-stale --write removes it")
+          "nothing removed: kit/definition_update.py --drop-stale --write removes it")
 
 
 if __name__ == "__main__":

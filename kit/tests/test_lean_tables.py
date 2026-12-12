@@ -259,13 +259,13 @@ def test_format_one_hand_evidence_is_refused_with_how_to_convert_it(monkeypatch,
 
 
 def test_write_refuses_without_the_hand_evidence(monkeypatch):
-    """kit/schema_update.py --write for the ILCE-1M2 refuses, in plain words and before it reads anything, when the
+    """kit/definition_update.py --write for the ILCE-1M2 refuses, in plain words and before it reads anything, when the
     hand tables' evidence is not here: a definition written so would lose every hand proof."""
-    import schema_update as S
+    import definition_update as S
     monkeypatch.setattr(S, "HAND_EVIDENCE", None)
     monkeypatch.setattr(S, "RUN_ROOT", Path("/nowhere") / paths.A1II)
     monkeypatch.setattr(S.definitions, "load", lambda *a, **k: pytest.fail("read the definition"))
-    monkeypatch.setattr(sys, "argv", ["schema_update.py", "--write"])
+    monkeypatch.setattr(sys, "argv", ["definition_update.py", "--write"])
     with pytest.raises(SystemExit) as got:
         S.main()
     words = str(got.value.code)
@@ -320,7 +320,7 @@ def test_a_note_in_the_hand_evidence_is_the_public_note_with_its_evidence():
 
 def test_format_one_hand_evidence_stops_the_tables_reading_in_plain_words(tmp_path):
     """Review 4 (2026-11-11): reading the tables puts the hand evidence back (writer/hand_tables.load, as
-    kit/schema_update.py does when it is imported), so a format-1 file stopped every command with a traceback. Now it
+    kit/definition_update.py does when it is imported), so a format-1 file stopped every command with a traceback. Now it
     stops in plain words naming the command that converts it (and put_back's refusals are still ValueErrors for the
     callers that catch them)."""
     import os

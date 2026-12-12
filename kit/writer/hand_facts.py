@@ -18,7 +18,7 @@ contexts in other words (CONTEXT_WORDS), the camera's menus by shooting mode (ME
 CUSTOM_SHOOT_COPIES), the ISO table for index records (ISO_TABLE), OCR label and cut group-name fixes (LABEL_FIXES,
 GROUP_NAMES), My Menu's row and empty slot (MY_MENU_ROW, MY_MENU_EMPTY), Shoot Mode guide records (SHOOT_MODE_RECORDS)
 and grip-orientation proof patterns (ORIENTED); MENUS, HAND_PLACES, ROW_ICONS and SCREEN_PANES are read where every pass
-ends (writer/fromdata.py from_data). ZONE, FRAME_STEPS, and SIDE_EFFECTS are read by provers or pass2_report
+ends (writer/fromdata.py from_data). ZONE, FRAME_STEPS, and SIDE_EFFECTS are read by provers or proof_report
 (PROVERS), and ROW_NAMES every comparison of a row's name reads (EVERYWHERE, camkit.row_names). Any table listed in
 NO_READER stops the plain pass (refusals), in plain words, so a mapper never believes an unread table took effect. Where
 an entry cannot take effect (a setting the definition lacks, a value no setting lists) the pass says so, "not applied",
@@ -64,7 +64,7 @@ PLAIN = ("SETTING_OVERRIDES", "GREY_RULES", "NEW_RECORDS", "NEW_LIKE", "NEW_WHOL
 # a table a prover, or the pass-2 report, reads for the camera it works on, which no pass of the writer reads
 PROVERS = {"ZONE": "kit/provers/framepos_run.py --zone-grid",
            "FRAME_STEPS": "kit/provers/framepos_run.py: focus-frame step sizes per press",
-           "SIDE_EFFECTS": "kit/pass2_report.py: records a row's options move as a side effect, never credited to it"}
+           "SIDE_EFFECTS": "kit/proof_report.py: records a row's options move as a side effect, never credited to it"}
 # a table every comparison of a row's name reads on every camera, the passes' among them (camkit.row_names): nothing the
 # plain pass puts on the definition itself
 EVERYWHERE = {"ROW_NAMES": "an older row name and the camera's, one row wherever row names are compared"}
@@ -170,7 +170,7 @@ def like_order(tables) -> list:
 def refusal_words(camera: str, why: list) -> str:
     """The plain pass's stop for refusals(): the file, each line, and what to do."""
     from camkit import datafiles
-    return (f"schema_update: nothing done. {paths.shown(datafiles.hand_tables_file(camera))} holds what the plain pass, "
+    return (f"definition_update: nothing done. {paths.shown(datafiles.hand_tables_file(camera))} holds what the plain pass, "
             f"which writes the {camera} definition, would not use, so it would change nothing there:\n"
             + "".join(f"  {w}\n" for w in why)
             + f"Take it out of the file (the plain pass reads {', '.join(PLAIN)}; docs/DATA_CONTRACTS.md, \"The hand "
@@ -200,7 +200,7 @@ def hand_proof_stop(camera: str, gaps: list) -> str:
     """Either pass's stop, before the definition is read and nothing written, on hand proofs whose run, day or menu
     row the hand evidence does not give (`gaps`, each key with what it lacks): what to add, and where."""
     from . import hand_evidence
-    return (f"schema_update: nothing done. The hand evidence, {paths.shown(hand_evidence.path(camera))}, gives "
+    return (f"definition_update: nothing done. The hand evidence, {paths.shown(hand_evidence.path(camera))}, gives "
             f"hand proofs of HAND_PROOFS without what the definition's evidence keeps of each: {'; '.join(gaps)}. "
             "A hand proof names the run it was made in, its day and its menu row (\"run\", \"date\" and \"menu\" "
             "beside its \"proved\" or \"sampled\"; docs/DATA_CONTRACTS.md, \"The hand evidence file\"): add them "
@@ -343,7 +343,7 @@ def laid_in_sets(s: dict, info: dict, cs, changed: list) -> None:
 
 def live_only_refused(new_records: dict, mirrors: dict) -> list:
     """The NEW_RECORDS keys that say "live_only" though a registration was seen to copy the record into a memory set
-    (`mirrors`: pass2_report.registration_mirrors, by live key): the flag would hide that copy. Both passes stop on
+    (`mirrors`: proof_report.registration_mirrors, by live key): the flag would hide that copy. Both passes stop on
     them before anything is written (live_only_stop)."""
     return sorted(k for k, e in new_records.items() if e.get("live_only") and k in mirrors)
 
@@ -351,7 +351,7 @@ def live_only_refused(new_records: dict, mirrors: dict) -> list:
 def live_only_stop(camera: str, keys: list) -> str:
     """Either pass's stop for live_only_refused, in plain words: the keys, why, and what to do."""
     from camkit import datafiles
-    return (f"schema_update: nothing done. {paths.shown(datafiles.hand_tables_file(camera))} says \"live_only\" for "
+    return (f"definition_update: nothing done. {paths.shown(datafiles.hand_tables_file(camera))} says \"live_only\" for "
             f"{', '.join(keys)}, but a registration was seen to copy {'it' if len(keys) == 1 else 'each'} into a memory "
             "set (a \"registration mirror\" proof line): the flag would keep out of the memory sets a copy a proof "
             "showed. Take \"live_only\" off the entry, or the proof line if it is wrong, then run the command again.")
@@ -548,7 +548,7 @@ def grey_look_stop(camera: str, gaps: list) -> str:
     """Either pass's stop, before the definition is read and nothing written, on grey_in or inactive_if entries whose
     looks the hand evidence does not give whole (`gaps`, grey_look_gaps')."""
     from . import hand_evidence
-    return (f"schema_update: nothing done. The hand evidence, {paths.shown(hand_evidence.path(camera))}, does not prove "
+    return (f"definition_update: nothing done. The hand evidence, {paths.shown(hand_evidence.path(camera))}, does not prove "
             f"every side of these GREY_RULES entries: {'; '.join(gaps)}. Each grey_in or inactive_if rests on looks "
             "the kit made (\"looks\" in the entry's GREY_RULES part; docs/DATA_CONTRACTS.md, \"When the camera greys a "
             "row\"): add the looks that prove the missing side, or take the entry out of the tables until they exist, "
@@ -678,7 +678,7 @@ def _sampled_hand_linear(s: dict, codes) -> bool:
 
 
 def _credit_registered(k: str, s: dict, fp: dict, proof: dict, got: dict | None, allowed) -> bool:
-    """Credit matching values written by a registration proof (`pass2_report.mirrored_values`) into `proof`."""
+    """Credit matching values written by a registration proof (`proof_report.mirrored_values`) into `proof`."""
     if not got or "values" not in proof:
         return False
     labels = dict((v, lab) for v, lab in fp.get("values") or s.get("values") or [])
@@ -700,7 +700,7 @@ def frame_proofs(by_key: dict, tables, ev: dict, over: dict, changed: list, regi
     counted unless a proof covers them; a place on a grid losing its range); and, where the hand evidence gives one, its
     hand proof: the values or a sample, with the run, day and menu rows the evidence names (hand_proof_gaps refuses
     one without them), marked BY_HAND in the definition's evidence, the values a registration wrote there
-    (`registered`, pass2_report.mirrored_values) credited under the table's labels and their allowance added to
+    (`registered`, proof_report.mirrored_values) credited under the table's labels and their allowance added to
     `allowed`. A record the definition does not hold is said; a hand proof an earlier run wrote that the hand evidence
     no longer gives is taken out, and said."""
     proofs = hand_proofs(ev)
@@ -808,9 +808,9 @@ def walked_lists(doc: dict, tables, ev: dict, report: list, run: Path, sample: P
 
 
 def counted_proofs(run: Path) -> list | None:
-    """The proof lines the report counts (pass2_report.report_proofs, those a run cut short left out) of the pass-2
+    """The proof lines the report counts (proof_report.report_proofs, those a run cut short left out) of the pass-2
     run `run`; None when it has no proofs.jsonl."""
-    from pass2_report import has_proofs, report_proofs
+    from proof_report import has_proofs, report_proofs
     if not has_proofs(run):
         return None
     lines, skip = report_proofs(run)[:2]
@@ -1397,7 +1397,7 @@ def my_menu_codes(doc: dict, records: list) -> int:
 
 def my_menu_items(proofs: list, by_key: dict, records: list) -> list:
     """The items an Add Item proof wrote: [(slot key, code, name, source)]."""
-    from pass2_report import alike, strip_icon
+    from proof_report import alike, strip_icon
     out = []
     for r in proofs:
         mm = r.get("my_menu") or {}
@@ -1418,7 +1418,7 @@ def my_menu_items(proofs: list, by_key: dict, records: list) -> list:
 def my_menu_tables(doc: dict, items: list, records: list, changed: list, readers: dict, derived: dict,
                    proved: dict, my_menu_row: str, run_name: str, date: str) -> int:
     """MY_MENU_ROW: share every Add Item code name across all My Menu slots (derived on sibling slots)."""
-    from pass2_report import alike, glued_icon, judge
+    from proof_report import alike, glued_icon, judge
     slots = [x for x in doc["settings"] if x.get("area") == "global" and x.get("id") in records and x.get("index") is not None]
     table = dict((v, lab) for v, lab in (slots[0].get("values") if slots else []) or [])
     names = {}

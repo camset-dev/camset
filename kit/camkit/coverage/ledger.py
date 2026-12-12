@@ -654,7 +654,7 @@ def _option_statuses(led: Ledger, settings: list, facts: Facts, src: Sources) ->
                                 "values": values, "cites": cites})
 
 
-# a setting whose note says so is a live readout the camera writes, which no choice tries (pass2_report's readouts)
+# a setting whose note says so is a live readout the camera writes, which no choice tries (proof_report's readouts)
 VIEW_ONLY = "view only"
 
 
@@ -1558,7 +1558,7 @@ def public_build_problems(camera: str, data_dir: Path = None) -> list:
     is printed, never kept (docs/decisions/0023), so there is no file to compare it with: this is what
     kit/tools/coverage.py --check and the tests ask of it, in any clone."""
     if not _pkg().definitions.path(camera).exists():
-        return [f"no definition for {camera}: kit/schema_update.py --write makes one"]
+        return [f"no definition for {camera}: kit/definition_update.py --write makes one"]
     try:
         t = public_build_text(camera, data_dir)
     except (SystemExit, OSError, ValueError) as e:

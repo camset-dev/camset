@@ -52,7 +52,7 @@ Rows are the camera's own (the menu tree, the mapper's own in private/evidence/<
 whole, camkit.datafiles: every row pass 1 walked, greyed and action rows too, Playback's from the page scan; with no
 tree on this computer, the definition's own places lay the rows out as the editor lays them out, camkit.menu_rows),
 each record hung on the row its proof went through (camkit.placement,
-which kit/schema_update.py places a definition's settings with, so the editor's rows hang where the page's do). Where
+which kit/definition_update.py places a definition's settings with, so the editor's rows hang where the page's do). Where
 the definition lists the camera's menus (camera.menus), the page carries one row set per menu and switches between
 them as the editor does, instead of drawing another shooting mode's rows inline under an "In Movie mode" heading
 (docs/decisions/0028): a row is in the menus its own tree is (the tree's "modes": Movie, S&Q, the main tree being the
@@ -81,7 +81,7 @@ inspector for the setting chosen or at the cursor. Text by text (a setting's hel
 In-Camera Guide text where the private help file has it (private/help/), else the project's own words
 (data/<model>_fw<fw>/help_*.json, merged into the definition), and its hover says whose. A row no setting belongs to
 (an action, a submenu), or whose settings have none of the camera's help, shows its own guide, from the help runs'
-logs, matched by its path and the mode as kit/schema_update.py's attach_help matches a setting's row. Where the
+logs, matched by its path and the mode as kit/definition_update.py's attach_help matches a setting's row. Where the
 camera's runs are here, each text of the camera's links the guide frames it was read from (kit2_help/:
 kit/help_run.py, prove_run --help-text, kit/tools/help_extras.py), the setting's own row's first, and a text whose two
 readings differed (kit/help_reads.py) carries both and which was kept; the project's own words never get either. The
@@ -331,7 +331,7 @@ def place(doc) -> tuple:
     if got[0] != mine:
         nxt = (f"For {got[0]}'s own page: kit/tools/proof_viewer.py --definition {got[0]}."
                if definitions.path(got[0]).exists() else
-               f"{got[0]} has no definition yet: kit/schema_update.py --write writes it from its runs, and its own "
+               f"{got[0]} has no definition yet: kit/definition_update.py --write writes it from its runs, and its own "
                "page can then be built.")
         return folder, None, (f"No proof viewer for {mine}: the kit works on {got[0]} ({got[1]}), and another "
                               f"camera's runs are never shown on this definition (docs/decisions/0019). {nxt} {public}")
@@ -413,7 +413,7 @@ def collect(settings, here: Path) -> dict:
 
 
 class Place(placement.Place):
-    """Where a record sits in the camera's own menu (camkit.placement, which kit/schema_update.py places each
+    """Where a record sits in the camera's own menu (camkit.placement, which kit/definition_update.py places each
     setting of a definition with), and the families' place, which only the page draws."""
 
     def families(self, out: list, families: list):
@@ -498,7 +498,7 @@ def mode_word(mode) -> str:
 def walk_frames(here: Path, mode: str = None) -> dict:
     """Pass 1's frame of each option with the cursor on it, by row path: [[frame, label]] in the list's order. The
     Stills menu's from kit2_pass1/map_all.json; another shooting mode's (`mode`) from the maps of that mode's crawls
-    (kit/pass1_map.py's <crawl>/map.json in the kit2_crawl* runs whose name names the mode, as kit/tools/menu_tree.py
+    (kit/crawl_map.py's <crawl>/map.json in the kit2_crawl* runs whose name names the mode, as kit/tools/menu_tree.py
     --mode reads them: kit2_crawl_movie), the plainest name first."""
     if RUN_ROOT is None:
         return {}
@@ -522,7 +522,7 @@ def walk_frames(here: Path, mode: str = None) -> dict:
             if at in seen:
                 continue
             seen.add(at)
-            f = frame(RUN_ROOT / (row.get("run") or "kit2_pass1"), o.get("frame"), here)   # the row's crawl (pass1_map)
+            f = frame(RUN_ROOT / (row.get("run") or "kit2_pass1"), o.get("frame"), here)   # the row's crawl (crawl_map)
             if f:
                 shots.append([f, o.get("label") or ""])
         out[tuple(norm(x) for x in row["path"])] = shots
@@ -920,14 +920,14 @@ FIRST_CONTEXT = "Stills mode"          # the menu tree's mode (pass 1's Stills M
 
 def guide_reads(here: Path) -> list:
     """Every In-Camera Guide the camera's help runs read (runs/<model>_fw<fw>/kit2_help/*.jsonl), with its text as
-    kit/schema_update.py's attach_help takes it into the help file: the words kit/help_reads.py's readers settled on
+    kit/definition_update.py's attach_help takes it into the help file: the words kit/help_reads.py's readers settled on
     (by the guide's first frame), else the OCR's, a greyed row's closing line cut off. Each: {"log", "ctx", "path",
     "index", "label", "text", "how" (help_reads' verdict, "" when no second reader saw it), "ocr" and "vlm" (both
     readings, only where their words differ), "where", "frames": [[link, caption]]}. None without the camera's runs."""
     help_dir = RUN_ROOT / HELP_RUN if RUN_ROOT is not None else None
     if help_dir is None or not help_dir.is_dir():
         return []
-    from schema_update import DISABLED_RE          # the help file's own cut (kit/schema_update.py)
+    from definition_update import DISABLED_RE          # the help file's own cut (kit/definition_update.py)
     words = lambda t: re.sub(r"[^a-z0-9]", "", (t or "").lower())          # noqa: E731  as help_reads compares them
     reads = {x["frame"]: x for x in read_log(help_dir / "help_reads.jsonl")}
     out = []
@@ -979,14 +979,14 @@ def text_guides(text: str, guides: list, by_text: dict = None) -> list:
 
 
 def on_row(ids: list, s: dict, guides: list, label: str = None, went: dict = None) -> list:
-    """Of the guides a setting's text was read from, those on the setting's own menu rows (kit/schema_update.py's
+    """Of the guides a setting's text was read from, those on the setting's own menu rows (kit/definition_update.py's
     help_rows, by which attach_help found or kept the text: the rows of its "proved" menu, then those its counted
-    proofs went through, went: schema_update.proved_rows), in their mode first, else in another, else all of them (the
+    proofs went through, went: definition_update.proved_rows), in their mode first, else in another, else all of them (the
     same words on other rows' guides, which their captions name); of those, the row's own guide for the setting's help,
     the option's (label: the value's name) for an option's help, when there is one (a row whose every option shows
     the row's guide has many)."""
     from page_model import key_text
-    from schema_update import LOOKALIKES, help_rows
+    from definition_update import LOOKALIKES, help_rows
     places = help_rows(s, went or {})
     key = lambda i: tuple(key_text(x).lower() for x in guides[i]["path"])          # noqa: E731
     name = lambda t: key_text((t or "").translate(LOOKALIKES)).lower()          # noqa: E731
@@ -1013,7 +1013,7 @@ def used_guides(data, guides: list) -> list:
 
 def row_guides(guides: list) -> dict:
     """(context, the row's path as attach_help keys it) -> [guide index] for each row's own guide (not an option's,
-    a field's or a mode's): the keys kit/schema_update.py's attach_help matches a setting's menu row by."""
+    a field's or a mode's): the keys kit/definition_update.py's attach_help matches a setting's menu row by."""
     from page_model import key_text
     out = collections.defaultdict(list)
     for i, g in enumerate(guides):
@@ -1035,13 +1035,13 @@ def attach_help(recs: list, doc: dict, guides: list) -> collections.Counter:
     """Each record's help text and each option's, in place: "help" and "hs" (whose words: "camera" or "own"), "hg" (the
     guides the camera's words were read from), "oh" ([value, text, its guides, whose] per option). Text by text, the
     camera's own where the private help file has it (private/help/: the page stays local), else the project's own
-    (data/<model>_fw<firmware>/help_*.json, else the definition's, merged in by schema_update, the same words); only
+    (data/<model>_fw<firmware>/help_*.json, else the definition's, merged in by definition_update, the same words); only
     the camera's words were read off a guide, so only they get its frames (the owner: "when an item is
     selected or hovered, can we get the help text"). How many texts are whose."""
-    from schema_update import counted_proofs, proved_rows
+    from definition_update import counted_proofs, proved_rows
     sony = help_files.read(help_files.PRIVATE / help_files.name(doc), doc)          # each only if it is this camera's
     own = help_files.read(help_files.own_path(doc), doc)
-    # the rows each record's counted proofs went through, as schema_update's attach_help keeps a help by them
+    # the rows each record's counted proofs went through, as definition_update's attach_help keeps a help by them
     went = proved_rows(counted_proofs(RUN_ROOT / "kit2_pass2")) if RUN_ROOT is not None and sony else {}
     by_text = collections.defaultdict(list)
     for i, g in enumerate(guides):
@@ -1082,7 +1082,7 @@ def attach_help(recs: list, doc: dict, guides: list) -> collections.Counter:
 
 def attach_row_help(data, guides: list, told: collections.Counter) -> None:
     """A row no setting of the file belongs to (an action, a submenu), or whose settings have none of the camera's
-    help, gets its own guide, in place, matched by its path in the menu and the mode as kit/schema_update.py's
+    help, gets its own guide, in place, matched by its path in the menu and the mode as kit/definition_update.py's
     attach_help matches a setting's row: the last reading, as attach_help keeps it; counted in told as the camera's.
     Every menu's row set is walked, each row once (every_node): a row two of the camera's menus share is one row."""
     rows, by_rec = row_guides(guides), data["records"]

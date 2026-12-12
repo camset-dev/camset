@@ -5,13 +5,13 @@ A pull request here is one of two kinds:
 - **A camera's data,** made with the mapping kit on that camera: a `data/<model>_fw<fw>/` folder for one body and
   firmware. Start with [AGENTS.md](AGENTS.md); an AI agent walks you through the mapping.
   To take in a newer kit, merge `origin/main` into your mapping branch (in a conflict, keep your own `data/` files and
-  the project's version of everything else), then run `kit/pass2_report.py` and `kit/schema_update.py --write` again
+  the project's version of everything else), then run `kit/proof_report.py` and `kit/definition_update.py --write` again
   (and `kit/tools/coverage.py --write`, which writes your seen file where your looks file is, then `--check`; a
   coverage file your branch still tracks in `data/` is no longer kept, so `git rm` it; the changelog's Read first says
   what else). A clone made before 2026-11-11 shares no history with this one: clone afresh, copy `private/`, `runs/`,
   `data/<model>_fw<fw>/` and your model page across, not your definition, and make again by hand any change you made
   to a kit file (the never-open list in `kit/camkit/safety/`). Then write the definition afresh:
-  `kit/pass2_report.py --no-schema`, `kit/schema_update.py --write`, then both again without `--no-schema`.
+  `kit/proof_report.py --no-definition`, `kit/definition_update.py --write`, then both again without `--no-definition`.
 - **Code and docs:** the editor (`editor/`), the kit (`kit/`) and the docs site (`docs/`). The commands are in the
   README, [Develop](README.md#develop). Run `.venv/bin/python kit/tools/verify_ci.py` for full local CI parity before
   opening a pull request or pushing. The kit's tests that read the owner's frames, evidence and config skip in a
@@ -27,7 +27,7 @@ The kit proves every record by a differential proof: it chooses one option on th
 before and after, and keeps the frames that show the option, so each value comes with its evidence. Pass 1 maps the
 menus read-only, pass 2 proves each option and pass 3 the settings another one greys out
 ([the kit's design](docs/KIT_PLAN.md#how-a-value-is-proved)). A camera is done when the playbook's
-[section 15](docs/REMAPPING_PLAYBOOK.md#15-what-done-looks-like) holds: among other things, `kit/pass2_report.py`
+[section 15](docs/REMAPPING_PLAYBOOK.md#15-what-done-looks-like) holds: among other things, `kit/proof_report.py`
 shows no unexplained conflict or missing value.
 
 The docs use two levels. A camera **mapped and proved by the kit** (currently ILCE-1M2, firmware 4.00, and ILCE-7M5,
@@ -43,7 +43,7 @@ firmware 2.00) has files the editor can edit; any Draft or unmapped camera opens
   the known vulnerabilities; and when a pull request changes
   the docs, viewer, data or definitions, `.github/workflows/docs.yml` builds the docs site (`zensical build --strict`)
   and definition viewer without deploying (pre-commit hooks also check it locally).
-- **By hand:** the pass-2 report's counts and conflicts and the writer's gate line (`kit/schema_update.py` without
+- **By hand:** the pass-2 report's counts and conflicts and the writer's gate line (`kit/definition_update.py` without
   `--write` prints "gate: … open questions …"; the report stays in your `runs/`, so the template asks you to paste
   both); the personal records listed in your camera file and how each was found, or what was tried before an empty
   list (the template asks for it: the records' ids only, never the bytes a diff printed), and any record a pull
@@ -73,7 +73,7 @@ firmware 2.00) has files the editor can edit; any Draft or unmapped camera opens
   `private/config.json`, and help text too close to the camera's only with your `private/help/`. So before the pull
   request, also search your diff for your name, your camera's serial number where nothing labels it as one, and any
   public address of yours.
-- Your camera's definition as `kit/schema_update.py --write` wrote it, never edited by hand, and no other camera's
+- Your camera's definition as `kit/definition_update.py --write` wrote it, never edited by hand, and no other camera's
   definition changed. It is lean: how, when and in which run each thing was proved is in your evidence file,
   `private/evidence/<model>_fw<fw>.json`, which is never sent, and `kit/tools/check_public.py` refuses a definition
   that carries any of it ([decision 16](docs/decisions/0016-the-owner-s-values-never-reach-the-schema-or-the-docs.md)). What your mapping found by hand
@@ -84,7 +84,7 @@ firmware 2.00) has files the editor can edit; any Draft or unmapped camera opens
   what one of the ILCE-1M2's records means goes into its hand tables file,
   `data/ILCE-1M2_fw4.00/hand_tables_ILCE-1M2_fw4.00.json` (the hand proofs are the
   maintainer's, in `private/evidence/`), and the maintainer rewrites that definition from them
-  (`kit/tools/build_docs.py --write-schema`, which needs the camera runs and the hand evidence only the maintainer has); a fix to a camera
+  (`kit/tools/build_docs.py --write-definition`, which needs the camera runs and the hand evidence only the maintainer has); a fix to a camera
   file in `data/` reaches its definition with `kit/tools/build_docs.py --definitions`, which needs no runs.
 - The camera set to English while you map it: the kit's readers and menu trees were built on English menus, and
   [decision 8](docs/decisions/0008-by-hand-only-usb-language-region-and-network-identity.md) leaves the language to your

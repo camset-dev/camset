@@ -293,7 +293,7 @@ _PLANES = threading.local()
 def _planes(a):
     """Grey, orange mask and saturation of one frame, computed once and shared by every check
     (recomputing them per check made read() ~30 ms). Each thread keeps its own last frame's:
-    kit/pass1_labels.py reads frames on eight threads, and one shared set handed one frame another's orange."""
+    kit/crawl_labels.py reads frames on eight threads, and one shared set handed one frame another's orange."""
     got = getattr(_PLANES, "last", None)
     if got is None or got["a"] is not a:
         r, g, b = (a[..., i].astype(np.int16) for i in range(3))

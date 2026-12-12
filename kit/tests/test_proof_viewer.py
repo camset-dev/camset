@@ -860,7 +860,7 @@ def test_another_cameras_runs_are_never_read(clone, monkeypatch, capsys):
     assert refused(monkeypatch, capsys) == (
         f"No proof viewer for {A1}: the kit works on ILCE-7M5_fw1.00 (CAMSET_CAMERA), and another camera's runs are "
         "never shown on this definition (docs/decisions/0019). ILCE-7M5_fw1.00 has no definition yet: "
-        f"kit/schema_update.py --write writes it from its runs, and its own page can then be built. {PUBLIC_WORDS}")
+        f"kit/definition_update.py --write writes it from its runs, and its own page can then be built. {PUBLIC_WORDS}")
     assert not (clone / "runs" / "ILCE-7M5_fw1.00" / "_viewer").exists() and not (clone / "runs" / A1 / "_viewer").exists()
     # the camera the kit works on has a definition of its own: that page's command, and the definition viewer's words
     monkeypatch.setattr(definitions, "path", lambda key, real=definitions.path: real(A1) if key == "ILCE-7M5_fw1.00" else real(key))

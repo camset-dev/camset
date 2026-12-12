@@ -46,8 +46,8 @@ the reader reads it too: the line then keeps OCR's reading as "ocr_outvoted". A 
 none or fails stops the row, saying what the marker, OCR and the reader each read, as does a scale that cannot be read
 whole. Its lines say "read_by": "marker": the reader never decides against the marker, nor alone. Both readings
 are cleaned alike (every dash a minus sign) and compared by key ("+2" and "2", "±0" and "0", "80%" and "80" one
-number; pass2_report's scale_clean and scale_key), the labels kept as first read. A number only the reader read never
-decides alone, for the reader can read the next number (kit/pass2_report.py, name_of), and no end of the scale stands
+number; proof_report's scale_clean and scale_key), the labels kept as first read. A number only the reader read never
+decides alone, for the reader can read the next number (kit/proof_report.py, name_of), and no end of the scale stands
 on two equal readings alone: every end, whoever read it, is confirmed by one more press (a press the camera drops
 reads as an end), and the high end also by Left from it; a press that seems to leave the number as it was
 is read again on a fresh frame (cam.refresh, no press). A number read twice in the look, whole numbers that do not
@@ -56,7 +56,7 @@ value (a scale has two at least), or a held number the reader read away from whe
 the row. A choice must open on the value chosen last (the value held, first), whoever reads it, and counts its presses
 from there: a number OCR reads elsewhere, or one the reader alone read on the frame before OK, stops the row, the
 screen closed with nothing chosen. A row's lines carry one attempt (as kit/prove_run.py's), recorded finished
-(proving.base.finish_attempt) only once the value put back last leaves nothing changed, so kit/pass2_report.py counts
+(proving.base.finish_attempt) only once the value put back last leaves nothing changed, so kit/proof_report.py counts
 none of a row that stopped. A never-open row (a volume, the sound rows) is skipped unless the owner allowed it and the
 run names it: --allow "Playback/Monitor. Vol." (repeatable, as drive.py's --allow: only the rows named open, never the
 cards, Initialize, Reset Network Set. or credentials). The run prints the rows allowed, and every proof line carries
@@ -86,8 +86,8 @@ from camkit.link import configured_connection  # noqa: E402
 from camkit.runs import Run  # noqa: E402
 from camkit.vlm import PROMPTS  # noqa: E402
 from crawl_run import go_to  # noqa: E402
-# a scale's number cleaned and keyed as the report counts a scale line's readers by them (pass2_report.name_of)
-from pass2_report import scale_clean as clean, scale_key as key, scale_number  # noqa: E402
+# a scale's number cleaned and keyed as the report counts a scale line's readers by them (proof_report.name_of)
+from proof_report import scale_clean as clean, scale_key as key, scale_number  # noqa: E402
 from prove_run import Failed, enter_any, held_value, option_key, to_shooting  # noqa: E402
 from proving.base import finish_attempt, wait_lock  # noqa: E402
 from proving.commit import after_ok  # noqa: E402

@@ -43,7 +43,7 @@ ACTED = ("changed", "acted")
 OPENED = ("walked", "submenu", "left for kit/table_walk.py", "network row:", "notice passed", "unknown screen")
 PENDING = "first open, not yet checked"
 PAGE = "a page's first-open check found a record that differed: opened alone next"
-# a crawl's row a first open's rule left out, recorded so (camkit.coverage.crawl_skipped and kit/pass1_map.py count it)
+# a crawl's row a first open's rule left out, recorded so (camkit.coverage.crawl_skipped and kit/crawl_map.py count it)
 UNSEEN = "not seen opened on this body"           # opening()'s refusals lead with it
 SKIPPED = f"skipped: {UNSEEN}"
 

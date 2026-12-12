@@ -376,7 +376,7 @@ def test_all_agree_needs_two_families():
 def test_a_checklist_name_is_judged_by_the_state_its_box_shows():
     import label_audit as la
     import reader_census as rc
-    # the report's own rule (pass2_report.TICKED, UNTICKED); a name neither says is left out
+    # the report's own rule (proof_report.TICKED, UNTICKED); a name neither says is left out
     said = {"Ticked": True, "Not ticked": False, "On": True, "Off": False, "Included in DISP cycle": True,
             "Not included": False, "Excluded": False, "Registered": True, "Not registered": False,
             "Allowed (ticked)": True, "None": None, "Unit": None, "Underwater": None, "Normal": None, "": None}
@@ -434,7 +434,7 @@ def test_a_name_published_as_part_of_the_line_drawn_is_named_by_a_reading_that_h
 
 
 def test_a_single_segment_of_a_slash_compound_is_not_held():
-    """As pass2_report.contained denies it: "Off" (or "Auto") is only a segment of the camera's "Auto/Off", not held;
+    """As proof_report.contained denies it: "Off" (or "Auto") is only a segment of the camera's "Auto/Off", not held;
     the whole compound, a colon compound and a digit's slash stay held."""
     import label_audit as la
     assert la.held("Off", "Auto/Off") == 0 and la.held("Auto", "Auto/Off") == 0

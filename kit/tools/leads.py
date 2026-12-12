@@ -337,7 +337,7 @@ def main():
     camera = got[0]
     from camkit import definitions
     if not definitions.path(camera).exists():
-        sys.exit(f"no definition for {camera}: kit/schema_update.py --write makes one")
+        sys.exit(f"no definition for {camera}: kit/definition_update.py --write makes one")
     doc = mine(camera)
     print("\n".join(summary(doc)))
     for line in strongest(doc, a.top or 0):

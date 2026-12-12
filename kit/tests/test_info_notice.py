@@ -767,7 +767,7 @@ MENU = [{"tab": "Setup", "group": "Operation Customize", "label": ROW, "order": 
 
 
 def test_a_new_checklist_settings_tab_is_its_menu_rows(monkeypatch):
-    import schema_update as S
+    import definition_update as S
     from camkit import camset
     assert S.menu_tab(MENU, ROW) == "Setup" and S.menu_tab(MENU, f"{ROW} [White Balance copies apart]") == "Setup"
     assert S.menu_tab(MENU, "Focus Area Limit > Something") == "Focus"
@@ -781,9 +781,9 @@ def test_a_new_checklist_settings_tab_is_its_menu_rows(monkeypatch):
 
 
 def test_the_shipped_definitions_menu_gives_the_tabs_the_writer_gave_before():
-    """The tabs a table in kit/schema_update.py gave new checklist settings before 2026-11-14 are the definition's menu's
+    """The tabs a table in kit/definition_update.py gave new checklist settings before 2026-11-14 are the definition's menu's
     own: taking the menu's changes none."""
-    import schema_update as S
+    import definition_update as S
     f = Path(__file__).resolve().parents[2] / "editor" / "definitions" / "ILCE-1M2_fw4.00.json"
     if not f.exists():
         pytest.skip("no shipped ILCE-1M2 definition")

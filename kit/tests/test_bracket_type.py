@@ -1,7 +1,7 @@
 """The Bracket Type carousel (the a1 II's Shooting > Drive Mode > Bracket Settings > Bracket Type, open only with the drive
 mode dial on BRK): the pixel reader tells a carousel option's lit field from the option lit; the axis walk and the axis
 proofs take the BRK crawl's own map; kit/provers/carousel_fields_run.py proves an option's fields one value a download
-on a made-up carousel, and kit/pass2_report.py credits its lines. The camera's frames some read are found by their own
+on a made-up carousel, and kit/proof_report.py credits its lines. The camera's frames some read are found by their own
 path (camkit.paths.a1ii_root()), and those tests skip without them."""
 import contextlib
 import json
@@ -548,10 +548,10 @@ def test_cont_brackets_fields_one_value_a_download(own_runs, monkeypatch, capsys
 
 
 def test_the_report_credits_a_record_of_both_fields_and_one_of_one(own_runs, monkeypatch, capsys):
-    """kit/pass2_report.py on those lines: the record both fields' lines move is credited value by value with both
+    """kit/proof_report.py on those lines: the record both fields' lines move is credited value by value with both
     fields together, in the Drive Mode bracket lists' words (the put-backs give the value held, the record's before);
     the record only Exposure Value's lines move with that field's value as drawn."""
-    import pass2_report as R
+    import proof_report as R
     cam = FieldsCam()
     F, root, _ = fields_world(monkeypatch, own_runs, cam)
     run_fields(F, root, "Cont. Bracket")
@@ -573,7 +573,7 @@ def test_a_walk_the_deadline_cuts_credits_no_value_held(own_runs, monkeypatch, c
     """--most 2: Exposure Value Up to 0.7EV, then the deadline; Down finds its low end; 0.3EV put back, its line saying the
     walk was not whole. The report credits 0.5EV's and 0.7EV's values, never the value held, and marks the records
     sampled; Number of Shots never walked, both records are credited with the fields together."""
-    import pass2_report as R
+    import proof_report as R
     cam = FieldsCam()
     F, root, _ = fields_world(monkeypatch, own_runs, cam)
     run_fields(F, root, "Cont. Bracket", "--box", "0", "--most", "2")
@@ -592,7 +592,7 @@ def test_focus_brackets_digits_make_one_number(own_runs, monkeypatch, capsys):
     until it comes round to the digit it held, which is then the put-back (no Down: it never stopped); each line's value
     the number the three digits make, the label both fields joined as drawn. The report credits Step Width's record and
     the number's record each with its own field's values."""
-    import pass2_report as R
+    import proof_report as R
     cam = FieldsCam()
     F, root, _ = fields_world(monkeypatch, own_runs, cam)
     run_fields(F, root, "Focus Bracket")
@@ -844,11 +844,11 @@ def cont_lines() -> list:
                    n=10)]
 
 
-def test_schema_updates_refused_options_take_carousel_fields_lines(tmp_path):
-    """schema_update.blocked keyed a line by its index, and a carousel-fields line's index is a list [box, place]: the
+def test_definition_updates_refused_options_take_carousel_fields_lines(tmp_path):
+    """definition_update.blocked keyed a line by its index, and a carousel-fields line's index is a list [box, place]: the
     whole pass stopped on TypeError, with or without --write. A line the camera did not keep ("kept") is no refusal of
     the menu's either."""
-    import schema_update as S
+    import definition_update as S
     run = tmp_path / "kit2_pass2"
     run.mkdir()
     refused = shaped("Cont. Bracket", 1, 3, "Number of Shots", "9 Images", "0.3 EV 9 Img.", [], n=13,
@@ -866,7 +866,7 @@ def test_schema_updates_refused_options_take_carousel_fields_lines(tmp_path):
 
 @needs_evidence
 def test_the_a1_pass_looks_over_carousel_fields_lines(tmp_path, monkeypatch, capsys):
-    """schema_update's full pass for the a1 II, as a look (no --write), over a report and proofs holding Cont. Bracket's
+    """definition_update's full pass for the a1 II, as a look (no --write), over a report and proofs holding Cont. Bracket's
     carousel-fields lines as the camera wrote them: the whole writer reads them, nothing stops."""
     import test_definitions as D
     report = D.A1_REPORT + [{"row": f"Bracket Settings > Bracket Type > Cont. Bracket [{CTX}]", "options": 4,
@@ -877,14 +877,14 @@ def test_the_a1_pass_looks_over_carousel_fields_lines(tmp_path, monkeypatch, cap
                                            "0.3 EV 5 Img.": "two readers"},
                                  "sampled_from_start": True, "sample_proofs": 2}}}]
     S, target, write = D.a1_run(tmp_path, monkeypatch, report, D.A1_PROOFS + cont_lines())
-    monkeypatch.setattr(sys, "argv", ["schema_update.py"])
+    monkeypatch.setattr(sys, "argv", ["definition_update.py"])
     said = write(capsys)
     assert "Traceback" not in said and f"wrote {target}" not in said
 
 
 def counted_rows(root: Path) -> dict:
     """The report's rows of the run's lines as the report counts them: the attempts that did not finish left out."""
-    import pass2_report as R
+    import proof_report as R
     run = root / "kit2_pass2"
     proofs = fields_lines()
     return R.rows_of(run, proofs, R.unfinished(proofs, R.attempts_done(run), {}))
@@ -900,7 +900,7 @@ def test_a_record_with_one_field_cut_and_the_other_finished_holds_both(own_runs,
     of Shots' counted lines, but Exposure Value never had a finished walk, so nothing says the record leaves it out:
     it is credited with both fields together ("0.3 EV 5 Img.", the step held in every label) and marked sampled, never
     "5 Images" (the wrong names, and one arm of the cross that tells the step held, decision 16)."""
-    import pass2_report as R
+    import proof_report as R
     cam = FieldsCam()
     F, root, _ = fields_world(monkeypatch, own_runs, cam)
     cam.lost = ("up", 3)                          # the link stalls on Exposure Value's third value
@@ -916,7 +916,7 @@ def test_a_record_with_one_field_cut_and_the_other_finished_holds_both(own_runs,
 
 def test_a_record_of_one_field_alone_ever_walked_holds_both(own_runs, monkeypatch, capsys):
     """--box 1 alone: Exposure Value never walked, so the record Number of Shots moves holds both, as above."""
-    import pass2_report as R
+    import proof_report as R
     cam = FieldsCam()
     F, root, _ = fields_world(monkeypatch, own_runs, cam)
     run_fields(F, root, "Cont. Bracket", "--box", "1")
@@ -926,7 +926,7 @@ def test_a_record_of_one_field_alone_ever_walked_holds_both(own_runs, monkeypatc
 
 
 def test_the_reports_entry_counts_no_put_back_among_the_samples(tmp_path):
-    """The report written whole (pass2_report.py --no-schema) over real-shaped lines of Number of Shots alone: the
+    """The report written whole (proof_report.py --no-definition) over real-shaped lines of Number of Shots alone: the
     record holds both fields, marked sampled, its sample_proofs the one value chosen for its own sake, never the
     put-back."""
     import subprocess
@@ -934,7 +934,7 @@ def test_the_reports_entry_counts_no_put_back_among_the_samples(tmp_path):
     import test_definitions as D
     lines = cont_lines()[2:]
     run = D.write_run(tmp_path, lines, done=["kit2_pass2-b"])
-    r = subprocess.run([sys.executable, str(ROOT / "kit" / "pass2_report.py"), str(run), "--no-schema"],
+    r = subprocess.run([sys.executable, str(ROOT / "kit" / "proof_report.py"), str(run), "--no-definition"],
                        capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stderr
     (entry,) = json.loads((run / "report.json").read_text(encoding="utf-8"))
@@ -970,7 +970,7 @@ def test_an_axis_of_a_submenu_row_with_a_context_credits_its_record(tmp_path, op
     row of its own (own_records took the space before " [" with the option), and the row opens only on BRK, so no row
     without the context stood in: it credited nothing ("changed nothing ... (2 options)"). The carousel's row in the
     same context is found now: Bracket Type's record is the option's own, the axis's record is credited Hi and Lo."""
-    import pass2_report as R
+    import proof_report as R
     lines = brk_axis_lines()
     rows = R.rows_of(tmp_path, lines)
     name = f"{' > '.join(ROW)} / {option} [{CTX}]"
@@ -1037,7 +1037,7 @@ def test_the_plain_pass_lays_a_sampled_record_out_with_the_siblings_names_and_co
 
 @needs_evidence
 def test_the_a1_pass_counts_a_sampled_new_like_record_and_lists_none_of_its_values(tmp_path, monkeypatch, capsys):
-    """schema_update's a1 pass, its NEW_LIKE branch: 0x13f9 laid out like 0x04c6 from a sampled entry gets the sibling's
+    """definition_update's a1 pass, its NEW_LIKE branch: 0x13f9 laid out like 0x04c6 from a sampled entry gets the sibling's
     names and a count of its proofs ("sampled", "from_start"), never the codes the cross proved."""
     import test_definitions as D
     report = D.A1_REPORT + [dict(CROSS_ENTRY, records={"global:0x13f9": dict(CROSS_RECORD)})]
@@ -1363,7 +1363,7 @@ def test_a_value_the_camera_does_not_keep_is_a_finding_and_the_walk_goes_on(own_
     back onto the 0 asked and on to 1, which the camera keeps as 2 too; then 2, kept as asked; then 3 comes round and is
     put back. Every line has a download, the walk's one attempt finishes, and the report credits no code to an asked
     value."""
-    import pass2_report as R
+    import proof_report as R
     cam = shots_cam()
     F, root, _ = fields_world(monkeypatch, own_runs, cam)
     run_fields(F, root, "Focus Bracket", "--box", "3")
@@ -1404,7 +1404,7 @@ def test_a_value_the_camera_does_not_keep_where_no_record_bears_the_box_out_stop
 
 def test_each_box_of_a_run_is_its_own_attempt(own_runs, monkeypatch, capsys):
     """--box 1 --box 3, the walk of box 3 stopped: box 1's attempt finished and its lines count; box 3's are left out."""
-    import pass2_report as R
+    import proof_report as R
     cam = shots_cam()
     F, root, _ = fields_world(monkeypatch, own_runs, cam)
     cam.lost = ("up", 5)                       # box 1 takes three Ups (1, 2, round to 0); box 3's second Up is lost
@@ -1507,10 +1507,10 @@ def test_a_grid_chooses_every_pair_once_and_puts_the_pair_held_back_last(own_run
 
 
 def test_the_report_lists_a_whole_grids_pairs_and_samples_none(own_runs, monkeypatch, capsys):
-    """kit/pass2_report.py: a record a whole grid moved is credited every pair, the one held among them by the put-back,
+    """kit/proof_report.py: a record a whole grid moved is credited every pair, the one held among them by the put-back,
     and is not marked sampled: every value is listed, so the pair the camera held stands out nowhere (decision 16). The
     cross the fields' own walks made beside it changes nothing of that."""
-    import pass2_report as R
+    import proof_report as R
     cam = grid_cam(strict=False)
     F, root, _ = fields_world(monkeypatch, own_runs, cam)
     run_fields(F, root, "Cont. Bracket")                     # each field walked from the pair held: a cross
@@ -1529,7 +1529,7 @@ def test_a_record_only_some_pairs_move_stays_sampled_beside_a_whole_grid(own_run
     in the report written whole too; the pair's record, which every pair moved, is listed."""
     import subprocess
 
-    import pass2_report as R
+    import proof_report as R
     import test_definitions as D
     cam = grid_cam((2, 3), apart=True)
     F, root, _ = fields_world(monkeypatch, own_runs, cam)
@@ -1539,7 +1539,7 @@ def test_a_record_only_some_pairs_move_stays_sampled_beside_a_whole_grid(own_run
     assert R.values_of(rows[CONT_ROW])["global:0x13f9"] == PAIRS
     lines = fields_lines()
     run = D.write_run(tmp_path, lines, done=[lines[-1]["attempt"]])
-    r = subprocess.run([sys.executable, str(ROOT / "kit" / "pass2_report.py"), str(run), "--no-schema"],
+    r = subprocess.run([sys.executable, str(ROOT / "kit" / "proof_report.py"), str(run), "--no-definition"],
                        capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stderr
     (entry,) = json.loads((run / "report.json").read_text(encoding="utf-8"))
@@ -1548,19 +1548,19 @@ def test_a_record_only_some_pairs_move_stays_sampled_beside_a_whole_grid(own_run
 
 
 def test_the_writer_lists_every_pair_of_a_whole_grid(own_runs, monkeypatch, tmp_path, capsys):
-    """The report written whole (pass2_report.py --no-schema) over a whole grid's lines, then the plain pass over it with
+    """The report written whole (proof_report.py --no-definition) over a whole grid's lines, then the plain pass over it with
     the record laid out as the definition holds it (0x13f9, the sibling's names, a count of its proofs): its proof is
     the codes the grid chose, each named, no longer a count."""
     import subprocess
 
-    import schema_update as S
+    import definition_update as S
     import test_definitions as D
     cam = grid_cam()
     F, root, _ = fields_world(monkeypatch, own_runs, cam)
     run_fields(F, root, "Cont. Bracket", "--grid")
     lines = fields_lines()
     run = D.write_run(tmp_path, lines, done=[lines[-1]["attempt"]])
-    r = subprocess.run([sys.executable, str(ROOT / "kit" / "pass2_report.py"), str(run), "--no-schema"],
+    r = subprocess.run([sys.executable, str(ROOT / "kit" / "proof_report.py"), str(run), "--no-definition"],
                        capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stderr
     report = json.loads((run / "report.json").read_text(encoding="utf-8"))
@@ -1629,7 +1629,7 @@ def test_two_presses_lost_in_a_row_on_box_0_never_pass_for_its_end(own_runs, mon
 def test_an_end_no_answered_press_confirms_leaves_the_grid_not_whole(own_runs, monkeypatch, capsys):
     """At 1.3EV box 1 offers 2 Images (+) alone (made up): it moves neither way, so no press the camera answered says
     its end is one; the grid goes on, but its put-back does not say whole, and the record stays sampled."""
-    import pass2_report as R
+    import proof_report as R
     cam = grid_cam(tops=[5, 5, 5, 5, 0])
     F, root, _ = fields_world(monkeypatch, own_runs, cam)
     run_fields(F, root, "Cont. Bracket", "--grid")
@@ -1642,7 +1642,7 @@ def test_an_end_no_answered_press_confirms_leaves_the_grid_not_whole(own_runs, m
 def test_a_grid_the_deadline_cuts_is_not_whole_and_stays_sampled(own_runs, monkeypatch, capsys):
     """--most 2: box 0 two values Up at most; the put-back says "whole": false, and the report keeps the record
     sampled."""
-    import pass2_report as R
+    import proof_report as R
     cam = grid_cam()
     F, root, _ = fields_world(monkeypatch, own_runs, cam)
     run_fields(F, root, "Cont. Bracket", "--grid", "--most", "2")
@@ -1658,7 +1658,7 @@ def test_a_later_grid_cut_short_takes_nothing_from_a_whole_one(own_runs, monkeyp
     which wrote nothing, took the whole grid's place in the report's row (the put-back rule keeps only a line that
     wrote), so no whole grid was left and the record went back to a count. Each grid's lines are kept apart now: the
     record is still every pair, listed."""
-    import pass2_report as R
+    import proof_report as R
     cam = grid_cam()
     F, root, _ = fields_world(monkeypatch, own_runs, cam)
     run_fields(F, root, "Cont. Bracket", "--grid")
@@ -1679,7 +1679,7 @@ def test_a_whole_grid_beside_the_fields_own_walks_is_one_to_one(own_runs, monkey
     import copy
     import subprocess
 
-    import pass2_report as R
+    import proof_report as R
     import test_definitions as D
     cam = grid_cam(strict=False)
     F, root, _ = fields_world(monkeypatch, own_runs, cam)
@@ -1698,7 +1698,7 @@ def test_a_whole_grid_beside_the_fields_own_walks_is_one_to_one(own_runs, monkey
     assert R.proved_options(opts) == len(PAIRS) and R.two_labels_one_value(opts, R.values_of(opts)) == {}
     assert R.not_one_to_one(lines, CONT_ROW, "global:0x13f9", {}, {"list"}) == []
     run = D.write_run(tmp_path, lines, done=done)
-    r = subprocess.run([sys.executable, str(ROOT / "kit" / "pass2_report.py"), str(run), "--no-schema"],
+    r = subprocess.run([sys.executable, str(ROOT / "kit" / "proof_report.py"), str(run), "--no-definition"],
                        capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stderr
     (entry,) = json.loads((run / "report.json").read_text(encoding="utf-8"))
@@ -2148,7 +2148,7 @@ def test_the_report_credits_named_numbers_by_their_field_and_never_the_put_back(
     """Step Width walked whole, then --number 2 --number 7: the record of the number alone is credited 2 and 7 by the
     field's value; the number held, put back last, is credited to nothing (it would stand out among numbers a run named),
     and the record is not marked sampled for it."""
-    import pass2_report as R
+    import proof_report as R
     cam = number_cam()
     F, root, _ = fields_world(monkeypatch, own_runs, cam)
     run_fields(F, root, "Focus Bracket", "--box", "0")
@@ -2162,7 +2162,7 @@ def test_named_numbers_alone_are_credited_by_their_value_though_the_other_field_
     """--number 2 --number 7 with Step Width never walked in the row: the record moved to each number named, so it
     holds the number alone, credited 2 and 7 by the field's value, never by the label that carries Step Width as it
     stood, and not marked sampled; the put-back credits nothing."""
-    import pass2_report as R
+    import proof_report as R
     cam = number_cam()
     F, root, _ = fields_world(monkeypatch, own_runs, cam)
     run_fields(F, root, "Focus Bracket", "--number", "2", "--number", "7")
@@ -2193,7 +2193,7 @@ def test_the_drive_mode_rows_numbers_credit_the_number_record_by_value():
     """The five lines of Drive Mode > Focus Bracket (2026-11-20): 0x10aa took 299, 2, 4 and 7, each the number named, so
     it is credited by the field's value, read by the vision model, not sampled (where the old rule, Step Width never
     walked there, held it with Step Width and its labels named no number); the put-back credits nothing."""
-    import pass2_report as R
+    import proof_report as R
     opts = dict(enumerate(DRIVE_NUMBERS))
     sources = {}
     assert R.option_fields_values(opts, sources) == {"global:0x10aa": {"299": 299, "2": 2, "4": 4, "7": 7}}
@@ -2212,7 +2212,7 @@ def test_the_drive_mode_rows_numbers_credit_the_number_record_by_value():
 def test_named_numbers_hold_the_fields_together_otherwise(why, lines):
     """Where the record does not hold each number named, or other lines move it too, the old rule stands: Step Width
     never walked, the record holds the fields together, credited by the label and marked sampled."""
-    import pass2_report as R
+    import proof_report as R
     key = next(c["key"] for c in lines[0]["changes"])
     assert R.held_together(lines, key), why
     assert key in R.option_fields_sampled(dict(enumerate(lines)))

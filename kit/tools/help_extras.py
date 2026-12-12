@@ -15,7 +15,7 @@ The mode a drive ran in is its start file's shooting family, read by the camera'
 camera_<model>_fw<fw>.json: the record and what each of its values means; on the ILCE-1M2 0x13bf, Stills 0, Movie 1,
 S&Q 2, Time-lapse 3), Time-lapse counted as S&Q, whose menu it shares (runner.scan_mode); --fields and --guides stop
 before anything is read when the camera file names none. The frames are copied into kit2_help/shots, where
-kit/help_reads.py reads them again; schema_update.py places the text. Sony's wording, the owner's choice; it comes out of anything
+kit/help_reads.py reads them again; definition_update.py places the text. Sony's wording, the owner's choice; it comes out of anything
 published (docs/RELEASING.md). Every run named here, and kit2_help, is in the camera's runs/<model>_fw<fw>/
 (camkit.paths).
 """

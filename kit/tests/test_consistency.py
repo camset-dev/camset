@@ -1,5 +1,5 @@
 """The shipped definition against itself and against the proofs it was written from: the inference layers of
-kit/schema_update.py (the Recall Custom holds' shared encoding, the holds' bracket places, the picker families' shared
+kit/definition_update.py (the Recall Custom holds' shared encoding, the holds' bracket places, the picker families' shared
 code tables, the movie copies, the scaled numbers) checked over what it wrote, not over the code that wrote it.
 
 Run: .venv/bin/python -m pytest kit/tests/test_consistency.py -q
@@ -45,7 +45,7 @@ def proofs() -> list:
 # ---------------------------------------------------------------- a. the Recall Custom holds
 
 def test_recall_custom_holds_share_their_labels():
-    """Recall Custom hold 1-3 are one record's slots with one encoding (schema_update: "a value a hold's list proved
+    """Recall Custom hold 1-3 are one record's slots with one encoding (definition_update: "a value a hold's list proved
     names the same value in the other holds"): wherever any hold proved a value, every hold names it alike."""
     holds = collections.defaultdict(dict)
     for s in SETTINGS:
@@ -65,9 +65,9 @@ def test_recall_custom_holds_share_their_labels():
 # ---------------------------------------------------------------- b. the holds' bracket places
 
 def bracket_rule():
-    """schema_update's rule, read from it: each hold record copies its live list (CUSTOM_SHOOT_BRACKETS), numbered by
+    """definition_update's rule, read from it: each hold record copies its live list (CUSTOM_SHOOT_BRACKETS), numbered by
     the live code's place in the live list from 0."""
-    import schema_update as S
+    import definition_update as S
     out = {}
     for hold, live in S.CUSTOM_SHOOT_BRACKETS.items():
         codes = sorted(labels(BY_KEY[live]))
@@ -77,7 +77,7 @@ def bracket_rule():
 
 def test_the_holds_bracket_copies_follow_the_live_lists_by_place():
     rule = bracket_rule()
-    assert rule, "schema_update names the holds' bracket copies"
+    assert rule, "definition_update names the holds' bracket copies"
     bad = []
     for hold, (live, codes) in rule.items():
         h, lv = BY_KEY[hold], labels(BY_KEY[live])

@@ -6,7 +6,7 @@ apart by an icon alone (D). The camera-order oracle is the tracked
 data/ILCE-1M2_fw4.00/help_guide_menu_ILCE-1M2_fw4.00.jsonl ({tab, group, item, modes}, the camera's own
 menu list), never private/; the icon words' oracle is the tracked ROW_ICONS of the camera's hand tables.
 Every test here reads tracked files only and fails on the definition as it stands until the data fixes
-land and kit/schema_update.py --write rebuilds editor/definitions/ILCE-1M2_fw4.00.json from them.
+land and kit/definition_update.py --write rebuilds editor/definitions/ILCE-1M2_fw4.00.json from them.
 
 Run: .venv/bin/python -m pytest kit/tests/test_menu_parity.py -q
 """

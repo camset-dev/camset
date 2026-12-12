@@ -25,7 +25,7 @@ diffed each place against the place before and,, named the sweep's first downloa
 base). A proof whose files are gone is listed as missing; a proof that names no files (a held value, a
 display proof, an option drawn grey never tried) is counted apart, and so is a line the camera did not apply ("applied":
 false, a number field's aside), which stores no diff of its own. The main run (kit2_pass2) is replayed with the camera's other proof runs, the ones its
-report reads (pass2_report.proof_runs), each run's summary on its own line; --alone replays the one run. Exit status 1
+report reads (proof_report.proof_runs), each run's summary on its own line; --alone replays the one run. Exit status 1
 when any proof differs or a file is missing, else 0.
 
 The camera is not touched and nothing is written. Use it after a change to the parser, the camera's container block
@@ -40,7 +40,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from camkit import camset, jsonl, paths  # noqa: E402
-from pass2_report import proof_runs  # noqa: E402
+from proof_report import proof_runs  # noqa: E402
 
 
 def norm(v):

@@ -38,7 +38,7 @@ def questions(report: list, unresolved: list = (), added: frozenset = frozenset(
     by a hand rule or because the reading was not sure), the new records it did not add (`added`: the definition's keys
     after the pass; a record proved but missing from them counts, whatever its verdict), the
     records not one to one, the name disputes and the carried-over values outside a hand rule. A section the report
-    lacks is empty (pass2_report grows them)."""
+    lacks is empty (proof_report grows them)."""
     out, seen = [], set()
 
     def put(q):
@@ -117,7 +117,7 @@ def gate(open_ones: list, camera: str, force: bool, write: bool = True) -> bool:
     if never:
         raise listgaps.OneShort(listgaps.refusal(never))
     if not force:
-        sys.exit("schema_update: refused to write, open questions above (--force writes anyway)")
+        sys.exit("definition_update: refused to write, open questions above (--force writes anyway)")
     print("\n" + "!" * 78 + f"\n!! --force: writing with {len(left)} open questions NOT accepted; the definition holds "
           "them as the writer\n!! left them. Never for a submission.\n" + "!" * 78)
     return False

@@ -86,8 +86,8 @@ def planned(doc: dict, prop: str, row: str, values: str) -> list:
 
 def proof_line(row: str, code, label: str, prop: str, value: int, dat: Path, base: Path, changes, applied: bool,
                final: bool) -> dict:
-    """One proof as kit/pass2_report.py reads a list row's: the row's path, the option by its code in the definition
-    (a value the definition lacks by "SDK <value>", which no code is: pass2_report keeps the latest proof per index, so
+    """One proof as kit/proof_report.py reads a list row's: the row's path, the option by its code in the definition
+    (a value the definition lacks by "SDK <value>", which no code is: proof_report keeps the latest proof per index, so
     a number could stand for another option's code), the label, how it was set, the files and what differed."""
     return {"path": row.split(" > "), "kind": "list", "index": code if code is not None else f"SDK {value}",
             "label": label, "via": f"SDK {prop} = {value}", "dat": dat.name, "base": base.name,

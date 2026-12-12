@@ -7,8 +7,8 @@
 repos:
   - repo: local
     hooks:
-      # never with --write-schema or --definitions: a definition (editor/definitions/<model>_fw<fw>.json) is written by
-      # kit/schema_update.py --write on the machine that holds its camera's runs, its parts from data/ by
+      # never with --write-definition or --definitions: a definition (editor/definitions/<model>_fw<fw>.json) is written by
+      # kit/definition_update.py --write on the machine that holds its camera's runs, its parts from data/ by
       # build_docs.py --definitions, never by a commit (kit/tools/build_docs.py says why; kit/tests/test_build_docs.py
       # checks this line)
       - id: build-generated
@@ -57,12 +57,12 @@ repos:
         language: python
         pass_filenames: false
         files: ^(data/[^/]+/seen_[^/]*_fw[^/]*\.json$|schemas/)
-      - id: pass2-scope-json
+      - id: scope-json
         name: the reviewed scope template matches its JSON Schema
-        entry: python kit/tools/hook.py check-jsonschema --schemafile schemas/pass2-scope.schema.json data/pass2_scope_template.json
+        entry: python kit/tools/hook.py check-jsonschema --schemafile schemas/scope.schema.json data/scope_template.json
         language: python
         pass_filenames: false
-        files: ^(data/pass2_scope_template\.json$|schemas/pass2-scope\.schema\.json$)
+        files: ^(data/scope_template\.json$|schemas/pass2-scope\.schema\.json$)
       - id: help-guide-menu-jsonl
         name: every Help Guide menu list line matches its JSON Schema
         entry: python kit/tools/hook.py python kit/tools/check_help_guide_menu.py

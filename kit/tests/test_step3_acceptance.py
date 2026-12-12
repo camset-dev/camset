@@ -342,10 +342,10 @@ def scope(own_runs, monkeypatch):
 
     def write(*decisions):
         pass1.mkdir(parents=True, exist_ok=True)
-        f = pass1 / "pass2_scope_draft.json"
+        f = pass1 / "scope_draft.json"
         f.write_text(json.dumps({"prove": [], "exclude": {}, "decisions": list(decisions)}), encoding="utf-8")
         return f
-    write.file = pass1 / "pass2_scope_draft.json"
+    write.file = pass1 / "scope_draft.json"
     return write
 
 

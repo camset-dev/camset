@@ -27,7 +27,7 @@ tests' own words, dates, a reading no test could tell) is refused by every comma
 kit/tools/check_public.py: the mapper makes it lean by hand, keeping such notes in their own private notes.
 menu_tree_file, accepted_file and record_shapes_file only name the three files that are private whole: no reading of a
 path moves a file. One found at its old public place in data/ is moved by hand into private/evidence/<model>_fw<fw>/;
-the commands that read or write these files (kit/pass2_report.py, kit/schema_update.py --write, kit/tools/menu_tree.py,
+the commands that read or write these files (kit/proof_report.py, kit/definition_update.py --write, kit/tools/menu_tree.py,
 kit/tools/set_twins.py, kit/provers/mymenu_run.py) stop in plain words while one is there only (stop_if_left), and a
 reader that only shows takes it as absent. load_menu_tree reads the first and stops in plain words without it
 (NoMenuTree); a reader that goes on without it says so in one line (say_no_menu_tree).

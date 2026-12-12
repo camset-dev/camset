@@ -1,4 +1,4 @@
-"""kit/tiebreak.py and the pass-1 label vote (kit/pass1_map.py) with several third readers: each asked in turn while
+"""kit/tiebreak.py and the pass-1 label vote (kit/crawl_map.py) with several third readers: each asked in turn while
 no reading stands, one vote per model family, the line's readings and models kept; --revote asks today's third readers
 about lines already there, the old third reader's reading kept as its model's. No reader is contacted: the readers are
 fakes built where camkit.vlm builds them (vlm.Reader), so the local-only rule still applies."""
@@ -88,7 +88,7 @@ def test_the_majority_counts_one_vote_per_family_and_no_majority_is_no_reading()
     other reading named as often; two readers of one family are one source, and none where they read two things (the
     review of 2026-11-19: one model reading two things was a vote on each side); a tie, or one source alone, is no
     reading. The reading kept is OCR's, else the second reader's, else a third reader's."""
-    import pass1_map as M
+    import crawl_map as M
 
     def line(o, v, m, *more, old=QWEN):
         return {"ocr": o, "vllm": v, "omlx": m, "models": {"vllm": QWEN, "omlx": old},
@@ -304,12 +304,12 @@ def test_revote_never_asks_about_an_identity_rows_option(bench):
 # ------------------------------------------------------------------------------------------------ the map
 
 def test_the_map_takes_the_majority_by_family_and_lists_every_voice_for_review(bench, capsys):
-    """pass1_map: a line that names its models is voted afresh, by family ("majority of four" with four voices); one
+    """crawl_map: a line that names its models is voted afresh, by family ("majority of four" with four voices); one
     with no majority goes on the review list with each third reader's reading; a line written before lines named
     models keeps the winner it was written with, said once per crawl. An option third readers alone named gets no label
     from the vote: it goes on the review list with every voice's reading, told apart in
     its source and listed by frame, for a look by eye."""
-    import pass1_map
+    import crawl_map
     b = bench
     b.options(("00001_down.png", "Single", "Cont."), ("00002_down.png", "Single", "Cont."),
               ("00003_down.png", "Single", "Cont."), ("00004_down.png", "Single", "Cont."))
@@ -324,7 +324,7 @@ def test_the_map_takes_the_majority_by_family_and_lists_every_voice_for_review(b
              "third_only": True, "models": {"vllm": QWEN, "omlx": GEMMA},
              "voters": [{"reader": "glm", "model": GLM, "selected": "Timer"}]}]
     (b.run / "tiebreak.jsonl").write_text("".join(json.dumps(t) + "\n" for t in ties), encoding="utf-8")
-    m = pass1_map.build(b.run)
+    m = crawl_map.build(b.run)
     opts = m["rows"][0]["options"]
     assert [(o["label"], o["source"]) for o in opts] == [("Single", "majority of four"), ("Cont.", "unresolved"),
                                                          ("Cont.", "majority of three"),
@@ -333,12 +333,12 @@ def test_the_map_takes_the_majority_by_family_and_lists_every_voice_for_review(b
                                "omlx": "Timer", "voters": [{"reader": "glm", "selected": "Timer"}], "third_only": True}
     assert m["review"][0] == {"path": ["Drive Mode"], "frame": "00002_down.png", "ocr": "Single", "vllm": "Cont.",
                               "omlx": "Timer", "voters": [{"reader": "glm", "selected": "Bracket"}]}
-    pass1_map.main([str(b.run), "--own", "--dry-run"])
+    crawl_map.main([str(b.run), "--own", "--dry-run"])
     out = capsys.readouterr().out
     assert "glm='Bracket'" in out and "1 tiebreak lines name no models" in out
     assert "1 options third readers alone named" in out and "00004_down.png   index 3 Drive Mode" in out
     (b.run / "checked_labels.json").write_text(json.dumps({"00004_down.png": "Single"}), encoding="utf-8")
-    m = pass1_map.build(b.run)                             # a label read by eye still wins
+    m = crawl_map.build(b.run)                             # a label read by eye still wins
     assert m["rows"][0]["options"][3]["source"] == "checked by eye" and len(m["review"]) == 1
 
 

@@ -91,7 +91,7 @@ def test_the_look_on_a_dashed_box_presses_nothing_and_says_it_is_not_offered(see
 
 def test_a_dashed_screen_is_written_as_not_offered_in_this_state_and_no_proof(seen):
     """prove on the dash screen: one line per box asked in the run's failures, a blocked row as prove_run writes one
-    (camkit.coverage: greyed in state; pass2_report: a row the camera would not open), keyed like the box's proofs (the
+    (camkit.coverage: greyed in state; proof_report: a row the camera would not open), keyed like the box's proofs (the
     row's path and the box's name); no proof line, no failure, the start the base. --only asks one box."""
     out, fails = Lines(), Lines()
     cam = at(picture("dash", "dash"))

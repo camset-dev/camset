@@ -1,7 +1,7 @@
 {
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "title": "Camset Editor definition (editor/definitions/<model>_fw<firmware>.json)",
- "description": "What every record of one camera model and firmware's settings file means: the editor's contract, written by kit/schema_update.py, one file per model and firmware (docs/decisions/0019).",
+ "description": "What every record of one camera model and firmware's settings file means: the editor's contract, written by kit/definition_update.py, one file per model and firmware (docs/decisions/0019).",
  "type": "object",
  "additionalProperties": false,
  "required": [
@@ -116,7 +116,7 @@
      }
     }
    },
-   "description": "The camera's top menu rows by tab and group, each with its place (order): kit/schema_update.py writes it from the camera's menu tree (the top rows of its tabs, as the tree labels them, the labels each setting's row begins with; kept as written where the tree is not on the computer) and names each setting's group by the camera's own group names from it. The editor reads it: in the camera's layout, a row no placed setting of its tab and group claims (none whose row begins with its label) is drawn in its group, in the camera's order, as a dimmed static \"Camera only\" row a settings file does not hold (editor/src/menu_rows.rs's Line::NoRecord, camkit/menu_rows.py's (\"no_record\", label, depth, at); Settings' \"Show rows the file does not hold\", on by default). Nothing on such a row is saved, changed or compared. A definition without the array (an older one) shows none and lays out exactly as before."
+   "description": "The camera's top menu rows by tab and group, each with its place (order): kit/definition_update.py writes it from the camera's menu tree (the top rows of its tabs, as the tree labels them, the labels each setting's row begins with; kept as written where the tree is not on the computer) and names each setting's group by the camera's own group names from it. The editor reads it: in the camera's layout, a row no placed setting of its tab and group claims (none whose row begins with its label) is drawn in its group, in the camera's order, as a dimmed static \"Camera only\" row a settings file does not hold (editor/src/menu_rows.rs's Line::NoRecord, camkit/menu_rows.py's (\"no_record\", label, depth, at); Settings' \"Show rows the file does not hold\", on by default). Nothing on such a row is saved, changed or compared. A definition without the array (an older one) shows none and lays out exactly as before."
   },
   "camera": {
    "$ref": "camera.schema.json",
@@ -147,7 +147,7 @@
      }
     ]
    },
-   "description": "The camera section: data/<model>_fw<fw>/camera_<model>_fw<fw>.json as kit/schema_update.py copies it (camera.schema.json), less what only the kit reads: save_load_excluded, not_by_file, and memory_sets.screen are the camera file's alone (kit/writer/fromdata.py strip_camera_only), never a definition's.",
+   "description": "The camera section: data/<model>_fw<fw>/camera_<model>_fw<fw>.json as kit/definition_update.py copies it (camera.schema.json), less what only the kit reads: save_load_excluded, not_by_file, and memory_sets.screen are the camera file's alone (kit/writer/fromdata.py strip_camera_only), never a definition's.",
    "properties": {
     "menus": {
      "type": "array",
@@ -302,7 +302,7 @@
      "items": {
       "type": "string"
      },
-     "description": "Where the setting sits on the camera's menu: the camera's own row labels from its camera group's top row down to the row it is on (a submenu's rows after the row that opens it), in whichever group of its tab that row is (\"row_group\"), in another tab where its own has none (\"row_tab\") and, for a row only another shooting mode's menu has, in that mode's menu (\"row_mode\"). Written by kit/schema_update.py from the menu tree and the setting's proof paths (camkit.placement); the rows under a row the menu tree does not know come from the proof paths' own submenu steps. Absent when no path reaches a row; placed camera-layout groups show camera-placed rows only, while unplaced settings appear in Flat list and Expert mode."
+     "description": "Where the setting sits on the camera's menu: the camera's own row labels from its camera group's top row down to the row it is on (a submenu's rows after the row that opens it), in whichever group of its tab that row is (\"row_group\"), in another tab where its own has none (\"row_tab\") and, for a row only another shooting mode's menu has, in that mode's menu (\"row_mode\"). Written by kit/definition_update.py from the menu tree and the setting's proof paths (camkit.placement); the rows under a row the menu tree does not know come from the proof paths' own submenu steps. Absent when no path reaches a row; placed camera-layout groups show camera-placed rows only, while unplaced settings appear in Flat list and Expert mode."
     },
     "row_at": {
      "type": "array",
@@ -479,16 +479,16 @@
       ],
       "additionalProperties": false
      },
-     "description": "The setting's options as the camera lays them out, when the camera nests them: its main options in order, each either one value or the choices of its own axis (Focus Area's Spot with its sizes). Every value of \"values\" is in it exactly once and at least one main option has choices; \"values\" stays the flat list, with the flat labels (\"Spot: M\") that comparisons, exports and searches show. Written by kit/schema_update.py from pass 2's dialog and axis proofs (camkit.option_tree) only where the camera showed the nest; absent otherwise, and an editor then lists \"values\" flat."
+     "description": "The setting's options as the camera lays them out, when the camera nests them: its main options in order, each either one value or the choices of its own axis (Focus Area's Spot with its sizes). Every value of \"values\" is in it exactly once and at least one main option has choices; \"values\" stays the flat list, with the flat labels (\"Spot: M\") that comparisons, exports and searches show. Written by kit/definition_update.py from pass 2's dialog and axis proofs (camkit.option_tree) only where the camera showed the nest; absent otherwise, and an editor then lists \"values\" flat."
     },
     "screen": {
      "type": "boolean",
-     "description": "The master record of a two-pane screen of the camera (Focus Area: a scrollable left rail of entries, each opening a right pane of its own): the rail is this setting's \"option_tree\" top level, and each record one pane shows names that entry in its \"pane\". Written by kit/schema_update.py from the camera's SCREEN_PANES hand table, never derived from the tree's shape; absent (or false) on every other setting, and a master whose \"option_tree\" does not fit its \"values\" has no rail to draw and lays out as any other record."
+     "description": "The master record of a two-pane screen of the camera (Focus Area: a scrollable left rail of entries, each opening a right pane of its own): the rail is this setting's \"option_tree\" top level, and each record one pane shows names that entry in its \"pane\". Written by kit/definition_update.py from the camera's SCREEN_PANES hand table, never derived from the tree's shape; absent (or false) on every other setting, and a master whose \"option_tree\" does not fit its \"values\" has no rail to draw and lays out as any other record."
     },
     "pane": {
      "type": "string",
      "minLength": 1,
-     "description": "A record of a two-pane screen's right pane (\"screen\" on its master record): the label of the rail entry (a top-level node of the master's \"option_tree\") whose pane shows it. Written by kit/schema_update.py from the SCREEN_PANES hand table and the evidence paths' own grammar (\"Focus Area / Spot\"); a label no rail entry bears is never lost, the layout's also-kept section holds the record. Absent where no pane names it."
+     "description": "A record of a two-pane screen's right pane (\"screen\" on its master record): the label of the rail entry (a top-level node of the master's \"option_tree\") whose pane shows it. Written by kit/definition_update.py from the SCREEN_PANES hand table and the evidence paths' own grammar (\"Focus Area / Spot\"); a label no rail entry bears is never lost, the layout's also-kept section holds the record. Absent where no pane names it."
     },
     "note": {
      "type": "string",
@@ -790,7 +790,7 @@
        "description": "Where the frame's centre stops on this axis, by area: an editor that places the frame keeps it within the entry for the area in use."
       }
      },
-     "description": "This setting holds one coordinate of a movable focus frame's centre on the camera's grid (the a1 II's 640 x 480), and how far the frame can travel there, where it was measured on the camera: by area, the lowest and highest the centre stops at, or, for a box whose size the file holds, the bounds the whole box stays inside and the setting that holds its size. Where the limits change with a setting of the camera's (by, the a1 II's Aspect Ratio), each limit says the values it is for. A press that would take the frame past a limit stops it there. An editor reads it to place the frame within those limits; a frame setting without it is one whose travel is not known (a place not measured yet, such as a way of holding the camera not tried). Written by kit/schema_update.py (kit/writer/frames.py) from the camera's hand table (FRAME_TRAVEL), where the mapper's hand evidence shows what measured it; keys, areas and limits only."
+     "description": "This setting holds one coordinate of a movable focus frame's centre on the camera's grid (the a1 II's 640 x 480), and how far the frame can travel there, where it was measured on the camera: by area, the lowest and highest the centre stops at, or, for a box whose size the file holds, the bounds the whole box stays inside and the setting that holds its size. Where the limits change with a setting of the camera's (by, the a1 II's Aspect Ratio), each limit says the values it is for. A press that would take the frame past a limit stops it there. An editor reads it to place the frame within those limits; a frame setting without it is one whose travel is not known (a place not measured yet, such as a way of holding the camera not tried). Written by kit/definition_update.py (kit/writer/frames.py) from the camera's hand table (FRAME_TRAVEL), where the mapper's hand evidence shows what measured it; keys, areas and limits only."
     },
     "text": {
      "type": "object",
@@ -1095,7 +1095,7 @@
      },
      "minItems": 1,
      "uniqueItems": true,
-     "description": "The other records the camera keeps at this setting's value, each a setting of its own that names this one in copy_of: a Picture Profile parameter in use and its Stills and Movie copies, the profile in use and its two copies, the other settings Different Set for Still/Mv keeps per mode, and a memory set's record the camera writes alike in others (the a1 II's Zone place for each way of holding the camera, its copies kept in Expert mode). In a file the camera wrote, this setting's value equals at least one of its copies'. An editor writes every copy that held this setting's old value with the new one, in the same step, and flags a file where the value equals none of them. Written by kit/schema_update.py (kit/writer/copies.py) from the camera's hand table, only while the camera's downloads bear the rule out (docs/DATA_CONTRACTS.md, \"A value kept in more than one record\")."
+     "description": "The other records the camera keeps at this setting's value, each a setting of its own that names this one in copy_of: a Picture Profile parameter in use and its Stills and Movie copies, the profile in use and its two copies, the other settings Different Set for Still/Mv keeps per mode, and a memory set's record the camera writes alike in others (the a1 II's Zone place for each way of holding the camera, its copies kept in Expert mode). In a file the camera wrote, this setting's value equals at least one of its copies'. An editor writes every copy that held this setting's old value with the new one, in the same step, and flags a file where the value equals none of them. Written by kit/definition_update.py (kit/writer/copies.py) from the camera's hand table, only while the camera's downloads bear the rule out (docs/DATA_CONTRACTS.md, \"A value kept in more than one record\")."
     },
     "copy_of": {
      "type": "string",
@@ -1109,7 +1109,7 @@
      },
      "minItems": 1,
      "uniqueItems": true,
-     "description": "The shooting modes whose value this copy is, named as camera.memory_sets.modes names them (\"Stills\", \"Movie\", \"S&Q\", \"Time-lapse\"): in a section of that mode (the live settings by camera.live_mode, a memory set by memory_sets.modes) a file the camera wrote holds the same value in the setting it copies and in this copy. It is for checking a file, not for deciding what follows an edit (that is the copies rule: whether a family's modes share a value is the camera's own switch, the a1 II's Different Set for Still/Mv box, which keeps_apart on the switch ties to its family where a proof showed what it does). Written by kit/schema_update.py on every copy of every family whose modes the camera's hand table names, the modes it names for the copy's place (kit/writer/copies.py), and checked against the camera's downloads at every write: a section where the setting is not the copy for its mode stops the write. Absent where the copies' modes are not known yet; an editor then keeps the weaker check."
+     "description": "The shooting modes whose value this copy is, named as camera.memory_sets.modes names them (\"Stills\", \"Movie\", \"S&Q\", \"Time-lapse\"): in a section of that mode (the live settings by camera.live_mode, a memory set by memory_sets.modes) a file the camera wrote holds the same value in the setting it copies and in this copy. It is for checking a file, not for deciding what follows an edit (that is the copies rule: whether a family's modes share a value is the camera's own switch, the a1 II's Different Set for Still/Mv box, which keeps_apart on the switch ties to its family where a proof showed what it does). Written by kit/definition_update.py on every copy of every family whose modes the camera's hand table names, the modes it names for the copy's place (kit/writer/copies.py), and checked against the camera's downloads at every write: a section where the setting is not the copy for its mode stops the write. Absent where the copies' modes are not known yet; an editor then keeps the weaker check."
     },
     "keeps_apart": {
      "type": "array",
@@ -1142,7 +1142,7 @@
       },
       "additionalProperties": false
      },
-     "description": "This setting is a switch of the camera's own that keeps a family's per-mode copies apart (the a1 II's Different Set for Still/Mv boxes), and what each keeps apart: written only where a proof on the camera showed what the switch does to the family's copies. A family is named by one switch at most. An editor reads it to say what the camera did when it was tried: while the switch holds a value in apart, a change made on the camera wrote the setting and only the copy for the shooting mode it was made in; with the switch at another value, the setting and every copy. Where untick_sets is given, an editor about to change the switch in a file from a value in apart to one that is not says first what that change did on the camera, and offers to do the same in one step or to change the switch alone (what the camera does on loading a file whose switch was changed alone is not known); it refuses a definition whose entry names values or settings it does not hold. Written by kit/schema_update.py (kit/writer/copies.py) from the camera's hand table (KEEPS_APART) where the family's copies and their modes are the definition's (copies, copy_for), the mapper's hand evidence shows the entry (and its untick value), and no download holds the switch outside apart with the family at more than one value; keys and value codes only (kit/writer/copies.py with_keeps_apart)."
+     "description": "This setting is a switch of the camera's own that keeps a family's per-mode copies apart (the a1 II's Different Set for Still/Mv boxes), and what each keeps apart: written only where a proof on the camera showed what the switch does to the family's copies. A family is named by one switch at most. An editor reads it to say what the camera did when it was tried: while the switch holds a value in apart, a change made on the camera wrote the setting and only the copy for the shooting mode it was made in; with the switch at another value, the setting and every copy. Where untick_sets is given, an editor about to change the switch in a file from a value in apart to one that is not says first what that change did on the camera, and offers to do the same in one step or to change the switch alone (what the camera does on loading a file whose switch was changed alone is not known); it refuses a definition whose entry names values or settings it does not hold. Written by kit/definition_update.py (kit/writer/copies.py) from the camera's hand table (KEEPS_APART) where the family's copies and their modes are the definition's (copies, copy_for), the mapper's hand evidence shows the entry (and its untick value), and no download holds the switch outside apart with the family at more than one value; keys and value codes only (kit/writer/copies.py with_keeps_apart)."
     },
     "at_most": {
      "type": "object",
@@ -1162,7 +1162,7 @@
       }
      },
      "additionalProperties": false,
-     "description": "This setting is the lower of two limits the camera keeps in order: never past the upper limit (setting) by place in the two settings' value lists, which list the same values, in no file the camera wrote. An editor moves the upper limit to a value chosen past it, and lists a pair a file holds out of order. Written by kit/schema_update.py (kit/writer/limits.py) from the hand table's LIMIT_PAIRS, checked against the camera's downloads."
+     "description": "This setting is the lower of two limits the camera keeps in order: never past the upper limit (setting) by place in the two settings' value lists, which list the same values, in no file the camera wrote. An editor moves the upper limit to a value chosen past it, and lists a pair a file holds out of order. Written by kit/definition_update.py (kit/writer/limits.py) from the hand table's LIMIT_PAIRS, checked against the camera's downloads."
     },
     "at_least": {
      "type": "object",
@@ -1215,7 +1215,7 @@
       },
       "additionalProperties": false
      },
-     "description": "Values the camera's menus never offer, each where its evidence holds: the report's rows the mark names (walks of the whole list, in every state the kit walked it) never wrote it, or a picker list walked round to its start does not hold it (docs/DATA_CONTRACTS.md, \"Values the menus never offer\"). An editor leaves them out, in Expert mode too, unless the open file holds one now, and says why; one marked held stays offered. Written by kit/schema_update.py (kit/writer/offered.py)."
+     "description": "Values the camera's menus never offer, each where its evidence holds: the report's rows the mark names (walks of the whole list, in every state the kit walked it) never wrote it, or a picker list walked round to its start does not hold it (docs/DATA_CONTRACTS.md, \"Values the menus never offer\"). An editor leaves them out, in Expert mode too, unless the open file holds one now, and says why; one marked held stays offered. Written by kit/definition_update.py (kit/writer/offered.py)."
     },
     "video_system_values": {
      "type": "object",
@@ -1240,7 +1240,7 @@
       }
      },
      "additionalProperties": false,
-     "description": "The values the camera's menus offer under one video system only, for the live settings only (a memory set keeps the rates it was registered under, whatever the header says): a value listed under NTSC is offered in the live settings only when the file's header says NTSC (camera.file.video_system), one under PAL only when it says PAL, and a value listed under neither under both. Both keys are present. With the file's video system unknown an editor offers every value. Written by kit/schema_update.py (kit/writer/offered.py) from the rows the kit walked under each system, which video system each row's downloads say in their header, a value proved under both being under neither; else from the camera's hand table where what the camera showed under the other system speaks for it; every write checks it against the camera's downloads, a value listed as one system's never held in a download of the other (kit/writer/offered.py check_video_systems)."
+     "description": "The values the camera's menus offer under one video system only, for the live settings only (a memory set keeps the rates it was registered under, whatever the header says): a value listed under NTSC is offered in the live settings only when the file's header says NTSC (camera.file.video_system), one under PAL only when it says PAL, and a value listed under neither under both. Both keys are present. With the file's video system unknown an editor offers every value. Written by kit/definition_update.py (kit/writer/offered.py) from the rows the kit walked under each system, which video system each row's downloads say in their header, a value proved under both being under neither; else from the camera's hand table where what the camera showed under the other system speaks for it; every write checks it against the camera's downloads, a value listed as one system's never held in a download of the other (kit/writer/offered.py check_video_systems)."
     },
     "help": {
      "type": "string",
