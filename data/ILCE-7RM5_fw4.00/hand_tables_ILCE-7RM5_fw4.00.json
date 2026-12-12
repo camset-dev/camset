@@ -1132,6 +1132,62 @@
       "name": "Recognition Target",
       "tab": "Focus",
       "group": "Subject Recognition"
+    },
+    "global:0x027f": {
+      "name": "Long Exposure NR",
+      "inactive_when": {
+        "record": 724,
+        "name": "Shutter Type",
+        "values": [
+          1
+        ],
+        "unlock": 0,
+        "unlock_label": "Mechanical Shutter"
+      }
+    },
+    "global:0x0368": {
+      "name": "D-Range Optimizer",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
+    },
+    "global:0x036a": {
+      "name": "Creative Look",
+      "inactive_when": {
+        "record": 83,
+        "name": "Picture Profile",
+        "values": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11
+        ],
+        "unlock": 0,
+        "unlock_label": "Off"
+      }
     }
   },
   "VALUE_FIXES": [
