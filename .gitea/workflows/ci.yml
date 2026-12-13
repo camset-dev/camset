@@ -67,6 +67,7 @@ jobs:
                 "$venv/bin/python" -m pip install uv==0.11.0
                 printf "%s\n" "$REQ_HASH" > "$venv/.req-hash"
               fi
+              export PATH="$venv/bin:$PATH"
               "$venv/bin/python" kit/tools/verify_ci.py --python "$venv/bin/python" --msrv
             '
 
@@ -77,7 +78,12 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           base="${CAMSET_CI_DIR:-/var/tmp/camset-ci}"
-          "$base/cache/linux-venv/bin/python" kit/tools/check_public.py --commits "$BASE..$HEAD"
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$PWD:$PWD" -w "$PWD" \
+            -v "$base/cache/linux-venv:/cache/linux-venv" \
+            -e BASE="$BASE" -e HEAD="$HEAD" \
+            camset-ci-ubuntu:24.04 \
+            /cache/linux-venv/bin/python kit/tools/check_public.py --commits "$BASE..$HEAD"
 
       - name: Linux package and optional Sony CrSDK smoke test
         run: |
@@ -119,13 +125,14 @@ jobs:
         run: |
           base="${CAMSET_CI_DIR:-$HOME/.cache/camset-ci}"
           venv="$base/macos-venv"
-          swiftc -O kit/ocr/ocr.swift -o "$RUNNER_TEMP/ocr"
-          out=$("$RUNNER_TEMP/ocr" "$RUNNER_TEMP/no-such-image.png")
+          rtmp="${RUNNER_TEMP:-$(mktemp -d)}"
+          swiftc -O kit/ocr/ocr.swift -o "$rtmp/ocr"
+          out=$("$rtmp/ocr" "$rtmp/no-such-image.png")
           case "$out" in *'"error":"the image could not be read"'*) ;; *) echo "unexpected ocr output: $out"; exit 1 ;; esac
           "$venv/bin/python" -m pytest -n auto -q kit/tests
           for target in camera_net_test guards_test lut_file_test; do
-            clang++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -I kit/common "kit/common/${target}.cpp" -o "$RUNNER_TEMP/$target"
-            "$RUNNER_TEMP/$target"
+            clang++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -I kit/common "kit/common/${target}.cpp" -o "$rtmp/$target"
+            "$rtmp/$target"
           done
 
       - name: Editor Rust clippy, release tests, and macOS DMG smoke test

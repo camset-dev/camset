@@ -39,7 +39,7 @@ ENV RUSTUP_HOME=/opt/rust/rustup CARGO_HOME=/opt/rust/cargo PATH=/opt/rust/cargo
 RUN mkdir -p /opt/rust/rustup /opt/rust/cargo \\
     && curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --profile minimal --component clippy \\
     && rustup toolchain install 1.88 --profile minimal --no-self-update \\
-    && chmod -R a+rX /opt/rust
+    && chmod -R a+rwX /opt/rust
 """
 
 
