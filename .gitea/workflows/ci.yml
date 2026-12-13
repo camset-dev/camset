@@ -149,7 +149,7 @@ jobs:
           known="$base/keys/known_hosts"
           docker compose -f "$compose" up -d
           for i in $(seq 1 36); do
-            if ssh -i "$key" -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$known" -p 2222 Docker@127.0.0.1 "cmd /c ver" >/dev/null 2>&1; then
+            if ssh -i "$key" -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$known" -p 2222 Docker@127.0.0.1 ver >/dev/null 2>&1; then
               exit 0
             fi
             sleep 5
@@ -165,10 +165,7 @@ jobs:
           tmp=$(mktemp -d)
           trap 'rm -rf "$tmp"' EXIT
           git archive --format=tar.gz HEAD > "$tmp/src.tar.gz"
-          scp -q -i "$key" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$known" -P 2222 "$tmp/src.tar.gz" Docker@127.0.0.1:C:/Windows/Temp/camset-win-ci.tar.gz
-          ps_b64=$(python3 - <<'PY'
-          import base64
-          ps = r'''
+          cat >"$tmp/camset-win-ci.ps1" <<'PS1'
           $ErrorActionPreference = 'Stop'
           $env:Path = @([Environment]::GetEnvironmentVariable('Path', 'Machine'), [Environment]::GetEnvironmentVariable('Path', 'User'), "$env:USERPROFILE\.cargo\bin", "$env:ProgramFiles\Git\cmd", "$env:ProgramFiles\nodejs", "$env:ProgramFiles\Python312", "$env:ProgramFiles\Python312\Scripts") -join ';'
           $env:CARGO_HOME = 'C:\camset-cache\cargo'
@@ -177,7 +174,7 @@ jobs:
           $work = Join-Path $env:TEMP ("camset-gitea-win-" + [guid]::NewGuid().ToString("N"))
           New-Item -ItemType Directory -Force -Path $work | Out-Null
           try {
-              tar -xzf C:\Windows\Temp\camset-win-ci.tar.gz -C $work
+              tar -xzf C:\Windows\Temp\src.tar.gz -C $work
               Push-Location (Join-Path $work "editor")
               cargo clippy --release --locked --all-targets -- -D warnings
               if ($LASTEXITCODE) { throw "cargo clippy failed" }
@@ -220,14 +217,13 @@ jobs:
               if ($LASTEXITCODE) { throw "Windows C++ self-tests failed" }
           } finally {
               Pop-Location -ErrorAction SilentlyContinue
-              Remove-Item -Force C:\Windows\Temp\camset-win-ci.tar.gz -ErrorAction SilentlyContinue
+              Remove-Item -Force C:\Windows\Temp\src.tar.gz -ErrorAction SilentlyContinue
               Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
           }
-          '''
-          print(base64.b64encode(ps.encode("utf-16le")).decode("ascii"))
-          PY
-          )
-          ssh -i "$key" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$known" -p 2222 Docker@127.0.0.1 powershell -NoProfile -EncodedCommand "$ps_b64"
+          PS1
+          scp -q -i "$key" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$known" -P 2222 "$tmp/src.tar.gz" "$tmp/camset-win-ci.ps1" Docker@127.0.0.1:C:/Windows/Temp/
+          ssh -i "$key" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$known" -p 2222 Docker@127.0.0.1 'powershell -NoProfile -ExecutionPolicy Bypass -File C:\Windows\Temp\camset-win-ci.ps1'
+          ssh -i "$key" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$known" -p 2222 Docker@127.0.0.1 'del /f /q C:\Windows\Temp\camset-win-ci.ps1' >/dev/null 2>&1 || true
           python3 kit/tools/smoke_packages.py --windows-kvm --keep-win-running --remote-dir "$base"
 
       - name: Stop Windows KVM guest

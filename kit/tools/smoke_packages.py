@@ -476,7 +476,8 @@ try {{
     if (Test-Path $work) {{ Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue }}
 }}
 """
-    encoded_ps = base64.b64encode(win_ps.encode("utf-16le")).decode("ascii")
+    ps_name = "camset-win-smoke.ps1"
+    ps_b64 = base64.b64encode(win_ps.encode("utf-8")).decode("ascii")
     base_dir = shlex.quote(cfg.remote_dir.rstrip("/"))
     explicit_key = shlex.quote(cfg.win_ssh_key) if cfg.win_ssh_key else '""'
     keep_running = "1" if cfg.keep_win_running else "0"
@@ -498,6 +499,7 @@ cleanup() {{
 trap cleanup EXIT
 
 cat >"$WORK/{src_name}"
+python3 -c "import base64,pathlib,sys; pathlib.Path(sys.argv[1]).write_bytes(base64.b64decode(sys.argv[2]))" "$WORK/{ps_name}" {ps_b64!r}
 
 KEY="$EXPLICIT_KEY"
 if [ -z "$KEY" ] && [ -f "$BASE/keys/win_kvm_ed25519" ]; then
@@ -521,7 +523,7 @@ fi
 
 ready=0
 for i in $(seq 1 36); do
-  if ssh $SSH_OPTS -p {cfg.win_ssh_port} {shlex.quote(f"{cfg.win_user}@{cfg.win_host}")} "cmd /c ver" >/dev/null 2>&1; then
+  if ssh $SSH_OPTS -p {cfg.win_ssh_port} {shlex.quote(f"{cfg.win_user}@{cfg.win_host}")} ver >/dev/null 2>&1; then
     ready=1
     break
   fi
@@ -529,8 +531,9 @@ for i in $(seq 1 36); do
 done
 [ "$ready" -eq 1 ] || {{ echo "ERROR: Windows KVM SSH not reachable on {cfg.win_host}:{cfg.win_ssh_port}" >&2; exit 1; }}
 
-scp -q $SSH_OPTS -P {cfg.win_ssh_port} "$WORK/{src_name}" {shlex.quote(f"{cfg.win_user}@{cfg.win_host}:C:/Windows/Temp/{src_name}")}
-ssh $SSH_OPTS -p {cfg.win_ssh_port} {shlex.quote(f"{cfg.win_user}@{cfg.win_host}")} powershell -NoProfile -EncodedCommand {encoded_ps}
+scp -q $SSH_OPTS -P {cfg.win_ssh_port} "$WORK/{src_name}" "$WORK/{ps_name}" {shlex.quote(f"{cfg.win_user}@{cfg.win_host}:C:/Windows/Temp/")}
+ssh $SSH_OPTS -p {cfg.win_ssh_port} {shlex.quote(f"{cfg.win_user}@{cfg.win_host}")} 'powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Windows\\Temp\\{ps_name}'
+ssh $SSH_OPTS -p {cfg.win_ssh_port} {shlex.quote(f"{cfg.win_user}@{cfg.win_host}")} 'del /f /q C:\\Windows\\Temp\\{ps_name}' >/dev/null 2>&1 || true
 """
     return _exec_linux_docker_host(host_script, archive, remote=cfg.remote)
 
