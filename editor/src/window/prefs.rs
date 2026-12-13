@@ -988,4 +988,42 @@ pub(crate) mod prefs_tests {
         p.reset_all();
         assert_eq!(serde_json::to_value(&p).unwrap(), serde_json::to_value(Prefs::default()).unwrap());
     }
+
+    #[test]
+    fn legacy_and_v054_prefs_fixtures_preserve_defaults() {
+        let dir = std::env::temp_dir().join(format!("camset_prefs_upgrade_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("prefs.json");
+        let bad = dir.join("prefs.json.bad");
+
+        // Legacy v0.3 prefs carrying removed `schema_dir` and omitting newer default_true booleans.
+        std::fs::write(&path, r#"{"schema_dir":"/old/path","light":true,"zoom":1.25,"recent":["/x/A.DAT"]}"#).unwrap();
+        let v03 = Prefs::read_from(&path);
+        assert!(!bad.exists(), "legacy v0.3 prefs must not be treated as corrupt");
+        assert_eq!(v03.theme(), "light");
+        assert_eq!(v03.zoom, 1.25);
+        assert_eq!(v03.recent, vec!["/x/A.DAT"]);
+        assert!(v03.backup_on_save && v03.matrix_only_diff && v03.memories_only_diff && v03.show_no_record && v03.search_all_tabs && v03.expert_mode_copies);
+
+        // Full v0.5.4 prefs including folded sets, detail_width, and known cameras.
+        std::fs::write(&path, r#"{
+            "theme": "nord",
+            "zoom": 1.1,
+            "density": 2,
+            "backup_on_save": false,
+            "detail_width": 440.0,
+            "expert_mode_copies": false,
+            "folded": {"CAM_fw1.00": ["k1", "k2"]},
+            "cameras": [{"name":"Studio","model":"CAM-TEST","serial":"0001","mac":"00:11:22:33:44:55","ip":"192.0.2.50","link":"network"}],
+            "future_option": 123
+        }"#).unwrap();
+        let v054 = Prefs::read_from(&path);
+        assert!(!bad.exists(), "v0.5.4 prefs must not be treated as corrupt");
+        assert_eq!((v054.theme(), v054.density, v054.detail_width), ("nord", 2, Some(440.0)));
+        assert!(!v054.backup_on_save && !v054.expert_mode_copies);
+        assert_eq!(v054.folded.restore("CAM_fw1.00"), ["k1", "k2"].into_iter().map(String::from).collect());
+        assert_eq!(v054.cameras.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

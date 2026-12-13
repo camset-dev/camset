@@ -488,4 +488,49 @@ mod tests {
         let helper = crash_text("0.1.0", "20260102_030405", false, "", "", &[]);
         assert!(helper.starts_with("A helper task of Camset Editor stopped") && helper.contains("Where: not known"));
     }
+
+    #[test]
+    fn meta_upgrade_golden_fixtures_deserialize_cleanly() {
+        // Legacy v0.4 fixture omitting `slot`, `edit_draft`, `camera_name`, and `serial`.
+        let legacy_json = r#"{
+            "source": "CAMSET01.DAT",
+            "kind": "disk",
+            "link": "",
+            "read_at": "",
+            "saved": false,
+            "edit_anyway": true,
+            "definition": "Body firmware 4.00",
+            "definition_file": "BODY_fw4.00.json",
+            "time": "20261201_120000",
+            "edits": 3,
+            "pid": 1234
+        }"#;
+        let legacy: Meta = serde_json::from_str(legacy_json).expect("v0.4 Meta parses");
+        assert_eq!(legacy.source, "CAMSET01.DAT");
+        assert_eq!(legacy.slot, "");
+        assert!(legacy.edit_anyway && !legacy.edit_draft && legacy.edits == 3);
+
+        // v0.5.4 File B fixture + forward-compatible extra unknown field.
+        let v054_b_json = r#"{
+            "source": "CAMSET02.DAT",
+            "kind": "camera",
+            "link": "network",
+            "read_at": "20261213_080000",
+            "camera_name": "Studio Body",
+            "serial": "12345678",
+            "saved": true,
+            "edit_anyway": true,
+            "edit_draft": true,
+            "definition": "Body firmware 4.00",
+            "definition_file": "BODY_fw4.00.json",
+            "time": "20261213_080100",
+            "edits": 2,
+            "slot": "b",
+            "pid": 5678,
+            "future_schema_flag": true
+        }"#;
+        let v054_b: Meta = serde_json::from_str(v054_b_json).expect("v0.5.4 Meta parses with unknown fields");
+        assert_eq!(v054_b.slot, "b");
+        assert!(v054_b.edit_draft && v054_b.saved && v054_b.camera_name == "Studio Body");
+    }
 }

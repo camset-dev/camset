@@ -1382,4 +1382,16 @@ pub(crate) mod camera_link_tests {
         assert_eq!(app.prefs.camera_ip, "192.0.2.9");
         assert!(app.found_line().contains("Use this one"), "{}", app.found_line());
     }
+
+    #[test]
+    fn trusted_cameras_json_golden_fixture_matches_helper_contract() {
+        let fixture = "{\n  \"by_mac\": {\n    \"00:11:22:33:44:55\": \"SHA256:alpha\",\n    \"0A:1B:2C:3D:4E:5F\": \"SHA256:beta\"\n  },\n  \"by_address\": {\n    \"192.0.2.10\": \"SHA256:alpha\",\n    \"192.0.2.20\": \"SHA256:beta\"\n  }\n}\n";
+        let updated = trusted_without_macs(fixture, &["00:11:22:33:44:55".into()], "192.0.2.10")
+            .expect("trusted_without_macs strips matched fingerprint");
+        let parsed: serde_json::Value = serde_json::from_str(&updated).unwrap();
+        assert!(parsed["by_mac"].get("00:11:22:33:44:55").is_none());
+        assert!(parsed["by_address"].get("192.0.2.10").is_none());
+        assert_eq!(parsed["by_mac"]["0A:1B:2C:3D:4E:5F"], "SHA256:beta");
+        assert_eq!(parsed["by_address"]["192.0.2.20"], "SHA256:beta");
+    }
 }

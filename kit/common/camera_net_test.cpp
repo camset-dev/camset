@@ -286,6 +286,44 @@ int main() {
         std::filesystem::remove_all(partDir, wave2Ec);
     }
 
+    // Wave 3: adversarial JSON / credential / ARP fuzz corpus (must fail closed with zero UB/ASan errors).
+    {
+        using namespace std::string_literals;
+        Trusted t;
+        const std::vector<std::string> badJsons = {
+            "",
+            "{",
+            "null",
+            "42",
+            "\"str\"",
+            std::string(200, '{'),
+            "{\"by_mac\":{\"00:11:22:33:44:55\":\"\\uZZZZ\"}}",
+            "{\"by_mac\":{\"00:11:22:33:44:55\":\"ok\"},\"extra\":",
+            "{\"by_mac\":{\"AA:BB:CC:DD:EE:FF\":\"x\0y\"}}"s,
+            "{\"by_mac\":{\"not-a-mac\":\"fp\"},\"by_address\":{\"\":\"fp\"}} trailing",
+            "{\"by_mac\":[1,2,3],\"by_address\":123}",
+        };
+        for (const std::string& raw : badJsons) {
+            (void)parseTrusted(raw, &t);
+            const Trusted viaLegacy = readTrusted(raw);
+            (void)viaLegacy;
+        }
+        Trusted badMacOnly;
+        CHECK(parseTrusted("{\"by_mac\":{\"not-a-mac\":\"fp\"},\"by_address\":{\"\":\"fp\"}}", &badMacOnly));
+        CHECK(badMacOnly.byMac.empty() && badMacOnly.byAddress.empty());
+
+        for (const std::string& badArp : std::vector<std::string>{
+                 "",
+                 "? (192.168.1.50) at ",
+                 "? (192.168.1.50) at zz:zz:zz:zz:zz:zz on en0",
+                 "? (192.168.1.500) at 00:11:22:33:44:55 on en0",
+                 "? (192.168.1.50) at \0:11:22:33:44:55"s,
+                 "? (192.168.1.50) at ff:ff:ff:ff:ff:ff (incomplete)",
+             }) {
+            CHECK(parseMacArpOutput(badArp, "192.168.1.50").empty());
+        }
+    }
+
     if (failures) { std::cerr << failures << " check(s) failed\n"; return 1; }
     std::cout << "camera_net: all checks passed\n";
     return 0;

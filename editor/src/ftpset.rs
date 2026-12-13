@@ -1770,4 +1770,40 @@ mod tests {
         let dbg_srv = format!("{srv:?}");
         assert!(!dbg_srv.contains("live_secret_value") && dbg_srv.contains("<redacted>"), "{dbg_srv}");
     }
+
+    #[test]
+    fn ftpset_fuzz_adversarial_inputs_never_panic() {
+        let mut rng = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next_u64 = || {
+            rng ^= rng << 13;
+            rng ^= rng >> 7;
+            rng ^= rng << 17;
+            rng
+        };
+
+        let sample_payload = br#"{"servers":[{"id":1,"host":"192.0.2.5"}]}"#;
+        let sealed = encrypt_case(sample_payload, "ValidPass123!").unwrap();
+        assert_eq!(decrypt_case(&sealed, "ValidPass123!").unwrap(), sample_payload);
+        assert!(matches!(decrypt_case(&sealed, "WrongPass"), Err(CaseError::WrongPassword)));
+
+        // Truncations & byte-level tampering of valid CASE payload never panic.
+        for cut in 0..sealed.len().min(64) {
+            assert!(decrypt_case(&sealed[..cut], "ValidPass123!").is_err());
+        }
+        for _ in 0..200 {
+            let len = (next_u64() as usize) % 256;
+            let mut raw: Vec<u8> = (0..len).map(|_| (next_u64() & 0xff) as u8).collect();
+            if len >= 8 && (next_u64() & 1) == 0 {
+                raw[..4].copy_from_slice(&CASE_MAGIC);
+            }
+            let _ = decrypt_case(&raw, "ValidPass123!");
+            let _ = decrypt_case(&raw, "");
+
+            // Corrupt a random byte inside a copy of sealed.
+            let mut tampered = sealed.clone();
+            let pos = (next_u64() as usize) % tampered.len();
+            tampered[pos] ^= 1u8.wrapping_add((next_u64() % 254) as u8);
+            assert!(decrypt_case(&tampered, "ValidPass123!").is_err());
+        }
+    }
 }

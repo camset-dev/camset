@@ -1444,4 +1444,77 @@ pub(crate) mod tests {
         let err_end = block(rev_end).unwrap_err();
         assert!(err_end.contains("reversed range"), "{err_end}");
     }
+
+    #[test]
+    fn all_shipped_samples_mutation_fuzz_never_panics_and_round_trips() {
+        let defs_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("definitions");
+        let mut pairs: Vec<(String, Arc<FileFormat>, Vec<u8>)> = Vec::new();
+        let mut entries: Vec<_> = std::fs::read_dir(&defs_dir).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
+        entries.sort();
+        for json_path in entries {
+            let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&json_path).unwrap()).unwrap();
+            let fmt = block(v["camera"]["file"].clone()).unwrap();
+            let dat_path = defs_dir.join(v["camera"]["sample"].as_str().unwrap());
+            let bytes = std::fs::read(&dat_path).unwrap();
+            pairs.push((json_path.file_stem().unwrap().to_string_lossy().into_owned(), fmt, bytes));
+        }
+        assert_eq!(pairs.len(), 16);
+
+        let mut rng = Rng(0x2026_1213_cafe_babe);
+        for (name, fmt, orig) in &pairs {
+            let mut cs = CamSet::parse(orig, fmt).unwrap();
+            let mut expected: Vec<(usize, u16, u16, Vec<u8>)> = Vec::new();
+            for sec_i in 0..cs.sections.len().min(2) {
+                for rec in &mut cs.sections[sec_i].records {
+                    if rec.count == 1 && matches!(rec.elem_size, 1 | 2 | 4 | 8) && !rec.value.is_empty() {
+                        let old = rec.as_int().unwrap();
+                        let val = match rec.elem_size {
+                            1 => (old ^ 1).clamp(i8::MIN as i64, i8::MAX as i64),
+                            2 => (old ^ 1).clamp(i16::MIN as i64, i16::MAX as i64),
+                            4 => (old ^ 1).clamp(i32::MIN as i64, i32::MAX as i64),
+                            _ => old ^ 1,
+                        };
+                        rec.set_int(val).unwrap();
+                        expected.push((sec_i, rec.id, rec.elem_size, rec.value.clone()));
+                        if expected.len() >= 12 { break; }
+                    }
+                }
+            }
+            let rt_bytes = cs.to_bytes();
+            let rt = CamSet::parse(&rt_bytes, fmt).unwrap();
+            assert!(rt.checksums_ok(), "{name}: round-trip checksum");
+            assert_eq!(rt.layout_signature(), cs.layout_signature());
+            for (sec_i, rid, _, want) in &expected {
+                assert_eq!(&rt.sections[*sec_i].get(*rid).unwrap().value, want, "{name} sec={sec_i} rid={rid}");
+            }
+
+            // 20 seeded corruptions per container format never panic.
+            for k in 0..20usize {
+                let mut mutated = orig.clone();
+                match k % 4 {
+                    0 => {
+                        let cut = rng.below(orig.len());
+                        mutated.truncate(cut);
+                    }
+                    1 => {
+                        let idx = rng.below(orig.len());
+                        mutated[idx] ^= (1 + rng.below(254)) as u8;
+                    }
+                    2 => {
+                        let start = 0x3c.min(orig.len());
+                        if start + 12 < mutated.len() {
+                            let idx = start + rng.below(12);
+                            mutated[idx] ^= 0xff;
+                        }
+                    }
+                    _ => {
+                        let n = 1 + rng.below(32);
+                        let extra = rng.bytes(n);
+                        mutated.extend_from_slice(&extra);
+                    }
+                }
+                let _ = survives(&format!("{name} fuzz #{k}"), &mutated, fmt);
+            }
+        }
+    }
 }
