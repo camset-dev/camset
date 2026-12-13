@@ -21,8 +21,7 @@
     {
       "name": "S&Q",
       "modes": [
-        "S&Q",
-        "Time-lapse"
+        "S&Q"
       ],
       "hover": "The menu the camera shows with its Still/Movie/S&Q switch on S&Q: slow & quick motion, and time-lapse.",
       "label": "S&Q / Time-lapse",

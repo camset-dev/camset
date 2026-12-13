@@ -136,7 +136,7 @@
             "global:0x1166"
           ],
           "memory_keys": [
-            "set:0x125d"
+            "set:0x0b8a"
           ]
         },
         {
@@ -1179,5 +1179,22 @@
         "1": "On"
       }
     }
-  }
+  },
+  "mirrors": [
+    {
+      "what": "The exposure block of each memory set (aperture, shutter speed, ISO and the like)",
+      "live_record": 392,
+      "set_record": 380,
+      "element_bytes": 320,
+      "first_section": 1,
+      "sections": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ]
+    }
+  ]
 }

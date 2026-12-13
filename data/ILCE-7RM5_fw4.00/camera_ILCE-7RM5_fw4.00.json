@@ -139,7 +139,7 @@
             "global:0x13a3"
           ],
           "memory_keys": [
-            "set:0x0f00"
+            "set:0x0bca"
           ]
         },
         {
@@ -499,15 +499,7 @@
     "movie": "0x0e9e"
   },
   "volatile_records": [
-    825,
-    1257,
-    1262,
-    3208,
-    3766,
-    3768,
-    4790,
-    4792,
-    5027
+    3208
   ],
   "tab_colors": {
     "Shooting": [
@@ -1196,5 +1188,25 @@
       "sensitive": true,
       "values": {}
     }
-  }
+  },
+  "mirrors": [
+    {
+      "what": "The exposure block of each memory set (aperture, shutter speed, ISO and the like)",
+      "live_record": 334,
+      "set_record": 322,
+      "element_bytes": 320,
+      "first_section": 1,
+      "sections": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ]
+    }
+  ]
 }
