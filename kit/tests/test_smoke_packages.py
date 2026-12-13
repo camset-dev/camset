@@ -62,6 +62,8 @@ def test_windows_kvm_plan_handles_direct_and_remote_ssh(capsys):
         "--remote", "builder@ci.example.org",
         "--win-ssh-port", "2222",
         "--win-user", "Docker",
+        "--win-ssh-key", "/var/tmp/win_key",
+        "--keep-win-running",
         "--dry-run",
     ])
     assert rc == 0
@@ -69,6 +71,8 @@ def test_windows_kvm_plan_handles_direct_and_remote_ssh(capsys):
     assert "smoke_packages: windows-kvm" in out
     assert "builder@ci.example.org" in out
     assert "Docker@127.0.0.1" in out
+    assert "/var/tmp/win_key" in out
+    assert "installer.iss" in out
     assert "live_contract.test.mjs" in out
 
     rc_list = smoke_packages.main(["--windows-kvm", "--list"])

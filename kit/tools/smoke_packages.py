@@ -31,13 +31,14 @@ REMOTE_HOST_RE_SAFE_EXAMPLE = "builder@ci.example.org"
 LINUX_DOCKERFILE = """FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \\
-    ca-certificates curl build-essential cmake pkg-config python3 nodejs unzip git file \\
+    ca-certificates curl build-essential cmake pkg-config python3 python3-venv python3-pip nodejs unzip git file \\
     libxkbcommon-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \\
     libwayland-dev libudev-dev libxml2 libxml2-dev \\
     && rm -rf /var/lib/apt/lists/*
 ENV RUSTUP_HOME=/opt/rust/rustup CARGO_HOME=/opt/rust/cargo PATH=/opt/rust/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 RUN mkdir -p /opt/rust/rustup /opt/rust/cargo \\
-    && curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --profile minimal \\
+    && curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --profile minimal --component clippy \\
+    && rustup toolchain install 1.88 --profile minimal --no-self-update \\
     && chmod -R a+rX /opt/rust
 """
 
@@ -53,7 +54,9 @@ class SmokeConfig:
     win_host: str = "127.0.0.1"
     win_ssh_port: int = 2222
     win_user: str = "Docker"
+    win_ssh_key: str | None = None
     win_installer: str | None = None
+    keep_win_running: bool = False
     dry_run: bool = False
 
 
@@ -323,16 +326,18 @@ docker run --rm --user "$(id -u):$(id -g)" \\
 def build_windows_kvm_plan(cfg: SmokeConfig) -> list[list[str]]:
     """Return planned commands for Windows KVM SSH smoke testing."""
     target = f"{cfg.win_user}@{cfg.win_host}"
-    ssh_base = ["ssh", "-o", "BatchMode=yes", "-p", str(cfg.win_ssh_port), target]
+    key_args = ["-i", cfg.win_ssh_key] if cfg.win_ssh_key else []
+    ssh_base = ["ssh", "-o", "BatchMode=yes", *key_args, "-p", str(cfg.win_ssh_port), target]
     ssh_cmd = ["ssh", "-o", "BatchMode=yes", cfg.remote, shlex.join(ssh_base)] if cfg.remote else ssh_base
-    return [
-        [*ssh_cmd, "powershell -NoProfile -Command 'node --version; cargo --version'"],
-        [*ssh_cmd, "powershell -NoProfile -Command 'cargo build --release --locked; node --test web/tests/live_contract.test.mjs'"],
+    cmds = [
+        [*ssh_cmd, "powershell -NoProfile -Command 'node --version; cargo --version; & \"C:\\Program Files (x86)\\Inno Setup 6\\ISCC.exe\" /? | Out-Null'"],
+        [*ssh_cmd, "powershell -NoProfile -Command 'cargo build --release --locked; compile installer.iss; silent install -> live_contract.test.mjs -> silent uninstall'"],
     ]
+    return cmds
 
 
 def run_windows_kvm_smoke(root: Path, cfg: SmokeConfig) -> int:
-    """Run headless smoke verification (and optional silent installer test) against a Windows KVM guest."""
+    """Run full build, Inno Setup installer, live headless contract, and uninstall smoke on Windows KVM."""
     if cfg.dry_run:
         for cmd in build_windows_kvm_plan(cfg):
             print(f"    $ {shlex.join(cmd)}")
@@ -346,66 +351,188 @@ def run_windows_kvm_smoke(root: Path, cfg: SmokeConfig) -> int:
     ).stdout
 
     import base64
-    win_ps = r"""
-$ErrorActionPreference = 'Stop'
-$work = Join-Path $env:TEMP ("camset-win-smoke-" + [guid]::NewGuid().ToString("N"))
-New-Item -ItemType Directory -Force -Path $work | Out-Null
-try {
-    $tar = Join-Path $work "src.tar.gz"
-    [IO.File]::WriteAllBytes($tar, [Convert]::FromBase64String($env:CAMSET_SRC_B64))
-    Push-Location $work
-    tar -xzf $tar
-    Push-Location editor
-    cargo build --release --locked
-    $env:CAMSET_EDITOR_BIN = (Resolve-Path target\release\camset_editor.exe).Path
-    node --test web/tests/live_contract.test.mjs
-} finally {
-    Pop-Location -ErrorAction SilentlyContinue
-    Pop-Location -ErrorAction SilentlyContinue
-    Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
-}
-"""
+    src_name = "camset-win-src.tar.gz"
     if cfg.win_installer:
-        # Note: installer testing runs on pre-built setup.exe copied onto the Windows guest
         inst_escaped = cfg.win_installer.replace("'", "''")
         win_ps = f"""
 $ErrorActionPreference = 'Stop'
+$work = Join-Path $env:TEMP ("camset-win-smoke-" + [guid]::NewGuid().ToString("N"))
 $instDir = Join-Path $env:LOCALAPPDATA "CamsetSmokeTest"
 if (Test-Path $instDir) {{ Remove-Item -Recurse -Force $instDir }}
-$p = Start-Process -FilePath '{inst_escaped}' -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER',"/DIR=$instDir" -Wait -PassThru
-if ($p.ExitCode -ne 0) {{ throw "Installer exited $($p.ExitCode)" }}
+New-Item -ItemType Directory -Force -Path $work | Out-Null
 try {{
+    tar -xzf "C:\\Windows\\Temp\\{src_name}" -C $work
+    Push-Location (Join-Path $work "editor")
+    $p = Start-Process -FilePath '{inst_escaped}' -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER',"/DIR=$instDir" -Wait -PassThru
+    if ($p.ExitCode -ne 0) {{ throw "Installer exited $($p.ExitCode)" }}
     $exe = Join-Path $instDir "camset_editor.exe"
     if (-not (Test-Path $exe)) {{ throw "Missing installed $exe" }}
     $env:CAMSET_EDITOR_BIN = $exe
     node --test web/tests/live_contract.test.mjs
 }} finally {{
+    Pop-Location -ErrorAction SilentlyContinue
+    Remove-Item -Force "C:\\Windows\\Temp\\{src_name}" -ErrorAction SilentlyContinue
     $uninst = Join-Path $instDir "unins000.exe"
     if (Test-Path $uninst) {{
         Start-Process -FilePath $uninst -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait | Out-Null
+        for ($i = 0; $i -lt 30; $i++) {{
+            if (-not (Test-Path (Join-Path $instDir "camset_editor.exe"))) {{ break }}
+            Start-Sleep -Milliseconds 500
+        }}
     }}
+    if (Test-Path $instDir) {{ Remove-Item -Recurse -Force $instDir -ErrorAction SilentlyContinue }}
+    if (Test-Path $work) {{ Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue }}
 }}
 """
-    b64_src = base64.b64encode(archive).decode("ascii")
-    encoded_ps = base64.b64encode(win_ps.encode("utf-16le")).decode("ascii")
-    win_ssh = [
-        "ssh", "-o", "BatchMode=yes", "-p", str(cfg.win_ssh_port),
-        f"{cfg.win_user}@{cfg.win_host}",
-        "powershell", "-NoProfile", "-EncodedCommand", encoded_ps,
-    ]
-    if cfg.remote:
-        remote_cmd = (
-            f"CAMSET_SRC_B64={shlex.quote(b64_src)} "
-            + shlex.join(["ssh", "-o", "SendEnv=CAMSET_SRC_B64", "-o", "BatchMode=yes",
-                          "-p", str(cfg.win_ssh_port), f"{cfg.win_user}@{cfg.win_host}",
-                          "powershell", "-NoProfile", "-EncodedCommand", encoded_ps])
-        )
-        res = subprocess.run(["ssh", "-o", "BatchMode=yes", cfg.remote, remote_cmd], check=False)
-        return res.returncode
+    else:
+        win_ps = f"""
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$extraPaths = @(
+    "$env:USERPROFILE\\.cargo\\bin",
+    "$env:ProgramFiles\\Git\\cmd",
+    "$env:ProgramFiles\\nodejs",
+    "$env:ProgramFiles\\Python312",
+    "$env:ProgramFiles\\Python312\\Scripts"
+)
+$curPaths = @(
+    [Environment]::GetEnvironmentVariable('Path', 'Machine'),
+    [Environment]::GetEnvironmentVariable('Path', 'User')
+) + $extraPaths
+$env:Path = ($curPaths -join ';')
+$env:CARGO_HOME = 'C:\\camset-cache\\cargo'
+$env:CARGO_TARGET_DIR = 'C:\\camset-cache\\target'
+New-Item -ItemType Directory -Force -Path $env:CARGO_HOME, $env:CARGO_TARGET_DIR | Out-Null
 
-    env = {**os.environ, "CAMSET_SRC_B64": b64_src}
-    res = subprocess.run(win_ssh, env=env, check=False)
-    return res.returncode
+$work = Join-Path $env:TEMP ("camset-win-smoke-" + [guid]::NewGuid().ToString("N"))
+$instDir = Join-Path $env:LOCALAPPDATA "CamsetSmokeTest"
+if (Test-Path $instDir) {{ Remove-Item -Recurse -Force $instDir }}
+New-Item -ItemType Directory -Force -Path $work | Out-Null
+try {{
+    tar -xzf "C:\\Windows\\Temp\\{src_name}" -C $work
+    $edDir = Join-Path $work "editor"
+    Push-Location $edDir
+    cargo build --release --locked
+    if ($LASTEXITCODE) {{ throw "cargo build exited $LASTEXITCODE" }}
+
+    $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+    $builtExe = Join-Path $env:CARGO_TARGET_DIR "release\\camset_editor.exe"
+    $info = (Get-Item $builtExe).VersionInfo
+    if ($info.ProductName -cne 'Camset Editor' -or $info.FileDescription -cne 'Camset Editor' -or $info.ProductVersion -cne $v) {{
+        throw "camset_editor.exe lacks expected VersionInfo (got $($info.ProductName) / $($info.FileDescription) / $($info.ProductVersion))"
+    }}
+
+    if (Test-Path "target\\dist") {{ Remove-Item -Recurse -Force "target\\dist" }}
+    $stage = "target\\dist\\camset-editor-$v-windows-x64"
+    New-Item -ItemType Directory -Force -Path $stage | Out-Null
+    Copy-Item $builtExe $stage
+    Copy-Item -Recurse definitions "$stage\\definitions"
+    Copy-Item ..\\LICENSE "$stage\\LICENSE.txt"
+    Set-Content -Path "$stage\\THIRD_PARTY_LICENSES.html" -Value "<!doctype html><meta charset=utf-8><title>Third-Party Licenses</title><p>Windows KVM smoke placeholder.</p>" -Encoding UTF8
+
+    $stagedExe = Get-Item "$stage\\camset_editor.exe"
+    $copyright = ($stagedExe.VersionInfo.LegalCopyright -split '(?<=\\.) ', 2)[0]
+    $iscc = @("${{env:ProgramFiles(x86)}}\\Inno Setup 6\\ISCC.exe", (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source) | Where-Object {{ $_ -and (Test-Path $_) }} | Select-Object -First 1
+    if (-not $iscc) {{ throw "Inno Setup (ISCC.exe) not found on Windows guest" }}
+    & $iscc "/DAppVersion=$v" "/DAppCopyright=$copyright" packaging\\windows\\installer.iss
+    if ($LASTEXITCODE) {{ throw "ISCC.exe exited $LASTEXITCODE" }}
+
+    $setup = Get-Item "target\\dist\\camset-editor-$v-windows-x64-setup.exe" -ErrorAction SilentlyContinue
+    if (-not $setup -or $setup.Length -lt 1MB) {{ throw "Installer missing or too small" }}
+    $sinfo = [ordered]@{{}}
+    foreach ($k in 'ProductName', 'ProductVersion', 'FileVersion', 'FileDescription', 'CompanyName', 'LegalCopyright') {{
+        $sinfo[$k] = "$($setup.VersionInfo.$k)".TrimEnd()
+    }}
+    if ($sinfo.ProductName -cne 'Camset Editor' -or $sinfo.ProductVersion -cne $v -or $sinfo.FileVersion -cne $v -or $sinfo.FileDescription -cne 'Camset Editor Setup' -or $sinfo.CompanyName -cne 'Camset contributors' -or $sinfo.LegalCopyright -cne $copyright) {{
+        throw "Installer VersionInfo mismatch: $($sinfo | ConvertTo-Json -Compress)"
+    }}
+
+    $p = Start-Process -FilePath $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER',"/DIR=$instDir" -Wait -PassThru
+    if ($p.ExitCode -ne 0) {{ throw "Installer exited $($p.ExitCode)" }}
+    $installedExe = Join-Path $instDir "camset_editor.exe"
+    if (-not (Test-Path $installedExe)) {{ throw "Installed $installedExe not found" }}
+    if (-not (Get-ChildItem (Join-Path $instDir "definitions") -Filter "*.json")) {{
+        throw "Bundled definitions missing under $instDir\\definitions"
+    }}
+    $env:CAMSET_EDITOR_BIN = $installedExe
+    node --version
+    node --test web/tests/live_contract.test.mjs
+    if ($LASTEXITCODE) {{ throw "live_contract.test.mjs exited $LASTEXITCODE" }}
+}} finally {{
+    Pop-Location -ErrorAction SilentlyContinue
+    Remove-Item -Force "C:\\Windows\\Temp\\{src_name}" -ErrorAction SilentlyContinue
+    $uninst = Join-Path $instDir "unins000.exe"
+    if (Test-Path $uninst) {{
+        Start-Process -FilePath $uninst -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait | Out-Null
+        for ($i = 0; $i -lt 30; $i++) {{
+            if (-not (Test-Path (Join-Path $instDir "camset_editor.exe"))) {{ break }}
+            Start-Sleep -Milliseconds 500
+        }}
+        if (Test-Path (Join-Path $instDir "camset_editor.exe")) {{
+            throw "Uninstaller left camset_editor.exe behind in $instDir"
+        }}
+    }}
+    if (Test-Path $instDir) {{ Remove-Item -Recurse -Force $instDir -ErrorAction SilentlyContinue }}
+    if (Test-Path $work) {{ Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue }}
+}}
+"""
+    encoded_ps = base64.b64encode(win_ps.encode("utf-16le")).decode("ascii")
+    base_dir = shlex.quote(cfg.remote_dir.rstrip("/"))
+    explicit_key = shlex.quote(cfg.win_ssh_key) if cfg.win_ssh_key else '""'
+    keep_running = "1" if cfg.keep_win_running else "0"
+    host_script = f"""set -eu
+BASE={base_dir}
+COMPOSE="$BASE/windows-kvm/docker-compose.yml"
+EXPLICIT_KEY={explicit_key}
+KNOWN="$BASE/keys/known_hosts"
+STARTED_VM=0
+WORK=$(mktemp -d "${{TMPDIR:-/tmp}}/camset-win-host-XXXXXX")
+
+cleanup() {{
+  rm -rf "$WORK"
+  if [ "$STARTED_VM" -eq 1 ] && [ "{keep_running}" != "1" ] && [ -f "$COMPOSE" ]; then
+    echo "==> Stopping on-demand Windows KVM guest"
+    docker compose -f "$COMPOSE" stop >/dev/null
+  fi
+}}
+trap cleanup EXIT
+
+cat >"$WORK/{src_name}"
+
+KEY="$EXPLICIT_KEY"
+if [ -z "$KEY" ] && [ -f "$BASE/keys/win_kvm_ed25519" ]; then
+  KEY="$BASE/keys/win_kvm_ed25519"
+fi
+
+SSH_OPTS="-o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new"
+if [ -n "$KEY" ]; then
+  mkdir -p "$(dirname "$KNOWN")"
+  SSH_OPTS="$SSH_OPTS -i $KEY -o UserKnownHostsFile=$KNOWN"
+fi
+
+if [ -f "$COMPOSE" ]; then
+  running=$(docker inspect -f '{{{{.State.Running}}}}' camset-windows-kvm 2>/dev/null || echo "false")
+  if [ "$running" != "true" ]; then
+    echo "==> Starting on-demand Windows KVM guest"
+    docker compose -f "$COMPOSE" up -d
+    STARTED_VM=1
+  fi
+fi
+
+ready=0
+for i in $(seq 1 36); do
+  if ssh $SSH_OPTS -p {cfg.win_ssh_port} {shlex.quote(f"{cfg.win_user}@{cfg.win_host}")} "cmd /c ver" >/dev/null 2>&1; then
+    ready=1
+    break
+  fi
+  sleep 5
+done
+[ "$ready" -eq 1 ] || {{ echo "ERROR: Windows KVM SSH not reachable on {cfg.win_host}:{cfg.win_ssh_port}" >&2; exit 1; }}
+
+scp -q $SSH_OPTS -P {cfg.win_ssh_port} "$WORK/{src_name}" {shlex.quote(f"{cfg.win_user}@{cfg.win_host}:C:/Windows/Temp/{src_name}")}
+ssh $SSH_OPTS -p {cfg.win_ssh_port} {shlex.quote(f"{cfg.win_user}@{cfg.win_host}")} powershell -NoProfile -EncodedCommand {encoded_ps}
+"""
+    return _exec_linux_docker_host(host_script, archive, remote=cfg.remote)
 
 
 def print_plan(cfg: SmokeConfig) -> None:
@@ -441,7 +568,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--win-host", default="127.0.0.1", help="Windows KVM SSH host (default: 127.0.0.1)")
     ap.add_argument("--win-ssh-port", type=int, default=2222, help="Windows KVM SSH port (default: 2222)")
     ap.add_argument("--win-user", default="Docker", help="Windows KVM SSH user (default: Docker)")
+    ap.add_argument("--win-ssh-key", default=os.environ.get("CAMSET_SMOKE_WIN_SSH_KEY"), help="Optional SSH private key path for Windows KVM")
     ap.add_argument("--win-installer", default=None, help="Optional installer exe path on Windows guest to test silent install/uninstall")
+    ap.add_argument("--keep-win-running", action="store_true", help="Do not stop an on-demand started Windows KVM guest on exit")
     ap.add_argument("--list", action="store_true", help="Print resolved targets and planned commands without running")
     ap.add_argument("--dry-run", action="store_true", help="Print commands without executing builds or SSH calls")
     return ap.parse_args(argv)
@@ -457,7 +586,9 @@ def main(argv: list[str] | None = None) -> int:
         win_host=args.win_host,
         win_ssh_port=args.win_ssh_port,
         win_user=args.win_user,
+        win_ssh_key=args.win_ssh_key,
         win_installer=args.win_installer,
+        keep_win_running=args.keep_win_running,
         dry_run=args.dry_run,
     )
     if args.list:

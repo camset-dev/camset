@@ -1,0 +1,238 @@
+# Full 3-OS CI verification on Gitea Actions (ubuntu docker, macos arm64, and on-demand Windows KVM).
+# Adding this file under .gitea/workflows/ overrides .github/workflows/ on Gitea without altering GitHub CI.
+name: Camset Gitea CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gitea-ci-${{ github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: linux-x64
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Ensure Ubuntu 24.04 CI container image
+        run: |
+          base="${CAMSET_CI_DIR:-/var/tmp/camset-ci}"
+          mkdir -p "$base/docker" "$base/cache/cargo" "$base/cache/target" "$base/cache/linux-venv"
+          python3 - <<'PY' "$base/docker/Dockerfile"
+          import importlib.util, pathlib, sys
+          spec = importlib.util.spec_from_file_location("smoke_packages", "kit/tools/smoke_packages.py")
+          mod = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(mod)
+          df = pathlib.Path(sys.argv[1])
+          want = mod.LINUX_DOCKERFILE.encode("utf-8")
+          if not df.exists() or df.read_bytes() != want:
+              df.write_bytes(want)
+          PY
+          docker build -t camset-ci-ubuntu:24.04 "$base/docker"
+
+      - name: Full CI-parity verification inside Ubuntu 24.04 container (including MSRV)
+        run: |
+          base="${CAMSET_CI_DIR:-/var/tmp/camset-ci}"
+          req_hash=$(cat kit/requirements.txt kit/requirements-rapidocr.txt | sha256sum | awk '{print $1}')
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$PWD:$PWD" -w "$PWD" \
+            -v "$base/cache/cargo:/cache/cargo" \
+            -v "$base/cache/target:/cache/target" \
+            -v "$base/cache/linux-venv:/cache/linux-venv" \
+            -e CARGO_HOME=/cache/cargo \
+            -e CARGO_TARGET_DIR=/cache/target \
+            -e CAMSET_EDITOR_BIN=/cache/target/release/camset_editor \
+            -e HOME=/tmp/ci-home \
+            -e REQ_HASH="$req_hash" \
+            camset-ci-ubuntu:24.04 \
+            sh -eu -c '
+              mkdir -p "$HOME" /cache/cargo/registry /cache/cargo/git
+              venv=/cache/linux-venv
+              if [ ! -x "$venv/bin/python" ] || [ "$(cat "$venv/.req-hash" 2>/dev/null || true)" != "$REQ_HASH" ]; then
+                rm -rf "$venv"/*
+                python3 -m venv "$venv"
+                "$venv/bin/python" -m pip install --upgrade pip
+                "$venv/bin/python" -m pip install --require-hashes -r kit/requirements.txt
+                "$venv/bin/python" -m pip install --no-deps --require-hashes -r kit/requirements-rapidocr.txt
+                "$venv/bin/python" -m pip install uv==0.11.0
+                printf "%s\n" "$REQ_HASH" > "$venv/.req-hash"
+              fi
+              "$venv/bin/python" kit/tools/verify_ci.py --python "$venv/bin/python" --msrv
+            '
+
+      - name: Pull request commit history check
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          base="${CAMSET_CI_DIR:-/var/tmp/camset-ci}"
+          "$base/cache/linux-venv/bin/python" kit/tools/check_public.py --commits "$BASE..$HEAD"
+
+      - name: Linux package and optional Sony CrSDK smoke test
+        run: |
+          base="${CAMSET_CI_DIR:-/var/tmp/camset-ci}"
+          if [ -n "${CAMSET_CRSDK_LINUX_ZIP:-}" ] && [ -f "$CAMSET_CRSDK_LINUX_ZIP" ]; then
+            python3 kit/tools/smoke_packages.py --linux-docker --remote-dir "$base" --sdk-zip "$CAMSET_CRSDK_LINUX_ZIP"
+          else
+            python3 kit/tools/smoke_packages.py --linux-docker --remote-dir "$base"
+          fi
+
+  macos:
+    runs-on: macos-arm64
+    timeout-minutes: 40
+    env:
+      CAMSET_OCR: rapidocr
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare cached Python environment (hash-locked)
+        run: |
+          base="${CAMSET_CI_DIR:-$HOME/.cache/camset-ci}"
+          venv="$base/macos-venv"
+          mkdir -p "$venv"
+          req_hash=$(cat kit/requirements.txt kit/requirements-rapidocr.txt | shasum -a 256 | awk '{print $1}')
+          if [ ! -x "$venv/bin/python" ] || [ "$(cat "$venv/.req-hash" 2>/dev/null || true)" != "$req_hash" ]; then
+            rm -rf "$venv"/*
+            python3 -m venv "$venv"
+            "$venv/bin/python" -m pip install --upgrade pip
+            "$venv/bin/python" -m pip install --require-hashes -r kit/requirements.txt
+            "$venv/bin/python" -m pip install --no-deps --require-hashes -r kit/requirements-rapidocr.txt
+            "$venv/bin/python" -m pip install uv==0.11.0
+            printf '%s\n' "$req_hash" > "$venv/.req-hash"
+          fi
+
+      - name: Kit checks, C++ ASan/UBSan self-tests, and Swift OCR helper
+        run: |
+          base="${CAMSET_CI_DIR:-$HOME/.cache/camset-ci}"
+          venv="$base/macos-venv"
+          swiftc -O kit/ocr/ocr.swift -o "$RUNNER_TEMP/ocr"
+          out=$("$RUNNER_TEMP/ocr" "$RUNNER_TEMP/no-such-image.png")
+          case "$out" in *'"error":"the image could not be read"'*) ;; *) echo "unexpected ocr output: $out"; exit 1 ;; esac
+          "$venv/bin/python" -m pytest -n auto -q kit/tests
+          for target in camera_net_test guards_test lut_file_test; do
+            clang++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -I kit/common "kit/common/${target}.cpp" -o "$RUNNER_TEMP/$target"
+            "$RUNNER_TEMP/$target"
+          done
+
+      - name: Editor Rust clippy, release tests, and macOS DMG smoke test
+        run: |
+          (cd editor && cargo clippy --release --locked --all-targets -- -D warnings && cargo test --release --locked)
+          python3 kit/tools/smoke_packages.py --macos
+
+  windows:
+    runs-on: windows-kvm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Start Windows KVM guest on demand
+        run: |
+          base="${CAMSET_CI_DIR:-/var/tmp/camset-ci}"
+          compose="$base/windows-kvm/docker-compose.yml"
+          key="$base/keys/win_kvm_ed25519"
+          known="$base/keys/known_hosts"
+          docker compose -f "$compose" up -d
+          for i in $(seq 1 36); do
+            if ssh -i "$key" -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$known" -p 2222 Docker@127.0.0.1 "cmd /c ver" >/dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Windows KVM SSH failed to become ready" >&2
+          exit 1
+
+      - name: Editor clippy, release tests, and Inno Setup installer smoke on Windows KVM
+        run: |
+          base="${CAMSET_CI_DIR:-/var/tmp/camset-ci}"
+          key="$base/keys/win_kvm_ed25519"
+          known="$base/keys/known_hosts"
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          git archive --format=tar.gz HEAD > "$tmp/src.tar.gz"
+          scp -q -i "$key" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$known" -P 2222 "$tmp/src.tar.gz" Docker@127.0.0.1:C:/Windows/Temp/camset-win-ci.tar.gz
+          ps_b64=$(python3 - <<'PY'
+          import base64
+          ps = r'''
+          $ErrorActionPreference = 'Stop'
+          $env:Path = @([Environment]::GetEnvironmentVariable('Path', 'Machine'), [Environment]::GetEnvironmentVariable('Path', 'User'), "$env:USERPROFILE\.cargo\bin", "$env:ProgramFiles\Git\cmd", "$env:ProgramFiles\nodejs", "$env:ProgramFiles\Python312", "$env:ProgramFiles\Python312\Scripts") -join ';'
+          $env:CARGO_HOME = 'C:\camset-cache\cargo'
+          $env:CARGO_TARGET_DIR = 'C:\camset-cache\target'
+          $env:PYTHONUTF8 = '1'
+          $work = Join-Path $env:TEMP ("camset-gitea-win-" + [guid]::NewGuid().ToString("N"))
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
+          try {
+              tar -xzf C:\Windows\Temp\camset-win-ci.tar.gz -C $work
+              Push-Location (Join-Path $work "editor")
+              cargo clippy --release --locked --all-targets -- -D warnings
+              if ($LASTEXITCODE) { throw "cargo clippy failed" }
+              cargo test --release --locked
+              if ($LASTEXITCODE) { throw "cargo test failed" }
+              Pop-Location
+
+              Push-Location $work
+              $venv = 'C:\camset-cache\kit-venv'
+              $reqHash = ((Get-FileHash kit\requirements.txt).Hash + (Get-FileHash kit\requirements-rapidocr.txt).Hash)
+              $hashFile = Join-Path $venv '.req-hash'
+              if (-not (Test-Path (Join-Path $venv 'Scripts\python.exe')) -or ((Get-Content $hashFile -ErrorAction SilentlyContinue) -ne $reqHash)) {
+                  if (Test-Path $venv) { Remove-Item -Recurse -Force $venv }
+                  python -m venv $venv
+                  & "$venv\Scripts\python.exe" -m pip install --upgrade pip
+                  & "$venv\Scripts\python.exe" -m pip install --require-hashes -r kit\requirements.txt
+                  & "$venv\Scripts\python.exe" -m pip install --no-deps --require-hashes -r kit\requirements-rapidocr.txt
+                  Set-Content -Path $hashFile -Value $reqHash
+              }
+              & "$venv\Scripts\python.exe" -m pytest -n auto -q kit/tests
+              if ($LASTEXITCODE) { throw "Windows pytest failed" }
+
+              $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+              $vsPath = & $vswhere -latest -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+              if (-not $vsPath) { throw "MSVC Build Tools not found" }
+              $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvars64.bat"
+              $cmdFile = Join-Path $work "run_cpp.cmd"
+              $cmdLines = @(
+                  "@echo off",
+                  "call `"$vcvars`" >nul || exit /b 1",
+                  "cl /nologo /std:c++17 /W4 /WX /EHsc /D_CRT_SECURE_NO_WARNINGS /I kit\common /Fe:`"$work\camera_net_test.exe`" /Fo:`"$work\camera_net_test.obj`" kit\common\camera_net_test.cpp iphlpapi.lib ws2_32.lib || exit /b 1",
+                  "`"$work\camera_net_test.exe`" || exit /b 1",
+                  "cl /nologo /std:c++17 /W4 /WX /EHsc /D_CRT_SECURE_NO_WARNINGS /I kit\common /Fe:`"$work\guards_test.exe`" /Fo:`"$work\guards_test.obj`" kit\common\guards_test.cpp || exit /b 1",
+                  "`"$work\guards_test.exe`" || exit /b 1",
+                  "cl /nologo /std:c++17 /W4 /WX /EHsc /D_CRT_SECURE_NO_WARNINGS /I kit\common /Fe:`"$work\lut_file_test.exe`" /Fo:`"$work\lut_file_test.obj`" kit\common\lut_file_test.cpp || exit /b 1",
+                  "`"$work\lut_file_test.exe`" || exit /b 1"
+              )
+              Set-Content -Path $cmdFile -Value $cmdLines -Encoding ASCII
+              cmd.exe /c $cmdFile
+              if ($LASTEXITCODE) { throw "Windows C++ self-tests failed" }
+          } finally {
+              Pop-Location -ErrorAction SilentlyContinue
+              Remove-Item -Force C:\Windows\Temp\camset-win-ci.tar.gz -ErrorAction SilentlyContinue
+              Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+          }
+          '''
+          print(base64.b64encode(ps.encode("utf-16le")).decode("ascii"))
+          PY
+          )
+          ssh -i "$key" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$known" -p 2222 Docker@127.0.0.1 powershell -NoProfile -EncodedCommand "$ps_b64"
+          python3 kit/tools/smoke_packages.py --windows-kvm --keep-win-running --remote-dir "$base"
+
+      - name: Stop Windows KVM guest
+        if: always()
+        run: |
+          base="${CAMSET_CI_DIR:-/var/tmp/camset-ci}"
+          compose="$base/windows-kvm/docker-compose.yml"
+          [ -f "$compose" ] && docker compose -f "$compose" stop || true
