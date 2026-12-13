@@ -103,7 +103,7 @@ from bracket_run import images_of, label as bracket_label, step_of  # noqa: E402
 from crawl_run import go_to  # noqa: E402
 from optboxes_run import RETRY_WAIT, clean_name  # noqa: E402
 from prove_run import Failed, enter_any, main_name, option_key, to_shooting  # noqa: E402
-from proving.base import finish_attempt, wait_lock  # noqa: E402
+from proving.base import finish_attempt, new_attempt, wait_lock  # noqa: E402
 from proving.commit import after_ok  # noqa: E402
 from proving.screens import (box_answer, carousel_text, place, same_place, title_settled, vlm_option,  # noqa: E402
                              word_answer)
@@ -891,7 +891,7 @@ def walk_box(cam, link, eyes, cycle, model, path, option, labels, look_: Look, b
     changed nothing, so a later box's stop never takes back a box that finished. A line still waiting for the next
     opening when the walk stops is written saying what applied is not known ("applied": null)."""
     name = f"{' > '.join(path)} > {option}"
-    attempt = f"{run.dir.name}-{time.time_ns():x}"
+    attempt = new_attempt(run)
     open_row(cam, cycle, model, path)
     to_option(cam, option, labels)
     into_box(cam, option, labels, b, len(look_.labels))
@@ -1111,7 +1111,7 @@ def grid_walk(cam, link, eyes, cycle, model, path, option, labels, look_: Look, 
     A line still waiting for the next opening when the walk stops is written saying what applied is not known."""
     name = f"{' > '.join(path)} > {option}"
     count = len(look_.labels)
-    attempt = f"{run.dir.name}-{time.time_ns():x}"
+    attempt = new_attempt(run)
     g = Grid()
     print(f"{name}: every pair of {look_.labels[0]} and {look_.labels[1]}, one a download", flush=True)
     try:
@@ -1319,7 +1319,7 @@ def named_walk(cam, link, eyes, cycle, model, path, option, labels, look_: Look,
     width = b1 - b0 + 1
     first = "".join(key(v) for v in look_.values[b0:b1 + 1])
     held = int(first)
-    attempt = f"{run.dir.name}-{time.time_ns():x}"
+    attempt = new_attempt(run)
     n, opened = Named(), {}
     print(f"{name}: {look_.labels[b0]} holds {held}; the numbers {', '.join(map(str, numbers))} put in, one a download",
           flush=True)

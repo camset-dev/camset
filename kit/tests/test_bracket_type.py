@@ -2337,3 +2337,15 @@ def test_bracket_run_defaults_to_sample_12_and_full_proves_all(tmp_path, monkeyp
         out = capsys.readouterr().out
         seen_counts.append(expected_phrase in out)
     assert seen_counts == [True, True]
+
+
+def test_new_attempt_stays_unique_within_same_clock_tick():
+    from types import SimpleNamespace
+    from proving.base import new_attempt
+
+    run = SimpleNamespace(dir=Path("kit2_pass2"))
+    fixed = SimpleNamespace(time_ns=lambda: 123456789)
+    first = new_attempt(run, fixed)
+    second = new_attempt(run, fixed)
+    assert first != second
+    assert first.startswith("kit2_pass2-") and second.startswith("kit2_pass2-")

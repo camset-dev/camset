@@ -32,6 +32,7 @@ jobs:
           import importlib.util, pathlib, sys
           spec = importlib.util.spec_from_file_location("smoke_packages", "kit/tools/smoke_packages.py")
           mod = importlib.util.module_from_spec(spec)
+          sys.modules[spec.name] = mod
           spec.loader.exec_module(mod)
           df = pathlib.Path(sys.argv[1])
           want = mod.LINUX_DOCKERFILE.encode("utf-8")
@@ -171,17 +172,32 @@ jobs:
           known="$base/keys/known_hosts"
           tmp=$(mktemp -d)
           trap 'rm -rf "$tmp"' EXIT
-          git archive --format=tar.gz HEAD > "$tmp/src.tar.gz"
+          git bundle create "$tmp/repo.bundle" HEAD
           cat >"$tmp/camset-win-ci.ps1" <<'PS1'
           $ErrorActionPreference = 'Stop'
-          $env:Path = @([Environment]::GetEnvironmentVariable('Path', 'Machine'), [Environment]::GetEnvironmentVariable('Path', 'User'), "$env:USERPROFILE\.cargo\bin", "$env:ProgramFiles\Git\cmd", "$env:ProgramFiles\nodejs", "$env:ProgramFiles\Python312", "$env:ProgramFiles\Python312\Scripts") -join ';'
+          $rawParts = @(
+              "$env:ProgramFiles\Python312",
+              "$env:ProgramFiles\Python312\Scripts",
+              "$env:USERPROFILE\.cargo\bin",
+              "$env:ProgramFiles\Git\cmd",
+              "$env:ProgramFiles\nodejs",
+              [Environment]::GetEnvironmentVariable('Path', 'Machine'),
+              [Environment]::GetEnvironmentVariable('Path', 'User')
+          ) -join ';' -split ';'
+          $env:Path = ($rawParts | Where-Object { $_ -and ($_ -notmatch 'WindowsApps') }) -join ';'
           $env:CARGO_HOME = 'C:\camset-cache\cargo'
           $env:CARGO_TARGET_DIR = 'C:\camset-cache\target'
           $env:PYTHONUTF8 = '1'
           $work = Join-Path $env:TEMP ("camset-gitea-win-" + [guid]::NewGuid().ToString("N"))
           New-Item -ItemType Directory -Force -Path $work | Out-Null
           try {
-              tar -xzf C:\Windows\Temp\src.tar.gz -C $work
+              git init -q $work
+              if ($LASTEXITCODE) { throw "git init failed" }
+              git -C $work config core.autocrlf false
+              git -C $work fetch -q C:\Windows\Temp\repo.bundle HEAD
+              if ($LASTEXITCODE) { throw "git fetch bundle failed" }
+              git -C $work checkout -q FETCH_HEAD
+              if ($LASTEXITCODE) { throw "git checkout bundle failed" }
               Push-Location (Join-Path $work "editor")
               cargo clippy --release --locked --all-targets -- -D warnings
               if ($LASTEXITCODE) { throw "cargo clippy failed" }
@@ -224,11 +240,11 @@ jobs:
               if ($LASTEXITCODE) { throw "Windows C++ self-tests failed" }
           } finally {
               Pop-Location -ErrorAction SilentlyContinue
-              Remove-Item -Force C:\Windows\Temp\src.tar.gz -ErrorAction SilentlyContinue
-              Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+              Remove-Item -Force C:\Windows\Temp\repo.bundle -ErrorAction SilentlyContinue
+              cmd.exe /c "if exist `"$work`" rmdir /s /q `"$work`"" | Out-Null
           }
           PS1
-          scp -q -i "$key" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$known" -P 2222 "$tmp/src.tar.gz" "$tmp/camset-win-ci.ps1" Docker@127.0.0.1:C:/Windows/Temp/
+          scp -q -i "$key" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$known" -P 2222 "$tmp/repo.bundle" "$tmp/camset-win-ci.ps1" Docker@127.0.0.1:C:/Windows/Temp/
           ssh -i "$key" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$known" -p 2222 Docker@127.0.0.1 'powershell -NoProfile -ExecutionPolicy Bypass -File C:\Windows\Temp\camset-win-ci.ps1'
           ssh -i "$key" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$known" -p 2222 Docker@127.0.0.1 'del /f /q C:\Windows\Temp\camset-win-ci.ps1' >/dev/null 2>&1 || true
           python3 kit/tools/smoke_packages.py --windows-kvm --keep-win-running --remote-dir "$base"

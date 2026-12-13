@@ -37,6 +37,7 @@ def test_gitea_workflow_covers_all_three_os_checks_hash_locks_and_vm_teardown():
     jobs = _gitea_wf()["jobs"]
 
     linux_text = "\n".join(s.get("run", "") for s in jobs["linux"]["steps"])
+    assert "sys.modules[spec.name] = mod" in linux_text
     assert "verify_ci.py" in linux_text and "--msrv" in linux_text
     assert "--require-hashes -r kit/requirements.txt" in linux_text
     assert "--no-deps --require-hashes -r kit/requirements-rapidocr.txt" in linux_text
@@ -48,6 +49,7 @@ def test_gitea_workflow_covers_all_three_os_checks_hash_locks_and_vm_teardown():
 
     win_steps = jobs["windows"]["steps"]
     win_text = "\n".join(s.get("run", "") for s in win_steps)
+    assert "git bundle create" in win_text
     assert "cargo clippy --release --locked --all-targets -- -D warnings" in win_text
     assert "smoke_packages.py --windows-kvm --keep-win-running" in win_text
     assert "--require-hashes -r kit\\requirements.txt" in win_text

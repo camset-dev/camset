@@ -89,7 +89,7 @@ from crawl_run import go_to  # noqa: E402
 # a scale's number cleaned and keyed as the report counts a scale line's readers by them (proof_report.name_of)
 from proof_report import scale_clean as clean, scale_key as key, scale_number  # noqa: E402
 from prove_run import Failed, enter_any, held_value, option_key, to_shooting  # noqa: E402
-from proving.base import finish_attempt, wait_lock  # noqa: E402
+from proving.base import finish_attempt, new_attempt, wait_lock  # noqa: E402
 from proving.commit import after_ok  # noqa: E402
 from proving.putback import put_back_leftovers, say_put_back  # noqa: E402
 from proving.sampling import sample_scale_indices, verify_scale_linearity  # noqa: E402
@@ -1111,7 +1111,7 @@ def main():
                                    allow_audio=a.allow_audio):
                 print(f"{row}: never-open, skipped", flush=True)
                 continue
-            attempt = f"{run.dir.name}-{time.time_ns():x}"     # the row's lines, counted once it finishes
+            attempt = new_attempt(run, time)     # the row's lines, counted once it finishes
             try:
                 vals, held = ends(cam, link, cycle, model, path, panel)
                 print(f"{row}: {vals}, held {held!r}", flush=True)

@@ -21,7 +21,7 @@ import mode_switch  # noqa: E402
 from mode_switch import find, open_menu  # noqa: E402
 from prove_run import Failed, after_download, bar_text, option_key, to_shooting, vlm_option  # noqa: E402
 from proving import prereq  # noqa: E402
-from proving.base import wait_lock  # noqa: E402
+from proving.base import new_attempt, wait_lock  # noqa: E402
 from proving.greyed import choice_refused  # noqa: E402
 from proving.nav import leave_playback  # noqa: E402
 from proving.screens import frame_lines, later, settled  # noqa: E402
@@ -294,7 +294,7 @@ def _prove_list_field(cam, link, run, reopen_fn, *, menu_path: list[str], field_
     item_name = f"{root_name} > {field_label}"
     labels = filter_run.list_labels(cam)
     say(f"{item_name}: {len(labels)} options {labels}")
-    attempt = f"{run.dir.name}-{time.time_ns():x}"
+    attempt = new_attempt(run)
     n, written, count = len(labels), set(), 0
     cur_base, cur_base_path = base, base_path
     unchanged: list[int] = []
@@ -375,7 +375,7 @@ def prove_form(cam, link, run, cycle, model, menu_path: list[str], base_path: Pa
         if s.kind == "checklist" and "rating" in field_label.lower():
             n_stars = len(filter_run.STARS)
             say(f"{item_name}: star checklist ({n_stars} boxes)")
-            attempt = f"{run.dir.name}-{time.time_ns():x}"
+            attempt = new_attempt(run)
             written = set()
             for b in range(n_stars):
                 first_ticked: bool | None = None
@@ -589,7 +589,7 @@ def prove_buttons(cam, link, run, cycle, model, menu_path: list[str], base_path:
 
     cur_base_path = base_path
     cur_base = camset.read(cur_base_path)
-    attempt = f"{run.dir.name}-{time.time_ns():x}"
+    attempt = new_attempt(run)
     written: set[str] = set()
     unchanged: list[tuple[int, str]] = []
     total = 0

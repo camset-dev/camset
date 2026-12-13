@@ -48,7 +48,7 @@ from runner import (EXIT_UNRESTORED, LATEST_SCAN, CloseGaveUp, add_in_argument, 
                     slow_or_exit)
 from prove_run import (Failed, after_download, bar_text, check_box_label, check_state,  # noqa: E402
                        finish_attempt, focused_button, is_box, move_to, option_key, to_shooting, vlm_option)
-from proving.base import wait_lock  # noqa: E402
+from proving.base import new_attempt, wait_lock  # noqa: E402
 from proving.screens import later, settled  # noqa: E402
 
 ROW = "Playback Filter Condition"
@@ -269,7 +269,7 @@ def prove_item(cam, link, run, cycle, model, i: int, start: Path, out, say) -> i
         list_name = f"{ROW} > {item_label}"
         labels = list_labels(cam)
         say(f"{list_name}: {len(labels)} options {labels}")
-        attempt = f"{run.dir.name}-{time.time_ns():x}"
+        attempt = new_attempt(run)
         cur, n, written = len(labels) - 1, len(labels), set()
         for j in range(n):
             if j:
@@ -350,7 +350,7 @@ def prove_conditional_item(cam, link, run, cycle, model, item_name: str, start: 
         raise Failed(f"{ROW} > {item_name}: dynamic chooser opened {cam.read().kind}: {t[:80]!r}")
     labels = list_labels(cam)
     say(f"{ROW} > {item_name}: {len(labels)} options {labels}")
-    attempt = f"{run.dir.name}-{time.time_ns():x}"
+    attempt = new_attempt(run)
     cur, n, written = len(labels) - 1, len(labels), set()
     for j in range(n):
         if j:
@@ -442,7 +442,7 @@ def prove_date(cam, link, run, cycle, model, i: int, start: Path, out, say) -> i
     """Prove Date calendar multi-select array (1 date, then 2 dates) in Playback Filter Condition."""
     name = f"{ROW} > {ITEMS[i]}"
     base = camset.read(start)
-    attempt = f"{run.dir.name}-{time.time_ns():x}"
+    attempt = new_attempt(run)
     written = set()
 
     # Wait briefly after open_chooser for card thumbnails to finish loading.
@@ -511,7 +511,7 @@ def prove_folder(cam, link, run, cycle, model, i: int, start: Path, out, say) ->
     """Prove Folder multi-select array (Folder 0, Folder 0+1, Folder 1 alone) in Playback Filter Condition."""
     name = f"{ROW} > {ITEMS[i]}"
     base = camset.read(start)
-    attempt = f"{run.dir.name}-{time.time_ns():x}"
+    attempt = new_attempt(run)
     written = set()
 
     def _row0_lit() -> bool:
@@ -620,7 +620,7 @@ def prove_grid(cam, link, run, cycle, model, i: int, start: Path, out, say) -> i
     and a diff against the start file; proofs as a list row's, one per box."""
     name = f"{ROW} > {ITEMS[i]}"
     base = camset.read(start)
-    attempt = f"{run.dir.name}-{time.time_ns():x}"
+    attempt = new_attempt(run)
     written = set()
     say(f"{name}: a grid of {len(STARS)} boxes {STARS}")
     for b in range(len(STARS)):
@@ -733,7 +733,7 @@ def untick_item(cam, link, run, cycle, model, i, key: str | None, out, say, proo
     done = time.monotonic()
     changes = [{"key": c.key, "before": c.before, "after": c.after} for c in camset.diff(camset.read(dat0), camset.read(dat))]
     applied = untick_applied(changes, key)
-    attempt = f"{run.dir.name}-{time.time_ns():x}"
+    attempt = new_attempt(run)
     out.write(json.dumps({"path": [ROW, item_label], "kind": "list", "index": 0, "label": "Not ticked",
                           "shown": "Not ticked", "chosen_frame": chosen, "vlm": settled(seen), "row_frame": back,
                           "dat": dat.name, "base": dat0.name, "applied": applied, "attempt": attempt,

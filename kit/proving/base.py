@@ -7,6 +7,7 @@ and the tests point TABLES, FRAME_DIRS and RUN_ROOT at their own files and the I
 a run; a copy of the others by name (prove_run's PASS1 and AXES, proving.tables' RUN_ROOT) stays right."""
 import json
 import re
+import threading
 import time
 from pathlib import Path
 
@@ -45,6 +46,21 @@ def number(v: str):
         return float(d) if d else None
     except ValueError:
         return None
+
+
+_LAST_ATTEMPT_NS = 0
+_ATTEMPT_LOCK = threading.Lock()
+
+
+def new_attempt(run, clock_mod=time) -> str:
+    """Unique `<run>-<hex>` attempt ID even when consecutive calls fall within one OS clock tick (Windows)."""
+    global _LAST_ATTEMPT_NS
+    now = clock_mod.time_ns()
+    with _ATTEMPT_LOCK:
+        if now <= _LAST_ATTEMPT_NS:
+            now = _LAST_ATTEMPT_NS + 1
+        _LAST_ATTEMPT_NS = now
+    return f"{run.dir.name}-{now:x}"
 
 
 def finish_attempt(run, attempt: str, name: str, put_back: dict | None = None):

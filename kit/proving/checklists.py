@@ -14,7 +14,7 @@ from page_model import same_text
 from runner import changes_of, info_ok_for
 
 from . import nav
-from .base import Failed, RestoreAfter, finish_attempt, frame_file, job_meta
+from .base import Failed, RestoreAfter, finish_attempt, frame_file, job_meta, new_attempt
 from .nav import after_download, to_row
 from .putback import mirrored_boxes, put_back_leftovers, say_put_back, untick_merged
 from .screens import INFO_OK, later, option_key, pass_named_notice, place, same_place, settled, vlm_option
@@ -219,7 +219,7 @@ def _prove_check_row(cam, link, run, job, base_path: Path, out, top=None) -> Pat
     {"row", "passed": true, "frame"}. A notice it refuses fails the row, nothing pressed on it."""
     path, name, labels = job["path"], " > ".join(job["path"]), job["labels"]
     phrase = info_ok_for(INFO_OK, name)
-    attempt = f"{run.dir.name}-{time.time_ns():x}"
+    attempt = new_attempt(run)
     n = len(labels)
     partner: dict = {}                          # radio sub-option -> the one it is put back with
     nav.QUIET_SHOOTING = name.startswith(OK_RIGHT)
