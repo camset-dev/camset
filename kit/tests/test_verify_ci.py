@@ -228,13 +228,13 @@ def test_push_range_check_enforces_dco_and_forwards_range_from_pre_push_hook(tmp
         encoding="utf-8",
     )
     hook = verify_ci.install_pre_push_hook(repo)
+    assert b"\r" not in hook.read_bytes()
     res = subprocess.run(
         [sh_exe, str(hook), "github", "https://github.com/camset-dev/camset.git"],
         cwd=repo,
-        input=f"refs/heads/main {unsigned_head} refs/heads/main {base}\n",
-        text=True,
+        input=f"refs/heads/main {unsigned_head} refs/heads/main {base}\r\n".encode(),
         capture_output=True,
         check=False,
     )
-    assert res.returncode == 0, res.stderr
+    assert res.returncode == 0, res.stderr.decode("utf-8", "replace")
     assert json.loads(argv_log.read_text(encoding="utf-8")) == ["--all", "--push-range", f"{base}..{unsigned_head}"]

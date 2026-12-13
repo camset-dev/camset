@@ -1747,8 +1747,8 @@ fn run_sdk_build_sync_with_tools(
     if let Err(msg) = linux_ensure_libxml2(
         &base,
         &sdk_dir.join("SimpleCli").join("external").join("crsdk"),
-        &dirs,
-        &path_env,
+        dirs,
+        path_env,
         prog,
         &cancel,
     ) {

@@ -274,15 +274,14 @@ esac
 
 has_push=0
 push_range=""
-while IFS=' ' read -r _local_ref local_sha _remote_ref remote_sha; do
-    local_sha=$(printf '%s' "${local_sha:-}" | tr -d '\r')
-    remote_sha=$(printf '%s' "${remote_sha:-}" | tr -d '\r')
-    [ -n "$local_sha" ] || continue
+cr=$(printf '\\r')
+while IFS=" $cr" read -r _local_ref local_sha _remote_ref remote_sha; do
+    [ -n "${local_sha:-}" ] || continue
     if [ -n "$(printf '%s' "$local_sha" | tr -d '0')" ]; then
         has_push=1
         if [ -z "$push_range" ]; then
             if [ -n "${remote_sha:-}" ] && [ -n "$(printf '%s' "$remote_sha" | tr -d '0')" ] \
-                    && git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
+                    && [ "$(git cat-file -t "$remote_sha" 2>/dev/null || true)" = "commit" ]; then
                 push_range="$remote_sha..$local_sha"
             else
                 base=$(git merge-base "$local_sha" refs/remotes/github/main 2>/dev/null \
