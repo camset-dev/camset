@@ -91,10 +91,11 @@ for is a finding, never a file passed unread.
 """
 import argparse
 import ast
+import collections
+import contextlib
 import fnmatch
 import io
 import ipaddress
-import collections
 import json
 import os
 import re
@@ -1117,6 +1118,124 @@ def lean_problems() -> list:
         out += [f"{rel}: {why}" for why in helps[:5]]
         if len(helps) > 5:
             out.append(f"{rel}: {len(helps)} leaked Help Guide sentences in option values in all")
+        structs = structural_problems(p, doc)
+        out += [f"{rel}: {why}" for why in structs[:5]]
+        if len(structs) > 5:
+            out.append(f"{rel}: {len(structs)} structural invariant problems in all")
+    return out
+
+
+def structural_problems(p: Path | None, doc: dict, *, blob: bool = False) -> list[str]:
+    """Cross-body structural invariants: volatile records never camera-proved, valid relational links
+    (copy_of/copies/keeps_apart/at_most/at_least), valid multi-section mirrors against the sample, and camera metadata sync."""
+    out: list[str] = []
+    settings = doc.get("settings")
+    if not isinstance(settings, list):
+        return out
+    try:
+        key = definitions.key(doc)
+    except Exception:
+        key = None
+    doc_tier = doc.get("provenance", {}).get("evidence_tier") if isinstance(doc.get("provenance"), dict) else None
+    by_key = {s["key"]: s for s in settings if isinstance(s, dict) and isinstance(s.get("key"), str)}
+
+    cam_doc: dict = {}
+    if not blob and key:
+        cam_file = ROOT / "data" / key / f"camera_{key}.json"
+        if cam_file.is_file():
+            with contextlib.suppress(ValueError):
+                loaded = json.loads(cam_file.read_text(encoding="utf-8-sig"))
+                if isinstance(loaded, dict):
+                    cam_doc = loaded
+
+    volatile: set[int] = set()
+    for vr in cam_doc.get("volatile_records") or ():
+        with contextlib.suppress(ValueError):
+            volatile.add(int(str(vr), 0))
+
+    for s in settings:
+        if not isinstance(s, dict):
+            continue
+        k = s.get("key")
+        if volatile and s.get("area") == "global" and s.get("id") in volatile and isinstance(s.get("proved"), dict):
+            tier = s["proved"].get("evidence_tier") or doc_tier
+            if tier != "unverified":
+                out.append(f"{k}: volatile record marked camera-proved (tier={tier or 'camera_proved'})")
+        c_of = s.get("copy_of")
+        if c_of:
+            if c_of == k:
+                out.append(f"{k}: copy_of points to itself")
+            elif c_of not in by_key:
+                out.append(f"{k}: copy_of references missing setting {c_of!r}")
+            elif isinstance(by_key[c_of], dict) and by_key[c_of].get("copy_of"):
+                out.append(f"{k}: copy_of points to another copy {c_of!r}")
+            if "row_mode" in s:
+                out.append(f"{k}: copy_of setting carries row_mode ({s['row_mode']!r})")
+        for field in ("copies", "keeps_apart"):
+            for ref in s.get(field) or ():
+                rk = ref.get("setting") if isinstance(ref, dict) else ref
+                if rk == k:
+                    out.append(f"{k}: {field} points to itself")
+                elif rk not in by_key:
+                    out.append(f"{k}: {field} references missing setting {rk!r}")
+        for field in ("at_most", "at_least"):
+            lim = s.get(field)
+            if isinstance(lim, dict):
+                rk = lim.get("setting")
+                if rk == k:
+                    out.append(f"{k}: {field} points to itself")
+                elif rk not in by_key:
+                    out.append(f"{k}: {field} references missing setting {rk!r}")
+
+    cam = doc.get("camera") if isinstance(doc.get("camera"), dict) else {}
+    mirrors = cam.get("mirrors") or []
+    if not blob and isinstance(cam.get("file"), dict) and isinstance(mirrors, list) and mirrors and p is not None:
+        sname = cam.get("sample")
+        samp = p.parent / str(sname) if isinstance(sname, str) and sname and Path(sname).name == sname else None
+        if samp is not None and samp.is_file():
+            try:
+                cs = camset.read(samp, block=camset.Block.parse(cam["file"]))
+            except Exception as exc:
+                out.append(f"mirrors: sample {samp.name} failed container parse ({exc})")
+                cs = None
+            if cs is not None:
+                for idx, m in enumerate(mirrors):
+                    if not isinstance(m, dict):
+                        out.append(f"mirrors[{idx}]: not an object")
+                        continue
+                    fs, secs = m.get("first_section"), m.get("sections") or []
+                    lr, sr = m.get("live_record"), m.get("set_record")
+                    live = cs.sections[0].get(lr) if cs.sections else None
+                    if not isinstance(fs, int) or fs < 1 or not isinstance(secs, list) or not secs:
+                        out.append(f"mirrors[{idx}]: invalid first_section={fs!r} or empty sections")
+                        continue
+                    if len(set(secs)) != len(secs):
+                        out.append(f"mirrors[{idx}]: duplicate section in {secs!r}")
+                        continue
+                    if live is None:
+                        out.append(f"mirrors[{idx}]: live_record {lr} absent in section 0 of {samp.name}")
+                        continue
+                    stride = m.get("element_bytes") or live.size
+                    if not isinstance(stride, int) or stride <= 0 or len(live.raw) < stride * len(secs) or len(live.raw) % stride != 0:
+                        out.append(f"mirrors[{idx}]: live_record {lr} length {len(live.raw)} incompatible with stride {stride} x {len(secs)}")
+                        continue
+                    for sec_i in secs:
+                        if not isinstance(sec_i, int) or sec_i < fs or sec_i - fs >= len(secs) or sec_i >= len(cs.sections):
+                            out.append(f"mirrors[{idx}]: section {sec_i!r} out of range for {samp.name}")
+                            continue
+                        set_rec = cs.sections[sec_i].get(sr)
+                        if set_rec is None or len(set_rec.raw) != stride:
+                            got_len = len(set_rec.raw) if set_rec is not None else None
+                            out.append(f"mirrors[{idx}]: section {sec_i} set_record {sr} length {got_len} != {stride}")
+
+    if cam_doc:
+        if cam_doc.get("base_iso") is not None and cam.get("base_iso") != cam_doc.get("base_iso"):
+            out.append(f"camera.base_iso disagrees with camera_{key}.json ({cam.get('base_iso')!r} != {cam_doc.get('base_iso')!r})")
+        if isinstance(cam_doc.get("memory_sets"), dict):
+            expected_ms = {mk: mv for mk, mv in cam_doc["memory_sets"].items() if mk != "screen"}
+            if cam.get("memory_sets") != expected_ms:
+                out.append(f"camera.memory_sets disagrees with camera_{key}.json")
+
     return out
 
 
@@ -1177,6 +1296,7 @@ def blob_problems(path: str, text: str) -> list:
             + [MENU_WORDS.format(why=why) for why in menu_problems(doc, blob=True)]
             + grey_rules.reference_problems(doc)
             + help_sentence_problems(doc)
+            + structural_problems(Path(path), doc, blob=True)
         )[:5]
     return []
 
