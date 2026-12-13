@@ -181,7 +181,7 @@ def cpp_commands(out_dir: Path) -> list[list[str]]:
             for target in CPP_TESTS:
                 exe = str(out_dir / f"{target}.exe")
                 cmds.append([
-                    clang, "-std=c++17", "-Wall", "-Wextra", "-Werror",
+                    clang, "-std=c++17", "-Wall", "-Wextra", "-Wshadow", "-Werror",
                     "-I", "kit/common", f"kit/common/{target}.cpp",
                     *[f"-l{lib}" for lib in libs], "-o", exe,
                 ])
@@ -205,7 +205,7 @@ def cpp_commands(out_dir: Path) -> list[list[str]]:
     for target in CPP_TESTS:
         exe = str(out_dir / target)
         cmds.append([
-            compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror",
+            compiler, "-std=c++17", "-Wall", "-Wextra", "-Wshadow", "-Werror",
             "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
             "-I", "kit/common", f"kit/common/{target}.cpp", "-o", exe,
         ])

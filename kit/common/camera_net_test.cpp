@@ -289,7 +289,7 @@ int main() {
     // Wave 3: adversarial JSON / credential / ARP fuzz corpus (must fail closed with zero UB/ASan errors).
     {
         using namespace std::string_literals;
-        Trusted t;
+        Trusted fuzzTrusted;
         const std::vector<std::string> badJsons = {
             "",
             "{",
@@ -304,7 +304,7 @@ int main() {
             "{\"by_mac\":[1,2,3],\"by_address\":123}",
         };
         for (const std::string& raw : badJsons) {
-            (void)parseTrusted(raw, &t);
+            (void)parseTrusted(raw, &fuzzTrusted);
             const Trusted viaLegacy = readTrusted(raw);
             (void)viaLegacy;
         }
