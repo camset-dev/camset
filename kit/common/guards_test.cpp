@@ -351,7 +351,7 @@ int main() {
           && never_touch::guardedButton("mode"));
     for (const char* b : {"c1", "c2", "c3", "c5", "c6", "c7", "movie", "af_on"}) CHECK(never_touch::neverButton(b));
     CHECK(!never_touch::neverButton("c4") && !never_touch::neverButton("up") && !never_touch::neverButton("mode"));
-    CHECK(never_touch::kMinHoldMs == 20 && never_touch::kMaxHoldMs == 2000);
+    static_assert(never_touch::kMinHoldMs == 20 && never_touch::kMaxHoldMs == 2000, "hold bounds");
 
     // the properties: active motion, active flash triggers, sound, credentials, identity, actions and buttons are never set
     for (const char* p : {"Focus_Operation", "CrDeviceProperty_Focus_Operation", "FocusOperationWithInt16",
