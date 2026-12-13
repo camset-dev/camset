@@ -1,5 +1,5 @@
 use super::camera::Camera;
-use super::setting::{Frame, Layout, MenuRow, Setting};
+use super::setting::{Frame, Layout, MenuRow, Setting, Values};
 use crate::camset::{firmware_number, CamSet, CamSetError, FileFormat};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
@@ -272,8 +272,26 @@ impl Definitions {
         for s in &mut list {
             s.apply_help(help_dirs);
         }
+        Self::intern_value_tables(&mut list);
         (self.list, self.rejected, self.misnamed) = (list, rejected, misnamed);
         self.sample_marks = self.read_sample_marks();
+    }
+
+    /// Intern identical non-empty option lists across all loaded schemas into shared `Arc` allocations.
+    fn intern_value_tables(list: &mut [Schema]) {
+        let mut pool: std::collections::HashSet<Arc<[(i64, String)]>> = std::collections::HashSet::new();
+        for schema in list {
+            for setting in &mut schema.settings {
+                if setting.values.is_empty() {
+                    continue;
+                }
+                if let Some(existing) = pool.get(setting.values.arc()) {
+                    setting.values = Values::from_arc(Arc::clone(existing));
+                } else {
+                    pool.insert(Arc::clone(setting.values.arc()));
+                }
+            }
+        }
     }
 
     /// The model and save time in each sample's header (`sample_marks`), read with its own definition's block; a
@@ -309,9 +327,32 @@ impl Definitions {
             .map(|it| it.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("json")) && p.is_file()).collect())
             .unwrap_or_default();
         files.sort();
+        let parsed: Vec<(PathBuf, Result<Schema, String>)> = if files.len() <= 1 {
+            files.into_iter().map(|p| { let res = Schema::from_file(&p); (p, res) }).collect()
+        } else {
+            let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(files.len()).max(1);
+            let mut slots: Vec<Option<(PathBuf, Result<Schema, String>)>> = (0..files.len()).map(|_| None).collect();
+            std::thread::scope(|scope| {
+                let mut rem = slots.as_mut_slice();
+                let mut start = 0;
+                for w in 0..workers {
+                    let count = (files.len() - start) / (workers - w);
+                    let (chunk, rest) = rem.split_at_mut(count);
+                    rem = rest;
+                    let slice = &files[start..start + count];
+                    scope.spawn(move || {
+                        for (slot, p) in chunk.iter_mut().zip(slice.iter()) {
+                            *slot = Some((p.clone(), Schema::from_file(p)));
+                        }
+                    });
+                    start += count;
+                }
+            });
+            slots.into_iter().map(Option::unwrap).collect()
+        };
         let first = list.len();
-        for p in files {
-            match Schema::from_file(&p) {
+        for (p, res) in parsed {
+            match res {
                 Ok(mut s) => {
                     if let Some(other) = list[first..].iter().find(|o| o.model == s.model && o.firmware() == s.firmware()) {
                         let name = other.origin.path().and_then(Path::file_name).unwrap_or_default().to_string_lossy();

@@ -1,5 +1,67 @@
 use serde::Deserialize;
 
+/// Reference-counted read-only list of `(value, label)` option pairs so identical option tables across settings and
+/// definitions share one heap allocation and cloning a `Setting` never copies the option strings.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Values(std::sync::Arc<[(i64, String)]>);
+
+impl Values {
+    pub fn new(values: Vec<(i64, String)>) -> Self {
+        Self(std::sync::Arc::from(values))
+    }
+
+    pub fn from_arc(arc: std::sync::Arc<[(i64, String)]>) -> Self {
+        Self(arc)
+    }
+
+    pub fn arc(&self) -> &std::sync::Arc<[(i64, String)]> {
+        &self.0
+    }
+
+    pub fn ptr_eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+}
+
+impl PartialEq<Vec<(i64, String)>> for Values {
+    fn eq(&self, other: &Vec<(i64, String)>) -> bool {
+        self.0.as_ref() == other.as_slice()
+    }
+}
+
+impl std::ops::Deref for Values {
+    type Target = [(i64, String)];
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl From<Vec<(i64, String)>> for Values {
+    fn from(values: Vec<(i64, String)>) -> Self {
+        Self::new(values)
+    }
+}
+
+impl<'a> IntoIterator for &'a Values {
+    type Item = &'a (i64, String);
+    type IntoIter = std::slice::Iter<'a, (i64, String)>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter()
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Values {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Vec::<(i64, String)>::deserialize(d).map(Self::new)
+    }
+}
+
 #[derive(Clone, Debug, Deserialize)]
 pub struct Setting {
     pub key: String,
@@ -61,7 +123,7 @@ pub struct Setting {
     pub shown_in: Option<String>,
     /// Known (file value, label) pairs. Only these are offered for editing by default.
     #[serde(default)]
-    pub values: Vec<(i64, String)>,
+    pub values: Values,
     /// The same values as the camera lays them out when it nests them (`option_tree` in the definition): its main
     /// options in order, each one value or the choices of its own axis (Focus Area's Spot with its sizes). Empty when
     /// the camera lists them flat; `option_tree()` checks it fits `values` before the detail panel uses it.

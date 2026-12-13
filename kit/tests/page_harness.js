@@ -248,7 +248,8 @@ const sandbox = {
   innerWidth: 1280,
   innerHeight: 800,
   setTimeout, clearTimeout, setInterval, clearInterval,
-  URL, URLSearchParams, Blob: class {}, FormData: class { append() {} }, TextEncoder, TextDecoder,
+  URL, URLSearchParams, Blob: globalThis.Blob || class {}, FormData: class { append() {} }, TextEncoder, TextDecoder,
+  DecompressionStream: globalThis.DecompressionStream, CompressionStream: globalThis.CompressionStream, Response: globalThis.Response,
   // the editor answers nothing: a test that needs an answer puts its own fetch in place
   fetch: (url, init) => { fetches.push([String(url), init]); return new Promise(() => {}); },
   __fetches: fetches,

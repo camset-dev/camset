@@ -3421,14 +3421,14 @@ mod grey_tests {
         s.scalar = false;
         s.index = None;
         s.text = None;
-        s.values = vec![(0, "Off".into()), (1, "On".into())];
+        s.values = vec![(0, "Off".into()), (1, "On".into())].into();
         let rec = camset_editor::camset::Record { id: 1, elem_size: 2, count: 3, value: vec![0, 0, 1, 0, 0, 0] };
         assert_eq!(App::describe_record_elements(&s, &rec).as_deref(), Some("[Off, On, Off]"));
 
         // Verify subset-label agreement in `blocker_target_in_for_codes` (master 0x0053 -> copies 0x0e12 Stills / 0x0e14 Movie)
         for st in app.schema.settings.iter_mut() {
             if st.key == "global:0x0053" || st.key == "global:0x0e12" || st.key == "global:0x0e14" {
-                st.values = vec![(0, "Off".into()), (1, "Off".into()), (2, "PP1".into()), (3, "PP2".into())];
+                st.values = vec![(0, "Off".into()), (1, "Off".into()), (2, "PP1".into()), (3, "PP2".into())].into();
             }
         }
         app.schema_gen += 1;

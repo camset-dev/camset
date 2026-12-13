@@ -594,17 +594,41 @@ function carried() {
     return { name, buf: u8.buffer };
   } catch { return null; }
 }
+// unpack a per-camera entry that --single builds wrap as {"gz": "<base64 gzip>"}
+async function unpackCameraData(raw) {
+  if (!raw || typeof raw !== "object" || typeof raw.gz !== "string") return raw;
+  if (typeof DecompressionStream !== "function") {
+    throw new Error("this browser does not support DecompressionStream('gzip')");
+  }
+  const bin = atob(raw.gz), u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  const ds = new DecompressionStream("gzip");
+  const text = await new Response(new Blob([u8]).stream().pipeThrough(ds)).text();
+  return JSON.parse(text);
+}
 // a camera's data: already in the page (a single-file build), else from its script beside the page
-function cameraData(cam, V) {
-  const have = () => own(window[V.global], cam.key);
-  if (have()) return Promise.resolve(have());
-  return new Promise((ok, fail) => {
+async function cameraData(cam, V) {
+  const store = window[V.global] || (window[V.global] = {});
+  const unpack = async () => {
+    const raw = own(store, cam.key);
+    if (!raw) return null;
+    if (typeof raw === "object" && typeof raw.gz === "string") {
+      const unpacked = await unpackCameraData(raw);
+      store[cam.key] = unpacked;
+      return unpacked;
+    }
+    return raw;
+  };
+  const ready = await unpack();
+  if (ready) return ready;
+  await new Promise((ok, fail) => {
     const s = document.createElement("script");
     s.src = `${V.data}${encodeURIComponent(cam.key)}.js`;
-    s.onload = () => (have() ? ok(have()) : fail(new Error(`${s.src} holds no data for ${cam.key}`)));
+    s.onload = () => (own(store, cam.key) ? ok() : fail(new Error(`${s.src} holds no data for ${cam.key}`)));
     s.onerror = () => fail(new Error(`${s.src} could not be loaded`));
     document.head.append(s);
   });
+  return await unpack();
 }
 // the page for a file no definition describes: no records, no menu but a panel that says so, the file read with the
 // container block that framed it (DATA.foreign)

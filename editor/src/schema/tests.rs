@@ -1536,3 +1536,38 @@ fn mirror_stride_in_accepts_trailing_spare_slots_and_checks_all_shipped_samples(
     assert!(checked_trailing, "at least one shipped sample exercises trailing spare mirror slots");
     let _ = std::fs::remove_dir_all(&user);
 }
+
+#[test]
+fn parallel_load_shares_identical_value_tables_across_settings_and_definitions() {
+    let user = scratch("w1_arc_values");
+    let defs = Definitions::load(Some(shipped()), vec![shipped()], user.clone(), &[]);
+    assert_eq!(defs.list.len(), 16, "rejected={:?}", defs.rejected);
+    assert!(defs.rejected.is_empty());
+    assert!(defs.misnamed.is_empty());
+
+    let mut total_non_empty = 0usize;
+    let mut unique_ptrs = std::collections::HashSet::new();
+    let mut ptr_by_values: std::collections::HashMap<&[(i64, String)], &crate::schema::Values> = std::collections::HashMap::new();
+    for s in &defs.list {
+        for setting in &s.settings {
+            if setting.values.is_empty() {
+                continue;
+            }
+            total_non_empty += 1;
+            unique_ptrs.insert(Arc::as_ptr(setting.values.arc()) as *const () as usize);
+            if let Some(prev) = ptr_by_values.get(setting.values.as_ref()) {
+                assert!(prev.ptr_eq(&setting.values), "identical value slice should share Arc pointer ({})", setting.key);
+            } else {
+                ptr_by_values.insert(setting.values.as_ref(), &setting.values);
+            }
+        }
+    }
+    assert!(total_non_empty > 1000 && unique_ptrs.len() < total_non_empty / 2,
+        "expected major Arc deduplication (unique={} of total={})", unique_ptrs.len(), total_non_empty);
+
+    let cloned = defs.list[0].clone();
+    let orig_first = defs.list[0].settings.iter().find(|x| !x.values.is_empty()).unwrap();
+    let clone_first = cloned.settings.iter().find(|x| x.key == orig_first.key).unwrap();
+    assert!(orig_first.values.ptr_eq(&clone_first.values));
+    let _ = std::fs::remove_dir_all(&user);
+}

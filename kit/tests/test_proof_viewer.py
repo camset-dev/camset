@@ -15,6 +15,7 @@ repository's a1 II definition and data/; nothing talks to a camera.
 """
 import base64
 import collections
+import gzip
 import json
 import os
 import re
@@ -1158,11 +1159,21 @@ def own_viewer(tmp_path):
     return build_two(tmp_path)
 
 
-def data_scripts(text: str) -> dict:
-    """{camera: its data} of the data scripts in a text (a data/<camera>.js, or the single file's)."""
+def raw_data_scripts(text: str) -> dict:
+    """Raw `{camera: payload}` entries in a data script or single-file viewer before gunzipping."""
     out = {}
     for m in re.finditer(r'window\.CAMSET_VIEWER_DATA\[("[^"]+")\] = ', text):
         out[json.loads(m.group(1))] = json.JSONDecoder().raw_decode(text[m.end():])[0]
+    return out
+
+
+def data_scripts(text: str) -> dict:
+    """{camera: its data} of the data scripts in a text (a data/<camera>.js, or the single file's)."""
+    out = {}
+    for key, val in raw_data_scripts(text).items():
+        if isinstance(val, dict) and set(val) == {"gz"} and isinstance(val.get("gz"), str):
+            val = json.loads(gzip.decompress(base64.b64decode(val["gz"])).decode("utf-8"))
+        out[key] = val
     return out
 
 
@@ -1298,10 +1309,16 @@ def test_every_cameras_data_holds_nothing_but_its_public_definition_and_sample(v
     Main page scans, every record listed on a row of the menu."""
     import check_public
     samples = {base64.b64encode(f.read_bytes()).decode() for f in (viewer / "definitions").glob("*.DAT")}
+    single_gz = {
+        v["gz"] for v in raw_data_scripts((viewer / "camset-viewer.html").read_text(encoding="utf-8")).values()
+        if isinstance(v, dict) and set(v) == {"gz"} and isinstance(v.get("gz"), str)
+    }
+    assert single_gz, "single-file camset-viewer.html wraps per-camera JSON in gzip envelopes"
     for f in [viewer / "site" / "index.html", viewer / "camset-viewer.html", *(viewer / "site" / "data").glob("*.js")]:
         text = f.read_text(encoding="utf-8")
         assert check_public.leaks(text) == [] and check_public.private_path_problems(f.name, text) == [], f.name
-        assert set(re.findall(r"[A-Za-z0-9+/]{400,}={0,2}", text)) <= samples, f.name
+        allowed = samples | single_gz if f.name == "camset-viewer.html" else samples
+        assert set(re.findall(r"[A-Za-z0-9+/]{400,}={0,2}", text)) <= allowed, f.name
     for key, data in data_scripts((viewer / "camset-viewer.html").read_text(encoding="utf-8")).items():
         said = json.dumps(data, ensure_ascii=False) + json.dumps(page_data_of(viewer / "camset-viewer.html"))
         assert "kit2_" not in said and "runs/" not in said and not re.search(r"\b20\d\d-\d\d-\d\d\b", said), key
@@ -3001,3 +3018,23 @@ console.log(JSON.stringify({ fileTxt, helpInText, hasLayDetail: !!$("lay-detail"
 """)
     assert ("NTSC" in res["fileTxt"] or "PAL" in res["fileTxt"]), res
     assert res["helpInText"] is True and res["hasLayDetail"] is True and res["cmpOk"] is True
+
+
+@needs_node
+def test_single_file_viewer_gzip_roundtrip_determinism_and_compact_size(viewer, tmp_path):
+    """Single-file camset-viewer.html compresses payloads with deterministic gzip, unpacks via DecompressionStream in
+    Node/browser, and shrinks all 16 shipped definitions cleanly below 4 MB."""
+    single_two = viewer / "camset-viewer.html"
+    single_res = viewer_look(single_two, sample_files())
+    assert single_res["camera"] == A1 and single_res["records"] > 1000 and single_res["loaded"] == []
+
+    out_a = tmp_path / "a.html"
+    out_b = tmp_path / "b.html"
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(vp, "RUN_ROOT", None, raising=False)
+        mp.setattr(pv, "RUN_ROOT", None)
+        vp.public_main(str(out_a), single=True)
+        vp.public_main(str(out_b), single=True)
+    bytes_a = out_a.read_bytes()
+    assert bytes_a == out_b.read_bytes(), "mtime=0 makes single-file viewer builds deterministic"
+    assert len(bytes_a) < 4_000_000, f"expected compact gzipped viewer < 4 MB, got {len(bytes_a):,} bytes"

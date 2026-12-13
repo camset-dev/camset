@@ -927,7 +927,7 @@ mod tests {
         assert!(order(&lay_out(&alone, &[], true)) == [0]);
         // an option tree that nests the option shows its choices itself: the setting under it stays a row
         let mut nested = r.clone();
-        nested[2][0].values = vec![(0, "A".into()), (1, "B: 1".into()), (2, "B: 2".into())];
+        nested[2][0].values = vec![(0, "A".into()), (1, "B: 1".into()), (2, "B: 2".into())].into();
         nested[2][0].option_tree = serde_json::from_value(serde_json::json!([{ "label": "A", "value": 0 }, { "label": "B", "options": [[1, "1"], [2, "2"]] }])).unwrap();
         assert!(nested[2][0].nests_option("B"));
         assert_eq!(order(&lay_out(&nested, &[], true)), vec![2, 0, 3, 4, 5], "B's settings stay rows; A's is beside its option");

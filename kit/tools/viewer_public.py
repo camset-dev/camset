@@ -1,6 +1,7 @@
 """Public definition viewer (--public) exporters for kit/tools/proof_viewer.py."""
 import base64
 import collections
+import gzip
 import json
 import os
 import re
@@ -392,11 +393,24 @@ def site_url() -> str:
     return m.group(1) if m else ""
 
 
-def data_script(key: str, data) -> str:
+def data_script(key: str, data, *, compress: bool = False) -> str:
     """A camera's data as a script that fills window[VIEWER_GLOBAL], which the page loads with a <script> tag (from a
-    site or from disk alike) or holds inline (--single)."""
+    site or from disk alike) or holds inline (--single, gzip-compressed for compact single-file distribution)."""
+    if compress:
+        raw_bytes = page_json(data).encode("utf-8")
+        gz_b64 = base64.b64encode(gzip.compress(raw_bytes, compresslevel=9, mtime=0)).decode("ascii")
+        payload = page_json({"gz": gz_b64})
+    else:
+        payload = page_json(data)
     return (f"window.{VIEWER_GLOBAL} = window.{VIEWER_GLOBAL} || {{}};\n"
-            f"window.{VIEWER_GLOBAL}[{page_json(key)}] = {page_json(data)};\n")
+            f"window.{VIEWER_GLOBAL}[{page_json(key)}] = {payload};\n")
+
+
+def _call_data_script(fn, key: str, data, *, compress: bool = False) -> str:
+    try:
+        return fn(key, data, compress=compress)
+    except TypeError:
+        return fn(key, data)
 
 
 def viewer_page(cams: list, inline: dict = None) -> str:
@@ -409,7 +423,10 @@ def viewer_page(cams: list, inline: dict = None) -> str:
                                                            "data": VIEWER_DATA}}), 1))
     if inline:
         at = page.index('<script type="module">')
-        page = page[:at] + "".join(f"<script>\n{data_script(k, d)}</script>\n" for k, d in inline.items()) + page[at:]
+        script_fn = _attr("data_script", data_script)
+        page = page[:at] + "".join(
+            f"<script>\n{_call_data_script(script_fn, k, d, compress=True)}</script>\n" for k, d in inline.items()
+        ) + page[at:]
     return page
 
 
