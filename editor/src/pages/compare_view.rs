@@ -196,6 +196,11 @@ impl App {
                                 Some(rec) => match &setting {
                                     Some(s) if s.text.is_some() => rec.text().unwrap_or_default(),
                                     Some(s) if s.scalar && s.index.is_none() => if self.show_raw { format!("{} [{}]", Self::describe(s, rec.as_int()), rec.display_value()) } else { Self::describe(s, rec.as_int()) },
+                                    Some(s) if !s.scalar && s.index.is_none() => match Self::describe_record_elements(s, rec) {
+                                        Some(desc) if self.show_raw => format!("{desc} [{}]", rec.display_value()),
+                                        Some(desc) => desc,
+                                        None => rec.display_value(),
+                                    },
                                     _ => rec.display_value(),
                                 },
                             }
@@ -1312,7 +1317,7 @@ impl App {
                                     // a fraction's part says it goes with its other part (`fraction_words`)
                                     let r = match self.fraction_words(cell_s).filter(|_| c.editable()) { Some(why) => r.on_hover_text(why), None => r };
                                     // the other menus named as Compare binds their rows (`Bind::Menu`)
-                                    let r = match self.copy_note_bound(cell_s, c.section, &Bind::Menu).filter(|_| c.editable()) { Some((note, _)) => r.on_hover_text(note), None => r };
+                                    let r = match self.copy_note_bound_for(c.src, cell_s, c.section, &Bind::Menu).filter(|_| c.editable()) { Some((note, _)) => r.on_hover_text(note), None => r };
                                     // a value of file A that can change opens Compare's picker on a click (or the menu's "Change…",
                                     // the frame after its menu closes)
                                     let col_editable = c.editable() && self.editable_src(c.src);
@@ -1339,8 +1344,8 @@ impl App {
                                     let targets = self.copy_targets(*c, s);
                                     let can_copy = !targets.is_empty();
                                     let open_here = c.src == Src::A;
-                                    let sw_opt = (any_mode && c.src == Src::A)
-                                        .then(|| self.share_switch_of(cell_s, c.section))
+                                    let sw_opt = any_mode
+                                        .then(|| self.share_switch_of_for(c.src, cell_s, c.section))
                                         .flatten()
                                         .filter(|sw| sw.editable);
                                     if !can_copy && !changeable && !edited && !open_here && !c.editable() && sw_opt.is_none() { return; }
@@ -1392,7 +1397,8 @@ impl App {
                                             ui.separator();
                                             let next_v = if sw.separate { sw.shared_val } else { sw.separate_val };
                                             if ui.button(format!("Switch {} to {}", sw.name, sw.next_label)).clicked() {
-                                                actions.push(Action::Set(c.section, sw.slot, next_v));
+                                                let act = Action::Set(c.section, sw.slot, next_v);
+                                                actions.push(if c.src == Src::B { Action::For(Src::B, Box::new(act)) } else { act });
                                                 ui.close_menu();
                                             }
                                         }
@@ -1570,7 +1576,8 @@ impl App {
                     let dx = self.cmp_picker_x_step.replace(0);
                     let delta = (-d) + dx;
                     if delta != 0 {
-                        v = (v + (delta as i64) * step).clamp(lo, hi);
+                        let next = (v as i128).saturating_add((delta as i128) * (step as i128));
+                        v = next.clamp(lo as i128, hi as i128) as i64;
                     }
                 }
                 let mut apply = false;
@@ -1603,7 +1610,7 @@ impl App {
                 }
                 self.not_offered_ui(ui, s);
                 egui::ScrollArea::vertical().id_salt(id.with("list")).max_height(360.0).show(ui, |ui| {
-                    if let Some((v, last)) = self.option_choice_ui(ui, section, s, (cur, orig), true, false) {
+                    if let Some((v, last)) = self.option_choice_ui_for(ui, c.src, section, s, (cur, orig), true, false) {
                         if Some(v) != cur {
                             actions.push(wrap(Action::Set(section, s.slot(), v)));
                         }
@@ -1694,8 +1701,8 @@ pub(crate) mod screen_reader_tests {
     fn welcome_samples_window_opens_and_closes_cleanly() {
         use egui::accesskit::{Action as Ak, ActionRequest, NodeId};
         let mut app = App::new(vec![], Prefs::default());
-        let (verified, draft) = app.sample_groups();
-        assert!(!verified.is_empty() && !draft.is_empty(), "shipped verified and draft samples present");
+        let (verified, mixed, draft) = app.sample_groups_by_tier();
+        assert!(!verified.is_empty() && !mixed.is_empty() && !draft.is_empty(), "shipped verified, partly verified, and draft samples present");
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         let mut frame = eframe::Frame::_new_kittest();
@@ -1719,10 +1726,13 @@ pub(crate) mod screen_reader_tests {
         assert!(app.show_samples && app.doc.is_none(), "clicking card opens Sample cameras picker");
         let said = run(&mut app, vec![]);
         let v = &verified[0];
+        let m = &mixed[0];
         let d = &draft[0];
         let vlabel = format!("Open {} (fw {})", v.words, v.firmware);
+        let mlabel = format!("Open {} (fw {})", m.words, m.firmware);
         let dlabel = format!("Open {} (fw {})", d.words, d.firmware);
         assert!(said.iter().any(|(_, r, l)| *r == Role::Button && *l == vlabel), "missing verified sample {}: {said:?}", v.model);
+        assert!(said.iter().any(|(_, r, l)| *r == Role::Button && *l == mlabel), "missing partly verified sample {}: {said:?}", m.model);
         assert!(said.iter().any(|(_, r, l)| *r == Role::Button && *l == dlabel), "missing draft sample {}: {said:?}", d.model);
 
         let _ = run(&mut app, esc());

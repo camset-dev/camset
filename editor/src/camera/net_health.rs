@@ -64,11 +64,64 @@ fn fmt_ms(ms: f32) -> String {
     }
 }
 
-/// Parse ping stdout/stderr across macOS/BSD, Linux iputils, and Windows into `(sent, received, avg_ms)`.
+/// Resolve the system `ping` binary by absolute path so Windows never searches CWD first.
+pub(crate) fn ping_program() -> PathBuf {
+    #[cfg(windows)]
+    {
+        let root = std::env::var_os("SystemRoot")
+            .or_else(|| std::env::var_os("WINDIR"))
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+        root.join("System32").join("ping.exe")
+    }
+    #[cfg(not(windows))]
+    {
+        ["/sbin/ping", "/bin/ping", "/usr/bin/ping"]
+            .into_iter()
+            .map(PathBuf::from)
+            .find(|p| p.is_file())
+            .unwrap_or_else(|| PathBuf::from("ping"))
+    }
+}
+
+/// Extract a millisecond latency token (`=4ms`, `<1ms`, `= 4.2 ms`) from one ICMP reply line.
+fn extract_reply_rtt_ms(line: &str) -> Option<f32> {
+    let lower = line.to_ascii_lowercase();
+    let ms_idx = lower.find("ms")?;
+    // Verify token after "ms" is end/space/punctuation, not part of an English word like "icmp"
+    if lower[ms_idx + 2..].chars().next().is_some_and(|c| c.is_ascii_alphanumeric()) {
+        return None;
+    }
+    let prefix = lower[..ms_idx].trim_end();
+    let num_rev: String = prefix.chars().rev().take_while(|c| c.is_ascii_digit() || *c == '.' || *c == ',').collect();
+    if num_rev.is_empty() {
+        return None;
+    }
+    let num_raw: String = num_rev.chars().rev().collect();
+    if num_raw.matches(['.', ',']).count() > 1 {
+        return None;
+    }
+    let num_str = num_raw.replace(',', ".");
+    let val = num_str.parse::<f32>().ok().filter(|v| v.is_finite() && *v >= 0.0)?;
+    let before = prefix[..prefix.len() - num_raw.len()].trim_end();
+    if before.ends_with('<') && val <= 1.0 {
+        Some(0.5)
+    } else if before.ends_with('=') || before.ends_with('<') || before.ends_with(':') || before.is_empty() {
+        Some(val)
+    } else {
+        None
+    }
+}
+
+/// Parse ping stdout/stderr across macOS/BSD, Linux iputils, and Windows (including non-English MUI) into
+/// `(sent, received, avg_ms)`.
 pub(crate) fn parse_ping_output(out: &str, sent_default: u32) -> (u32, u32, Option<f32>) {
     let mut sent = None;
     let mut received = None;
     let mut avg_ms = None;
+    let mut reply_lines: u32 = 0;
+    let mut reply_rtts: Vec<f32> = Vec::new();
 
     for raw in out.lines() {
         let line = raw.trim();
@@ -86,7 +139,7 @@ pub(crate) fn parse_ping_output(out: &str, sent_default: u32) -> (u32, u32, Opti
             }
         }
 
-        // Windows: "Packets: Sent = 3, Received = 2, Lost = 1 (33% loss),"
+        // Windows English: "Packets: Sent = 3, Received = 2, Lost = 1 (33% loss),"
         if lower.contains("sent =") && lower.contains("received =") {
             if let Some(after) = lower.split("sent =").nth(1) {
                 if let Some(s) = after.split(|c: char| !c.is_ascii_digit()).find(|w| !w.is_empty()).and_then(|n| n.parse::<u32>().ok()) {
@@ -97,6 +150,14 @@ pub(crate) fn parse_ping_output(out: &str, sent_default: u32) -> (u32, u32, Opti
                 if let Some(r) = after.split(|c: char| !c.is_ascii_digit()).find(|w| !w.is_empty()).and_then(|n| n.parse::<u32>().ok()) {
                     received = Some(r);
                 }
+            }
+        }
+
+        // Locale-independent per-reply lines (every OS & Windows MUI language prints `TTL=<n>` on IPv4 replies).
+        if lower.contains("ttl=") {
+            reply_lines = reply_lines.saturating_add(1);
+            if let Some(rtt) = extract_reply_rtt_ms(line) {
+                reply_rtts.push(rtt);
             }
         }
 
@@ -111,7 +172,7 @@ pub(crate) fn parse_ping_output(out: &str, sent_default: u32) -> (u32, u32, Opti
             }
         }
 
-        // Windows: "Minimum = 2ms, Maximum = 9ms, Average = 4ms"
+        // Windows English: "Minimum = 2ms, Maximum = 9ms, Average = 4ms"
         if lower.contains("average =") {
             if let Some(after) = lower.split("average =").nth(1) {
                 let digits: String = after.trim().chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
@@ -124,7 +185,12 @@ pub(crate) fn parse_ping_output(out: &str, sent_default: u32) -> (u32, u32, Opti
         }
     }
 
-    (sent.unwrap_or(sent_default), received.unwrap_or(0), avg_ms)
+    let final_sent = sent.unwrap_or(sent_default);
+    let final_received = received.unwrap_or_else(|| reply_lines.min(final_sent));
+    let final_avg = avg_ms.or_else(|| {
+        (!reply_rtts.is_empty()).then(|| reply_rtts.iter().sum::<f32>() / reply_rtts.len() as f32)
+    });
+    (final_sent, final_received, final_avg)
 }
 
 /// Convert raw ping & TCP reachability metrics into a plain-word diagnostic `NetHealth`.
@@ -209,13 +275,13 @@ pub(crate) fn probe_net_health(ip_raw: &str) -> NetHealth {
         };
     };
 
-    let mut cmd = std::process::Command::new("ping");
+    let mut cmd = std::process::Command::new(ping_program());
     #[cfg(windows)]
     cmd.args(["-n", "3", "-w", "1000", ip]);
     #[cfg(target_os = "macos")]
-    cmd.args(["-c", "3", "-W", "1000", ip]);
+    cmd.args(["-c", "3", "-W", "1000", ip]).env("LC_ALL", "C").env("LANG", "C");
     #[cfg(all(unix, not(target_os = "macos")))]
-    cmd.args(["-c", "3", "-W", "1", ip]);
+    cmd.args(["-c", "3", "-W", "1", ip]).env("LC_ALL", "C").env("LANG", "C");
 
     let (sent, received, avg_ms) = match run_helper(&mut cmd, Duration::from_secs(6)) {
         Ok((_, text)) => parse_ping_output(&text, PING_PROBES),
@@ -239,6 +305,9 @@ pub(crate) fn probe_net_health(ip_raw: &str) -> NetHealth {
 impl App {
     /// Start a background observational network / Wi-Fi health check for `ip`.
     pub(crate) fn start_net_check(&mut self, ip: impl Into<String>) {
+        if self.net_check.is_some() {
+            return;
+        }
         let ip = ip.into().trim().to_string();
         if ip.is_empty() {
             return;
@@ -246,12 +315,18 @@ impl App {
         let result = Arc::new(Mutex::new(None));
         let into = result.clone();
         self.net_check = Some(NetCheckJob { result });
-        std::thread::spawn(move || {
-            let health = probe_net_health(&ip);
-            if let Ok(mut slot) = into.lock() {
-                *slot = Some(health);
-            }
-        });
+        if std::thread::Builder::new()
+            .name("camset-net-check".into())
+            .spawn(move || {
+                let health = probe_net_health(&ip);
+                if let Ok(mut slot) = into.lock() {
+                    *slot = Some(health);
+                }
+            })
+            .is_err()
+        {
+            self.net_check = None;
+        }
     }
 
     /// Collect completed background network check if ready.
@@ -366,5 +441,31 @@ Approximate round trip times in milli-seconds:
         app.poll_net_check();
         assert!(app.net_check.is_none());
         assert!(app.net_health.is_none());
+    }
+
+    #[test]
+    fn parses_localized_ttl_ms_outputs_and_guards_duplicate_check() {
+        let german_win = "\
+Ping wird ausgeführt für 192.168.1.50 mit 32 Bytes Daten:
+Antwort von 192.168.1.50: Bytes=32 Zeit=4,5ms TTL=64
+Antwort von 192.168.1.50: Bytes=32 Zeit<1ms TTL=64
+";
+        let (sent_de, rec_de, avg_de) = parse_ping_output(german_win, 3);
+        assert_eq!((sent_de, rec_de), (3, 2));
+        assert!((avg_de.unwrap() - 2.5).abs() < 0.01, "avg_de={avg_de:?}");
+
+        let japanese_win = "\
+192.168.1.50 に ping を送信しています 32 バイトのデータ:
+192.168.1.50 からの応答: バイト数 =32 時間 =3ms TTL=64
+192.168.1.50 からの応答: バイト数 =32 時間 =5ms TTL=64
+192.168.1.50 からの応答: バイト数 =32 時間 =4ms TTL=64
+";
+        assert_eq!(parse_ping_output(japanese_win, 3), (3, 3, Some(4.0)));
+
+        let mut app = App::new(vec![], Prefs::default());
+        let sentinel = Arc::new(Mutex::new(Some(grade_net_health("192.0.2.99", 3, 3, Some(1.0), true))));
+        app.net_check = Some(NetCheckJob { result: sentinel.clone() });
+        app.start_net_check("192.0.2.10");
+        assert!(Arc::ptr_eq(&app.net_check.as_ref().unwrap().result, &sentinel), "existing check must remain single-flight");
     }
 }

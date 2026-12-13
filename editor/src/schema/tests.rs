@@ -1421,3 +1421,118 @@ fn extreme_i64_ranges_and_apply_help_traversal_do_not_panic_or_escape() {
     assert!(bad.help_refused.is_empty());
     let _ = std::fs::remove_dir_all(&outside);
 }
+
+#[test]
+fn mixed_tier_definition_classification_and_setting_acceptance() {
+    let mixed_json = a1_with(|v| {
+        v["provenance"] = serde_json::json!({ "evidence_tier": "mixed" });
+        let mut flipped = 0usize;
+        for item in v["settings"].as_array_mut().unwrap() {
+            if let Some(p) = item.get_mut("proved").and_then(|p| p.as_object_mut()) {
+                if flipped < 10 {
+                    p.insert("evidence_tier".into(), serde_json::json!("unverified"));
+                    flipped += 1;
+                }
+            }
+        }
+        assert_eq!(flipped, 10);
+    });
+    let schema = Schema::from_text(&mixed_json).expect("mixed definition parses");
+    assert!(schema.is_mixed_draft());
+    assert!(!schema.is_unverified_draft());
+    assert!(schema.has_unverified_draft());
+    assert_eq!(schema.unverified_count(), 10);
+    assert_eq!(schema.proved(), embedded().proved() - 10);
+
+    let unv = schema.settings.iter().find(|s| s.proved.as_ref().is_some_and(|p| p.is_unverified())).unwrap();
+    let v0 = unv.offered(false).first().map(|(v, _)| *v).unwrap_or(0);
+    assert!(unv.established(v0), "unverified option remains offered");
+    assert!(unv.acceptance(v0).is_some(), "unverified option emits acceptance caution");
+
+    let (ship, user) = (scratch("tier_ship"), scratch("tier_user"));
+    std::fs::copy(shipped().join("ILCE-1M2_fw4.00.json"), ship.join("ILCE-1M2_fw4.00.json")).unwrap();
+    let mixed_user = a1_with(|v| {
+        v["layouts"][0]["firmware"] = serde_json::json!("9.98");
+        v["provenance"] = serde_json::json!({ "evidence_tier": "mixed" });
+    });
+    let draft_user = a1_with(|v| {
+        v["layouts"][0]["firmware"] = serde_json::json!("9.99");
+        v["provenance"] = serde_json::json!({ "evidence_tier": "unverified" });
+    });
+    std::fs::write(user.join("ILCE-1M2_fw9.98.json"), mixed_user).unwrap();
+    std::fs::write(user.join("ILCE-1M2_fw9.99.json"), draft_user).unwrap();
+    let defs = Definitions::load(Some(ship.clone()), vec![ship.clone()], user.clone(), &[]);
+    assert_eq!(defs.support_tier_counts(), (1, 1, 1));
+    assert_eq!(defs.support_summary(), "1 verified, 1 partly verified, 1 draft");
+    let _ = std::fs::remove_dir_all(&ship);
+    let _ = std::fs::remove_dir_all(&user);
+}
+
+#[test]
+fn rejects_inverted_ranges_non_positive_step_oversized_reads_and_windows_reserved_stems() {
+    let inv = a1_with(|v| {
+        if let Some(s) = v["settings"].as_array_mut().unwrap().iter_mut().find(|x| x["range"].is_array()) {
+            s["range"] = serde_json::json!([10, 5]);
+        }
+    });
+    assert!(Schema::from_text(&inv).unwrap_err().contains("inverted range"));
+
+    let bad_step = a1_with(|v| {
+        if let Some(s) = v["settings"].as_array_mut().unwrap().iter_mut().find(|x| x["range"].is_array()) {
+            s["step"] = serde_json::json!(0);
+        }
+    });
+    assert!(Schema::from_text(&bad_step).unwrap_err().contains("not a positive number"));
+
+    let dir = scratch("bounded_read_test");
+    let big = dir.join("big.dat");
+    std::fs::write(&big, vec![0u8; 64]).unwrap();
+    assert_eq!(read_bytes_bounded(&big, 64).unwrap().len(), 64);
+    assert!(read_bytes_bounded(&big, 63).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+
+    for bad in ["CON", "con.json", "aux.DAT", "NUL", "COM1.txt", "LPT9"] {
+        assert!(is_windows_reserved_stem(bad), "{bad}");
+        assert!(!safe_file_part(bad), "{bad}");
+    }
+    assert!(safe_file_part("ILCE-1M2"));
+}
+
+#[test]
+fn mirror_stride_in_accepts_trailing_spare_slots_and_checks_all_shipped_samples() {
+    let user = scratch("w3_mirrors");
+    let defs = Definitions::load(Some(shipped()), vec![shipped()], user.clone(), &[]);
+    assert!(defs.rejected.is_empty(), "rejected definitions: {:?}", defs.rejected);
+    assert!(defs.misnamed.is_empty(), "misnamed definitions: {:?}", defs.misnamed);
+    let samples = defs.samples();
+    assert_eq!(samples.len(), 16);
+
+    let mut checked_trailing = false;
+    for (idx, sample_path) in samples {
+        let schema = &defs.list[idx];
+        let bytes = std::fs::read(&sample_path).expect("sample .DAT readable");
+        let fmt = Arc::new(schema.camera.file.clone().expect("sample definition has file format"));
+        let cs = CamSet::parse(&bytes, &fmt).expect("sample .DAT parses");
+
+        for m in &schema.camera.mirrors {
+            let stride = m.stride_in(&cs).expect("mirror stride valid for shipped sample");
+            if let Some(live) = cs.sections.first().and_then(|sec| sec.get(m.live_record)) {
+                if let Some(max_sec) = m.sections.iter().copied().max() {
+                    let span = max_sec - m.first_section + 1;
+                    if live.value.len() > span * stride {
+                        checked_trailing = true;
+                    }
+                }
+            }
+            let mut empty_secs = m.clone();
+            empty_secs.sections.clear();
+            assert_eq!(empty_secs.stride_in(&cs), None);
+
+            let mut zero_first = m.clone();
+            zero_first.first_section = 0;
+            assert_eq!(zero_first.stride_in(&cs), None);
+        }
+    }
+    assert!(checked_trailing, "at least one shipped sample exercises trailing spare mirror slots");
+    let _ = std::fs::remove_dir_all(&user);
+}

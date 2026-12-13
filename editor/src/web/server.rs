@@ -54,6 +54,34 @@ pub(crate) struct WebRequest {
     pub(crate) discard: bool,
     pub(crate) peer: String,
     pub(crate) reply: mpsc::Sender<WebReply>,
+    pub(crate) deadline: Instant,
+    pub(crate) abandoned: Arc<AtomicBool>,
+}
+
+impl WebRequest {
+    pub(crate) fn is_stale(&self) -> bool {
+        self.abandoned.load(Ordering::Acquire) || Instant::now() >= self.deadline
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_req(name: &str, body: Vec<u8>, file_name: &str, discard: bool, reply: mpsc::Sender<WebReply>) -> Self {
+        WebRequest {
+            name: name.into(),
+            body,
+            file_name: file_name.into(),
+            discard,
+            peer: "test".into(),
+            reply,
+            deadline: Instant::now() + REPLY_WAIT,
+            abandoned: Arc::new(AtomicBool::new(false)),
+        }
+    }
+}
+
+impl Drop for WebRequest {
+    fn drop(&mut self) {
+        camset_editor::ftpset::wipe_bytes(&mut self.body);
+    }
 }
 
 pub(crate) struct WebReply {
@@ -222,37 +250,49 @@ impl WebServer {
         };
         let everyone = !bound.ip().is_loopback();
         let stop = Arc::new(AtomicBool::new(false));
-        let (tx, requests) = mpsc::channel();
+        let (tx, requests) = mpsc::sync_channel(MAX_CONNECTIONS);
         let gate = Arc::new(Gate::new_on(code, bound.ip(), bound.port()));
         let open = Arc::new(AtomicUsize::new(0));
         let (stop2, gate2, open2) = (stop.clone(), gate.clone(), open.clone());
-        let thread = std::thread::spawn(move || {
-            let by_address = Arc::new(Mutex::new(HashMap::<IpAddr, usize>::new()));
-            while !stop2.load(Ordering::Relaxed) {
-                match listener.accept() {
-                    Ok((stream, peer)) => {
-                        // a client that holds connections open without finishing them keeps its own slots only
-                        let ip = peer.ip();
-                        {
-                            let mut by = by_address.lock().unwrap_or_else(|e| e.into_inner());
-                            if open2.load(Ordering::Relaxed) >= MAX_CONNECTIONS || by.get(&ip).is_some_and(|&n| n >= MAX_PER_ADDRESS) {
-                                continue;
+        let thread = std::thread::Builder::new()
+            .name("camset-web-listener".into())
+            .spawn(move || {
+                let by_address = Arc::new(Mutex::new(HashMap::<IpAddr, usize>::new()));
+                while !stop2.load(Ordering::Relaxed) {
+                    match listener.accept() {
+                        Ok((stream, peer)) => {
+                            // a client that holds connections open without finishing them keeps its own slots only;
+                            // group IPv6 clients by /64 so multiple privacy addresses cannot exceed MAX_PER_ADDRESS
+                            let ip = Gate::counted_as(peer.ip());
+                            {
+                                let mut by = by_address.lock().unwrap_or_else(|e| e.into_inner());
+                                if open2.load(Ordering::Relaxed) >= MAX_CONNECTIONS
+                                    || (!Gate::is_loopback_ip(ip) && by.get(&ip).is_some_and(|&n| n >= MAX_PER_ADDRESS))
+                                {
+                                    continue;
+                                }
+                                *by.entry(ip).or_default() += 1;
                             }
-                            *by.entry(ip).or_default() += 1;
+                            open2.fetch_add(1, Ordering::AcqRel);
+                            let guard = SlotGuard(open2.clone(), by_address.clone(), ip);
+                            let (tx, ctx, gate) = (tx.clone(), ctx.clone(), gate2.clone());
+                            if let Err(e) = std::thread::Builder::new()
+                                .name("camset-web-conn".into())
+                                .spawn(move || {
+                                    let _guard = guard;
+                                    let _ = serve(stream, peer, &gate, &tx, &ctx);
+                                })
+                            {
+                                // Dropping `guard` immediately decrements connection counters on spawn failure.
+                                let _ = e;
+                            }
                         }
-                        open2.fetch_add(1, Ordering::AcqRel);
-                        let guard = SlotGuard(open2.clone(), by_address.clone(), ip);
-                        let (tx, ctx, gate) = (tx.clone(), ctx.clone(), gate2.clone());
-                        std::thread::spawn(move || {
-                            let _guard = guard;
-                            let _ = serve(stream, peer, &gate, &tx, &ctx);
-                        });
+                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(50)),
+                        Err(_) => std::thread::sleep(Duration::from_millis(200)),
                     }
-                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(50)),
-                    Err(_) => std::thread::sleep(Duration::from_millis(200)),
                 }
-            }
-        });
+            })
+            .map_err(|e| StartError::Port(port, e))?;
         Ok(WebServer {
             url,
             local_url,
@@ -345,7 +385,7 @@ fn host_names() -> Vec<String> {
 
 /// What the server thread checks before a request reaches the editor: where it was sent (`Host`), which page sent
 /// it (`Origin`), and who sent it: a session, or the access code, whose wrong guesses are counted per client address.
-struct Gate {
+pub(super) struct Gate {
     /// The access code as compared (`normal_code`).
     code: String,
     port: u16,
@@ -384,6 +424,10 @@ impl Gate {
         }
     }
 
+    pub(crate) fn is_loopback_ip(ip: IpAddr) -> bool {
+        Self::normal_ip(ip).is_loopback()
+    }
+
     /// The request was sent to this server: to a loopback name or address (any port: an SSH tunnel may forward
     /// another), or with this server's port to this server's bound/local address or this computer's name. A site that
     /// has its own name point at this computer (DNS rebinding) sends its own name, and a public IP is refused.
@@ -396,9 +440,12 @@ impl Gate {
         let bare = name.trim_start_matches('[').trim_end_matches(']');
         let ip = bare.parse::<IpAddr>().ok().map(Self::normal_ip);
         if bare == "localhost" || ip.is_some_and(|ip| ip.is_loopback()) {
-            return Self::normal_ip(peer).is_loopback();
+            return Self::is_loopback_ip(peer);
         }
         if self.bound.is_some_and(|b| Self::normal_ip(b).is_loopback()) {
+            return false;
+        }
+        if !(Self::is_loopback_ip(peer) || Self::local_ip(peer)) {
             return false;
         }
         port == Some(self.port) && match ip {
@@ -533,7 +580,7 @@ impl Request {
     }
 }
 
-fn serve(mut stream: TcpStream, peer: SocketAddr, gate: &Gate, tx: &mpsc::Sender<WebRequest>, ctx: &egui::Context) -> std::io::Result<()> {
+fn serve(mut stream: TcpStream, peer: SocketAddr, gate: &Gate, tx: &mpsc::SyncSender<WebRequest>, ctx: &egui::Context) -> std::io::Result<()> {
     // an accepted socket can inherit the listener's non-blocking mode
     stream.set_nonblocking(false)?;
     stream.set_write_timeout(Some(Duration::from_secs(30)))?;
@@ -652,7 +699,11 @@ fn check_head(req: &Request, peer: SocketAddr, gate: &Gate, body_len: usize) -> 
     }
     let origin = req.header("origin");
     let same_origin = origin.is_empty() || origin.eq_ignore_ascii_case(&format!("http://{}", host.trim()));
+    let cross_site = req.header("sec-fetch-site").eq_ignore_ascii_case("cross-site");
     let small = body_len > 1024;
+    if cross_site && (req.method == "POST" || (req.method == "GET" && req.path != "/" && req.path != "/index.html")) {
+        return Ready::Reply(WebReply::error(403, "Only the editor's own page may send it requests."));
+    }
     match (req.method.as_str(), req.path.as_str()) {
         ("POST", p) if p.starts_with("/api/") && !same_origin => Ready::Reply(WebReply::error(403, "Only the editor's own page may send it requests.")),
         ("POST", "/api/login") if small => Ready::Reply(WebReply::error(413, "request too large")),
@@ -687,15 +738,31 @@ fn check_head(req: &Request, peer: SocketAddr, gate: &Gate, body_len: usize) -> 
     }
 }
 
-fn dispatch(name: String, req: Request, peer: SocketAddr, gate: &Gate, tx: &mpsc::Sender<WebRequest>, ctx: &egui::Context) -> WebReply {
+fn dispatch(name: String, req: Request, peer: SocketAddr, gate: &Gate, tx: &mpsc::SyncSender<WebRequest>, ctx: &egui::Context) -> WebReply {
     let (reply, answer) = mpsc::channel();
     let discard = req.header("x-camset-discard") == "1";
-    let r = WebRequest { name, file_name: req.header("x-file-name").to_string(), discard, body: req.body, peer: peer.ip().to_string(), reply };
-    if tx.send(r).is_err() {
-        return WebReply::closed();
+    let deadline = Instant::now() + REPLY_WAIT;
+    let abandoned = Arc::new(AtomicBool::new(false));
+    let r = WebRequest {
+        name,
+        file_name: req.header("x-file-name").to_string(),
+        discard,
+        body: req.body,
+        peer: peer.ip().to_string(),
+        reply,
+        deadline,
+        abandoned: abandoned.clone(),
+    };
+    match tx.try_send(r) {
+        Ok(()) => {}
+        Err(mpsc::TrySendError::Full(_)) => {
+            return WebReply::error(503, "The editor is busy with other requests. Try again in a moment.");
+        }
+        Err(mpsc::TrySendError::Disconnected(_)) => return WebReply::closed(),
     }
     ctx.request_repaint();
     answer.recv_timeout(REPLY_WAIT).unwrap_or_else(|_| {
+        abandoned.store(true, Ordering::Release);
         if gate.closing.load(Ordering::Relaxed) { WebReply::closed() } else { WebReply::error(503, "The editor did not answer. Is its window still open?") }
     })
 }
@@ -704,7 +771,7 @@ fn dispatch(name: String, req: Request, peer: SocketAddr, gate: &Gate, tx: &mpsc
 /// request must be sent to this server (`Gate::host_ok`); a request for the editor that a page sent must come from
 /// this server's own page (`Origin`, when present). No CORS header is ever sent, so no other site may read an answer.
 #[cfg(test)]
-fn route(req: Request, peer: SocketAddr, gate: &Gate, tx: &mpsc::Sender<WebRequest>, ctx: &egui::Context) -> WebReply {
+fn route(req: Request, peer: SocketAddr, gate: &Gate, tx: &mpsc::SyncSender<WebRequest>, ctx: &egui::Context) -> WebReply {
     match check_head(&req, peer, gate, req.body.len()) {
         Ready::Reply(reply) => reply,
         Ready::Api { name } => dispatch(name, req, peer, gate, tx, ctx),
@@ -735,6 +802,7 @@ fn write_reply(s: &mut TcpStream, r: &WebReply) -> std::io::Result<()> {
     let mut head = format!(
         "HTTP/1.1 {} {reason}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: {cache}\r\n\
          X-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nX-Frame-Options: DENY\r\n\
+         Cross-Origin-Resource-Policy: same-origin\r\n\
          Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n",
         r.status, r.content_type, r.body.len()
     );
@@ -748,10 +816,18 @@ fn write_reply(s: &mut TcpStream, r: &WebReply) -> std::io::Result<()> {
     s.shutdown(std::net::Shutdown::Write)
 }
 
-/// Only letters, digits, dots, dashes and underscores, for a file name; dot-only names become empty.
+/// Only letters, digits, dots, dashes and underscores, for a file name; dot-only names and Windows DOS device names become empty.
 pub(crate) fn safe_name(name: &str) -> String {
     let out: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' }).take(64).collect();
-    if out.is_empty() || out.chars().all(|c| c == '.') { String::new() } else { out }
+    let trimmed = out.trim_end_matches(['.', ' ']).to_string();
+    if trimmed.is_empty()
+        || trimmed.chars().all(|c| c == '.')
+        || camset_editor::schema::is_windows_reserved_stem(&trimmed)
+    {
+        String::new()
+    } else {
+        trimmed
+    }
 }
 
 /// A file's name without its folders, for a reply: the page is told no path on the editor's computer. A text that
@@ -760,7 +836,13 @@ pub(crate) fn file_name_of(p: &str) -> String {
     Path::new(p).file_name().map_or_else(|| p.to_string(), |n| n.to_string_lossy().to_string())
 }
 
-/// `text` without network addresses: an IPv4 address reads "(its address)" and a MAC address "(its MAC address)".
+fn is_ipv6_token(raw: &str) -> bool {
+    let bare = raw.split('%').next().unwrap_or(raw);
+    (bare.contains("::") || bare.bytes().filter(|&c| c == b':').count() >= 3)
+        && bare.parse::<std::net::Ipv6Addr>().is_ok()
+}
+
+/// `text` without network addresses: an IPv4 or IPv6 address reads "(its address)" and a MAC address "(its MAC address)".
 /// The desktop's status line may name the camera's; the page's never does.
 pub(crate) fn without_addresses(text: &str) -> String {
     let b = text.as_bytes();
@@ -769,20 +851,51 @@ pub(crate) fn without_addresses(text: &str) -> String {
     // a run of the characters an address is written with, not inside a longer word or number
     let edge = |j: usize| j >= b.len() || !(b[j].is_ascii_alphanumeric() || b[j] == b'.' || b[j] == b':' || b[j] == b'-');
     while i < b.len() {
-        if (i == 0 || edge(i - 1)) && b[i].is_ascii_hexdigit() {
+        if b[i] == b'[' && (i == 0 || edge(i - 1)) {
+            if let Some(rel_close) = b[i + 1..].iter().take(64).position(|&c| c == b']') {
+                let close = i + 1 + rel_close;
+                let inner = &text[i + 1..close];
+                let mut end = close + 1;
+                if b.get(end) == Some(&b':') {
+                    let mut p = end + 1;
+                    while p < b.len() && b[p].is_ascii_digit() {
+                        p += 1;
+                    }
+                    if p > end + 1 {
+                        end = p;
+                    }
+                }
+                if is_ipv6_token(inner) && edge(end) {
+                    out.push_str(&text[kept..i]);
+                    out.push_str("(its address)");
+                    kept = end;
+                    i = end;
+                    continue;
+                }
+            }
+        }
+        if (i == 0 || edge(i - 1)) && (b[i].is_ascii_hexdigit() || b[i] == b':') {
             let mut j = i;
-            while j < b.len() && (b[j].is_ascii_hexdigit() || b[j] == b'.' || b[j] == b':' || b[j] == b'-') { j += 1; }
+            while j < b.len() && (b[j].is_ascii_hexdigit() || b[j] == b'.' || b[j] == b':' || b[j] == b'-' || b[j] == b'%') {
+                j += 1;
+            }
             // a sentence may end right after it
             let mut end = j;
-            while end > i && matches!(b[end - 1], b'.' | b':' | b'-') { end -= 1; }
+            while end > i && matches!(b[end - 1], b'.' | b':' | b'-' | b'%') && !text[i..end].ends_with("::") {
+                end -= 1;
+            }
             let word = &text[i..end];
             // with or without a port after it
-            let host = match word.split_once(':') { Some((h, port)) if !port.is_empty() && port.bytes().all(|c| c.is_ascii_digit()) => h, _ => word };
+            let host = match word.split_once(':') {
+                Some((h, port)) if !port.is_empty() && port.bytes().all(|c| c.is_ascii_digit()) && !h.contains(':') => h,
+                _ => word,
+            };
             let ipv4 = host.split('.').count() == 4 && host.split('.').all(|p| !p.is_empty() && p.len() <= 3 && p.bytes().all(|c| c.is_ascii_digit()));
-            let mac = [':', '-'].iter().any(|&sep| word.split(sep).count() == 6 && word.split(sep).all(|p| p.len() == 2 && p.bytes().all(|c| c.is_ascii_hexdigit())));
-            if (ipv4 || mac) && edge(j) {
+            let ipv6 = is_ipv6_token(word);
+            let mac = !ipv6 && [':', '-'].iter().any(|&sep| word.split(sep).count() == 6 && word.split(sep).all(|p| p.len() == 2 && p.bytes().all(|c| c.is_ascii_hexdigit())));
+            if (ipv4 || ipv6 || mac) && edge(j) {
                 out.push_str(&text[kept..i]);
-                out.push_str(if ipv4 { "(its address)" } else { "(its MAC address)" });
+                out.push_str(if ipv4 || ipv6 { "(its address)" } else { "(its MAC address)" });
                 kept = end;
             }
             i = j.max(i + 1);
@@ -831,7 +944,7 @@ mod tests {
 
     fn get(path: &str) -> WebReply {
         let req = Request { method: "GET".into(), path: path.into(), headers: vec![("host".into(), "127.0.0.1:8642".into())], body: Vec::new() };
-        let (tx, _rx) = mpsc::channel();
+        let (tx, _rx) = mpsc::sync_channel(8);
         route(req, "127.0.0.1:1".parse().unwrap(), &Gate::new("CODE-WORD", 8642), &tx, &egui::Context::default())
     }
 
@@ -844,7 +957,7 @@ mod tests {
             h.push((k.to_string(), v.to_string()));
         }
         let req = Request { method: "POST".into(), path: path.into(), headers: h, body: b"{}".to_vec() };
-        let (tx, rx) = mpsc::channel();
+        let (tx, rx) = mpsc::sync_channel(8);
         drop(rx);
         route(req, format!("{from}:50000").parse().unwrap(), gate, &tx, &egui::Context::default())
     }
@@ -1075,5 +1188,54 @@ mod tests {
         let mut out = String::new();
         s.read_to_string(&mut out).unwrap();
         assert!(out.starts_with("HTTP/1.1 200"), "{out}");
+    }
+
+    #[test]
+    fn wave2_http_security_headers_fetch_site_ipv6_redaction_and_reserved_names() {
+        let w = WebServer::start(0, false, "ABCD-EFGH", egui::Context::default()).unwrap();
+        let addr = w.url.trim_start_matches("http://").to_string();
+        let mut s = TcpStream::connect(&addr).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        s.write_all(format!("GET / HTTP/1.1\r\nHost: {addr}\r\n\r\n").as_bytes()).unwrap();
+        let mut out = String::new();
+        s.read_to_string(&mut out).unwrap();
+        assert!(out.contains("Cross-Origin-Resource-Policy: same-origin"), "{out}");
+
+        // Sec-Fetch-Site: cross-site refused on POST and subresources, allowed on document navigation GETs.
+        let gate = Gate::new("ABCD-EFGH", 8642);
+        let lo_peer: IpAddr = "127.0.0.1".parse().unwrap();
+        assert_eq!(post(&gate, "127.0.0.1", "/api/state", &[("host", "127.0.0.1:8642"), ("x-camset-code", "ABCD-EFGH"), ("sec-fetch-site", "cross-site")]).status, 403);
+        let (tx, _rx) = mpsc::sync_channel(8);
+        let cross_js = route(
+            Request { method: "GET".into(), path: "/js/themes.js".into(), headers: vec![("host".into(), "127.0.0.1:8642".into()), ("sec-fetch-site".into(), "cross-site".into())], body: vec![] },
+            "127.0.0.1:1".parse().unwrap(),
+            &gate,
+            &tx,
+            &egui::Context::default(),
+        );
+        assert_eq!(cross_js.status, 403);
+        let nav_doc = route(
+            Request { method: "GET".into(), path: "/".into(), headers: vec![("host".into(), "127.0.0.1:8642".into()), ("sec-fetch-site".into(), "cross-site".into())], body: vec![] },
+            "127.0.0.1:1".parse().unwrap(),
+            &gate,
+            &tx,
+            &egui::Context::default(),
+        );
+        assert_eq!(nav_doc.status, 200);
+
+        // Public peer IP is rejected by host_ok even with valid port.
+        let pub_peer: IpAddr = "198.51.100.10".parse().unwrap();
+        assert!(!gate.host_ok("192.168.1.20:8642", pub_peer));
+        assert!(gate.host_ok("192.168.1.20:8642", "192.168.1.77".parse().unwrap()));
+        let _ = lo_peer;
+
+        // IPv6 redaction preserves timestamps like 14:05:09.
+        assert_eq!(without_addresses("Connected [fe80::1]:8642 at 14:05:09"), "Connected (its address) at 14:05:09");
+        assert_eq!(without_addresses("Peer 2001:db8::1 at 14:05:09"), "Peer (its address) at 14:05:09");
+
+        // Windows reserved names rejected by safe_name.
+        assert_eq!(safe_name("CON.DAT"), "");
+        assert_eq!(safe_name("aux."), "");
+        assert_eq!(safe_name("LPT1.txt"), "");
     }
 }

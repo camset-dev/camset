@@ -317,7 +317,7 @@ impl App {
     }
 
     pub(crate) fn doc_editable(&self, d: &Doc) -> bool {
-        d.edited.checksums_ok() && (d.unchecked_ok || self.layout_checked(d))
+        d.edited.checksums_ok() && ((d.unchecked_ok && d.edited.model() == self.schema.model) || self.layout_checked(d))
     }
 
     pub(crate) fn editable_src(&self, src: Src) -> bool {
@@ -358,7 +358,9 @@ impl App {
     }
 
     pub(crate) fn open_compare_with_source(&mut self, path: PathBuf, source: Source) -> Result<(), String> {
-        let read = std::fs::read(&path).map_err(LoadError::Io).and_then(|b| self.defs.open(&b, false).map(|o| (b, o)).map_err(LoadError::Parse));
+        let read = camset_editor::schema::read_bytes_bounded(&path, camset_editor::schema::MAX_DAT_BYTES)
+            .map_err(LoadError::Io)
+            .and_then(|b| self.defs.open(&b, false).map(|o| (b, o)).map_err(LoadError::Parse));
         match read {
             Ok((bytes, o)) => {
                 Self::keep_original(&path, &bytes);
@@ -654,10 +656,22 @@ impl App {
         }
         let had_a = self.doc.is_some();
         std::mem::swap(&mut self.doc, &mut self.compare);
+        std::mem::swap(&mut self.journal, &mut self.journal_b);
         let flip = |s: Src| match s {
             Src::A => Src::B,
             Src::B => Src::A,
             Src::Base => Src::Base,
+        };
+        let flip_replace = |r: Replace| match r {
+            Replace::Open(p) => Replace::OpenB(p),
+            Replace::OpenB(p) => Replace::Open(p),
+            Replace::Read => Replace::ReadB,
+            Replace::ReadB => Replace::Read,
+            Replace::ReadDone { path, text, name, serial, at } => Replace::ReadDoneB { path, text, name, serial, at },
+            Replace::ReadDoneB { path, text, name, serial, at } => Replace::ReadDone { path, text, name, serial, at },
+            Replace::CloseA => Replace::CloseB,
+            Replace::CloseB => Replace::CloseA,
+            other => other,
         };
         for e in &mut self.undo {
             e.src = flip(e.src);
@@ -670,6 +684,25 @@ impl App {
         }
         if let Some((s, _, _)) = &mut self.last_edit {
             *s = flip(*s);
+        }
+        if let Some((s, ..)) = &mut self.on_camera {
+            *s = flip(*s);
+        }
+        self.live_mode_src = flip(self.live_mode_src);
+        if let Some(p) = &mut self.untick_pending {
+            p.src = flip(p.src);
+        }
+        for p in &mut self.untick_more {
+            p.src = flip(p.src);
+        }
+        for s in &mut self.save_queue {
+            *s = flip(*s);
+        }
+        if let Some(r) = self.unsaved_ask.take() {
+            self.unsaved_ask = Some(flip_replace(r));
+        }
+        if let Some(r) = self.after_save.take() {
+            self.after_save = Some(flip_replace(r));
         }
         self.review_src = flip(self.review_src);
         self.sent_src = flip(self.sent_src);
@@ -1007,7 +1040,9 @@ impl App {
         if s.prefers_named_values() {
             return None;
         }
-        s.range.or_else(|| (s.values.len() < 2 && self.prefs.expert && self.allow_raw_edits).then(|| s.raw_bounds()).flatten())
+        s.range
+            .or_else(|| (s.values.len() < 2 && self.prefs.expert && self.allow_raw_edits).then(|| s.raw_bounds()).flatten())
+            .filter(|(lo, hi)| lo <= hi)
     }
 
     /// Whether a compare cell takes a value in place (Compare's picker, `compare_picker`, and the page's): a column of
@@ -1577,6 +1612,12 @@ impl App {
         })
     }
 
+    /// Rows for the Memories page (`area == "set"` included alongside shared live/memory settings, with combined fractions).
+    pub(crate) fn memory_page_rows_shared(&self, q: &str) -> std::rc::Rc<Vec<Row>> {
+        let mem = (self.n_sections() > 1).then_some(1);
+        self.rows_with(None, &BarKey::All, q, true, mem)
+    }
+
     /// `compare_rows`, with the records a Main tile shows that the live settings' rows leave out (`tiles`) or without
     /// them (`matrix_rows_for`: the Memories page and a recall compare the sets' own rows).
     fn rows_with(&self, menu: Option<&str>, entry: &BarKey, q: &str, tiles: bool, mem: Option<usize>) -> std::rc::Rc<Vec<Row>> {
@@ -1619,7 +1660,7 @@ impl App {
     /// the mode every Compare column binds its rows by, whichever menu is viewed. None where it is not known - no
     /// `camera.live_mode`, or its record holds a value no mode names - and the rows fall back to the live record.
     pub(crate) fn compare_saved_mode(&self) -> Option<String> {
-        self.set_mode(0)
+        self.set_mode(0).or_else(|| (self.doc.is_none()).then(|| self.set_mode_in(Src::B, 0)).flatten())
     }
 
     /// The copy of setting `s` for the shooting mode `mode`: its one copy whose `copy_for` names it; None when none

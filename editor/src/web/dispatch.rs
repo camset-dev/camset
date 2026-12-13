@@ -9,7 +9,7 @@ impl App {
         let action = body["action"].as_str().unwrap_or(r.name.as_str());
         let target = body["target"].as_u64().unwrap_or(0) as usize;
         let edit_only = matches!(action,
-            "all_settings" | "tab" | "main" | "activate" | "unmapped" | "records" | "raw_set"
+            "all_settings" | "tab" | "main" | "unmapped" | "records" | "raw_set"
             | "memories" | "recall" | "register" | "memory_copy"
             | "mymenu_page" | "mymenu" | "mymenu_slot" | "changes"
         );
@@ -27,7 +27,7 @@ impl App {
         if needs_any && self.primary_doc().is_none() {
             return WebReply::error(409, "No file is open in the editor. Read the camera or open a file first.");
         }
-        let target_src = if matches!(action, "set" | "revert" | "restore") {
+        let target_src = if matches!(action, "set" | "revert" | "restore" | "activate") {
             match Self::web_write_src(&body) {
                 Ok(s) => s,
                 Err(e) => return e,
@@ -37,11 +37,11 @@ impl App {
         } else {
             Src::A
         };
-        if matches!(action, "set" | "revert" | "restore") && self.doc_for(target_src).is_none() {
+        if matches!(action, "set" | "revert" | "restore" | "activate") && self.doc_for(target_src).is_none() {
             return WebReply::error(409, if target_src == Src::B { "No file B is open." } else { "No file A is open." });
         }
         let needs_target = matches!(action, "all_settings" | "tab" | "main" | "set" | "revert" | "restore" | "activate" | "unmapped" | "records" | "raw_set" | "csv");
-        let target_ok = if matches!(action, "set" | "revert" | "restore") {
+        let target_ok = if matches!(action, "set" | "revert" | "restore" | "activate") {
             target < self.n_sections_for(target_src)
         } else {
             self.shown_sections_for(target_src).contains(&target)
@@ -82,7 +82,7 @@ impl App {
             }
             "ftp_unlock" | "ftp_unlock_cancel" | "ftp_state" | "ftp_set" | "ftp_set_server" | "ftp_revert"
             | "ftp_revert_server" | "ftp_revert_all" | "ftp_close" | "ftp_download" | "ftp_read" | "ftp_write" => {
-                self.web_answer_ftp(action, &body, &from)
+                self.web_answer_ftp(action, &r.peer, &body, &from)
             }
             _ => self.web_answer_files_prefs(action, r, target, discard, &body, &from),
         }
@@ -182,33 +182,62 @@ impl App {
                     }
                     let fixes: Vec<Vec<Action>> = app.write_issues().iter().filter_map(|is| app.issue_fix(is).map(|(_, a)| a)).collect();
                     let n = fixes.len();
-                    if let Some(why) = app.apply(fixes.into_iter().flatten().collect()) {
-                        return WebReply::error(409, &why);
+                    match app.web_untick_apply(fixes.into_iter().flatten().collect(), body) {
+                        Ok(()) => {}
+                        Err(Ok(ask)) => return WebReply::json(json!({ "ask": ask })),
+                        Err(Err(why)) => return WebReply::error(409, &why),
                     }
                     app.status = app.with_moved(format!("{n} flagged value(s) reverted {from}"));
                     WebReply::json(json!({ "ok": true }))
                 })
             }
             "activate" => {
-                let Some(linked) = self.web_linked(target, body["key"].as_str().unwrap_or("")) else { return WebReply::error(404, "No such setting here.") };
-                let picked = body["clause"].as_u64().and_then(|i| usize::try_from(i).ok()).and_then(|ci| {
-                    if self.inactive_when_holds(&linked[0], target).is_some() {
-                        return None;
+                let col_check = if let Some(c) = body.get("col").filter(|c| !c.is_null()) {
+                    match self.col_from_json(c) {
+                        Some(col) if !col.editable() => Err((409, "The base file is read-only and never changed.")),
+                        Some(col) if col.src == target_src && col.section == target => Ok(()),
+                        _ => Err((400, "This file has no such column.")),
                     }
-                    self.grey_lines(&linked[0], target, menu).into_iter().filter(|l| l.is_rule).nth(ci).and_then(|l| l.activate)
-                });
-                let Some((sec, slot, unlock, name, label)) = picked.or_else(|| self.activate_rule(&linked[0], target, menu)) else {
-                    self.status = "Nothing to activate here: the camera does not grey this setting out now, or not in this menu's modes.".to_string();
-                    return WebReply::error(409, &self.status);
+                } else {
+                    Ok(())
                 };
-                if !self.editable() {
-                    return WebReply::error(409, &self.view_only_why(true));
-                }
-                if let Some(why) = self.apply(vec![Action::Set(sec, slot, unlock)]) {
-                    return WebReply::error(409, &why);
-                }
-                self.status = format!("{name} set to {label} {from}");
-                WebReply::json(json!({ "ok": true }))
+                self.with_active_src(target_src, |app| {
+                    if let Err((status, why)) = col_check {
+                        return WebReply::error(status, why);
+                    }
+                    let key = body["key"].as_str().unwrap_or("");
+                    let Some(linked) = menu.and_then(|m| app.web_linked_in(target, Some(m), key)).or_else(|| app.web_linked(target, key)) else {
+                        return WebReply::error(404, "No such setting here.");
+                    };
+                    if !app.editable() {
+                        return WebReply::error(409, &app.view_only_why(true));
+                    }
+                    let clause_arg = body.get("clause").filter(|v| !v.is_null());
+                    let picked = match clause_arg {
+                        Some(v) => {
+                            let Some(ci) = v.as_u64().and_then(|i| usize::try_from(i).ok()) else {
+                                return WebReply::error(400, "Clause must be a non-negative integer.");
+                            };
+                            app.active_grey_rules(&linked[0], target, menu).get(ci).and_then(|l| l.activate.clone())
+                        }
+                        None => app.activate_rule(&linked[0], target, menu),
+                    };
+                    let Some((sec, slot, unlock, name, label)) = picked else {
+                        app.status = "Nothing to activate here: the camera does not grey this setting out now, or not in this menu's modes.".to_string();
+                        return WebReply::error(409, &app.status);
+                    };
+                    if let Some(why) = app.activate_blocked_why(sec, slot, unlock) {
+                        app.status = why.clone();
+                        return WebReply::error(409, &why);
+                    }
+                    match app.web_untick_apply(vec![Action::Set(sec, slot, unlock)], body) {
+                        Ok(()) => {}
+                        Err(Ok(ask)) => return WebReply::json(json!({ "ask": ask })),
+                        Err(Err(why)) => return WebReply::error(409, &why),
+                    }
+                    app.status = app.with_moved(format!("{name} set to {label} {from}"));
+                    WebReply::json(json!({ "ok": true }))
+                })
             }
             "undo" | "redo" => self.web_answer_undo_redo(action == "undo"),
             "changes" => WebReply::json(self.web_changes()),
@@ -221,12 +250,12 @@ impl App {
     }
 
     fn web_answer_undo_redo(&mut self, undo: bool) -> WebReply {
-        let src_opt = if undo { self.undo.last() } else { self.redo.last() }.map(|e| e.src);
-        if let Some(src) = src_opt {
-            if !self.editable_src(src) {
-                return WebReply::error(409, &self.with_active_src(src, |a| a.view_only_why(true)));
-            }
+        let stack = if undo { &self.undo } else { &self.redo };
+        if let Some(pos) = stack.iter().rposition(|e| self.editable_src(e.src)) {
+            let _ = pos;
             if undo { self.undo(); } else { self.redo(); }
+        } else if let Some(src) = stack.last().map(|e| e.src) {
+            return WebReply::error(409, &self.with_active_src(src, |a| a.view_only_why(true)));
         } else if !self.editable() && !self.editable_src(Src::B) {
             return WebReply::error(409, &self.view_only_why(true));
         }
@@ -346,7 +375,18 @@ impl App {
                     return WebReply::error(409, if src == Src::B { "No file B is open." } else { "No file A is open." });
                 }
                 let modes: Vec<String> = match body["modes"].as_array() {
-                    Some(arr) => arr.iter().filter_map(Value::as_str).filter(|m| self.menu_named(m).is_some()).map(str::to_string).collect(),
+                    Some(arr) => {
+                        if arr.len() > Self::MAX_WEB_MODES {
+                            return WebReply::error(400, "Too many modes requested at once.");
+                        }
+                        let mut out = Vec::with_capacity(arr.len());
+                        for m in arr.iter().filter_map(Value::as_str).filter(|m| self.menu_named(m).is_some()) {
+                            if !out.iter().any(|x| x == m) {
+                                out.push(m.to_string());
+                            }
+                        }
+                        out
+                    }
                     None => self.menus().iter().map(|m| m.name.clone()).collect(),
                 };
                 let set_options = self.mode_set_options(src);
@@ -369,9 +409,16 @@ impl App {
                 if target >= self.n_sections_for(src) {
                     return WebReply::error(400, "This file has no such set.");
                 }
-                let cell_menu = body["mode"].as_str().filter(|m| self.menu_named(m).is_some()).or(menu);
+                let explicit_mode = body["mode"].as_str().filter(|m| self.menu_named(m).is_some());
+                let cell_menu = explicit_mode.or(menu);
+                let key = body["key"].as_str().unwrap_or("");
                 self.with_active_src(src, |app| {
-                    let Some(linked) = app.web_linked(target, body["key"].as_str().unwrap_or("")) else { return WebReply::error(404, "No such setting here.") };
+                    let bind = if explicit_mode.is_some() { Bind::Menu } else { app.bind_for(target) };
+                    let Some(linked) = cell_menu
+                        .and_then(|m| app.web_linked_in_bind(target, Some(m), &bind, key))
+                        .or_else(|| app.web_linked(target, key)) else {
+                            return WebReply::error(404, "No such setting here.");
+                        };
                     WebReply::json(json!({ "row": app.web_row_in(target, cell_menu, &linked) }))
                 })
             }
@@ -410,18 +457,46 @@ impl App {
                 _ => return WebReply::error(400, "No such saved Memory slot here."),
             },
         };
-        let modes: Vec<String> = body["modes"].as_array()
-            .map(|a| a.iter().filter_map(Value::as_str).filter(|m| self.menu_named(m).is_some()).map(str::to_string).collect())
-            .filter(|v: &Vec<String>| !v.is_empty())
-            .unwrap_or_else(|| self.menus().iter().map(|m| m.name.clone()).collect());
+        let modes: Vec<String> = match body["modes"].as_array() {
+            Some(arr) => {
+                if arr.len() > Self::MAX_WEB_MODES {
+                    return WebReply::error(400, "Too many modes requested at once.");
+                }
+                let mut out = Vec::with_capacity(arr.len());
+                for m in arr.iter().filter_map(Value::as_str).filter(|m| self.menu_named(m).is_some()) {
+                    if !out.iter().any(|x| x == m) {
+                        out.push(m.to_string());
+                    }
+                }
+                if out.is_empty() {
+                    self.menus().iter().map(|m| m.name.clone()).collect()
+                } else {
+                    out
+                }
+            }
+            None => self.menus().iter().map(|m| m.name.clone()).collect(),
+        };
         let all_union = self.live_mode_union_rows(&BarKey::All, "", &modes, slot);
         let chosen: Vec<&Row> = if body["all"].as_bool() == Some(true) {
             all_union.iter().collect()
         } else if let Some(keys) = body["keys"].as_array() {
+            if keys.len() > Self::MAX_WEB_KEYS {
+                return WebReply::error(400, "Too many settings requested at once.");
+            }
+            let mut by_key: std::collections::HashMap<&str, &Row> = std::collections::HashMap::with_capacity(all_union.len());
+            for row in &all_union {
+                for s in &row.2 {
+                    by_key.entry(s.key.as_str()).or_insert(row);
+                }
+            }
             let mut out = Vec::new();
+            let mut seen_keys = std::collections::HashSet::with_capacity(keys.len());
             for k in keys.iter().filter_map(Value::as_str) {
-                match all_union.iter().find(|(_, _, l)| l.iter().any(|s| s.key == k)) {
-                    Some(r) => out.push(r),
+                if !seen_keys.insert(k) {
+                    continue;
+                }
+                match by_key.get(k) {
+                    Some(&r) => out.push(r),
                     None => return WebReply::error(404, "No such setting here."),
                 }
             }
@@ -446,6 +521,12 @@ impl App {
             actions.extend(row_acts);
             if name.is_empty() { name.clone_from(&linked[0].name); }
         }
+        if bulk {
+            if let Some(to_sec) = self.mode_section_for(src, to_mode, slot) {
+                let mode_idx = self.menus().iter().position(|m| m.name == to_mode);
+                self.pin_families_for(None, Col::with_mode(src, to_sec, mode_idx), &mut actions);
+            }
+        }
         let left = self.copy_skipped.get();
         match self.web_untick_apply_for_copy(actions, body) {
             Ok(()) => {}
@@ -464,7 +545,19 @@ impl App {
     fn web_answer_copy(&mut self, single: bool, menu: Option<&str>, body: &Value, from: &str) -> WebReply {
         let to = &body["to"];
         let dsts: Option<Vec<Col>> = if to.get(0).is_some_and(Value::is_array) {
-            to.as_array().and_then(|l| l.iter().map(|v| self.col_from_json(v)).collect())
+            let Some(arr) = to.as_array() else { unreachable!() };
+            if arr.len() > Self::MAX_WEB_COLS {
+                return WebReply::error(400, "Too many columns requested at once.");
+            }
+            let mut out = Vec::with_capacity(arr.len());
+            let mut bad = false;
+            for v in arr {
+                match self.col_from_json(v) {
+                    Some(c) => if !out.contains(&c) { out.push(c); },
+                    None => { bad = true; break; }
+                }
+            }
+            if bad { None } else { Some(out) }
         } else {
             self.col_from_json(to).map(|c| vec![c])
         };
@@ -485,7 +578,20 @@ impl App {
         } else if copy_all {
             Vec::new()
         } else {
-            body["keys"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default()
+            let Some(arr) = body["keys"].as_array() else {
+                return WebReply::error(400, "Name rows to copy.");
+            };
+            if arr.len() > Self::MAX_WEB_KEYS {
+                return WebReply::error(400, "Too many settings requested at once.");
+            }
+            let mut dedup = Vec::with_capacity(arr.len());
+            let mut seen = std::collections::HashSet::with_capacity(arr.len());
+            for k in arr.iter().filter_map(Value::as_str) {
+                if seen.insert(k) {
+                    dedup.push(k);
+                }
+            }
+            dedup
         };
         let copy_cols: Vec<Col> = std::iter::once(src).chain(dsts.iter().copied()).collect();
         let copy_menu = (!Self::any_mode_col(&copy_cols)).then_some(menu).flatten();
@@ -501,13 +607,21 @@ impl App {
         if copy_all {
             chosen.extend(all_in_menu.iter());
         } else {
+            let mut by_key: std::collections::HashMap<&str, &Row> = std::collections::HashMap::with_capacity(shown.len() + rows.len());
+            let mut by_copy: std::collections::HashMap<&str, &Row> = std::collections::HashMap::new();
+            let any_mode = Self::any_mode_col(&copy_cols);
+            for row in shown.iter().chain(rows.iter()) {
+                for s in &row.2 {
+                    by_key.entry(s.key.as_str()).or_insert(row);
+                    if any_mode {
+                        for ck in &s.copies {
+                            by_copy.entry(ck.as_str()).or_insert(row);
+                        }
+                    }
+                }
+            }
             for key in &keys {
-                let row = shown.iter().chain(rows.iter()).find(|(_, _, l)| l.iter().any(|s| s.key == *key))
-                    .or_else(|| {
-                        Self::any_mode_col(&copy_cols).then(|| {
-                            shown.iter().chain(rows.iter()).find(|(_, _, l)| l.iter().any(|s| s.copies.iter().any(|ck| ck == *key)))
-                        }).flatten()
-                    });
+                let row = by_key.get(*key).copied().or_else(|| any_mode.then(|| by_copy.get(*key).copied()).flatten());
                 match row {
                     Some(row) => chosen.push(row),
                     None => return WebReply::error(404, "No such setting here."),
@@ -638,6 +752,9 @@ impl App {
             }
             "camera_search" => { self.start_job(JobKind::Discover, None); cards(self) }
             "camera_net_check" => {
+                if self.net_check.is_some() || self.camera_job.is_some() {
+                    return WebReply::error(409, "A camera or network check is already running.");
+                }
                 if self.prefs.link != "network" { return WebReply::error(400, "Switch connection method to Network first."); }
                 if self.prefs.camera_ip.trim().is_empty() { return WebReply::error(400, "No camera IP address is set yet."); }
                 self.start_net_check(self.prefs.camera_ip.clone());
@@ -950,20 +1067,21 @@ impl App {
                 if !self.editable() || !self.allow_raw_edits {
                     return WebReply::error(409, "Raw edits are off: tick Allow raw edits on the Unmapped records page (Expert mode).");
                 }
-                let Some(size) = self.doc.as_ref().and_then(|d| d.edited.sections.get(target)?.get(id)).map(|r| (r.as_int(), r.elem_size)) else {
+                let Some(rec) = self.doc.as_ref().and_then(|d| d.edited.sections.get(target)?.get(id)).cloned() else {
                     return WebReply::error(404, "This set has no such record.");
                 };
                 if self.schema.find(target != 0, id).is_some() {
                     return WebReply::error(400, "This record is mapped: change it as its setting.");
                 }
-                if size.0.is_none() {
+                if rec.as_int().is_none() {
                     return WebReply::error(400, "This record does not hold one number, so it cannot be changed here.");
+                }
+                let mut probe = rec.clone();
+                if probe.put(None, v).is_err() || probe.as_int() != Some(v) {
+                    return WebReply::error(400, &format!("{v} does not fit record 0x{id:04x} ({} byte(s)).", rec.elem_size));
                 }
                 if let Some(why) = self.apply(vec![Action::Set(target, (id, None), v)]) {
                     return WebReply::error(409, &why);
-                }
-                if self.doc.as_ref().and_then(|d| d.value(target, (id, None))) != Some(v) {
-                    return WebReply::error(400, &format!("{v} does not fit record 0x{id:04x} ({} byte(s)).", size.1));
                 }
                 self.status = format!("Record 0x{id:04x} set to {v} {from}");
                 ok()

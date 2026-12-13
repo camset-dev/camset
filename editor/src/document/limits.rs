@@ -154,6 +154,40 @@ impl App {
         more
     }
 
+    /// Why choosing `v` on `s` in `section` of `src` would fail because a secondary `limit_moves` target cannot be changed.
+    pub(crate) fn limit_move_blocked_why_for(&self, src: Src, section: usize, s: &Setting, v: i64) -> Option<String> {
+        let d = self.doc_for(src)?;
+        let (lower, upper) = self.pair_of(s)?;
+        let st = &self.schema.settings;
+        let (lo, up) = (&st[lower], &st[upper]);
+        if !kept_in(lo, section) || !kept_in(up, section) {
+            return None;
+        }
+        let (moved, chosen, mv) = if s.key == lo.key {
+            let cur_up = d.value(section, up.slot())?;
+            let (pl, pu) = (place(lo, v)?, place(up, cur_up)?);
+            if pl <= pu { return None; }
+            (up, lo, up.values.get(pl)?.0)
+        } else if s.key == up.key {
+            let cur_lo = d.value(section, lo.slot())?;
+            let (pl, pu) = (place(lo, cur_lo)?, place(up, v)?);
+            if pl <= pu { return None; }
+            (lo, up, lo.values.get(pu)?.0)
+        } else {
+            return None;
+        };
+        let why = if !shape_ok_for(&d.edited, section, moved) {
+            "Its record in this file does not have the shape it was mapped with, so the editor cannot change it.".to_string()
+        } else if !self.expert_unlock_edits() && self.locked_for(src, moved, section) {
+            self.locked_why_for(src, moved, section)?.0
+        } else {
+            self.other_system_words_for(src, moved, mv, section)?
+        };
+        let (low_s, high_s) = if moved.at_least.is_some() { (chosen, moved) } else { (moved, chosen) };
+        Some(format!("Not changed: the camera keeps {} at or below {}, so {} would have to move to {} too, and {} cannot be changed here. {why}",
+            low_s.name, high_s.name, moved.name, Self::describe(moved, Some(mv)), moved.name))
+    }
+
     /// Whether a proof showed the camera do move `m` (`moves_it` on the limit chosen past the other), or none tried it.
     fn move_proved(&self, m: &LimitMove) -> bool {
         let chosen = &self.schema.settings[m.chosen];
@@ -179,11 +213,11 @@ impl App {
     }
 
     /// What a row says beside a limit of a pair the camera keeps in order (`at_most`, `at_least`; shown with `copy_note`)
-    /// in set `section`, and its hover: where file A holds the pair out of order there, that it does and how it is put
-    /// back; else what a value past the other does, here as on the camera (`limit_moves`), or, where no proof showed the
-    /// camera do it, that it was not tried. None for any other setting.
-    pub(crate) fn limit_note(&self, s: &Setting, section: usize) -> Option<(String, String)> {
-        let d = self.doc.as_ref()?;
+    /// in set `section` of file `src`, and its hover: where it holds the pair out of order there, that it does and how it
+    /// is put back; else what a value past the other does, here as on the camera (`limit_moves`), or, where no proof
+    /// showed the camera do it, that it was not tried. None for any other setting.
+    pub(crate) fn limit_note_for(&self, src: Src, s: &Setting, section: usize) -> Option<(String, String)> {
+        let d = self.doc_for(src)?;
         let (lower, upper) = self.pair_of(s)?;
         let (lo, up) = (&self.schema.settings[lower], &self.schema.settings[upper]);
         if !kept_in(lo, section) || !kept_in(up, section) {

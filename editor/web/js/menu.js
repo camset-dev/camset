@@ -842,13 +842,23 @@ function groupRows(g, where) {
             el("td", { class: "small weak" }, entry.surface),
             ...entry.cells.map((r) => {
               if (!r) return el("td", { class: "weak", title: "Not present in this mode" }, "—");
-              const shownVal = String(r.label != null ? r.label : r.value);
-              const tip = `${r.name}: ${shownVal}${r.changed ? " (edited)" : ""}${r.editable ? "" : " (locked)"}`;
+              let cur = r;
               const cellBtn = el("button", {
-                class: "ck-cell" + (r.changed ? " changed" : "") + (xp.reveal === r.key ? " focus" : ""),
-                "data-key": r.key, disabled: !r.editable, title: tip,
-                onclick: () => openRowChoiceOrPicker(r, cellBtn),
-              }, shownVal + (r.changed ? " ✏" : ""));
+                class: "ck-cell",
+                "data-key": r.key,
+                onclick: () => openRowChoiceOrPicker(cur, cellBtn),
+              });
+              const applyCell = (nr) => {
+                cur = nr;
+                const sv = String(nr.label != null ? nr.label : nr.value);
+                setText(cellBtn, sv + (nr.changed ? " ✏" : ""));
+                cellBtn.title = `${nr.name}: ${sv}${nr.changed ? " (edited)" : ""}${nr.editable ? "" : " (locked)"}`;
+                cellBtn.disabled = !nr.editable;
+                cellBtn.className = "ck-cell" + (nr.changed ? " changed" : "") + (xp.reveal === nr.key ? " focus" : "");
+                cellBtn._row = nr;
+              };
+              applyCell(r);
+              cellBtn._patchRow = applyCell;
               return el("td", {}, cellBtn);
             }))))));
       }
@@ -981,7 +991,7 @@ function screenBlock(l, g, where, byKey) {
       listBox.replaceChildren(...pane.rows.map((k) => drawRow({ ...byKey.get(k), depth: 0 })));
       listBox.setAttribute("aria-label", `The records the ${label} pane shows`);
       if (focusPane) {
-        const first = listBox.querySelector("select, input, button, [tabindex]");
+        const first = listBox.querySelector("select:not(:disabled), input:not(:disabled), button:not(:disabled), [tabindex]:not([tabindex='-1'])");
         if (first) first.focus();
       }
     };
@@ -1353,7 +1363,15 @@ function openFuncPicker(r, anchor) {
     if (!box.contains(e.target) && e.target !== anchor) closeFuncPicker(false);
   };
   const onKey = (e) => {
-    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeFuncPicker(true); }
+    if (e.key === "Escape") { e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); closeFuncPicker(true); return; }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const opts = [...listEl.querySelectorAll("button.fp-opt:not(:disabled)")];
+      if (!opts.length) return;
+      e.preventDefault();
+      const i = opts.indexOf(document.activeElement);
+      const next = e.key === "ArrowDown" ? (i < 0 ? 0 : (i + 1) % opts.length) : (i <= 0 ? opts.length - 1 : i - 1);
+      opts[next].focus();
+    }
   };
   document.addEventListener("pointerdown", onDown, true);
   document.addEventListener("keydown", onKey, true);
@@ -1449,7 +1467,7 @@ function drawRow(r) {
         type: "checkbox",
         checked: !!sw.separate,
         disabled: !sw.editable,
-        onchange: () => act("set", { target: rowTarget(r), key: sw.key, value: box.checked ? sw.separate_val : sw.shared_val }, null, {
+        onchange: () => act("set", { target: rowTarget(r), key: sw.key, ...(r.col ? { src: r.col[0], col: r.col } : {}), value: box.checked ? sw.separate_val : sw.shared_val }, null, {
           undo: () => { box.checked = !!sw.separate; },
         }),
       });
@@ -1471,7 +1489,7 @@ function drawRow(r) {
         type: "checkbox",
         checked: !!sw.separate,
         disabled: !sw.editable,
-        onchange: () => act("set", { target: rowTarget(r), key: sw.key, value: box.checked ? sw.separate_val : sw.shared_val }, null, {
+        onchange: () => act("set", { target: rowTarget(r), key: sw.key, ...(r.col ? { src: r.col[0], col: r.col } : {}), value: box.checked ? sw.separate_val : sw.shared_val }, null, {
           undo: () => { box.checked = !!sw.separate; },
         }),
       });
@@ -1483,10 +1501,11 @@ function drawRow(r) {
   }
   for (const inact of [r.inactive, ...(r.inactive_extra || [])].filter(Boolean)) {
     under.push(el("div", { class: "weak" }, inact.text, " ",
-      inact.unlock ? el("button", { class: "small", disabled: !!inact.unlock_why, title: inact.unlock_why || undefined, onclick: () => act("activate", {
-        target: rowTarget(r), key: r.key, ...(inact.menu ? { menu: inact.menu } : {}),
-        ...(typeof inact.clause === "number" && inact.clause > 0 ? { clause: inact.clause } : {}),
-      }) }, inact.unlock) : null,
+      inact.unlock ? offButton({ class: "small" }, inact.unlock, () => act("activate", {
+        target: rowTarget(r), key: r.key, ...(r.col ? { src: r.col[0], col: r.col } : {}),
+        ...(inact.menu ? { menu: inact.menu } : {}),
+        ...(typeof inact.clause === "number" ? { clause: inact.clause } : {}),
+      }), inact.unlock_why) : null,
       // a rule of modes none of this menu's: no Activate, and why
       inact.muted ? el("span", { class: "small", "data-muted": "" }, " " + inact.muted) : null,
       // a rule that needs a device on the HDMI socket: the cable is the owner's
@@ -1528,7 +1547,7 @@ function drawRow(r) {
   }
   // where it sits on the camera, as the window's hover says
   if (r.place) name.title = [r.place, name.title || null].filter(Boolean).join("\n");
-  if (r.mymenu_on) name.addEventListener("contextmenu", (e) => { e.preventDefault(); showMyMenu(r, e.clientX, e.clientY); });
+  if (r.mymenu_on && !r.col) name.addEventListener("contextmenu", (e) => { e.preventDefault(); showMyMenu(r, e.clientX, e.clientY); });
   row._row = r;
   return row;
 }
@@ -1713,7 +1732,7 @@ function rowDetail(r) {
   // in a camera's menu a row is titled as the camera draws it there: the setting's full name heads its details
   if (r.full_name) out.push(el("div", { class: "strong", title: "The setting's full name" }, r.full_name));
   // a search's hit in a camera's menu: where it is, and a way there (that menu shown, its tab and group open)
-  if (r.open && r.open.where) {
+  if (r.open && r.open.where && !r.col) {
     out.push(el("div", { class: "small" }, el("a", { href: "#", "data-open": "", title: "Show the camera menu that has this setting, with the setting open",
       onclick: (e) => { e.preventDefault(); openSetting(r.open); } }, `Open in ${r.open.where}`)));
   }
@@ -1732,15 +1751,15 @@ function rowDetail(r) {
     for (const s of (r.subs.rows || []).filter((x) => x.option === r.subs.now || x.changed || x.key === xp.subFocus)) {
       const title = s.option !== r.subs.now ? `The camera shows this choice beside ${s.option} when ${s.option} is chosen; it is shown here as it is edited or was opened.`
         : flat ? "The choice the camera shows beside this option. It is also a row of its own in this group." : "The choice the camera shows beside this option (Right opens it on the camera).";
-      const one = el("div", { class: "grid" + (s.key === xp.subFocus ? " focus" : "") }, drawRow(s));
+      const one = el("div", { class: "grid" + (s.key === xp.subFocus ? " focus" : "") }, drawRow(r.col ? { ...s, col: r.col } : s));
       box.append(el("div", { class: "strong", title }, `For ${s.option}:`), one);
     }
     out.push(box);
   }
   // the pages its options open (Picture Profile's PP1…): the chosen option's link first, the others after it
-  if (r.pages) out.push(pageLinks(r));
+  if (r.pages && !r.col) out.push(pageLinks(r));
   // a sub-choice listed by a search: as on the camera it is beside its row's option, which this opens
-  if (r.beside) {
+  if (r.beside && !r.col) {
     out.push(el("div", { class: "small" }, el("a", { href: "#", title: `As on the camera it is beside ${r.beside.option} of ${r.beside.name}`,
       onclick: (e) => { e.preventDefault(); openSetting({ ...r.beside, key: r.key }); } }, `Open beside ${r.beside.name} > ${r.beside.option}`)));
   }
@@ -1762,12 +1781,12 @@ function rowDetail(r) {
   if (r.hidden_words && tech) out.push(el("div", { class: "weak" }, r.hidden_words));
   if (r.kind === "fixed") out.push(el("div", { class: "weak" }, "Only one value is known for this setting, so it cannot be changed here."));
   if (r.compare_text !== undefined) out.push(el("div", {}, el("span", { class: "weak" }, "Compare file: "), el("span", { class: "cmpval" }, r.compare_text)));
-  if ((tech && r.records) || (recPages && r.record_hex)) {
+  if ((tech && r.records) || (recPages && !r.col && r.record_hex)) {
     out.push(el("div", { class: "meta" },
       tech && r.records ? el("span", { class: "weak" }, r.records) : null,
-      recPages && r.record_hex ? el("button", { class: "small", title: h.record_map, onclick: () => showInMap(r.record_hex) }, "Show in record map") : null));
+      recPages && !r.col && r.record_hex ? el("button", { class: "small", title: h.record_map, onclick: () => showInMap(r.record_hex) }, "Show in record map") : null));
   }
-  if (r.mymenu_on) out.push(el("div", { class: "meta" }, ...myMenuItems(r)));
+  if (r.mymenu_on && !r.col) out.push(el("div", { class: "meta" }, ...myMenuItems(r)));
   return out;
 }
 
@@ -1913,6 +1932,7 @@ function menuPlace(tab) {
  *  the page then shows, and the row there that shows it where that is another's (`open_key`: a copy in its setting's
  *  row). Answers the row (or the sub-choice's box) brought into view, if any. */
 async function openSetting(s) {
+  cmpPickClose();
   const menu = s.open_menu && s.open_menu !== curMenu() ? s.open_menu : null;
   if (menu) view.menu = menu;
   const place = menuPlace(s.open_tab || s.tab);

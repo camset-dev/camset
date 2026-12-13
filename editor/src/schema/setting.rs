@@ -552,7 +552,7 @@ pub struct InactiveRule {
     #[serde(default)]
     pub except: Vec<i64>,
     #[serde(default)]
-    pub unlock: i64,
+    pub unlock: Option<i64>,
     #[serde(default)]
     pub unlock_label: String,
 }
@@ -1002,7 +1002,7 @@ impl Setting {
         if self.never_offered(v).is_some() {
             return Some("the camera's menus never offer this value; the camera may refuse a file holding it".into());
         }
-        if !self.established(v) {
+        if !self.established(v) || self.proved.as_ref().is_some_and(|p| p.is_unverified()) {
             return Some("not checked on the camera yet; the camera may refuse a file holding it".into());
         }
         None

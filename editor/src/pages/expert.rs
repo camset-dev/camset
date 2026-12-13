@@ -140,6 +140,7 @@ impl App {
             let value = match setting.and_then(|i| self.schema.settings.get(i)) {
                 Some(s) if s.text.is_some() => r.text().unwrap_or_default(),
                 Some(s) if s.scalar && s.index.is_none() => Self::describe(s, r.as_int()),
+                Some(s) if !s.scalar && s.index.is_none() => Self::describe_record_elements(s, r).unwrap_or_else(|| r.display_value()),
                 Some(_) => r.display_value(),
                 None => String::new(),
             };

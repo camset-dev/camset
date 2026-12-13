@@ -357,7 +357,11 @@ impl App {
 
         ui.add_space(4.0);
         let v = ui.visuals().clone();
-        egui::CollapsingHeader::new(RichText::new("Mode-Dial Presets — click a slot to see or edit what it changes from Live").small().strong())
+        let slot_heading = match &self.schema.camera.memory_sets {
+            Some(m) if !m.dial.is_empty() => "Mode-Dial Presets — click a slot to see or edit what it changes from Live",
+            _ => "Memory Presets — click a slot to see or edit what it changes from Live",
+        };
+        egui::CollapsingHeader::new(RichText::new(slot_heading).small().strong())
             .id_salt("mem_slot_overview")
             .default_open(true)
             .show(ui, |ui| {
@@ -539,7 +543,7 @@ impl App {
             return actions;
         }
 
-        let all = self.matrix_rows_shared(&self.search, None);
+        let all = self.memory_page_rows_shared(&self.search);
         let kept: Vec<(String, String, Vec<Setting>)> = all.iter().filter(|r| r.2[0].in_sets).cloned().collect();
 
         let (bank_secs, mode_hint) = self.active_bank_sections(&banks, &dial);
@@ -906,7 +910,11 @@ impl App {
     }
 
     /// Whether two sections differ on `s` (combining fraction parts outside Expert mode).
+    /// Settings stored only in memories (`!kept_in(s, 0)`) do not count as differing against Live section `0`.
     pub(crate) fn mem_cols_differ(&self, left_sec: usize, right_sec: usize, s: &Setting) -> bool {
+        if !kept_in(s, left_sec) || !kept_in(s, right_sec) {
+            return false;
+        }
         let (l, r) = (Col::a(left_sec), Col::a(right_sec));
         if let Some((n, d, _)) = self.combined_fraction(s) {
             return (self.col_value(l, &n), self.col_value(l, &d)) != (self.col_value(r, &n), self.col_value(r, &d));

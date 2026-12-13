@@ -475,6 +475,11 @@ pub(crate) mod prefs_tests {
         assert_eq!(snap_to_step(7, -6, 6, 4), 6);
         assert_eq!(snap_to_step(3, 1, 3, 5), 1, "a range shorter than a step holds its bottom only");
         assert_eq!(snap_to_step(3, 0, 10, 0), 3, "a step of 0 counts as 1");
+        assert_eq!(snap_to_step(0, i64::MIN, i64::MAX, 2), 0);
+        assert_eq!(snap_to_step(1, i64::MIN, i64::MAX, 2), 2);
+        assert_eq!(snap_to_step(-1, i64::MIN, i64::MAX, i64::MAX), -1);
+        assert_eq!(snap_to_step(i64::MAX, i64::MIN, i64::MAX, i64::MAX), i64::MAX - 1);
+        assert_eq!(snap_to_step(i64::MIN, i64::MIN, i64::MAX, i64::MAX), i64::MIN);
     }
 
     /// U-39: the window's place is kept with its size, and put back only where it shows on the screen.

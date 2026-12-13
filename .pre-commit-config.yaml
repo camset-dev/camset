@@ -62,7 +62,7 @@ repos:
         entry: python kit/tools/hook.py check-jsonschema --schemafile schemas/scope.schema.json data/scope_template.json
         language: python
         pass_filenames: false
-        files: ^(data/scope_template\.json$|schemas/pass2-scope\.schema\.json$)
+        files: ^(data/scope_template\.json$|schemas/scope\.schema\.json$)
       - id: help-guide-menu-jsonl
         name: every Help Guide menu list line matches its JSON Schema
         entry: python kit/tools/hook.py python kit/tools/check_help_guide_menu.py

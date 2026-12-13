@@ -101,7 +101,11 @@ impl App {
     /// Compact metadata for the inline shared/separate toggle beside a setting controlled by a camera
     /// "Different Set for Still/Mv" (`keeps_apart`) switch, derived purely from the definition.
     pub(crate) fn share_switch_of(&self, s: &Setting, section: usize) -> Option<ShareSwitch> {
-        let d = self.doc.as_ref()?;
+        self.share_switch_of_for(Src::A, s, section)
+    }
+
+    pub(crate) fn share_switch_of_for(&self, src: Src, s: &Setting, section: usize) -> Option<ShareSwitch> {
+        let d = self.doc_for(src)?;
         let def = self.def_of(s);
         let (sw, k, fam, copies) = self.switch_of(def)?;
         if !kept_in(sw, section) || !kept_in(fam, section) {
@@ -116,7 +120,7 @@ impl App {
         let shared_val = sw.offered(self.allow_unobserved).into_iter().map(|(v, _)| v).find(|v| !k.apart.contains(v))
             .or_else(|| sw.values.iter().map(|(v, _)| *v).find(|v| !k.apart.contains(v)))?;
         let next_val = if separate { shared_val } else { separate_val };
-        let editable = self.editable() && self.shape_ok_in(sw, section) && self.locked_why(sw, section).is_none();
+        let editable = self.editable_src(src) && self.shape_ok_for_src(sw, section, src) && self.locked_why_for(src, sw, section).is_none();
         Some(ShareSwitch {
             key: sw.key.clone(),
             slot: sw.slot(),
@@ -147,7 +151,11 @@ impl App {
     /// switch (what changes with an edit here is the copies rule, `copy_note`). None for any other setting, or where
     /// the switch shares the family's values, or the file does not hold it.
     pub(crate) fn apart_note(&self, s: &Setting, section: usize) -> Option<String> {
-        let d = self.doc.as_ref()?;
+        self.apart_note_for(Src::A, s, section)
+    }
+
+    pub(crate) fn apart_note_for(&self, src: Src, s: &Setting, section: usize) -> Option<String> {
+        let d = self.doc_for(src)?;
         let (sw, k, fam, copies) = self.switch_of(s)?;
         let now = d.value(section, sw.slot())?;
         if !kept_in(sw, section) || !kept_in(fam, section) || !k.apart.contains(&now) {
@@ -171,7 +179,7 @@ impl App {
     /// else one of the values offered there (`offered_values`), and never one of another video system than the file's.
     fn takes_value(&self, p: &Setting, v: i64, section: usize) -> bool {
         let offered = match p.range {
-            Some((lo, hi)) => (lo..=hi).contains(&v) && (v - lo) % p.step.unwrap_or(1).max(1) == 0,
+            Some((lo, hi)) => (lo..=hi).contains(&v) && (v as i128 - lo as i128).rem_euclid(p.step.unwrap_or(1).max(1) as i128) == 0,
             None => self.offered_values(p, section).iter().any(|(o, _)| *o == v),
         };
         offered && self.other_system_words(p, v, section).is_none()
@@ -321,31 +329,52 @@ impl App {
                 other => a_acts.push(other),
             }
         }
-        if !a_acts.is_empty() {
-            if let Some(ask) = self.untick_ask(&a_acts) {
+        let (copied, rows_set, skipped) = (self.rows_copied.get(), self.rows_set.borrow().clone(), self.copy_skipped.get());
+        let ask_a = (!a_acts.is_empty()).then(|| self.untick_ask(&a_acts)).flatten();
+        let ask_b = (!b_acts.is_empty()).then(|| {
+            self.rows_copied.set(copied);
+            *self.rows_set.borrow_mut() = rows_set.clone();
+            self.with_active_src(Src::B, |app| app.untick_ask(&b_acts))
+        }).flatten();
+        self.rows_copied.set(copied);
+        *self.rows_set.borrow_mut() = rows_set.clone();
+        self.copy_skipped.set(skipped);
+        match (ask_a, ask_b) {
+            (Some(qa), Some(qb)) => {
+                let (rev_a, rev_b) = (self.doc.as_ref().map_or(0, |d| d.rev), self.doc_for(Src::B).map_or(0, |d| d.rev));
+                self.rows_copied.take();
+                self.rows_set.take();
+                self.copy_skipped.take();
+                self.copy_shown.take();
+                self.untick_pending = Some(UntickPending { src: Src::A, ask: qa, actions: a_acts, rev: rev_a, copied, rows_set: rows_set.clone(), skipped });
+                self.untick_more.push(UntickPending { src: Src::B, ask: qb, actions: b_acts, rev: rev_b, copied, rows_set, skipped: Left::default() });
+                Vec::new()
+            }
+            (Some(qa), None) => {
                 let rev = self.doc.as_ref().map_or(0, |d| d.rev);
                 let (copied, rows_set, skipped) = (self.rows_copied.take(), self.rows_set.take(), self.copy_skipped.take());
                 self.copy_shown.take();
-                self.untick_pending = Some(UntickPending { src: Src::A, ask, actions: a_acts, rev, copied, rows_set, skipped });
-                return b_acts.into_iter().map(|a| Action::For(Src::B, Box::new(a))).collect();
+                self.untick_pending = Some(UntickPending { src: Src::A, ask: qa, actions: a_acts, rev, copied, rows_set, skipped });
+                b_acts.into_iter().map(|a| Action::For(Src::B, Box::new(a))).collect()
             }
-        }
-        if !b_acts.is_empty() {
-            if let Some(ask) = self.with_active_src(Src::B, |app| app.untick_ask(&b_acts)) {
+            (None, Some(qb)) => {
                 let rev = self.doc_for(Src::B).map_or(0, |d| d.rev);
                 let (copied, rows_set, skipped) = (self.rows_copied.take(), self.rows_set.take(), self.copy_skipped.take());
                 self.copy_shown.take();
-                self.untick_pending = Some(UntickPending { src: Src::B, ask, actions: b_acts, rev, copied, rows_set, skipped });
-                return a_acts;
+                self.untick_pending = Some(UntickPending { src: Src::B, ask: qb, actions: b_acts, rev, copied, rows_set, skipped });
+                a_acts
             }
+            (None, None) => a_acts.into_iter().chain(b_acts.into_iter().map(|a| Action::For(Src::B, Box::new(a)))).collect(),
         }
-        a_acts.into_iter().chain(b_acts.into_iter().map(|a| Action::For(Src::B, Box::new(a)))).collect()
     }
 
     pub(crate) fn answer_untick(&mut self, camera: Option<bool>) {
         let Some(p) = self.untick_pending.take() else { return };
         let src = p.src;
         self.with_active_src(src, |app| app.answer_untick_inner(p, camera));
+        if self.untick_pending.is_none() && !self.untick_more.is_empty() {
+            self.untick_pending = Some(self.untick_more.remove(0));
+        }
     }
 
     fn answer_untick_inner(&mut self, p: UntickPending, camera: Option<bool>) {
@@ -1059,6 +1088,48 @@ mod apart_tests {
         let doc_b = app.doc_for(Src::B).unwrap();
         assert_eq!(doc_b.value(0, sw.slot()), Some(off));
         assert_eq!([doc_b.value(0, three[0].slot()), doc_b.value(0, three[1].slot()), doc_b.value(0, three[2].slot())], [Some(0), Some(0), Some(0)]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn multi_file_hold_untick_queues_file_b_and_web_applies_both_without_409() {
+        let (mut app, three, sw, (off, on)) = with_switch(3, 3, 5, true);
+        let bytes = app.doc.as_ref().unwrap().edited.to_bytes();
+        let dir = std::env::temp_dir().join(format!("camset_apart_multi_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path_b = dir.join("CAMSET02.DAT");
+        std::fs::write(&path_b, &bytes).unwrap();
+        app.open_compare(path_b);
+        app.doc_for_mut(Src::B).unwrap().unchecked_ok = true;
+
+        // Desktop: both A and B ask on untick -> A in untick_pending, B queued in untick_more -> drains cleanly.
+        let both = vec![
+            Action::Set(0, sw.slot(), off),
+            Action::For(Src::B, Box::new(Action::Set(0, sw.slot(), off))),
+        ];
+        assert!(app.hold_untick(both.clone()).is_empty());
+        assert_eq!(app.untick_pending.as_ref().map(|p| p.src), Some(Src::A));
+        assert_eq!(app.untick_more.len(), 1);
+        assert_eq!(app.untick_more[0].src, Src::B);
+        app.answer_untick(Some(true));
+        assert_eq!(switch_now(&app, &sw), Some(off));
+        assert_eq!(app.untick_pending.as_ref().map(|p| p.src), Some(Src::B));
+        assert!(app.untick_more.is_empty());
+        app.answer_untick(Some(true));
+        assert!(app.untick_pending.is_none());
+        assert_eq!(app.doc_for(Src::B).unwrap().value(0, sw.slot()), Some(off));
+        assert_eq!(held(&app, &three, 0), [Some(0), Some(0), Some(0)]);
+
+        // Web: reset both A and B back to `on` with diverging copies, then apply both with single upfront ask_rev.
+        app.undo();
+        app.undo();
+        assert_eq!(switch_now(&app, &sw), Some(on));
+        let ask = app.web_untick_apply_for_copy(both.clone(), &json!({})).unwrap_err().unwrap();
+        app.web_untick_apply_for_copy(both, &json!({ "untick": "camera", "ask_rev": ask["rev"] }))
+            .expect("multi-file apply succeeds without ask_rev mismatch 409");
+        assert_eq!(switch_now(&app, &sw), Some(off));
+        assert_eq!(app.doc_for(Src::B).unwrap().value(0, sw.slot()), Some(off));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

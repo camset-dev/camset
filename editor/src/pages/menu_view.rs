@@ -640,6 +640,14 @@ impl App {
         if s.text.is_some() {
             return doc.edited.sections.get(target).and_then(|sec| sec.get(s.id)).and_then(|r| r.text()).unwrap_or_default();
         }
+        if !s.scalar && s.index.is_none() {
+            let desc = Self::describe_in_set(&doc.edited, target, s);
+            let raw = doc.edited.sections.get(target).and_then(|sec| sec.get(s.id)).map(|r| r.display_value());
+            return match raw.filter(|raw| self.show_raw && s.text.is_none() && desc != *raw) {
+                Some(raw) => format!("{desc}  [{raw}]"),
+                None => desc,
+            };
+        }
         let v = doc.value(target, s.slot());
         let desc = Self::describe(s, v);
         match v.filter(|raw| self.show_raw && s.text.is_none() && desc != raw.to_string()) {

@@ -301,6 +301,8 @@ impl App {
             } else {
                 let mut txt = if rec.text.is_some() {
                     self.col_text(col, &rec).unwrap_or_default()
+                } else if !rec.scalar && rec.index.is_none() && val.is_none() {
+                    self.doc_for(src).map_or_else(|| Self::describe(&rec, val), |d0| Self::describe_in_set(&d0.edited, sec, &rec))
                 } else {
                     Self::describe(&rec, val)
                 };

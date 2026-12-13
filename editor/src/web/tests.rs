@@ -10,7 +10,7 @@ fn page_script() -> String {
 /// whatever the answer's status: for a request that should be refused.
 pub(crate) fn answer(app: &mut App, name: &str, body: Value) -> WebReply {
     let (reply, _rx) = mpsc::channel();
-    let r = WebRequest { name: name.into(), body: body.to_string().into_bytes(), file_name: String::new(), discard: false, peer: "test".into(), reply };
+    let r = WebRequest::test_req(name, body.to_string().into_bytes(), "", false, reply);
     app.web_answer(&r)
 }
 
@@ -35,7 +35,7 @@ fn the_page_reads_the_changelog() {
 /// the page sends it (percent-encoded); the answer must be a 200.
 fn ask_upload(app: &mut App, name: &str, bytes: &[u8], file_name: &str) -> Value {
     let (reply, _rx) = mpsc::channel();
-    let r = WebRequest { name: name.into(), body: bytes.to_vec(), file_name: file_name.into(), discard: false, peer: "test".into(), reply };
+    let r = WebRequest::test_req(name, bytes.to_vec(), file_name, false, reply);
     let a = app.web_answer(&r);
     assert_eq!(a.status, 200, "{name}: {}", String::from_utf8_lossy(&a.body));
     serde_json::from_slice(&a.body).unwrap()
@@ -94,7 +94,7 @@ fn columns_and_rows_for_the_page() {
 /// A file the page sends up, answered whatever the answer's status: for an upload that should be refused.
 pub(crate) fn upload(app: &mut App, name: &str, bytes: &[u8], file_name: &str) -> WebReply {
     let (reply, _rx) = mpsc::channel();
-    let r = WebRequest { name: name.into(), body: bytes.to_vec(), file_name: file_name.into(), discard: false, peer: "test".into(), reply };
+    let r = WebRequest::test_req(name, bytes.to_vec(), file_name, false, reply);
     app.web_answer(&r)
 }
 
@@ -614,7 +614,7 @@ fn memories_page_and_recall() {
     // a setting kept in the memories, made to differ in the first memory
     let m = dial[0];
     let s = app.web_memory_rows("").into_iter().map(|r| r.2[0].clone())
-        .find(|s| s.scalar && s.range.is_none() && s.text.is_none() && s.offered(false).len() >= 2 && app.shape_ok_in(s, m) && app.col_value(Col::a(m), s).is_some())
+        .find(|s| s.scalar && s.range.is_none() && s.text.is_none() && s.offered(false).len() >= 2 && app.shape_ok_in(s, m) && app.col_value(Col::a(0), s).is_some() && app.col_value(Col::a(m), s).is_some())
         .unwrap();
     let live = app.col_value(Col::a(0), &s).unwrap();
     let other = s.offered(false).into_iter().map(|(v, _)| v).find(|v| *v != live).unwrap();
@@ -2032,12 +2032,14 @@ fn set_answers_rows_or_the_row_as_it_is() {
     let b = body(&refused);
     assert_eq!((refused.status, &b["error"], &b["value"], &b["row"]["value"]), (400, &json!("Not a value this setting offers."), &json!(other), &json!(other)));
     // a setting that greys others out: those rows come with the change
-    let rule_row = app.settings_in(0, None).find_map(|s| s.inactive_when.clone()).and_then(|rule| {
+    let rule_row = app.settings_in(0, None).find_map(|s| {
+        let rule = s.inactive_when.clone()?;
+        let unlock = rule.unlock?;
         let owner = app.settings_in(0, None).find(|o| o.id == rule.record && o.index.is_none() && o.scalar)?.clone();
-        Some((rule, owner))
+        Some((rule, unlock, owner))
     });
-    if let Some((rule, owner)) = rule_row {
-        let r = answer(&mut app, "set", json!({ "target": 0, "key": owner.key, "value": rule.unlock }));
+    if let Some((rule, unlock, owner)) = rule_row {
+        let r = answer(&mut app, "set", json!({ "target": 0, "key": owner.key, "value": unlock }));
         if r.status == 200 {
             let greyed = app.settings_in(0, None).filter(|s| s.inactive_when.as_ref().is_some_and(|w| w.record == rule.record) && s.name != owner.name).count();
             assert!(body(&r)["rows"].as_array().unwrap().len() > usize::from(greyed > 0), "the greyed rows of {}", owner.name);
@@ -3173,7 +3175,7 @@ mod safety_tests {
             Some((bytes, discard)) => (bytes.to_vec(), "CAMSET09.DAT".to_string(), discard),
             None => (body.to_string().into_bytes(), String::new(), false),
         };
-        let r = WebRequest { name: name.into(), body, file_name, discard, peer: "test".into(), reply };
+        let r = WebRequest::test_req(name, body, &file_name, discard, reply);
         app.web_answer(&r)
     }
 
@@ -3544,7 +3546,7 @@ mod safety_tests {
         let r = request(&mut app, "read", json!({}), None);
         assert_eq!(r.status, 409);
         assert!(said(&r).contains("unsaved-edits prompt"), "{}", said(&r));
-        let r_sample = app.web_answer(&WebRequest { name: "sample".into(), body: b"{}".to_vec(), file_name: String::new(), discard: true, peer: "test".into(), reply: mpsc::channel().0 });
+        let r_sample = app.web_answer(&WebRequest::test_req("sample", b"{}".to_vec(), "", true, mpsc::channel().0));
         assert_eq!(r_sample.status, 409);
         assert!(said(&r_sample).contains("unsaved-edits prompt"), "{}", said(&r_sample));
 
@@ -3634,14 +3636,14 @@ mod odd_file_tests {
                     ("layout", json!({})),
                 ] {
                     let (reply, _rx) = mpsc::channel();
-                    let r = WebRequest { name: name.into(), body: body.to_string().into_bytes(), file_name: String::new(), discard: false, peer: "test".into(), reply };
+                    let r = WebRequest::test_req(name, body.to_string().into_bytes(), "", false, reply);
                     let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { let _ = app.web_answer(&r); }));
                     assert!(ok.is_ok(), "{what}: the page's {name} panicked (section {target})");
                 }
                 for tab in app.schema.tabs.clone() {
                     let (reply, _rx) = mpsc::channel();
                     let body = json!({ "target": target, "tab": tab }).to_string().into_bytes();
-                    let r = WebRequest { name: "tab".into(), body, file_name: String::new(), discard: false, peer: "test".into(), reply };
+                    let r = WebRequest::test_req("tab", body, "", false, reply);
                     let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { let _ = app.web_answer(&r); }));
                     assert!(ok.is_ok(), "{what}: the page's tab {tab} panicked (section {target})");
                 }
@@ -4372,4 +4374,355 @@ fn web_draft_definition_status_and_rev() {
     let j2 = ask(&mut app, "compare", json!({ "cols": [["a", 0], ["b", 0]], "q": s.name, "only_diff": false }));
     let row2 = j2["rows"].as_array().unwrap().iter().find(|r| r["key"] == s.key.as_str()).expect("row");
     assert_ne!(row2["cells"][1]["locked"], json!(true), "B cell unlocked after Web edit_draft for b: {row2}");
+}
+
+#[test]
+fn web_activate_targets_compare_file_b_and_view_only_preserves_status() {
+    let (mut app, dir, user) = crate::test_support::sample_app("web_cmp_b_act", Some(crate::test_support::grey_stub));
+    let put_a = |app: &mut App, id: u16, v: i64| {
+        app.doc.as_mut().unwrap().edited.sections[0].get_mut(id).unwrap().put(None, v).unwrap();
+    };
+    put_a(&mut app, 0x13bf, 0);
+    put_a(&mut app, 584, 2);
+    let mut b = app.doc.as_ref().unwrap().original.clone();
+    b.sections[0].get_mut(0x13bf).unwrap().put(None, 0).unwrap();
+    b.sections[0].get_mut(584).unwrap().put(None, 2).unwrap();
+    app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
+
+    assert_eq!(answer(&mut app, "activate", json!({
+        "target": 0, "key": "global:0x02ff", "menu": "S&Q", "src": "base", "col": ["base", 0, null]
+    })).status, 409);
+
+    let res_b = answer(&mut app, "activate", json!({
+        "target": 0, "key": "global:0x02ff", "menu": "S&Q", "src": "b", "col": ["b", 0, null]
+    }));
+    assert_eq!(res_b.status, 200, "{}", String::from_utf8_lossy(&res_b.body));
+    assert_eq!(app.compare.as_ref().unwrap().value(0, (584, None)), Some(4));
+    assert_eq!(app.doc.as_ref().unwrap().value(0, (584, None)), Some(2));
+
+    app.schema.provenance = Some(camset_editor::schema::Provenance {
+        evidence_tier: "unverified".into(),
+        ..Default::default()
+    });
+    for x in &mut app.schema.settings {
+        if let Some(p) = &mut x.proved {
+            p.evidence_tier = Some("unverified".into());
+        }
+    }
+    app.schema_gen += 1;
+    app.status = "Prior status".into();
+    let ro = answer(&mut app, "activate", json!({ "target": 0, "key": "global:0x02ff", "menu": "S&Q" }));
+    assert_eq!(ro.status, 409);
+    let err = body(&ro)["error"].as_str().unwrap_or("").to_string();
+    assert!(err.starts_with("View only"), "unexpected error: {err}");
+    assert_eq!(app.status, err);
+    crate::test_support::done(&dir, &user);
+}
+
+#[test]
+fn movie_menu_per_mode_copies_evaluate_and_activate_movie_copy_blocker() {
+    let (mut app, dir, user) = crate::test_support::sample_app("web_mode_copy_grey", None);
+    crate::copies_tests::as_opened(&mut app, |c| {
+        c.sections[0].get_mut(0x13bf).unwrap().put(None, 0).unwrap();
+        c.sections[0].get_mut(0x052b).unwrap().put(Some(0), 1).unwrap();
+        c.sections[0].get_mut(0x0557).unwrap().put(Some(0), 11).unwrap();
+    });
+
+    let linked_movie = app.web_linked_in(0, Some("Movie"), "global:0x05af[0]").unwrap();
+    let row_movie = app.web_row_in(0, Some("Movie"), &linked_movie);
+    assert!(row_movie["inactive"]["text"].as_str().is_some_and(|t| t.contains("Gamma")), "movie row should inherit grey: {row_movie}");
+
+    let linked_still = app.web_linked_in(0, Some("Still"), "global:0x05af[0]").unwrap();
+    let row_still = app.web_row_in(0, Some("Still"), &linked_still);
+    assert!(row_still["inactive"].is_null(), "still menu sees Stills Gamma (not grey): {row_still}");
+
+    let act = answer(&mut app, "activate", json!({
+        "target": 0, "key": row_movie["key"].as_str().unwrap(), "menu": "Movie"
+    }));
+    assert_eq!(act.status, 200, "{}", String::from_utf8_lossy(&act.body));
+    assert_eq!(app.doc.as_ref().unwrap().value(0, (0x0557, Some(0))), Some(0));
+    assert_eq!(app.doc.as_ref().unwrap().value(0, (0x052b, Some(0))), Some(1));
+
+    let set_res = ask(&mut app, "set", json!({
+        "target": 0, "key": "global:0x0557[0]", "value": 11, "menu": "Movie"
+    }));
+    let refreshed = set_res["rows"].as_array().unwrap().iter()
+        .find(|r| r["key"] == row_movie["key"])
+        .expect("Black Gamma Level (movie) refreshed when Gamma (movie) changes");
+    assert!(refreshed["inactive"]["text"].as_str().is_some_and(|t| t.contains("Gamma")));
+    crate::test_support::done(&dir, &user);
+}
+
+#[test]
+fn activate_blocked_why_and_best_conjunct_selection() {
+    let mut app = App::new(vec![], Prefs::default());
+    ask_upload(&mut app, "open", &crate::write::safety_tests::with_video_system(0).to_bytes(), "ntsc_act.DAT");
+    for s in app.schema.settings.iter_mut().filter(|s| s.key == "global:0x02ff") {
+        s.inactive_when = None;
+        s.inactive_if = None;
+        s.option_inactive.clear();
+        s.inactive_rules = vec![
+            serde_json::from_value(json!({
+                "all": [
+                    { "record": 584, "name": "S&Q Frame Rate", "values": [2], "unlock": 5, "unlock_label": "50fps" },
+                    { "record": 1180, "name": "HDMI Info. Display", "values": [0], "unlock": 1, "unlock_label": "Off" }
+                ],
+                "family": ["S&Q"]
+            })).unwrap(),
+            serde_json::from_value(json!({
+                "all": [
+                    { "record": 584, "name": "S&Q Frame Rate", "values": [2], "unlock": 5, "unlock_label": "50fps" }
+                ],
+                "family": ["S&Q"]
+            })).unwrap(),
+        ];
+    }
+    app.schema_gen += 1;
+    crate::copies_tests::as_opened(&mut app, |c| {
+        c.sections[0].get_mut(0x13bf).unwrap().put(None, 0).unwrap();
+        c.sections[0].get_mut(584).unwrap().put(None, 2).unwrap();
+        c.sections[0].get_mut(1180).unwrap().put(None, 0).unwrap();
+    });
+
+    let tab = ask(&mut app, "tab", json!({ "target": 0, "tab": "Shooting", "menu": "S&Q" }));
+    let z = tab["groups"].as_array().unwrap().iter()
+        .flat_map(|g| g["rows"].as_array().unwrap().iter())
+        .find(|r| r["key"] == "global:0x02ff").cloned().unwrap();
+    assert_eq!(z["inactive"]["unlock"], "Activate (set HDMI Info. Display to Off)");
+    assert!(z["inactive"]["unlock_why"].is_null());
+    assert!(z["inactive_extra"][0]["unlock_why"].as_str().is_some_and(|w| w.contains("PAL")), "{}", z["inactive_extra"]);
+
+    let res = answer(&mut app, "activate", json!({ "target": 0, "key": "global:0x02ff", "menu": "S&Q", "clause": 1 }));
+    assert_eq!(res.status, 409);
+    assert!(body(&res)["error"].as_str().unwrap_or("").contains("PAL"));
+}
+
+#[test]
+fn web_activate_stale_clause_does_not_fall_back_to_clause_zero() {
+    let (mut app, dir, user) = crate::test_support::sample_app("web_stale_clause", Some(crate::test_support::grey_stub));
+    for s in app.schema.settings.iter_mut().filter(|s| s.key == "global:0x02ff") {
+        s.inactive_when = serde_json::from_value(json!({
+            "record": 1180, "name": "HDMI Info. Display", "values": [0], "unlock": 1, "unlock_label": "Off"
+        })).unwrap();
+    }
+    app.schema_gen += 1;
+    crate::copies_tests::as_opened(&mut app, |c| {
+        c.sections[0].get_mut(0x13bf).unwrap().put(None, 0).unwrap();
+        c.sections[0].get_mut(1180).unwrap().put(None, 0).unwrap();
+        c.sections[0].get_mut(584).unwrap().put(None, 4).unwrap();
+    });
+
+    let stale = answer(&mut app, "activate", json!({ "target": 0, "key": "global:0x02ff", "menu": "S&Q", "clause": 1 }));
+    assert_eq!(stale.status, 409);
+    assert_eq!(app.doc.as_ref().unwrap().value(0, (1180, None)), Some(0));
+    crate::test_support::done(&dir, &user);
+}
+
+#[test]
+fn web_wave1_compare_mode_cell_set_memories_and_primary_guards() {
+    use camset_editor::camset::{Record, Section};
+    use camset_editor::ftpset::FtpSource;
+
+    let mut app = App::new(vec![], Prefs::default());
+    app.open_sample();
+    app.prefs.expert = true;
+
+    // 1. Memories API includes area == "set" (e.g. set:0x0b8d).
+    let mem = ask(&mut app, "memories", json!({ "only_diff": false }));
+    let has_set_area = mem["groups"].as_array().unwrap().iter()
+        .flat_map(|g| g["rows"].as_array().unwrap())
+        .any(|r| r["key"] == "set:0x0b8d");
+    assert!(has_set_area, "expected set:0x0b8d in web memories");
+
+    // 2. compare_cell and web_set respect col[2] mode copy on File B (outside Expert mode_copies), and File B cells carry copy_note.
+    app.prefs.expert = false;
+    let (b_bytes, _, _) = changed_sample(&app);
+    ask_upload(&mut app, "open_b", &b_bytes, "wave1_B.DAT");
+    let (copy_key, mode_name) = app.schema.settings.iter().find_map(|s| {
+        if !(s.area == "global" && s.scalar && s.text.is_none() && !s.copies.is_empty() && s.offered(false).len() >= 2 && !app.locked(s, 0)) {
+            return None;
+        }
+        let m = app.menus().iter().find(|m| {
+            app.copy_for_menu(s, &m.name).is_some_and(|c| c.key != s.key && !app.locked(c, 0) && c.offered(false).len() >= 2)
+        })?;
+        Some((s.key.clone(), m.name.clone()))
+    }).expect("setting with unlocked distinct per-menu copy");
+    let mode_cell = ask(&mut app, "compare_cell", json!({ "target": 0, "key": copy_key, "src": "b", "mode": mode_name }));
+    let mode_row_key = mode_cell["row"]["key"].as_str().unwrap().to_string();
+    assert_ne!(mode_row_key, copy_key, "compare_cell resolves mode copy");
+    let mode_cur = mode_cell["row"]["value"].as_i64().unwrap();
+    let mode_alt = mode_cell["row"]["options"].as_array().unwrap().iter()
+        .filter_map(|o| o[0].as_i64())
+        .find(|&v| v != mode_cur).unwrap();
+    let set_mode_b = ask(&mut app, "set", json!({ "target": 0, "key": mode_row_key, "value": mode_alt, "col": ["b", 0, mode_name] }));
+    assert_eq!(set_mode_b["row"]["value"], json!(mode_alt));
+    app.prefs.expert = true;
+
+    // File B cell in compare JSON includes copy_note in `why` when a copy rule applies.
+    let cmp_b = ask(&mut app, "compare", json!({ "cols": [["a", 0], ["b", 0]], "only_diff": false }));
+    let mode_s = app.schema.settings.iter().find(|s| s.key == mode_row_key).unwrap().clone();
+    let expected_note = app.copy_note_bound_for(Src::B, &mode_s, 0, &Bind::Menu).expect("File B copy_note_bound_for").0;
+    let b_why = cmp_b["rows"].as_array().unwrap().iter()
+        .find(|r| r["key"] == mode_row_key)
+        .and_then(|r| r["cells"][1]["why"].as_str())
+        .expect("File B cell exposes copy_note in why");
+    assert!(b_why.contains(&expected_note), "{b_why:?} missing {expected_note:?}");
+
+    // 3. raw_set pre-check refuses out-of-range without leaving an undo entry.
+    app.allow_raw_edits = true;
+    app.undo.clear();
+    let unm_id = app.doc.as_ref().unwrap().edited.sections[0].records.iter()
+        .find(|r| r.elem_size == 1 && r.count == 1 && app.schema.find(false, r.id).is_none())
+        .unwrap().id;
+    assert_eq!(answer(&mut app, "raw_set", json!({ "target": 0, "id": unm_id, "value": 999_999 })).status, 400);
+    assert!(app.undo.is_empty());
+
+    // 4. ftp_set returns 409 on read-only EncryptedBlob record.
+    let mut ftp_set = test_parse(include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT")).unwrap();
+    ftp_set.sections = vec![Section::new(vec![
+        Record { id: 0x0b98, elem_size: 17, count: 1, value: vec![0; 17] },
+        Record { id: 0x0ba1, elem_size: 257, count: 1, value: vec![0xaa; 257] },
+        Record { id: 0x16f9, elem_size: 257, count: 1, value: vec![0xbb; 257] },
+    ])];
+    app.open_ftp_plain_bytes(PathBuf::from("FTPSET.DAT"), &ftp_set.to_bytes(), FtpSource::Disk).unwrap();
+    assert_eq!(answer(&mut app, "ftp_set", json!({ "server": 0, "record": 0x0ba1, "slot": 0, "text": "x" })).status, 409);
+
+    // 5. activate routes through web_untick_apply and returns {"ask": ...} when activating unticks a keeps_apart switch.
+    let mut act_app = App::new(vec![], Prefs::default());
+    act_app.open_sample();
+    let (sw, apart_v, untick_v, fam_key) = act_app.schema.settings.iter().find_map(|s| {
+        if !(s.area == "global" && s.scalar && !act_app.locked(s, 0)) { return None; }
+        let k = s.keeps_apart.iter().find(|k| k.untick_sets.is_some() && !k.apart.is_empty())?;
+        Some((s.clone(), k.apart[0], k.untick_sets.unwrap(), k.setting.clone()))
+    }).expect("keeps_apart switch with untick_sets");
+    let fam_s = act_app.schema.settings.iter().find(|s| s.key == fam_key).unwrap().clone();
+    let fam_diff = fam_s.offered(false).into_iter().map(|(v, _)| v).find(|&v| v != untick_v).unwrap();
+    crate::copies_tests::as_opened(&mut act_app, |c| {
+        c.sections[0].get_mut(sw.id).unwrap().put(sw.index, apart_v).unwrap();
+        c.sections[0].get_mut(fam_s.id).unwrap().put(fam_s.index, fam_diff).unwrap();
+    });
+    let blocked_key = act_app.schema.settings.iter().find(|s| {
+        s.area == "global" && s.scalar && s.key != sw.key && !act_app.locked(s, 0)
+            && act_app.schema.settings.iter().all(|x| !x.copy_of.as_deref().is_some_and(|k| k == s.key))
+    }).unwrap().key.clone();
+    for s in act_app.schema.settings.iter_mut().filter(|s| s.key == blocked_key) {
+        s.inactive_when = serde_json::from_value(json!({
+            "record": sw.id, "index": sw.index, "name": sw.name, "values": [apart_v], "unlock": untick_v, "unlock_label": "Off"
+        })).unwrap();
+    }
+    act_app.schema_gen += 1;
+    let rep = ask(&mut act_app, "activate", json!({ "target": 0, "key": blocked_key }));
+    assert!(rep.get("ask").is_some(), "activate on keeps_apart switch must prompt with untick ask: {rep}");
+}
+
+#[test]
+fn web_wave2_ftp_peer_gate_throttling_col_cap_and_stale_request_skip() {
+    use camset_editor::ftpset::encrypt_case;
+
+    let mut app = App::new(vec![], Prefs::default());
+    app.open_sample();
+
+    // Simulate LAN web listener active (`everyone: true`).
+    let server = crate::web::server::WebServer::start_with(
+        0,
+        crate::web::server::WebBind::Addr(std::net::IpAddr::from([0, 0, 0, 0])),
+        "ABCD-EFGH",
+        egui::Context::default(),
+    )
+    .unwrap();
+    app.web = Some(server);
+
+    let dat = include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT");
+    let enc = encrypt_case(dat, "right_pw").unwrap();
+    let mut remote_open = WebRequest {
+        name: "open".into(),
+        file_name: "FTPSET.DAT".into(),
+        discard: false,
+        body: enc.clone(),
+        peer: "192.168.1.50".into(),
+        reply: std::sync::mpsc::channel().0,
+        deadline: std::time::Instant::now() + std::time::Duration::from_secs(5),
+        abandoned: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    };
+    let remote_reply = app.web_try_ftp_open(&remote_open).unwrap();
+    assert_eq!(remote_reply.status, 403);
+    assert_eq!(app.web_answer_ftp("ftp_state", "192.168.1.50", &json!({}), "test").status, 403);
+
+    // Loopback peer is allowed even when `everyone` is true.
+    remote_open.peer = "127.0.0.1".into();
+    let local_reply = app.web_try_ftp_open(&remote_open).unwrap();
+    assert_eq!(local_reply.status, 200);
+
+    // 5 wrong unlock attempts trigger 429 cooldown.
+    for _ in 0..5 {
+        assert_eq!(app.web_answer_ftp("ftp_unlock", "127.0.0.1", &json!({ "password": "wrong" }), "test").status, 400);
+    }
+    assert_eq!(app.web_answer_ftp("ftp_unlock", "127.0.0.1", &json!({ "password": "wrong" }), "test").status, 429);
+
+    // `compare` rejects excessive column lists with 400 and deduplicates valid column specs.
+    let too_many_cols: Vec<Value> = (0..100).map(|i| json!(["a", i])).collect();
+    let cmp_err = answer(&mut app, "compare", json!({ "cols": too_many_cols, "only_diff": false }));
+    assert_eq!(cmp_err.status, 400);
+    let dup_cols: Vec<Value> = (0..64).map(|_| json!(["a", 0])).collect();
+    let cmp = ask(&mut app, "compare", json!({ "cols": dup_cols, "only_diff": false }));
+    assert_eq!(cmp["cols"].as_array().unwrap().len(), 1);
+
+    // Stale WebRequest is skipped by web_poll without panicking.
+    let (rtx, rrx) = std::sync::mpsc::channel();
+    let stale_req = WebRequest {
+        name: "state".into(),
+        file_name: String::new(),
+        discard: false,
+        body: vec![],
+        peer: "127.0.0.1".into(),
+        reply: rtx,
+        deadline: std::time::Instant::now() - std::time::Duration::from_secs(1),
+        abandoned: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    };
+    assert!(stale_req.is_stale());
+    let (tx, rx) = std::sync::mpsc::sync_channel(4);
+    if let Some(w) = app.web.as_mut() {
+        w.requests = rx;
+    }
+    tx.send(stale_req).unwrap();
+    app.web_poll(&egui::Context::default());
+    assert!(rrx.try_recv().is_err(), "stale request should be dropped without answering");
+}
+
+#[test]
+fn web_wave3_three_tier_samples_describe_support_and_mixed_unlock() {
+    let mut app = App::new(vec![], Prefs::default());
+    let (verified, mixed, draft) = app.sample_groups_by_tier();
+    assert_eq!((verified.len(), mixed.len(), draft.len()), (2, 1, 13));
+
+    // Verified definition: describe_support is false
+    app.open_sample_by_camera_now("ILCE-1M2", "4.00");
+    let st_v = ask(&mut app, "state", json!({}));
+    assert_eq!(st_v["file"]["badge"]["describe_support"], json!(false));
+
+    // Partly verified (mixed) definition: describe_support is false (known layout) and web_unlock_info sets mixed = true
+    app.open_sample_by_camera_now("ILCE-7RM5", "4.00");
+    let st_m = ask(&mut app, "state", json!({}));
+    assert_eq!(st_m["file"]["badge"]["describe_support"], json!(false));
+    let info_m = app.web_unlock_info(app.doc.as_ref().unwrap()).expect("mixed unlock info present");
+    assert_eq!(info_m["mixed"], json!(true));
+
+    // Unverified Draft definition: describe_support is false (known layout) and web_unlock_info sets mixed = false
+    app.open_sample_by_camera_now("ILCE-1", "4.00");
+    let st_d = ask(&mut app, "state", json!({}));
+    assert_eq!(st_d["file"]["badge"]["describe_support"], json!(false));
+    let info_d = app.web_unlock_info(app.doc.as_ref().unwrap()).expect("draft unlock info present");
+    assert_eq!(info_d["mixed"], json!(false));
+
+    // Foreign/unrecognized layout: describe_support is true
+    let mut foreign = crate::camera::job::test_parse(include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT")).unwrap();
+    let name = b"ILCE-0X0";
+    foreign.header[5..0x15].fill(0);
+    foreign.header[5..5 + name.len()].copy_from_slice(name);
+    let tmp_f = std::env::temp_dir().join(format!("w3_web_foreign_{}.DAT", std::process::id()));
+    std::fs::write(&tmp_f, foreign.to_bytes()).unwrap();
+    app.open(tmp_f.clone());
+    let st_f = ask(&mut app, "state", json!({}));
+    assert_eq!(st_f["file"]["badge"]["describe_support"], json!(true));
+    let _ = std::fs::remove_file(&tmp_f);
 }

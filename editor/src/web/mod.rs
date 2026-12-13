@@ -129,6 +129,9 @@ impl App {
                         println!("  Link:         {}/#code={}", w.url, w.code);
                     }
                     println!("  Access code:  {}", w.code);
+                    if w.everyone {
+                        eprintln!("  Note: listening over plain HTTP on the local network; encrypted FTP files and camera logins stay desktop-only.");
+                    }
                     let _ = std::io::stdout().flush();
                 }
                 self.status = format!("{WEB_ON} {}", w.url);
@@ -161,6 +164,9 @@ impl App {
         let Some(w) = &self.web else { return };
         let requests: Vec<WebRequest> = w.requests.try_iter().collect();
         for r in requests {
+            if r.is_stale() {
+                continue;
+            }
             let reply = self.web_answer(&r);
             if let Some(w) = &mut self.web {
                 w.last = Some((r.peer.clone(), local_stamp()));
@@ -281,7 +287,7 @@ impl App {
             return (0..n).collect();
         }
         let mut v: Vec<usize> = std::iter::once(0)
-            .chain(self.schema.camera.dial().iter().copied().filter(|s| *s >= 1 && *s < n))
+            .chain(self.dial_sets_up_to(n))
             .chain(self.menus().iter().flat_map(|m| self.menu_sets(Some(&m.name))).filter(|s| *s < n))
             .collect();
         v.sort_unstable();
@@ -289,7 +295,7 @@ impl App {
         v
     }
 
-    fn web_untick_apply_for_copy(&mut self, actions: Vec<Action>, body: &Value) -> Result<(), Result<Value, String>> {
+    pub(crate) fn web_untick_apply_for_copy(&mut self, actions: Vec<Action>, body: &Value) -> Result<(), Result<Value, String>> {
         if !actions.iter().any(|a| matches!(a, Action::For(Src::B, _))) {
             let plain: Vec<Action> = actions.into_iter().map(|a| match a { Action::For(_, x) => *x, o => o }).collect();
             return self.web_untick_apply(plain, body);
@@ -303,25 +309,45 @@ impl App {
                 other => a.push(other),
             }
         }
-        if !a.is_empty() && !b.is_empty() {
-            if let Err(e) = self.web_untick(&a, body) {
-                self.rows_copied.take();
-                self.rows_set.take();
-                self.copy_skipped.take();
-                return Err(e);
+        let expected_rev = self.ask_rev();
+        let (copied, rows_set, skipped) = (self.rows_copied.get(), self.rows_set.borrow().clone(), self.copy_skipped.get());
+        let clear = |app: &mut Self| {
+            app.rows_copied.take();
+            app.rows_set.take();
+            app.copy_skipped.take();
+        };
+        let plan_a = if !a.is_empty() {
+            match self.web_untick_plan(a, body, Some(&expected_rev)) {
+                Ok(p) => Some(p),
+                Err(e) => {
+                    clear(self);
+                    return Err(e);
+                }
             }
-            if let Err(e) = self.with_active_src(Src::B, |app| app.web_untick(&b, body)) {
-                self.rows_copied.take();
-                self.rows_set.take();
-                self.copy_skipped.take();
-                return Err(e);
+        } else {
+            None
+        };
+        let plan_b = if !b.is_empty() {
+            match self.with_active_src(Src::B, |app| app.web_untick_plan(b, body, Some(&expected_rev))) {
+                Ok(p) => Some(p),
+                Err(e) => {
+                    clear(self);
+                    return Err(e);
+                }
             }
+        } else {
+            None
+        };
+        if let Some(p) = plan_a {
+            self.web_untick_exec(p)?;
         }
-        if !a.is_empty() {
-            self.web_untick_apply(a, body)?;
-        }
-        if !b.is_empty() {
-            self.with_active_src(Src::B, |app| app.web_untick_apply(b, body))?;
+        if let Some(p) = plan_b {
+            if copied.is_some() {
+                self.rows_copied.set(copied);
+                *self.rows_set.borrow_mut() = rows_set;
+                self.copy_skipped.set(skipped);
+            }
+            self.with_active_src(Src::B, |app| app.web_untick_exec(p))?;
         }
         Ok(())
     }
@@ -565,7 +591,7 @@ impl App {
             // file names only ("path" repeats the name, for a page that shows it); open_recent takes the index
             "recent": self.prefs.recent.iter().map(|r| json!({ "name": file_name_of(r), "path": file_name_of(r) })).collect::<Vec<_>>(),
             "schemas": self.defs.list.iter().map(|s| json!({ "model": s.model, "model_words": s.model_words(), "firmwares": s.firmware(), "settings": s.settings.len(),
-                "draft": s.is_unverified_draft(), "status": if s.is_unverified_draft() { "Draft" } else { "Verified" },
+                "draft": s.has_unverified_draft(), "status": if s.is_unverified_draft() { "Draft" } else if s.is_mixed_draft() { "Partly verified" } else { "Verified" },
                 "src": s.origin.path().map(|p| file_name_of(&p.to_string_lossy())).unwrap_or_default(), "active": s.origin == self.schema.origin,
                 "help_refused": s.help_refusals() })).collect::<Vec<_>>(),
             "dirs": { "originals": shown_path(&Self::originals_dir()), "camera": shown_path(&Self::camera_dir()) },
@@ -577,6 +603,7 @@ impl App {
                     "model_words": s.model_words(),
                     "firmware": s.firmware(),
                     "draft": s.is_unverified_draft(),
+                    "partly_verified": s.is_mixed_draft(),
                 })
             }).collect::<Vec<_>>(),
             // the Read card's words, the Read button's hover and how long a read usually takes, the window's
@@ -657,7 +684,9 @@ impl App {
         out["opened"] = json!(self.primary_doc().map(|d| format!("{}:{}", std::process::id(), d.opened)));
         let shown_src = if self.doc.is_some() { Src::A } else { Src::B };
         if self.set_for(shown_src).is_some() {
-            out["all_column_sets"] = json!((0..self.n_sections_for(shown_src)).collect::<Vec<_>>());
+            let n_secs = self.n_sections_for(shown_src);
+            out["n_sections"] = json!(n_secs);
+            out["all_column_sets"] = json!((0..n_secs).collect::<Vec<_>>());
         }
         if let Some(m) = menu {
             out["menus"] = json!(self.menus().iter().map(|x| {
@@ -680,13 +709,23 @@ impl App {
     /// Settings > About's other lines, in the window's words (`about_cards`): the system the editor runs on, whether
     /// the camera link program is there, the licence, the project's pages, and the details Copy details copies.
     fn web_about(&self) -> Value {
-        let supported: Vec<Value> = self.defs.supported_entries().into_iter().map(|(model, firmware, draft, note)| json!({
-            "model": model,
-            "firmware": firmware,
-            "draft": draft,
-            "status": if draft { "Draft" } else { "Verified" },
-            "note": note,
-        })).collect();
+        let mut supported: Vec<Value> = self.defs.in_use().map(|s| {
+            let note = match (&s.origin, s.overrides) {
+                (Origin::User(_), true) => "yours, in place of the built-in one".to_string(),
+                (Origin::User(_), false) => "added by you".to_string(),
+                _ => String::new(),
+            };
+            let draft = s.has_unverified_draft();
+            let status = if s.is_unverified_draft() { "Draft" } else if s.is_mixed_draft() { "Partly verified" } else { "Verified" };
+            json!({
+                "model": s.model_words(),
+                "firmware": s.firmware(),
+                "draft": draft,
+                "status": status,
+                "note": note,
+            })
+        }).collect();
+        supported.sort_by(|a, b| a["model"].as_str().cmp(&b["model"].as_str()).then_with(|| a["firmware"].as_str().cmp(&b["firmware"].as_str())));
         json!({
             "system": format!("System: {}", system_words()),
             "helper": self.helper_words(),
@@ -720,10 +759,13 @@ impl App {
             let held = unlockable.iter().filter(|s| shape_ok(s)).count();
             return Some(json!({
                 "kind": "draft",
+                "mixed": self.schema.is_mixed_draft(),
                 "model": self.schema.model,
                 "firmware": self.schema.firmwares(),
                 "held": held,
                 "total": unlockable.len(),
+                "proved": self.schema.proved(),
+                "all_settings": self.schema.settings.len(),
             }));
         }
         None
@@ -735,11 +777,14 @@ impl App {
         let saved = self.stamp_words(&c.timestamp());
         // the video system the file was saved under, after the firmware, as the window's badge says it
         let (video, video_tip) = video_badge(c);
-        match self.schema.layout(signature).filter(|_| self.schema.camera.knows(c)) {
+        let describe_support = self.schema.layout(signature).filter(|_| self.schema.camera.knows(c) && c.checksums_ok()).is_none();
+        let mut badge = match self.schema.layout(signature).filter(|_| self.schema.camera.knows(c)) {
             _ if !c.checksums_ok() => json!({ "kind": "bad", "text": "⚠ file looks damaged: view only",
                 "tip": format!("{} · saved {saved}\nThe file's checksum does not match what its camera definition says: the file may be damaged, or the definition may not describe it. It is shown, but never edited.", c.model()) }),
             Some(l) if self.schema.is_unverified_draft() => json!({ "kind": "warn", "text": format!("⚠ draft firmware {}{video}", l.firmware),
                 "tip": format!("{} · saved {saved}{video_tip}\nThis firmware is covered by an unverified draft definition (layout {signature}): settings stay view-only unless unlocked with \"Edit draft anyway…\".\n{}", c.model(), l.note_shown(self.expert_tech_details())).trim_end().to_string() }),
+            Some(l) if self.schema.is_mixed_draft() => json!({ "kind": "warn", "text": format!("⚠ partly verified firmware {}{video}", l.firmware),
+                "tip": format!("{} · saved {saved}{video_tip}\nThis firmware is covered by a partly verified definition ({} of {} settings proved on camera; layout {signature}): camera-proved settings can be edited; unverified settings stay view-only unless unlocked with \"Edit draft anyway…\".\n{}", c.model(), self.schema.proved(), self.schema.settings.len(), l.note_shown(self.expert_tech_details())).trim_end().to_string() }),
             Some(l) => json!({ "kind": "ok", "text": format!("✔ firmware {}{video}", l.firmware),
                 "tip": format!("{} · saved {saved}{video_tip}\nThis file's firmware has been checked: every setting is known (layout {signature}).\n{}", c.model(), l.note_shown(self.expert_tech_details())).trim_end().to_string() }),
             None if unchecked_ok => json!({ "kind": "warn", "text": format!("⚠ firmware {} not checked: editing on{video}", c.firmware()),
@@ -748,6 +793,10 @@ impl App {
                 "tip": format!("{}\nSupported so far: {}.", self.foreign_words(&c.model()), self.defs.works_with().join(", ")) }),
             None => json!({ "kind": "bad", "text": format!("⚠ firmware not checked yet: view only{video}"),
                 "tip": format!("{} · saved {saved}{video_tip}\nThis file comes from a firmware the editor has not checked yet (layout {signature}); a firmware update can move or resize settings. Settings are shown, but editing is off so the file cannot be damaged.", c.model()) }),
+        };
+        if let Some(m) = badge.as_object_mut() {
+            m.insert("describe_support".into(), json!(describe_support));
         }
+        badge
     }
 }

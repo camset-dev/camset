@@ -359,7 +359,7 @@ struct App {
     sent_rev: Option<u64>,
     /// A file from disk whose edits the camera's read-back confirmed (its opening, its state, the file sent): while it
     /// stays in that state and nothing else is sent, its edits are on the camera but not saved to it (`edits_on_camera`).
-    on_camera: Option<(u64, u64, PathBuf)>,
+    on_camera: Option<(Src, u64, u64, PathBuf)>,
     /// The question asked before unsaved edits would be lost (`guard`): what happens once they are dealt with.
     unsaved_ask: Option<Replace>,
     /// The next read opens as file B beside the edits ("Compare with what the camera holds"); `run_job` takes it.
@@ -392,8 +392,9 @@ struct App {
     /// each place moved (set, setting index) and the words that say so, for the page's reply and its status line.
     limits_moved: (Vec<(usize, usize)>, Option<String>),
     /// The window's changes held back by the question before a switch that keeps copies apart is unticked
-    /// (`hold_untick`), until it is answered (`untick_window`).
+    /// (`hold_untick`), until it is answered (`untick_window`), plus any queued follow-up prompt.
     untick_pending: Option<UntickPending>,
+    untick_more: Vec<UntickPending>,
     /// The last edit that the next may join (a value being dragged): its file, its slots and when, so a drag is one undo step.
     last_edit: Option<LastEdit>,
     /// When the window's size last changed, while that size is not saved yet (it is once it stays put a second).
@@ -610,6 +611,7 @@ struct App {
     toast: Option<(String, std::time::Instant)>,
     /// The journal of the open file's unsaved edits (`recovery`), kept while they are not saved.
     journal: recovery::Journal,
+    journal_b: recovery::Journal,
     /// Journals an earlier session left (it stopped with edits not saved), offered one at a time, newest first.
     recovered: Vec<recovery::Found>,
     /// Settings > About > Changes: the changelog's window is open.
@@ -628,6 +630,8 @@ struct App {
     ftp_job_servers: Vec<camset_editor::ftpset::LiveFtpServer>,
     /// Uploaded CASE container bytes awaiting an unlock password from the Web UI: `(filename, bytes)`.
     web_ftp_pending: Option<(String, Vec<u8>)>,
+    /// Failed Web FTP unlock attempt counter & timestamp for throttling brute-force guesses.
+    ftp_unlock_fails: (u32, Option<std::time::Instant>),
     /// Last viewport title sent to the OS window (`ViewportCommand::Title`).
     last_title: String,
 }
@@ -715,6 +719,7 @@ impl App {
             rows_set: Default::default(),
             limits_moved: Default::default(),
             untick_pending: None,
+            untick_more: Vec::new(),
             last_edit: None,
             window_changed: None,
             place_to_restore,
@@ -841,6 +846,7 @@ impl App {
             show_log: false,
             toast: None,
             journal: recovery::Journal::new(Self::recovery_dir()),
+            journal_b: recovery::Journal::new(Self::recovery_dir()),
             recovered: recovery::list(&Self::recovery_dir(), &recovery::running),
             show_changes: false,
             ftp_doc: None,
@@ -855,6 +861,7 @@ impl App {
             ftp_job_pw: None,
             ftp_job_servers: Vec::new(),
             web_ftp_pending: None,
+            ftp_unlock_fails: (0, None),
             last_title: window_title(),
         };
         app.web_start_pending = app.prefs.web_at_start || app.web_cli.is_some();
@@ -1058,6 +1065,9 @@ impl App {
                 Some(Err(RecvTimeoutError::Timeout)) => {}
             }
             for r in pending {
+                if r.is_stale() {
+                    continue;
+                }
                 let reply = self.web_answer(&r);
                 if let Some(w) = &mut self.web {
                     w.last = Some((r.peer.clone(), local_stamp()));

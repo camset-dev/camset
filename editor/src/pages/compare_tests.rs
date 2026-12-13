@@ -1603,4 +1603,34 @@ pub(crate) mod memory_settings_tests {
 
         done(&dir, &user);
     }
+
+    #[test]
+    fn mode_pinned_bulk_copy_pins_main_and_memories_include_set_area() {
+        let (mut app, dir, user) = sample_app("cmp_mode_pin", Some(crate::test_support::stub_menus));
+        app.prefs.expert = true;
+
+        // Finding 7: memory_page_rows_shared includes area == "set" settings such as set:0x0b8d.
+        let mrows = app.memory_page_rows_shared("");
+        assert!(mrows.iter().any(|r| r.2.iter().any(|s| s.key == "set:0x0b8d")), "expected set:0x0b8d in Memories");
+
+        // Finding 6: mode-pinned bulk copy (dst.mode.is_some()) pins r.main.slot to the active mode copy's new value.
+        let cur_mode = app.set_mode_in(Src::A, 0).expect("live mode known");
+        let mi = app.menus().iter().position(|m| m.modes.contains(&cur_mode)).unwrap();
+        let menu_name = app.menus()[mi].name.clone();
+        let (main_s, active_copy) = app.schema.settings.iter().find_map(|s| {
+            if !s.copies.is_empty() && s.scalar && s.area == "global" && app.doc.as_ref().unwrap().value(0, s.slot()).is_some() {
+                let c = app.copy_for_menu(s, &menu_name)?.clone();
+                Some((s.clone(), c))
+            } else {
+                None
+            }
+        }).expect("setting with active mode copy");
+        let new_v = active_copy.offered(false).into_iter().map(|(v, _)| v)
+            .find(|&v| Some(v) != app.doc.as_ref().unwrap().value(0, active_copy.slot()))
+            .unwrap();
+        let mut acts = vec![Action::Set(0, active_copy.slot(), new_v)];
+        app.pin_families_for(None, Col::with_mode(Src::A, 0, Some(mi)), &mut acts);
+        assert!(acts.iter().any(|a| matches!(a, Action::Set(0, slot, v) if *slot == main_s.slot() && *v == new_v)));
+        done(&dir, &user);
+    }
 }

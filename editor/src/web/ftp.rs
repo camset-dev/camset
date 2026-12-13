@@ -6,6 +6,8 @@ use camset_editor::ftpset::{
     PASSIVE_CHOICES, ROOT_CERT_CHOICES, SECURE_PROTOCOL_CHOICES,
 };
 
+pub(super) const WEB_FTP_IN_DESKTOP: &str = "Encrypted FTP settings and passwords stay on the computer running the editor (or over a local loopback connection) and are never sent over plain network HTTP.";
+
 fn ftp_field_json(f: &FtpFieldView) -> Value {
     let (kind, max_bytes, sensitive, bytes, populated, raw_hex) = match &f.kind {
         FtpFieldKind::Text { max_bytes, sensitive } => ("text", Some(*max_bytes), *sensitive, None, None, f.raw_hex.as_str()),
@@ -141,10 +143,19 @@ impl App {
         })
     }
 
+    /// True when FTP secrets may be handled for `peer` (desktop/unit test without LAN exposure, or loopback peer).
+    pub(super) fn web_ftp_allowed_for_peer(&self, peer: &str) -> bool {
+        self.web.as_ref().is_none_or(|w| !w.everyone)
+            || peer.parse::<std::net::IpAddr>().is_ok_and(super::server::Gate::is_loopback_ip)
+    }
+
     /// Handle an uploaded `CASE` file before touching `CAMSET` documents; returns `Some(reply)` when handled.
     pub(super) fn web_try_ftp_open(&mut self, r: &WebRequest) -> Option<WebReply> {
         if !is_case_file(&r.body) {
             return None;
+        }
+        if !self.web_ftp_allowed_for_peer(&r.peer) {
+            return Some(WebReply::error(403, WEB_FTP_IN_DESKTOP));
         }
         let raw_name = percent_decode(&r.file_name);
         let name = safe_name(&raw_name);
@@ -152,35 +163,53 @@ impl App {
         if let Some((_, mut prev)) = self.web_ftp_pending.take() {
             wipe_bytes(&mut prev);
         }
+        self.ftp_unlock_fails = (0, None);
         self.web_ftp_pending = Some((name.clone(), r.body.clone()));
         Some(WebReply::json(json!({ "ftp_locked": true, "name": name })))
     }
 
-    pub(super) fn web_answer_ftp(&mut self, action: &str, body: &Value, from: &str) -> WebReply {
+    pub(super) fn web_answer_ftp(&mut self, action: &str, peer: &str, body: &Value, from: &str) -> WebReply {
+        if !self.web_ftp_allowed_for_peer(peer) {
+            return WebReply::error(403, WEB_FTP_IN_DESKTOP);
+        }
         let slot = body["server"].as_u64().unwrap_or(0) as usize;
         match action {
             "ftp_unlock" => {
+                if let (fails, Some(last)) = self.ftp_unlock_fails {
+                    if fails >= 5 && last.elapsed() < std::time::Duration::from_secs(2) {
+                        return WebReply::error(429, "Too many wrong FTP passwords; wait a moment and try again.");
+                    }
+                }
                 let Some(pw) = body["password"].as_str() else {
                     return WebReply::error(400, "Enter the password for the encrypted FTP file.");
                 };
-                let Some((name, bytes)) = self.web_ftp_pending.clone() else {
+                let Some((name, mut bytes)) = self.web_ftp_pending.take() else {
                     return WebReply::error(409, "No encrypted FTP file is waiting to be unlocked.");
                 };
                 match self.unlock_ftp_bytes(PathBuf::from(&name), &bytes, pw, FtpSource::Disk) {
                     Ok(()) => {
-                        if let Some((_, mut pending)) = self.web_ftp_pending.take() {
-                            wipe_bytes(&mut pending);
-                        }
+                        wipe_bytes(&mut bytes);
+                        self.ftp_unlock_fails = (0, None);
                         self.status = format!("{} {from}", self.status);
                         WebReply::json(json!({ "ok": true, "ftp": self.web_ftp_payload(0) }))
                     }
-                    Err(why) => WebReply::error(400, &why),
+                    Err(why) => {
+                        let fails = self.ftp_unlock_fails.0.saturating_add(1);
+                        self.ftp_unlock_fails = (fails, Some(std::time::Instant::now()));
+                        if fails >= 10 {
+                            wipe_bytes(&mut bytes);
+                            return WebReply::error(429, "Too many wrong FTP passwords; open the encrypted FTP file again.");
+                        }
+                        self.web_ftp_pending = Some((name, bytes));
+                        WebReply::error(400, &why)
+                    }
                 }
             }
             "ftp_unlock_cancel" => {
                 if let Some((_, mut pending)) = self.web_ftp_pending.take() {
                     wipe_bytes(&mut pending);
                 }
+                self.ftp_unlock_fails = (0, None);
                 WebReply::json(json!({ "ok": true }))
             }
             "ftp_state" => WebReply::json(self.web_ftp_payload(slot)),
@@ -189,6 +218,17 @@ impl App {
                     return WebReply::error(400, "Name a record number.");
                 };
                 let rec_slot = body["slot"].as_u64().unwrap_or(0) as usize;
+                let Some(ftp) = &self.ftp_doc else {
+                    return WebReply::error(409, "No FTP settings file is open.");
+                };
+                let defs = self.ftp_record_defs(ftp);
+                let ro = (0..ftp.server_count()).flat_map(|i| ftp.server_fields(i, defs).into_iter())
+                    .chain(ftp.general_fields(defs))
+                    .find(|f| f.record_id == record_id && f.slot == rec_slot)
+                    .is_some_and(|f| matches!(f.kind, FtpFieldKind::RawBytes { .. } | FtpFieldKind::EncryptedBlob { .. }));
+                if ro {
+                    return WebReply::error(409, "This FTP field is read-only here.");
+                }
                 let Some(ftp) = &mut self.ftp_doc else {
                     return WebReply::error(409, "No FTP settings file is open.");
                 };

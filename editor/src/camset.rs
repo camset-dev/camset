@@ -339,6 +339,18 @@ impl FileFormat {
         if n < t.kind.width() {
             return Err(format!("the trailer checksum at {} has no room for its {} byte(s)", t.at, t.kind.width()));
         }
+        match (t.over[0], t.over[1]) {
+            (Offset::Start(a), Offset::Start(b)) if a > b => {
+                return Err(format!("trailer checksum sums a reversed range ({} to {})", t.over[0], t.over[1]));
+            }
+            (Offset::End(a), Offset::End(b)) if a < b => {
+                return Err(format!("trailer checksum sums a reversed range ({} to {})", t.over[0], t.over[1]));
+            }
+            (Offset::End(0), _) => {
+                return Err(format!("trailer checksum starts at the end of the file ({})", t.over[0]));
+            }
+            _ => {}
+        }
         if let Offset::End(m) = t.over[1] {
             if m < n {
                 return Err(format!("the trailer checksum at {} lies inside the bytes it sums ({} to {})", t.at, t.over[0], t.over[1]));
@@ -382,8 +394,9 @@ impl FileFormat {
 
     fn decode_firmware(&self, v: &[u8]) -> String {
         match self.firmware.decode {
-            FirmwareKind::MajorMinor => format!("{}.{:02}", v[0], v[1]),
-            FirmwareKind::MajorMinor3 => format!("{}.{:02}", v[0], v[1] as u32 * 10 + v[2] as u32),
+            FirmwareKind::MajorMinor if v.len() >= 2 => format!("{}.{:02}", v[0], v[1]),
+            FirmwareKind::MajorMinor3 if v.len() >= 3 => format!("{}.{:02}", v[0], v[1] as u32 * 10 + v[2] as u32),
+            _ => "0.00".into(),
         }
     }
 
@@ -563,6 +576,9 @@ impl Record {
         }
         let bytes = v.to_le_bytes();
         let n = self.elem_size as usize;
+        if self.value.len() < n {
+            return Err(CamSetError::Truncated(0));
+        }
         self.value[..n].copy_from_slice(&bytes[..n]);
         Ok(())
     }
@@ -854,7 +870,8 @@ impl CamSet {
                     }
                 };
                 feed(self.model().as_bytes());
-                feed(&self.firmware_bytes()[..2]);
+                let fw = self.firmware_bytes();
+                feed(&fw[..fw.len().min(2)]);
                 for s in &self.sections {
                     feed(&(s.records.len() as u32).to_le_bytes());
                     for r in &s.records {
@@ -1410,5 +1427,21 @@ pub(crate) mod tests {
             cases += 2;
         }
         assert!(cases > 5000 || over(), "{cases} cases in {:?}", started.elapsed());
+    }
+
+    #[test]
+    fn set_int_short_buffer_and_reversed_trailer_over_are_rejected() {
+        let mut short = Record { id: 1, elem_size: 4, count: 1, value: vec![0, 0] };
+        assert!(matches!(short.set_int(42), Err(CamSetError::Truncated(_))));
+
+        let mut rev = a1_block_json();
+        rev["trailer_checksum"]["over"] = serde_json::json!(["0x80", "0x40"]);
+        let err = block(rev).unwrap_err();
+        assert!(err.contains("reversed range"), "{err}");
+
+        let mut rev_end = a1_block_json();
+        rev_end["trailer_checksum"]["over"] = serde_json::json!(["end-8", "end-16"]);
+        let err_end = block(rev_end).unwrap_err();
+        assert!(err_end.contains("reversed range"), "{err_end}");
     }
 }

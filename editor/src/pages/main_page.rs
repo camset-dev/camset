@@ -107,9 +107,10 @@ impl App {
         });
     }
 
-    /// Bundled sample cameras split into `(verified, draft)` entries.
-    pub(crate) fn sample_groups(&self) -> (Vec<SampleEntry>, Vec<SampleEntry>) {
+    /// Bundled sample cameras split into `(verified, mixed, draft)` entries.
+    pub(crate) fn sample_groups_by_tier(&self) -> (Vec<SampleEntry>, Vec<SampleEntry>, Vec<SampleEntry>) {
         let mut verified = Vec::new();
+        let mut mixed = Vec::new();
         let mut draft = Vec::new();
         for (i, _) in self.defs.samples() {
             let s = &self.defs.list[i];
@@ -118,12 +119,18 @@ impl App {
                 firmware: s.firmware().to_string(),
                 words: s.model_words(),
             };
-            if s.is_unverified_draft() { draft.push(item); } else { verified.push(item); }
+            if s.is_unverified_draft() {
+                draft.push(item);
+            } else if s.is_mixed_draft() {
+                mixed.push(item);
+            } else {
+                verified.push(item);
+            }
         }
-        (verified, draft)
+        (verified, mixed, draft)
     }
 
-    /// The Sample cameras picker window: bundled scrubbed samples grouped into Verified and Draft (view-only).
+    /// The Sample cameras picker window: bundled scrubbed samples grouped into Verified, Partly verified, and Draft (view-only).
     pub(crate) fn samples_window(&mut self, ctx: &egui::Context) {
         if !self.show_samples { return; }
         let mut shown = true;
@@ -135,8 +142,8 @@ impl App {
                     .color(tone::weak(ui.visuals())),
             ).wrap());
             ui.add_space(8.0);
-            let (verified, draft) = self.sample_groups();
-            if verified.is_empty() && draft.is_empty() {
+            let (verified, mixed, draft) = self.sample_groups_by_tier();
+            if verified.is_empty() && mixed.is_empty() && draft.is_empty() {
                 ui.label("No bundled sample cameras found.");
                 return;
             }
@@ -159,8 +166,34 @@ impl App {
                         }
                     });
                 }
-                if !draft.is_empty() {
+                if !mixed.is_empty() {
                     if !verified.is_empty() {
+                        ui.add_space(10.0);
+                    }
+                    ui.label(RichText::new(format!("Partly verified ({})", mixed.len())).strong());
+                    ui.add(egui::Label::new(
+                        RichText::new("Camera-proved core settings editable right away; remaining unverified settings open view-only until unlocked.")
+                            .small()
+                            .color(tone::weak(ui.visuals())),
+                    ).wrap());
+                    ui.add_space(4.0);
+                    egui::Grid::new("samples_mixed").striped(true).num_columns(3).spacing([14.0, 4.0]).show(ui, |ui| {
+                        for entry in &mixed {
+                            ui.label(&entry.words);
+                            ui.label(RichText::new(format!("fw {}", entry.firmware)).small().color(tone::weak(ui.visuals())));
+                            let btn = as_button(
+                                ui.small_button("Open").on_hover_text("Partly verified definition — proved settings are editable; unverified settings open view-only until unlocked."),
+                                &format!("Open {} (fw {})", entry.words, entry.firmware),
+                            );
+                            if btn.clicked() {
+                                pick = Some((entry.model.clone(), entry.firmware.clone()));
+                            }
+                            ui.end_row();
+                        }
+                    });
+                }
+                if !draft.is_empty() {
+                    if !verified.is_empty() || !mixed.is_empty() {
                         ui.add_space(10.0);
                     }
                     ui.label(RichText::new(format!("Draft — view-only ({})", draft.len())).strong());

@@ -2,10 +2,9 @@ use super::*;
 use serde_json::{json, Value};
 
 impl App {
-    /// The settings the memory sets keep, as the window's Memories page lists them (`matrix_rows`,
-    /// the rows whose setting is in the sets), for a search `q` of the page's own (empty: all).
+    /// The settings the memory sets keep (including `area == "set"` settings stored per slot), for a search `q`.
     pub(super) fn web_memory_rows(&self, q: &str) -> Vec<(String, String, Vec<Setting>)> {
-        self.matrix_rows_for(q.trim(), None).into_iter().filter(|r| r.2[0].in_sets).collect()
+        self.memory_page_rows_shared(q.trim()).iter().filter(|r| r.2[0].in_sets).cloned().collect()
     }
 
     /// The Memories page as the window's (`memories_view`): mode-dial memories, other shooting-mode memory banks,
@@ -158,12 +157,13 @@ impl App {
                 } else {
                     self.memory_differs(c, s)
                 };
+                let (into_live, from_live) = self.arrows_between(live, c, s);
                 let mut cell = json!({
                     "section": m, "text": txt, "value": v, "stored": stored, "differs": differs, "edited": is_ed,
                     "editable": editable && self.cell_editable(c, linked),
                     "why": self.unnamed_why(s, v),
                     "copies": self.copy_note(s, m).map(|(w, _)| w),
-                    "takes": [!self.locked(s, 0), !self.locked(s, m)],
+                    "takes": [into_live, from_live],
                     "into_live": Self::arrow_words(&cam.target_name(m), &cam.target_name(0)),
                     "from_live": Self::arrow_words(&cam.target_name(0), &cam.target_name(m)),
                 });

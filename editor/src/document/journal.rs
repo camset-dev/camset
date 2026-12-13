@@ -17,30 +17,44 @@ impl App {
         }
     }
 
-    /// `journal_tick` at `now`: how long until the next write, while one waits.
+    /// `journal_tick` at `now`: how long until the next write, while one waits (covers both File A and File B).
     pub(crate) fn journal_at(&mut self, now: std::time::Instant) -> Option<std::time::Duration> {
-        let key = self.doc.as_ref().map(|d| (d.opened, d.rev));
+        let wait_a = Self::step_doc_journal(&mut self.journal, self.doc.as_ref(), &self.schema, "", now);
+        let wait_b = Self::step_doc_journal(&mut self.journal_b, self.compare.as_ref(), &self.schema, "b", now);
+        match (wait_a, wait_b) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    }
+
+    fn step_doc_journal(
+        journal: &mut recovery::Journal,
+        doc: Option<&Doc>,
+        schema: &Schema,
+        slot: &str,
+        now: std::time::Instant,
+    ) -> Option<std::time::Duration> {
+        let key = doc.map(|d| (d.opened, d.rev));
         // whether the file has edits, worked out once per state of it
-        let edits = match (key, self.journal.seen) {
+        let edits = match (key, journal.seen) {
             (None, _) => false,
             (Some(k), Some((seen, e))) if k == seen => e,
             (Some(k), _) => {
-                let e = self.unsaved() > 0;
-                self.journal.seen = Some((k, e));
+                let e = doc.is_some_and(|d| d.unsaved() > 0);
+                journal.seen = Some((k, e));
                 e
             }
         };
-        match self.journal.step(now, key.filter(|_| edits)) {
+        match journal.step(now, key.filter(|_| edits)) {
             recovery::Step::Idle => None,
             recovery::Step::Wait(left) => Some(left),
             recovery::Step::Write => {
-                let d = self.doc.as_ref()?;
+                let d = doc?;
                 let (kind, link, read_at, camera_name, serial) = match &d.source {
                     Source::Disk => ("disk", "", "", "", ""),
                     Source::Sample => ("sample", "", "", "", ""),
                     Source::Camera { link, read_at, camera_name, serial } => ("camera", link.as_str(), read_at.as_str(), camera_name.as_str(), serial.as_str()),
                 };
-                let s = &self.schema;
                 let meta = recovery::Meta {
                     source: d.path.display().to_string(),
                     kind: kind.into(),
@@ -51,10 +65,11 @@ impl App {
                     saved: d.saved,
                     edit_anyway: d.unchecked_ok,
                     edit_draft: d.draft_ok,
-                    definition: if s.model.is_empty() { String::new() } else { format!("{} firmware {}", s.model, s.firmware()) },
-                    definition_file: s.origin.path().map(|p| p.display().to_string()).unwrap_or_default(),
+                    definition: if schema.model.is_empty() { String::new() } else { format!("{} firmware {}", schema.model, schema.firmware()) },
+                    definition_file: schema.origin.path().map(|p| p.display().to_string()).unwrap_or_default(),
                     time: local_stamp(),
                     edits: d.unsaved(),
+                    slot: slot.into(),
                     pid: std::process::id(),
                 };
                 // recovered edits whose file as opened was not kept: no copy of it either, so the next start knows that too;
@@ -62,24 +77,27 @@ impl App {
                 let original = (d.recovered == 0).then(|| d.original.to_bytes());
                 let first = (d.recovered == 0 && !Self::same_records(&d.baseline, &d.original)).then(|| d.baseline.to_bytes());
                 let (rev, path, edited) = (d.rev, d.path.clone(), d.edited.to_bytes());
-                self.journal.write(rev, &path, &file_stamp(), edited, original.as_deref().map(|o| (o, first.as_deref())), meta);
+                let stamp = if slot.is_empty() { file_stamp() } else { format!("{}_{}", file_stamp(), slot.to_ascii_uppercase()) };
+                journal.write(rev, &path, &stamp, edited, original.as_deref().map(|o| (o, first.as_deref())), meta);
                 None
             }
         }
     }
 
-    /// The editor quits as it should: its journal goes (it stays when the editor stopped on an error).
+    /// The editor quits as it should: its journals go (they stay when the editor stopped on an error).
     pub(crate) fn end_session(&mut self) {
         if recovery::CRASHED.load(std::sync::atomic::Ordering::SeqCst) {
             self.journal.finish();
+            self.journal_b.finish();
         } else {
             self.journal.close();
+            self.journal_b.close();
         }
     }
 
-    /// Open the edits an earlier session left unsaved (the journal `base`) as file A: the file as it was opened, with
-    /// those edits on it, not saved yet, under the name it had. This session's journal takes them over. Err: why not,
-    /// for Expert mode; the status says it in plain words.
+    /// Open the edits an earlier session left unsaved (the journal `base`) as File A (or File B when `slot == "b"`
+    /// and File A of that model is already open): the file as it was opened, with those edits on it, not saved yet,
+    /// under the name it had. This session's journal takes them over. Err: why not, for Expert mode; the status says it in plain words.
     pub(crate) fn open_recovered(&mut self, base: &str) -> Result<(), String> {
         let [dat, orig, json] = recovery::paths(&self.journal.dir, base);
         let meta: recovery::Meta = std::fs::read_to_string(&json).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
@@ -115,25 +133,41 @@ impl App {
         };
         let path = if meta.source.is_empty() { dat.clone() } else { PathBuf::from(&meta.source) };
         let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.display().to_string());
-        self.adopt(o.def);
-        self.drop_history_for(Src::A);
-        self.target = self.target.min(o.set.sections.len().saturating_sub(1));
-        self.fit_cols(o.set.sections.len());
+        let into_b = meta.slot == "b"
+            && self.doc.as_ref().is_some_and(|a| a.edited.model() == o.set.model() && **a.edited.format() == **o.set.format());
         let opened = next_open();
         let recovered = if kept_original { 0 } else { meta.edits.max(1) };
-        self.doc = Some(Doc { path, baseline, original, edited: o.set, signature, source, unchecked_ok: meta.edit_anyway, draft_ok: meta.edit_draft, how: o.how, override_def: None, opened, rev: next_open(), saved: meta.saved, recovered });
-        // file B and the base, where they are not like this file (said by the status below only when one closes)
-        let was = std::mem::take(&mut self.status);
-        self.close_unlike_compare();
-        let closed = std::mem::replace(&mut self.status, was);
-        self.remember_session();
-        self.journal.adopt(base.to_string(), opened);
-        self.recovered.retain(|f| f.base != base);
-        let n = self.unsaved();
-        self.status = if kept_original {
-            format!("Recovered {n} unsaved {} to {name}. Save them with Save As….", if n == 1 { "edit" } else { "edits" })
+        let new_doc = Doc { path, baseline, original, edited: o.set, signature, source, unchecked_ok: meta.edit_anyway, draft_ok: meta.edit_draft, how: o.how, override_def: None, opened, rev: next_open(), saved: meta.saved, recovered };
+        let n = new_doc.unsaved();
+        let mut closed = String::new();
+        if into_b {
+            self.drop_history_for(Src::B);
+            self.compare = Some(new_doc);
+            if let Some(b) = &self.compare {
+                let cols_n = b.edited.sections.len();
+                self.fit_cols(cols_n);
+            }
+            self.remember_session();
+            self.journal_b.adopt(base.to_string(), opened);
         } else {
-            format!("Recovered the edits to {name}. The file as it was opened was not kept with them, so they do not show as edits; save them with Save As….")
+            self.adopt(o.def);
+            self.drop_history_for(Src::A);
+            self.target = self.target.min(new_doc.edited.sections.len().saturating_sub(1));
+            self.fit_cols(new_doc.edited.sections.len());
+            self.doc = Some(new_doc);
+            // file B and the base, where they are not like this file (said by the status below only when one closes)
+            let was = std::mem::take(&mut self.status);
+            self.close_unlike_compare();
+            closed = std::mem::replace(&mut self.status, was);
+            self.remember_session();
+            self.journal.adopt(base.to_string(), opened);
+        }
+        self.recovered.retain(|f| f.base != base);
+        let side = if into_b { " to file B" } else { "" };
+        self.status = if kept_original {
+            format!("Recovered {n} unsaved {}{side} to {name}. Save them with Save As….", if n == 1 { "edit" } else { "edits" })
+        } else {
+            format!("Recovered the edits{side} to {name}. The file as it was opened was not kept with them, so they do not show as edits; save them with Save As….")
         };
         if !closed.is_empty() {
             self.status = format!("{} {closed}", self.status);
@@ -517,5 +551,56 @@ pub(crate) mod recovery_tests {
         let encoded = serde_json::to_string(&with_id).unwrap();
         let decoded: recovery::Meta = serde_json::from_str(&encoded).unwrap();
         assert_eq!((decoded.camera_name.as_str(), decoded.serial.as_str()), ("Studio Body", "SN-999"));
+    }
+
+    #[test]
+    fn journal_b_recovers_file_b_and_swap_and_close_preserve_on_camera() {
+        let dir = std::env::temp_dir().join(format!("camset_rec_b_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let src_a = dir.join("CAMSET01.DAT");
+        let src_b = dir.join("CAMSET02.DAT");
+        let sample = include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT");
+        std::fs::write(&src_a, sample).unwrap();
+        std::fs::write(&src_b, sample).unwrap();
+
+        let mut app = App::new(vec![src_a.display().to_string()], Prefs::default());
+        app.open_compare(src_b.clone());
+        let (s, v) = crate::write::safety_tests::changeable(&app);
+        app.apply(vec![Action::For(Src::B, Box::new(Action::Set(0, s.slot(), v)))]);
+        let b_opened = app.doc_for(Src::B).unwrap().opened;
+        let b_rev = app.doc_for(Src::B).unwrap().rev;
+        app.on_camera = Some((Src::B, b_opened, b_rev, src_b.clone()));
+        journal_written(&mut app);
+        app.journal_b.finish();
+        let base_b = app.journal_b.base().expect("file B journal written").to_string();
+
+        // swap_a_b flips on_camera from B -> A and back; close_a_now keeps B's on_camera intact.
+        assert!(app.swap_a_b());
+        assert_eq!(app.on_camera.as_ref().map(|x| x.0), Some(Src::A));
+        assert!(app.swap_a_b());
+        assert_eq!(app.on_camera.as_ref().map(|x| x.0), Some(Src::B));
+
+        // undo() pops File B behind a view-only File A on the undo stack.
+        let (s2, v2) = crate::write::safety_tests::changeable(&app);
+        app.last_edit = None;
+        app.apply(vec![Action::Set(0, s2.slot(), v2)]);
+        assert!(app.doc_for(Src::B).unwrap().value(0, s.slot()) == Some(v));
+        app.doc.as_mut().unwrap().edited.sections.truncate(1); // breaks knows() so File A becomes view-only while File B remains editable
+        app.undo();
+        assert_eq!(app.doc_for(Src::B).unwrap().value(0, s.slot()), Some(app.doc_for(Src::B).unwrap().original_value(0, s.slot()).unwrap()));
+
+        app.close_a_now();
+        assert_eq!(app.on_camera.as_ref().map(|x| x.0), Some(Src::B));
+        drop(app);
+
+        // Fresh session sees recovered Meta with slot == "b" and opens it directly into File B when File A is open.
+        let mut app2 = App::new(vec![src_a.display().to_string()], Prefs::default());
+        assert!(app2.recovered.iter().any(|f| f.base == base_b && f.meta.slot == "b"));
+        app2.open_recovered(&base_b).unwrap();
+        assert_eq!(app2.doc_for(Src::B).and_then(|d| d.value(0, s.slot())), Some(v));
+        app2.journal_b.close();
+        app2.journal.close();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

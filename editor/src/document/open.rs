@@ -186,7 +186,7 @@ impl App {
     /// A settings file read through the definitions' container blocks (`Definitions::open`), with what went wrong
     /// kept apart (`load_words` says it).
     pub(crate) fn read_file(&self, path: &Path) -> Result<CamSet, LoadError> {
-        let bytes = std::fs::read(path).map_err(LoadError::Io)?;
+        let bytes = camset_editor::schema::read_bytes_bounded(path, camset_editor::schema::MAX_DAT_BYTES).map_err(LoadError::Io)?;
         self.defs.open(&bytes, false).map(|o| o.set).map_err(LoadError::Parse)
     }
 
@@ -220,7 +220,7 @@ impl App {
     /// Open a file as file A now, whatever edits are open (the guard asked first). Err: why not, for Expert mode;
     /// the status says it in plain words.
     pub(crate) fn open_now(&mut self, path: PathBuf) -> Result<(), String> {
-        let bytes = match std::fs::read(&path) {
+        let bytes = match camset_editor::schema::read_bytes_bounded(&path, camset_editor::schema::MAX_DAT_BYTES) {
             Ok(b) => b,
             Err(e) => {
                 let load_err = LoadError::Io(e);
@@ -307,6 +307,8 @@ impl App {
                 self.drop_history_for(Src::A);
                 self.status = if self.schema.is_unverified_draft() {
                     "Draft sample opened (view-only by default): use \"Edit draft anyway…\" to try editing; it is not your camera, so it cannot be written to one.".into()
+                } else if self.schema.is_mixed_draft() {
+                    format!("Partly verified sample opened ({} of {} settings proved): unverified settings stay view-only until unlocked with \"Edit draft anyway…\"; it is not your camera, so it cannot be written to one.", self.schema.proved(), self.schema.settings.len())
                 } else {
                     "Sample camera opened: explore and edit freely; it is not your camera, so it cannot be written to one.".into()
                 };
@@ -334,7 +336,7 @@ impl App {
             let Some(d) = &app.doc else { return None };
             if app.offers_edit_anyway(d) {
                 Some(false)
-            } else if app.offers_edit_draft(d) {
+            } else if app.offers_edit_draft(d) && app.schema.is_unverified_draft() {
                 Some(true)
             } else {
                 None
@@ -377,7 +379,7 @@ impl App {
 
     pub(crate) fn edits_on_camera_for(&self, src: Src) -> bool {
         match (&self.on_camera, self.doc_for(src), &self.sent) {
-            (Some((opened, rev, sent)), Some(d), Some((p, _))) => d.opened == *opened && d.rev == *rev && p == sent && !d.changes().is_empty(),
+            (Some((on_src, opened, rev, sent)), Some(d), Some((p, _))) if *on_src == src => d.opened == *opened && d.rev == *rev && p == sent && !d.changes().is_empty(),
             _ => false,
         }
     }
@@ -956,6 +958,8 @@ impl App {
         self.last_edit = None;
         self.pending = None;
         self.on_camera = None;
+        self.untick_pending = None;
+        self.untick_more.clear();
         self.show_history = false;
         self.show_unchecked = false;
         self.show_draft_unlock = false;
@@ -968,7 +972,13 @@ impl App {
         let name = d.path.file_name().unwrap_or_default().to_string_lossy().to_string();
         self.doc = None;
         self.drop_history_for(Src::A);
-        self.on_camera = None;
+        if self.on_camera.as_ref().is_some_and(|(s, ..)| *s == Src::A) {
+            self.on_camera = None;
+        }
+        self.untick_more.retain(|p| p.src != Src::A);
+        if self.untick_pending.as_ref().is_some_and(|p| p.src == Src::A) {
+            self.untick_pending = (!self.untick_more.is_empty()).then(|| self.untick_more.remove(0));
+        }
         if self.review_src == Src::A { self.pending = None; }
         if self.unchecked_src == Src::A { self.show_unchecked = false; }
         if self.draft_unlock_src == Src::A { self.show_draft_unlock = false; }
@@ -983,6 +993,13 @@ impl App {
         let name = d.path.file_name().unwrap_or_default().to_string_lossy().to_string();
         self.compare = None;
         self.drop_history_for(Src::B);
+        if self.on_camera.as_ref().is_some_and(|(s, ..)| *s == Src::B) {
+            self.on_camera = None;
+        }
+        self.untick_more.retain(|p| p.src != Src::B);
+        if self.untick_pending.as_ref().is_some_and(|p| p.src == Src::B) {
+            self.untick_pending = (!self.untick_more.is_empty()).then(|| self.untick_more.remove(0));
+        }
         if self.review_src == Src::B { self.pending = None; }
         if self.unchecked_src == Src::B { self.show_unchecked = false; }
         if self.draft_unlock_src == Src::B { self.show_draft_unlock = false; }

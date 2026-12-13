@@ -669,7 +669,9 @@ impl App {
             let n = d.changes().len();
             self.history_cache.borrow_mut().clear();
             if self.last_edit.as_ref().is_some_and(|(s, _, _)| *s == src) { self.last_edit = None; }
-            self.on_camera = None;
+            if self.on_camera.as_ref().is_some_and(|(on_src, ..)| *on_src == src) {
+                self.on_camera = None;
+            }
             let line = match (n, had) {
                 (0, 0) => "The camera holds what is on screen.".to_string(),
                 (0, _) => format!("Your edits are on the camera now, so none are left unsaved: {who} starts from what the camera holds."),
@@ -681,7 +683,7 @@ impl App {
         }
         if same && had > 0 {
             let name = d.path.file_name().unwrap_or_default().to_string_lossy().to_string();
-            self.on_camera = Some((d.opened, d.rev, sent_path.clone()));
+            self.on_camera = Some((src, d.opened, d.rev, sent_path.clone()));
             let edits = if had == 1 { "Your edit is".to_string() } else { format!("Your {had} edits are") };
             return vec![(format!("{edits} on the camera now, but not saved to {name}: Save As… keeps them in a file. {undo}"), false)];
         }

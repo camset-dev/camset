@@ -44,13 +44,14 @@ async function copySet(what, memory, label, filter) {
 /** Open a cell picker on Memories for any editable cell (`Live` or memory slot), reusing Compare's picker UI. */
 async function memPickCell(r, section, colName, td) {
   cmpHideMenu();
+  if (typeof hideMyMenu === "function") hideMyMenu(false);
   const was = cmp.pick;
   cmpPickClose();
   if (was && was.key === r.key && was.col[0] === "a" && was.col[1] === section) return;
   const rect = td ? td.getBoundingClientRect() : { left: 8, bottom: 80 };
   const box = el("div", { class: "cmp-picker", role: "dialog", "aria-label": `${r.name}, ${colName}` });
   document.body.append(box);
-  cmp.pick = { box, key: r.key, col: ["a", section], name: colName, x: rect.left, y: rect.bottom + 2, keys: keyboardFocus(), from: td, focused: false };
+  cmp.pick = { box, key: r.key, mainKey: r.key, col: ["a", section], colId: `a:${section}`, mem: true, name: colName, x: rect.left, y: rect.bottom + 2, keys: keyboardFocus(), from: td, focused: false };
   placeAt(box, cmp.pick.x, cmp.pick.y);
   memView.kept = r.key;
   await cmpPickRefresh();
@@ -59,6 +60,7 @@ async function memPickCell(r, section, colName, td) {
 /** Open a setting from Memories directly in Edit in its section's menu. */
 async function memOpenInEdit(r, section, tab, group) {
   cmpHideMenu();
+  cmpPickClose();
   const liveOk = section === 0 && r.live && r.live.stored !== false;
   const memOk = section >= 1 && r.in_sets !== false;
   view.target = (liveOk || memOk) ? section : 0;
@@ -276,6 +278,8 @@ function drawMemories(j) {
   const makeCellTd = (r, c, sec, colName, differs, tab, group) => {
     const td = el("td", {
       class: "mem-td" + (c.editable ? " take" : ""),
+      "data-cell-key": r.key,
+      "data-col": `a:${sec}`,
       title: cellTitle(c),
     }, el("span", { class: "mem-cell" }, memValue(c, differs)));
     if (j.editable && c.editable) {
@@ -401,6 +405,7 @@ function drawMemories(j) {
     body);
   wireTableGrips(memTable, isCompare ? "memories_cmp" : "memories", defaults, "cmp-gap");
   kids.push(el("div", { class: "scrollx mem-scroll" }, memTable));
+  if (cmp.pick && cmp.pick.mem) cmpPickRefresh();
   return kids;
 }
 
@@ -537,6 +542,20 @@ let myMenuAt = null;
  *  stays until a choice, a tap elsewhere or Escape. */
 function showMyMenuPopup(label, kids, x, y, from) {
   const pop = $("mymenu");
+  if (!pop._keysWired) {
+    pop._keysWired = true;
+    pop.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); hideMyMenu(true); return; }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        const opts = [...pop.querySelectorAll("button:not(:disabled)")];
+        if (!opts.length) return;
+        e.preventDefault();
+        const i = opts.indexOf(document.activeElement);
+        const next = e.key === "ArrowDown" ? (i < 0 ? 0 : (i + 1) % opts.length) : (i <= 0 ? opts.length - 1 : i - 1);
+        opts[next].focus();
+      }
+    });
+  }
   pop.setAttribute("aria-label", label);
   pop.replaceChildren(...kids.filter(Boolean));
   pop.hidden = false;
