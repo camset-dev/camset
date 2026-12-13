@@ -155,11 +155,11 @@ def killed_by(rc: int) -> str:
 
 
 def was_killed_or_crashed(rc: int) -> bool:
-    """True when a step exited abnormally by signal or crash (POSIX < 0, Windows NTSTATUS >= 0x80000000 or abort 3)."""
+    """True when a step exited abnormally by signal or crash (POSIX < 0, Windows NTSTATUS >= 0x80000000)."""
     if rc < 0:
         return True
     if os.name == "nt":
-        return (rc & 0xFFFFFFFF) >= 0x80000000 or rc == 3
+        return (rc & 0xFFFFFFFF) >= 0x80000000
     return False
 
 

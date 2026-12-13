@@ -155,7 +155,8 @@ def test_chain_crash_codes_and_unrestored_run_guard(tmp_path, monkeypatch):
         mp.setattr(chain.os, "name", "nt")
         assert chain.was_killed_or_crashed(0xC000013A) is True
         assert chain.was_killed_or_crashed(-1073741510) is True
-        assert chain.was_killed_or_crashed(3) is True
+        assert chain.was_killed_or_crashed(0xC0000409) is True
+        assert chain.was_killed_or_crashed(3) is False
         assert chain.was_killed_or_crashed(1) is False
 
     started = 1_700_000_000.0

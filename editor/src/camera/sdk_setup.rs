@@ -590,6 +590,7 @@ pub(crate) fn validate_safe_tree(root: &Path) -> Result<(), String> {
 }
 
 /// Ensure a file is owner-writable so overwrite/remove succeeds on Unix and Windows without making it world-writable.
+#[allow(clippy::permissions_set_readonly_false)]
 fn make_owner_writable(path: &Path, meta: &std::fs::Metadata) {
     #[cfg(unix)]
     {
@@ -1456,8 +1457,10 @@ fn sha256_hex_file(path: &Path) -> Result<String, String> {
         }
         buf.extend_from_slice(&chunk[..n]);
         let full = (buf.len() / 64) * 64;
-        for b in buf[..full].chunks_exact(64) {
-            compress(&mut h, b);
+        let mut off = 0;
+        while off < full {
+            compress(&mut h, &buf[off..off + 64]);
+            off += 64;
         }
         buf.drain(..full);
     }
@@ -1466,8 +1469,10 @@ fn sha256_hex_file(path: &Path) -> Result<String, String> {
         buf.push(0);
     }
     buf.extend_from_slice(&(total * 8).to_be_bytes());
-    for b in buf.chunks_exact(64) {
-        compress(&mut h, b);
+    let mut off = 0;
+    while off + 64 <= buf.len() {
+        compress(&mut h, &buf[off..off + 64]);
+        off += 64;
     }
     Ok(h.iter().map(|v| format!("{v:08x}")).collect())
 }

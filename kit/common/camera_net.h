@@ -750,73 +750,74 @@ inline bool writePrivateFile(const std::filesystem::path& p, const std::string& 
     const fs::path tmp =
         dir / fs::u8path("." + p.filename().u8string() + ".part." + std::to_string(pid) + "." + std::to_string(n));
 #ifdef _WIN32
-    int fd = -1;
-    if (_wsopen_s(&fd, tmp.c_str(), _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY, _SH_DENYRW, _S_IREAD | _S_IWRITE) != 0 ||
-        fd < 0) {
-        return false;
-    }
-    bool ok = true;
+    HANDLE h = INVALID_HANDLE_VALUE;
     {
         HANDLE tok = nullptr;
+        if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok)) return false;
         DWORD need = 0;
-        std::vector<BYTE> tokBuf;
+        GetTokenInformation(tok, TokenUser, nullptr, 0, &need);
+        std::vector<BYTE> tokBuf(need > 0 ? need : 1);
+        if (need == 0 || !GetTokenInformation(tok, TokenUser, tokBuf.data(), need, &need)) {
+            CloseHandle(tok);
+            return false;
+        }
+        CloseHandle(tok);
+
         BYTE sysSid[SECURITY_MAX_SID_SIZE], adminSid[SECURITY_MAX_SID_SIZE];
         DWORD sysSz = sizeof(sysSid), adminSz = sizeof(adminSid);
-        if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok)) {
-            GetTokenInformation(tok, TokenUser, nullptr, 0, &need);
-            if (need > 0) {
-                tokBuf.resize(need);
-                if (GetTokenInformation(tok, TokenUser, tokBuf.data(), need, &need)) {
-                    EXPLICIT_ACCESSW ea[3]{};
-                    auto* tu = reinterpret_cast<PTOKEN_USER>(tokBuf.data());
-                    auto setEa = [](EXPLICIT_ACCESSW& out, PSID sid) {
-                        out.grfAccessPermissions = GENERIC_ALL;
-                        out.grfAccessMode = SET_ACCESS;
-                        out.grfInheritance = NO_INHERITANCE;
-                        out.Trustee.TrusteeForm = TRUSTEE_IS_SID;
-                        out.Trustee.TrusteeType = TRUSTEE_IS_UNKNOWN;
-                        out.Trustee.ptstrName = reinterpret_cast<LPWSTR>(sid);
-                    };
-                    setEa(ea[0], tu->User.Sid);
-                    DWORD cnt = 1;
-                    if (CreateWellKnownSid(WinLocalSystemSid, nullptr, sysSid, &sysSz)) setEa(ea[cnt++], sysSid);
-                    if (CreateWellKnownSid(WinBuiltinAdministratorsSid, nullptr, adminSid, &adminSz))
-                        setEa(ea[cnt++], adminSid);
-                    PACL newDacl = nullptr;
-                    if (SetEntriesInAclW(cnt, ea, nullptr, &newDacl) == ERROR_SUCCESS && newDacl) {
-                        if (SetSecurityInfo(reinterpret_cast<HANDLE>(_get_osfhandle(fd)), SE_FILE_OBJECT,
-                                            DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
-                                            nullptr, nullptr, newDacl, nullptr) != ERROR_SUCCESS) {
-                            ok = false;
-                        }
-                        LocalFree(newDacl);
-                    } else {
-                        ok = false;
-                    }
-                } else {
-                    ok = false;
+        EXPLICIT_ACCESSW ea[3]{};
+        auto* tu = reinterpret_cast<PTOKEN_USER>(tokBuf.data());
+        auto setEa = [](EXPLICIT_ACCESSW& out, PSID sid) {
+            out.grfAccessPermissions = GENERIC_ALL;
+            out.grfAccessMode = SET_ACCESS;
+            out.grfInheritance = NO_INHERITANCE;
+            out.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+            out.Trustee.TrusteeType = TRUSTEE_IS_UNKNOWN;
+            out.Trustee.ptstrName = reinterpret_cast<LPWSTR>(sid);
+        };
+        setEa(ea[0], tu->User.Sid);
+        DWORD cnt = 1;
+        if (CreateWellKnownSid(WinLocalSystemSid, nullptr, sysSid, &sysSz)) setEa(ea[cnt++], sysSid);
+        if (CreateWellKnownSid(WinBuiltinAdministratorsSid, nullptr, adminSid, &adminSz)) setEa(ea[cnt++], adminSid);
+
+        PACL newDacl = nullptr;
+        if (SetEntriesInAclW(cnt, ea, nullptr, &newDacl) != ERROR_SUCCESS || !newDacl) {
+            return false;
+        }
+        SECURITY_DESCRIPTOR sd{};
+        SECURITY_ATTRIBUTES sa{};
+        sa.nLength = sizeof(sa);
+        sa.lpSecurityDescriptor = &sd;
+        sa.bInheritHandle = FALSE;
+        if (InitializeSecurityDescriptor(&sd, SECURITY_DESCRIPTOR_REVISION) &&
+            SetSecurityDescriptorDacl(&sd, TRUE, newDacl, FALSE)) {
+            h = CreateFileW(tmp.c_str(), GENERIC_WRITE | WRITE_DAC, 0, &sa, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (h != INVALID_HANDLE_VALUE) {
+                if (SetSecurityInfo(h, SE_FILE_OBJECT,
+                                    DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                                    nullptr, nullptr, newDacl, nullptr) != ERROR_SUCCESS) {
+                    CloseHandle(h);
+                    h = INVALID_HANDLE_VALUE;
+                    std::error_code ignored;
+                    fs::remove(tmp, ignored);
                 }
-            } else {
-                ok = false;
             }
-            CloseHandle(tok);
-        } else {
+        }
+        LocalFree(newDacl);
+    }
+    if (h == INVALID_HANDLE_VALUE) return false;
+    bool ok = true;
+    size_t off = 0;
+    while (off < text.size()) {
+        const DWORD chunk = static_cast<DWORD>((std::min)(text.size() - off, static_cast<size_t>(1u << 20)));
+        DWORD written = 0;
+        if (!WriteFile(h, text.data() + off, chunk, &written, nullptr) || written == 0) {
             ok = false;
+            break;
         }
+        off += static_cast<size_t>(written);
     }
-    if (ok) {
-        size_t off = 0;
-        while (off < text.size()) {
-            const unsigned chunk = static_cast<unsigned>((std::min)(text.size() - off, static_cast<size_t>(1u << 20)));
-            const int w = _write(fd, text.data() + off, chunk);
-            if (w <= 0) {
-                ok = false;
-                break;
-            }
-            off += static_cast<size_t>(w);
-        }
-    }
-    if (_close(fd) != 0) ok = false;
+    if (!CloseHandle(h)) ok = false;
     if (ok) {
         bool moved = false;
         for (int attempt = 0; attempt < 5; ++attempt) {
