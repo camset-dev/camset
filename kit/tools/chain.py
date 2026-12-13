@@ -237,9 +237,24 @@ def argv_of(step: dict) -> list:
     return [PY, "-u", *run] if run[0].endswith(".py") else run
 
 
+def _touch_stop(stop: Path | None) -> bool:
+    """Ensure parent dir exists and create STOP without letting filesystem errors mask child process reaping."""
+    if not stop:
+        return False
+    try:
+        stop.parent.mkdir(parents=True, exist_ok=True)
+        stop.touch()
+        return True
+    except OSError as exc:
+        print(f"   warning: could not write stop file {stop}: {exc}", file=sys.stderr, flush=True)
+        return False
+
+
 def run_step(step: dict, env: dict, chain_log) -> int:
     argv = argv_of(step)
     log_path = at(step["log"]) if step.get("log") else None
+    if log_path:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
     out = open(log_path, "w", encoding="utf-8", newline="\n") if log_path else chain_log  # noqa: SIM115 (closed in the finally below)
     stop = at(step["stop"]) if step.get("stop") else None
     limit, asked = step.get("limit"), False
@@ -262,16 +277,15 @@ def run_step(step: dict, env: dict, chain_log) -> int:
             if limit and not asked and time.monotonic() - t0 > limit:
                 asked = True
                 if stop:
-                    stop.touch()
-                    say(f"   over its {limit} s: asked it to stop ({rel(stop)})")
+                    if _touch_stop(stop):
+                        say(f"   over its {limit} s: asked it to stop ({rel(stop)})")
                 else:
                     say(f"   over its {limit} s, and it has no stop file: still waiting")
     finally:
         # whatever stopped the loop (Ctrl-C, an error here), the step finishes before anything else
         # reaches the camera: the end file is never uploaded under a running step
         try:
-            if p.poll() is None and stop:
-                stop.touch()
+            if p.poll() is None and stop and _touch_stop(stop):
                 asked = True
             p.wait()
         finally:

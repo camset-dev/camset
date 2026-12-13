@@ -73,19 +73,39 @@ jobs:
               "$venv/bin/python" kit/tools/verify_ci.py --python "$venv/bin/python" --msrv
             '
 
-      - name: Pull request commit history check
-        if: github.event_name == 'pull_request'
+      - name: Pull request or push commit history check (check_public + DCO)
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
         run: |
+          if [ -z "$BASE" ] || [ -z "$(printf '%s' "$BASE" | tr -d '0')" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            exit 0
+          fi
           base="${CAMSET_CI_DIR:-/var/tmp/camset-ci}"
           docker run --rm --user "$(id -u):$(id -g)" \
             -v "$PWD:$PWD" -w "$PWD" \
             -v "$base/cache/linux-venv:/cache/linux-venv" \
             -e BASE="$BASE" -e HEAD="$HEAD" \
             camset-ci-ubuntu:24.04 \
-            /cache/linux-venv/bin/python kit/tools/check_public.py --commits "$BASE..$HEAD"
+            /cache/linux-venv/bin/python kit/tools/verify_ci.py --push-range "$BASE..$HEAD"
+
+      - name: Verify Python 3.11 hash-locked requirements resolution
+        run: |
+          base="${CAMSET_CI_DIR:-/var/tmp/camset-ci}"
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$PWD:$PWD" -w "$PWD" \
+            -v "$base/cache/linux-venv:/cache/linux-venv" \
+            -e HOME=/tmp/py311-home \
+            camset-ci-ubuntu:24.04 \
+            sh -eu -c '
+              mkdir -p "$HOME" /tmp/py311-env
+              /cache/linux-venv/bin/uv venv --python 3.11 /tmp/py311-env
+              /cache/linux-venv/bin/uv pip install --python /tmp/py311-env/bin/python --dry-run --require-hashes -r kit/requirements.txt
+              /cache/linux-venv/bin/uv pip install --python /tmp/py311-env/bin/python --dry-run --no-deps --require-hashes -r kit/requirements-rapidocr.txt
+              rm -rf /tmp/py311-env
+            '
 
       - name: Linux package and optional Sony CrSDK smoke test
         run: |
@@ -141,17 +161,21 @@ jobs:
           case "$out" in *'"error":"the image could not be read"'*) ;; *) echo "unexpected ocr output: $out"; exit 1 ;; esac
           "$venv/bin/python" -m pytest -n auto -q kit/tests
           for target in camera_net_test guards_test lut_file_test; do
-            clang++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -I kit/common "kit/common/${target}.cpp" -o "$rtmp/$target"
+            clang++ -std=c++17 -Wall -Wextra -Wshadow -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -I kit/common "kit/common/${target}.cpp" -o "$rtmp/$target"
             "$rtmp/$target"
           done
 
-      - name: Editor Rust clippy, release tests, and macOS DMG smoke test
+      - name: Editor Rust clippy, release tests, and macOS DMG + optional Sony CrSDK smoke test
         run: |
           base="${CAMSET_CI_DIR:-$HOME/.cache/camset-ci}"
           venv="$base/macos-venv"
           export PATH="$venv/bin:$PATH"
           (cd editor && cargo clippy --release --locked --all-targets -- -D warnings && cargo test --release --locked)
-          "$venv/bin/python" kit/tools/smoke_packages.py --macos
+          if [ -n "${CAMSET_CRSDK_MAC_ZIP:-}" ] && [ -f "$CAMSET_CRSDK_MAC_ZIP" ]; then
+            "$venv/bin/python" kit/tools/smoke_packages.py --macos --sdk-zip "$CAMSET_CRSDK_MAC_ZIP"
+          else
+            "$venv/bin/python" kit/tools/smoke_packages.py --macos
+          fi
 
   windows:
     runs-on: windows-kvm
@@ -263,7 +287,11 @@ jobs:
           scp -q -i "$key" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$known" -P 2222 "$tmp/repo.bundle" "$tmp/camset-win-ci.ps1" Docker@127.0.0.1:C:/Windows/Temp/
           ssh -i "$key" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$known" -p 2222 Docker@127.0.0.1 'powershell -NoProfile -ExecutionPolicy Bypass -File C:\Windows\Temp\camset-win-ci.ps1'
           ssh -i "$key" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$known" -p 2222 Docker@127.0.0.1 'del /f /q C:\Windows\Temp\camset-win-ci.ps1' >/dev/null 2>&1 || true
-          python3 kit/tools/smoke_packages.py --windows-kvm --keep-win-running --remote-dir "$base"
+          if [ -n "${CAMSET_CRSDK_WIN_ZIP:-}" ] && [ -f "$CAMSET_CRSDK_WIN_ZIP" ]; then
+            python3 kit/tools/smoke_packages.py --windows-kvm --keep-win-running --remote-dir "$base" --sdk-zip "$CAMSET_CRSDK_WIN_ZIP"
+          else
+            python3 kit/tools/smoke_packages.py --windows-kvm --keep-win-running --remote-dir "$base"
+          fi
 
       - name: Stop Windows KVM guest
         if: always()

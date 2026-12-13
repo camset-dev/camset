@@ -93,6 +93,12 @@ pub(crate) enum Replace {
     CloseA,
     /// Close file B alone.
     CloseB,
+    /// Close encrypted FTP Settings (`ftp_doc`).
+    CloseFtp,
+    /// Open an encrypted `CASE` FTP settings file, replacing `ftp_doc` once unlocked.
+    OpenFtp(PathBuf),
+    /// Read encrypted FTP transfer settings from the connected camera, replacing `ftp_doc`.
+    ReadFtp,
     /// Close the window.
     Quit,
     /// Open the edits an earlier session left unsaved (its journal, by name: `recovery`).
@@ -102,6 +108,9 @@ pub(crate) enum Replace {
 impl Replace {
     pub(crate) fn closes_all(&self) -> bool {
         matches!(self, Replace::Close | Replace::Quit)
+    }
+    pub(crate) fn affects_ftp(&self) -> bool {
+        matches!(self, Replace::Close | Replace::Quit | Replace::CloseFtp | Replace::OpenFtp(_) | Replace::ReadFtp)
     }
     pub(crate) fn target_src(&self) -> Src {
         match self {
@@ -231,6 +240,10 @@ impl App {
             }
         };
         if camset_editor::ftpset::is_case_file(&bytes) {
+            if self.ftp_unsaved() > 0 {
+                self.unsaved_ask = Some(Replace::OpenFtp(path));
+                return Ok(());
+            }
             self.open_ftp_bytes(path, bytes);
             return Ok(());
         }
@@ -416,10 +429,11 @@ impl App {
     /// The one guard before file A or file B is replaced, closed, or the window closes: go ahead when nothing would
     /// be lost, else ask first (`unsaved_window`).
     pub(crate) fn guard(&mut self, then: Replace) {
-        let unsaved = if matches!(then, Replace::Quit) {
+        let ftp_only = matches!(then, Replace::CloseFtp | Replace::OpenFtp(_) | Replace::ReadFtp);
+        let unsaved = if then.closes_all() {
             self.total_unsaved() + self.ftp_unsaved()
-        } else if then.closes_all() {
-            self.total_unsaved()
+        } else if ftp_only {
+            self.ftp_unsaved()
         } else {
             self.unsaved_for(then.target_src())
         };
@@ -453,6 +467,9 @@ impl App {
             Replace::Close => self.close_file_now(),
             Replace::CloseA => self.close_a_now(),
             Replace::CloseB => self.close_b_now(),
+            Replace::CloseFtp => self.close_ftp(),
+            Replace::OpenFtp(p) => self.open_ftp_file_now(&p),
+            Replace::ReadFtp => self.run_job(JobKind::ReadFtp, None, None, None),
             Replace::Quit => self.close_ok = true,
             Replace::Recover(base) => { let _ = self.open_recovered(&base); }
         }
@@ -490,6 +507,7 @@ impl App {
             Replace::Close => self.status = "The files stay open with your edits.".into(),
             Replace::CloseA | Replace::Open(_) | Replace::Sample | Replace::SampleAt(_, _) | Replace::Read | Replace::Recover(_) => self.status = "Nothing was opened: your edits to file A stay open.".into(),
             Replace::CloseB | Replace::OpenB(_) | Replace::ReadB => self.status = "File B stays open with your edits.".into(),
+            Replace::CloseFtp | Replace::OpenFtp(_) | Replace::ReadFtp => self.status = "FTP Settings stays open with your edits.".into(),
         }
     }
 
@@ -500,10 +518,12 @@ impl App {
         let Some(then) = &self.unsaved_ask else { return };
         let quit = matches!(then, Replace::Quit);
         let closes_all = then.closes_all();
+        let ftp_only = then.affects_ftp() && !closes_all;
+        let show_all_or_ftp = closes_all || ftp_only;
         let target = then.target_src();
-        let (na, nb) = (self.unsaved_for(Src::A), self.unsaved_for(Src::B));
-        let nf = if quit { self.ftp_unsaved() } else { 0 };
-        let n = (if closes_all { na + nb } else { self.unsaved_for(target) }) + nf;
+        let (na, nb) = if ftp_only { (0, 0) } else { (self.unsaved_for(Src::A), self.unsaved_for(Src::B)) };
+        let nf = if show_all_or_ftp { self.ftp_unsaved() } else { 0 };
+        let n = (if closes_all { na + nb } else if ftp_only { 0 } else { self.unsaved_for(target) }) + nf;
         let writing = quit && self.writing();
         if n == 0 && !quit {
             // saved or undone meanwhile: nothing would be lost any more
@@ -520,10 +540,13 @@ impl App {
             Replace::Close => "Closing the files throws them away.".into(),
             Replace::CloseA => "Closing file A throws them away.".into(),
             Replace::CloseB => "Closing file B throws them away.".into(),
+            Replace::CloseFtp => "Closing FTP Settings throws them away.".into(),
+            Replace::OpenFtp(p) => format!("Opening {} replaces your FTP edits.", p.file_name().unwrap_or_default().to_string_lossy()),
+            Replace::ReadFtp => "Reading FTP settings from the camera replaces your FTP edits.".into(),
             Replace::Quit => "Closing the editor throws them away.".into(),
             Replace::Recover(_) => "Opening the recovered edits replaces them.".into(),
         };
-        let have = if closes_all {
+        let have = if show_all_or_ftp {
             let ftp_note = if nf > 0 { format!(", and {nf} in FTP Settings") } else { String::new() };
             match (na, nb) {
                 (0, 0) if nf > 0 => format!("You have {nf} unsaved {} in FTP Settings.", if nf == 1 { "edit" } else { "edits" }),
@@ -560,7 +583,7 @@ impl App {
                 }
                 ui.add_space(8.0);
                 ui.horizontal_wrapped(|ui| {
-                    if closes_all {
+                    if show_all_or_ftp {
                         if na > 0 && nb > 0 && ui.button("Save All").on_hover_text("Save both file A and file B first (prompts Save As where a file has not been saved yet)").clicked() {
                             save_all = true;
                         }
@@ -920,7 +943,7 @@ impl App {
 
     /// Close all open files (File > Close file / Compare > Close all files, Cmd/Ctrl+W). Never throws edits away.
     pub(crate) fn close_file(&mut self) {
-        if self.doc.is_none() && self.compare.is_none() && self.base.is_none() { return; }
+        if self.doc.is_none() && self.compare.is_none() && self.base.is_none() && self.ftp_doc.is_none() { return; }
         if self.camera_job.is_some() {
             self.status = "Not closed while the camera is being read or written.".into();
             return;
@@ -948,7 +971,11 @@ impl App {
 
     /// Close all open files now (the guard asked first).
     pub(crate) fn close_file_now(&mut self) {
-        let names: Vec<String> = [Src::A, Src::B].into_iter().filter(|s| self.doc_for(*s).is_some()).map(|s| self.file_name_of(s)).collect();
+        let mut names: Vec<String> = [Src::A, Src::B].into_iter().filter(|s| self.doc_for(*s).is_some()).map(|s| self.file_name_of(s)).collect();
+        if self.ftp_doc.is_some() {
+            names.push("FTP Settings".into());
+            self.close_ftp();
+        }
         self.doc = None;
         self.compare = None;
         self.base = None;

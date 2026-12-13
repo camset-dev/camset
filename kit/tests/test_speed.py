@@ -3417,3 +3417,80 @@ def test_calibration_marquee_filtering_missing_config_stop_and_eyes_case(tmp_pat
     (cam_root / "kit2_page_scan").mkdir(parents=True)
     plan = unattended.build_plan("ILCE-TEST_fw1.00", cam_root, eyes="osd")
     assert plan["timing_calibrated"] is False
+
+
+def test_calibrate_retry_pass_fail_and_prepare_menu(tmp_path, monkeypatch):
+    """_prepare_calibrate_menu moves from groups onto a scrollable row list; calibrate retry writes only when retry
+    drops 0 presses and returns EXIT_INCOMPLETE without writing if retry still drops presses."""
+    import json
+
+    import camkit
+    import runner
+    import settle_probe as P
+    from camkit.runs import Run
+    from exit_status import EXIT_INCOMPLETE
+
+    # 1. _prepare_calibrate_menu traverses focus='groups' onto a full submenu
+    class NavCam:
+        def __init__(self):
+            self.step = 0
+            self.pressed = []
+            self.frame = None
+
+        def read(self):
+            if self.step == 0:
+                return SimpleNamespace(kind="submenu", focus="groups", rows=[(60, 100)])
+            return SimpleNamespace(kind="submenu", focus="rows", rows=[(60, 100), (100, 140), (140, 180)])
+
+        def press(self, key, hold_ms=60):
+            self.pressed.append((key, hold_ms))
+            self.step += 1
+
+    nc = NavCam()
+    P._prepare_calibrate_menu(nc)
+    assert nc.pressed == [("right", 60)] and nc.step == 1
+
+    # 2. Calibrate retry: 1/6 drop at 60 ms -> retries at 80 ms
+    cfg = tmp_path / "cfg_retry.json"
+    cfg.write_text(json.dumps({"camera_ip": "192.0.2.10", "eyes": "hdmi"}), encoding="utf-8")
+    monkeypatch.setattr(camkit, "CONFIG", cfg)
+    monkeypatch.setattr(P, "Run", lambda name: Run(name, root=tmp_path))
+    monkeypatch.setattr(P, "eyes_from_config", lambda run: SimpleNamespace(name="hdmi"))
+
+    class DummySess:
+        def __init__(self, *a, **k):
+            self.cam = SimpleNamespace(read=lambda: SimpleNamespace(kind="menu"))
+            self.link = SimpleNamespace(connection="lan")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(runner, "prover_session", DummySess)
+    import camkit.live as live_mod
+    monkeypatch.setattr(live_mod, "menu_from_shooting", lambda *a, **k: None)
+
+    good = {"key": "down", "kind_before": "menu", "first": 0.12, "last": 0.15, "changes": 1}
+    dropped = {"key": "up", "kind_before": "menu", "first": None, "last": None, "changes": 0}
+
+    # Case A: retry succeeds with 0 drops -> writes verified 80 ms hold
+    monkeypatch.setattr(
+        P, "probe_presses",
+        lambda *a, hold_ms=None, **k: ([dropped] + [good] * 5) if hold_ms == 60 else ([good] * 6),
+    )
+    assert P.main(["calibrate", "--write"]) == 0
+    assert json.loads(cfg.read_text(encoding="utf-8"))["timing"]["hdmi"]["press_hold_ms"] == 80
+
+    # Case B: retry still drops 1 press at 80 ms -> refuses --write and returns EXIT_INCOMPLETE
+    cfg.write_text(json.dumps({"camera_ip": "192.0.2.10", "eyes": "hdmi"}), encoding="utf-8")
+    monkeypatch.setattr(
+        P, "probe_presses",
+        lambda *a, hold_ms=None, **k: [dropped] + [good] * 5,
+    )
+    assert P.main(["calibrate", "--write"]) == EXIT_INCOMPLETE
+    assert "timing" not in json.loads(cfg.read_text(encoding="utf-8"))

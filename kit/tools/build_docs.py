@@ -199,16 +199,20 @@ def status_md(doc, sample=None) -> str:
 
     if sample and sample.exists():
         cs, recs = camset.read(sample), Records(doc)
+        mem_phrase = " and of one memory set" if len(cs.sections) > 1 else ""
         L += ["", "## The file's bytes", "",
-              f"Value bytes of the live settings and of one memory set in `{paths.shown(sample)}` (the record headers, counts "
+              f"Value bytes of the live settings{mem_phrase} in `{paths.shown(sample)}` (the record headers, counts "
               "and checksums are structure), by the state of the settings that cover them:", "",
               "| Section | Records | " + " | ".join(CLS_NAME[c].capitalize() for c in CLS_NAME) + " |", "|---|---|" + "---|" * len(CLS_NAME)]
         for sec, label in ((0, "Live settings"), (1, "A memory set")):
+            if sec >= len(cs.sections):
+                continue
             n = collections.Counter()
             for rid, r in cs.sections[sec].items():
                 n.update(recs.byte_counts(sec, rid, r))
             tot = sum(n.values())
-            L.append(f"| {label} | {len(cs.sections[sec])} | " + " | ".join(f"{100 * n[c] / tot:.1f}%" for c in CLS_NAME) + " |")
+            pcts = " | ".join((f"{100 * n[c] / tot:.1f}%" if tot else "0.0%") for c in CLS_NAME)
+            L.append(f"| {label} | {len(cs.sections[sec])} | {pcts} |")
 
     open_settings = sorted((s for s in settings if state(s, doc) == "open"), key=lambda s: s["key"])
     if has_draft and not open_settings:
@@ -315,7 +319,7 @@ def memory_map_md(doc, sample=None) -> str:
         return esc("; ".join(ns[:3])) + (f" … ({len(ns)} settings)" if len(ns) > 3 else "")
 
     def status(sec, rid, settings):
-        return CLS_NAME[Records.cls(settings)]
+        return CLS_NAME[Records.cls(settings, doc)]
 
     def table(sec, base=0):
         rows = ["| Offset | ID | Shape | Bytes | Holds | State |", "|---|---|---|---|---|---|"]
@@ -339,9 +343,14 @@ def memory_map_md(doc, sample=None) -> str:
          f"Firmware {lay.get('firmware', '?')}. File size {len(d)} bytes; all integers little-endian. Values are not listed: "
          "open a file in the editor or the proof viewer.", "",
          "## Summary", "", "| Section | Records | Named | Bytes | Named bytes |", "|---|---|---|---|---|"]
-    for sec, label in ((0, "Live settings (section 0)"), (1, f"Each memory set (sections 1-{len(cs.sections) - 1})")):
+    sec_rows = [(0, "Live settings (section 0)")]
+    if len(cs.sections) > 1:
+        sec_rows.append((1, f"Each memory set (sections 1-{len(cs.sections) - 1})"))
+    for sec, label in sec_rows:
         n, m, b, nb = summary(sec)
-        L.append(f"| {label} | {n} | {m} ({m / n:.0%}) | {b} | {nb} ({nb / b:.0%}) |")
+        n_pct = f"{m / n:.0%}" if n else "0%"
+        b_pct = f"{nb / b:.0%}" if b else "0%"
+        L.append(f"| {label} | {n} | {m} ({n_pct}) | {b} | {nb} ({b_pct}) |")
     L += ["", "`docs/STATUS.md` has how much of it is proved.", "",
           f"## Header (0x00-0x{blk.sections_start.n - 1:02x})", "",
           "| Offset | Length | Field | Content |", "|---|---|---|---|"]
@@ -363,14 +372,23 @@ def memory_map_md(doc, sample=None) -> str:
     for i, sec in enumerate(cs.sections):
         L.append(f"| {i} | 0x{pos:05x} | {len(sec)} | {'live settings' if i == 0 else esc(names.get(str(i), f'memory set {i}'))} |")
         pos += 4 + sum(8 + r.size * r.count for r in sec.values())
-    L += [f"| trailer | 0x{blk.trailer_site(len(d)):05x} | | checksum |", "",
-          "The twelve memory sets share one record layout, so the memory-set table gives offsets from the start of a set "
-          "and holds for every set.", "", "## Live settings (section 0)", "", "Offsets are absolute.", ""]
+    n_mem = len(cs.sections) - 1
+    if n_mem > 0:
+        count_word = "twelve" if n_mem == 12 else str(n_mem)
+        set_word = "memory set shares" if n_mem == 1 else f"{count_word} memory sets share"
+        L += [f"| trailer | 0x{blk.trailer_site(len(d)):05x} | | checksum |", "",
+              f"The {set_word} one record layout, so the memory-set table gives offsets from the start of a set "
+              "and holds for every set.", "", "## Live settings (section 0)", "", "Offsets are absolute.", ""]
+    else:
+        L += [f"| trailer | 0x{blk.trailer_site(len(d)):05x} | | checksum |", "",
+              "## Live settings (section 0)", "", "Offsets are absolute.", ""]
     L += table(0)
-    first = cs.sections[1]
-    base = min(r.offset for r in first.values())
-    L += ["", "## Memory set (sections 1-12)", "", "Offsets are from the set's first record.", ""]
-    L += table(1, base=base)
+    if n_mem > 0:
+        first = cs.sections[1]
+        base = min(r.offset for r in first.values())
+        sec_range = "section 1" if n_mem == 1 else f"sections 1-{n_mem}"
+        L += ["", f"## Memory set ({sec_range})", "", "Offsets are from the set's first record.", ""]
+        L += table(1, base=base)
     present = set(cs.sections[0])
     absent = sorted(i for i in recs.live if i not in present)
     if absent:

@@ -29,6 +29,7 @@
 #include "IDeviceCallback.h"
 
 #include "callback_wait.h"
+#include "ftp_server_json.h"
 #include "remote.h"
 #include "sdk_values.h"
 
@@ -432,34 +433,15 @@ inline Upload uploadFtpSettings(SCRSDK::CrDeviceHandle dev, CallbackWait& wait, 
 
 // ---------- live FTP server profiles (CrFTPServerSetting) ----------
 
-inline void wipeSecretString(std::string* s) {
-    if (!s) return;
-    volatile char* p = s->data();
-    for (std::size_t i = 0; i < s->size(); ++i) p[i] = 0;
-    s->clear();
-}
+using ftp_server_json::FtpServerItem;
 
-struct FtpServerItem {
-    uint16_t serverId = 0;
-    uint8_t serviceType = static_cast<uint8_t>(SCRSDK::CrFTPServerServiceType_FTP);
-    std::string displayName;
-    std::string hostName;
-    uint16_t portNumber = 21;
-    std::string userName;
-    uint8_t passwordExists = static_cast<uint8_t>(SCRSDK::CrFTPServerPassword_NotUse);
-    std::string password;
-    uint8_t passiveMode = static_cast<uint8_t>(SCRSDK::CrFTPServerPassiveMode_On);
-    std::string destinationDir;
-    uint8_t secureProtocol = static_cast<uint8_t>(SCRSDK::CrFTPServerUsingSecureProtocol_Off);
-    uint8_t directoryHierarchy = static_cast<uint8_t>(SCRSDK::CrFTPServerDirectoryHierarchyType_Standard);
-    uint8_t overwrite = static_cast<uint8_t>(SCRSDK::CrFTPServerSameNameFileOverwriteType_Overwrite);
-    uint8_t rootCertError = static_cast<uint8_t>(SCRSDK::CrFTPServerRootCertificateErrorSetting_NotConnect);
-
-    void wipe() {
-        wipeSecretString(&userName);
-        wipeSecretString(&password);
-    }
-};
+static_assert(static_cast<uint8_t>(SCRSDK::CrFTPServerServiceType_FTP) == ftp_server_json::kServiceTypeFtp, "FTP service type");
+static_assert(static_cast<uint8_t>(SCRSDK::CrFTPServerPassword_NotUse) == 0, "FTP password NotUse");
+static_assert(static_cast<uint8_t>(SCRSDK::CrFTPServerPassiveMode_On) == 2, "FTP passive mode On");
+static_assert(static_cast<uint8_t>(SCRSDK::CrFTPServerUsingSecureProtocol_Off) == 1, "FTP secure Off");
+static_assert(static_cast<uint8_t>(SCRSDK::CrFTPServerDirectoryHierarchyType_Standard) == 1, "FTP dir Standard");
+static_assert(static_cast<uint8_t>(SCRSDK::CrFTPServerSameNameFileOverwriteType_Overwrite) == 1, "FTP overwrite");
+static_assert(static_cast<uint8_t>(SCRSDK::CrFTPServerRootCertificateErrorSetting_NotConnect) == 2, "FTP cert NotConnect");
 
 inline bool waitFtpServerOpEnabled(SCRSDK::CrDeviceHandle dev) {
     SCRSDK::CrDeviceProperty st;

@@ -358,9 +358,22 @@ impl App {
     }
 
     pub(crate) fn open_compare_with_source(&mut self, path: PathBuf, source: Source) -> Result<(), String> {
-        let read = camset_editor::schema::read_bytes_bounded(&path, camset_editor::schema::MAX_DAT_BYTES)
-            .map_err(LoadError::Io)
-            .and_then(|b| self.defs.open(&b, false).map(|o| (b, o)).map_err(LoadError::Parse));
+        let bytes = match camset_editor::schema::read_bytes_bounded(&path, camset_editor::schema::MAX_DAT_BYTES) {
+            Ok(b) => b,
+            Err(e) => {
+                let err = LoadError::Io(e);
+                let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+                let words = format!("{name}: {}", self.load_words(&path, &err));
+                self.status = words.clone();
+                return Err(words);
+            }
+        };
+        if camset_editor::ftpset::is_case_file(&bytes) {
+            let msg = "FTP transfer settings files (FTPSET*.DAT) open in Edit mode (File > Open), not as File B in Compare.";
+            self.status = msg.into();
+            return Err(msg.into());
+        }
+        let read = self.defs.open(&bytes, false).map(|o| (bytes, o)).map_err(LoadError::Parse);
         match read {
             Ok((bytes, o)) => {
                 Self::keep_original(&path, &bytes);

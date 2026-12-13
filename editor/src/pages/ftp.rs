@@ -161,8 +161,26 @@ impl App {
         }
     }
 
+    /// Open `path` directly as an encrypted `CASE` FTP settings file without bypassing unsaved-edit guards.
+    pub(crate) fn open_ftp_file_now(&mut self, path: &Path) {
+        match self.maybe_open_ftp(path) {
+            Ok(true) => {}
+            Ok(false) => {
+                let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+                self.status = format!("{name} is not an encrypted FTP settings (CASE) file.");
+            }
+            Err(e) => {
+                let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+                self.status = format!("Could not read {name}: {}", io_words(&e, false));
+            }
+        }
+    }
+
     /// Save the open FTP document encrypted with `password` to `dest` (`0600` on Unix).
     pub(crate) fn save_ftp_to(&mut self, dest: &Path, password: &str) -> Result<(), String> {
+        if dest.parent().is_some_and(Self::is_own_folder) {
+            return Err("Those folders hold the editor's backups; save to another folder".into());
+        }
         let Some(ftp) = &mut self.ftp_doc else {
             return Err("No FTP settings file is open.".into());
         };
@@ -177,9 +195,9 @@ impl App {
         Ok(())
     }
 
-    /// Trigger reading encrypted FTP transfer settings from the connected camera.
+    /// Trigger reading encrypted FTP transfer settings from the connected camera (guarding unsaved FTP edits).
     pub(crate) fn start_read_ftp(&mut self) {
-        self.run_job(JobKind::ReadFtp, None, None, None);
+        self.guard(Replace::ReadFtp);
     }
 
     /// Encrypt changed general FTP settings and/or stage edited live FTP server profiles for upload to the camera.
@@ -328,7 +346,7 @@ impl App {
                 }
             }
             if ui.button("Close FTP").clicked() {
-                self.close_ftp();
+                self.guard(Replace::CloseFtp);
                 return;
             }
             ui.separator();
@@ -1089,6 +1107,22 @@ mod tests {
         // Disk backup document (no live servers) still renders and stays writeable even with 0 edits.
         app.open_ftp_plain_bytes(PathBuf::from("FTPSET.DAT"), &ftp_set.to_bytes(), FtpSource::Disk).unwrap();
         assert!(!app.ftp_doc.as_ref().unwrap().has_live_servers());
+
+        // Unsaved FTP edits are guarded before CloseFtp / ReadFtp / OpenFtp / Close / Quit and saved FTP refuses own backup dir.
+        app.ftp_doc.as_mut().unwrap().set_uint(0x03e2, 0, 1).unwrap();
+        assert!(app.ftp_unsaved() > 0);
+        app.guard(Replace::CloseFtp);
+        assert!(matches!(app.unsaved_ask, Some(Replace::CloseFtp)));
+        assert!(app.ftp_doc.is_some());
+        if let Some(then) = app.unsaved_ask.take() {
+            app.keep(then);
+        }
+        assert!(app.status.contains("FTP Settings stays open"), "{}", app.status);
+        app.start_read_ftp();
+        assert!(matches!(app.unsaved_ask, Some(Replace::ReadFtp)));
+        app.unsaved_ask = None;
+        let own_err = app.save_ftp_to(&App::originals_dir().join("FTPSET01.DAT"), "pw").unwrap_err();
+        assert!(own_err.contains("editor's backups"), "{own_err}");
 
         done(&dir, &user);
     }

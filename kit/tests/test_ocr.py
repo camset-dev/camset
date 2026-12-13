@@ -1,13 +1,14 @@
 """OCR engine resilience: cold retry and RapidOCR fallback on stalled Apple Vision calls."""
 import io
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "kit"))
@@ -219,3 +220,27 @@ def test_a_wedged_apple_recheck_stalls_only_once_per_batch(tmp_path, monkeypatch
     assert len(calls) == 3
     assert all(safety.rows.question_mark(" ".join(ln.text for ln in got[p])) for p in (p1, p2))
     assert all(ocr.used_rapidocr_fallback(p) for p in (p1, p2))
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Apple Vision OCR is macOS-only")
+def test_apple_vision_reads_generated_high_contrast_png_on_macos(tmp_path, monkeypatch):
+    """Compile (if needed) and invoke the real Apple Vision Swift OCR binary against a generated Pillow PNG."""
+    ocr_bin = ocr.OCR_BIN
+    if not ocr_bin.is_file():
+        swiftc = shutil.which("swiftc")
+        if swiftc is None:
+            pytest.skip("swiftc is not installed")
+        ocr_bin = tmp_path / "ocr"
+        subprocess.run([swiftc, "-O", str(ROOT / "kit" / "ocr" / "ocr.swift"), "-o", str(ocr_bin)], check=True)
+    monkeypatch.setattr(ocr, "OCR_BIN", ocr_bin)
+
+    img = Image.new("RGB", (480, 140), (20, 20, 20))
+    draw = ImageDraw.Draw(img)
+    font = ImageFont.load_default(size=42)
+    draw.text((28, 42), "File Format", fill=(245, 245, 245), font=font)
+    png = tmp_path / "apple_vision_sample.png"
+    img.save(png, format="PNG")
+
+    got = ocr.read([png], eng="apple")
+    joined = " ".join(ln.text for ln in got[png])
+    assert "File" in joined and "Format" in joined, joined

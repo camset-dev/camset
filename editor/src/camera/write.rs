@@ -1869,4 +1869,45 @@ pub(crate) mod safety_tests {
         assert!(err.contains("not a camera's own file") && app.camera_job.is_none(), "{err}");
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn a_confirmed_write_for_file_b_leaves_file_a_edits_untouched() {
+        let dir = scratch("confirmed_b");
+        let mut app = opened(&dir, "A.DAT", SAMPLE);
+        let (s1, v1) = edit(&mut app);
+
+        let b_path = dir.join("B.DAT");
+        std::fs::write(&b_path, SAMPLE).unwrap();
+        app.open_compare_with_source(
+            b_path,
+            Source::Camera {
+                link: "USB".into(),
+                read_at: "20261106_100000".into(),
+                camera_name: String::new(),
+                serial: String::new(),
+            },
+        ).unwrap();
+        let (s2, v2) = other_edit(&app, s1.id);
+        app.with_active_src(Src::B, |app| app.apply(vec![Action::Set(0, s2.slot(), v2)]));
+        assert_eq!((app.unsaved_for(Src::A), app.unsaved_for(Src::B)), (1, 1));
+
+        app.sent_src = Src::B;
+        let vol = app.schema.camera.volatile_records[0];
+        let sent_b = app.compare.as_ref().unwrap().edited.clone();
+        let mut back_b = sent_b.clone();
+        back_b.sections[0].get_mut(vol).unwrap().value[0] ^= 1;
+        read_back(&mut app, &dir, "verify_b.DAT", ("SEND_b.DAT", sent_b), &back_b);
+
+        let r = app.camera_report.as_ref().unwrap();
+        assert!(r.ok && r.put_back, "{}", r.title);
+        assert_eq!((app.unsaved_for(Src::A), app.unsaved_for(Src::B)), (1, 0));
+        let doc_a = app.doc.as_ref().unwrap();
+        assert_eq!(doc_a.path, dir.join("A.DAT"));
+        assert_eq!(doc_a.value(0, s1.slot()), Some(v1));
+        let doc_b = app.compare.as_ref().unwrap();
+        assert_eq!(doc_b.path, dir.join("verify_b.DAT"));
+        assert_eq!(doc_b.value(0, s2.slot()), Some(v2));
+        assert!(App::same_records(&doc_b.original, &back_b) && App::same_records(&doc_b.edited, &back_b));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -140,7 +140,29 @@ fn alive(pid: u32) -> bool {
     r == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+fn alive(pid: u32) -> bool {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn OpenProcess(desired_access: u32, inherit_handle: i32, process_id: u32) -> *mut std::ffi::c_void;
+        fn GetExitCodeProcess(process: *mut std::ffi::c_void, exit_code: *mut u32) -> i32;
+        fn CloseHandle(object: *mut std::ffi::c_void) -> i32;
+        fn GetLastError() -> u32;
+    }
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 1 << 12;
+    const STILL_ACTIVE: u32 = 259;
+    const ERROR_ACCESS_DENIED: u32 = 5;
+    let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if h.is_null() {
+        return unsafe { GetLastError() } == ERROR_ACCESS_DENIED;
+    }
+    let mut code = 0u32;
+    let ok = unsafe { GetExitCodeProcess(h, &mut code) } != 0;
+    unsafe { CloseHandle(h) };
+    ok && code == STILL_ACTIVE
+}
+
+#[cfg(not(any(unix, windows)))]
 fn alive(_pid: u32) -> bool {
     false
 }
@@ -532,5 +554,22 @@ mod tests {
         let v054_b: Meta = serde_json::from_str(v054_b_json).expect("v0.5.4 Meta parses with unknown fields");
         assert_eq!(v054_b.slot, "b");
         assert!(v054_b.edit_draft && v054_b.saved && v054_b.camera_name == "Studio Body");
+    }
+
+    #[test]
+    fn running_detects_live_child_process_and_exited_process_cleanly() {
+        assert!(!running(std::process::id()), "current process never counts as another live editor");
+        assert!(!running(0));
+
+        #[cfg(unix)]
+        let mut child = crate::camera::job::spawn_no_console(std::process::Command::new("sleep").arg("10")).expect("spawn sleep");
+        #[cfg(windows)]
+        let mut child = crate::camera::job::spawn_no_console(std::process::Command::new("cmd").args(["/C", "ping -n 11 127.0.0.1 >NUL"])).expect("spawn ping");
+
+        let pid = child.id();
+        assert!(running(pid), "live child process {pid} should report running");
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(!running(pid), "reaped child process {pid} should report not running");
     }
 }

@@ -171,17 +171,7 @@ impl App {
             }
             DialogKind::OpenFtp => {
                 if let Some(p) = path {
-                    match self.maybe_open_ftp(&p) {
-                        Ok(true) => {}
-                        Ok(false) => {
-                            let name = p.file_name().unwrap_or_default().to_string_lossy().to_string();
-                            self.status = format!("{name} is not an encrypted FTP settings (CASE) file.");
-                        }
-                        Err(e) => {
-                            let name = p.file_name().unwrap_or_default().to_string_lossy().to_string();
-                            self.status = format!("Could not read {name}: {}", io_words(&e, false));
-                        }
-                    }
+                    self.guard(Replace::OpenFtp(p));
                 }
             }
             DialogKind::SaveFtp => {

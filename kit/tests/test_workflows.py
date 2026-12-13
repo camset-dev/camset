@@ -9,6 +9,7 @@ and of the dependency audit (.github/workflows/audit.yml) and Dependabot's setti
 import ast
 import fnmatch
 import os
+from pathlib import Path
 import re
 import shlex
 
@@ -232,6 +233,8 @@ def test_pr_workflows_path_gate_heavy_jobs_and_avoid_push_duplication():
     ed_jobs = ed_wf["jobs"]
     ed_diff = next(s for s in ed_jobs["changes"]["steps"] if s.get("id") == "diff")["run"]
     for p in ("editor", "LICENSE", "CHANGELOG.md", "mkdocs.yml", "kit/probe/camset_probe.cpp",
+              "kit/probe/CMakeLists.txt", "kit/common", "schemas/definition.schema.json",
+              "data/ILCE-1M2_fw4.00/help_guide_menu_ILCE-1M2_fw4.00.jsonl",
               ".github/workflows/editor-ci.yml", ".github/workflows/editor-release.yml"):
         assert p in ed_diff, p
     for name in ("editor", "msrv"):
@@ -248,6 +251,7 @@ def test_pr_workflows_path_gate_heavy_jobs_and_avoid_push_duplication():
     kit_diff = next(s for s in kit_jobs["changes"]["steps"] if s.get("id") == "diff")["run"]
     assert {"kit_full", "kit_matrix", "docs_tests", "ocr"} <= set(kit_jobs["changes"]["outputs"])
     for p in ("kit", "data", "schemas", "editor/definitions", "editor/Cargo.toml",
+              "editor/web", "editor/tests/data", "editor/packaging", ".gitea",
               "editor/packaging/windows/installer.iss", "editor/packaging/windows/resources.rs"):
         assert p in kit_diff, p
     for title in ("Nothing private is published", "No commit of the pull request publishes what is private",
@@ -261,7 +265,11 @@ def test_pr_workflows_path_gate_heavy_jobs_and_avoid_push_duplication():
     assert docs_step["if"] == "needs.changes.outputs.kit_full != 'true' && needs.changes.outputs.docs_tests == 'true'"
     assert ("test_build_docs.py" in docs_step["run"]
             and "test_generated_rules.py" in docs_step["run"]
-            and "test_check_public.py" in docs_step["run"])
+            and "test_check_public.py" in docs_step["run"]
+            and "test_workflows.py" in docs_step["run"]
+            and "test_gitea_workflow.py" in docs_step["run"]
+            and "test_smoke_packages.py" in docs_step["run"]
+            and "test_verify_ci.py" in docs_step["run"])
     for heavy in ("ruff", "The kit's tests", "JSON Schemas"):
         assert step(kit_jobs["kit"], heavy)["if"] == "needs.changes.outputs.kit_full == 'true'"
     for mat in ("kit-windows", "kit-macos"):
@@ -478,7 +486,7 @@ def test_docs_pr_and_kit_ci_cpp_asan():
     wf = workflow()
     for target in ("camera_net_test.cpp", "guards_test.cpp", "lut_file_test.cpp"):
         s = next(st for st in wf["jobs"]["kit"]["steps"] if target in (st.get("run") or ""))
-        assert "-Werror" in s["run"] and "-fsanitize=address,undefined" in s["run"], target
+        assert "-Werror" in s["run"] and "-Wshadow" in s["run"] and "-fsanitize=address,undefined" in s["run"], target
 
 
 def test_the_installer_installs_the_zips_four_for_this_user_alone():
@@ -691,7 +699,10 @@ def test_editor_ci_compiles_the_windows_installer_as_the_release_builds_it():
     lines = ci["run"].splitlines()
     assert lines[0] == DETAILS_CHECK[0] and lines[-1] == "Remove-Item -Recurse -Force target/dist"
     at = lines.index(INSTALLER_BUILD[0])
-    assert lines[at:at + len(INSTALLER_BUILD)] == INSTALLER_BUILD and at + len(INSTALLER_BUILD) == len(lines) - 1
+    assert lines[at:at + len(INSTALLER_BUILD)] == INSTALLER_BUILD
+    smoke_lines = "\n".join(lines[at + len(INSTALLER_BUILD):-1])
+    for token in ("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$instDir", "--help", "unins000.exe"):
+        assert token in smoke_lines, token
     staged = lines[1:at]
     release = step(yaml.safe_load(RELEASE.read_text(encoding="utf-8"))["jobs"]["build"], "Windows zip")["run"].splitlines()
     assert staged[0] == '$dir = "target/dist/camset-editor-$v-windows-x64"'
@@ -803,7 +814,18 @@ def test_release_tag_matches_cargo_toml_and_build_upload_requires_files():
     check = wf["jobs"]["test"]["steps"][2]
     assert check["name"] == "The tag matches editor/Cargo.toml" and check["if"] == "github.event_name == 'push'"
     assert "^v[0-9]+\\.[0-9]+\\.[0-9]+$" in check["run"] and "editor/Cargo.toml" in check["run"]
-    upload = next(s for s in wf["jobs"]["build"]["steps"] if s.get("uses", "").startswith("actions/upload-artifact@"))
+    doc_check = wf["jobs"]["test"]["steps"][3]
+    assert doc_check["name"] == "The tag matches CHANGELOG.md and docs/index.md" and doc_check["if"] == "github.event_name == 'push'"
+    assert "CHANGELOG.md" in doc_check["run"] and "docs/index.md" in doc_check["run"]
+    build_steps = wf["jobs"]["build"]["steps"]
+    build_names = [s.get("name") or "" for s in build_steps]
+    upload_idx = next(i for i, s in enumerate(build_steps) if s.get("uses", "").startswith("actions/upload-artifact@"))
+    for smoke_name, os_name in (("macOS disk image smoke test", "macOS"),
+                                ("Linux tarball smoke test", "Linux"),
+                                ("Windows package smoke test", "Windows")):
+        sm = step(wf["jobs"]["build"], smoke_name)
+        assert sm["if"] == f"runner.os == '{os_name}'" and build_names.index(smoke_name) < upload_idx
+    upload = build_steps[upload_idx]
     assert upload["with"]["if-no-files-found"] == "error"
 
 
@@ -812,7 +834,7 @@ def test_cpp_self_tests_run_on_macos_and_windows_and_editor_ci_checks_packaging_
     macOS/Linux packaging, web/js/*.js syntax, and MSRV check."""
     jobs = workflow()["jobs"]
     mac = step(jobs["kit-macos"], "C++ self-check")
-    assert "clang++" in mac["run"] and "-fsanitize=address,undefined" in mac["run"]
+    assert "clang++" in mac["run"] and "-Wshadow" in mac["run"] and "-fsanitize=address,undefined" in mac["run"]
     for t in ("camera_net_test", "guards_test", "lut_file_test"):
         assert t in mac["run"]
     win = step(jobs["kit-windows"], "C++ self-check")
@@ -887,3 +909,39 @@ def test_requirements_txt_uses_require_hashes_and_workflows_default_deny_permiss
     assert rel_wf.get("permissions") == {}
     rel_install = step(rel_wf["jobs"]["test"], "Install the kit's Python packages")["run"]
     assert "--require-hashes -r kit/requirements.txt" in rel_install
+
+
+def test_editor_ci_covers_all_external_include_paths():
+    """Every file outside editor/ embedded via include_str!/include_bytes! or read via parent-relative joins in
+    editor/src, editor/tests, or editor/build.rs must match editor-ci.yml's changes filter."""
+    ed_wf = yaml.safe_load(EDITOR_CI.read_text(encoding="utf-8"))
+    ed_diff = next(s for s in ed_wf["jobs"]["changes"]["steps"] if s.get("id") == "diff")["run"]
+    m = re.search(r'git diff --name-only "\$BASE\.\.\.\$HEAD" -- \\\n(.*?)\| grep -q \.', ed_diff, re.S)
+    assert m, "could not find editor-ci.yml changes path filter"
+    filter_paths = [tok for tok in m.group(1).replace("\\", " ").split() if tok]
+
+    ed_root = ROOT / "editor"
+    rs_files = [ed_root / "build.rs", *(ed_root / "src").rglob("*.rs"), *(ed_root / "tests").rglob("*.rs")]
+    external: list[str] = []
+    inc_re = re.compile(r'include_(?:str|bytes)!\(\s*"([^"]+)"\s*\)')
+    join_re = re.compile(r'((?:\.join\(\s*"[^"]+"\s*\))+)')
+    seg_re = re.compile(r'"([^"]+)"')
+    for rs in rs_files:
+        text = rs.read_text(encoding="utf-8")
+        for rel in inc_re.findall(text):
+            resolved = (rs.parent / rel).resolve()
+            if not resolved.is_relative_to(ed_root.resolve()):
+                external.append(resolved.relative_to(ROOT.resolve()).as_posix())
+        for chain in join_re.findall(text):
+            segs = seg_re.findall(chain)
+            if segs and segs[0] == "..":
+                cand = (ed_root / Path(*segs)).resolve()
+                if cand.is_file() and not cand.is_relative_to(ed_root.resolve()):
+                    rel_ext = cand.relative_to(ROOT.resolve()).as_posix()
+                    if not rel_ext.startswith(("private/", "kit/sdk/")):
+                        external.append(rel_ext)
+
+    assert external, "expected at least one external file referenced from editor/"
+    uncovered = [p for p in sorted(set(external))
+                 if not any(p == f or p.startswith(f.rstrip("/") + "/") for f in filter_paths)]
+    assert not uncovered, f"editor-ci.yml changes filter misses external editor dependencies: {uncovered}"

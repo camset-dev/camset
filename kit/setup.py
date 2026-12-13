@@ -1411,7 +1411,7 @@ def step_cmake(env: Env, piece: str, folder: str, name: str, rebuild: bool) -> N
         tail(log)
         if env.windows:
             hint = f"cmake -S {folder} -B {folder}/build -A x64 -T v143,host=x64"
-            env.add(piece, "DO", "with Visual Studio 2022, the build is configured by hand once", hint, blocking=True,
+            env.add(f"{piece} configure", "DO", "with Visual Studio 2022, the build is configured by hand once", hint, blocking=True,
                     steps=[f"Clear the build: cmake -E rm -rf {folder}/build", f"Configure it: {hint}"])
         return
     out = built(src / "build", name, env.system)

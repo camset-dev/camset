@@ -83,3 +83,18 @@ def test_all_kit_command_hints_point_to_real_scripts_and_flags():
 
     assert missing_scripts == [], f"kit_command targets missing scripts: {missing_scripts}"
     assert missing_flags == [], f"kit_command targets flags not in --help: {missing_flags}"
+
+
+def test_camkit_safety_module_entrypoint():
+    """Verify `python -m camkit.safety` executes cleanly as a standalone policy printout."""
+    env = {**os.environ, "PYTHONPATH": str(KIT), "PYTHONUTF8": "1"}
+    r = subprocess.run(
+        [sys.executable, "-m", "camkit.safety"],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip(), "expected non-empty policy summary from python -m camkit.safety"

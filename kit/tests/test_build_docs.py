@@ -726,3 +726,36 @@ def test_the_cpp_header_matches_by_case():
     assert "icase" not in header and '"CrDeviceProperty_"), case ignored' not in header
     assert "Case matters: the SDK's names are CamelCase" in header
     assert "std::regex(r.pattern, std::regex::ECMAScript)" in header
+
+
+def test_all_16_definitions_and_single_section_draft_render_status_and_memory_map(tmp_path):
+    """All 16 shipped definitions render status_md and memory_map_md cleanly, Draft records map to 'named, not proved'
+    rather than 'proved', and single-section files render without assuming 12 memory sets."""
+    import copy
+    from camkit import camset, definitions
+
+    def_files = sorted((ROOT / "editor" / "definitions").glob("*.json"))
+    assert len(def_files) == 16
+    for def_path in def_files:
+        doc = definitions.load(def_path)
+        s_md = build_docs.status_md(doc)
+        m_md = build_docs.memory_map_md(doc)
+        assert s_md.startswith("# Status:") and "## The file's bytes" in s_md, def_path.name
+        assert m_md.startswith("# Memory map of ") and "## Live settings (section 0)" in m_md, def_path.name
+        if (doc.get("provenance") or {}).get("evidence_tier") == "unverified":
+            assert "| proved |" not in m_md, f"unverified Draft definition misclassified a record as proved: {def_path.name}"
+
+    # Verify single-section (0 memory sets) file renders without IndexError or 'sections 1-12'
+    ref_doc = copy.deepcopy(definitions.load(definitions.REFERENCE))
+    ref_doc["provenance"] = {"evidence_tier": "unverified"}
+    ref_doc["settings"] = [{k: v for k, v in s.items() if k != "proved"} for s in ref_doc["settings"]]
+    ref_cs = camset.read(definitions.sample(ref_doc))
+    last_r0 = max(ref_cs.sections[0].values(), key=lambda r: r.offset)
+    sec0_end = last_r0.offset + 8 + len(last_r0.raw)
+    trailer_len = len(ref_cs.data) - ref_cs.block.trailer_site(len(ref_cs.data))
+    single_dat = tmp_path / "single.DAT"
+    single_dat.write_bytes(ref_cs.block.sealed(ref_cs.data[:sec0_end] + bytes(trailer_len)))
+    s_one = build_docs.status_md(ref_doc, sample=single_dat)
+    m_one = build_docs.memory_map_md(ref_doc, sample=single_dat)
+    assert "| A memory set |" not in s_one
+    assert "sections 1-12" not in m_one and "## Memory set" not in m_one and "| proved |" not in m_one

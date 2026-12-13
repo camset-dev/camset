@@ -494,7 +494,7 @@ def main(argv=None) -> int:
         need_readers = bool(a.path) or ("left-right" in keys)
         if need_readers:
             check_readers()
-        rows, link_conn, completed, cal_hold_ms = [], "", False, 60
+        rows, link_conn, completed, cal_hold_ms, verify_failed = [], "", False, 60, False
         with prover_session(run, eyes, readers=False, say_start=True, end_why="the settings download after the probe") as s:
             link_conn = frames.link_connection(getattr(s, "link", None))
             if a.mode in ("presses", "calibrate"):
@@ -530,8 +530,11 @@ def main(argv=None) -> int:
                         trial = recommend_timing(rows, rec_eyes, connection=rec_conn, current_hold_ms=60, profile=a.profile)
                         verify_hold = int(trial["timing"]["press_hold_ms"])
                         verify_rows = probe_presses(s.cam, s.link, eyes, run, keys, min(count, 12), hold, hold_ms=verify_hold)
-                        if not run.stop_requested() and sum(1 for r in verify_rows if r.get("last") is None) == 0:
-                            rows, cal_hold_ms = verify_rows, verify_hold
+                        if not run.stop_requested():
+                            if sum(1 for r in verify_rows if r.get("last") is None) == 0:
+                                rows, cal_hold_ms = verify_rows, verify_hold
+                            else:
+                                rows, cal_hold_ms, verify_failed = verify_rows, verify_hold, True
             else:
                 rows = probe_lock(s.cam, s.link, eyes, run, delays, a.trials, a.after_notice)
             s.close()                                       # back to the shooting screen with cleanup presses
@@ -560,10 +563,10 @@ def main(argv=None) -> int:
                     current_hold_ms=cur_hold,
                     profile=prof,
                 )
-                if a.mode == "calibrate" and a.write and rec["measured"]["dropped"] > len(rows) // 2:
+                if a.mode == "calibrate" and a.write and (verify_failed or rec["measured"]["dropped"] > len(rows) // 2):
                     print(
-                        f"settle_probe calibrate: {rec['measured']['dropped']} of {len(rows)} press(es) showed no change; "
-                        "no timing written",
+                        f"settle_probe calibrate: {rec['measured']['dropped']} of {len(rows)} press(es) still showed "
+                        f"no change at {cal_hold_ms} ms; no timing written",
                         flush=True,
                     )
                     return EXIT_INCOMPLETE

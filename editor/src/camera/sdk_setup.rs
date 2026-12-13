@@ -9,7 +9,7 @@
 //! the editor can communicate with Sony cameras over USB or LAN without cloning the repo.
 
 use crate::*;
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -25,6 +25,7 @@ const EMBEDDED_PROBE_SOURCES: &[(&str, &str)] = &[
     ("common/macos_deploy.cmake", include_str!("../../../kit/common/macos_deploy.cmake")),
     ("common/callback_wait.h", include_str!("../../../kit/common/callback_wait.h")),
     ("common/camera_net.h", include_str!("../../../kit/common/camera_net.h")),
+    ("common/ftp_server_json.h", include_str!("../../../kit/common/ftp_server_json.h")),
     ("common/never_touch.h", include_str!("../../../kit/common/never_touch.h")),
     ("common/remote.h", include_str!("../../../kit/common/remote.h")),
     ("common/sdk_session.h", include_str!("../../../kit/common/sdk_session.h")),
@@ -95,6 +96,89 @@ pub(crate) fn managed_sdk_ready(config_dir: &Path) -> bool {
     validate_simplecli(&simple).is_ok()
 }
 
+/// Locate Visual Studio Installer's `vswhere.exe` on Windows.
+#[cfg(windows)]
+fn windows_vswhere_path() -> PathBuf {
+    std::env::var_os("ProgramFiles(x86)")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Program Files (x86)"))
+        .join("Microsoft Visual Studio")
+        .join("Installer")
+        .join("vswhere.exe")
+}
+
+/// Append CMake / Ninja tool directories bundled inside Visual Studio 2022+ when present.
+#[cfg(windows)]
+fn windows_vs_tool_dirs() -> Vec<PathBuf> {
+    let vswhere = windows_vswhere_path();
+    if !vswhere.is_file() {
+        return Vec::new();
+    }
+    let args = ["-latest", "-products", "*", "-property", "installationPath"];
+    let Ok((Some(0), out)) = run_checked(&vswhere, &args, None, Duration::from_secs(10)) else {
+        return Vec::new();
+    };
+    let mut extra = Vec::new();
+    for line in out.lines().map(str::trim).filter(|s| !s.is_empty()) {
+        let cm_base = PathBuf::from(line)
+            .join("Common7")
+            .join("IDE")
+            .join("CommonExtensions")
+            .join("Microsoft")
+            .join("CMake");
+        for sub in [cm_base.join("CMake").join("bin"), cm_base.join("Ninja")] {
+            if sub.is_dir() && !extra.contains(&sub) {
+                extra.push(sub);
+            }
+        }
+    }
+    extra
+}
+
+#[cfg(not(windows))]
+fn windows_vs_tool_dirs() -> Vec<PathBuf> {
+    Vec::new()
+}
+
+/// Map `vswhere -property installationVersion` output onto CMake's `-G` Visual Studio generator name.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn parse_vs_cmake_generator(version_output: &str) -> Option<&'static str> {
+    let first = version_output.lines().next()?.trim();
+    let major: u32 = first.split('.').next()?.parse().ok()?;
+    match major {
+        18 => Some("Visual Studio 18 2026"),
+        17 => Some("Visual Studio 17 2022"),
+        16 => Some("Visual Studio 16 2019"),
+        _ => None,
+    }
+}
+
+#[cfg(windows)]
+fn windows_vs_cmake_generator() -> Option<&'static str> {
+    let vswhere = windows_vswhere_path();
+    if !vswhere.is_file() {
+        return None;
+    }
+    let args = [
+        "-latest",
+        "-products",
+        "*",
+        "-requires",
+        "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+        "-property",
+        "installationVersion",
+    ];
+    let (Some(0), out) = run_checked(&vswhere, &args, None, Duration::from_secs(10)).ok()? else {
+        return None;
+    };
+    parse_vs_cmake_generator(&out)
+}
+
+#[cfg(not(windows))]
+fn windows_vs_cmake_generator() -> Option<&'static str> {
+    None
+}
+
 /// Build search `PATH` entries including common GUI-omitted developer tool directories.
 pub(crate) fn augmented_path_dirs(existing: Option<&OsStr>) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
@@ -127,6 +211,9 @@ pub(crate) fn augmented_path_dirs(existing: Option<&OsStr>) -> Vec<PathBuf> {
         if let Some(local) = std::env::var_os("LOCALAPPDATA") {
             push_unique(PathBuf::from(local).join("Programs").join("CMake").join("bin"));
         }
+        for d in windows_vs_tool_dirs() {
+            push_unique(d);
+        }
     } else {
         push_unique(PathBuf::from("/usr/local/bin"));
         push_unique(PathBuf::from("/usr/bin"));
@@ -142,11 +229,6 @@ pub(crate) fn augmented_path_dirs(existing: Option<&OsStr>) -> Vec<PathBuf> {
         }
     }
     dirs
-}
-
-pub(crate) fn augmented_path_env() -> OsString {
-    let dirs = augmented_path_dirs(std::env::var_os("PATH").as_deref());
-    std::env::join_paths(&dirs).unwrap_or_else(|_| std::env::var_os("PATH").unwrap_or_default())
 }
 
 fn find_executable_in(dirs: &[PathBuf], name: &str) -> Option<PathBuf> {
@@ -197,7 +279,7 @@ fn run_checked(exe: &Path, args: &[&str], path_env: Option<&OsStr>, timeout: Dur
     run_helper(&mut cmd, timeout)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", test))]
 fn ldconfig_has_libxml2(ldconfig_out: &str, arch: &str) -> bool {
     let wanted = match arch {
         "x86_64" => Some("x86-64"),
@@ -330,34 +412,34 @@ fn check_cpp_compiler(dirs: &[PathBuf], path_env: &OsStr) -> ToolCheck {
                 hint_url: None,
             };
         }
-        let vswhere = std::env::var_os("ProgramFiles(x86)")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(r"C:\Program Files (x86)"))
-            .join("Microsoft Visual Studio")
-            .join("Installer")
-            .join("vswhere.exe");
-        if vswhere.is_file() {
-            let args = [
-                "-latest",
-                "-products",
-                "*",
-                "-requires",
-                "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
-                "-property",
-                "installationPath",
-            ];
-            if let Ok((Some(0), out)) = run_checked(&vswhere, &args, Some(path_env), Duration::from_secs(15)) {
-                if let Some(vs) = out.lines().next().map(str::trim).filter(|s| !s.is_empty()) {
-                    return ToolCheck {
-                        ok: true,
-                        name: "C++ compiler",
-                        detail: format!("Visual Studio C++ tools ({vs})"),
-                        hint_cmd: None,
-                        hint_url: None,
-                    };
+        #[cfg(windows)]
+        {
+            let vswhere = windows_vswhere_path();
+            if vswhere.is_file() {
+                let args = [
+                    "-latest",
+                    "-products",
+                    "*",
+                    "-requires",
+                    "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+                    "-property",
+                    "installationPath",
+                ];
+                if let Ok((Some(0), out)) = run_checked(&vswhere, &args, Some(path_env), Duration::from_secs(15)) {
+                    if let Some(vs) = out.lines().next().map(str::trim).filter(|s| !s.is_empty()) {
+                        return ToolCheck {
+                            ok: true,
+                            name: "C++ compiler",
+                            detail: format!("Visual Studio C++ tools ({vs})"),
+                            hint_cmd: None,
+                            hint_url: None,
+                        };
+                    }
                 }
             }
         }
+        #[cfg(not(windows))]
+        let _ = path_env;
         ToolCheck {
             ok: false,
             name: "C++ compiler",
@@ -1395,7 +1477,7 @@ fn locate_built_probe_in(build_dir: &Path) -> Option<PathBuf> {
     newest_existing_file(tries)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", test))]
 fn sha256_hex_file(path: &Path) -> Result<String, String> {
     use std::io::Read as _;
     const K: [u32; 64] = [
@@ -1618,14 +1700,24 @@ fn post_build_note() -> Option<String> {
 
 /// Run the full SDK unpack, CMake configure, CMake build, and `camset_probe` smoke-test pipeline.
 pub(crate) fn run_sdk_build_sync(config_dir: &Path, source: SdkSource, prog: &Arc<Mutex<SdkBuildProgress>>) -> SdkBuildOutcome {
+    let dirs = augmented_path_dirs(std::env::var_os("PATH").as_deref());
+    let path_env = std::env::join_paths(&dirs).unwrap_or_else(|_| std::env::var_os("PATH").unwrap_or_default());
+    run_sdk_build_sync_with_tools(config_dir, source, prog, &dirs, &path_env)
+}
+
+fn run_sdk_build_sync_with_tools(
+    config_dir: &Path,
+    source: SdkSource,
+    prog: &Arc<Mutex<SdkBuildProgress>>,
+    dirs: &[PathBuf],
+    path_env: &OsStr,
+) -> SdkBuildOutcome {
     let cancel = prog
         .lock()
         .map(|p| p.cancel.clone())
         .unwrap_or_else(|_| Arc::new(std::sync::atomic::AtomicBool::new(false)));
 
-    let path_env = augmented_path_env();
-    let dirs = augmented_path_dirs(Some(&path_env));
-    let Some(cmake) = find_executable_in(&dirs, "cmake") else {
+    let Some(cmake) = find_executable_in(dirs, "cmake") else {
         return SdkBuildOutcome::Err("CMake was not found. Install CMake and click Re-check before building.".into());
     };
 
@@ -1639,8 +1731,8 @@ pub(crate) fn run_sdk_build_sync(config_dir: &Path, source: SdkSource, prog: &Ar
     }
 
     let sdk_res = match &source {
-        SdkSource::Zip(zip) => stage_sdk_zip(&cmake, &path_env, zip, &sdk_dir, prog, &cancel),
-        SdkSource::Folder(dir) => stage_sdk_folder(&cmake, &path_env, dir, &sdk_dir, prog, &cancel),
+        SdkSource::Zip(zip) => stage_sdk_zip(&cmake, path_env, zip, &sdk_dir, prog, &cancel),
+        SdkSource::Folder(dir) => stage_sdk_folder(&cmake, path_env, dir, &sdk_dir, prog, &cancel),
         SdkSource::ExistingSdk => {
             push_log(prog, Some("Checking installed Sony SDK…"), &format!("Validating {}", sdk_dir.join("SimpleCli").display()));
             validate_simplecli(&sdk_dir.join("SimpleCli"))
@@ -1681,14 +1773,17 @@ pub(crate) fn run_sdk_build_sync(config_dir: &Path, source: SdkSource, prog: &Ar
 
     push_log(prog, Some("Configuring build with CMake…"), "Running cmake -S probe -B probe/build…");
     let mut cfg = std::process::Command::new(&cmake);
-    cfg.arg("-S").arg(&probe_src).arg("-B").arg(&build_dir).env("PATH", &path_env);
+    cfg.arg("-S").arg(&probe_src).arg("-B").arg(&build_dir).env("PATH", path_env);
     if cfg!(windows) {
         cfg.env("VSLANG", "1033");
-        if find_executable_in(&dirs, "cl").is_none() {
+        if find_executable_in(dirs, "cl").is_none() {
             cfg.env_remove("CMAKE_GENERATOR")
                 .env_remove("CMAKE_GENERATOR_PLATFORM")
-                .env_remove("CMAKE_GENERATOR_TOOLSET")
-                .args(["-A", "x64"]);
+                .env_remove("CMAKE_GENERATOR_TOOLSET");
+            if let Some(vs_gen) = windows_vs_cmake_generator() {
+                cfg.args(["-G", vs_gen]);
+            }
+            cfg.args(["-A", "x64"]);
         }
     } else if cfg!(target_os = "macos") {
         let mac_arch = if std::env::consts::ARCH == "aarch64" { "arm64" } else { "x86_64" };
@@ -1718,7 +1813,7 @@ pub(crate) fn run_sdk_build_sync(config_dir: &Path, source: SdkSource, prog: &Ar
 
     push_log(prog, Some("Compiling camset_probe (usually 1–3 minutes)…"), "Running cmake --build probe/build --config Release --clean-first…");
     let mut build = std::process::Command::new(&cmake);
-    build.args(["--build"]).arg(&build_dir).args(["--config", "Release", "--clean-first"]).env("PATH", &path_env);
+    build.args(["--build"]).arg(&build_dir).args(["--config", "Release", "--clean-first"]).env("PATH", path_env);
     if cfg!(windows) {
         build.env("VSLANG", "1033");
     }
@@ -2099,7 +2194,7 @@ mod sdk_setup_tests {
 
     #[test]
     fn embedded_probe_sources_cover_all_local_includes() {
-        assert_eq!(EMBEDDED_PROBE_SOURCES.len(), 12);
+        assert_eq!(EMBEDDED_PROBE_SOURCES.len(), 13);
         for (rel, content) in EMBEDDED_PROBE_SOURCES {
             assert!(!content.trim().is_empty(), "{rel} embedded empty");
         }
@@ -2108,7 +2203,7 @@ mod sdk_setup_tests {
             .iter()
             .filter_map(|(r, _)| r.strip_prefix("common/"))
             .collect();
-        for inc in ["camera_net.h", "sdk_session.h", "callback_wait.h", "never_touch.h", "remote.h", "sdk_values.h", "settings_file.h"] {
+        for inc in ["camera_net.h", "sdk_session.h", "callback_wait.h", "ftp_server_json.h", "never_touch.h", "remote.h", "sdk_values.h", "settings_file.h"] {
             assert!(cpp.contains(&format!("\"{inc}\"")), "expected include {inc}");
             assert!(common_names.contains(&inc), "missing embedded header {inc}");
         }
@@ -2469,6 +2564,302 @@ mod sdk_setup_tests {
             SdkBuildOutcome::Ok { probe_path, .. } => assert!(probe_path.is_file(), "{log}"),
             SdkBuildOutcome::Err(e) => panic!("end-to-end build failed: {e}\n--- log ---\n{log}"),
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn vs_cmake_generator_mapping_parses_major_versions() {
+        assert_eq!(parse_vs_cmake_generator("17.12.34001\r\n"), Some("Visual Studio 17 2022"));
+        assert_eq!(parse_vs_cmake_generator("18.0.1"), Some("Visual Studio 18 2026"));
+        assert_eq!(parse_vs_cmake_generator("16.11.2"), Some("Visual Studio 16 2019"));
+        assert_eq!(parse_vs_cmake_generator(""), None);
+        assert_eq!(parse_vs_cmake_generator("unknown"), None);
+    }
+
+    #[test]
+    fn poll_sdk_setup_updates_prefs_and_status_on_completion() {
+        let dir = std::env::temp_dir().join(format!("camset_poll_sdk_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let fake_probe = dir.join(probe_exe_filename());
+        std::fs::write(&fake_probe, b"probe").unwrap();
+
+        let mut app = App::new(vec![], Prefs::default());
+        app.sdk_setup.building = Some(Arc::new(Mutex::new(SdkBuildProgress {
+            stage: "Verifying…".into(),
+            log: "fake build log\n".into(),
+            started: Instant::now(),
+            cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            done: Some(SdkBuildOutcome::Ok {
+                probe_path: fake_probe.clone(),
+                note: Some("note".into()),
+            }),
+        })));
+        app.poll_sdk_setup();
+
+        assert!(app.sdk_setup.building.is_none());
+        assert_eq!(app.sdk_setup.last_log, "fake build log\n");
+        assert_eq!(app.prefs.probe_path.as_deref(), Some(fake_probe.to_string_lossy().as_ref()));
+        assert!(app.status.starts_with("Camera link ready:"), "{}", app.status);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn run_sdk_build_pipeline_with_fake_cmake_builds_and_verifies() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = std::env::temp_dir().join(format!("camset_fake_sdk_pipeline_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let bin_dir = dir.join("bin");
+        let cfg_dir = dir.join("config");
+        let sdk_src = dir.join("sdk_src").join("SimpleCli");
+        let crsdk = sdk_src.join("external").join("crsdk");
+        std::fs::create_dir_all(&bin_dir).unwrap();
+        std::fs::create_dir_all(&cfg_dir).unwrap();
+        std::fs::create_dir_all(sdk_src.join("app").join("CRSDK")).unwrap();
+        std::fs::create_dir_all(crsdk.join("CrAdapter")).unwrap();
+        std::fs::write(sdk_src.join("app").join("CRSDK").join("CameraRemote_SDK.h"), b"// header\n").unwrap();
+        std::fs::write(sdk_src.join("app").join("CrDebugString.cpp"), b"// debug\n").unwrap();
+        if let Some(cr_core) = cr_core_name_for(host_sdk_os().unwrap()) {
+            let p = crsdk.join(cr_core);
+            if cfg!(target_os = "linux") {
+                let mut elf = [0u8; 20];
+                elf[..4].copy_from_slice(b"\x7fELF");
+                let mach: u16 = if std::env::consts::ARCH == "aarch64" { 183 } else { 62 };
+                elf[18..20].copy_from_slice(&mach.to_le_bytes());
+                std::fs::write(&p, elf).unwrap();
+                std::fs::write(crsdk.join("libxml2.so.2"), b"stub").unwrap();
+            } else {
+                std::fs::write(&p, b"").unwrap();
+            }
+        }
+
+        let cr_core_name = cr_core_name_for(host_sdk_os().unwrap()).unwrap();
+        let fake_cmake = bin_dir.join("cmake");
+        let script = format!(
+            r#"#!/bin/sh
+set -eu
+PATH="/usr/bin:/bin:${{PATH:-}}"
+export PATH
+if [ "${{1:-}}" = "--version" ]; then
+  echo "cmake version 3.28.1"
+  exit 0
+fi
+if [ "${{1:-}}" = "-S" ]; then
+  src="$2"
+  build="$4"
+  test -f "$src/CMakeLists.txt"
+  test -f "$src/camset_probe.cpp"
+  test -f "$src/../common/ftp_server_json.h"
+  mkdir -p "$build"
+  printf 'CMAKE_HOME_DIRECTORY:INTERNAL=%s\n' "$src" > "$build/CMakeCache.txt"
+  exit 0
+fi
+if [ "${{1:-}}" = "--build" ]; then
+  build="$2"
+  mkdir -p "$build"
+  : > "$build/{cr_core_name}"
+  cat > "$build/camset_probe" <<'PROBE'
+#!/bin/sh
+echo "usage: camset_probe ..." >&2
+exit 2
+PROBE
+  chmod 755 "$build/camset_probe"
+  exit 0
+fi
+exit 1
+"#
+        );
+        std::fs::write(&fake_cmake, script).unwrap();
+        std::fs::set_permissions(&fake_cmake, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let prog = Arc::new(Mutex::new(SdkBuildProgress {
+            stage: "Starting…".into(),
+            log: String::new(),
+            started: Instant::now(),
+            cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            done: None,
+        }));
+        let dirs = vec![bin_dir];
+        let path_env = std::env::join_paths(&dirs).unwrap();
+        let out = run_sdk_build_sync_with_tools(&cfg_dir, SdkSource::Folder(sdk_src), &prog, &dirs, &path_env);
+        let log = prog.lock().unwrap().log.clone();
+        match out {
+            SdkBuildOutcome::Ok { probe_path, .. } => {
+                assert!(probe_path.is_file(), "missing fake probe at {}: {log}", probe_path.display());
+                assert!(managed_sdk_ready(&cfg_dir));
+            }
+            SdkBuildOutcome::Err(e) => panic!("fake SDK pipeline failed: {e}\n--- log ---\n{log}"),
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sha256_hex_file_matches_nist_and_multi_block_vectors() {
+        let dir = std::env::temp_dir().join(format!("camset_sdk_sha256_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let empty = dir.join("empty.bin");
+        std::fs::write(&empty, b"").unwrap();
+        assert_eq!(
+            sha256_hex_file(&empty).unwrap(),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+
+        let abc = dir.join("abc.bin");
+        std::fs::write(&abc, b"abc").unwrap();
+        assert_eq!(
+            sha256_hex_file(&abc).unwrap(),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+
+        let large = dir.join("large.bin");
+        let bytes = vec![b'a'; 10_000];
+        std::fs::write(&large, &bytes).unwrap();
+        let expected: String = camset_editor::ftpset::sha256(&bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(sha256_hex_file(&large).unwrap(), expected);
+
+        assert!(sha256_hex_file(&dir.join("missing.bin")).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ldconfig_has_libxml2_matches_arch_and_rejects_mismatches() {
+        let out_x64 = "\tlibxml2.so.2 (libc6,x86-64) => /lib/x86_64-linux-gnu/libxml2.so.2\n";
+        let out_arm = "\tlibxml2.so.2 (libc6,AArch64) => /lib/aarch64-linux-gnu/libxml2.so.2\n";
+        let out_i386 = "\tlibxml2.so.2 (libc6) => /lib/i386-linux-gnu/libxml2.so.2\n";
+        let out_other = "\tlibxml2.so.99 (libc6,x86-64) => /lib/x86_64-linux-gnu/libxml2.so.99\n";
+
+        assert!(ldconfig_has_libxml2(out_x64, "x86_64"));
+        assert!(!ldconfig_has_libxml2(out_x64, "aarch64"));
+        assert!(ldconfig_has_libxml2(out_arm, "aarch64"));
+        assert!(!ldconfig_has_libxml2(out_arm, "x86_64"));
+        assert!(!ldconfig_has_libxml2(out_i386, "x86_64"));
+        assert!(!ldconfig_has_libxml2(out_other, "x86_64"));
+        assert!(ldconfig_has_libxml2(out_i386, "riscv64"));
+    }
+
+    #[test]
+    fn detect_crsdk_os_and_validate_simplecli_reject_wrong_os_and_arch() {
+        let dir = std::env::temp_dir().join(format!("camset_sdk_arch_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let elf_hdr = |machine: u16| -> [u8; 20] {
+            let mut buf = [0u8; 20];
+            buf[..4].copy_from_slice(b"\x7fELF");
+            buf[18..20].copy_from_slice(&machine.to_le_bytes());
+            buf
+        };
+
+        let elf_x64 = dir.join("elf_x64");
+        std::fs::write(&elf_x64, "").unwrap();
+        let cr_elf_x64 = dir.join("crsdk_elf_x64");
+        std::fs::create_dir_all(&cr_elf_x64).unwrap();
+        std::fs::write(cr_elf_x64.join("libCr_Core.so"), elf_hdr(62)).unwrap();
+        assert_eq!(detect_crsdk_os(&cr_elf_x64), Some("Linux64PC"));
+
+        let cr_elf_arm = dir.join("crsdk_elf_arm");
+        std::fs::create_dir_all(&cr_elf_arm).unwrap();
+        std::fs::write(cr_elf_arm.join("libCr_Core.so"), elf_hdr(183)).unwrap();
+        assert_eq!(detect_crsdk_os(&cr_elf_arm), Some("Linux64ARMv8"));
+
+        let cr_elf_bad = dir.join("crsdk_elf_bad");
+        std::fs::create_dir_all(&cr_elf_bad).unwrap();
+        std::fs::write(cr_elf_bad.join("libCr_Core.so"), elf_hdr(999)).unwrap();
+        assert_eq!(detect_crsdk_os(&cr_elf_bad), None);
+
+        let cr_win = dir.join("crsdk_win");
+        std::fs::create_dir_all(&cr_win).unwrap();
+        std::fs::write(cr_win.join("Cr_Core.dll"), b"").unwrap();
+        assert_eq!(detect_crsdk_os(&cr_win), Some("Win64"));
+
+        let mk_simplecli = |name: &str| {
+            let root = dir.join(name);
+            std::fs::create_dir_all(root.join("app").join("CRSDK")).unwrap();
+            std::fs::create_dir_all(root.join("external").join("crsdk").join("CrAdapter")).unwrap();
+            std::fs::write(root.join("app").join("CRSDK").join("CameraRemote_SDK.h"), b"").unwrap();
+            std::fs::write(root.join("app").join("CrDebugString.cpp"), b"").unwrap();
+            root
+        };
+
+        // Wrong-OS rejection on current host.
+        if let Some(want_os) = host_sdk_os() {
+            let wrong = mk_simplecli("wrong_os");
+            if want_os == "Win64" {
+                std::fs::write(wrong.join("external").join("crsdk").join("libCr_Core.so"), elf_hdr(62)).unwrap();
+                let err = validate_simplecli(&wrong).unwrap_err();
+                assert!(err.contains("Linux64PC") && err.contains("Win64"), "{err}");
+            } else {
+                std::fs::write(wrong.join("external").join("crsdk").join("Cr_Core.dll"), b"").unwrap();
+                let err = validate_simplecli(&wrong).unwrap_err();
+                assert!(err.contains("Win64") && err.contains(want_os), "{err}");
+            }
+
+            // Wrong-arch rejection on macOS (Mach-O slice) and Linux (ELF machine).
+            #[cfg(target_os = "macos")]
+            {
+                let wrong_arch = mk_simplecli("wrong_mac_arch");
+                let other_cpu: u32 = if std::env::consts::ARCH == "aarch64" { 0x0100_0007 } else { 0x0100_000c };
+                let mut mh = [0u8; 16];
+                mh[0..4].copy_from_slice(&0xfeed_facfu32.to_le_bytes());
+                mh[4..8].copy_from_slice(&other_cpu.to_le_bytes());
+                std::fs::write(wrong_arch.join("external").join("crsdk").join("libCr_Core.dylib"), mh).unwrap();
+                let err = validate_simplecli(&wrong_arch).unwrap_err();
+                assert!(err.contains("architecture slice") && err.contains(std::env::consts::ARCH), "{err}");
+            }
+            #[cfg(target_os = "linux")]
+            {
+                let wrong_arch = mk_simplecli("wrong_linux_arch");
+                let other_machine: u16 = if want_os == "Linux64PC" { 183 } else { 62 };
+                std::fs::write(
+                    wrong_arch.join("external").join("crsdk").join("libCr_Core.so"),
+                    elf_hdr(other_machine),
+                )
+                .unwrap();
+                let err = validate_simplecli(&wrong_arch).unwrap_err();
+                assert!(err.contains(want_os), "{err}");
+            }
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn remove_dir_all_force_and_pre_cancelled_helper_behave_safely() {
+        let dir = std::env::temp_dir().join(format!("camset_sdk_clean_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let ro_tree = dir.join("readonly_tree");
+        let nested = ro_tree.join("sub");
+        std::fs::create_dir_all(&nested).unwrap();
+        let locked_file = nested.join("locked.txt");
+        std::fs::write(&locked_file, b"ro").unwrap();
+        let mut perms = std::fs::metadata(&locked_file).unwrap().permissions();
+        perms.set_readonly(true);
+        std::fs::set_permissions(&locked_file, perms).unwrap();
+
+        remove_dir_all_force(&ro_tree).unwrap();
+        assert!(!ro_tree.exists());
+        // Removing an already-absent path is a clean no-op.
+        remove_dir_all_force(&ro_tree).unwrap();
+
+        #[cfg(unix)]
+        {
+            let cancel = std::sync::atomic::AtomicBool::new(true);
+            let mut cmd = std::process::Command::new("/bin/sh");
+            cmd.args(["-c", "sleep 20"]);
+            let t0 = Instant::now();
+            let (code, out) = run_helper_cancellable(&mut cmd, None, Duration::from_secs(20), Some(&cancel)).unwrap();
+            assert_eq!(code, None);
+            assert!(out.contains(HELPER_CANCELLED), "{out}");
+            assert!(t0.elapsed() < Duration::from_secs(4), "took {:?}", t0.elapsed());
+        }
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

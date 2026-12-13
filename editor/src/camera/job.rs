@@ -155,7 +155,7 @@ pub(crate) fn no_console(cmd: &mut std::process::Command) -> &mut std::process::
 
 /// Spawns `cmd` through `no_console`. Kept as the single spawn call site in `job.rs` so every subprocess
 /// launched by the camera helper layer inherits `CREATE_NO_WINDOW` on Windows.
-fn spawn_no_console(cmd: &mut std::process::Command) -> std::io::Result<std::process::Child> {
+pub(crate) fn spawn_no_console(cmd: &mut std::process::Command) -> std::io::Result<std::process::Child> {
     no_console(cmd).spawn()
 }
 
@@ -398,6 +398,132 @@ pub(crate) fn send_job(run: &mut dyn FnMut(Vec<std::ffi::OsString>) -> (Option<i
     let wrote = upload_outcome(code, &text);
     let res = if wrote == Wrote::Confirmed { Ok((file.to_path_buf(), text)) } else { Err(text) };
     JobDone { res, wrote: Some(wrote), took: None, ftp_bytes: None, ftp_servers: None }
+}
+
+pub(crate) type ProbeInputRunner<'a> =
+    &'a mut dyn FnMut(Vec<std::ffi::OsString>, Option<&[u8]>) -> (Option<i32>, String);
+
+/// Read FTP transfer settings (`FTPSET.DAT` encrypted container + live server JSON) from the camera.
+pub(crate) fn read_ftp_job(run_in: ProbeInputRunner<'_>, dir: &Path) -> JobDone {
+    let mut pw = camset_editor::ftpset::ephemeral_password();
+    let mut stdin_buf = format!("{pw}\n").into_bytes();
+    let tag = format!("ftpset_{}", file_stamp());
+    let (code, text) = run_in(
+        vec!["downloadftp".into(), tag.clone().into(), "--out".into(), dir.to_path_buf().into(), "--servers".into()],
+        Some(&stdin_buf),
+    );
+    camset_editor::ftpset::wipe_bytes(&mut stdin_buf);
+    let f = dir.join(format!("{tag}.DAT"));
+    let srv_f = dir.join(format!("{tag}.servers.json"));
+    let servers = if code == Some(0) && srv_f.is_file() {
+        match camset_editor::schema::read_bytes_bounded(&srv_f, camset_editor::schema::MAX_JSON_BYTES) {
+            Ok(mut raw) => {
+                let parsed = serde_json::from_slice::<Vec<camset_editor::ftpset::LiveFtpServer>>(&raw).ok();
+                camset_editor::ftpset::wipe_bytes(&mut raw);
+                parsed
+            }
+            Err(_) => None,
+        }
+    } else {
+        None
+    };
+    let _ = std::fs::remove_file(&srv_f);
+    let outcome = if code == Some(0) && f.is_file() {
+        match camset_editor::schema::read_bytes_bounded(&f, camset_editor::schema::MAX_DAT_BYTES)
+            .map_err(|e| e.to_string())
+            .and_then(|enc| camset_editor::ftpset::decrypt_case(&enc, &pw).map_err(|e| e.to_string()))
+        {
+            Ok(plain) => Ok((plain, text)),
+            Err(why) => Err(format!("FTP file downloaded could not be decrypted: {why}")),
+        }
+    } else {
+        Err(text)
+    };
+    let _ = std::fs::remove_file(&f);
+    camset_editor::ftpset::wipe_string(&mut pw);
+    match outcome {
+        Ok((plain, text)) => JobDone {
+            res: Ok((PathBuf::from("FTPSET.DAT"), text)),
+            wrote: None,
+            took: None,
+            ftp_bytes: Some(plain),
+            ftp_servers: servers,
+        },
+        Err(text) => JobDone { res: Err(text), wrote: None, took: None, ftp_bytes: None, ftp_servers: None },
+    }
+}
+
+/// Write an encrypted `FTPSET.DAT` container (and optional live server overrides) to the camera, deleting `file` afterwards.
+pub(crate) fn write_ftp_file_job(
+    run_in: ProbeInputRunner<'_>,
+    file: &Path,
+    mut pw: String,
+    servers: Vec<camset_editor::ftpset::LiveFtpServer>,
+) -> JobDone {
+    let (code, text) = if pw.is_empty() {
+        (Some(1), "missing FTP transfer password".to_string())
+    } else if servers.is_empty() {
+        let mut stdin_buf = format!("{pw}\n").into_bytes();
+        let res = run_in(vec!["uploadftp".into(), file.to_path_buf().into()], Some(&stdin_buf));
+        camset_editor::ftpset::wipe_bytes(&mut stdin_buf);
+        res
+    } else {
+        let mut payload = String::with_capacity(pw.len() + 1 + servers.len() * 512);
+        payload.push_str(&pw);
+        payload.push('\n');
+        for srv in &servers {
+            if let Ok(mut line) = serde_json::to_string(srv) {
+                payload.push_str(&line);
+                payload.push('\n');
+                camset_editor::ftpset::wipe_string(&mut line);
+            }
+        }
+        let mut stdin_buf = payload.into_bytes();
+        let res = run_in(vec!["uploadftp".into(), file.to_path_buf().into(), "--servers".into()], Some(&stdin_buf));
+        camset_editor::ftpset::wipe_bytes(&mut stdin_buf);
+        res
+    };
+    drop(servers);
+    camset_editor::ftpset::wipe_string(&mut pw);
+    let _ = std::fs::remove_file(file);
+    let ok = code == Some(0) && text.lines().any(|l| l.trim() == "FTP upload accepted.");
+    JobDone {
+        res: if ok { Ok((PathBuf::from("FTPSET.DAT"), text)) } else { Err(text) },
+        wrote: None,
+        took: None,
+        ftp_bytes: None,
+        ftp_servers: None,
+    }
+}
+
+/// Write only live `CrFTPServerSetting` updates to the camera via stdin JSONL (`setftpserver`).
+pub(crate) fn write_ftp_servers_job(
+    run_in: ProbeInputRunner<'_>,
+    servers: Vec<camset_editor::ftpset::LiveFtpServer>,
+) -> JobDone {
+    if servers.is_empty() {
+        return JobDone { res: Err("No FTP edits to write.".into()), wrote: None, took: None, ftp_bytes: None, ftp_servers: None };
+    }
+    let mut payload = String::with_capacity(servers.len() * 512);
+    for srv in &servers {
+        if let Ok(mut line) = serde_json::to_string(srv) {
+            payload.push_str(&line);
+            payload.push('\n');
+            camset_editor::ftpset::wipe_string(&mut line);
+        }
+    }
+    let mut stdin_buf = payload.into_bytes();
+    let (code, text) = run_in(vec!["setftpserver".into()], Some(&stdin_buf));
+    camset_editor::ftpset::wipe_bytes(&mut stdin_buf);
+    drop(servers);
+    let ok = code == Some(0) && text.lines().any(|l| l.trim() == "FTP server settings accepted.");
+    JobDone {
+        res: if ok { Ok((PathBuf::from("FTPSET.DAT"), text)) } else { Err(text) },
+        wrote: None,
+        took: None,
+        ftp_bytes: None,
+        ftp_servers: None,
+    }
 }
 
 impl CameraJob {
@@ -845,7 +971,7 @@ impl App {
         let mut ftp_job_pw = self.ftp_job_pw.take();
         let mut ftp_job_servers = std::mem::take(&mut self.ftp_job_servers);
         std::thread::spawn(move || {
-            let run_in = |args: Vec<std::ffi::OsString>, stdin_data: Option<&[u8]>| -> (Option<i32>, String) {
+            let mut run_in = |args: Vec<std::ffi::OsString>, stdin_data: Option<&[u8]>| -> (Option<i32>, String) {
                 let mut cmd = std::process::Command::new(&probe);
                 if let Some(d) = probe.parent() { cmd.current_dir(d); }
                 if !ip.is_empty() { cmd.env("CAMSET_IP", &ip); }
@@ -860,161 +986,63 @@ impl App {
                 log_probe(&args, &ip, code == Some(0), t.elapsed().as_secs_f32(), &text);
                 (code, text)
             };
-            let mut run = |args: Vec<std::ffi::OsString>| -> (Option<i32>, String) { run_in(args, None) };
             // a panic is an answer too, so the job never stays "running" for ever; a write that stopped
             // after sending may have reached the camera
             let job = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match (kind, &upload) {
-                (JobKind::Discover, _) => {
-                    let (code, text) = run(vec!["discover".into()]);
-                    let res = if code == Some(0) || text.contains("found ") { Ok((PathBuf::new(), text)) } else { Err(text) };
-                    JobDone { res, wrote: None, took: None, ftp_bytes: None, ftp_servers: None }
-                }
-                (JobKind::ReadFtp, _) => {
-                    let mut pw = camset_editor::ftpset::ephemeral_password();
-                    let mut stdin_buf = format!("{pw}\n").into_bytes();
-                    let tag = format!("ftpset_{}", file_stamp());
-                    let (code, text) = run_in(
-                        vec!["downloadftp".into(), tag.clone().into(), "--out".into(), dir.clone().into(), "--servers".into()],
-                        Some(&stdin_buf),
-                    );
-                    camset_editor::ftpset::wipe_bytes(&mut stdin_buf);
-                    let f = dir.join(format!("{tag}.DAT"));
-                    let srv_f = dir.join(format!("{tag}.servers.json"));
-                    let servers = if code == Some(0) && srv_f.is_file() {
-                        match camset_editor::schema::read_bytes_bounded(&srv_f, camset_editor::schema::MAX_JSON_BYTES) {
-                            Ok(mut raw) => {
-                                let parsed = serde_json::from_slice::<Vec<camset_editor::ftpset::LiveFtpServer>>(&raw).ok();
-                                camset_editor::ftpset::wipe_bytes(&mut raw);
-                                parsed
-                            }
-                            Err(_) => None,
-                        }
-                    } else {
-                        None
-                    };
-                    let _ = std::fs::remove_file(&srv_f);
-                    let outcome = if code == Some(0) && f.is_file() {
-                        match camset_editor::schema::read_bytes_bounded(&f, camset_editor::schema::MAX_DAT_BYTES)
-                            .map_err(|e| e.to_string())
-                            .and_then(|enc| camset_editor::ftpset::decrypt_case(&enc, &pw).map_err(|e| e.to_string()))
-                        {
-                            Ok(plain) => Ok((plain, text)),
-                            Err(why) => Err(format!("FTP file downloaded could not be decrypted: {why}")),
-                        }
-                    } else {
-                        Err(text)
-                    };
-                    let _ = std::fs::remove_file(&f);
-                    camset_editor::ftpset::wipe_string(&mut pw);
-                    match outcome {
-                        Ok((plain, text)) => JobDone {
-                            res: Ok((PathBuf::from("FTPSET.DAT"), text)),
-                            wrote: None,
-                            took: None,
-                            ftp_bytes: Some(plain),
-                            ftp_servers: servers,
-                        },
-                        Err(text) => JobDone { res: Err(text), wrote: None, took: None, ftp_bytes: None, ftp_servers: None },
-                    }
-                }
-                (JobKind::WriteFtp, Some(f)) => {
-                    let mut pw = ftp_job_pw.take().unwrap_or_default();
-                    let servers = std::mem::take(&mut ftp_job_servers);
-                    let (code, text) = if pw.is_empty() {
-                        (Some(1), "missing FTP transfer password".to_string())
-                    } else if servers.is_empty() {
-                        let mut stdin_buf = format!("{pw}\n").into_bytes();
-                        let res = run_in(vec!["uploadftp".into(), f.clone().into()], Some(&stdin_buf));
-                        camset_editor::ftpset::wipe_bytes(&mut stdin_buf);
-                        res
-                    } else {
-                        let mut payload = String::with_capacity(pw.len() + 1 + servers.len() * 512);
-                        payload.push_str(&pw);
-                        payload.push('\n');
-                        for srv in &servers {
-                            if let Ok(mut line) = serde_json::to_string(srv) {
-                                payload.push_str(&line);
-                                payload.push('\n');
-                                camset_editor::ftpset::wipe_string(&mut line);
-                            }
-                        }
-                        let mut stdin_buf = payload.into_bytes();
-                        let res = run_in(vec!["uploadftp".into(), f.clone().into(), "--servers".into()], Some(&stdin_buf));
-                        camset_editor::ftpset::wipe_bytes(&mut stdin_buf);
-                        res
-                    };
-                    drop(servers);
-                    camset_editor::ftpset::wipe_string(&mut pw);
-                    let _ = std::fs::remove_file(f);
-                    let ok = code == Some(0) && text.lines().any(|l| l.trim() == "FTP upload accepted.");
-                    JobDone {
-                        res: if ok { Ok((PathBuf::from("FTPSET.DAT"), text)) } else { Err(text) },
-                        wrote: None,
-                        took: None,
-                        ftp_bytes: None,
-                        ftp_servers: None,
-                    }
-                }
+                (JobKind::ReadFtp, _) => read_ftp_job(&mut run_in, &dir),
+                (JobKind::WriteFtp, Some(f)) => write_ftp_file_job(
+                    &mut run_in,
+                    f,
+                    ftp_job_pw.take().unwrap_or_default(),
+                    std::mem::take(&mut ftp_job_servers),
+                ),
                 (JobKind::WriteFtp, None) => {
                     if let Some(mut pw) = ftp_job_pw.take() {
                         camset_editor::ftpset::wipe_string(&mut pw);
                     }
-                    let servers = std::mem::take(&mut ftp_job_servers);
-                    if servers.is_empty() {
-                        return JobDone { res: Err("No FTP edits to write.".into()), wrote: None, took: None, ftp_bytes: None, ftp_servers: None };
-                    }
-                    let mut payload = String::with_capacity(servers.len() * 512);
-                    for srv in &servers {
-                        if let Ok(mut line) = serde_json::to_string(srv) {
-                            payload.push_str(&line);
-                            payload.push('\n');
-                            camset_editor::ftpset::wipe_string(&mut line);
+                    write_ftp_servers_job(&mut run_in, std::mem::take(&mut ftp_job_servers))
+                }
+                other => {
+                    let mut run = |args: Vec<std::ffi::OsString>| -> (Option<i32>, String) { run_in(args, None) };
+                    match other {
+                        (JobKind::Discover, _) => {
+                            let (code, text) = run(vec!["discover".into()]);
+                            let res = if code == Some(0) || text.contains("found ") { Ok((PathBuf::new(), text)) } else { Err(text) };
+                            JobDone { res, wrote: None, took: None, ftp_bytes: None, ftp_servers: None }
+                        }
+                        (JobKind::Send, Some(f)) => send_job(&mut run, &dir, &before, read_first, f, format.as_ref()),
+                        (JobKind::BeforeWrite, _) => {
+                            let tag = before.file_stem().unwrap_or_default().to_os_string();
+                            let t = std::time::Instant::now();
+                            let (_, text) = run(vec!["download".into(), tag, "--out".into(), dir.clone().into()]);
+                            let took = before.is_file().then(|| (via, t.elapsed().as_secs_f32()));
+                            JobDone { res: if before.is_file() { Ok((before.clone(), text)) } else { Err(text) }, wrote: None, took, ftp_bytes: None, ftp_servers: None }
+                        }
+                        (JobKind::Verify, _) => {
+                            // the camera restarts after an upload (the job starts as it ends): each try when `read_back_at` says,
+                            // from the definition's link_timing
+                            let t0 = std::time::Instant::now();
+                            let (mut last, mut text) = (None, String::new());
+                            let res = loop {
+                                let Some(at) = read_back_at(&timing, t0.elapsed().as_secs_f32(), last) else { break Err(text) };
+                                std::thread::sleep(std::time::Duration::from_secs_f32((at - t0.elapsed().as_secs_f32()).max(0.0)));
+                                last = Some(t0.elapsed().as_secs_f32());
+                                let tag = format!("verify_{}", file_stamp());
+                                text = run(vec!["download".into(), tag.clone().into(), "--out".into(), dir.clone().into()]).1;
+                                let f = dir.join(format!("{tag}.DAT"));
+                                if f.is_file() { break Ok((f, text)); }
+                            };
+                            JobDone { res, wrote: None, took: None, ftp_bytes: None, ftp_servers: None }
+                        }
+                        _ => {
+                            let tag = format!("camera_{}", file_stamp());
+                            let t = std::time::Instant::now();
+                            let (_, text) = run(vec!["download".into(), tag.clone().into(), "--out".into(), dir.clone().into()]);
+                            let f = dir.join(format!("{tag}.DAT"));
+                            let took = (kind == JobKind::Read && f.is_file()).then(|| (via, t.elapsed().as_secs_f32()));
+                            JobDone { res: if f.is_file() { Ok((f, text)) } else { Err(text) }, wrote: None, took, ftp_bytes: None, ftp_servers: None }
                         }
                     }
-                    let mut stdin_buf = payload.into_bytes();
-                    let (code, text) = run_in(vec!["setftpserver".into()], Some(&stdin_buf));
-                    camset_editor::ftpset::wipe_bytes(&mut stdin_buf);
-                    drop(servers);
-                    let ok = code == Some(0) && text.lines().any(|l| l.trim() == "FTP server settings accepted.");
-                    JobDone {
-                        res: if ok { Ok((PathBuf::from("FTPSET.DAT"), text)) } else { Err(text) },
-                        wrote: None,
-                        took: None,
-                        ftp_bytes: None,
-                        ftp_servers: None,
-                    }
-                }
-                (JobKind::Send, Some(f)) => send_job(&mut run, &dir, &before, read_first, f, format.as_ref()),
-                (JobKind::BeforeWrite, _) => {
-                    let tag = before.file_stem().unwrap_or_default().to_os_string();
-                    let t = std::time::Instant::now();
-                    let (_, text) = run(vec!["download".into(), tag, "--out".into(), dir.clone().into()]);
-                    let took = before.is_file().then(|| (via, t.elapsed().as_secs_f32()));
-                    JobDone { res: if before.is_file() { Ok((before.clone(), text)) } else { Err(text) }, wrote: None, took, ftp_bytes: None, ftp_servers: None }
-                }
-                (JobKind::Verify, _) => {
-                    // the camera restarts after an upload (the job starts as it ends): each try when `read_back_at` says,
-                    // from the definition's link_timing
-                    let t0 = std::time::Instant::now();
-                    let (mut last, mut text) = (None, String::new());
-                    let res = loop {
-                        let Some(at) = read_back_at(&timing, t0.elapsed().as_secs_f32(), last) else { break Err(text) };
-                        std::thread::sleep(std::time::Duration::from_secs_f32((at - t0.elapsed().as_secs_f32()).max(0.0)));
-                        last = Some(t0.elapsed().as_secs_f32());
-                        let tag = format!("verify_{}", file_stamp());
-                        text = run(vec!["download".into(), tag.clone().into(), "--out".into(), dir.clone().into()]).1;
-                        let f = dir.join(format!("{tag}.DAT"));
-                        if f.is_file() { break Ok((f, text)); }
-                    };
-                    JobDone { res, wrote: None, took: None, ftp_bytes: None, ftp_servers: None }
-                }
-                _ => {
-                    let tag = format!("camera_{}", file_stamp());
-                    let t = std::time::Instant::now();
-                    let (_, text) = run(vec!["download".into(), tag.clone().into(), "--out".into(), dir.clone().into()]);
-                    let f = dir.join(format!("{tag}.DAT"));
-                    let took = (kind == JobKind::Read && f.is_file()).then(|| (via, t.elapsed().as_secs_f32()));
-                    JobDone { res: if f.is_file() { Ok((f, text)) } else { Err(text) }, wrote: None, took, ftp_bytes: None, ftp_servers: None }
                 }
             }));
             if let Some(mut pw) = ftp_job_pw.take() {
@@ -1457,6 +1485,224 @@ mod helper_limit_tests {
             assert!(said.contains(HELPER_CANCELLED), "cancelled output contains marker: {said}");
             assert!(t0.elapsed() < std::time::Duration::from_secs(4), "took {:?}", t0.elapsed());
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn sample_live_server(id: u16, display_name: &str) -> camset_editor::ftpset::LiveFtpServer {
+        camset_editor::ftpset::LiveFtpServer {
+            server_id: id,
+            service_type: 1,
+            display_name: display_name.into(),
+            host_name: "ftp.example.invalid".into(),
+            port: 21,
+            user_name: "cam".into(),
+            password_exists: false,
+            password: String::new(),
+            passive_mode: 1,
+            destination_dir: "/dcim".into(),
+            secure_protocol: 0,
+            directory_hierarchy: 0,
+            overwrite: 0,
+            root_cert_error: 0,
+        }
+    }
+
+    #[test]
+    fn read_ftp_job_and_poll_open_decrypted_ftp_doc_with_live_servers() {
+        let dir = crate::definitions::definitions_tests::scratch("job_read_ftp");
+        let sample = include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT");
+        let srv = sample_live_server(1, "Studio NAS");
+
+        let mut seen_args: Vec<String> = Vec::new();
+        let done = read_ftp_job(
+            &mut |args, stdin_data| {
+                seen_args = args.iter().map(|a| a.to_string_lossy().into_owned()).collect();
+                assert_eq!(seen_args[0], "downloadftp");
+                assert_eq!(seen_args[2], "--out");
+                assert_eq!(seen_args[4], "--servers");
+                let tag = &seen_args[1];
+                let out_dir = Path::new(&seen_args[3]);
+                let pw = std::str::from_utf8(stdin_data.unwrap()).unwrap().trim_end_matches('\n');
+                let enc = camset_editor::ftpset::encrypt_case(sample, pw).unwrap();
+                std::fs::write(out_dir.join(format!("{tag}.DAT")), enc).unwrap();
+                std::fs::write(
+                    out_dir.join(format!("{tag}.servers.json")),
+                    serde_json::to_vec(&vec![srv.clone()]).unwrap(),
+                )
+                .unwrap();
+                (Some(0), "Camera: USB\n".into())
+            },
+            &dir,
+        );
+        let tag = &seen_args[1];
+        assert!(!dir.join(format!("{tag}.DAT")).exists());
+        assert!(!dir.join(format!("{tag}.servers.json")).exists());
+        assert!(done.res.is_ok());
+
+        let mut app = App::new(vec![], Prefs::default());
+        app.camera_job = Some(CameraJob {
+            kind: JobKind::ReadFtp,
+            started: std::time::Instant::now(),
+            result: std::sync::Arc::new(std::sync::Mutex::new(Some(done))),
+            backup: None,
+            agreed: None,
+            as_b: false,
+            timing: LinkTiming::default(),
+            target: WriteTarget::default(),
+        });
+        app.poll_camera_job();
+        assert!(app.camera_job.is_none());
+        let r = app.camera_report.as_ref().unwrap();
+        assert!(r.ok && r.title.contains("FTP settings read"), "{}", r.title);
+        assert!(app.view == View::Ftp);
+        let ftp = app.ftp_doc.as_ref().unwrap();
+        assert!(ftp.has_live_servers());
+        assert!(ftp.live_servers.iter().any(|s| s.display_name == "Studio NAS"));
+
+        // Corrupt bytes / wrong key fails closed and deletes temporary files.
+        let mut seen_bad_tag = String::new();
+        let bad = read_ftp_job(
+            &mut |args, _| {
+                seen_bad_tag = args[1].to_string_lossy().into_owned();
+                let out_dir = Path::new(&args[3]);
+                std::fs::write(out_dir.join(format!("{seen_bad_tag}.DAT")), b"not-a-case-container").unwrap();
+                (Some(0), "Camera: USB\n".into())
+            },
+            &dir,
+        );
+        assert!(!dir.join(format!("{seen_bad_tag}.DAT")).exists());
+        let err = bad.res.unwrap_err();
+        assert!(err.contains("could not be decrypted"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn write_ftp_file_and_servers_jobs_validate_inputs_and_commit_on_poll() {
+        let dir = crate::definitions::definitions_tests::scratch("job_write_ftp");
+        let tmp_up = dir.join("up_empty_pw.DAT");
+        std::fs::write(&tmp_up, b"CASE").unwrap();
+        let empty_pw = write_ftp_file_job(&mut |_, _| panic!("must not invoke helper without password"), &tmp_up, String::new(), vec![]);
+        assert!(empty_pw.res.unwrap_err().contains("missing FTP transfer password"));
+        assert!(!tmp_up.exists(), "upload temp file deleted even on missing password");
+
+        // File-only uploadftp
+        let up_only = dir.join("up_only.DAT");
+        std::fs::write(&up_only, b"CASE").unwrap();
+        let res_only = write_ftp_file_job(
+            &mut |args, stdin_data| {
+                assert_eq!(args, vec![std::ffi::OsString::from("uploadftp"), up_only.clone().into()]);
+                assert_eq!(std::str::from_utf8(stdin_data.unwrap()).unwrap(), "pw123\n");
+                (Some(0), "Camera: USB\nFTP upload accepted.\n".into())
+            },
+            &up_only,
+            "pw123".into(),
+            vec![],
+        );
+        assert!(res_only.res.is_ok() && !up_only.exists());
+
+        // File + servers uploadftp --servers
+        let srv = sample_live_server(2, "Backup Server");
+        let up_both = dir.join("up_both.DAT");
+        std::fs::write(&up_both, b"CASE").unwrap();
+        let res_both = write_ftp_file_job(
+            &mut |args, stdin_data| {
+                assert_eq!(args, vec![std::ffi::OsString::from("uploadftp"), up_both.clone().into(), std::ffi::OsString::from("--servers")]);
+                let lines: Vec<&str> = std::str::from_utf8(stdin_data.unwrap()).unwrap().lines().collect();
+                assert_eq!(lines[0], "pw456");
+                let parsed: camset_editor::ftpset::LiveFtpServer = serde_json::from_str(lines[1]).unwrap();
+                assert_eq!(parsed.server_id, 2);
+                (Some(0), "FTP upload accepted.\n".into())
+            },
+            &up_both,
+            "pw456".into(),
+            vec![srv.clone()],
+        );
+        assert!(res_both.res.is_ok() && !up_both.exists());
+
+        // Live-server-only setftpserver + empty guard
+        let no_srv = write_ftp_servers_job(&mut |_, _| panic!("must not invoke helper without servers"), vec![]);
+        assert!(no_srv.res.unwrap_err().contains("No FTP edits"));
+
+        let ok_srv = write_ftp_servers_job(
+            &mut |args, stdin_data| {
+                assert_eq!(args, vec![std::ffi::OsString::from("setftpserver")]);
+                let parsed: camset_editor::ftpset::LiveFtpServer =
+                    serde_json::from_str(std::str::from_utf8(stdin_data.unwrap()).unwrap().trim()).unwrap();
+                assert_eq!(parsed.display_name, "Backup Server");
+                (Some(0), "FTP server settings accepted.\n".into())
+            },
+            vec![srv.clone()],
+        );
+        assert!(ok_srv.res.is_ok());
+
+        // poll_camera_job commits FTP edits on WriteFtp Ok.
+        let mut app = App::new(vec![], Prefs::default());
+        app.open_ftp_plain_bytes_with_servers(
+            PathBuf::from("FTPSET.DAT"),
+            include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT"),
+            camset_editor::ftpset::FtpSource::Camera { link: "USB".into(), read_at: "20261213_000000".into() },
+            vec![srv],
+        ).unwrap();
+        app.ftp_doc.as_mut().unwrap().set_live_server_field(0, "display_name", Some("NAS 2"), None, None).unwrap();
+        assert_eq!(app.ftp_doc.as_ref().unwrap().changed_count(), 1);
+        app.camera_job = Some(CameraJob::finished(JobKind::WriteFtp, ok_srv.res, None));
+        app.poll_camera_job();
+        assert_eq!(app.ftp_doc.as_ref().unwrap().changed_count(), 0);
+        assert!(app.camera_report.as_ref().unwrap().ok);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_ftp_run_job_executes_probe_end_to_end() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = crate::definitions::definitions_tests::scratch("job_write_ftp_e2e");
+        let probe = dir.join("fake_ftp_probe");
+        let script = r#"#!/bin/sh
+if [ "${1:-}" = "ping" ]; then
+  exit 0
+fi
+if [ "${1:-}" = "uploadftp" ] && [ -f "${2:-}" ]; then
+  IFS= read -r pw
+  if [ "$pw" = "secret123" ]; then
+    echo "Camera: USB"
+    echo "FTP upload accepted."
+    exit 0
+  fi
+fi
+exit 1
+"#;
+        std::fs::write(&probe, script).unwrap();
+        std::fs::set_permissions(&probe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        for _ in 0..50 {
+            match run_helper(std::process::Command::new(&probe).arg("ping"), std::time::Duration::from_secs(5)) {
+                Err(e) if e.raw_os_error() == Some(26) => std::thread::sleep(std::time::Duration::from_millis(100)),
+                r => {
+                    assert_eq!(r.unwrap().0, Some(0));
+                    break;
+                }
+            }
+        }
+
+        let upload_tmp = dir.join("upload_ftp_e2e.DAT");
+        std::fs::write(&upload_tmp, b"CASEdummy").unwrap();
+        let mut app = App::new(vec![], Prefs::default());
+        app.prefs.link = "usb".into();
+        app.prefs.probe_path = Some(probe.display().to_string());
+        app.ftp_job_pw = Some("secret123".into());
+        app.run_job(JobKind::WriteFtp, Some(upload_tmp.clone()), None, None);
+        assert_eq!(app.camera_job.as_ref().map(|j| j.kind), Some(JobKind::WriteFtp));
+
+        let t0 = std::time::Instant::now();
+        while app.camera_job.is_some() && t0.elapsed() < std::time::Duration::from_secs(10) {
+            std::thread::sleep(std::time::Duration::from_millis(25));
+            app.poll_camera_job();
+        }
+        assert!(app.camera_job.is_none());
+        let r = app.camera_report.as_ref().unwrap();
+        assert!(r.ok && r.title == "✔ FTP settings written to camera", "{:?} {:?}", r.title, r.probe);
+        assert!(!upload_tmp.exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

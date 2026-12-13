@@ -27,6 +27,8 @@ case "$COPYRIGHT" in
   ""|*[\&\|\\\<\>]*) echo "LICENSE needs a \"Copyright (c) ...\" line without & | \\ < or >: the app's Info.plist takes its words" >&2; exit 1 ;;
 esac
 ARCH=$(uname -m)
+export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}"
+TARGET_DIR="${CARGO_TARGET_DIR:-target}"
 INTERNAL=""
 if [ "${CAMSET_INTERNAL:-}" = 1 ]; then
   if [ -n "${CI:-}" ]; then echo "CAMSET_INTERNAL=1 is refused in CI: the internal build is never published" >&2; exit 1; fi
@@ -41,7 +43,7 @@ if [ -n "$INTERNAL" ]; then OUT=target/dist-internal; STAGE=target/dmg-internal;
 APP="$OUT/Camset Editor.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp target/release/camset_editor "$APP/Contents/MacOS/"
+cp "$TARGET_DIR/release/camset_editor" "$APP/Contents/MacOS/"
 ICONSET=target/AppIcon.iconset
 rm -rf "$ICONSET"
 mkdir -p "$ICONSET"
@@ -55,6 +57,7 @@ iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 ls definitions/*.json >/dev/null 2>&1 || { echo "definitions/ holds no camera definition" >&2; exit 1; }
 mkdir -p "$APP/Contents/Resources/definitions"
 cp -R definitions/. "$APP/Contents/Resources/definitions/"
+find "$APP/Contents/Resources/definitions" -name '.DS_Store' -delete
 if [ -n "$INTERNAL" ]; then
   mkdir -p "$APP/Contents/Resources/help"
   cp ../private/help/help_*.json "$APP/Contents/Resources/help/"

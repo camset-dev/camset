@@ -47,6 +47,7 @@ jobs:
           else
             if git diff --name-only "$BASE...$HEAD" -- \
                 kit data schemas editor/definitions editor/Cargo.toml \
+                editor/web editor/tests/data editor/packaging .gitea \
                 editor/packaging/windows/installer.iss editor/packaging/windows/resources.rs \
                 LICENSE pyproject.toml .pre-commit-config.yaml .github | grep -q .; then
               kit_full=true
@@ -109,7 +110,7 @@ jobs:
         run: python -m pytest -n auto -q kit/tests
       - name: Fast doc and public policy tests
         if: needs.changes.outputs.kit_full != 'true' && needs.changes.outputs.docs_tests == 'true'
-        run: python -m pytest -q kit/tests/test_build_docs.py kit/tests/test_generated_rules.py kit/tests/test_check_public.py
+        run: python -m pytest -q kit/tests/test_build_docs.py kit/tests/test_generated_rules.py kit/tests/test_check_public.py kit/tests/test_workflows.py kit/tests/test_gitea_workflow.py kit/tests/test_smoke_packages.py kit/tests/test_verify_ci.py
       - name: Nothing private is published
         run: python kit/tools/check_public.py --all
       # a pull request publishes its branch's whole history: every file each of its commits adds or changes is held to
@@ -124,17 +125,17 @@ jobs:
       - name: The camera helpers' network code (kit/common/camera_net_test.cpp; no camera, no SDK)
         if: needs.changes.outputs.kit_full == 'true'
         run: |
-          c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -I kit/common kit/common/camera_net_test.cpp -o "$RUNNER_TEMP/camera_net_test"
+          c++ -std=c++17 -Wall -Wextra -Wshadow -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -I kit/common kit/common/camera_net_test.cpp -o "$RUNNER_TEMP/camera_net_test"
           "$RUNNER_TEMP/camera_net_test"
       - name: The guards both camera helpers compile in (kit/common/guards_test.cpp; no camera, no SDK)
         if: needs.changes.outputs.kit_full == 'true'
         run: |
-          c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -I kit/common kit/common/guards_test.cpp -o "$RUNNER_TEMP/guards_test"
+          c++ -std=c++17 -Wall -Wextra -Wshadow -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -I kit/common kit/common/guards_test.cpp -o "$RUNNER_TEMP/guards_test"
           "$RUNNER_TEMP/guards_test"
       - name: The LUT import checks (kit/common/lut_file_test.cpp; no camera, no SDK)
         if: needs.changes.outputs.kit_full == 'true'
         run: |
-          c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -I kit/common kit/common/lut_file_test.cpp -o "$RUNNER_TEMP/lut_file_test"
+          c++ -std=c++17 -Wall -Wextra -Wshadow -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -I kit/common kit/common/lut_file_test.cpp -o "$RUNNER_TEMP/lut_file_test"
           "$RUNNER_TEMP/lut_file_test"
       - name: The committed generated files are current (kit/tools/build_docs.py --check)
         run: python kit/tools/build_docs.py --check
@@ -239,7 +240,7 @@ jobs:
       - name: The C++ self-check on macOS (camera_net_test, guards_test, lut_file_test)
         run: |
           for target in camera_net_test guards_test lut_file_test; do
-            clang++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -I kit/common "kit/common/${target}.cpp" -o "$RUNNER_TEMP/$target"
+            clang++ -std=c++17 -Wall -Wextra -Wshadow -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -I kit/common "kit/common/${target}.cpp" -o "$RUNNER_TEMP/$target"
             "$RUNNER_TEMP/$target"
           done
 

@@ -41,6 +41,7 @@ def test_gitea_workflow_covers_all_three_os_checks_hash_locks_and_vm_teardown():
     assert "sys.modules[spec.name] = mod" in linux_text
     assert "CAMSET_DEFINITIONS_DIR" in linux_text
     assert "verify_ci.py" in linux_text and "--msrv" in linux_text
+    assert "--push-range" in linux_text
     assert "--require-hashes -r kit/requirements.txt" in linux_text
     assert "--no-deps --require-hashes -r kit/requirements-rapidocr.txt" in linux_text
     assert "smoke_packages.py --linux-docker" in linux_text
@@ -49,6 +50,7 @@ def test_gitea_workflow_covers_all_three_os_checks_hash_locks_and_vm_teardown():
     assert "python3.14" in mac_text
     assert "--require-hashes -r kit/requirements.txt" in mac_text
     assert "ocr.swift" in mac_text and "smoke_packages.py --macos" in mac_text
+    assert "CAMSET_CRSDK_MAC_ZIP" in mac_text
 
     win_steps = jobs["windows"]["steps"]
     win_text = "\n".join(s.get("run", "") for s in win_steps)
@@ -56,6 +58,7 @@ def test_gitea_workflow_covers_all_three_os_checks_hash_locks_and_vm_teardown():
     assert "-products *" in win_text
     assert "cargo clippy --release --locked --all-targets -- -D warnings" in win_text
     assert "smoke_packages.py --windows-kvm --keep-win-running" in win_text
+    assert "CAMSET_CRSDK_WIN_ZIP" in win_text
     assert "--require-hashes -r kit\\requirements.txt" in win_text
 
     stop_step = win_steps[-1]

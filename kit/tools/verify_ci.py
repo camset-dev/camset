@@ -4,17 +4,19 @@
 Runs the same checks as .github/workflows/kit-ci.yml, editor-ci.yml, and docs.yml from one command:
   - ruff check over kit/ (matching .pre-commit-config.yaml / pyproject.toml)
   - full pytest suite over kit/tests (with pytest-xdist -n auto unless --serial)
-  - kit/tools/check_public.py --all
+  - kit/tools/check_public.py --all (plus --push-range for --commits + DCO)
   - kit/tools/build_docs.py --check
   - all 7 JSON Schemas + kit/tools/check_help_guide_menu.py
   - C++ self-tests (camera_net_test, guards_test, lut_file_test) with -Werror + ASan/UBSan
+  - macOS Apple Vision OCR helper Swift compile check (ocr_swift on Darwin)
   - editor/web/js/*.js syntax checks (node --check)
   - cargo clippy --release --locked --all-targets -- -D warnings
   - cargo test --release --locked
+  - cargo about generate third-party licenses check (when cargo-about is installed)
   - editor/web/tests/live_contract.test.mjs live headless web contract test
-  - optional cargo check with MSRV from editor/Cargo.toml (--msrv)
+  - optional cargo check with MSRV from editor/Cargo.toml (--msrv) and audit (--audit)
   - optional GitHub-only pre-push git hook installation (--install-pre-push)
-  - zensical build --strict
+  - zensical build --strict + proof_viewer --public / --public --single build checks
 """
 from __future__ import annotations
 
@@ -199,6 +201,38 @@ def cpp_commands(out_dir: Path) -> list[list[str]]:
                 ])
                 cmds.append([exe])
             return cmds
+        vswhere = Path(os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)")) / "Microsoft Visual Studio" / "Installer" / "vswhere.exe"
+        if vswhere.is_file():
+            res = subprocess.run(
+                [
+                    str(vswhere),
+                    "-latest",
+                    "-products",
+                    "*",
+                    "-requires",
+                    "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+                    "-property",
+                    "installationPath",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            vs_path = res.stdout.strip().splitlines()[0].strip() if res.returncode == 0 and res.stdout.strip() else ""
+            vcvars = Path(vs_path) / "VC" / "Auxiliary" / "Build" / "vcvars64.bat" if vs_path else None
+            if vcvars and vcvars.is_file():
+                cmd_file = out_dir / "run_cpp_tests.cmd"
+                lines = ["@echo off", f'call "{vcvars}" >nul || exit /b 1']
+                for target in CPP_TESTS:
+                    exe = str(out_dir / f"{target}.exe")
+                    obj = str(out_dir / f"{target}.obj")
+                    extra_libs = "iphlpapi.lib ws2_32.lib shell32.lib advapi32.lib"
+                    lines.append(
+                        f'cl /nologo /std:c++17 /EHsc /W4 /WX /D_CRT_SECURE_NO_WARNINGS /I kit\\common /Fe:"{exe}" /Fo:"{obj}" kit\\common\\{target}.cpp {extra_libs} || exit /b 1'
+                    )
+                    lines.append(f'"{exe}" || exit /b 1')
+                cmd_file.write_text("\r\n".join(lines) + "\r\n", encoding="ascii")
+                return [["cmd.exe", "/c", str(cmd_file)]]
         return []
     compiler = "clang++" if sys.platform == "darwin" else (shutil.which("c++") or "g++")
     cmds = []
@@ -239,11 +273,25 @@ case "$remote_name" in
 esac
 
 has_push=0
-while IFS=' ' read -r _local_ref local_sha _remote_ref _remote_sha; do
+push_range=""
+while IFS=' ' read -r _local_ref local_sha _remote_ref remote_sha; do
     [ -n "${local_sha:-}" ] || continue
     if [ -n "$(printf '%s' "$local_sha" | tr -d '0')" ]; then
         has_push=1
-        break
+        if [ -z "$push_range" ]; then
+            if [ -n "${remote_sha:-}" ] && [ -n "$(printf '%s' "$remote_sha" | tr -d '0')" ] \
+                    && git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
+                push_range="$remote_sha..$local_sha"
+            else
+                base=$(git merge-base "$local_sha" refs/remotes/github/main 2>/dev/null \
+                    || git merge-base "$local_sha" main 2>/dev/null || true)
+                if [ -n "$base" ] && [ "$base" != "$local_sha" ]; then
+                    push_range="$base..$local_sha"
+                elif [ "$base" != "$local_sha" ]; then
+                    push_range="$local_sha"
+                fi
+            fi
+        fi
     fi
 done
 
@@ -263,6 +311,9 @@ else
 fi
 
 echo "Running Camset CI-parity verification before push to GitHub ($remote_name)..."
+if [ -n "$push_range" ]; then
+    exec "$py" "$repo_root/kit/tools/verify_ci.py" --all --push-range "$push_range"
+fi
 exec "$py" "$repo_root/kit/tools/verify_ci.py"
 """
 
@@ -287,6 +338,51 @@ def install_pre_push_hook(root: Path = ROOT) -> Path:
     return hook_path
 
 
+DCO_RE = re.compile(r"^Signed-off-by:\s+\S.*<[^@\s]+@[^>\s]+>\s*$", re.M)
+
+
+def push_range_check(push_range: str, python_exe: str, root: Path = ROOT) -> int:
+    """Verify check_public --commits and DCO Signed-off-by headers across `push_range`."""
+    res = subprocess.run(
+        [python_exe, "kit/tools/check_public.py", "--commits", push_range],
+        cwd=root,
+        check=False,
+    )
+    if res.returncode != 0:
+        return res.returncode
+
+    log = subprocess.run(
+        ["git", "log", "--no-merges", "--format=%H%x00%s%x00%B%x1e", push_range],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    if log.returncode != 0:
+        print(log.stderr.strip() or f"git log failed for {push_range}", file=sys.stderr)
+        return log.returncode or 1
+
+    unsigned: list[str] = []
+    for rec in log.stdout.split("\x1e"):
+        rec = rec.strip("\r\n")
+        if not rec:
+            continue
+        parts = rec.split("\x00", 2)
+        if len(parts) < 3:
+            continue
+        sha, subj, body = parts
+        if not DCO_RE.search(body):
+            unsigned.append(f"{sha[:12]} {subj}")
+    if unsigned:
+        print("DCO sign-off missing (commit with git commit -s):", file=sys.stderr)
+        for line in unsigned:
+            print(f"  - {line}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def build_steps(
     *,
     root: Path = ROOT,
@@ -296,6 +392,8 @@ def build_steps(
     no_docs: bool = False,
     serial: bool = False,
     msrv: bool = False,
+    audit: bool = False,
+    require_about: bool = False,
     cpp_dir: Path | None = None,
 ) -> list[tuple[str, list[list[str]]]]:
     """Return ordered (step_name, commands) pairs matching kit-ci.yml, editor-ci.yml, and docs.yml."""
@@ -317,6 +415,11 @@ def build_steps(
         steps.append(("json_schemas", schema_commands(python_exe, root)))
         c_cmds = cpp_commands(out_dir)
         steps.append(("cpp_tests", c_cmds))
+        if sys.platform == "darwin" and shutil.which("swiftc"):
+            ocr_bin = out_dir / "ocr"
+            steps.append(("ocr_swift", [
+                ["swiftc", "-O", "kit/ocr/ocr.swift", "-o", str(ocr_bin)],
+            ]))
 
     if not kit_only:
         steps.append(("web_js", js_commands(root)))
@@ -327,6 +430,15 @@ def build_steps(
         steps.append(("cargo_test", [[
             "cargo", "test", "--manifest-path", "editor/Cargo.toml", "--release", "--locked",
         ]]))
+        if require_about or shutil.which("cargo-about"):
+            steps.append(("cargo_about", [[
+                "cargo", "about", "generate",
+                "--manifest-path", "editor/Cargo.toml",
+                "--config", "editor/about.toml",
+                "--locked",
+                "-o", str(out_dir / "THIRD_PARTY_LICENSES.html"),
+                "editor/about.hbs",
+            ]]))
         steps.append(("web_live_contract", [
             ["cargo", "build", "--manifest-path", "editor/Cargo.toml", "--release", "--locked"],
             ["node", "--test", "editor/web/tests/live_contract.test.mjs"],
@@ -338,9 +450,26 @@ def build_steps(
                 ["cargo", f"+{msrv_ver}", "check", "--manifest-path", "editor/Cargo.toml", "--locked"],
             ]))
 
+    if audit:
+        if not kit_only:
+            steps.append(("cargo_audit", [[
+                "cargo", "audit", "--file", "editor/Cargo.lock",
+            ]]))
+        if not editor_only:
+            pip_audit = sibling_tool(python_exe, "pip-audit")
+            steps.append(("pip_audit", [
+                [pip_audit, "--requirement", "kit/requirements.txt", "--strict", "--desc", "on", "--progress-spinner", "off"],
+                [pip_audit, "--requirement", "kit/requirements-rapidocr.txt", "--no-deps", "--disable-pip",
+                 "--strict", "--desc", "on", "--progress-spinner", "off"],
+            ]))
+
     if not editor_only and not no_docs:
         zensical = sibling_tool(python_exe, "zensical")
-        steps.append(("docs_site", [[zensical, "build", "--strict"]]))
+        steps.append(("docs_site", [
+            [zensical, "build", "--strict"],
+            [python_exe, "kit/tools/proof_viewer.py", "--public", "--out", str(out_dir / "public_viewer")],
+            [python_exe, "kit/tools/proof_viewer.py", "--public", "--single", "--out", str(out_dir / "camset-viewer.html")],
+        ]))
 
     return steps
 
@@ -348,6 +477,8 @@ def build_steps(
 def run_steps(steps: list[tuple[str, list[list[str]]]], root: Path = ROOT) -> int:
     """Execute each verification step in order, stopping immediately on the first failure."""
     env = {**os.environ, "PYTHONUTF8": "1"}
+    if sys.platform == "darwin" and not (root / "kit" / "ocr" / "ocr").is_file() and not (root / "runs").is_dir():
+        env.setdefault("CAMSET_OCR", "rapidocr")
     total_start = time.monotonic()
     for name, cmds in steps:
         if not cmds:
@@ -374,9 +505,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     scope = ap.add_mutually_exclusive_group()
     scope.add_argument("--kit-only", action="store_true", help="Run kit, schema, C++, and docs checks only")
     scope.add_argument("--editor-only", action="store_true", help="Run editor JS, clippy, and Cargo release tests only")
+    scope.add_argument("--all", dest="full", action="store_true", help="Run the full kit + editor + docs suite even with --push-range")
     ap.add_argument("--no-docs", action="store_true", help="Skip strict Zensical docs build")
     ap.add_argument("--serial", action="store_true", help="Run pytest serially without -n auto")
     ap.add_argument("--msrv", action="store_true", help="Also verify editor MSRV from editor/Cargo.toml (rustup + cargo check)")
+    ap.add_argument("--audit", action="store_true", help="Also run cargo audit and pip-audit")
+    ap.add_argument("--push-range", default=None, help="Verify check_public --commits and DCO Signed-off-by across RANGE")
     ap.add_argument("--list", action="store_true", help="Print planned steps and commands without executing them")
     ap.add_argument("--python", default=None, help="Python interpreter for kit commands (default: .venv Python)")
     ap.add_argument("--install-pre-push", action="store_true",
@@ -393,6 +527,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Installed pre-push hook at {hook_path}")
         return 0
 
+    python_exe = args.python or default_python(ROOT)
+    if args.push_range and not args.list:
+        rc = push_range_check(args.push_range, python_exe=python_exe, root=ROOT)
+        if rc != 0:
+            return rc
+        if not (args.kit_only or args.editor_only or args.full):
+            print(f"Push range checks (check_public + DCO) passed for {args.push_range}.")
+            return 0
+
     if args.release_check:
         problems = release_check(ROOT)
         if problems:
@@ -402,7 +545,6 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print("Release readiness check passed.")
 
-    python_exe = args.python or default_python(ROOT)
     if args.list:
         steps = build_steps(
             root=ROOT,
@@ -412,6 +554,8 @@ def main(argv: list[str] | None = None) -> int:
             no_docs=args.no_docs,
             serial=args.serial,
             msrv=args.msrv,
+            audit=args.audit,
+            require_about=bool(args.release_check),
         )
         for name, cmds in steps:
             print(f"{name}:")
@@ -430,6 +574,8 @@ def main(argv: list[str] | None = None) -> int:
             no_docs=args.no_docs,
             serial=args.serial,
             msrv=args.msrv,
+            audit=args.audit,
+            require_about=bool(args.release_check),
             cpp_dir=Path(tmp),
         )
         return run_steps(steps, root=ROOT)

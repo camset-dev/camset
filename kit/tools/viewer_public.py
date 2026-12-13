@@ -29,7 +29,16 @@ _UMASK = _read_umask()
 
 
 def _pv():
-    return sys.modules.get("proof_viewer") or sys.modules.get("tools.proof_viewer")
+    pv = sys.modules.get("proof_viewer") or sys.modules.get("tools.proof_viewer")
+    if pv is None:
+        import importlib.util
+        pv_path = Path(__file__).resolve().with_name("proof_viewer.py")
+        spec = importlib.util.spec_from_file_location("proof_viewer", pv_path)
+        if spec and spec.loader:
+            pv = importlib.util.module_from_spec(spec)
+            sys.modules[spec.name] = pv
+            spec.loader.exec_module(pv)
+    return pv
 
 
 def _attr(name: str, default=None):

@@ -182,3 +182,124 @@ print(f"Python verified {len(manifest)} mutated DAT files cleanly")
     let _ = std::fs::remove_dir_all(&user_dir);
     let _ = std::fs::remove_dir_all(&work_dir);
 }
+
+fn hex_encode(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn hex_decode(s: &str) -> Vec<u8> {
+    assert_eq!(s.len() % 2, 0);
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+        .collect()
+}
+
+#[test]
+fn differential_rust_and_python_agree_on_case_ftpset_containers() {
+    use camset_editor::ftpset::{decrypt_case, encrypt_case_with, CASE_MAGIC, HEADER_LEN};
+
+    let root = repo_root();
+    let Some(python) = find_python(&root) else {
+        panic!("differential_dat requires python3 or .venv Python in PATH");
+    };
+    let work_dir = std::env::temp_dir().join(format!("camset_diff_case_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&work_dir);
+    std::fs::create_dir_all(&work_dir).unwrap();
+
+    let passwords = ["SonyFtp#2026", "パスワード🔒"];
+    let mut cases = Vec::new();
+    for (p_idx, pw) in passwords.iter().enumerate() {
+        for len in 0usize..=32 {
+            let payload: Vec<u8> = (0..len)
+                .map(|i| ((i.wrapping_mul(37).wrapping_add(13 + p_idx * 7)) & 0xff) as u8)
+                .collect();
+            let mut salt = [0u8; 16];
+            let mut iv = [0u8; 16];
+            let mut py_salt = [0u8; 16];
+            let mut py_iv = [0u8; 16];
+            for k in 0..16 {
+                salt[k] = ((len + k * 11 + p_idx * 3) & 0xff) as u8;
+                iv[k] = ((len * 3 + k * 19 + p_idx * 5) & 0xff) as u8;
+                py_salt[k] = ((len * 7 + k * 23 + p_idx + 1) & 0xff) as u8;
+                py_iv[k] = ((len * 13 + k * 29 + p_idx + 2) & 0xff) as u8;
+            }
+            let rust_cipher = encrypt_case_with(&payload, pw, salt, iv).unwrap();
+            assert_eq!(&rust_cipher[..4], &CASE_MAGIC);
+            assert!(rust_cipher.len() >= HEADER_LEN + 16);
+            assert_eq!(decrypt_case(&rust_cipher, pw).unwrap(), payload);
+
+            cases.push(serde_json::json!({
+                "password": pw,
+                "payload_hex": hex_encode(&payload),
+                "salt_hex": hex_encode(&salt),
+                "iv_hex": hex_encode(&iv),
+                "rust_cipher_hex": hex_encode(&rust_cipher),
+                "py_salt_hex": hex_encode(&py_salt),
+                "py_iv_hex": hex_encode(&py_iv),
+            }));
+        }
+    }
+
+    let manifest = work_dir.join("case_manifest.json");
+    let py_out = work_dir.join("py_ciphers.json");
+    std::fs::write(&manifest, serde_json::to_string(&cases).unwrap()).unwrap();
+
+    let py_script = r#"
+import json, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+manifest = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+sys.path.insert(0, str(root / "kit"))
+from camkit import ftpset
+
+out = []
+for idx, case in enumerate(manifest):
+    pw = case["password"]
+    payload = bytes.fromhex(case["payload_hex"])
+    salt = bytes.fromhex(case["salt_hex"])
+    iv = bytes.fromhex(case["iv_hex"])
+    rust_cipher = bytes.fromhex(case["rust_cipher_hex"])
+
+    py_same = ftpset.encrypt_case(payload, pw, salt=salt, iv=iv)
+    assert py_same == rust_cipher, f"ciphertext mismatch at case {idx} len={len(payload)}"
+    assert ftpset.decrypt_case(rust_cipher, pw) == payload, f"decrypt mismatch at case {idx}"
+
+    py_alt = ftpset.encrypt_case(
+        payload,
+        pw,
+        salt=bytes.fromhex(case["py_salt_hex"]),
+        iv=bytes.fromhex(case["py_iv_hex"]),
+    )
+    out.append(py_alt.hex())
+
+Path(sys.argv[3]).write_text(json.dumps(out), encoding="utf-8")
+"#;
+
+    let status = Command::new(&python)
+        .arg("-c")
+        .arg(py_script)
+        .arg(&root)
+        .arg(&manifest)
+        .arg(&py_out)
+        .env("PYTHONUTF8", "1")
+        .output()
+        .expect("run python CASE differential verifier");
+    assert!(
+        status.status.success(),
+        "Python CASE differential check failed:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&status.stdout),
+        String::from_utf8_lossy(&status.stderr)
+    );
+
+    let py_ciphers: Vec<String> = serde_json::from_str(&std::fs::read_to_string(&py_out).unwrap()).unwrap();
+    assert_eq!(py_ciphers.len(), cases.len());
+    for (case, hex_c) in cases.iter().zip(py_ciphers.iter()) {
+        let pw = case["password"].as_str().unwrap();
+        let expected_payload = hex_decode(case["payload_hex"].as_str().unwrap());
+        let cipher = hex_decode(hex_c);
+        assert_eq!(decrypt_case(&cipher, pw).unwrap(), expected_payload);
+    }
+
+    let _ = std::fs::remove_dir_all(&work_dir);
+}

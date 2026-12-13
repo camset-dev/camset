@@ -251,6 +251,13 @@ const sandbox = {
   innerHeight: 800,
   setTimeout, clearTimeout, setInterval, clearInterval,
   URL, URLSearchParams, Blob: globalThis.Blob || class {}, FormData: class { append() {} }, TextEncoder, TextDecoder,
+  atob: globalThis.atob || ((s) => Buffer.from(String(s), "base64").toString("binary")),
+  btoa: globalThis.btoa || ((s) => Buffer.from(String(s), "binary").toString("base64")),
+  sessionStorage: {
+    getItem: (k) => (kept.has(`__ss_${k}`) ? kept.get(`__ss_${k}`) : null),
+    setItem: (k, v) => kept.set(`__ss_${k}`, String(v)),
+    removeItem: (k) => kept.delete(`__ss_${k}`),
+  },
   DecompressionStream: globalThis.DecompressionStream, CompressionStream: globalThis.CompressionStream, Response: globalThis.Response,
   // the editor answers nothing: a test that needs an answer puts its own fetch in place
   fetch: (url, init) => { fetches.push([String(url), init]); return new Promise(() => {}); },

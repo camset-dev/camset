@@ -64,6 +64,20 @@ jobs:
             exit 1
           fi
           echo "Tag $GITHUB_REF_NAME matches editor/Cargo.toml ($v)."
+      - name: The tag matches CHANGELOG.md and docs/index.md
+        if: github.event_name == 'push'
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' editor/Cargo.toml | head -1)
+          re_v=$(printf '%s' "$v" | sed 's/\./\\./g')
+          if ! grep -Eq "^## $re_v \(20[0-9]{2}-[0-9]{2}-[0-9]{2}\)" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md is missing a '## $v (YYYY-MM-DD)' heading. Nothing was built."
+            exit 1
+          fi
+          if ! grep -Eq "^$re_v \(released " docs/index.md; then
+            echo "::error::docs/index.md does not have '$v (released ...)' line. Nothing was built."
+            exit 1
+          fi
+          echo "CHANGELOG.md and docs/index.md match version $v."
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
@@ -190,6 +204,85 @@ jobs:
           foreach ($k in 'ProductName', 'ProductVersion', 'FileVersion', 'FileDescription', 'CompanyName', 'LegalCopyright') { $info[$k] = "$($setup.VersionInfo.$k)".TrimEnd() }
           "$($setup.Name): $($setup.Length) bytes; " + (($info.Keys | ForEach-Object { "$($_): $($info[$_])" }) -join '; ')
           if ($info.ProductName -cne 'Camset Editor' -or $info.ProductVersion -cne $v -or $info.FileVersion -cne $v -or $info.FileDescription -cne 'Camset Editor Setup' -or $info.CompanyName -cne 'Camset contributors' -or $info.LegalCopyright -cne $copyright) { throw "$($setup.Name) lacks its version details (Camset Editor $v and the copyright sentence of camset_editor.exe): the VersionInfo lines of installer.iss say what it carries" }
+      - name: macOS disk image smoke test
+        if: runner.os == 'macOS'
+        run: |
+          dmg=$(ls target/dist/*.dmg | head -n 1)
+          test -n "$dmg"
+          mnt=$(mktemp -d)
+          stage=$(mktemp -d)
+          cleanup() {
+            hdiutil detach "$mnt" -force >/dev/null 2>&1 || true
+            rm -rf "$mnt" "$stage"
+          }
+          trap cleanup EXIT
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg" >/dev/null
+          codesign --verify --deep --strict "$mnt/Camset Editor.app"
+          ditto "$mnt/Camset Editor.app" "$stage/Camset Editor.app"
+          exe="$stage/Camset Editor.app/Contents/MacOS/camset_editor"
+          "$exe" --help >/dev/null
+          node --version
+          CAMSET_EDITOR_BIN="$exe" node --test web/tests/live_contract.test.mjs
+      - name: Linux tarball smoke test
+        if: runner.os == 'Linux'
+        run: |
+          tarball=$(ls target/dist/*.tar.gz | head -n 1)
+          test -n "$tarball"
+          stage=$(mktemp -d)
+          trap 'rm -rf "$stage"' EXIT
+          tar -xzf "$tarball" -C "$stage"
+          pkg=$(find "$stage" -mindepth 1 -maxdepth 1 -type d | head -n 1)
+          home_dir="$stage/home with space"
+          mkdir -p "$home_dir"
+          HOME="$home_dir" sh "$pkg/install.sh"
+          grep -F 'Exec="'"$home_dir"'/.local/bin/camset_editor"' "$home_dir/.local/share/applications"/*.desktop
+          ls "$home_dir/.local/share/camset-editor/definitions"/*.json >/dev/null
+          "$home_dir/.local/bin/camset_editor" --help >/dev/null
+          node --version
+          CAMSET_EDITOR_BIN="$home_dir/.local/bin/camset_editor" node --test web/tests/live_contract.test.mjs
+      - name: Windows package smoke test
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+          $zipPath = "target/dist/camset-editor-$v-windows-x64.zip"
+          $setup = Get-Item "target/dist/camset-editor-$v-windows-x64-setup.exe"
+          $tmp = Join-Path ([System.IO.Path]::GetTempPath()) "camset-rel-smoke-$([System.Guid]::NewGuid().ToString('N'))"
+          $zipDir = Join-Path $tmp "zip"
+          $instDir = Join-Path $tmp "inst"
+          New-Item -ItemType Directory -Force -Path $zipDir | Out-Null
+          try {
+            Expand-Archive -LiteralPath $zipPath -DestinationPath $zipDir -Force
+            $zipExe = Join-Path $zipDir "camset-editor-$v-windows-x64\camset_editor.exe"
+            if (-not (Test-Path $zipExe)) { throw "Missing $zipExe in extracted zip" }
+            node --version
+            $env:CAMSET_EDITOR_BIN = $zipExe
+            node --test web/tests/live_contract.test.mjs
+            if ($LASTEXITCODE) { throw "Portable zip live_contract.test.mjs exited $LASTEXITCODE" }
+
+            $p = Start-Process -FilePath $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER',"/DIR=$instDir" -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "Silent install exited $($p.ExitCode)" }
+            $instExe = Join-Path $instDir "camset_editor.exe"
+            if (-not (Test-Path $instExe) -or -not (Test-Path (Join-Path $instDir "definitions"))) { throw "Installed files missing under $instDir" }
+            $hOut = Join-Path $tmp "help-out.txt"
+            $hErr = Join-Path $tmp "help-err.txt"
+            $hp = Start-Process -FilePath $instExe -ArgumentList '--help' -Wait -PassThru -NoNewWindow -RedirectStandardOutput $hOut -RedirectStandardError $hErr
+            if ($hp.ExitCode -ne 0) { throw "Installed camset_editor.exe --help exited $($hp.ExitCode)" }
+            $env:CAMSET_EDITOR_BIN = $instExe
+            node --test web/tests/live_contract.test.mjs
+            if ($LASTEXITCODE) { throw "Installed camset_editor.exe live_contract.test.mjs exited $LASTEXITCODE" }
+          } finally {
+            $unins = Join-Path $instDir "unins000.exe"
+            if (Test-Path $unins) {
+              $up = Start-Process -FilePath $unins -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+              if ($up.ExitCode -ne 0) { throw "Silent uninstall exited $($up.ExitCode)" }
+              for ($i = 0; $i -lt 30; $i++) {
+                if (-not (Test-Path (Join-Path $instDir "camset_editor.exe"))) { break }
+                Start-Sleep -Milliseconds 500
+              }
+            }
+            if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: camset-editor-${{ runner.os }}

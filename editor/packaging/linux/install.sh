@@ -17,11 +17,16 @@ for f in LICENSE THIRD_PARTY_LICENSES.html; do
 done
 ln -sf "$share/camset_editor" "$HOME/.local/bin/camset_editor"
 install -m 644 "$here/camset-editor.png" "$HOME/.local/share/icons/hicolor/512x512/apps/camset-editor.png"
-# the program's full path, quoted as the desktop entry spec wants a path with a space quoted
+# the program's full path, quoted and escaped per the Desktop Entry specification
 CAMSET_BIN="$HOME/.local/bin/camset_editor" awk '{
   if (index($0, "Exec=camset_editor") == 1) {
     sub(/^Exec=camset_editor/, "")
-    printf "Exec=\"%s\"%s\n", ENVIRON["CAMSET_BIN"], $0
+    p = ENVIRON["CAMSET_BIN"]
+    gsub(/\\/, "\\\\", p)
+    gsub(/"/, "\\\"", p)
+    gsub(/\$/, "\\$", p)
+    gsub(/`/, "\\`", p)
+    printf "Exec=\"%s\"%s\n", p, $0
   } else {
     print
   }

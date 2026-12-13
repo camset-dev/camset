@@ -44,6 +44,7 @@ def _init_release_repo(tmp_path: Path, version: str = "0.5.1") -> Path:
 def test_build_steps_respects_scope_and_serial_flags(tmp_path, monkeypatch):
     py = sys.executable
     monkeypatch.setattr(verify_ci, "has_xdist", lambda p: True)
+    monkeypatch.setattr(verify_ci.shutil, "which", lambda name: None)
 
     full = verify_ci.build_steps(root=ROOT, python_exe=py, cpp_dir=tmp_path)
     names = [name for name, _ in full]
@@ -52,6 +53,9 @@ def test_build_steps_respects_scope_and_serial_flags(tmp_path, monkeypatch):
         "cpp_tests", "web_js", "cargo_clippy", "cargo_test", "web_live_contract", "docs_site",
     ]
     assert "-n" in dict(full)["pytest"][0]
+    docs_cmds = dict(full)["docs_site"]
+    assert any("proof_viewer.py" in " ".join(c) and "--single" not in c for c in docs_cmds)
+    assert any("proof_viewer.py" in " ".join(c) and "--single" in c for c in docs_cmds)
 
     kit_only = verify_ci.build_steps(root=ROOT, python_exe=py, kit_only=True, no_docs=True, serial=True, cpp_dir=tmp_path)
     kit_names = [name for name, _ in kit_only]
@@ -60,6 +64,13 @@ def test_build_steps_respects_scope_and_serial_flags(tmp_path, monkeypatch):
 
     editor_only = verify_ci.build_steps(root=ROOT, python_exe=py, editor_only=True, cpp_dir=tmp_path)
     assert [name for name, _ in editor_only] == ["web_js", "cargo_clippy", "cargo_test", "web_live_contract"]
+
+    monkeypatch.setattr(verify_ci.sys, "platform", "darwin")
+    monkeypatch.setattr(verify_ci.shutil, "which", lambda name: f"/usr/bin/{name}" if name in ("swiftc", "cargo-about", "uvx") else None)
+    with_extras = verify_ci.build_steps(root=ROOT, python_exe=py, audit=True, cpp_dir=tmp_path)
+    extra_names = [name for name, _ in with_extras]
+    assert "ocr_swift" in extra_names and "cargo_about" in extra_names
+    assert "cargo_audit" in extra_names and "pip_audit" in extra_names
 
 
 def test_list_cli_exits_zero_and_skips_execution(capsys):
@@ -112,7 +123,8 @@ def test_verify_ci_stays_in_sync_with_kit_ci_schemas_and_cpp_tests():
         assert f"{target}.cpp" in cpp_runs, target
 
 
-def test_cargo_rust_version_and_msrv_step(tmp_path):
+def test_cargo_rust_version_and_msrv_step(tmp_path, monkeypatch):
+    monkeypatch.setattr(verify_ci.shutil, "which", lambda _name: None)
     assert verify_ci.cargo_rust_version(ROOT / "editor" / "Cargo.toml") == "1.88"
     steps = verify_ci.build_steps(root=ROOT, python_exe=sys.executable, editor_only=True, msrv=True, cpp_dir=tmp_path)
     assert [name for name, _ in steps] == ["web_js", "cargo_clippy", "cargo_test", "web_live_contract", "cargo_msrv"]
@@ -181,3 +193,48 @@ def test_install_pre_push_hook_gates_only_github_non_deletes(tmp_path):
     )
     assert gh_res.returncode == 0, gh_res.stderr
     assert marker.read_text(encoding="utf-8") == "called\n"
+
+
+def test_push_range_check_enforces_dco_and_forwards_range_from_pre_push_hook(tmp_path):
+    import json
+    import shutil
+
+    repo = _init_release_repo(tmp_path, "0.5.1")
+    tools_dir = repo / "kit" / "tools"
+    tools_dir.mkdir(parents=True)
+    # Create a signed commit vs base commit.
+    base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True).stdout.strip()
+    (repo / "README.md").write_text("# Doc\n", encoding="utf-8")
+    subprocess.run(["git", "add", "README.md"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-s", "-m", "signed doc update"], cwd=repo, check=True, capture_output=True)
+    signed_head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True).stdout.strip()
+
+    # Copy stub check_public.py so push_range_check runs offline inside tmp_path.
+    (tools_dir / "check_public.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
+    assert verify_ci.push_range_check(f"{base}..{signed_head}", sys.executable, root=repo) == 0
+
+    # Add an unsigned commit -> push_range_check must fail DCO check.
+    (repo / "README.md").write_text("# Doc 2\n", encoding="utf-8")
+    subprocess.run(["git", "add", "README.md"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "unsigned doc update"], cwd=repo, check=True, capture_output=True)
+    unsigned_head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True).stdout.strip()
+    assert verify_ci.push_range_check(f"{signed_head}..{unsigned_head}", sys.executable, root=repo) != 0
+
+    sh_exe = shutil.which("sh")
+    assert sh_exe
+    argv_log = repo / "argv.txt"
+    (tools_dir / "verify_ci.py").write_text(
+        f"import json, pathlib, sys\npathlib.Path({str(argv_log)!r}).write_text(json.dumps(sys.argv[1:]))\n",
+        encoding="utf-8",
+    )
+    hook = verify_ci.install_pre_push_hook(repo)
+    res = subprocess.run(
+        [sh_exe, str(hook), "github", "https://github.com/camset-dev/camset.git"],
+        cwd=repo,
+        input=f"refs/heads/main {unsigned_head} refs/heads/main {base}\n",
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    assert json.loads(argv_log.read_text(encoding="utf-8")) == ["--all", "--push-range", f"{base}..{unsigned_head}"]

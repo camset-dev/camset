@@ -8,6 +8,7 @@
 // root; kit/tests/test_link_protocol.py builds and runs it, as kit CI does:
 //   c++ -std=c++17 -Wall -Wextra -I kit/common kit/common/guards_test.cpp -o /tmp/guards_test && /tmp/guards_test
 #include "callback_wait.h"
+#include "ftp_server_json.h"
 #include "never_touch.h"
 #include "remote.h"
 #include "sdk_values.h"
@@ -336,10 +337,62 @@ static void case_files() {
     CHECK(!settings_file::caseProblemOfFile("no/such/ftpset.DAT").empty());
 }
 
+static void ftp_server_json_parsing() {
+    ftp_server_json::FtpServerItem item;
+    std::string why;
+    const std::string valid =
+        R"({"server_id":1,"service_type":1,"display_name":"Studio","host_name":"ftp.example.com",)"
+        R"("port":2121,"user_name":"cam","password_exists":true,"password":"s\u0065cret",)"
+        R"("passive_mode":2,"destination_dir":"/dcim","secure_protocol":3,)"
+        R"("directory_hierarchy":2,"overwrite":1,"root_cert_error":2})";
+    CHECK(ftp_server_json::parseFtpServerLine(valid, &item, &why) && why.empty());
+    CHECK(item.serverId == 1 && item.portNumber == 2121 && item.password == "secret");
+    CHECK(item.passwordExists == 1 && item.passiveMode == 2 && item.secureProtocol == 3);
+    item.wipe();
+    CHECK(item.userName.empty() && item.password.empty());
+
+    // Fail closed on out-of-range integers, wrong types for known keys, unknown keys, nulls, or NUL escapes.
+    const char* badLines[] = {
+        R"({"server_id":1,"host_name":"h","user_name":"u","port":70000})",
+        R"({"server_id":1,"host_name":"h","user_name":"u","secure_protocol":999})",
+        R"({"server_id":1,"host_name":"h","user_name":"u","password_exists":2})",
+        R"({"server_id":1,"host_name":"h","user_name":"u","port":"2121"})",
+        R"({"server_id":1,"host_name":"h","user_name":"u","port":null})",
+        R"({"server_id":1,"host_name":123,"user_name":"u"})",
+        R"({"server_id":1,"host_name":"h","user_name":"u","unknown_key":1})",
+        R"({"server_id":1,"host_name":"h","user_name":"u","password":"a\u0000b","password_exists":true})",
+        R"({"server_id":1,"host_name":"h","user_name":"u","password_exists":true,"password":""})",
+    };
+    for (const char* bad : badLines) {
+        CHECK(!ftp_server_json::parseFtpServerLine(bad, &item, &why) && !why.empty());
+        CHECK(item.userName.empty() && item.password.empty());
+    }
+
+    // Stream validation: duplicate server_id and >9 entries must fail and wipe accepted entries.
+    std::vector<ftp_server_json::FtpServerItem> list;
+    std::istringstream dup(
+        "{\"server_id\":1,\"host_name\":\"h1\",\"user_name\":\"u1\"}\n\r\n"
+        "{\"server_id\":1,\"host_name\":\"h2\",\"user_name\":\"u2\"}\n");
+    CHECK(!ftp_server_json::readFtpServersFromStream(dup, &list, &why) && list.empty());
+
+    std::ostringstream tooMany;
+    for (int id = 1; id <= 10; ++id) {
+        tooMany << "{\"server_id\":" << id << ",\"host_name\":\"h\",\"user_name\":\"u\"}\n";
+    }
+    std::istringstream manyIn(tooMany.str());
+    CHECK(!ftp_server_json::readFtpServersFromStream(manyIn, &list, &why) && list.empty());
+
+    std::istringstream goodStream(
+        "{\"server_id\":1,\"host_name\":\"h1\",\"user_name\":\"u1\"}\n"
+        "{\"server_id\":2,\"host_name\":\"h2\",\"user_name\":\"u2\"}\n");
+    CHECK(ftp_server_json::readFtpServersFromStream(goodStream, &list, &why) && list.size() == 2);
+}
+
 int main() {
     values();
     settings_files();
     case_files();
+    ftp_server_json_parsing();
     sha256_vectors();
     uploads();
     remote_inputs();

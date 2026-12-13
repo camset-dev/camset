@@ -1913,7 +1913,7 @@ console.log(JSON.stringify(out));
 
 
 def viewer_look(page: Path, files: dict, carried: str = None, open_: tuple = (), storage: bool = True, data: bool = True,
-                look: str = None) -> dict:
+                look: str = None, camera: str | None = None, data_scripts: dict | None = None) -> dict:
     """A viewer's page run whole under node in the made-up DOM of kit/tests/page_harness.js: the folder's page (its
     cameras' data scripts loaded as the page asks for them, or failing when `data` is false) or the single file,
     started as after a file `carried` was opened before (in this tab's session storage), then each of `open_` opened:
@@ -1922,11 +1922,17 @@ def viewer_look(page: Path, files: dict, carried: str = None, open_: tuple = (),
     start = html.index('<script type="module">') + len('<script type="module">')
     run = Path(tempfile.mkdtemp(prefix="node_", dir=page.parent))
     inline = "".join(m.group(1) for m in re.finditer(r"<script>\n(.*?)</script>", html, re.S))
-    scripts = {f"data/{p.name}": p.read_text(encoding="utf-8") for p in sorted((page.parent / "data").glob("*.js"), key=lambda p: p.name)} if data and (page.parent / "data").is_dir() else {}
+    if data_scripts is not None:
+        scripts = data_scripts
+    elif data and (page.parent / "data").is_dir():
+        scripts = {f"data/{p.name}": p.read_text(encoding="utf-8") for p in sorted((page.parent / "data").glob("*.js"), key=lambda p: p.name)}
+    else:
+        scripts = {}
+    search_set = f"location.search = '?camera=' + encodeURIComponent({json.dumps(camera)});\n" if camera else ""
     keep = (f"sessionStorage.setItem('camset-viewer-file', JSON.stringify({{ name: '{carried}.DAT', b64: FILES['{carried}'] }}));\n" if carried else "")
     (run / "index.html").write_text(html, encoding="utf-8")          # the harness gives each element its tag from it
     (run / "app.js").write_text(f"const STORAGE = {json.dumps(storage)}, DATA_SCRIPTS = {json.dumps(scripts)}, OPEN = {json.dumps(list(open_))};\n"
-                                + VIEWER_PREFIX + f"const FILES = {json.dumps({k: base64.b64encode(v).decode() for k, v in files.items()})};\n"
+                                + VIEWER_PREFIX + search_set + f"const FILES = {json.dumps({k: base64.b64encode(v).decode() for k, v in files.items()})};\n"
                                 + keep + inline + "globalThis.__run = (async () => { try {\n" + html[start:html.rindex("</script>")] + "\n" + (look or VIEWER_LOOK)
                                 + "\n} catch (e) { console.log(JSON.stringify({ failed: String(e && e.message), body: document.body.textContent })); } })();\n",
                                 encoding="utf-8")
@@ -3038,3 +3044,78 @@ def test_single_file_viewer_gzip_roundtrip_determinism_and_compact_size(viewer, 
     bytes_a = out_a.read_bytes()
     assert bytes_a == out_b.read_bytes(), "mtime=0 makes single-file viewer builds deterministic"
     assert len(bytes_a) < 4_000_000, f"expected compact gzipped viewer < 4 MB, got {len(bytes_a):,} bytes"
+
+
+def test_viewer_public_standalone_import_populates_titles():
+    """Importing viewer_public directly in a fresh interpreter lazily loads proof_viewer for main and my_menu titles."""
+    kit_dir = str(Path(vp.__file__).resolve().parents[1])
+    tools_dir = str(Path(vp.__file__).resolve().parent)
+    script = (
+        f"import sys; sys.path[:0] = [{kit_dir!r}, {tools_dir!r}]; "
+        "import viewer_public as vp; "
+        "from camkit import definitions; "
+        "assert 'proof_viewer' not in sys.modules; "
+        "p = definitions.DIR / 'ILCE-1M2_fw4.00.json'; "
+        "doc = definitions.load_public(p); "
+        "d = vp.public_data(doc, p); "
+        "assert 'proof_viewer' in sys.modules; "
+        "assert d['main'] is not None and d['my_menu'] is not None; "
+        "print('OK')"
+    )
+    res = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=False)
+    assert res.returncode == 0, res.stderr
+    assert res.stdout.strip() == "OK"
+
+
+@needs_node
+def test_public_viewer_renders_all_16_cameras_and_single_decompression(tmp_path):
+    """All 16 shipped definitions build and render in Node VM, --single unpacks gzip via DecompressionStream,
+    and corrupted compressed payloads fail cleanly without hanging."""
+    out_dir = tmp_path / "public_viewer"
+    out_single = tmp_path / "camset-viewer.html"
+    vp.public_main(str(out_dir), single=False)
+    vp.public_main(str(out_single), single=True)
+
+    cameras = [p.stem for p in sorted((ROOT / "editor" / "definitions").glob("*.json"))]
+    assert len(cameras) == 16
+    for key in cameras:
+        assert (out_dir / "data" / f"{key}.js").is_file()
+
+    # 1. Verify --single gzip decompression path via DecompressionStream in Node VM.
+    single_res = viewer_look(
+        out_single,
+        {},
+        data=False,
+        look="console.log(JSON.stringify({ camera: DATA.camera, recs: Object.keys(R).length, tabs: $('tabs').children.length }));",
+    )
+    assert "failed" not in single_res, single_res
+    assert single_res["camera"] == cameras[0]
+    assert single_res["recs"] > 100 and single_res["tabs"] >= 3
+
+    # 2. Verify corrupted gzip payload renders an explicit error banner without crashing.
+    bad_html = out_single.read_text(encoding="utf-8")
+    m = re.search(r'(\{"gz":")([A-Za-z0-9+/=]+)("\})', bad_html)
+    assert m, "expected inline gzip payload in --single html"
+    corrupt_html = bad_html[:m.start()] + '{"gz":"bm90LWd6aXA="}' + bad_html[m.end():]
+    corrupt_path = tmp_path / "corrupt-viewer.html"
+    corrupt_path.write_text(corrupt_html, encoding="utf-8")
+    corrupt_res = viewer_look(corrupt_path, {}, data=False)
+    assert "failed" in corrupt_res and "could not load" in corrupt_res["body"], corrupt_res
+
+    # 3. Boot and draw every one of the 16 shipped cameras through page_harness.js.
+    for key in cameras:
+        cam_script = {f"data/{key}.js": (out_dir / "data" / f"{key}.js").read_text(encoding="utf-8")}
+        res = viewer_look(
+            out_dir / "index.html",
+            {},
+            camera=key,
+            data_scripts=cam_script,
+            look=(
+                "setMode('layout'); setMode('menu'); "
+                "console.log(JSON.stringify({ camera: DATA.camera, recs: Object.keys(R).length, "
+                "tabs: $('tabs').children.length, rows: $('ilist').children.length }));"
+            ),
+        )
+        assert "failed" not in res, f"{key}: {res}"
+        assert res["camera"] == key
+        assert res["recs"] > 100 and res["tabs"] >= 3 and res["rows"] >= 1, (key, res)

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
@@ -19,10 +20,17 @@ function findEditorBinary() {
     return fromEnv;
   }
   const exe = process.platform === "win32" ? "camset_editor.exe" : "camset_editor";
-  const candidates = [
-    path.join(EDITOR_DIR, "target", "release", exe),
-    path.join(EDITOR_DIR, "target", "debug", exe),
-  ];
+  const targetDirs = [];
+  if (process.env.CARGO_TARGET_DIR) {
+    targetDirs.push(path.resolve(EDITOR_DIR, process.env.CARGO_TARGET_DIR));
+    targetDirs.push(path.resolve(process.env.CARGO_TARGET_DIR));
+  }
+  targetDirs.push(path.join(EDITOR_DIR, "target"));
+  const candidates = [];
+  for (const dir of new Set(targetDirs)) {
+    candidates.push(path.join(dir, "release", exe));
+    candidates.push(path.join(dir, "debug", exe));
+  }
   for (const candidate of candidates) {
     if (fs.existsSync(candidate)) {
       return candidate;
@@ -178,10 +186,52 @@ async function startHeadlessServer() {
   return { baseUrl, port, accessCode, stop, getLogs: () => logs };
 }
 
+function buildCaseContainer(payloadBytes, password) {
+  const salt = crypto.randomBytes(16);
+  const iv = crypto.randomBytes(16);
+  const key = crypto
+    .createHash("sha256")
+    .update(Buffer.concat([Buffer.from(password, "utf8"), salt]))
+    .digest();
+  const cipher = crypto.createCipheriv("aes-256-cbc", key, iv);
+  const inner = Buffer.concat([Buffer.from("SIPS", "ascii"), Buffer.from(payloadBytes)]);
+  const ct = Buffer.concat([cipher.update(inner), cipher.final()]);
+  const out = Buffer.concat([Buffer.from("CASE", "ascii"), Buffer.alloc(4), salt, iv, ct]);
+  let sum = out.readUInt32LE(0);
+  for (let i = 8; i + 4 <= out.length; i += 4) {
+    sum = (sum ^ out.readUInt32LE(i)) >>> 0;
+  }
+  out.writeUInt32LE(sum >>> 0, 4);
+  return out;
+}
+
+function decryptCaseContainer(caseBytes, password) {
+  const buf = Buffer.from(caseBytes);
+  assert.equal(buf.subarray(0, 4).toString("ascii"), "CASE");
+  let sum = buf.readUInt32LE(0);
+  for (let i = 8; i + 4 <= buf.length; i += 4) {
+    sum = (sum ^ buf.readUInt32LE(i)) >>> 0;
+  }
+  assert.equal(sum >>> 0, buf.readUInt32LE(4), "CASE XOR checksum mismatch");
+  const salt = buf.subarray(8, 24);
+  const iv = buf.subarray(24, 40);
+  const key = crypto
+    .createHash("sha256")
+    .update(Buffer.concat([Buffer.from(password, "utf8"), salt]))
+    .digest();
+  const decipher = crypto.createDecipheriv("aes-256-cbc", key, iv);
+  const plain = Buffer.concat([decipher.update(buf.subarray(40)), decipher.final()]);
+  assert.equal(plain.subarray(0, 4).toString("ascii"), "SIPS");
+  return plain.subarray(4);
+}
+
 function createDomSandbox(html, baseUrl, fetchImpl) {
   const byId = new Map();
   const pageSpecs = new Map();
   const timers = new Set();
+  const blobUrls = new Map();
+  const downloads = [];
+  let nextBlobId = 1;
 
   class Text {
     constructor(s) {
@@ -347,6 +397,18 @@ function createDomSandbox(html, baseUrl, fetchImpl) {
     }
     set type(v) {
       this.setAttribute("type", v);
+    }
+    get href() {
+      return this.getAttribute("href") || "";
+    }
+    set href(v) {
+      this.setAttribute("href", v);
+    }
+    get download() {
+      return this.getAttribute("download") || "";
+    }
+    set download(v) {
+      this.setAttribute("download", v);
     }
     get open() {
       return this.hasAttribute("open");
@@ -566,6 +628,14 @@ function createDomSandbox(html, baseUrl, fetchImpl) {
     }
     click() {
       if (this.disabled) return;
+      if (this.tagName === "A" && (this.hasAttribute("download") || this.hasAttribute("href"))) {
+        const href = this.getAttribute("href") || "";
+        downloads.push({
+          download: this.getAttribute("download") || "",
+          href,
+          blob: blobUrls.get(href) || null,
+        });
+      }
       this.dispatchEvent({ type: "click" });
     }
     focus() {
@@ -615,18 +685,67 @@ function createDomSandbox(html, baseUrl, fetchImpl) {
     }
   }
 
-  for (const m of html.matchAll(/<([a-zA-Z][\w-]*)\b([^>]*?)\sid="([^"]+)"([^>]*)>/g)) {
-    const tag = m[1];
-    const attrs = `${m[2]} ${m[4]}`;
-    const id = m[3];
-    if (!pageSpecs.has(id)) {
-      pageSpecs.set(id, { tag, attrs });
-    }
-  }
-
   const root = new Element("html");
   body = new Element("body");
   root.append(body);
+
+  const VOID_TAGS = new Set([
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta",
+    "param", "source", "track", "wbr", "circle", "path",
+  ]);
+  const decodeHtml = (s) =>
+    s.replace(/&(?:amp|lt|gt|quot|#39|#xFE0E);/gi, (m) => ({
+      "&amp;": "&",
+      "&lt;": "<",
+      "&gt;": ">",
+      "&quot;": '"',
+      "&#39;": "'",
+      "&#xFE0E;": "",
+    }[m.toLowerCase()] ?? m));
+  const bodyMatch = /<body\b[^>]*>([\s\S]*?)<\/body>/i.exec(html);
+  const bodyHtml = bodyMatch ? bodyMatch[1] : html;
+  const stack = [body];
+  let skipUntil = null;
+  const tokRe = /<!--[\s\S]*?-->|<\/([a-zA-Z][\w-]*)\s*>|<([a-zA-Z][\w-]*)([^<>]*?)(\/?)>|([^<]+)/g;
+  for (const tok of bodyHtml.matchAll(tokRe)) {
+    if (tok[0].startsWith("<!--")) continue;
+    if (skipUntil) {
+      if (tok[1] && tok[1].toLowerCase() === skipUntil) skipUntil = null;
+      continue;
+    }
+    if (tok[1]) {
+      const closeTag = tok[1].toUpperCase();
+      while (stack.length > 1) {
+        const popped = stack.pop();
+        if (popped.tagName === closeTag) break;
+      }
+      continue;
+    }
+    if (tok[2]) {
+      const tag = tok[2];
+      const lower = tag.toLowerCase();
+      const attrStr = tok[3] || "";
+      const selfClose = Boolean(tok[4]) || VOID_TAGS.has(lower);
+      const el = new Element(tag);
+      for (const am of attrStr.matchAll(/\b([a-zA-Z_:][\w:.-]*)(?:=(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g)) {
+        const aname = am[1];
+        const aval = am[2] ?? am[3] ?? am[4] ?? "";
+        el.setAttribute(aname, decodeHtml(aval));
+        if (aname.toLowerCase() === "id" && aval) {
+          if (!pageSpecs.has(aval)) pageSpecs.set(aval, { tag, attrs: attrStr });
+        }
+      }
+      stack[stack.length - 1].append(el);
+      if (!selfClose) {
+        if (lower === "script" || lower === "style") skipUntil = lower;
+        else stack.push(el);
+      }
+      continue;
+    }
+    if (tok[5] && tok[5].trim()) {
+      stack[stack.length - 1].append(new Text(decodeHtml(tok[5])));
+    }
+  }
 
   function buildElementFromSpec(id) {
     const spec = pageSpecs.get(id);
@@ -672,11 +791,12 @@ function createDomSandbox(html, baseUrl, fetchImpl) {
     removeEventListener(t, f) {
       this.listeners[t] = (this.listeners[t] || []).filter((x) => x !== f);
     },
+    dispatchEvent(ev) {
+      const e = { currentTarget: doc, target: doc.activeElement || body, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {}, ...ev };
+      for (const f of [...(this.listeners[ev.type] || [])]) f.call(doc, e);
+      return true;
+    },
   };
-
-  for (const id of pageSpecs.keys()) {
-    doc.getElementById(id);
-  }
 
   function makeStorage() {
     const kept = new Map();
@@ -726,6 +846,12 @@ function createDomSandbox(html, baseUrl, fetchImpl) {
     CSS: { escape: (s) => String(s).replace(/["\\]/g, "\\$&") },
     innerWidth: 1280,
     innerHeight: 800,
+    scrollX: 0,
+    scrollY: 0,
+    scrollTo(x, y) {
+      sandbox.scrollX = Number(x) || 0;
+      sandbox.scrollY = Number(y) || 0;
+    },
     setTimeout(fn, ms, ...args) {
       const id = globalThis.setTimeout(fn, ms, ...args);
       timers.add({ kind: "t", id });
@@ -748,7 +874,16 @@ function createDomSandbox(html, baseUrl, fetchImpl) {
     cancelAnimationFrame(id) {
       sandbox.clearTimeout(id);
     },
-    URL,
+    URL: class extends URL {
+      static createObjectURL(blob) {
+        const u = `blob:camset-test/${nextBlobId++}`;
+        blobUrls.set(u, blob);
+        return u;
+      }
+      static revokeObjectURL(u) {
+        blobUrls.delete(u);
+      }
+    },
     URLSearchParams,
     Blob,
     Headers,
@@ -790,7 +925,7 @@ function createDomSandbox(html, baseUrl, fetchImpl) {
     timers.clear();
   }
 
-  return { context: vm.createContext(sandbox), sandbox, doc, cleanupTimers };
+  return { context: vm.createContext(sandbox), sandbox, doc, downloads, cleanupTimers };
 }
 
 test("headless binary serves web assets, enforces auth/CSRF, completes API contract, and runs live JS client", async () => {
@@ -861,6 +996,42 @@ test("headless binary serves web assets, enforces auth/CSRF, completes API contr
       body: "{}",
     });
     assert.equal(badHost.status, 403);
+
+    const getApiRes = await fetch(`${srv.baseUrl}/api/state`, { method: "GET" });
+    assert.equal(getApiRes.status, 404);
+    const putRes = await fetch(`${srv.baseUrl}/api/state`, { method: "PUT" });
+    assert.equal(putRes.status, 405);
+    const crossOrigin = await fetch(`${srv.baseUrl}/api/login`, {
+      method: "POST",
+      headers: {
+        Origin: "http://evil.example",
+        "X-Camset-Code": srv.accessCode,
+      },
+      body: "{}",
+    });
+    assert.equal(crossOrigin.status, 403);
+
+    // Verify /api/logout invalidates a live session token cleanly.
+    const tmpLogin = await fetch(`${srv.baseUrl}/api/login`, {
+      method: "POST",
+      headers: { "X-Camset-Code": srv.accessCode },
+      body: "{}",
+    });
+    assert.equal(tmpLogin.status, 200);
+    const { session: tmpSession } = await tmpLogin.json();
+    const logoutRes = await fetch(`${srv.baseUrl}/api/logout`, {
+      method: "POST",
+      headers: { "X-Camset-Session": tmpSession },
+      body: "{}",
+    });
+    assert.equal(logoutRes.status, 200);
+    const afterLogout = await fetch(`${srv.baseUrl}/api/state`, {
+      method: "POST",
+      headers: { "X-Camset-Session": tmpSession },
+      body: "{}",
+    });
+    assert.equal(afterLogout.status, 401);
+    assert.equal((await afterLogout.json()).session, "ended");
 
     // 3. Authenticated API round-trip against live Rust state
     const loginRes = await fetch(`${srv.baseUrl}/api/login`, {
@@ -974,6 +1145,59 @@ test("headless binary serves web assets, enforces auth/CSRF, completes API contr
     assert.equal(afterRedo.json.can_redo, false);
     assert.equal(afterRedo.json.can_undo, true);
 
+    // Download edited .DAT -> re-upload to /api/open -> confirm edited value persisted -> /api/csv & /api/layout & /api/reload_schemas
+    const editedFileRes = await fetch(`${srv.baseUrl}/api/file`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ src: "a" }),
+    });
+    assert.equal(editedFileRes.status, 200);
+    const editedDat = Buffer.from(await editedFileRes.arrayBuffer());
+
+    const reopenDat = await fetch(`${srv.baseUrl}/api/open`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "X-Camset-Session": loginJson.session,
+        "X-File-Name": "REUPLOADED.DAT",
+        "X-Camset-Discard": "1",
+      },
+      body: editedDat,
+    });
+    assert.equal(reopenDat.status, 200);
+    let persistedVal = null;
+    for (const tabName of (await api("state")).json.tabs) {
+      const tr = await api("tab", { target: targetId, menu: menuName, tab: tabName });
+      const hit = (tr.json.groups || []).flatMap((g) => g.rows || []).find((r) => r.key === chosenRow.key);
+      if (hit) {
+        persistedVal = hit.value;
+        break;
+      }
+    }
+    assert.equal(persistedVal, chosenRow.after, "re-opened .DAT must persist edited value");
+
+    const csvRes = await fetch(`${srv.baseUrl}/api/csv`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ target: targetId }),
+    });
+    assert.equal(csvRes.status, 200);
+    const csvText = await csvRes.text();
+    assert.ok(csvText.length > 200 && csvText.includes("\n"), "expected non-empty CSV export");
+
+    const layoutRes = await fetch(`${srv.baseUrl}/api/layout`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ src: "a" }),
+    });
+    assert.equal(layoutRes.status, 200);
+    const layoutJson = JSON.parse(await layoutRes.text());
+    assert.ok(layoutJson && typeof layoutJson === "object");
+
+    const reloadRes = await api("reload_schemas");
+    assert.equal(reloadRes.status, 200);
+    assert.ok(reloadRes.json.n >= 16);
+
     // Prefs: desktop-only prefs stay refused over web (400); display prefs toggle cleanly
     assert.equal((await api("prefs", { name: "expert", value: true })).status, 400);
     const idsOn = await api("prefs", { name: "show_record_ids", value: true });
@@ -1045,6 +1269,40 @@ test("headless binary serves web assets, enforces auth/CSRF, completes API contr
 
     assert.equal((await api("close_all", { discard: true })).status, 200);
 
+    // Encrypted CASE FTP lifecycle over real HTTP
+    const caseBytes = buildCaseContainer(datBytes, "LiveCase#1");
+    const uploadCase = () =>
+      fetch(`${srv.baseUrl}/api/open`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "X-Camset-Session": loginJson.session,
+          "X-File-Name": "FTPSET.DAT",
+          "X-Camset-Discard": "1",
+        },
+        body: caseBytes,
+      });
+    const ftpLocked = await uploadCase();
+    assert.equal(ftpLocked.status, 200);
+    assert.equal((await ftpLocked.json()).ftp_locked, true);
+    assert.equal((await api("ftp_unlock_cancel")).status, 200);
+
+    assert.equal((await uploadCase()).status, 200);
+    const ftpUnlocked = await api("ftp_unlock", { password: "LiveCase#1" });
+    assert.equal(ftpUnlocked.status, 200);
+    assert.equal(ftpUnlocked.json.ok, true);
+    assert.equal((await api("ftp_revert_all")).status, 200);
+
+    const ftpDlRes = await fetch(`${srv.baseUrl}/api/ftp_download`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ password: "LiveCase#2" }),
+    });
+    assert.equal(ftpDlRes.status, 200);
+    const decFtp = decryptCaseContainer(Buffer.from(await ftpDlRes.arrayBuffer()), "LiveCase#2");
+    assert.equal(decFtp.subarray(0, 4).toString("hex"), Buffer.from(datBytes).subarray(0, 4).toString("hex"));
+    assert.equal((await api("ftp_close")).status, 200);
+
     // 4. Execute actual fetched JS frontend scripts inside VM DOM sandbox against live backend
     const vmEnv = createDomSandbox(indexHtml, srv.baseUrl, fetch);
     try {
@@ -1089,6 +1347,56 @@ test("headless binary serves web assets, enforces auth/CSRF, completes API contr
         vmEnv.doc.getElementById("side").textContent.length > 0,
         "Live JS should populate #side navigation for opened sample",
       );
+
+      // UI interactions inside nested VM DOM: tab click, search input filtering, modal dialogs, and Compare mode
+      const sideButtons = [...vmEnv.doc.getElementById("side").querySelectorAll("button")].filter((b) =>
+        (b.getAttribute("data-ctl") || "").startsWith("tab:"),
+      );
+      assert.ok(sideButtons.length >= 2, "expected multiple camera tab buttons in #side");
+      const beforeTab = vm.runInContext("view.tab", vmEnv.context);
+      const otherTabBtn = sideButtons.find((b) => b.getAttribute("data-ctl") !== `tab:${beforeTab}`);
+      assert.ok(otherTabBtn, "expected another tab button to switch to");
+      otherTabBtn.click();
+      const tabSwitchDeadline = Date.now() + 4_000;
+      while (Date.now() < tabSwitchDeadline && vm.runInContext("view.tab", vmEnv.context) === beforeTab) {
+        await sleep(50);
+      }
+      assert.notEqual(vm.runInContext("view.tab", vmEnv.context), beforeTab, "tab click should navigate views");
+
+      const searchEl = vmEnv.doc.getElementById("search");
+      searchEl.value = "ISO";
+      searchEl.dispatchEvent({ type: "input" });
+      await sleep(450);
+      assert.ok(vmEnv.doc.getElementById("content").textContent.length > 0, "search results rendered");
+      vmEnv.doc.getElementById("b-clear").click();
+      await sleep(100);
+
+      vmEnv.doc.getElementById("b-camera").click();
+      assert.equal(vmEnv.doc.getElementById("connect").hidden, false, "#connect dialog opens");
+      vmEnv.doc.dispatchEvent({ type: "keydown", key: "Escape", preventDefault() {}, stopPropagation() {} });
+      vmEnv.doc.getElementById("b-settings").click();
+      assert.equal(vmEnv.doc.getElementById("settings").hidden, false, "#settings dialog opens");
+      vmEnv.doc.dispatchEvent({ type: "keydown", key: "Escape", preventDefault() {}, stopPropagation() {} });
+
+      // Load File B over HTTP then click Compare button in VM DOM
+      const openBForVm = await fetch(`${srv.baseUrl}/api/open_b`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "X-Camset-Session": loginJson.session,
+          "X-File-Name": "VM_B.DAT",
+          "X-Camset-Discard": "1",
+        },
+        body: datBytes,
+      });
+      assert.equal(openBForVm.status, 200);
+      vmEnv.doc.getElementById("b-compare").click();
+      const cmpDeadline = Date.now() + 5_000;
+      while (Date.now() < cmpDeadline && vmEnv.doc.getElementById("bar-compare").hidden) {
+        await sleep(50);
+      }
+      assert.equal(vmEnv.doc.getElementById("bar-compare").hidden, false, "Compare bar visible in UI");
+      assert.ok(vmEnv.doc.getElementById("content").children.length > 0, "Compare rows rendered in #content");
     } finally {
       vmEnv.cleanupTimers();
     }

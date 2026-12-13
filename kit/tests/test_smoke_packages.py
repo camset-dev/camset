@@ -52,7 +52,10 @@ def test_linux_docker_plan_supports_local_remote_and_sdk_zip(capsys):
 
     inner = smoke_packages.linux_container_inner_script(with_sdk=True)
     assert 'HOME="/tmp/camset home"' in inner
-    assert "camset_probe press C4" in inner
+    assert "--setup-sdk /tmp/crsdk.zip" in inner
+    assert "press C4" in inner
+    assert "camlink --ip 999.1.1.1" in inner
+    assert "desktop-file-validate" in inner
     assert "live_contract.test.mjs" in inner
 
 
@@ -63,6 +66,7 @@ def test_windows_kvm_plan_handles_direct_and_remote_ssh(capsys):
         "--win-ssh-port", "2222",
         "--win-user", "Docker",
         "--win-ssh-key", "/var/tmp/win_key",
+        "--sdk-zip", "/var/tmp/CrSDK_test_Win64.zip",
         "--keep-win-running",
         "--dry-run",
     ])
@@ -73,6 +77,7 @@ def test_windows_kvm_plan_handles_direct_and_remote_ssh(capsys):
     assert "Docker@127.0.0.1" in out
     assert "/var/tmp/win_key" in out
     assert "installer.iss" in out
+    assert "camset_editor.exe --setup-sdk" in out
     assert "live_contract.test.mjs" in out
 
     rc_list = smoke_packages.main(["--windows-kvm", "--list"])

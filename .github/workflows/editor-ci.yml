@@ -42,6 +42,8 @@ jobs:
             changed=true
           elif git diff --name-only "$BASE...$HEAD" -- \
               editor LICENSE CHANGELOG.md mkdocs.yml kit/probe/camset_probe.cpp \
+              kit/probe/CMakeLists.txt kit/common schemas/definition.schema.json \
+              data/ILCE-1M2_fw4.00/help_guide_menu_ILCE-1M2_fw4.00.jsonl \
               .github/workflows/editor-ci.yml .github/workflows/editor-release.yml | grep -q .; then
             changed=true
           else
@@ -135,6 +137,28 @@ jobs:
           foreach ($k in 'ProductName', 'ProductVersion', 'FileVersion', 'FileDescription', 'CompanyName', 'LegalCopyright') { $info[$k] = "$($setup.VersionInfo.$k)".TrimEnd() }
           "$($setup.Name): $($setup.Length) bytes; " + (($info.Keys | ForEach-Object { "$($_): $($info[$_])" }) -join '; ')
           if ($info.ProductName -cne 'Camset Editor' -or $info.ProductVersion -cne $v -or $info.FileVersion -cne $v -or $info.FileDescription -cne 'Camset Editor Setup' -or $info.CompanyName -cne 'Camset contributors' -or $info.LegalCopyright -cne $copyright) { throw "$($setup.Name) lacks its version details (Camset Editor $v and the copyright sentence of camset_editor.exe): the VersionInfo lines of installer.iss say what it carries" }
+          $instDir = Join-Path ([System.IO.Path]::GetTempPath()) "camset-inst-$([System.Guid]::NewGuid().ToString('N'))"
+          try {
+            $p = Start-Process -FilePath $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER',"/DIR=$instDir" -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "Silent install exited $($p.ExitCode)" }
+            $instExe = Join-Path $instDir "camset_editor.exe"
+            if (-not (Test-Path $instExe) -or -not (Test-Path (Join-Path $instDir "definitions"))) { throw "Installed files missing under $instDir" }
+            $hOut = Join-Path $instDir "help-out.txt"
+            $hErr = Join-Path $instDir "help-err.txt"
+            $hp = Start-Process -FilePath $instExe -ArgumentList '--help' -Wait -PassThru -NoNewWindow -RedirectStandardOutput $hOut -RedirectStandardError $hErr
+            if ($hp.ExitCode -ne 0) { throw "Installed camset_editor.exe --help exited $($hp.ExitCode)" }
+          } finally {
+            $unins = Join-Path $instDir "unins000.exe"
+            if (Test-Path $unins) {
+              $up = Start-Process -FilePath $unins -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+              if ($up.ExitCode -ne 0) { throw "Silent uninstall exited $($up.ExitCode)" }
+              for ($i = 0; $i -lt 30; $i++) {
+                if (-not (Test-Path (Join-Path $instDir "camset_editor.exe"))) { break }
+                Start-Sleep -Milliseconds 500
+              }
+            }
+            if (Test-Path $instDir) { Remove-Item -Recurse -Force $instDir -ErrorAction SilentlyContinue }
+          }
           Remove-Item -Recurse -Force target/dist
       - name: The Windows program serves the live headless web contract
         if: runner.os == 'Windows'

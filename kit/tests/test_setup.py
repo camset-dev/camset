@@ -1583,3 +1583,36 @@ def test_the_fresh_tests_folder_is_removed_however_the_tests_end(tmp_path, monke
         kitsetup.step_tests(env)
         assert env.rows[-1].state == "FAIL" and env.rows[-1].what == "1 failed, 1 passed (exit 1)"
     assert used and used[0].name.startswith("camset-kit-tests-") and not used[0].exists()
+
+
+def test_windows_cmake_configure_failure_preserves_fail_row_and_linux_steps(tmp_path, monkeypatch):
+    """Windows cmake -S failure keeps the FAIL row visible to ending() rather than overwriting it with DO;
+    Linux step_packages and step_access report actionable DO instructions when pkg-config deps or udev rule are missing."""
+    (tmp_path / "kit" / "probe").mkdir(parents=True)
+    (tmp_path / "kit" / "probe" / "CMakeLists.txt").write_text("cmake_minimum_required(VERSION 3.16)\n", encoding="utf-8")
+    (tmp_path / "kit" / "probe" / "camset_probe.cpp").write_text("int main(){return 0;}\n", encoding="utf-8")
+
+    monkeypatch.setattr(kitsetup, "which", lambda name: rf"C:\Tools\{name}.exe")
+    monkeypatch.setattr(kitsetup, "run", lambda cmd, cwd=None: (1, "generator mismatch\n"))
+
+    wenv = kitsetup.Env(root=tmp_path, system="Windows", machine="AMD64")
+    wenv.sdk_ok = True
+    wenv.tools = {"cmake": True, "cxx": True}
+    kitsetup.step_cmake(wenv, "camera link", "kit/probe", "camset_probe", rebuild=False)
+    last = {r.piece: r.state for r in kitsetup.last_rows(wenv.rows)}
+    assert last["camera link"] == "FAIL"
+    assert last["camera link configure"] == "DO"
+    assert "1 step failed: camera link" in kitsetup.ending(wenv, 1)[0]
+
+    # Linux step_packages & step_access missing dependencies / missing udev rule
+    monkeypatch.setattr(kitsetup, "which", lambda name: "/usr/bin/pkg-config" if name == "pkg-config" else "/usr/bin/apt-get")
+    monkeypatch.setattr(kitsetup, "run", lambda cmd, cwd=None: (1 if "libudev" in cmd else 0, ""))
+    lenv = kitsetup.Env(root=tmp_path, system="Linux", machine="x86_64", editor=False)
+    kitsetup.step_packages(lenv)
+    last_l = kitsetup.last_rows(lenv.rows)[-1]
+    assert last_l.state == "DO" and "libudev-dev" in last_l.what
+
+    monkeypatch.setattr(kitsetup, "UDEV_RULE", tmp_path / "no-such-udev.rules")
+    kitsetup.step_access(lenv)
+    last_a = kitsetup.last_rows(lenv.rows)[-1]
+    assert last_a.state == "DO" and "udevadm" in last_a.what

@@ -4828,3 +4828,99 @@ fn web_wave4_contract_fixes() {
         assert_eq!(edited["row"]["value"], json!(alt));
     }
 }
+
+#[test]
+fn web_group3_revert_close_reload_ftp_lifecycle_and_camera_guards() {
+    use camset_editor::camset::{Record, Section};
+    use camset_editor::ftpset::{decrypt_case, encrypt_case};
+
+    let mut app = App::new(vec![], Prefs::default());
+
+    // 1. reload_schemas returns ok and loaded definition count.
+    let reloaded = ask(&mut app, "reload_schemas", json!({}));
+    assert_eq!(reloaded["ok"], json!(true));
+    assert_eq!(reloaded["n"], json!(16));
+
+    // 2. revert_all on closed A/B returns 409; view-only foreign file returns 409; unlocked A and B reset edits to 0.
+    assert_eq!(answer(&mut app, "revert_all", json!({ "src": "a" })).status, 409);
+    assert_eq!(answer(&mut app, "revert_all", json!({ "src": "b" })).status, 409);
+    let mut foreign = test_parse(include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT")).unwrap();
+    foreign.header[5..0x15].fill(0);
+    foreign.header[5..5 + b"ILCE-0X0".len()].copy_from_slice(b"ILCE-0X0");
+    ask_upload(&mut app, "open", &foreign.to_bytes(), "FOREIGN.DAT");
+    assert_eq!(answer(&mut app, "revert_all", json!({ "src": "a" })).status, 409);
+
+    app.open_sample_by_camera_now("ILCE-1M2", "4.00");
+    let edit_s = app.schema.settings.iter().find(|s| {
+        s.area == "global" && s.scalar && s.text.is_none() && s.copies.is_empty() && !app.locked(s, 0) && s.offered(false).len() >= 2
+            && app.shape_ok_in(s, 0)
+    }).unwrap().clone();
+    let cur_a = app.doc.as_ref().unwrap().value(0, edit_s.slot()).unwrap();
+    let alt_a = edit_s.offered(false).into_iter().map(|(v, _)| v).find(|&v| v != cur_a).unwrap();
+    ask(&mut app, "set", json!({ "target": 0, "key": edit_s.key, "value": alt_a }));
+    assert!(ask(&mut app, "state", json!({}))["edits"].as_u64().unwrap() > 0);
+    ask(&mut app, "revert_all", json!({ "src": "a" }));
+    assert_eq!(ask(&mut app, "state", json!({}))["edits"], json!(0));
+
+    // File B edit -> close_b without discard refuses (409) -> revert_all b resets edits -> close_b with discard succeeds.
+    ask_upload(&mut app, "open_b", include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT"), "CMP_B.DAT");
+    ask(&mut app, "set", json!({ "src": "b", "target": 0, "key": edit_s.key, "value": alt_a }));
+    assert_eq!(answer(&mut app, "close_b", json!({})).status, 409);
+    ask(&mut app, "revert_all", json!({ "src": "b" }));
+    assert_eq!(ask(&mut app, "state", json!({}))["compare"]["b"]["changes"], json!(0));
+    ask(&mut app, "set", json!({ "src": "b", "target": 0, "key": edit_s.key, "value": alt_a }));
+    assert_eq!(ask(&mut app, "close_b", json!({ "discard": true }))["ok"], json!(true));
+    assert!(ask(&mut app, "state", json!({}))["compare"]["b"].is_null());
+
+    // 3. Full encrypted CASE lifecycle: open -> ftp_unlock_cancel (clears pending) -> re-open -> ftp_unlock ->
+    //    ftp_set -> ftp_revert_all -> ftp_download (decrypts cleanly) -> ftp_close.
+    let mut ftp_set = test_parse(include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT")).unwrap();
+    ftp_set.sections = vec![Section::new(vec![
+        Record { id: 0x0b98, elem_size: 17, count: 2, value: vec![0; 34] },
+        Record { id: 0x0ba1, elem_size: 257, count: 2, value: vec![0xaa; 514] },
+    ])];
+    let enc_case = encrypt_case(&ftp_set.to_bytes(), "InitialPass!").unwrap();
+
+    let locked_reply = ask_upload(&mut app, "open", &enc_case, "FTPSET.DAT");
+    assert_eq!(locked_reply["ftp_locked"], json!(true));
+    assert_eq!(locked_reply["name"], json!("FTPSET.DAT"));
+    ask(&mut app, "ftp_unlock_cancel", json!({}));
+    assert!(app.web_ftp_pending.is_none());
+    assert_eq!(answer(&mut app, "ftp_unlock", json!({ "password": "InitialPass!" })).status, 409);
+
+    ask_upload(&mut app, "open", &enc_case, "FTPSET.DAT");
+    let unlocked = ask(&mut app, "ftp_unlock", json!({ "password": "InitialPass!" }));
+    assert_eq!(unlocked["ok"], json!(true));
+    assert_eq!(unlocked["ftp"]["edits"], json!(0));
+
+    let after_set = ask(&mut app, "ftp_set", json!({ "server": 0, "record": 0x0b98, "slot": 1, "text": "Studio2" }));
+    assert_eq!(after_set["ftp"]["edits"], json!(1));
+    let after_revert = ask(&mut app, "ftp_revert_all", json!({}));
+    assert_eq!(after_revert["ftp"]["edits"], json!(0));
+
+    ask(&mut app, "ftp_set", json!({ "server": 0, "record": 0x0b98, "slot": 1, "text": "EditedFTP" }));
+    let dl = answer(&mut app, "ftp_download", json!({ "password": "ExportPass#2" }));
+    assert_eq!(dl.status, 200);
+    assert_eq!(dl.download.as_deref(), Some("FTPSET.DAT"));
+    let dec = decrypt_case(&dl.body, "ExportPass#2").unwrap();
+    let reparsed = test_parse(&dec).unwrap();
+    assert!(reparsed.sections[0].get(0x0b98).unwrap().value[17..].starts_with(b"EditedFTP\0"));
+
+    ask(&mut app, "ftp_close", json!({}));
+    assert!(app.ftp_doc.is_none());
+    assert_eq!(answer(&mut app, "ftp_close", json!({})).status, 409);
+
+    // 4. Camera actions without helper return clean errors/reports without leaving read_as_b stuck.
+    assert!(app.probe_path().is_none());
+    assert_eq!(answer(&mut app, "ftp_read", json!({})).status, 409);
+
+    assert_eq!(ask(&mut app, "read_b", json!({}))["ok"], json!(true));
+    assert!(app.camera_job.is_none());
+    assert!(!app.read_as_b, "read_as_b must reset when run_job aborts early");
+    assert!(app.camera_report.as_ref().is_some_and(|r| r.title.contains("not found")));
+
+    let search = ask(&mut app, "camera_search", json!({}));
+    assert_eq!(search["ok"], json!(true));
+    assert!(app.camera_job.is_none());
+    assert!(app.camera_report.as_ref().is_some_and(|r| r.title.contains("not found")));
+}

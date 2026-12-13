@@ -1234,3 +1234,49 @@ def test_unattended_auto_schedules_per_profile_calibrate(tmp_path, monkeypatch):
     assert "calibrate" not in [s["stage"] for s in plan_skip["selected"]]
     assert dict((s["stage"], s["reason"]) for s in plan_skip["skipped"])["calibrate"] == "skipped via --skip-calibrate"
 
+
+def test_chain_run_step_creates_missing_log_and_stop_parents_and_all_modes_logs(tmp_path, monkeypatch):
+    """chain.run_step creates missing parent dirs for step log & STOP files on timeout so p.wait() always runs,
+    and unattended.main --all-modes --logs --write-chain schedules nested step logs cleanly."""
+    import io
+
+    cam = "LOG-CAM_fw1.00"
+    run_root = tmp_path / "runs" / cam
+    _write_ready_scan(run_root, name="kit2_page_scan_stills", mode="Stills", eyes="osd")
+    _write_ready_scan(run_root, name="kit2_page_scan_movie", mode="Movie", eyes="osd")
+    monkeypatch.setattr(chain, "ROOT", tmp_path)
+    monkeypatch.setenv("CAMSET_RUNS", str(tmp_path / "runs"))
+    chain_toml = tmp_path / "nested" / "chain.toml"
+    rc = unattended.main([
+        "--camera", cam,
+        "--all-modes",
+        "--stages", "crawl",
+        "--skip-preflight",
+        "--skip-calibrate",
+        "--logs",
+        "--write-chain", str(chain_toml),
+    ])
+    assert rc == 0 and chain_toml.is_file()
+    toml_text = chain_toml.read_text(encoding="utf-8")
+    assert ".log" in toml_text
+
+    # Early timeout before STOP parent dir exists still creates STOP and reaps child before returning
+    log_file = tmp_path / "deep" / "logs" / "step.log"
+    stop_file = tmp_path / "missing_run_dir" / "STOP"
+    child_code = (
+        "import pathlib, sys, time; stop = pathlib.Path(sys.argv[1]); "
+        "deadline = time.monotonic() + 5.0\n"
+        "while time.monotonic() < deadline and not stop.exists(): time.sleep(0.02)\n"
+        "print('saw_stop=' + str(stop.exists()))\n"
+    )
+    step = {
+        "run": [sys.executable, "-c", child_code, str(stop_file)],
+        "log": str(log_file),
+        "stop": str(stop_file),
+        "limit": 0.05,
+    }
+    res = chain.run_step(step, dict(), io.StringIO())
+    assert res == 0
+    assert log_file.is_file() and "saw_stop=True" in log_file.read_text(encoding="utf-8")
+    assert not stop_file.exists(), "chain.run_step cleans up STOP after child exits"
+

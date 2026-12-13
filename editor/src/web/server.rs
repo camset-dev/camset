@@ -1237,5 +1237,25 @@ mod tests {
         assert_eq!(safe_name("CON.DAT"), "");
         assert_eq!(safe_name("aux."), "");
         assert_eq!(safe_name("LPT1.txt"), "");
+
+        // Non-POST methods on / or /api/ return 405; GET on unknown /api/ returns 404.
+        let get_api = route(
+            Request { method: "GET".into(), path: "/api/state".into(), headers: vec![("host".into(), "127.0.0.1:8642".into())], body: vec![] },
+            "127.0.0.1:1".parse().unwrap(),
+            &gate,
+            &tx,
+            &egui::Context::default(),
+        );
+        assert_eq!(get_api.status, 404);
+        for (method, path) in [("PUT", "/"), ("PUT", "/api/state"), ("DELETE", "/api/state")] {
+            let r = route(
+                Request { method: method.into(), path: path.into(), headers: vec![("host".into(), "127.0.0.1:8642".into())], body: vec![] },
+                "127.0.0.1:1".parse().unwrap(),
+                &gate,
+                &tx,
+                &egui::Context::default(),
+            );
+            assert_eq!(r.status, 405, "{method} {path}");
+        }
     }
 }

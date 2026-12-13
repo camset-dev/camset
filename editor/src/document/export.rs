@@ -33,9 +33,21 @@ impl App {
     /// mode's set with the search and Only edited.
     pub(crate) fn export_csv_to(&mut self, p: PathBuf) {
         if self.primary_doc().is_none() { return; }
+        if p.parent().is_some_and(Self::is_own_folder) {
+            self.status = "Not exported: those folders hold the editor's backups; choose another folder".into();
+            return;
+        }
+        let matches_open = self.doc.as_ref().is_some_and(|d| same_file(&p, &d.path))
+            || self.compare.as_ref().is_some_and(|d| same_file(&p, &d.path))
+            || self.base.as_ref().is_some_and(|(bp, _)| same_file(&p, bp))
+            || self.ftp_doc.as_ref().is_some_and(|f| same_file(&p, &f.path));
+        if matches_open {
+            self.status = "Not exported: refusing to overwrite an open settings file; choose a CSV filename".into();
+            return;
+        }
         let compare = (self.mode == Mode::Compare && self.cols.len() >= 2).then_some((self.cols.as_slice(), self.diff_filter(), self.show_raw));
         let (text, n) = self.csv_text_filtered(self.compare_menu().as_deref(), compare, self.target, &self.search, &self.compare_key(), self.only_changed);
-        match std::fs::write(&p, text) {
+        match write_atomic(&p, text.as_bytes()) {
             Ok(_) => self.status = format!("Exported {n} rows to {}", p.display()),
             Err(e) => self.status = format!("Not exported: {}{}", io_words(&e, true), details(self.expert_tech_details(), format_args!("{}: {e}", p.display()))),
         }
@@ -322,5 +334,35 @@ mod tests {
         for t in ["-0.3", "+1.0", "42", "-7", "ISO 50", "Off", "", "a=b"] {
             assert_eq!(csv_cell(t), format!("\"{t}\""), "{t}");
         }
+    }
+
+    #[test]
+    fn export_csv_refuses_open_dat_paths_and_own_backup_folder() {
+        let dir = std::env::temp_dir().join(format!("camset_export_guard_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let dat_a = dir.join("CAMSET01.DAT");
+        let original = include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT");
+        std::fs::write(&dat_a, original).unwrap();
+
+        let mut app = App::new(vec![], Prefs::default());
+        app.open(dat_a.clone());
+
+        app.export_csv_to(dat_a.clone());
+        assert!(app.status.contains("refusing to overwrite an open settings file"), "{}", app.status);
+        assert_eq!(std::fs::read(&dat_a).unwrap(), original);
+
+        let own_csv = App::originals_dir().join("leak.csv");
+        app.export_csv_to(own_csv.clone());
+        assert!(app.status.contains("editor's backups"), "{}", app.status);
+        assert!(!own_csv.exists());
+
+        let ok_csv = dir.join("export.csv");
+        app.export_csv_to(ok_csv.clone());
+        assert!(app.status.starts_with("Exported "), "{}", app.status);
+        assert!(std::fs::read_to_string(&ok_csv).unwrap().contains("Tab,Group,Setting"));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

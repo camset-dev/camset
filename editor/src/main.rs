@@ -51,6 +51,7 @@ pub(crate) struct CliOptions {
     pub(crate) headless: bool,
     pub(crate) web_bind: Option<std::net::IpAddr>,
     pub(crate) web_port: Option<u16>,
+    pub(crate) setup_sdk: Option<PathBuf>,
     pub(crate) files: Vec<String>,
 }
 
@@ -76,6 +77,18 @@ extern "C" fn on_headless_signal(_sig: libc::c_int) {
     HEADLESS_STOP.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
+#[cfg(windows)]
+unsafe extern "system" fn on_windows_console_ctrl(ctrl_type: u32) -> i32 {
+    const CTRL_C_EVENT: u32 = 0;
+    const CTRL_BREAK_EVENT: u32 = 1;
+    const CTRL_CLOSE_EVENT: u32 = 2;
+    if matches!(ctrl_type, CTRL_C_EVENT | CTRL_BREAK_EVENT | CTRL_CLOSE_EVENT) {
+        HEADLESS_STOP.store(true, std::sync::atomic::Ordering::SeqCst);
+        return 1;
+    }
+    0
+}
+
 fn install_headless_signal_handlers() {
     HEADLESS_STOP.store(false, std::sync::atomic::Ordering::SeqCst);
     #[cfg(unix)]
@@ -83,11 +96,22 @@ fn install_headless_signal_handlers() {
         libc::signal(libc::SIGINT, (on_headless_signal as *const ()).addr() as libc::sighandler_t);
         libc::signal(libc::SIGTERM, (on_headless_signal as *const ()).addr() as libc::sighandler_t);
     }
+    #[cfg(windows)]
+    unsafe {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn SetConsoleCtrlHandler(
+                handler: Option<unsafe extern "system" fn(u32) -> i32>,
+                add: i32,
+            ) -> i32;
+        }
+        SetConsoleCtrlHandler(Some(on_windows_console_ctrl), 1);
+    }
 }
 
 fn cli_usage() -> String {
     format!(
-        "Camset Editor {}\n\nUsage:\n  camset_editor [OPTIONS] [FILE.DAT [COMPARE.DAT [BASE.DAT]]]\n\nOptions:\n  --web                Turn on the web page at startup (listens on 127.0.0.1; use --web-bind all for LAN)\n                       and print the link with a random access code\n  --headless           Serve only the web page without opening a desktop window\n                       (listens on 127.0.0.1; use --web-bind all for LAN; stop with Ctrl-C)\n  --web-local          Like --web, explicitly listen on 127.0.0.1 only\n  --web-bind <ADDR>    Bind web page to IP (\"all\" = 0.0.0.0, \"local\" = 127.0.0.1)\n                       (implies --web)\n  --web-port <PORT>    Listen on PORT (0 picks a free port; implies --web)\n  -h, --help           Show this help message\n",
+        "Camset Editor {}\n\nUsage:\n  camset_editor [OPTIONS] [FILE.DAT [COMPARE.DAT [BASE.DAT]]]\n\nOptions:\n  --web                Turn on the web page at startup (listens on 127.0.0.1; use --web-bind all for LAN)\n                       and print the link with a random access code\n  --headless           Serve only the web page without opening a desktop window\n                       (listens on 127.0.0.1; use --web-bind all for LAN; stop with Ctrl-C)\n  --web-local          Like --web, explicitly listen on 127.0.0.1 only\n  --web-bind <ADDR>    Bind web page to IP (\"all\" = 0.0.0.0, \"local\" = 127.0.0.1)\n                       (implies --web)\n  --web-port <PORT>    Listen on PORT (0 picks a free port; implies --web)\n  --setup-sdk <PATH>   Build and verify the camera link helper from a Sony SDK zip or folder, then exit\n  -h, --help           Show this help message\n",
         version_short()
     )
 }
@@ -149,6 +173,18 @@ pub(crate) fn parse_cli(raw: &[String]) -> Result<CliOptions, CliExit> {
             opts.web = true;
             opts.web_port = Some(v.trim().parse::<u16>().map_err(|_| format!("invalid --web-port {v:?}: expected 0..=65535")).map_err(CliExit::Error)?);
             i += 2;
+        } else if let Some(v) = arg.strip_prefix("--setup-sdk=") {
+            if v.trim().is_empty() {
+                return Err(CliExit::Error("--setup-sdk needs a path to Sony's SDK zip or unpacked folder".into()));
+            }
+            opts.setup_sdk = Some(PathBuf::from(v));
+            i += 1;
+        } else if arg == "--setup-sdk" {
+            let Some(v) = raw.get(i + 1).filter(|s| !s.trim().is_empty()) else {
+                return Err(CliExit::Error("--setup-sdk needs a path to Sony's SDK zip or unpacked folder".into()));
+            };
+            opts.setup_sdk = Some(PathBuf::from(v));
+            i += 2;
         } else if arg.starts_with('-') && arg != "-" {
             return Err(CliExit::Error(format!("unknown option {arg:?}\n\n{}", cli_usage())));
         } else {
@@ -156,7 +192,60 @@ pub(crate) fn parse_cli(raw: &[String]) -> Result<CliOptions, CliExit> {
             i += 1;
         }
     }
+    if opts.setup_sdk.is_some() && (opts.web || opts.headless || !opts.files.is_empty()) {
+        return Err(CliExit::Error(
+            "--setup-sdk cannot be combined with --web, --headless, or .DAT file arguments".into(),
+        ));
+    }
     Ok(opts)
+}
+
+fn run_setup_sdk_cli(sdk_path: &Path, mut prefs: Prefs) -> i32 {
+    if !sdk_path.exists() {
+        eprintln!("Sony SDK path does not exist: {}", sdk_path.display());
+        return 1;
+    }
+    let source = if sdk_path.is_dir() {
+        camera::sdk_setup::SdkSource::Folder(sdk_path.to_path_buf())
+    } else {
+        camera::sdk_setup::SdkSource::Zip(sdk_path.to_path_buf())
+    };
+    let config_dir = camset_editor::schema::config_dir();
+    let prog = std::sync::Arc::new(std::sync::Mutex::new(camera::sdk_setup::SdkBuildProgress {
+        stage: "Starting setup…".into(),
+        log: String::new(),
+        started: std::time::Instant::now(),
+        cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        done: None,
+    }));
+    match camera::sdk_setup::run_sdk_build_sync(&config_dir, source, &prog) {
+        camera::sdk_setup::SdkBuildOutcome::Ok { probe_path, note } => {
+            let valid = camera::sdk_setup::managed_probe_candidates(&config_dir).contains(&probe_path)
+                && probe_path.is_file();
+            if !valid {
+                eprintln!(
+                    "Camera link setup failed: built helper not found at expected location {}",
+                    probe_path.display()
+                );
+                return 1;
+            }
+            prefs.probe_path = Some(probe_path.display().to_string());
+            prefs.save();
+            println!("Camera link ready: {}", probe_path.display());
+            if let Some(n) = note {
+                println!("{n}");
+            }
+            0
+        }
+        camera::sdk_setup::SdkBuildOutcome::Err(msg) => {
+            let log = prog.lock().map(|p| p.log.clone()).unwrap_or_default();
+            if !log.trim().is_empty() {
+                eprintln!("{log}");
+            }
+            eprintln!("Camera link setup failed: {msg}");
+            1
+        }
+    }
 }
 
 fn main() -> eframe::Result {
@@ -175,6 +264,9 @@ fn main() -> eframe::Result {
     // an error that stops the editor leaves a short log and the journal of unsaved edits (`recovery`)
     recovery::crash_hook(camset_editor::schema::config_dir().join("crash.log"), version_words());
     let prefs = Prefs::load();
+    if let Some(sdk_path) = &cli.setup_sdk {
+        std::process::exit(run_setup_sdk_cli(sdk_path, prefs));
+    }
     if std::env::var_os("CAMSET_NETTEST").is_some() {
         net_test(&prefs);
         return Ok(());
@@ -894,24 +986,29 @@ impl App {
             let p = app.prefs.clone();
             if let Some(a) = p.last_a.as_ref().map(PathBuf::from).filter(|a| a.exists()) {
                 app.open(a);
-                if let Some(b) = p.last_b.as_ref().map(PathBuf::from).filter(|b| b.exists()) {
-                    app.open_compare(b);
-                    if let Some(x) = p.last_base.as_ref().map(PathBuf::from).filter(|x| x.exists()) {
-                        app.open_base(x);
+                if app.doc.is_some() {
+                    app.target = p.target.min(app.n_sections().saturating_sub(1));
+                    if let Some(b) = p.last_b.as_ref().map(PathBuf::from).filter(|b| b.exists()) {
+                        app.open_compare(b);
+                        if let Some(x) = p.last_base.as_ref().map(PathBuf::from).filter(|x| x.exists()) {
+                            app.open_base(x);
+                        }
                     }
-                }
-                app.mode = if p.compare_mode { Mode::Compare } else { Mode::Edit };
-                app.target = p.target.min(app.n_sections() - 1);
-                if let Some(v) = p.view.as_deref().and_then(|k| View::from_key(k, p.expert, &app.schema.tabs)) {
-                    app.view = v;
+                    app.mode = if p.compare_mode { Mode::Compare } else { Mode::Edit };
+                    app.target = p.target.min(app.n_sections().saturating_sub(1));
+                    if let Some(v) = p.view.as_deref().and_then(|k| View::from_key(k, p.expert, &app.schema.tabs)) {
+                        app.view = v;
+                    }
                 }
             }
         }
-        if let Some(p) = args.get(1) {
-            app.open_compare(PathBuf::from(p));
-        }
-        if let Some(p) = args.get(2) {
-            app.open_base(PathBuf::from(p));
+        if args.is_empty() || app.doc.is_some() {
+            if let Some(p) = args.get(1) {
+                app.open_compare(PathBuf::from(p));
+            }
+            if let Some(p) = args.get(2) {
+                app.open_base(PathBuf::from(p));
+            }
         }
         // test hook: CAMSET_DEMO_EDITS=1 edits a few settings of file A, so a screenshot shows how edits look
         if std::env::var_os("CAMSET_DEMO_EDITS").is_some() {
@@ -1201,7 +1298,13 @@ impl eframe::App for App {
         // drag and drop: encrypted CASE files unlock into FTP Settings; otherwise first opens A, later compares B
         let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
         for p in dropped {
-            if matches!(self.maybe_open_ftp(&p), Ok(true)) {
+            if self.ftp_doc.is_none() && matches!(self.maybe_open_ftp(&p), Ok(true)) {
+                continue;
+            }
+            if camset_editor::schema::read_bytes_bounded(&p, camset_editor::schema::MAX_DAT_BYTES)
+                .is_ok_and(|b| camset_editor::ftpset::is_case_file(&b))
+            {
+                self.guard(Replace::OpenFtp(p));
                 continue;
             }
             if self.doc.is_none() { self.open(p) } else { self.open_compare(p) }
@@ -1606,7 +1709,7 @@ mod cli_tests {
     #[test]
     fn cli_parses_web_flags_and_files() {
         let plain = parse_cli(&vecs(&["CAMSET01.DAT", "CAMSET02.DAT"])).unwrap();
-        assert_eq!(plain, CliOptions { web: false, headless: false, web_bind: None, web_port: None, files: vecs(&["CAMSET01.DAT", "CAMSET02.DAT"]) });
+        assert_eq!(plain, CliOptions { web: false, headless: false, web_bind: None, web_port: None, setup_sdk: None, files: vecs(&["CAMSET01.DAT", "CAMSET02.DAT"]) });
 
         let web_default = parse_cli(&vecs(&["--web", "CAMSET01.DAT"])).unwrap();
         assert!(web_default.web && !web_default.headless);
@@ -1642,6 +1745,63 @@ mod cli_tests {
         assert!(matches!(parse_cli(&vecs(&["--unknown"])), Err(CliExit::Error(_))));
         assert!(matches!(parse_cli(&vecs(&["--web-port", "abc"])), Err(CliExit::Error(_))));
         assert!(matches!(parse_cli(&vecs(&["--web-bind", "not-an-ip"])), Err(CliExit::Error(_))));
+        assert!(matches!(parse_cli(&vecs(&["--setup-sdk"])), Err(CliExit::Error(_))));
+        assert!(matches!(parse_cli(&vecs(&["--setup-sdk="])), Err(CliExit::Error(_))));
+        assert!(matches!(parse_cli(&vecs(&["--setup-sdk", "/tmp/sdk.zip", "--headless"])), Err(CliExit::Error(_))));
+        assert!(matches!(parse_cli(&vecs(&["--setup-sdk", "/tmp/sdk.zip", "CAMSET01.DAT"])), Err(CliExit::Error(_))));
+        let sdk_eq = parse_cli(&vecs(&["--setup-sdk=/tmp/sdk.zip"])).unwrap();
+        assert_eq!(sdk_eq.setup_sdk, Some(PathBuf::from("/tmp/sdk.zip")));
+        let sdk_sp = parse_cli(&vecs(&["--setup-sdk", "/tmp/sdk_dir"])).unwrap();
+        assert_eq!(sdk_sp.setup_sdk, Some(PathBuf::from("/tmp/sdk_dir")));
+        assert_eq!(run_setup_sdk_cli(&std::env::temp_dir().join("camset_no_such_sdk_archive.zip"), Prefs::default()), 1);
+    }
+
+    #[test]
+    fn cli_missing_first_arg_does_not_clobber_error_with_compare_and_reopen_last_keeps_target() {
+        let dir = std::env::temp_dir().join(format!("camset_cli_order_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let valid_a = dir.join("VALID_A.DAT");
+        let valid_b = dir.join("VALID_B.DAT");
+        let sample = include_bytes!("../definitions/ILCE-1M2_fw4.00.DAT");
+        std::fs::write(&valid_a, sample).unwrap();
+        std::fs::write(&valid_b, sample).unwrap();
+
+        let missing = dir.join("NO_SUCH_A.DAT");
+        let app_bad = App::new(
+            vec![missing.to_string_lossy().into_owned(), valid_b.to_string_lossy().into_owned()],
+            Prefs::default(),
+        );
+        assert!(app_bad.doc.is_none() && app_bad.compare.is_none());
+        assert!(app_bad.status.contains("NO_SUCH_A.DAT"), "{}", app_bad.status);
+
+        // Compare on a CASE FTPSET file gives explicit Edit-mode guidance.
+        let mut app_cmp = App::new(vec![], Prefs::default());
+        let plain_inner = {
+            let cs = test_parse(sample).unwrap();
+            let mut one = cs;
+            one.sections.truncate(1);
+            one.to_bytes()
+        };
+        let ftp_path = dir.join("FTPSET.DAT");
+        std::fs::write(&ftp_path, camset_editor::ftpset::encrypt_case(&plain_inner, "pw").unwrap()).unwrap();
+        let err = app_cmp.open_compare_now(ftp_path).unwrap_err();
+        assert!(err.contains("FTP transfer settings") && err.contains("Edit mode"), "{err}");
+
+        // reopen_last builds Compare columns for the saved target section (> 0), not section 0.
+        let prefs = Prefs {
+            reopen_last: true,
+            last_a: Some(valid_a.to_string_lossy().into_owned()),
+            last_b: Some(valid_b.to_string_lossy().into_owned()),
+            compare_mode: true,
+            target: 2,
+            ..Default::default()
+        };
+        let app_reopen = App::new(vec![], prefs);
+        assert_eq!(app_reopen.target, 2);
+        assert_eq!(app_reopen.cols, vec![Col::a(2), Col::b(2)]);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn http_roundtrip(addr: std::net::SocketAddr, req: &str) -> (u16, String) {
