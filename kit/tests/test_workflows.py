@@ -842,9 +842,19 @@ def test_stats_uses_header_auth_and_precommit_matches_kit_ci_schemas():
     hooks = yaml.safe_load((ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
     local = {h["id"]: h for r in hooks["repos"] if r["repo"] == "local" for h in r["hooks"]}
     assert "scope.schema.json" in local["scope-json"]["entry"]
+    assert r"schemas/scope\.schema\.json" in local["scope-json"]["files"]
     assert "check_help_guide_menu.py" in local["help-guide-menu-jsonl"]["entry"]
     assert "kit/camkit/" in local["docs-site"]["files"]
     assert "check_help_guide_menu.py" in step(workflow()["jobs"]["kit"], "Help Guide menu list")["run"]
+
+    import importlib.util
+    import pytest
+    spec = importlib.util.spec_from_file_location("build_docs", ROOT / "kit" / "tools" / "build_docs.py")
+    bd = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bd)
+    with pytest.raises(SystemExit) as exc:
+        bd.main(["--writ"])
+    assert exc.value.code == 2
 
 
 def test_dco_workflow_passes_github_token_and_handles_workflow_dispatch():

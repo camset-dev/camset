@@ -493,6 +493,9 @@ impl App {
         });
         self.camera_cards_done(cards);
         if read { self.show_connect = false; self.start_camera_job(None); }
-        if !open { self.show_connect = false; }
+        if !open {
+            self.show_connect = false;
+            camset_editor::ftpset::wipe_string(&mut self.net_pass);
+        }
     }
 }

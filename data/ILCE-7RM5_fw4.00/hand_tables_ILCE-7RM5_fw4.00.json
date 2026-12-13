@@ -980,11 +980,11 @@
   "SETTING_OVERRIDES": {
     "global:0x01dd": {
       "name": "JPEG or HEIF (1st record)",
-      "note": "Written with JPEG/HEIF Switch (0x01cf): 1 under JPEG, 2 under HEIF(4:2:0) and HEIF(4:2:2) alike (every download the camera wrote agrees). The a1 II keeps File Format (Slot 1) and (Slot 2) at the like place (0x01e6, 0x01f2), with RAW 0 there; 0 is not seen on this body."
+      "note": "Written with JPEG/HEIF Switch (0x01cf): 1 under JPEG, 2 under HEIF(4:2:0) and HEIF(4:2:2) alike. 0 is not used on this body."
     },
     "global:0x01e9": {
       "name": "JPEG or HEIF (2nd record)",
-      "note": "Written with JPEG/HEIF Switch (0x01cf): 1 under JPEG, 2 under HEIF(4:2:0) and HEIF(4:2:2) alike (every download the camera wrote agrees). The a1 II keeps File Format (Slot 1) and (Slot 2) at the like place (0x01e6, 0x01f2), with RAW 0 there; 0 is not seen on this body."
+      "note": "Written with JPEG/HEIF Switch (0x01cf): 1 under JPEG, 2 under HEIF(4:2:0) and HEIF(4:2:2) alike. 0 is not used on this body."
     },
     "global:0x16d2": {
       "name": "Movie File Format: 4K",
@@ -992,7 +992,7 @@
     },
     "global:0x18a5": {
       "name": "Rec Frame Rate (active format)",
-      "note": "The frame rate of the active movie format, written with Rec Frame Rate and with File Format: 2 50p, 4 25p, 8 100p, the codes of the a1 II's derived Rec Frame Rate (0x190c). View only."
+      "note": "The frame rate of the active movie format, written with Rec Frame Rate and File Format. NTSC: 1 60p, 3 30p, 5 24p, 7 120p; PAL: 2 50p, 4 25p, 8 100p. View only."
     },
     "set:0x0142@288": {
       "name": "Aperture (F-number)",
@@ -1041,11 +1041,11 @@
     },
     "set:0x0f00": {
       "name": "Memory slot exposure mode (stills registration)",
-      "group": "Shooting Mode"
+      "note": "The exposure mode registered when saving Stills Camera Set. Memory: P 1, A 2, S 3, M 4. A settings file does not change it on load; the dial's recall reads set:0x0bca."
     },
     "set:0x0bca": {
       "name": "Exposure mode stored in the memory (P/A/S/M), the value the camera recalls",
-      "group": "Shooting Mode"
+      "note": "The exposure mode recalled from Camera Set. Memory: P 1, A 2, S 3, M 4. Written when registered; a settings file sets it, and the dial's recall follows it."
     },
     "global:0x0418": {
       "name": "Custom Key (Still): AEL Button",
@@ -1132,6 +1132,39 @@
       "name": "Recognition Target",
       "tab": "Focus",
       "group": "Subject Recognition"
+    },
+    "global:0x0293": {
+      "name": "Auto Switch Media"
+    },
+    "global:0x13f9[0]": {
+      "name": "Animal/Bird Recog. Part: Eye/Head/Body"
+    },
+    "global:0x13f9[1]": {
+      "name": "Animal/Bird Recog. Part: Eye/Head"
+    },
+    "global:0x13f9[2]": {
+      "name": "Animal/Bird Recog. Part: Eye"
+    },
+    "global:0x13f9[3]": {
+      "name": "Animal/Bird Recog. Part: Follow Individ. Set."
+    },
+    "global:0x1401[0]": {
+      "name": "Bird Recog. Part: Eye/Head/Body"
+    },
+    "global:0x1401[1]": {
+      "name": "Bird Recog. Part: Eye/Head"
+    },
+    "global:0x1401[2]": {
+      "name": "Bird Recog. Part: Eye"
+    },
+    "global:0x13f3[0]": {
+      "name": "Animal Recog. Part: Eye/Head/Body"
+    },
+    "global:0x13f3[1]": {
+      "name": "Animal Recog. Part: Eye/Head"
+    },
+    "global:0x13f3[2]": {
+      "name": "Animal Recog. Part: Eye"
     }
   },
   "GREY_RULES": {

@@ -56,6 +56,10 @@ impl App {
         }
     }
 
+    pub(super) const MAX_WEB_COLS: usize = 64;
+    pub(super) const MAX_WEB_MODES: usize = 64;
+    pub(super) const MAX_WEB_KEYS: usize = 4096;
+
     /// The columns the page asks for (`cols`: `[file, set]` or `[file, set, mode]` each, the first the baseline),
     /// each checked as `col_from_json` checks it; with none named, the window's own columns, less those
     /// whose file is not open or whose set is absent (`prune_cols`). The page keeps its own
@@ -65,9 +69,19 @@ impl App {
             None | Some(Value::Null) => {
                 Ok(self.cols.iter().copied().filter(|c| self.set_for(c.src).is_some() && c.section < self.n_sections_for(c.src)).collect())
             }
-            Some(Value::Array(list)) => list.iter()
-                .map(|v| self.col_from_json(v).ok_or_else(|| WebReply::error(400, "A column names a file that is not open, or a set this file does not show.")))
-                .collect(),
+            Some(Value::Array(list)) => {
+                if list.len() > Self::MAX_WEB_COLS {
+                    return Err(WebReply::error(400, "Too many columns requested at once."));
+                }
+                let mut out = Vec::with_capacity(list.len());
+                for v in list {
+                    let c = self.col_from_json(v).ok_or_else(|| WebReply::error(400, "A column names a file that is not open, or a set this file does not show."))?;
+                    if !out.contains(&c) {
+                        out.push(c);
+                    }
+                }
+                Ok(out)
+            }
             Some(_) => Err(WebReply::error(400, "The columns are a list of [file, set].")),
         }
     }
@@ -81,12 +95,8 @@ impl App {
             let view_only = (!editable).then(|| {
                 if src == Src::A {
                     self.view_only_why(true)
-                } else if !d.edited.checksums_ok() {
-                    "View only: this file's header checksum does not match, so the editor never changes it.".to_string()
-                } else if self.offers_edit_anyway(d) {
-                    format!("View only: firmware {} has not been checked yet. \"Edit anyway…\" next to the file name turns editing on.", d.edited.firmware())
                 } else {
-                    format!("View only: firmware {} cannot be edited with this definition.", d.edited.firmware())
+                    format!("View only: {}", self.view_only_cause_for(src, true))
                 }
             });
             let (source, camera_name) = match &d.source {
@@ -301,6 +311,11 @@ impl App {
                     Self::format_fraction(self.col_value(*c, nr), self.col_value(*c, dr))
                 } else if cell_s.text.is_some() {
                     self.col_text(*c, cell_s).unwrap_or_default()
+                } else if !cell_s.scalar && cell_s.index.is_none() && v.is_none() {
+                    self.set_for(c.src)
+                        .and_then(|set| set.sections.get(c.section)?.get(cell_s.id))
+                        .and_then(|r| Self::describe_record_elements(cell_s, r))
+                        .unwrap_or_else(|| Self::describe(cell_s, v))
                 } else {
                     Self::describe(cell_s, v)
                 };
@@ -356,7 +371,7 @@ impl App {
                     .chain(self.locked_why_for(c.src, cell_s, c.section).filter(|_| editable_side).map(|(w, _)| w))
                     .chain(self.compare_why(cell_s).filter(|_| editable_side))
                     .chain(self.fraction_words(cell_s).filter(|_| editable_side))
-                    .chain(self.copy_note_bound(cell_s, c.section, &Bind::Menu).filter(|_| st && c.src == Src::A).map(|(w, _)| w)).collect();
+                    .chain(self.copy_note_bound_for(c.src, cell_s, c.section, &Bind::Menu).filter(|_| st).map(|(w, _)| w)).collect();
                 if !why.is_empty() {
                     cell["why"] = json!(why.join("\n\n"));
                 }
@@ -536,7 +551,7 @@ impl App {
                 cjson
             }).collect();
             let arrows: Vec<Value> = ev.arrows.iter().map(|&(l, r)| json!([l, r])).collect();
-            let share_switch = (src == Src::A).then(|| self.share_switch_of(first_rec, first_sec)).flatten().map(|sw| json!({
+            let share_switch = self.share_switch_of_for(src, first_rec, first_sec).map(|sw| json!({
                 "key": sw.key,
                 "name": sw.name,
                 "separate": sw.separate,
@@ -606,6 +621,11 @@ impl App {
                     Some(rec) => match setting {
                         Some(s) if s.text.is_some() => rec.text().unwrap_or_default(),
                         Some(s) if s.scalar && s.index.is_none() => if raw { format!("{} [{}]", Self::describe(s, rec.as_int()), rec.display_value()) } else { Self::describe(s, rec.as_int()) },
+                        Some(s) if !s.scalar && s.index.is_none() => match Self::describe_record_elements(s, rec) {
+                            Some(desc) if raw => format!("{desc} [{}]", rec.display_value()),
+                            Some(desc) => desc,
+                            None => rec.display_value(),
+                        },
                         _ => rec.display_value(),
                     },
                 }

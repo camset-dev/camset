@@ -364,9 +364,11 @@ fn cbc_encrypt(key: &[u8; 32], iv: &[u8; IV_LEN], plaintext: &[u8]) -> Vec<u8> {
             x[i] = chunk[i] ^ prev[i];
         }
         let blk = aes_encrypt_block(&x, &rkeys);
+        wipe_bytes(&mut x);
         out.extend_from_slice(&blk);
         prev = blk;
     }
+    drop(rkeys);
     wipe_bytes(&mut padded);
     out
 }
@@ -378,15 +380,18 @@ fn cbc_decrypt(key: &[u8; 32], iv: &[u8; IV_LEN], ciphertext: &[u8]) -> Result<V
     let rkeys = expand_key_256(key);
     let mut out = Vec::with_capacity(ciphertext.len());
     let mut prev = *iv;
+    let mut pt = [0u8; 16];
     for blk in ciphertext.as_chunks::<16>().0 {
-        let dec = aes_decrypt_block(blk, &rkeys);
-        let mut pt = [0u8; 16];
+        let mut dec = aes_decrypt_block(blk, &rkeys);
         for i in 0..16 {
             pt[i] = dec[i] ^ prev[i];
         }
+        wipe_bytes(&mut dec);
         out.extend_from_slice(&pt);
         prev = *blk;
     }
+    wipe_bytes(&mut pt);
+    drop(rkeys);
     let Some(&last) = out.last() else {
         return Err(CaseError::WrongPassword);
     };
@@ -486,6 +491,9 @@ pub fn ephemeral_password() -> String {
 
 /// Validate CASE framing and checksum, and decrypt the inner payload using `password`.
 pub fn decrypt_case(data: &[u8], password: &str) -> Result<Vec<u8>, CaseError> {
+    if data.len() > crate::schema::MAX_DAT_BYTES {
+        return Err(CaseError::BadLength);
+    }
     if data.len() < HEADER_LEN + 16 {
         return Err(CaseError::TooShort);
     }
@@ -575,7 +583,7 @@ fn default_service_type() -> u8 {
 }
 
 /// Live FTP server profile fetched/updated via Sony's `CrFTPServerSetting` API.
-#[derive(Clone, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LiveFtpServer {
     pub server_id: u16,
     #[serde(default = "default_service_type")]
@@ -593,6 +601,27 @@ pub struct LiveFtpServer {
     pub directory_hierarchy: u8,
     pub overwrite: u8,
     pub root_cert_error: u8,
+}
+
+impl std::fmt::Debug for LiveFtpServer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LiveFtpServer")
+            .field("server_id", &self.server_id)
+            .field("service_type", &self.service_type)
+            .field("display_name", &self.display_name)
+            .field("host_name", &self.host_name)
+            .field("port", &self.port)
+            .field("user_name", &if self.user_name.is_empty() { "" } else { "<redacted>" })
+            .field("password_exists", &self.password_exists)
+            .field("password", &if self.password.is_empty() { "" } else { "<redacted>" })
+            .field("passive_mode", &self.passive_mode)
+            .field("destination_dir", &self.destination_dir)
+            .field("secure_protocol", &self.secure_protocol)
+            .field("directory_hierarchy", &self.directory_hierarchy)
+            .field("overwrite", &self.overwrite)
+            .field("root_cert_error", &self.root_cert_error)
+            .finish()
+    }
 }
 
 impl Drop for LiveFtpServer {
@@ -714,7 +743,7 @@ impl LiveFtpServer {
     }
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct FtpFieldView {
     pub record_id: u16,
     pub id_hex: String,
@@ -730,6 +759,30 @@ pub struct FtpFieldView {
     pub choices: Vec<(u64, String)>,
 }
 
+impl std::fmt::Debug for FtpFieldView {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let is_sensitive = matches!(
+            self.kind,
+            FtpFieldKind::Text { sensitive: true, .. } | FtpFieldKind::EncryptedBlob { .. }
+        );
+        let redact_str = |s: &str| if s.is_empty() { "" } else { "<redacted>" };
+        f.debug_struct("FtpFieldView")
+            .field("record_id", &self.record_id)
+            .field("id_hex", &self.id_hex)
+            .field("slot", &self.slot)
+            .field("label", &self.label)
+            .field("kind", &self.kind)
+            .field("text", &if is_sensitive { redact_str(&self.text) } else { &self.text })
+            .field("uint", &self.uint)
+            .field("raw_hex", &if is_sensitive { redact_str(&self.raw_hex) } else { &self.raw_hex })
+            .field("original_text", &if is_sensitive { redact_str(&self.original_text) } else { &self.original_text })
+            .field("original_uint", &self.original_uint)
+            .field("changed", &self.changed)
+            .field("choices", &self.choices)
+            .finish()
+    }
+}
+
 /// Decrypted FTP settings container in memory, supporting structural per-server, live server, and general editing.
 #[derive(Clone)]
 pub struct FtpDoc {
@@ -741,6 +794,23 @@ pub struct FtpDoc {
     pub live_servers: Vec<LiveFtpServer>,
     pub signature: String,
     pub rev: u64,
+}
+
+impl Drop for FtpDoc {
+    fn drop(&mut self) {
+        fn wipe_camset(c: &mut CamSet) {
+            wipe_bytes(&mut c.header);
+            for s in &mut c.sections {
+                for r in &mut s.records {
+                    wipe_bytes(&mut r.value);
+                }
+            }
+        }
+        wipe_camset(&mut self.original);
+        wipe_camset(&mut self.edited);
+        self.original_servers.clear();
+        self.live_servers.clear();
+    }
 }
 
 fn clean_nul_text(slice: &[u8]) -> Option<String> {
@@ -933,7 +1003,7 @@ impl FtpDoc {
             _ => String::new(),
         };
         let raw_hex = match &kind {
-            FtpFieldKind::EncryptedBlob { .. } => String::new(),
+            FtpFieldKind::EncryptedBlob { .. } | FtpFieldKind::Text { sensitive: true, .. } => String::new(),
             _ => format_hex_preview(bytes),
         };
         let uint = read_uint_le(bytes);
@@ -1278,7 +1348,20 @@ impl FtpDoc {
     /// Revert all edits in this FTP document (both container records and live servers).
     pub fn revert_all(&mut self) {
         let mut changed = false;
-        if self.edited.to_bytes() != self.original.to_bytes() {
+        let records_differ = self.edited.header != self.original.header
+            || self.edited.sections.len() != self.original.sections.len()
+            || self.edited.sections.iter().zip(&self.original.sections).any(|(a, b)| {
+                a.records.len() != b.records.len()
+                    || a.records.iter().zip(&b.records).any(|(x, y)| {
+                        x.id != y.id || x.elem_size != y.elem_size || x.count != y.count || x.value != y.value
+                    })
+            });
+        if records_differ {
+            for s in &mut self.edited.sections {
+                for r in &mut s.records {
+                    wipe_bytes(&mut r.value);
+                }
+            }
             self.edited = self.original.clone();
             changed = true;
         }
@@ -1637,5 +1720,54 @@ mod tests {
         let pw = ephemeral_password();
         assert_eq!(pw.len(), 24);
         assert!(pw.bytes().all(|b| b"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789".contains(&b)));
+    }
+
+    #[test]
+    fn sensitive_ftp_fields_suppress_raw_hex_and_redact_debug_output() {
+        let format = test_format();
+        let mut ftp_set = CamSet::parse(include_bytes!("../definitions/ILCE-1M2_fw4.00.DAT"), &format).unwrap();
+        let mut pw_val = vec![0u8; 64];
+        pw_val[..15].copy_from_slice(b"super_secret_pw");
+        ftp_set.sections = vec![crate::camset::Section::new(vec![crate::camset::Record {
+            id: 0x0ba5,
+            elem_size: 64,
+            count: 1,
+            value: pw_val,
+        }])];
+        let mut defs = BTreeMap::new();
+        defs.insert(
+            "0x0ba5".to_string(),
+            FtpRecordDef {
+                name: "FTP Password".into(),
+                kind: Some("text".into()),
+                sensitive: true,
+                values: BTreeMap::new(),
+            },
+        );
+        let doc = FtpDoc::from_camset(PathBuf::from("FTPSET.DAT"), FtpSource::Disk, ftp_set);
+        let fields = doc.general_fields(&defs);
+        assert_eq!(fields.len(), 1);
+        assert!(fields[0].raw_hex.is_empty(), "sensitive text must not expose raw_hex");
+        let dbg_field = format!("{:?}", fields[0]);
+        assert!(!dbg_field.contains("super_secret_pw") && dbg_field.contains("<redacted>"), "{dbg_field}");
+
+        let srv = LiveFtpServer {
+            server_id: 1,
+            service_type: 1,
+            display_name: "Studio".into(),
+            host_name: "192.0.2.1".into(),
+            port: 21,
+            user_name: "u".into(),
+            password_exists: true,
+            password: "live_secret_value".into(),
+            passive_mode: 1,
+            destination_dir: String::new(),
+            secure_protocol: 1,
+            directory_hierarchy: 1,
+            overwrite: 1,
+            root_cert_error: 2,
+        };
+        let dbg_srv = format!("{srv:?}");
+        assert!(!dbg_srv.contains("live_secret_value") && dbg_srv.contains("<redacted>"), "{dbg_srv}");
     }
 }

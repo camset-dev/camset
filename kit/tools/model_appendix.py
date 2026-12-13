@@ -39,7 +39,7 @@ def measured(schema: dict, layout: dict) -> str:
     else:
         lines += [f"- **Definition:** {len(settings)} entries, {len(proved)} proved on the camera; by tab and state in "
                   "[docs/STATUS.md](../STATUS.md)"]
-    vol = sorted(camset.volatile(schema["model"]))
+    vol = sorted(camset.volatile(layout.get("model") or schema["model"], layout.get("firmware")))
     if vol:
         lines += ["", "**Ignored as volatile** (the camera file's `volatile_records`):"]
         lines += [f"- `{'global' if sec == 0 else f'set{sec}'}:0x{rid:04x}` "

@@ -13,7 +13,7 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(1, str(Path(__file__).resolve().parent))
 
-from camkit import camset, definitions, live, safety  # noqa: E402
+from camkit import camset, definitions, live, memory_profile, safety  # noqa: E402
 from camkit.frames import eyes_from_config  # noqa: E402
 from camkit.runs import MAIN_RUN, Run, mark_proof_run  # noqa: E402
 import afreg_run  # noqa: E402
@@ -36,6 +36,7 @@ from runner import (  # noqa: E402
     allowed_or_exit,
     changes_of,
     close_screen,
+    definition,
     in_mode,
     load_scan,
     notes_named_or_exit,
@@ -167,16 +168,21 @@ def _active_model_name(run: Run) -> str:
     return name.split("_fw", 1)[0] if "_fw" in name else name
 
 
+def _profile_slots(run: Run) -> dict[str, tuple[str, str, int]]:
+    return memory_profile.load_profile(definition(run), camera=run.root.name).slots
+
+
 def _validate_slot_and_expected(a, run: Run) -> tuple[str, int, str, frozenset]:
     if not memreg_run.memory_allowed(a.allow):
         sys.exit(f'--allow "{memreg_run.MEMORY_ROW}" is required')
-    if a.slot not in memreg_run.SLOTS:
-        sys.exit(f"unknown --slot {a.slot!r}; choose from {', '.join(memreg_run.SLOTS)}")
-    unseen = memreg_run.slot_unseen(a.slot)
+    slots = _profile_slots(run)
+    if a.slot not in slots:
+        sys.exit(f"unknown --slot {a.slot!r}; choose from {', '.join(slots)}")
+    unseen = memreg_run.slot_unseen(a.slot, camera=run.root.name, slots=slots)
     if unseen:
         sys.exit(unseen)
     model_name = _active_model_name(run)
-    _, slot_tab, section = memreg_run.SLOTS[a.slot]
+    _, slot_tab, section = slots[a.slot]
     try:
         expected = memreg_run.expected_keys(model_name, section)
     except Exception:
@@ -202,7 +208,9 @@ def _chooser_start_first_order(cam, cycle, model, row_label: str, labels: list[s
     kind = cam.read().kind
     if kind == "notice":
         msg = " ".join(live.text_of(cam).split())
-        cam.press("menu")
+        live.leave_notice(cam)
+        if cam.read().kind in ("list", "sidelist", "dialog"):
+            cam.press("menu")
         raise Failed(f"{row_label}: currently greyed ({msg[:100]})")
     cur = option_index(cam, labels, kind) if kind in ("list", "sidelist") else None
     cam.press("menu")
@@ -425,7 +433,9 @@ def run_wb_custom(a, run: Run, say) -> list[dict]:
                 say(f"{name}: start (A-B={ab0}, G-M={gm0})")
                 s.cam.press("enter")
                 if s.cam.read().kind == "notice":
-                    raise Failed(f"{name}: notice on baseline preset select ({live.text_of(s.cam)[:60]!r})")
+                    txt = live.text_of(s.cam)
+                    live.leave_notice(s.cam)
+                    raise Failed(f"{name}: notice on baseline preset select ({txt[:60]!r})")
                 memreg_run.register_slot(s.cam, cycle, model, a.slot, say, allow=tuple(a.allow))
                 preset_base_path = memreg_run.download(s.cam, s.link, hdmi, f"wb-{afreg_run.slug(preset_label)}-base")
                 preset_base_cs = camset.read(preset_base_path)
@@ -442,6 +452,7 @@ def run_wb_custom(a, run: Run, say) -> list[dict]:
                             s.cam.press("enter")
                             if s.cam.read().kind == "notice":
                                 text_n = live.text_of(s.cam)
+                                live.leave_notice(s.cam)
                                 raise Failed(f"{name} {axis}: notice after OK ({text_n[:60]!r})")
                             if target == orig:
                                 at_baseline = True
@@ -919,12 +930,6 @@ def main(argv: list[str] | None = None) -> int:
     if (a.afreg_memory or a.afreg_zone_grid) and not afreg_run.hold_allowed(a.allow):
         flag = "--afreg-zone-grid" if a.afreg_zone_grid else "--afreg-memory"
         sys.exit(f'--allow "{afreg_run.FN_HOLD}" is required for {flag}')
-    if a.slot not in memreg_run.SLOTS:
-        sys.exit(f"unknown --slot {a.slot!r}; choose from {', '.join(memreg_run.SLOTS)}")
-    unseen = memreg_run.slot_unseen(a.slot)
-    if unseen:
-        sys.exit(unseen)
-
     mode_count = sum(bool(x) for x in (a.box_defaults, a.finder_rate, a.wb_custom, a.afreg_memory, a.afreg_zone_grid))
     default_run = (
         "kit2_mem_box_defaults" if a.box_defaults
@@ -934,6 +939,12 @@ def main(argv: list[str] | None = None) -> int:
         else "kit2_mem_afreg_zone"
     ) if mode_count == 1 else RUN
     run = Run(a.run or default_run)
+    slots = _profile_slots(run)
+    if a.slot not in slots:
+        sys.exit(f"unknown --slot {a.slot!r}; choose from {', '.join(slots)}")
+    unseen = memreg_run.slot_unseen(a.slot, camera=run.root.name, slots=slots)
+    if unseen:
+        sys.exit(unseen)
     if not a.list and mark_proof_run(run.dir, f"kit/provers/memreg_extras_run.py --run {run.dir.name}"):
         print(f"{run.dir.name} marked as a proof run alongside {MAIN_RUN}", flush=True)
     say = lambda msg: print(msg, flush=True)

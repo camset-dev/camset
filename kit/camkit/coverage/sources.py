@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 import sys
 
-from .. import jsonl, match, paths, placement, safety
+from .. import definitions, jsonl, match, paths, placement, safety
 from .model import (
     leads_file,
     looks_dir,
@@ -291,11 +291,11 @@ def _same_label(a, b) -> bool:
     return any(p.endswith("...") and len(p) > 3 and q.startswith(p[:-3]) for p, q in ((x, y), (y, x)))
 
 
-def setting_state(s: dict) -> str | None:
+def setting_state(s: dict, doc_tier: str | None = None) -> str | None:
     """A setting's own status: proved, sampled (a scale off its line), needs equipment, no proof possible, or None
-    (named, not proved)."""
+    (named, not proved). Settings marked unverified (Draft extraction) are treated as not yet camera-proved."""
     p = s.get("proved")
-    if isinstance(p, dict):
+    if definitions.is_camera_proved_setting(s, doc_tier):
         if "sampled" in p and (p.get("sampled") or {}).get("linear") is not True:
             return "sampled"
         return "proved"

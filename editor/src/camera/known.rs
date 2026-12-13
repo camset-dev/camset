@@ -415,8 +415,9 @@ impl App {
         if cfg!(test) {
             return Prefs::path().with_file_name("network.json");
         }
-        let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_default();
-        PathBuf::from(home).join(".config").join("camset").join("network.json")
+        camset_editor::schema::home_dir()
+            .map(|home| home.join(".config").join("camset").join("network.json"))
+            .unwrap_or_default()
     }
 
     /// The cameras this computer trusts (`trusted_without`), beside the credentials file.
@@ -449,14 +450,22 @@ impl App {
         let (name, label) = (known.map(|k| k.name.trim().to_string()).unwrap_or_default(), known.map(|k| k.label().to_string()).filter(|l| !l.is_empty()));
         let path = Self::credentials_path();
         let saved = Self::read_credentials().map_err(|e| self.own_file_problem(&path, &e, false))
-            .and_then(|old| credentials_with_macs(&old, &save_macs, &name, self.net_user.trim(), &self.net_pass))
-            .and_then(|text| write_private(&path, &text).map_err(|e| self.own_file_problem(&path, &e, true)));
+            .and_then(|mut old| {
+                let res = credentials_with_macs(&old, &save_macs, &name, self.net_user.trim(), &self.net_pass);
+                camset_editor::ftpset::wipe_string(&mut old);
+                res
+            })
+            .and_then(|mut text| {
+                let res = write_private(&path, &text).map_err(|e| self.own_file_problem(&path, &e, true));
+                camset_editor::ftpset::wipe_string(&mut text);
+                res
+            });
         self.status = match saved {
             Ok(()) if save_macs.is_empty() => "Camera login saved, for every camera without its own".into(),
             Ok(()) => format!("Camera login saved for {}", label.unwrap_or_else(|| format!("the camera {mac}"))),
             Err(why) => format!("The camera login was not saved: {why}"),
         };
-        self.net_pass.clear();
+        camset_editor::ftpset::wipe_string(&mut self.net_pass);
     }
 
     /// Which pair the chosen camera gets, under the user name and password fields.
@@ -560,12 +569,17 @@ impl App {
             self.before_write = None;
         }
         if !macs.is_empty() {
-            if let Some(text) = Self::read_credentials().ok().and_then(|t| credentials_without_macs(&t, &macs)) {
+            if let Some(mut text) = Self::read_credentials().ok().and_then(|mut t| {
+                let res = credentials_without_macs(&t, &macs);
+                camset_editor::ftpset::wipe_string(&mut t);
+                res
+            }) {
                 let path = Self::credentials_path();
                 match write_private(&path, &text) {
                     Ok(()) => with_login = ", with its user name and password",
                     Err(e) => left.insert(0, format!("Its user name and password were not removed: {}", self.own_file_problem(&path, &e, true))),
                 }
+                camset_editor::ftpset::wipe_string(&mut text);
             }
         }
         self.prefs.save();
@@ -576,11 +590,16 @@ impl App {
     /// The person's names for the cameras, copied into their entries in the credentials file (when a name field is
     /// left, so the file is not written on every key).
     pub(crate) fn copy_names_to_credentials(&mut self) {
-        if let Some(text) = Self::read_credentials().ok().and_then(|t| credentials_renamed(&t, &self.prefs.cameras)) {
+        if let Some(mut text) = Self::read_credentials().ok().and_then(|mut t| {
+            let res = credentials_renamed(&t, &self.prefs.cameras);
+            camset_editor::ftpset::wipe_string(&mut t);
+            res
+        }) {
             let path = Self::credentials_path();
             if let Err(e) = write_private(&path, &text) {
                 self.status = format!("Your names for the cameras were not copied into the file that keeps their logins: {}", self.own_file_problem(&path, &e, true));
             }
+            camset_editor::ftpset::wipe_string(&mut text);
         }
     }
 

@@ -11,9 +11,18 @@ const TEXT_MIN: f32 = 24.0;
 /// A number put on its setting's steps counted from `lo`: the nearest step, never past `hi` (the last step at or
 /// below it, when `hi - lo` is not a whole number of steps) nor below `lo`.
 pub(crate) fn snap_to_step(v: i64, lo: i64, hi: i64, step: i64) -> i64 {
-    let step = step.max(1);
-    let top = (hi - (hi - lo).rem_euclid(step)).max(lo);
-    (lo + ((v - lo) as f64 / step as f64).round() as i64 * step).clamp(lo, top)
+    if lo > hi {
+        return v;
+    }
+    let vc = v.clamp(lo, hi);
+    let step = step.max(1) as i128;
+    if step == 1 {
+        return vc;
+    }
+    let (lo128, hi128, v128) = (lo as i128, hi as i128, vc as i128);
+    let top = lo128 + ((hi128 - lo128) / step) * step;
+    let k = ((v128 - lo128) + step / 2) / step;
+    (lo128 + k * step).clamp(lo128, top) as i64
 }
 
 /// The mark beside an edit you have not saved yet (with the edit colour, `tone::edit`).
@@ -153,20 +162,28 @@ impl App {
         self.system_in_src(Src::A, section)
     }
 
+    pub(crate) fn other_system_words_for(&self, src: Src, s: &Setting, v: i64, section: usize) -> Option<String> {
+        let sys = self.system_in_src(src, section);
+        let other = s.other_system(v, sys.as_deref())?;
+        Some(format!("{} is offered only with the camera set to {other}, and this file was saved with it set to {}.", Self::describe(s, Some(v)), sys.unwrap_or_default()))
+    }
+
     /// Why `v` is not offered for `s` in set `section` of file A because of its video system, in plain words: the value
     /// is one the menus offer under another one than the file was saved under (`Setting::other_system`), in the live
     /// settings (`system_in`). None otherwise.
     pub(crate) fn other_system_words(&self, s: &Setting, v: i64, section: usize) -> Option<String> {
-        let sys = self.system_in(section);
-        let other = s.other_system(v, sys.as_deref())?;
-        Some(format!("{} is offered only with the camera set to {other}, and this file was saved with it set to {}.", Self::describe(s, Some(v)), sys.unwrap_or_default()))
+        self.other_system_words_for(Src::A, s, v, section)
+    }
+
+    pub(crate) fn offered_values_for(&self, src: Src, s: &Setting, section: usize) -> Vec<(i64, String)> {
+        let sys = self.system_in_src(src, section);
+        s.offered(self.allow_unobserved).into_iter().filter(|(v, _)| s.other_system(*v, sys.as_deref()).is_none()).collect()
     }
 
     /// The values the editor offers for `s` in set `section` of file A (`Setting::offered`, with Expert mode's "Offer
     /// values…"), less those of another video system than the file's in the live settings (`system_in`).
     pub(crate) fn offered_values(&self, s: &Setting, section: usize) -> Vec<(i64, String)> {
-        let sys = self.system_in(section);
-        s.offered(self.allow_unobserved).into_iter().filter(|(v, _)| s.other_system(*v, sys.as_deref()).is_none()).collect()
+        self.offered_values_for(Src::A, s, section)
     }
 
     /// The hover text of a setting's "Applies in": where the shooting modes come from (`text.modes_source`).
@@ -231,6 +248,31 @@ impl App {
             Some(s) => Self::describe(s, v),
             None => v.map(|v| v.to_string()).unwrap_or_else(|| "—".into()),
         }
+    }
+
+    /// Formats a multi-element non-scalar record (`count > 1`, `values` or `unit` known) element by element, e.g. `"[0, 0, ...]"`.
+    pub(crate) fn describe_record_elements(s: &Setting, rec: &camset_editor::camset::Record) -> Option<String> {
+        if s.scalar || s.index.is_some() || s.text.is_some() || (s.values.is_empty() && s.unit.is_empty()) {
+            return None;
+        }
+        if rec.count <= 1 || rec.count > 24 || !matches!(rec.elem_size, 1 | 2 | 4 | 8)
+            || rec.value.len() < (rec.elem_size as usize).checked_mul(rec.count as usize)?
+        {
+            return None;
+        }
+        let parts: Vec<String> = (0..rec.count as usize).map(|i| Self::describe(s, rec.elem(i))).collect();
+        Some(format!("[{}]", parts.join(", ")))
+    }
+
+    /// Formats `s` in `section` of `c`, showing `[v0, v1, ...]` for multi-element non-scalar records instead of `"—"`.
+    pub(crate) fn describe_in_set(c: &camset_editor::camset::CamSet, section: usize, s: &Setting) -> String {
+        let Some(rec) = c.sections.get(section).and_then(|sec| sec.get(s.id)) else {
+            return "—".into();
+        };
+        if !s.scalar && s.index.is_none() && s.text.is_none() {
+            return Self::describe_record_elements(s, rec).unwrap_or_else(|| rec.display_value());
+        }
+        Self::describe(s, rec.get(s.index))
     }
 
     /// A value in words: its label; for a setting with a range, the number and its unit; for a setting with named
@@ -370,7 +412,8 @@ impl App {
             if let (Some((lo, hi)), Some(mut v)) = (self.edit_range(s), cur) {
                 let step = s.step.unwrap_or(1).max(1);
                 if can_edit && key_val_step != 0 {
-                    v = (v + (key_val_step as i64) * step).clamp(lo, hi);
+                    let next = (v as i128).saturating_add((key_val_step as i128) * (step as i128));
+                    v = next.clamp(lo as i128, hi as i128) as i64;
                 }
                 let mut drag_resp = None;
                 if combo_width < 180.0 {
@@ -393,7 +436,7 @@ impl App {
                     }
                 }
                 chosen = Some(snap_to_step(v, lo, hi, step));
-            } else if s.values.len() >= 2 {
+            } else if s.scalar && s.values.len() >= 2 {
                 let offered = self.offered_values(s, target);
                 if can_edit && key_val_step != 0 && !offered.is_empty() {
                     let pos = cur.and_then(|c| offered.iter().position(|(x, _)| *x == c)).unwrap_or(0);
@@ -427,7 +470,12 @@ impl App {
                 let r = named(r.response, &s.name);
                 if let Some(why) = self.unnamed_why(s, cur) { r.on_hover_text(why); }
             } else {
-                let r = ui.label(Self::describe(s, cur));
+                let shown = if !s.scalar && s.index.is_none() && cur.is_none() {
+                    Self::describe_in_set(&doc.edited, target, s)
+                } else {
+                    Self::describe(s, cur)
+                };
+                let r = ui.label(shown);
                 if let Some(why) = self.unnamed_why(s, cur) { r.on_hover_text(why); }
             }
         });
@@ -642,7 +690,7 @@ impl App {
     fn activate_button_ui(&self, ui: &mut egui::Ui, sec: usize, slot: Slot, unlock: i64, name: &str, label: &str, framed: bool, actions: &mut Vec<Action>) {
         let btn_lbl = format!("Activate (set {name} to {label})");
         let btn = if framed { egui::Button::new(btn_lbl) } else { egui::Button::new(btn_lbl).small() };
-        let lock_why = self.slot_locked_why(sec, slot);
+        let lock_why = self.activate_blocked_why(sec, slot, unlock);
         let resp = ui.add_enabled(lock_why.is_none(), btn);
         let resp = if let Some(why) = lock_why { resp.on_disabled_hover_text(why) } else { resp };
         if resp.clicked() {
@@ -652,7 +700,9 @@ impl App {
 
     /// Greyed-out rule banners (`inactive_when`, `inactive_if`, `inactive_rules`, `option_inactive`) rendered compactly or inside frames.
     fn detail_grey_notices_ui(&self, ui: &mut egui::Ui, s: &Setting, editable: bool, framed: bool, actions: &mut Vec<Action>) {
-        if let Some((r, sec, slot, bv)) = self.inactive_when_holds(s, self.target) {
+        let menu = self.menu_shown();
+        let menu = menu.as_deref();
+        if let Some((r, sec, slot, bv)) = self.inactive_when_holds(s, self.target, menu) {
             let draw = |ui: &mut egui::Ui, actions: &mut Vec<Action>| {
                 let msg = if framed {
                     format!(
@@ -664,8 +714,10 @@ impl App {
                 };
                 let lbl = RichText::new(msg);
                 ui.label(if framed { lbl } else { lbl.small().color(tone::note(ui.visuals())) });
-                if editable && !r.unlock_label.is_empty() {
-                    self.activate_button_ui(ui, sec, slot, r.unlock, &r.name, &r.unlock_label, framed, actions);
+                if editable {
+                    if let Some(unlock) = r.unlock.filter(|_| !r.unlock_label.is_empty()) {
+                        self.activate_button_ui(ui, sec, slot, unlock, &r.name, &r.unlock_label, framed, actions);
+                    }
                 }
             };
             if framed {
@@ -675,7 +727,7 @@ impl App {
                 draw(ui, actions);
             }
         }
-        for line in self.grey_lines(s, self.target, self.menu_shown().as_deref()).into_iter().filter(|l| l.is_rule) {
+        for line in self.grey_lines(s, self.target, menu).into_iter().filter(|l| l.is_rule) {
             let draw = |ui: &mut egui::Ui, actions: &mut Vec<Action>| {
                 let lbl = RichText::new(&line.text);
                 ui.label(if framed { lbl } else { lbl.small().color(tone::note(ui.visuals())) });
@@ -1657,6 +1709,10 @@ impl App {
                     (_, Some(u)) => {
                         ui.label(RichText::new(s.proof_badge_in(self.target).0).small().color(tone::note(ui.visuals()))).on_hover_text(&u.why);
                     }
+                    (Some(p), None) if p.is_unverified() => {
+                        ui.label(RichText::new(s.proof_badge().0).small().color(tone::caution(ui.visuals())))
+                            .on_hover_text("Draft definition entry: the meaning comes from firmware extraction and has not yet been proved by choosing each option in the camera's own menu");
+                    }
                     (Some(_), None) => {
                         ui.label(RichText::new(s.proof_badge().0).small().color(tone::ok(ui.visuals())))
                             .on_hover_text(proved_hover(s));
@@ -1719,7 +1775,12 @@ impl App {
             } else {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new("Current:").small().color(tone::weak(ui.visuals())));
-                    let mut t = RichText::new(Self::describe(s, cur)).strong();
+                    let cur_shown = if !s.scalar && s.index.is_none() && cur.is_none() {
+                        Self::describe_in_set(&doc.edited, self.target, s)
+                    } else {
+                        Self::describe(s, cur)
+                    };
+                    let mut t = RichText::new(cur_shown).strong();
                     if changed {
                         t = t.color(tone::edit(ui.visuals()));
                     }
@@ -1797,7 +1858,8 @@ impl App {
                         if self.mode == Mode::Edit && self.focus == Focus::Detail && !ui.ctx().memory(|m| m.any_popup_open()) {
                             let d = self.detail_key_step.replace(0);
                             if can_edit && d != 0 {
-                                v = (v - (d as i64) * step).clamp(lo, hi);
+                                let next = (v as i128).saturating_sub((d as i128) * (step as i128));
+                                v = next.clamp(lo as i128, hi as i128) as i64;
                             }
                             self.detail_scroll_cursor.set(false);
                             self.detail_key_activate.set(false);
@@ -1816,7 +1878,7 @@ impl App {
                         ui.label(RichText::new(range_words(s, lo, hi, step)).small().color(tone::weak(ui.visuals())));
                         chosen = Some(snap_to_step(v, lo, hi, step));
                         });
-                    } else if s.values.len() >= 2 {
+                    } else if s.scalar && s.values.len() >= 2 {
                         Self::with_muted_selection(ui, top_focused, |ui| {
                         let hidden = s.hidden_unproved(self.allow_unobserved);
                         if hidden > 0 && self.expert_tech_details() {
@@ -1852,7 +1914,12 @@ impl App {
                             self.detail_key_activate.set(false);
                         }
                         Self::with_muted_selection(ui, top_focused, |ui| {
-                            ui.label(RichText::new(Self::describe(s, cur)).strong());
+                            let cur_shown = if !s.scalar && s.index.is_none() && cur.is_none() {
+                                Self::describe_in_set(&doc.edited, self.target, s)
+                            } else {
+                                Self::describe(s, cur)
+                            };
+                            ui.label(RichText::new(cur_shown).strong());
                             ui.label(RichText::new("Can't be changed here: only one value is known.").small().color(tone::weak(ui.visuals())));
                         });
                     }
@@ -1902,6 +1969,11 @@ impl App {
     /// it is final: false for a main option with choices of its own, whose choices it then shows. The detail panel
     /// and Compare's picker (`compare_picker`) both draw it, for set `section`, so a value is chosen the same way in each.
     pub(crate) fn option_choice_ui(&self, ui: &mut egui::Ui, section: usize, s: &Setting, (cur, orig): (Option<i64>, Option<i64>), can_edit: bool, weak: bool) -> Option<(i64, bool)> {
+        self.option_choice_ui_for(ui, Src::A, section, s, (cur, orig), can_edit, weak)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn option_choice_ui_for(&self, ui: &mut egui::Ui, src: Src, section: usize, s: &Setting, (cur, orig): (Option<i64>, Option<i64>), can_edit: bool, weak: bool) -> Option<(i64, bool)> {
         let changed = cur != orig;
         let mut pick: Option<(i64, bool)> = None;
         // the options that open a choice of their own on the camera (`menu_rows::sub_choices`), marked "›"
@@ -1917,7 +1989,7 @@ impl App {
         // chosen or under the pointer (non-family pages in Edit; family pages use `drill_pages`)
         let pages = if self.mode == Mode::Edit && drill.is_empty() { self.option_pages(s) } else { Vec::new() };
         // one option: its label (and code), how it was seen, its help on hover, "original" beside it; true on a click
-        let sys = self.system_in(section);
+        let sys = self.system_in_src(src, section);
         let shown = |v: i64| Some(v) == cur || (s.offerable(v) && (s.established(v) || self.allow_unobserved) && s.other_system(v, sys.as_deref()).is_none());
         let shown_vals: Vec<(i64, String)> = s.values.iter().filter(|(v, _)| shown(*v)).cloned().collect();
         let offered_total = shown_vals.len();
@@ -2068,7 +2140,8 @@ impl App {
             let never = s.never_offered(v);
             let seen = s.established(v) && never.is_none();
             let refused = s.refused.contains(&v);
-            let opt_grey = self.option_grey(s, v, section, self.menu_shown().as_deref());
+            let opt_grey = self.option_grey_for(src, s, v, section, self.menu_shown().as_deref());
+            let limit_blocked = can_edit.then(|| self.limit_move_blocked_why_for(src, section, s, v)).flatten();
             let subs = opens(label);
             let dp = drill.iter().find(|d| d.option == label);
             let page = menu_rows::page_for(&pages, label);
@@ -2079,7 +2152,7 @@ impl App {
                 text = text.strong().color(if changed { tone::edit(ui.visuals()) } else { ui.visuals().selection.stroke.color });
             } else if refused {
                 text = text.color(tone::caution(ui.visuals()));
-            } else if opt_grey.is_some() || !seen {
+            } else if opt_grey.is_some() || limit_blocked.is_some() || !seen {
                 text = text.color(tone::weak(ui.visuals()));
                 if !seen { text = text.italics(); }
             }
@@ -2098,6 +2171,10 @@ impl App {
             };
             let hover = match &opt_grey {
                 Some((why, _)) => if hover.is_empty() { why.clone() } else { format!("{hover}\n\n{why}") },
+                None => hover,
+            };
+            let hover = match &limit_blocked {
+                Some(why) => if hover.is_empty() { why.clone() } else { format!("{hover}\n\n{why}") },
                 None => hover,
             };
             let hover = if !refused { hover } else if hover.is_empty() { REFUSED_HOVER.to_string() } else { format!("{hover}\n\n{REFUSED_HOVER}") };
@@ -2538,9 +2615,23 @@ impl App {
         list.iter().all(|m| known.contains(m)).then(|| list.to_vec())
     }
 
+    /// When a copy carries no grey rules of its own, fall back to its `copy_of` main setting.
+    fn grey_owner<'a>(&'a self, s: &'a Setting) -> &'a Setting {
+        if s.grey_in.is_empty()
+            && s.inactive_when.is_none()
+            && s.inactive_if.is_none()
+            && s.inactive_rules.is_empty()
+            && s.option_inactive.is_empty()
+        {
+            self.main_of(s).unwrap_or(s)
+        } else {
+            s
+        }
+    }
+
     /// The modes `s` is grey in whatever the file holds (`grey_in`), where it names any and the definition names them all.
     fn grey_in_modes(&self, s: &Setting) -> Option<Vec<String>> {
-        self.named_modes(&s.grey_in).filter(|l| !l.is_empty())
+        self.named_modes(&self.grey_owner(s).grey_in).filter(|l| !l.is_empty())
     }
 
     /// The detail's words for `grey_in` ("The camera greys this out in S&Q and Time-lapse."), for every user.
@@ -2556,12 +2647,12 @@ impl App {
         Self::describe_record(schema, slot.0, value)
     }
 
-    /// Which section and slot hold a grey blocker (`record`, optional `index`) when editing set `target`:
-    /// `target` itself when present there (`in_sets` blockers); otherwise the camera's memory
-    /// exposure mode (`exposure.memory_mode_key`) when `index` is None and `record` is the live
-    /// exposure mode (`exposure.mode_key`) with matching value numbering; otherwise section `0` when live-only.
-    pub(crate) fn blocker_target(&self, target: usize, record: u16, index: Option<u16>) -> (usize, Slot) {
-        let Some(doc) = &self.doc else { return (target, (record, index)) };
+    /// Which section and slot hold a grey blocker (`record`, optional `index`) when editing set `target` in `src`:
+    /// `target` itself when present there (`in_sets` blockers); otherwise the camera's memory exposure mode
+    /// (`exposure.memory_mode_key`) when `index` is None and `record` is the live exposure mode (`exposure.mode_key`)
+    /// with matching labels on `codes` (or all values when empty); otherwise section `0` when live-only.
+    pub(crate) fn blocker_target_for_codes(&self, src: Src, target: usize, record: u16, index: Option<u16>, codes: &[i64]) -> (usize, Slot) {
+        let Some(doc) = self.doc_for(src) else { return (target, (record, index)) };
         let slot = (record, index);
         if target == 0 || doc.value(target, slot).is_some() {
             return (target, slot);
@@ -2570,9 +2661,15 @@ impl App {
             if let Some(ex) = &self.schema.camera.exposure {
                 let find = |k: &str| (!k.is_empty()).then(|| self.schema.settings.iter().find(|s| s.key == k)).flatten();
                 if let (Some(live), Some(mem)) = (find(&ex.mode_key), find(&ex.memory_mode_key)) {
+                    let codes_match = if codes.is_empty() {
+                        mem.values.iter().all(|(v, l)| live.label_for(*v) == Some(l.as_str()))
+                    } else {
+                        codes.iter().any(|c| mem.label_for(*c).is_some())
+                            && mem.values.iter().filter(|(v, _)| codes.contains(v)).all(|(v, l)| live.label_for(*v) == Some(l.as_str()))
+                    };
                     if live.id == record && live.index.is_none() && mem.index.is_none() && mem.in_sets
                         && doc.value(target, (mem.id, None)).is_some()
-                        && mem.values.iter().all(|(v, l)| live.label_for(*v) == Some(l.as_str()))
+                        && codes_match
                     {
                         return (target, (mem.id, None));
                     }
@@ -2585,11 +2682,30 @@ impl App {
         (target, slot)
     }
 
-    /// `s`'s `inactive_when` where its rule holds in set `target` by the file, with the blocker's section, slot,
-    /// and value there.
-    pub(crate) fn inactive_when_holds<'a>(&self, s: &'a Setting, target: usize) -> Option<(&'a camset_editor::schema::InactiveRule, usize, Slot, Option<i64>)> {
-        let r = s.inactive_when.as_ref()?;
-        let (sec, slot) = self.blocker_target(target, r.record, r.index);
+    /// Resolve a grey-rule blocker to `(section, slot)`, following `row_record` in `menu` outside Expert mode's
+    /// "Copies separately".
+    pub(crate) fn blocker_target_in_for_codes(&self, src: Src, target: usize, record: u16, index: Option<u16>, menu: Option<&str>, codes: &[i64]) -> (usize, Slot) {
+        let (sec, slot) = self.blocker_target_for_codes(src, target, record, index, codes);
+        let (Some(m), Some(doc)) = (menu, self.doc_for(src)) else { return (sec, slot) };
+        if self.expert_mode_copies() {
+            return (sec, slot);
+        }
+        let Some(base) = self.schema.settings.iter().find(|s| s.slot() == slot && kept_in(s, sec) && !s.copies.is_empty()) else {
+            return (sec, slot);
+        };
+        let shown = self.row_record(base, m, &self.bind_for(sec));
+        if shown.key != base.key && kept_in(shown, sec) && doc.value(sec, shown.slot()).is_some() {
+            (sec, shown.slot())
+        } else {
+            (sec, slot)
+        }
+    }
+
+    /// `s`'s `inactive_when` where its rule holds in set `target` and menu `menu` by the file, with the blocker's
+    /// section, slot, and value there.
+    pub(crate) fn inactive_when_holds<'a>(&'a self, s: &'a Setting, target: usize, menu: Option<&str>) -> Option<(&'a camset_editor::schema::InactiveRule, usize, Slot, Option<i64>)> {
+        let r = self.grey_owner(s).inactive_when.as_ref()?;
+        let (sec, slot) = self.blocker_target_in_for_codes(Src::A, target, r.record, r.index, menu, &r.values);
         let v = self.doc.as_ref()?.value(sec, slot);
         r.inactive(v).then_some((r, sec, slot, v))
     }
@@ -2600,15 +2716,27 @@ impl App {
         all: &'a [camset_editor::schema::InactiveRule],
         family: &[String],
         target: usize,
+        menu: Option<&str>,
+    ) -> Option<Vec<ClauseHit<'a>>> {
+        self.inactive_clause_holds_for(Src::A, all, family, target, menu)
+    }
+
+    fn inactive_clause_holds_for<'a>(
+        &self,
+        src: Src,
+        all: &'a [camset_editor::schema::InactiveRule],
+        family: &[String],
+        target: usize,
+        menu: Option<&str>,
     ) -> Option<Vec<ClauseHit<'a>>> {
         if all.is_empty() {
             return None;
         }
         self.named_modes(family)?;
-        let doc = self.doc.as_ref()?;
+        let doc = self.doc_for(src)?;
         let mut out = Vec::with_capacity(all.len());
         for r in all {
-            let (sec, slot) = self.blocker_target(target, r.record, r.index);
+            let (sec, slot) = self.blocker_target_in_for_codes(src, target, r.record, r.index, menu, &r.values);
             let v = doc.value(sec, slot);
             if !r.inactive(v) {
                 return None;
@@ -2618,12 +2746,12 @@ impl App {
         Some(out)
     }
 
-    /// `s`'s `inactive_if` where its rule holds in set `target` by the file (and the definition names its modes), with
-    /// the blocker's section, slot, and value there.
-    fn inactive_if_holds<'a>(&self, s: &'a Setting, target: usize) -> Option<(&'a camset_editor::schema::InactiveIf, usize, Slot, Option<i64>)> {
-        let r = s.inactive_if.as_ref()?;
+    /// `s`'s `inactive_if` where its rule holds in set `target` and menu `menu` by the file (and the definition names
+    /// its modes), with the blocker's section, slot, and value there.
+    fn inactive_if_holds<'a>(&'a self, s: &'a Setting, target: usize, menu: Option<&str>) -> Option<(&'a camset_editor::schema::InactiveIf, usize, Slot, Option<i64>)> {
+        let r = self.grey_owner(s).inactive_if.as_ref()?;
         self.named_modes(&r.family)?;
-        let (sec, slot) = self.blocker_target(target, r.rule.record, r.rule.index);
+        let (sec, slot) = self.blocker_target_in_for_codes(Src::A, target, r.rule.record, r.rule.index, menu, &r.rule.values);
         let v = self.doc.as_ref()?.value(sec, slot);
         r.rule.inactive(v).then_some((r, sec, slot, v))
     }
@@ -2638,17 +2766,22 @@ impl App {
     /// Whether a specific option value `v` of `s` is conditionally greyed in `menu` / `target` (`option_inactive`),
     /// returning `(reason_text, dim)`.
     pub(crate) fn option_grey(&self, s: &Setting, v: i64, target: usize, menu: Option<&str>) -> Option<(String, bool)> {
-        if s.option_inactive.is_empty() {
+        self.option_grey_for(Src::A, s, v, target, menu)
+    }
+
+    pub(crate) fn option_grey_for(&self, src: Src, s: &Setting, v: i64, target: usize, menu: Option<&str>) -> Option<(String, bool)> {
+        let g = self.grey_owner(s);
+        if g.option_inactive.is_empty() {
             return None;
         }
         let view = self.view_modes(target, menu);
         let mut texts = Vec::new();
         let mut dim = false;
-        for entry in &s.option_inactive {
+        for entry in &g.option_inactive {
             if !entry.option_values.contains(&v) {
                 continue;
             }
-            let Some(hits) = self.inactive_clause_holds(&entry.all, &entry.family, target) else {
+            let Some(hits) = self.inactive_clause_holds_for(src, &entry.all, &entry.family, target, menu) else {
                 continue;
             };
             let covered: Vec<String> = view.iter().filter(|m| entry.family.contains(m)).cloned().collect();
@@ -2670,9 +2803,10 @@ impl App {
 
     /// What a row of `s` shows in a view of menu `menu` for set `target` (`view_modes`) of the greys the camera keeps.
     pub(crate) fn grey(&self, s: &Setting, target: usize, menu: Option<&str>) -> Grey {
+        let g = self.grey_owner(s);
         let view = self.view_modes(target, menu);
         let covered = |list: &[String]| -> Vec<String> { view.iter().filter(|m| list.contains(m)).cloned().collect() };
-        let mut dim = self.inactive_when_holds(s, target).is_some();
+        let mut dim = self.inactive_when_holds(s, target, menu).is_some();
         let mut notes: Vec<String> = Vec::new();
         let mut push_note = |n: String| {
             if !notes.contains(&n) {
@@ -2687,7 +2821,7 @@ impl App {
                 push_note(format!("grey in {}", modes_words(&c)));
             }
         }
-        if let Some((r, _sec, slot, v)) = self.inactive_if_holds(s, target) {
+        if let Some((r, _sec, slot, v)) = self.inactive_if_holds(s, target, menu) {
             let c = covered(&r.family);
             let all = r.family.is_empty() || (!c.is_empty() && c.len() == view.len());
             let some = !all && !c.is_empty();
@@ -2702,8 +2836,8 @@ impl App {
                 push_note(format!("greyed while {} = {}, in {}", r.rule.name, Self::describe_slot(&self.schema, slot, v), modes_words(&c)));
             }
         }
-        for clause in &s.inactive_rules {
-            if let Some(hits) = self.inactive_clause_holds(&clause.all, &clause.family, target) {
+        for clause in &g.inactive_rules {
+            if let Some(hits) = self.inactive_clause_holds(&clause.all, &clause.family, target, menu) {
                 let c = covered(&clause.family);
                 let all = clause.family.is_empty() || (!c.is_empty() && c.len() == view.len());
                 let some = !all && !c.is_empty();
@@ -2737,9 +2871,13 @@ impl App {
         let view = self.view_modes(target, menu);
         let here = family.is_empty() || family.iter().any(|m| view.contains(m));
         let activate = if here {
-            hits.iter().find(|(r, ..)| !r.unlock_label.is_empty()).map(|(r, sec, slot, _)| {
-                (*sec, *slot, r.unlock, r.name.clone(), r.unlock_label.clone())
-            })
+            let candidates: Vec<_> = hits.iter().filter_map(|(r, sec, slot, _)| {
+                let unlock = r.unlock.filter(|_| !r.unlock_label.is_empty())?;
+                Some((r, *sec, *slot, unlock))
+            }).collect();
+            candidates.iter().find(|(_, sec, slot, unlock)| self.activate_blocked_why(*sec, *slot, *unlock).is_none())
+                .or_else(|| candidates.first())
+                .map(|(r, sec, slot, unlock)| (*sec, *slot, *unlock, r.name.clone(), r.unlock_label.clone()))
         } else {
             None
         };
@@ -2754,21 +2892,22 @@ impl App {
 
     /// The detail panel's lines about `s`'s greys in set `target` as menu `menu` shows it.
     pub(crate) fn grey_lines(&self, s: &Setting, target: usize, menu: Option<&str>) -> Vec<GreyLine> {
+        let g = self.grey_owner(s);
         let mut out: Vec<GreyLine> = self.grey_in_words(s).into_iter().map(|text| GreyLine {
             text, is_rule: false, activate: None, muted: None, cable: None,
         }).collect();
-        if let Some((r, sec, slot, v)) = self.inactive_if_holds(s, target) {
+        if let Some((r, sec, slot, v)) = self.inactive_if_holds(s, target, menu) {
             out.push(self.build_rule_line("Greyed out on the camera while ", &r.family, r.hdmi_device, &[(&r.rule, sec, slot, v)], target, menu));
         }
-        for clause in &s.inactive_rules {
-            if let Some(hits) = self.inactive_clause_holds(&clause.all, &clause.family, target) {
+        for clause in &g.inactive_rules {
+            if let Some(hits) = self.inactive_clause_holds(&clause.all, &clause.family, target, menu) {
                 out.push(self.build_rule_line("Greyed out on the camera while ", &clause.family, clause.hdmi_device, &hits, target, menu));
             }
         }
         if let Some(cur) = self.doc.as_ref().and_then(|d| d.value(target, s.slot())) {
-            for entry in &s.option_inactive {
+            for entry in &g.option_inactive {
                 if entry.option_values.contains(&cur) {
-                    if let Some(hits) = self.inactive_clause_holds(&entry.all, &entry.family, target) {
+                    if let Some(hits) = self.inactive_clause_holds(&entry.all, &entry.family, target, menu) {
                         let prefix = format!("Option \"{}\" is greyed out on the camera while ", Self::describe(s, Some(cur)));
                         out.push(self.build_rule_line(&prefix, &entry.family, entry.hdmi_device, &hits, target, menu));
                     }
@@ -2778,12 +2917,29 @@ impl App {
         out
     }
 
+    /// Active grey-rule lines (`inactive_when` first when it holds, then conditional rule lines from `grey_lines`)
+    /// in clause order, so web rows and `"activate"` share one index mapping.
+    pub(crate) fn active_grey_rules(&self, s: &Setting, target: usize, menu: Option<&str>) -> Vec<GreyLine> {
+        let mut out = Vec::new();
+        if let Some((r, sec, slot, bv)) = self.inactive_when_holds(s, target, menu) {
+            out.push(GreyLine {
+                text: format!(
+                    "Greyed out on the camera while {} = {}. The value is kept and takes effect when {} changes.",
+                    r.name, Self::describe_slot(&self.schema, slot, bv), r.name
+                ),
+                is_rule: true,
+                activate: r.unlock.filter(|_| !r.unlock_label.is_empty()).map(|u| (sec, slot, u, r.name.clone(), r.unlock_label.clone())),
+                muted: None,
+                cable: None,
+            });
+        }
+        out.extend(self.grey_lines(s, target, menu).into_iter().filter(|l| l.is_rule));
+        out
+    }
+
     /// The switch Activate sets for `s` in set `target` as menu `menu` shows it.
     pub(crate) fn activate_rule(&self, s: &Setting, target: usize, menu: Option<&str>) -> Option<(usize, Slot, i64, String, String)> {
-        if let Some((r, sec, slot, _)) = self.inactive_when_holds(s, target) {
-            return (!r.unlock_label.is_empty()).then(|| (sec, slot, r.unlock, r.name.clone(), r.unlock_label.clone()));
-        }
-        self.grey_lines(s, target, menu).into_iter().find_map(|l| l.activate)
+        self.active_grey_rules(s, target, menu).into_iter().find_map(|l| l.activate)
     }
 }
 
@@ -3255,6 +3411,34 @@ mod grey_tests {
         assert_eq!(lines.len(), 2, "both OR clauses hold");
         assert_eq!(answer(&mut app, "activate", serde_json::json!({ "target": 0, "key": slow.key, "menu": "S&Q", "clause": 1 })).status, 200);
         assert_eq!((slot_val(&app, 0x0470, None), slot_val(&app, 584, None), slot_val(&app, 1180, None)), (Some(0), Some(2), Some(0)));
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn describe_record_elements_and_blocker_target_subset_labels() {
+        let (mut app, dir, user) = sample_app("w3_detail", None);
+        let mut s = by(&app, "global:0x02ff");
+        s.scalar = false;
+        s.index = None;
+        s.text = None;
+        s.values = vec![(0, "Off".into()), (1, "On".into())];
+        let rec = camset_editor::camset::Record { id: 1, elem_size: 2, count: 3, value: vec![0, 0, 1, 0, 0, 0] };
+        assert_eq!(App::describe_record_elements(&s, &rec).as_deref(), Some("[Off, On, Off]"));
+
+        // Verify subset-label agreement in `blocker_target_in_for_codes` (master 0x0053 -> copies 0x0e12 Stills / 0x0e14 Movie)
+        for st in app.schema.settings.iter_mut() {
+            if st.key == "global:0x0053" || st.key == "global:0x0e12" || st.key == "global:0x0e14" {
+                st.values = vec![(0, "Off".into()), (1, "Off".into()), (2, "PP1".into()), (3, "PP2".into())];
+            }
+        }
+        app.schema_gen += 1;
+        put(&mut app, 0, 0x014a, 1); // Keeps Picture Profile apart for Stills vs Movie
+        put(&mut app, 0, 0x0053, 3);
+        put(&mut app, 0, 0x0e12, 3); // Stills copy matches live while live_mode is Stills
+        put(&mut app, 0, 0x0e14, 1); // Movie copy holds code 1 ("Off")
+        // Movie menu while live_mode is Stills routes to Movie copy 0x0e14; Still menu stays on live 0x0053
+        assert_eq!(app.blocker_target_in_for_codes(Src::A, 0, 0x0053, None, Some("Movie"), &[0]), (0, (0x0e14, None)));
+        assert_eq!(app.blocker_target_in_for_codes(Src::A, 0, 0x0053, None, Some("Still"), &[0]), (0, (0x0053, None)));
         done(&dir, &user);
     }
 }

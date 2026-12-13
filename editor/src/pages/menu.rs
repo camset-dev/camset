@@ -220,10 +220,26 @@ impl App {
         self.doc.as_ref().map_or(1, |d| d.edited.sections.len().max(1))
     }
 
-    /// The mode-dial memories the camera definition names that this file holds.
+    /// The primary memories the camera definition names that this file holds: `memory_sets.dial` when the camera
+    /// has mode-dial memory positions, else the non-live columns of `memory_sets.default_columns` (or the first
+    /// mode's memory sets) on cameras without mode-dial memory positions.
     pub(crate) fn dial_sets(&self) -> Vec<usize> {
-        let n = self.n_sections();
-        self.schema.camera.dial().iter().copied().filter(|s| *s >= 1 && *s < n).collect()
+        self.dial_sets_up_to(self.n_sections())
+    }
+
+    pub(crate) fn dial_sets_up_to(&self, n: usize) -> Vec<usize> {
+        let dial: Vec<usize> = self.schema.camera.dial().iter().copied().filter(|&s| s >= 1 && s < n).collect();
+        if !dial.is_empty() {
+            return dial;
+        }
+        let Some(ms) = self.schema.camera.memory_sets.as_ref() else { return Vec::new() };
+        let cols: Vec<usize> = ms.default_columns.iter().copied().filter(|&s| s >= 1 && s < n).collect();
+        if !cols.is_empty() {
+            return cols;
+        }
+        self.schema.camera.modes().first()
+            .map(|(_, secs)| secs.iter().copied().filter(|&s| s >= 1 && s < n).collect())
+            .unwrap_or_default()
     }
 
     /// Sections offered as columns and as sets to edit: the live settings and the dial memories, and where the Menu
@@ -1750,6 +1766,11 @@ impl App {
                 // the copy's record at the setting's place, in its tab and group, under its name
                 let mut b = rec.place_in(menu);
                 (b.name, b.tab, b.group, b.row, b.row_at, b.row_icons, b.row_tab, b.row_group, b.under_option) = (p.name, p.tab, p.group, p.row, p.row_at, p.row_icons, p.row_tab, p.row_group, p.under_option);
+                if b.grey_in.is_empty() { b.grey_in = p.grey_in; }
+                if b.inactive_when.is_none() { b.inactive_when = p.inactive_when; }
+                if b.inactive_if.is_none() { b.inactive_if = p.inactive_if; }
+                if b.inactive_rules.is_empty() { b.inactive_rules = p.inactive_rules; }
+                if b.option_inactive.is_empty() { b.option_inactive = p.option_inactive; }
                 b
             };
             row_of.insert(s.key.clone(), rows.len());

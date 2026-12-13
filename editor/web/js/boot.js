@@ -337,7 +337,7 @@ $("login-form").addEventListener("submit", (e) => {
 });
 
 // the toolbar
-$("b-edit").addEventListener("click", () => cmpSetMode("edit"));
+$("b-edit").addEventListener("click", () => { if (!saysWhy($("b-edit"))) cmpSetMode("edit"); });
 $("b-compare").addEventListener("click", () => cmpSetMode("compare"));
 $("b-open").addEventListener("click", () => $("f-open").click());
 $("b-cmp-menu").addEventListener("click", () => openCmpTriggerMenu($("b-cmp-menu"), cmpTopMenuItems()));
@@ -345,7 +345,7 @@ $("b-menu-base").addEventListener("click", () => openCmpTriggerMenu($("b-menu-ba
 $("b-menu-a").addEventListener("click", () => openCmpTriggerMenu($("b-menu-a"), cmpSlotMenuItems("a")));
 $("b-menu-b").addEventListener("click", () => openCmpTriggerMenu($("b-menu-b"), cmpSlotMenuItems("b")));
 onFile("f-open", (f) => openMaybeFtpFile(f, (file) => replaceAct("open", {}, file, "Open a settings file", opening(file.name), "Open anyway")));
-$("b-download").addEventListener("click", () => { if (!saysWhy($("b-download"))) downloadFile(); });
+$("b-download").addEventListener("click", () => { if (!saysWhy($("b-download"))) downloadFile(!state.file && view.mode === "compare" && state.compare && state.compare.b ? "b" : "a"); });
 $("b-recent").addEventListener("change", () => {
   const sel = $("b-recent");
   const i = sel.value === "" ? -1 : Number(sel.value);
@@ -476,14 +476,20 @@ document.addEventListener("focusin", () => { focusOrigin.keys = focusOrigin.last
 // the keyboard: Compare's keys first; Escape closes the My Menu pop-up, else the window on top; Tab stays in the
 // window on top; then the shortcuts
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    if (!$("mymenu").hidden) { e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); hideMyMenu(true); return; }
+    if (typeof activeFuncPicker !== "undefined" && activeFuncPicker) { e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); closeFuncPicker(true); return; }
+    const top = dialogs[dialogs.length - 1];
+    if (top && top.close) {
+      e.preventDefault();
+      if (e.stopPropagation) e.stopPropagation();
+      top.close();
+      return;
+    }
+  }
   if (cmpKey(e) || e.defaultPrevented) return;
   if (e.key === "Escape") {
-    const top = dialogs[dialogs.length - 1];
-    if (!$("mymenu").hidden) hideMyMenu(true);
-    else if (top && top.close) {
-      e.preventDefault();
-      top.close();
-    } else if (view.mode === "edit" && view.page === "tab" && view.sub && !textBox(document.activeElement)) {
+    if (view.mode === "edit" && view.page === "tab" && view.sub && !textBox(document.activeElement)) {
       e.preventDefault();
       exitSubView(view.sub.owner_key || null);
     }
@@ -496,8 +502,8 @@ document.addEventListener("pointerdown", (e) => {
   const t = e.target;
   // (not a press on the column header the menu was opened from, which closes it itself)
   if (cmpMenuBox && !cmpMenuBox.contains(t) && !(cmpMenuFrom && cmpMenuFrom.classList && (cmpMenuFrom.classList.contains("cmp-head") || cmpMenuFrom.classList.contains("cmp-slot-btn")) && cmpMenuFrom.contains(t))) cmpHideMenu();
-  // the compare's picker too, unless the click is on its own cell (which closes it itself) or in a menu opened from it
-  if (cmp.pick && !cmp.pick.box.contains(t) && !t.closest("td.cmp-v.take") && !(cmpMenuBox && cmpMenuBox.contains(t))) cmpPickClose();
+  // the compare's picker too, unless the click is on its own cell (which closes it itself) or in a menu/popup opened from it
+  if (cmp.pick && !t.closest(".cmp-picker, td.cmp-v.take, td.cmp-val.take, td.mem-td.take, #ask, .func-picker, #mymenu") && !(cmpMenuBox && cmpMenuBox.contains(t))) cmpPickClose();
   if (!$("mymenu").contains(t)) hideMyMenu(false);
   if (!$("moremenu").contains(t) && !$("b-more").contains(t)) closeMore(false);
 }, true);

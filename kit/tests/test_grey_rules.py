@@ -462,3 +462,45 @@ def test_schemas_accept_index_inactive_rules_option_inactive_and_blockers():
     with pytest.raises(jsonschema.ValidationError):
         jsonschema.Draft202012Validator(setting_schema).validate({**base, "inactive_rules": []})
 
+
+def test_reference_problems_and_single_rule_and_hand_tables_guards():
+    from camkit import grey_rules
+    from writer import hand_tables
+
+    doc = {
+        "settings": [
+            {"key": "global:0x0053@10", "area": "global", "id": 0x0053, "name": "Picture Profile",
+             "values": [[0, "Off"], [1, "PP1"]]},
+            {"key": "global:0x036a", "area": "global", "id": 0x036a, "name": "Creative Look",
+             "values": [[0, "ST"], [1, "NT"]],
+             "inactive_when": {"record": 0x036a, "name": "Self", "values": [1], "unlock": 0, "unlock_label": "Off"},
+             "inactive_if": {"record": 0x0053, "name": "Picture Profile", "values": [], "unlock": 0, "unlock_label": "Off", "family": ["Movie"]},
+             "option_inactive": [{
+                 "option_values": [99],
+                 "all": [{"record": 0x0053, "name": "Picture Profile", "values": [1], "unlock_label": "Off"}],
+             }]},
+            {"key": "global:0x036b", "area": "global", "id": 0x036b, "name": "NeverHolds",
+             "inactive_when": {"record": 0x0053, "name": "Picture Profile", "values": [42], "unlock": 0, "unlock_label": "Off"}},
+        ],
+    }
+    msgs = "\n".join(grey_rules.reference_problems(doc))
+    assert "references its own setting record" in msgs
+    assert "leaves both values and except empty" in msgs
+    assert "option_values includes 99" in msgs
+    assert "unlock_label without an integer unlock" in msgs
+    assert "never holds for any value of blocker 0x0053" in msgs
+
+    # _single_rule_problems catches empty values+except and both values+except
+    assert any("empty" in m for m in grey_rules._single_rule_problems(
+        {"record": 0x0053, "name": "PP", "values": [], "except": [], "unlock": 0, "unlock_label": "Off"},
+        "k", "inactive_when", allow_conditions=False,
+    ))
+    assert any("ambiguous" in m for m in grey_rules._single_rule_problems(
+        {"record": 0x0053, "name": "PP", "values": [1], "except": [0], "unlock": 0, "unlock_label": "Off"},
+        "k", "inactive_when", allow_conditions=False,
+    ))
+
+    # hand_tables._grey_fix rejects incomplete GREY_RULES inactive_when (e.g. missing unlock)
+    with pytest.raises(hand_tables._Shape):
+        hand_tables._grey_fix("global:0x036a", {"inactive_when": {"record": 0x0053, "name": "PP", "values": [1]}})
+

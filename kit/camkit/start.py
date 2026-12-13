@@ -82,16 +82,20 @@ def explain(err: BaseException, root: Path, argv: list, main: str | None, module
 
 
 def requirements(root: Path) -> dict:
-    """kit/requirements.txt's packages, by the name a program imports each by: {import name: package name}."""
-    try:
-        text = (root / "kit" / "requirements.txt").read_text(encoding="utf-8")
-    except OSError:
-        return {}
+    """kit/requirements.txt's packages (plus kit/requirements-rapidocr.txt on non-Darwin), keyed by import name."""
+    files = [root / "kit" / "requirements.txt"]
+    if sys.platform != "darwin":
+        files.append(root / "kit" / "requirements-rapidocr.txt")
     found = {}
-    for line in text.splitlines():
-        name = re.split(r"[\s;=<>!~\[#]", line.strip(), maxsplit=1)[0]
-        if name and not name.startswith(("-", "\\")):
-            found[IMPORT_NAMES.get(name.lower(), name.lower().replace("-", "_"))] = name
+    for req_file in files:
+        try:
+            text = req_file.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        for line in text.splitlines():
+            name = re.split(r"[\s;=<>!~\[#]", line.strip(), maxsplit=1)[0]
+            if name and not name.startswith(("-", "\\")):
+                found[IMPORT_NAMES.get(name.lower(), name.lower().replace("-", "_"))] = name
     return found
 
 

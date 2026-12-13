@@ -136,11 +136,6 @@ def load_plain(camera: str) -> tuple:
     entry the tables hold). Either file refused in plain words (Refused) naming the table, the key and the field.
     HAND_EVIDENCE is the evidence file read, None when there is none ({} then)."""
     tables = load(camera, evidence=False)
-    p = datafiles.hand_tables_file(camera)
-    if p.exists():
-        why = hand_evidence.schema_problems(json.loads(p.read_text(encoding="utf-8-sig")), "hand-tables")
-        if why:
-            raise _refused(p, "it does not fit its JSON Schema: " + "; ".join(why))
     doc, found = hand_evidence.read_doc(camera)
     if doc is not None:
         why = hand_evidence.plain_problems(doc, camera, vars(tables))
@@ -205,6 +200,10 @@ def read(p: Path, camera: str) -> dict:
             raise _refused(p, "it is nested deeper than the reader follows (no hand table nests so deep)") from None
         except (TypeError, ValueError, KeyError, IndexError, AttributeError, re.error) as e:
             raise _refused(p, f"{name} is not in its shape ({type(e).__name__}: {e})") from None
+    from . import hand_evidence
+    why = hand_evidence.schema_problems(doc, "hand-tables")
+    if why:
+        raise _refused(p, "it does not fit its JSON Schema (schemas/hand-tables.schema.json): " + "; ".join(why[:5]))
     return out
 
 
@@ -367,7 +366,7 @@ def _grey_fix(k, e: dict) -> None:
     bad = []
     if "inactive_when" in e and e["inactive_when"] is not None:
         iw = _need(e["inactive_when"], dict, f"{k!r}'s 'inactive_when'")
-        bad += grey_rules._index_problem(iw, repr(k), "inactive_when")
+        bad += grey_rules._single_rule_problems(iw, repr(k), "inactive_when", allow_conditions=False)
     bad += (grey_rules.rule_problems(e["inactive_if"], repr(k)) if "inactive_if" in e else []) + \
         (grey_rules.grey_in_problems(e["grey_in"], repr(k)) if "grey_in" in e else []) + \
         (grey_rules.inactive_rules_problems(e["inactive_rules"], repr(k)) if "inactive_rules" in e else []) + \

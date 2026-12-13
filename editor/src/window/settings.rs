@@ -863,15 +863,20 @@ impl App {
                                     let filter_id = egui::Id::new("defs_status_filter");
                                     let mut status_filter: u8 = ui.ctx().data_mut(|d| d.get_temp(filter_id).unwrap_or(0));
                                     let total_n = self.defs.list.len();
-                                    let verified_n = self.defs.list.iter().filter(|s| !s.is_unverified_draft()).count();
-                                    let draft_n = total_n - verified_n;
+                                    let verified_n = self.defs.list.iter().filter(|s| !s.has_unverified_draft()).count();
+                                    let mixed_n = self.defs.list.iter().filter(|s| s.is_mixed_draft()).count();
+                                    let draft_n = self.defs.list.iter().filter(|s| s.is_unverified_draft()).count();
                                     ui.horizontal(|ui| {
                                         ui.label(RichText::new("Show:").color(tone::weak(ui.visuals())));
                                         for (val, label) in [
                                             (0u8, format!("All ({total_n})")),
                                             (1u8, format!("Verified ({verified_n})")),
+                                            (3u8, format!("Partly verified ({mixed_n})")),
                                             (2u8, format!("Draft ({draft_n})")),
                                         ] {
+                                            if val == 3 && mixed_n == 0 {
+                                                continue;
+                                            }
                                             if ui.selectable_label(status_filter == val, label).clicked() {
                                                 status_filter = val;
                                             }
@@ -910,13 +915,15 @@ impl App {
                                             })
                                             .body(|mut body| {
                                                 for s in self.defs.list.iter().filter(|s| match status_filter {
-                                                    1 => !s.is_unverified_draft(),
+                                                    1 => !s.has_unverified_draft(),
                                                     2 => s.is_unverified_draft(),
+                                                    3 => s.is_mixed_draft(),
                                                     _ => true,
                                                 }) {
                                                     body.row(row_h, |mut row| {
                                                         let active = s.origin == in_use;
                                                         let draft = s.is_unverified_draft();
+                                                        let mixed = s.is_mixed_draft();
                                                         let mark = |t: String| if active { RichText::new(t).strong().color(ok_ink) } else if s.overridden { RichText::new(t).color(weak_ink) } else { RichText::new(t) };
                                                         let source = match (&s.origin, s.overrides, s.overridden) {
                                                             (_, true, _) => "yours, in place of the built-in one".to_string(),
@@ -925,6 +932,8 @@ impl App {
                                                         };
                                                         let (status_label, status_color, status_tip) = if draft {
                                                             ("Draft", if s.overridden { weak_ink } else { caution_ink }, "Unverified draft definition: opens view-only by default until you unlock editing")
+                                                        } else if mixed {
+                                                            ("Partly verified", if s.overridden { weak_ink } else { caution_ink }, "Partly verified definition: camera-proved settings can be edited; unverified settings stay view-only until unlocked with \"Edit draft anyway…\"")
                                                         } else {
                                                             ("Verified", if s.overridden { weak_ink } else { ok_ink }, "Mapped and verified on the camera with the kit")
                                                         };
@@ -1166,17 +1175,28 @@ impl App {
                     self.settings_tab = SettingsTab::Definitions;
                 }
             });
-            let entries = self.defs.supported_entries();
-            if !entries.is_empty() {
+            if self.defs.in_use().next().is_some() {
+                let mut entries: Vec<(String, String, bool, bool, String)> = self.defs.in_use().map(|s| {
+                    let note = match (&s.origin, s.overrides) {
+                        (Origin::User(_), true) => "yours, in place of the built-in one".to_string(),
+                        (Origin::User(_), false) => "added by you".to_string(),
+                        _ => String::new(),
+                    };
+                    (s.model_words(), s.firmware().to_string(), s.is_unverified_draft(), s.is_mixed_draft(), note)
+                }).collect();
+                entries.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
                 egui::CollapsingHeader::new("Supported camera list")
                     .default_open(false)
                     .show(ui, |ui| {
-                        for (model, fw, draft, note) in &entries {
+                        for (model, fw, draft, mixed, note) in &entries {
                             ui.horizontal_wrapped(|ui| {
                                 ui.label(format!("{model} (firmware {fw})"));
                                 if *draft {
                                     ui.label(RichText::new("Draft").small().color(tone::caution(ui.visuals())))
                                         .on_hover_text("Unverified draft definition: opens view-only by default until you unlock editing");
+                                } else if *mixed {
+                                    ui.label(RichText::new("Partly verified").small().color(tone::caution(ui.visuals())))
+                                        .on_hover_text("Partly verified definition: camera-proved settings can be edited; unverified settings stay view-only until unlocked with \"Edit draft anyway…\"");
                                 } else {
                                     ui.label(RichText::new("Verified").small().color(tone::ok(ui.visuals())))
                                         .on_hover_text("Mapped and verified on the camera with the kit");

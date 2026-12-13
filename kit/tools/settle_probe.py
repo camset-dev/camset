@@ -38,16 +38,13 @@ Either way the run starts from the camera's file and ends restoring it (runner.p
 press or trial (probe.jsonl) and a table (probe_table.txt, printed too) naming the eyes and the connection, "lan" or
 "usb" (a USB run told from a LAN run later; nothing else of the address)."""
 import argparse
-import contextlib
 import json
-import os
 import sys
-import tempfile
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from camkit import frames, link as cam_link, screen, session  # noqa: E402  (camkit first: it says so when the venv is not the one used)
+from camkit import atomic, frames, link as cam_link, screen, session  # noqa: E402  (camkit first: it says so when the venv is not the one used)
 from camkit.frames import eyes_from_config, keep  # noqa: E402
 from camkit.runs import Run  # noqa: E402
 import numpy as np  # noqa: E402
@@ -119,6 +116,7 @@ def press_row(watch: Watch, sent: float, key: str, before: str, after: str, keep
     return {"press": n, "key": key, "kind_before": before, "kind_after": after,
             "first": round(after_sent[0][0], 3) if after_sent else None,
             "last": round(after_sent[-1][0], 3) if after_sent else None, "changes": len(after_sent),
+            "changes_at": [round(dt, 3) for dt, _, _ in after_sent],
             **({"late_kept": kept} if kept else {})}
 
 
@@ -136,7 +134,7 @@ def still_pair(eyes, clock=time) -> dict:
     return {"still_identical": same, "still_share": round(share, 5)}
 
 
-def probe_presses(cam, link, eyes, run, keys, count: int, hold: float, clock=time) -> list:
+def probe_presses(cam, link, eyes, run, keys, count: int, hold: float, clock=time, hold_ms: int | None = None) -> list:
     """`count` presses of `keys` in turn (see the module's docstring), each watched; returns their lines."""
     watch = Watch(eyes, clock)
     sent_at = []
@@ -168,7 +166,7 @@ def probe_presses(cam, link, eyes, run, keys, count: int, hold: float, clock=tim
             noisy = getattr(eyes, "noisy", None)
             watch.mark(~noisy(clock.monotonic()) if callable(noisy) and not watch.osd else None)
             watch.look()                                # the frame before the press
-            cam.press(key)
+            cam.press(key, **({"hold_ms": hold_ms} if hold_ms is not None else {}))
             sent = sent_at[-1] if sent_at else clock.monotonic()
             end = clock.monotonic() + hold
             while clock.monotonic() < end:              # past the kit's own settle: a later change is seen too
@@ -305,18 +303,38 @@ def recommend_timing(
     if prof not in frames.TIMING_PROFILES:
         allowed = ", ".join(frames.TIMING_PROFILES)
         raise ValueError(f"unknown timing profile {prof!r} (expected one of: {allowed})")
-    firsts = [r["first"] for r in rows if r.get("first") is not None]
-    lasts = [r["last"] for r in rows if r.get("last") is not None]
-    spans = [
-        max(0.0, float(r["last"]) - float(r["first"]))
-        for r in rows
-        if (r.get("changes") or 0) > 1 and r.get("first") is not None and r.get("last") is not None
-    ]
+    gap_limit = 0.90 if prof.startswith("osd") else 0.40
+    firsts: list[float] = []
+    lasts: list[float] = []
+    spans: list[float] = []
+    for r in rows:
+        times = [float(t) for t in (r.get("changes_at") or ()) if t is not None]
+        if times:
+            end_t = times[0]
+            for t in times[1:]:
+                if t - end_t > gap_limit:
+                    break
+                end_t = t
+            f0, l0 = times[0], end_t
+            n_changes = sum(1 for t in times if t <= end_t)
+        else:
+            f0, l0 = r.get("first"), r.get("last")
+            n_changes = int(
+                r.get("changes")
+                or (2 if f0 is not None and l0 is not None and l0 > f0 else (1 if f0 is not None else 0))
+            )
+        if f0 is not None:
+            firsts.append(float(f0))
+        if l0 is not None:
+            lasts.append(float(l0))
+        if n_changes > 1 and f0 is not None and l0 is not None:
+            spans.append(max(0.0, float(l0) - float(f0)))
     dropped = sum(1 for r in rows if r.get("last") is None)
     notes: list[str] = []
 
     if prof.startswith("osd"):
-        quiet = round(max(0.75, min(3.0, (max(spans) if spans else 0.0) + 0.35)), 2)
+        floor = 0.25 if prof == "osd_lan" else 0.75
+        quiet = round(max(floor, min(3.0, (max(spans) + 0.35) if spans else floor)), 2)
         late = round(max(6.0, min(15.0, (max(lasts) if lasts else 0.0) + 2.0)), 2)
         step_retry_pause = round(max(0.50, min(2.0, (max(firsts) if firsts else 0.0) + 0.25)), 2)
         timing: dict = {
@@ -370,13 +388,12 @@ def write_timing_config(profile: str, timing: dict, config_path: Path | None = N
         raise ValueError(f"timing values for {profile!r} must not be empty")
     clean = parsed[profile]
     target = Path(config_path) if config_path is not None else Path(camkit.CONFIG)
-    if not target.exists():
-        raise SystemExit(
-            f"No {target} found: run `cp kit/config.example.json private/config.json` first (nothing written)."
-        )
-    doc = json.loads(target.read_text(encoding="utf-8"))
-    if not isinstance(doc, dict):
-        raise SystemExit(f"{target} must hold a JSON object")
+    if target.exists():
+        doc = json.loads(target.read_text(encoding="utf-8"))
+        if not isinstance(doc, dict):
+            raise SystemExit(f"{target} must hold a JSON object")
+    else:
+        doc = {"camera_ip": "", "eyes": frames.eyes_default(), "readers": []}
     existing = doc.get("timing")
     merged = {
         k: v
@@ -387,24 +404,52 @@ def write_timing_config(profile: str, timing: dict, config_path: Path | None = N
     merged_prof.update(clean)
     merged[profile] = merged_prof
     doc["timing"] = merged
-    target.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
-            f.write(json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
-        os.replace(tmp, target)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            Path(tmp).unlink()
-        raise
+    atomic.atomic_write_text(target, json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
     return target
+
+
+def _prepare_calibrate_menu(cam) -> None:
+    """Move off Main tiles/tab/heading or a 1-row page onto a multi-row menu page before calibrating."""
+    from camkit import live
+    from page_scan import shows_main
+
+    def _is_main() -> bool:
+        if getattr(cam.read(), "kind", None) == "tiles":
+            return True
+        fr = getattr(cam, "frame", None)
+        return fr is not None and getattr(fr, "image", None) is not None and bool(shows_main(cam))
+
+    step_down = False
+    for _ in range(12):
+        s = cam.read()
+        rows = getattr(s, "rows", None)
+        focus = getattr(s, "focus", None)
+        few_rows = isinstance(rows, list) and 0 < len(rows) < 2
+        main = _is_main()
+        if not main and not few_rows and focus != "groups":
+            break
+        if main:
+            fr = getattr(cam, "frame", None)
+            has_lit = (fr is not None and getattr(fr, "image", None) is not None
+                       and live.lit_box(fr.image) is not None)
+            cam.press("left" if has_lit else "down", hold_ms=60)
+            step_down = False
+        elif focus == "groups":
+            cam.press("down" if step_down else "right", hold_ms=60)
+            step_down = False
+        elif few_rows:
+            cam.press("left", hold_ms=60)
+            step_down = True
+        else:
+            cam.press("down", hold_ms=60)
+            step_down = False
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("mode", choices=("presses", "lock", "calibrate"))
     ap.add_argument("--path", action="append", default=[], help="presses/calibrate: the row to go to first, then its submenus")
-    ap.add_argument("--keys", default="up,down", help=f"presses/calibrate: the keys in turn, of {', '.join(KEYS)}")
+    ap.add_argument("--keys", default=None, help=f"presses/calibrate: the keys in turn, of {', '.join(KEYS)}")
     ap.add_argument("--count", type=int, default=None, help="presses/calibrate: how many (default: 200 presses, 24 calibrate)")
     ap.add_argument("--hold", type=float, default=None, help="presses/calibrate: s watched after settle ended (default: 2.0 presses, 1.0 calibrate)")
     ap.add_argument("--delays", default="1.6,2.0,2.4,2.8,3.2", help="lock: s after the download, comma-separated")
@@ -423,7 +468,8 @@ def main(argv=None) -> int:
     from runner import add_scan_argument
     add_scan_argument(ap)
     a = ap.parse_args(argv)
-    keys = [k.strip() for k in a.keys.split(",") if k.strip()]
+    raw_keys = a.keys if a.keys is not None else ("down,up" if a.mode == "calibrate" else "up,down")
+    keys = [k.strip() for k in raw_keys.split(",") if k.strip()]
     if any(k not in KEYS for k in keys) or not keys:
         sys.exit(f"--keys takes {', '.join(KEYS)}: nothing was sent to the camera")
     if a.mode in ("presses", "calibrate") and a.path:
@@ -438,57 +484,104 @@ def main(argv=None) -> int:
     count = a.count if a.count is not None else (24 if a.mode == "calibrate" else 200)
     hold = a.hold if a.hold is not None else (1.0 if a.mode == "calibrate" else 2.0)
     from camkit.live import default_hold_ms
+    from camkit.vlm import check_readers
+    from exit_status import EXIT_INCOMPLETE
     from runner import load_scan, prover_session
     cycle, model = load_scan(a.scan) if a.path else ([], {})
     run = Run(a.run or f"kit2_settle_{a.mode}")
     eyes = eyes_from_config(run)
-    rows, link_conn = [], ""
-    with prover_session(run, eyes, say_start=True, end_why="the settings download after the probe") as s:
-        link_conn = frames.link_connection(getattr(s, "link", None))
-        if a.mode in ("presses", "calibrate"):
-            from camkit.live import menu_from_shooting
-            from crawl_run import find_position, go_to
-            from prove_run import enter_any
-            menu_from_shooting(s.cam, tries=0)
-            if a.path:
-                j = find_position(s.cam, cycle, model)
-                if j is None or go_to(s.cam, cycle, model, j, a.path[0]) is None:
-                    raise RuntimeError(f"{a.path[0]!r} was not reached by the scan: nothing pressed on it")
-                enter_any(s.cam, a.path, 0)
-            rows = probe_presses(s.cam, s.link, eyes, run, keys, count, hold)
-        else:
-            rows = probe_lock(s.cam, s.link, eyes, run, delays, a.trials, a.after_notice)
-        s.close()                                       # back to the shooting screen with cleanup presses
-    conn = connection_of(run)
-    if conn == "not said" and link_conn:
-        conn = link_conn
-    eyes_name = getattr(eyes, "name", "?")
-    text = table(rows, a.mode, eyes_name, conn, session.MODE)
-    (run.dir / "probe_table.txt").write_text(text + "\n", encoding="utf-8")
-    print(text, flush=True)
-    if a.mode == "calibrate" or (a.mode == "presses" and a.write):
-        rec_eyes = eyes_name if eyes_name in ("hdmi", "osd") else "hdmi"
-        rec_conn = "" if conn == "not said" else conn
-        if not rec_conn:
-            rec_conn = cam_link.configured_connection() or ""
-        prof = a.profile or frames.timing_profile_name(rec_eyes, rec_conn)
-        rec = recommend_timing(
-            rows,
-            rec_eyes,
-            connection=rec_conn,
-            current_hold_ms=default_hold_ms(rec_eyes, rec_conn),
-            profile=prof,
-        )
-        (run.dir / "timing_recommendation.json").write_text(
-            json.dumps(rec, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-        )
-        print("\nRecommended private/config.json \"timing\":", flush=True)
-        print(json.dumps({"timing": {rec["profile"]: rec["timing"]}}, indent=2), flush=True)
-        for note in rec["notes"]:
-            print(f"note: {note}", flush=True)
-        if a.write:
-            cfg_path = write_timing_config(rec["profile"], rec["timing"])
-            print(f"updated timing.{rec['profile']} in {cfg_path}", flush=True)
+    try:
+        need_readers = bool(a.path) or ("left-right" in keys)
+        if need_readers:
+            check_readers()
+        rows, link_conn, completed, cal_hold_ms = [], "", False, 60
+        with prover_session(run, eyes, readers=False, say_start=True, end_why="the settings download after the probe") as s:
+            link_conn = frames.link_connection(getattr(s, "link", None))
+            if a.mode in ("presses", "calibrate"):
+                from camkit.live import menu_from_shooting
+                from crawl_run import find_position, go_to
+                from prove_run import enter_any
+                menu_from_shooting(s.cam)
+                if s.cam.read().kind not in MENU_KINDS:
+                    raise RuntimeError(f"MENU did not open a menu screen ({s.cam.read().kind})")
+                if a.path:
+                    j = find_position(s.cam, cycle, model)
+                    if j is None or go_to(s.cam, cycle, model, j, a.path[0]) is None:
+                        raise RuntimeError(f"{a.path[0]!r} was not reached by the scan: nothing pressed on it")
+                    enter_any(s.cam, a.path, 0)
+                elif a.mode == "calibrate":
+                    _prepare_calibrate_menu(s.cam)
+                rows = probe_presses(
+                    s.cam,
+                    s.link,
+                    eyes,
+                    run,
+                    keys,
+                    count,
+                    hold,
+                    hold_ms=60 if a.mode == "calibrate" else None,
+                )
+                if a.mode == "calibrate" and not run.stop_requested():
+                    dropped_n = sum(1 for r in rows if r.get("last") is None)
+                    if 0 < dropped_n <= len(rows) // 2:
+                        eyes_name = getattr(eyes, "name", "hdmi")
+                        rec_eyes = eyes_name if eyes_name in ("hdmi", "osd") else "hdmi"
+                        rec_conn = link_conn or (cam_link.configured_connection() or "")
+                        trial = recommend_timing(rows, rec_eyes, connection=rec_conn, current_hold_ms=60, profile=a.profile)
+                        verify_hold = int(trial["timing"]["press_hold_ms"])
+                        verify_rows = probe_presses(s.cam, s.link, eyes, run, keys, min(count, 12), hold, hold_ms=verify_hold)
+                        if not run.stop_requested() and sum(1 for r in verify_rows if r.get("last") is None) == 0:
+                            rows, cal_hold_ms = verify_rows, verify_hold
+            else:
+                rows = probe_lock(s.cam, s.link, eyes, run, delays, a.trials, a.after_notice)
+            s.close()                                       # back to the shooting screen with cleanup presses
+            completed = not run.stop_requested()
+            conn = connection_of(run)
+            if conn == "not said" and link_conn:
+                conn = link_conn
+            eyes_name = getattr(eyes, "name", "?")
+            text = table(rows, a.mode, eyes_name, conn, session.MODE)
+            atomic.atomic_write_text(run.dir / "probe_table.txt", text + "\n")
+            print(text, flush=True)
+            if not completed or (a.mode in ("presses", "calibrate") and count > 0 and len(rows) < min(count, 4)):
+                print("settle_probe did not complete cleanly; no timing written", flush=True)
+                return EXIT_INCOMPLETE
+            if a.mode == "calibrate" or (a.mode == "presses" and a.write):
+                rec_eyes = eyes_name if eyes_name in ("hdmi", "osd") else "hdmi"
+                rec_conn = "" if conn == "not said" else conn
+                if not rec_conn:
+                    rec_conn = cam_link.configured_connection() or ""
+                prof = a.profile or frames.timing_profile_name(rec_eyes, rec_conn)
+                cur_hold = cal_hold_ms if a.mode == "calibrate" else default_hold_ms(rec_eyes, rec_conn)
+                rec = recommend_timing(
+                    rows,
+                    rec_eyes,
+                    connection=rec_conn,
+                    current_hold_ms=cur_hold,
+                    profile=prof,
+                )
+                if a.mode == "calibrate" and a.write and rec["measured"]["dropped"] > len(rows) // 2:
+                    print(
+                        f"settle_probe calibrate: {rec['measured']['dropped']} of {len(rows)} press(es) showed no change; "
+                        "no timing written",
+                        flush=True,
+                    )
+                    return EXIT_INCOMPLETE
+                atomic.atomic_write_text(
+                    run.dir / "timing_recommendation.json",
+                    json.dumps(rec, indent=2, ensure_ascii=False) + "\n",
+                )
+                print("\nRecommended private/config.json \"timing\":", flush=True)
+                print(json.dumps({"timing": {rec["profile"]: rec["timing"]}}, indent=2), flush=True)
+                for note in rec["notes"]:
+                    print(f"note: {note}", flush=True)
+                if a.write:
+                    cfg_path = write_timing_config(rec["profile"], rec["timing"])
+                    print(f"updated timing.{rec['profile']} in {cfg_path}", flush=True)
+    finally:
+        close_fn = getattr(eyes, "close", None)
+        if callable(close_fn):
+            close_fn()
     return 0
 
 

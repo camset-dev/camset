@@ -33,13 +33,18 @@ impl App {
         }
     }
 
-    /// My Menu: one array record per page in the live settings (camera.my_menu).
+    /// My Menu: one array record per page in the live settings (camera.my_menu), where each record has scalar array storage.
     pub(crate) fn mymenu_pages(&self) -> Option<Vec<Vec<i64>>> {
         let mm = self.schema.camera.my_menu.as_ref().filter(|m| !m.records.is_empty())?;
         let doc = self.doc.as_ref()?;
         let sec = doc.edited.sections.first()?;
         mm.records.iter().map(|&id| {
-            let r = sec.get(id)?;
+            let r = sec.get(id).filter(|r| r.count > 0 && matches!(r.elem_size, 1 | 2 | 4 | 8))?;
+            if (0..r.count).any(|i| {
+                self.schema.settings.iter().any(|s| s.area == "global" && s.id == id && s.index == Some(i) && !shape_ok_for(&doc.edited, 0, s))
+            }) {
+                return None;
+            }
             Some((0..r.count).map(|i| r.get(Some(i)).unwrap_or(mm.empty)).collect())
         }).collect()
     }
@@ -302,6 +307,13 @@ impl App {
             return Err(format!("{} is already in {name} (page {}, item {}). Remove it there first, or move it.", item.name, q + 1, j + 1));
         }
         let id = mm.records[p];
+        if !self.expert_unlock_edits() {
+            if let Some(s) = self.schema.settings.iter().find(|s| s.area == "global" && s.id == id && s.index == Some(i as u16)) {
+                if let Some((why, _)) = self.locked_why(s, 0) {
+                    return Err(why);
+                }
+            }
+        }
         if held != mm.empty {
             let was = items.iter().find(|x| x.code == held).map(|x| x.name.clone()).unwrap_or_else(|| format!("code {held}"));
             return Ok((vec![Action::Set(0, (id, Some(i as u16)), code)],
@@ -813,5 +825,19 @@ mod tests {
             }
         }
         assert!(!test_app.mymenu_items().iter().any(|x| x.code == target_code), "row_tab matching excluded tab must be filtered");
+    }
+
+    #[test]
+    fn mymenu_refuses_when_record_shape_invalid() {
+        let mut app = App::new(vec![], Prefs::default());
+        app.open_sample();
+        let rec_id = app.schema.camera.my_menu.as_ref().unwrap().records[0];
+        let rec = app.doc.as_mut().unwrap().edited.sections[0].get_mut(rec_id).unwrap();
+        rec.elem_size = 1;
+        rec.count = 1;
+        rec.value = vec![0];
+        assert!(app.mymenu_pages().is_none(), "corrupt My Menu record shape returns None");
+        let item = app.mymenu_items().first().unwrap().code;
+        assert!(app.mymenu_set(0, 0, item).is_err());
     }
 }

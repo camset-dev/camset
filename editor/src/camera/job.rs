@@ -153,12 +153,56 @@ pub(crate) fn no_console(cmd: &mut std::process::Command) -> &mut std::process::
     cmd
 }
 
+/// Spawns `cmd` through `no_console`. Kept as the single spawn call site in `job.rs` so every subprocess
+/// launched by the camera helper layer inherits `CREATE_NO_WINDOW` on Windows.
+fn spawn_no_console(cmd: &mut std::process::Command) -> std::io::Result<std::process::Child> {
+    no_console(cmd).spawn()
+}
+
+/// Kill `child` and all descendants in its process group/tree before reaping.
+fn kill_process_tree(child: &mut std::process::Child) {
+    #[cfg(unix)]
+    {
+        let pid = child.id() as libc::pid_t;
+        if pid > 0 {
+            // SAFETY: child has not been waited/reaped yet, and was started in its own process group.
+            unsafe {
+                libc::killpg(pid, libc::SIGKILL);
+            }
+        }
+    }
+    #[cfg(windows)]
+    {
+        let pid = child.id();
+        if pid > 0 {
+            let root = std::env::var_os("SystemRoot")
+                .or_else(|| std::env::var_os("WINDIR"))
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+            let tk = root.join("System32").join("taskkill.exe");
+            let mut cmd = std::process::Command::new(tk);
+            cmd.args(["/T", "/F", "/PID", &pid.to_string()])
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null());
+            if let Ok(mut c) = spawn_no_console(&mut cmd) {
+                let _ = c.wait();
+            }
+        }
+    }
+    let _ = child.kill();
+}
+
+/// Marker line appended when `run_helper_cancellable` stops a helper due to user cancellation.
+pub(crate) const HELPER_CANCELLED: &str = "editor: stopped by user.";
+
 /// Run the camera link program as `cmd` says: its exit code (None when it was stopped) and its output, standard
 /// output then standard error. Each stream is read on a thread of its own, so a helper that fills one never waits on
 /// the other. A helper still running after `limit` is stopped (killed, then waited for), and the output it gave so far
 /// ends with the `HELPER_TIMEOUT` line. Err: it could not be started.
 pub(crate) fn run_helper(cmd: &mut std::process::Command, limit: std::time::Duration) -> std::io::Result<(Option<i32>, String)> {
-    run_helper_with_input(cmd, None, limit)
+    run_helper_cancellable(cmd, None, limit, None)
 }
 
 /// Like `run_helper`, optionally piping `stdin_bytes` to the child's stdin and closing stdin immediately.
@@ -167,9 +211,20 @@ pub(crate) fn run_helper_with_input(
     stdin_bytes: Option<&[u8]>,
     limit: std::time::Duration,
 ) -> std::io::Result<(Option<i32>, String)> {
+    run_helper_cancellable(cmd, stdin_bytes, limit, None)
+}
+
+/// Like `run_helper_with_input`, also checking `cancel` to abort the process tree cleanly.
+pub(crate) fn run_helper_cancellable(
+    cmd: &mut std::process::Command,
+    stdin_bytes: Option<&[u8]>,
+    limit: std::time::Duration,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
+) -> std::io::Result<(Option<i32>, String)> {
     use std::io::Write;
     use std::process::Stdio;
     use std::sync::{mpsc, Arc, Mutex};
+    use std::sync::atomic::Ordering;
     /// Read `from` to its end on a thread of its own into the buffer returned, and say so on `done`.
     fn pump(from: Option<impl std::io::Read + Send + 'static>, done: &mpsc::Sender<()>) -> Arc<Mutex<Vec<u8>>> {
         let got = Arc::new(Mutex::new(Vec::new()));
@@ -190,18 +245,35 @@ pub(crate) fn run_helper_with_input(
         });
         got
     }
-    let stdin_cfg = if stdin_bytes.is_some() { Stdio::piped() } else { Stdio::null() };
-    let mut child = no_console(cmd).stdin(stdin_cfg).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
-    if let (Some(bytes), Some(mut child_in)) = (stdin_bytes, child.stdin.take()) {
-        let _ = child_in.write_all(bytes);
-        let _ = child_in.flush();
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
     }
+    let stdin_cfg = if stdin_bytes.is_some() { Stdio::piped() } else { Stdio::null() };
+    let mut child = spawn_no_console(cmd.stdin(stdin_cfg).stdout(Stdio::piped()).stderr(Stdio::piped()))?;
+    let started = std::time::Instant::now();
     let (done_tx, done_rx) = mpsc::channel();
     let (out, err) = (pump(child.stdout.take(), &done_tx), pump(child.stderr.take(), &done_tx));
     drop(done_tx);
-    let started = std::time::Instant::now();
-    let (mut ended, mut timed_out) = (0, false);   // the streams that have ended; stopped at the limit
+    let stdin_handle = if let (Some(bytes), Some(mut child_in)) = (stdin_bytes, child.stdin.take()) {
+        let mut owned = bytes.to_vec();
+        Some(std::thread::spawn(move || {
+            let _ = child_in.write_all(&owned);
+            let _ = child_in.flush();
+            camset_editor::ftpset::wipe_bytes(&mut owned);
+        }))
+    } else {
+        None
+    };
+    let (mut ended, mut timed_out, mut cancelled) = (0, false, false);
     let code = loop {
+        if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+            cancelled = true;
+            kill_process_tree(&mut child);
+            let _ = child.wait();
+            break None;
+        }
         match child.try_wait() {
             Ok(Some(status)) => break status.code(),
             // a stream that ends wakes the loop at once (the helper is ending); else it looks again shortly
@@ -213,12 +285,15 @@ pub(crate) fn run_helper_with_input(
             // past the limit, or the helper can no longer be watched: it is stopped, and whether it did its work is not known
             waited => {
                 timed_out = waited.is_ok();
-                let _ = child.kill();
+                kill_process_tree(&mut child);
                 let _ = child.wait();
                 break None;
             }
         }
     };
+    if let Some(h) = stdin_handle {
+        let _ = h.join();
+    }
     // what is still in the pipes, a moment longer, never for ever: a program the helper started may hold them open
     let grace = std::time::Instant::now() + HELPER_GRACE;
     while ended < 2 && done_rx.recv_timeout(grace.saturating_duration_since(std::time::Instant::now())).is_ok() {
@@ -226,7 +301,11 @@ pub(crate) fn run_helper_with_input(
     }
     let text = |b: &Arc<Mutex<Vec<u8>>>| b.lock().map(|v| String::from_utf8_lossy(&v).into_owned()).unwrap_or_default();
     let mut said = format!("{}{}", text(&out), text(&err));
-    if timed_out {
+    if cancelled {
+        if !said.is_empty() && !said.ends_with('\n') { said.push('\n'); }
+        said.push_str(HELPER_CANCELLED);
+        said.push('\n');
+    } else if timed_out {
         if !said.is_empty() && !said.ends_with('\n') { said.push('\n'); }
         said += &format!("{HELPER_TIMEOUT}{} s: the editor stopped it.\n", limit.as_secs());
     }
@@ -310,8 +389,8 @@ pub(crate) fn send_job(run: &mut dyn FnMut(Vec<std::ffi::OsString>) -> (Option<i
     } else {
         String::new()
     };
-    let Ok(copy) = std::fs::read(before) else { return JobDone { res: Err(read), wrote: Some(Wrote::NotRead), took: None, ftp_bytes: None, ftp_servers: None } };
-    let sent = std::fs::read(file).unwrap_or_default();
+    let Ok(copy) = camset_editor::schema::read_bytes_bounded(before, camset_editor::schema::MAX_DAT_BYTES) else { return JobDone { res: Err(read), wrote: Some(Wrote::NotRead), took: None, ftp_bytes: None, ftp_servers: None } };
+    let sent = camset_editor::schema::read_bytes_bounded(file, camset_editor::schema::MAX_DAT_BYTES).unwrap_or_default();
     if let Err(why) = write_check(&copy, &sent, format) {
         return JobDone { res: Err(read), wrote: Some(why), took: None, ftp_bytes: None, ftp_servers: None };
     }
@@ -455,7 +534,7 @@ pub(crate) fn tmux_attributed() -> bool {
 fn log_probe(args: &[std::ffi::OsString], ip: &str, ok: bool, secs: f32, text: &str) {
     use std::io::Write;
     let dir = App::camera_dir();
-    let _ = std::fs::create_dir_all(&dir);
+    let _ = private_dir(&dir);
     let log = dir.join("probe.log");
     rotate_log(&log, PROBE_LOG_MAX);
     let mut o = std::fs::OpenOptions::new();
@@ -466,6 +545,11 @@ fn log_probe(args: &[std::ffi::OsString], ip: &str, ok: bool, secs: f32, text: &
         o.mode(0o600);
     }
     if let Ok(mut f) = o.open(&log) {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = f.set_permissions(std::fs::Permissions::from_mode(0o600));
+        }
         let a: Vec<String> = args.iter().map(|s| s.to_string_lossy().to_string()).collect();
         let _ = writeln!(f, "=== {} camset_probe {} (CAMSET_IP={}) -> {} in {:.1} s\n{}", local_stamp(), a.join(" "),
             if ip.is_empty() { "-" } else { ip }, if ok { "ok" } else { "failed" }, secs, text.trim_end());
@@ -505,8 +589,27 @@ pub(crate) fn net_test(prefs: &Prefs) {
         }
     }
     let dir = App::camera_dir();
-    let _ = std::fs::create_dir_all(&dir);
-    let _ = std::fs::write(dir.join("nettest.txt"), out);
+    let _ = write_private(&dir.join("nettest.txt"), out);
+}
+
+/// Pick the most recently modified existing executable among `paths`.
+pub(crate) fn newest_existing_file(paths: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
+    let mut best: Option<(std::time::SystemTime, usize, PathBuf)> = None;
+    for (idx, p) in paths.into_iter().enumerate() {
+        let Ok(meta) = std::fs::metadata(&p) else { continue };
+        if !meta.is_file() {
+            continue;
+        }
+        let mtime = meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+        let replace = match &best {
+            None => true,
+            Some((best_t, _, _)) => mtime > *best_t,
+        };
+        if replace {
+            best = Some((mtime, idx, p));
+        }
+    }
+    best.map(|(_, _, p)| p)
 }
 
 /// The probe executable: the one chosen in Settings, else beside the program / in the kit tree, else built by the in-app setup.
@@ -515,11 +618,11 @@ fn find_probe(prefs: &Prefs) -> Option<PathBuf> {
         return Some(p);
     }
     if let Ok(exe) = std::env::current_exe() {
-        if let Some(found) = probe_candidates(&exe).into_iter().find(|p| p.is_file()) {
+        if let Some(found) = newest_existing_file(probe_candidates(&exe)) {
             return Some(found);
         }
     }
-    managed_probe_candidates(&camset_editor::schema::config_dir()).into_iter().find(|p| p.is_file())
+    newest_existing_file(managed_probe_candidates(&camset_editor::schema::config_dir()))
 }
 
 /// Where `find_probe` looks for the helper, for the program at `exe`: beside it (in the macOS app, Contents/MacOS),
@@ -672,6 +775,9 @@ impl App {
     pub(crate) fn run_job(&mut self, kind: JobKind, upload: Option<PathBuf>, agreed: Option<u64>, before: Option<PathBuf>) {
         if self.link_busy() { return; }
         let Some(probe) = self.probe_path() else {
+            if let (JobKind::WriteFtp, Some(f)) = (kind, &upload) {
+                let _ = std::fs::remove_file(f);
+            }
             if let Some(mut pw) = self.ftp_job_pw.take() {
                 camset_editor::ftpset::wipe_string(&mut pw);
             }
@@ -690,6 +796,9 @@ impl App {
         let format = self.sent.as_ref().map(|(_, c)| c.format().clone());
         let model = if ip.is_empty() { String::new() } else { self.prefs.camera_model() };
         if network && ip.is_empty() && kind != JobKind::Discover {
+            if let (JobKind::WriteFtp, Some(f)) = (kind, &upload) {
+                let _ = std::fs::remove_file(f);
+            }
             if let Some(mut pw) = self.ftp_job_pw.take() {
                 camset_editor::ftpset::wipe_string(&mut pw);
             }
@@ -700,7 +809,7 @@ impl App {
             return;
         }
         let dir = Self::camera_dir();
-        let _ = std::fs::create_dir_all(&dir);
+        let _ = private_dir(&dir);
         // a write keeps the camera's settings from just before it, which "Put the camera back" writes: the copy the
         // Write window read (`before`), else it reads the camera first
         let read_first = kind == JobKind::Send && before.is_none();
@@ -772,7 +881,7 @@ impl App {
                     let f = dir.join(format!("{tag}.DAT"));
                     let srv_f = dir.join(format!("{tag}.servers.json"));
                     let servers = if code == Some(0) && srv_f.is_file() {
-                        match std::fs::read(&srv_f) {
+                        match camset_editor::schema::read_bytes_bounded(&srv_f, camset_editor::schema::MAX_JSON_BYTES) {
                             Ok(mut raw) => {
                                 let parsed = serde_json::from_slice::<Vec<camset_editor::ftpset::LiveFtpServer>>(&raw).ok();
                                 camset_editor::ftpset::wipe_bytes(&mut raw);
@@ -785,7 +894,10 @@ impl App {
                     };
                     let _ = std::fs::remove_file(&srv_f);
                     let outcome = if code == Some(0) && f.is_file() {
-                        match std::fs::read(&f).map_err(|e| e.to_string()).and_then(|enc| camset_editor::ftpset::decrypt_case(&enc, &pw).map_err(|e| e.to_string())) {
+                        match camset_editor::schema::read_bytes_bounded(&f, camset_editor::schema::MAX_DAT_BYTES)
+                            .map_err(|e| e.to_string())
+                            .and_then(|enc| camset_editor::ftpset::decrypt_case(&enc, &pw).map_err(|e| e.to_string()))
+                        {
                             Ok(plain) => Ok((plain, text)),
                             Err(why) => Err(format!("FTP file downloaded could not be decrypted: {why}")),
                         }
@@ -816,7 +928,9 @@ impl App {
                         camset_editor::ftpset::wipe_bytes(&mut stdin_buf);
                         res
                     } else {
-                        let mut payload = format!("{pw}\n");
+                        let mut payload = String::with_capacity(pw.len() + 1 + servers.len() * 512);
+                        payload.push_str(&pw);
+                        payload.push('\n');
                         for srv in &servers {
                             if let Ok(mut line) = serde_json::to_string(srv) {
                                 payload.push_str(&line);
@@ -849,7 +963,7 @@ impl App {
                     if servers.is_empty() {
                         return JobDone { res: Err("No FTP edits to write.".into()), wrote: None, took: None, ftp_bytes: None, ftp_servers: None };
                     }
-                    let mut payload = String::new();
+                    let mut payload = String::with_capacity(servers.len() * 512);
                     for srv in &servers {
                         if let Ok(mut line) = serde_json::to_string(srv) {
                             payload.push_str(&line);
@@ -1310,6 +1424,39 @@ mod helper_limit_tests {
         assert_eq!(app.status, "Camera: nothing read (see the Camera link window)");
         assert!(matches!(app.link_state, LinkState::Down { .. }));
         assert_eq!(r.retry.as_ref().map(|(k, _)| *k), Some(JobKind::Read), "Try again");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn newest_existing_file_and_cancellable_kill_behave_safely() {
+        let dir = crate::definitions::definitions_tests::scratch("job_wave2_newest_cancel");
+        let old = dir.join("old.bin");
+        let new = dir.join("new.bin");
+        std::fs::write(&old, b"1").unwrap();
+        let older_time = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+        let _ = std::fs::File::options().write(true).open(&old).unwrap().set_modified(older_time);
+        std::fs::write(&new, b"2").unwrap();
+        let newer_time = older_time + std::time::Duration::from_secs(60);
+        let _ = std::fs::File::options().write(true).open(&new).unwrap().set_modified(newer_time);
+        assert_eq!(newest_existing_file([dir.join("missing.bin"), old.clone(), new.clone()]), Some(new.clone()));
+        assert_eq!(newest_existing_file([dir.join("missing.bin")]), None);
+
+        #[cfg(unix)]
+        {
+            let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let cancel_bg = cancel.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(120));
+                cancel_bg.store(true, std::sync::atomic::Ordering::Relaxed);
+            });
+            let mut cmd = std::process::Command::new("/bin/sh");
+            cmd.args(["-c", "sleep 20"]);
+            let t0 = std::time::Instant::now();
+            let (code, said) = run_helper_cancellable(&mut cmd, None, std::time::Duration::from_secs(20), Some(cancel.as_ref())).unwrap();
+            assert_eq!(code, None, "cancelled command returns None exit code: {said}");
+            assert!(said.contains(HELPER_CANCELLED), "cancelled output contains marker: {said}");
+            assert!(t0.elapsed() < std::time::Duration::from_secs(4), "took {:?}", t0.elapsed());
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -144,7 +144,7 @@ def look(cam, link, cycle, model, f: int, opened: int = 0, families=None) -> lis
     for _ in range(20):
         cam.press("right")
         m = mode_name(cam)
-        if m == modes[0]:
+        if m == modes[0] or (len(modes) >= 2 and m == modes[1]) or (m and len(modes) >= 3 and m in modes and m != "?"):
             break
         modes.append(m)
     close_screen(cam, link)

@@ -132,6 +132,55 @@ pub struct HelpText {
     pub option_help: Vec<(i64, String)>,
 }
 
+/// Maximum settings file size loaded locally (matches the web server limit).
+pub const MAX_DAT_BYTES: usize = 4 << 20;
+
+/// Maximum JSON definition or help file size loaded locally.
+pub const MAX_JSON_BYTES: usize = 32 << 20;
+
+/// Read a regular file into memory up to `max_bytes`; refuses directories, special files, and oversized inputs.
+pub fn read_bytes_bounded(path: &Path, max_bytes: usize) -> std::io::Result<Vec<u8>> {
+    use std::io::Read as _;
+    let mut f = std::fs::File::open(path)?;
+    let meta = f.metadata()?;
+    if !meta.is_file() {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a regular file"));
+    }
+    let limit = (max_bytes as u64).saturating_add(1);
+    let mut buf = Vec::with_capacity((meta.len() as usize).min(max_bytes));
+    f.by_ref().take(limit).read_to_end(&mut buf)?;
+    if buf.len() > max_bytes {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("file exceeds {max_bytes} byte limit"),
+        ));
+    }
+    Ok(buf)
+}
+
+/// Read a UTF-8 regular file into memory up to `max_bytes`.
+pub fn read_string_bounded(path: &Path, max_bytes: usize) -> std::io::Result<String> {
+    let bytes = read_bytes_bounded(path, max_bytes)?;
+    String::from_utf8(bytes).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+}
+
+/// Resolve the user's home folder from `var`, preferring `%USERPROFILE%` on Windows and `$HOME` elsewhere,
+/// ignoring empty or relative paths.
+pub fn home_dir_from(var: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> Option<PathBuf> {
+    let names = if cfg!(windows) { ["USERPROFILE", "HOME"] } else { ["HOME", "USERPROFILE"] };
+    names
+        .into_iter()
+        .filter_map(var)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .find(|p| p.is_absolute())
+}
+
+/// Resolve the user's home folder from the process environment, rejecting empty or relative paths.
+pub fn home_dir() -> Option<PathBuf> {
+    home_dir_from(&|k| std::env::var_os(k))
+}
+
 /// The editor's own folder (preferences, help files): camset_editor in $XDG_CONFIG_HOME, %APPDATA%
 /// or ~/.config.
 pub fn config_dir() -> PathBuf {
@@ -141,8 +190,10 @@ pub fn config_dir() -> PathBuf {
 /// `config_dir` with the environment as `var` gives it. An empty or relative value is not taken (as the XDG rules
 /// say): it would put the editor's folder wherever the editor happens to be started.
 pub(super) fn config_dir_from(var: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> PathBuf {
-    let abs = |k: &str| var(k).map(PathBuf::from).filter(|p| p.is_absolute());
-    let base = abs("XDG_CONFIG_HOME").or_else(|| abs("APPDATA")).or_else(|| abs("HOME").map(|h| h.join(".config")))
+    let abs = |k: &str| var(k).filter(|v| !v.is_empty()).map(PathBuf::from).filter(|p| p.is_absolute());
+    let base = abs("XDG_CONFIG_HOME")
+        .or_else(|| abs("APPDATA"))
+        .or_else(|| home_dir_from(var).map(|h| h.join(".config")))
         .unwrap_or_else(|| PathBuf::from("."));
     base.join("camset_editor")
 }
@@ -230,7 +281,7 @@ impl Definitions {
     fn read_sample_marks(&self) -> Vec<(String, String)> {
         let mut out: Vec<(String, String)> = Vec::new();
         for (i, p) in self.samples() {
-            let (Some(block), Ok(d)) = (self.list[i].camera.file.as_ref(), std::fs::read(&p)) else { continue };
+            let (Some(block), Ok(d)) = (self.list[i].camera.file.as_ref(), read_bytes_bounded(&p, MAX_DAT_BYTES)) else { continue };
             if !block.magic_matches(&d) {
                 continue;
             }
@@ -298,7 +349,7 @@ impl Definitions {
     /// firmware.
     pub fn samples(&self) -> Vec<(usize, PathBuf)> {
         let mut out: Vec<(usize, PathBuf)> = self.list.iter().enumerate().filter_map(|(i, s)| {
-            let name = s.camera.sample.as_deref().filter(|n| Path::new(n).file_name().is_some_and(|f| f == *n))?;
+            let name = s.camera.sample.as_deref().filter(|n| safe_file_part(n))?;
             let p = s.origin.path()?.parent()?.join(name);
             p.is_file().then_some((i, p))
         }).collect();
@@ -323,21 +374,33 @@ impl Definitions {
         }).collect()
     }
 
-    /// Counts of active definitions split into `(verified, draft)`.
-    pub fn support_counts(&self) -> (usize, usize) {
-        self.in_use().fold((0, 0), |(v, d), s| {
-            if s.is_unverified_draft() { (v, d + 1) } else { (v + 1, d) }
+    /// Counts of active definitions split into `(verified, mixed, draft)`.
+    pub fn support_tier_counts(&self) -> (usize, usize, usize) {
+        self.in_use().fold((0, 0, 0), |(v, m, d), s| {
+            if s.is_unverified_draft() {
+                (v, m, d + 1)
+            } else if s.is_mixed_draft() {
+                (v, m + 1, d)
+            } else {
+                (v + 1, m, d)
+            }
         })
     }
 
-    /// Compact summary of supported cameras in use (e.g. `"2 verified, 1 draft"`).
+    /// Counts of active definitions split into `(verified_or_mixed, draft)`.
+    pub fn support_counts(&self) -> (usize, usize) {
+        let (v, m, d) = self.support_tier_counts();
+        (v + m, d)
+    }
+
+    /// Compact summary of supported cameras in use (e.g. `"2 verified, 1 partly verified, 13 draft"`).
     pub fn support_summary(&self) -> String {
-        match self.support_counts() {
-            (0, 0) => "none".into(),
-            (v, 0) => format!("{v} verified"),
-            (0, d) => format!("{d} draft"),
-            (v, d) => format!("{v} verified, {d} draft"),
-        }
+        let (v, m, d) = self.support_tier_counts();
+        let mut parts = Vec::new();
+        if v > 0 { parts.push(format!("{v} verified")); }
+        if m > 0 { parts.push(format!("{m} partly verified")); }
+        if d > 0 { parts.push(format!("{d} draft")); }
+        if parts.is_empty() { "none".into() } else { parts.join(", ") }
     }
 
     /// Structured per-camera support entries `(model_words, firmware, is_draft, source_note)` for UI lists.
@@ -502,14 +565,23 @@ impl Schema {
             },
         }
         drop(v);
-        let s: Schema = serde_json::from_str(text).map_err(|e| format!("{NOT_A_DEFINITION}: {e}"))?;
+        let mut s: Schema = serde_json::from_str(text).map_err(|e| format!("{NOT_A_DEFINITION}: {e}"))?;
+        if s.provenance.as_ref().is_some_and(|p| p.evidence_tier == "unverified") {
+            for st in &mut s.settings {
+                if let Some(p) = &mut st.proved {
+                    if p.evidence_tier.is_none() {
+                        p.evidence_tier = Some("unverified".into());
+                    }
+                }
+            }
+        }
         s.check()?;
         Ok(s)
     }
 
     /// A definition file read and checked (`from_text`); Err says why it cannot be used, in plain words.
     pub fn from_file(p: &Path) -> Result<Schema, String> {
-        let text = std::fs::read_to_string(p).map_err(|e| format!("could not be read ({e})"))?;
+        let text = read_string_bounded(p, MAX_JSON_BYTES).map_err(|e| format!("could not be read ({e})"))?;
         Self::from_text(&text)
     }
 
@@ -534,9 +606,27 @@ impl Schema {
         if let Some(f) = &self.camera.file {
             f.check().map_err(|e| format!("its file block does not hold together: {e}"))?;
         }
+        self.check_ranges()?;
         self.check_keeps_apart()?;
         self.check_limits()?;
         self.check_frames()
+    }
+
+    /// Reject inverted `range` bounds (`lo > hi`) and non-positive `step`.
+    fn check_ranges(&self) -> Result<(), String> {
+        for s in &self.settings {
+            if let Some(step) = s.step {
+                if step <= 0 {
+                    return Err(format!("{} has a step of {step}, not a positive number", s.name));
+                }
+            }
+            if let Some((lo, hi)) = s.range {
+                if lo > hi {
+                    return Err(format!("{} has an inverted range ({lo} to {hi})", s.name));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// A focus frame's coordinate (`frame`) as the kit writes it: an axis, x or y; the other one a setting of the
@@ -700,9 +790,14 @@ impl Schema {
         format!("{}_fw{}.json", self.model, self.firmware())
     }
 
-    /// How many settings were proved on the camera.
+    /// How many settings were proved on the camera (excluding unverified draft entries).
     pub fn proved(&self) -> usize {
-        self.settings.iter().filter(|s| s.proved.is_some()).count()
+        self.settings.iter().filter(|s| s.proved.as_ref().is_some_and(|p| !p.is_unverified())).count()
+    }
+
+    /// How many settings have unverified draft entries (`evidence_tier: "unverified"`).
+    pub fn unverified_count(&self) -> usize {
+        self.settings.iter().filter(|s| s.proved.as_ref().is_some_and(|p| p.is_unverified())).count()
     }
 
     /// Where help files are looked for, in order: $CAMSET_HELP_DIR; private/help in the working folder
@@ -741,7 +836,7 @@ impl Schema {
         }
         for d in dirs {
             let p = d.join(self.help_file_name());
-            let Ok(text) = std::fs::read_to_string(&p) else { continue };
+            let Ok(text) = read_string_bounded(&p, MAX_JSON_BYTES) else { continue };
             let h = match serde_json::from_str::<HelpFile>(&text) {
                 Ok(h) => h,
                 Err(_) => {
@@ -804,21 +899,22 @@ impl Schema {
         if v.is_empty() { "unverified".into() } else { v.join(", ") }
     }
 
-    /// Whether this definition is an unverified draft rather than empirical on-camera proofs.
+    /// Whether this definition is a pure unverified draft rather than having any empirical on-camera proofs.
     pub fn is_unverified_draft(&self) -> bool {
         if self.provenance.as_ref().is_some_and(|p| p.evidence_tier == "unverified") {
             return true;
         }
-        let mut saw_proved = false;
-        for s in &self.settings {
-            if let Some(p) = &s.proved {
-                if !p.is_unverified() {
-                    return false;
-                }
-                saw_proved = true;
-            }
-        }
-        saw_proved
+        self.proved() == 0 && self.unverified_count() > 0
+    }
+
+    /// Whether this definition mixes empirical on-camera proofs with unverified draft settings.
+    pub fn is_mixed_draft(&self) -> bool {
+        self.provenance.as_ref().is_some_and(|p| p.evidence_tier == "mixed")
+    }
+
+    /// Whether this definition contains any unverified draft settings (pure Draft or Partly verified mixed).
+    pub fn has_unverified_draft(&self) -> bool {
+        self.is_unverified_draft() || self.is_mixed_draft()
     }
 
     pub fn layout(&self, signature: &str) -> Option<&Layout> {
@@ -837,7 +933,26 @@ impl Schema {
     }
 }
 
-/// Safe single path component for camera model / firmware definition and help filenames.
+/// True if the filename stem (before the first `.`, trimmed of trailing spaces/dots) is a Windows reserved DOS device name.
+pub fn is_windows_reserved_stem(s: &str) -> bool {
+    let trimmed = s.trim_end_matches(['.', ' ']);
+    let stem = trimmed.split('.').next().unwrap_or("");
+    let upper = stem.to_ascii_uppercase();
+    if matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
+        return true;
+    }
+    if let Some(rest) = upper.strip_prefix("COM").or_else(|| upper.strip_prefix("LPT")) {
+        return matches!(rest, "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "\u{00b9}" | "\u{00b2}" | "\u{00b3}");
+    }
+    false
+}
+
+/// Safe single path component for camera model / firmware definition, sample, and help filenames.
 pub fn safe_file_part(s: &str) -> bool {
-    !s.is_empty() && !s.starts_with('.') && !s.contains("..") && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    !s.is_empty()
+        && !s.starts_with('.')
+        && !s.ends_with(['.', ' '])
+        && !s.contains("..")
+        && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        && !is_windows_reserved_stem(s)
 }

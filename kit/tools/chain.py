@@ -80,7 +80,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 # camkit before tomllib (Python 3.11): an older Python is told so in plain words (camkit/start.py), not a traceback
-from camkit import ROOT, paths, provenance, runs  # noqa: E402
+from camkit import ROOT, jsonl, paths, provenance, runs  # noqa: E402
 import tomllib  # noqa: E402
 # a step's exit status when the camera may not be back on its start file, the runners' own: from kit/exit_status.py,
 # which imports nothing (kit/runner.py would bring the camera's screen and frames along)
@@ -144,11 +144,86 @@ def marks_refused(steps: list) -> str:
 
 
 def killed_by(rc: int) -> str:
-    """The signal that killed a step, from the negative status Popen gives it on macOS and Linux (SIGTERM for -15)."""
-    try:
-        return signal.Signals(-rc).name
-    except ValueError:
-        return str(-rc)
+    """The signal or crash status that ended a step (POSIX -sig, or Windows NTSTATUS / abort)."""
+    if rc < 0:
+        try:
+            return signal.Signals(-rc).name
+        except ValueError:
+            return str(-rc)
+    u32 = rc & 0xFFFFFFFF
+    return f"0x{u32:08X}" if u32 >= 0x80000000 else f"exit {rc}"
+
+
+def was_killed_or_crashed(rc: int) -> bool:
+    """True when a step exited abnormally by signal or crash (POSIX < 0, Windows NTSTATUS >= 0x80000000)."""
+    if rc < 0:
+        return True
+    if os.name == "nt":
+        return (rc & 0xFFFFFFFF) >= 0x80000000
+    return False
+
+
+_MUTATING_CMD_VERBS = frozenset({"press", "dial", "set", "setstr", "release", "importlut"})
+
+
+def step_left_unrestored_run(run_root: Path | None, started_wall_s: float) -> str | None:
+    """Return a reason string if any run touched since ``started_wall_s`` left RESTORE_BY_HAND or an
+    unclosed/unrestored camera session behind; else None."""
+    if run_root is None or not Path(run_root).is_dir():
+        return None
+    root_p = Path(run_root)
+    if runs.restore_pending_any(root_p) is not None:
+        return f"{runs.RESTORE_BY_HAND} is present"
+    for log in sorted(root_p.glob("*/events.jsonl"), key=lambda p: p.as_posix()):
+        try:
+            st = log.stat()
+        except OSError:
+            continue
+        if st.st_mtime < started_wall_s - 2.0:
+            continue
+        open_links = 0
+        mutated = False
+        pending_upload = False
+        downloaded_after_mutate = False
+        for ev in jsonl.read(log, bad="skip"):
+            if not isinstance(ev, dict):
+                continue
+            t = ev.get("t")
+            if not isinstance(t, (int, float)) or t < started_wall_s - 0.5:
+                continue
+            kind = ev.get("kind")
+            if kind in ("restore_unreached", "upload_unconfirmed"):
+                return f"{log.parent.name} logged {kind}"
+            if kind == "link_open" and isinstance(ev.get("reply"), dict) and ev["reply"].get("ok") is True:
+                open_links += 1
+            elif kind == "run_moved":
+                open_links = max(0, open_links - 1)
+            elif kind == "run_continued":
+                open_links += 1
+            elif kind == "link_close":
+                open_links = max(0, open_links - 1)
+            elif kind == "restore_reconnected":
+                pending_upload = False
+            elif kind == "cmd":
+                cmd_str = str(ev.get("cmd") or "").strip()
+                verb = cmd_str.split(None, 1)[0] if cmd_str else ""
+                ok = isinstance(ev.get("reply"), dict) and ev["reply"].get("ok") is True
+                if verb in _MUTATING_CMD_VERBS:
+                    mutated = True
+                    downloaded_after_mutate = False
+                elif verb in ("upload", "uploadftp"):
+                    mutated = True
+                    pending_upload = True
+                    downloaded_after_mutate = False
+                elif verb == "download" and ok and mutated:
+                    downloaded_after_mutate = True
+        if open_links > 0:
+            return f"{log.parent.name} left an open camera link without link_close"
+        if pending_upload:
+            return f"{log.parent.name} uploaded a file without confirmed restore reconnection"
+        if mutated and not downloaded_after_mutate:
+            return f"{log.parent.name} mutated the camera without a clean post-action settings download"
+    return None
 
 
 def say(msg: str):
@@ -394,19 +469,26 @@ def main() -> int:
                 break
             say(f"== {i}/{len(steps)} {s.get('title', '')}")
             step_env = {**env, **{k: str(v) for k, v in s.get("env", {}).items()}}
+            step_started = time.time()
             rc = run_step(s, step_env, sys.stdout)
             if rc:
                 failed.append(i)
                 status = 1
                 marked = s.get(GO_ON) is True
-                say(f"   step {i} was killed by signal {killed_by(rc)}" if rc < 0 else f"   step {i} exited {rc}")
-                if marked and (rc < 0 or rc in NAMED):
-                    say(f"   {GO_ON} does not go past a step killed by a signal, nor one that exits 4, 5, 6, 7 or 8")
+                crashed = was_killed_or_crashed(rc)
+                if rc < 0:
+                    say(f"   step {i} was killed by signal {killed_by(rc)}")
+                elif crashed:
+                    say(f"   step {i} ended abnormally ({killed_by(rc)})")
+                else:
+                    say(f"   step {i} exited {rc}")
+                if marked and (crashed or rc in NAMED):
+                    say(f"   {GO_ON} does not go past a step killed or crashed, nor one that exits 4, 5, 6, 7 or 8")
                 if "upload" in s:
                     say("   the start file did not load: stopping the chain (its next steps need that state)")
                     unrestored = True
                     break
-                if rc < 0:
+                if crashed:
                     say("   it ran no restore of its own, so the camera may not be on its start file: stopping the "
                         "chain before another step changes it")
                     unrestored = True
@@ -443,6 +525,11 @@ def main() -> int:
                         "confirmed (its drive.jsonl keeps the question's frame); stopping the chain")
                     break
                 if marked:
+                    why_unrestored = step_left_unrestored_run(RUN_ROOT, step_started)
+                    if why_unrestored:
+                        say(f"   {GO_ON} stopped: {why_unrestored}; stopping the chain before another step changes it")
+                        unrestored = True
+                        break
                     say(f"   it is marked {GO_ON}: the chain goes on")
                     continue
                 say(f"   stopping the chain: a step that fails stops it before the next changes anything (a step marked "

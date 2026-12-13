@@ -577,7 +577,8 @@
       },
       "decimals": {
        "type": "integer",
-       "minimum": 0
+       "minimum": 0,
+       "maximum": 9
       }
      },
      "additionalProperties": false
@@ -802,10 +803,12 @@
      ],
      "properties": {
       "min_len": {
-       "type": "integer"
+       "type": "integer",
+       "minimum": 0
       },
       "max_len": {
-       "type": "integer"
+       "type": "integer",
+       "minimum": 0
       },
       "charset": {
        "type": "string"
@@ -817,45 +820,7 @@
      "description": "For a text record (the file-name prefix): its length and the characters it allows."
     },
     "inactive_when": {
-     "type": "object",
-     "additionalProperties": false,
-     "required": [
-      "record",
-      "values"
-     ],
-     "properties": {
-      "record": {
-       "type": "integer",
-       "minimum": 0,
-       "maximum": 65535
-      },
-      "index": {
-       "type": "integer",
-       "minimum": 0,
-       "maximum": 65535
-      },
-      "name": {
-       "type": "string"
-      },
-      "values": {
-       "type": "array",
-       "items": {
-        "type": "integer"
-       }
-      },
-      "except": {
-       "type": "array",
-       "items": {
-        "type": "integer"
-       }
-      },
-      "unlock": {
-       "type": "integer"
-      },
-      "unlock_label": {
-       "type": "string"
-      }
-     },
+     "$ref": "#/$defs/inactive_rule_strict",
      "description": "The camera greys this setting out while another record (record, optionally array index, named name) holds one of values, or any value but those in except; unlock and unlock_label are the value that turns the setting on again, where a proof found it."
     },
     "inactive_if": {
@@ -864,7 +829,6 @@
      "required": [
       "record",
       "name",
-      "values",
       "unlock",
       "unlock_label"
      ],
@@ -925,6 +889,34 @@
        "required": [
         "hdmi_device"
        ]
+      }
+     ],
+     "oneOf": [
+      {
+       "required": [
+        "values"
+       ],
+       "properties": {
+        "values": {
+         "minItems": 1
+        },
+        "except": {
+         "maxItems": 0
+        }
+       }
+      },
+      {
+       "required": [
+        "except"
+       ],
+       "properties": {
+        "except": {
+         "minItems": 1
+        },
+        "values": {
+         "maxItems": 0
+        }
+       }
       }
      ],
      "description": "Like inactive_when, but the rule holds only under a further condition the record alone does not say: in some shooting modes (family) or only with a device on the HDMI socket (hdmi_device), one or both. Its own key, so an editor that predates it ignores it whole and never shows its grey. The editor dims the row only where the condition is known to hold in the menu's view (never on hdmi_device) and says the condition beside the reason otherwise (camkit/grey_rules.py)."
@@ -1279,9 +1271,36 @@
    "required": [
     "record",
     "name",
-    "values",
     "unlock",
     "unlock_label"
+   ],
+   "oneOf": [
+    {
+     "required": [
+      "values"
+     ],
+     "properties": {
+      "values": {
+       "minItems": 1
+      },
+      "except": {
+       "maxItems": 0
+      }
+     }
+    },
+    {
+     "required": [
+      "except"
+     ],
+     "properties": {
+      "except": {
+       "minItems": 1
+      },
+      "values": {
+       "maxItems": 0
+      }
+     }
+    }
    ],
    "properties": {
     "record": {

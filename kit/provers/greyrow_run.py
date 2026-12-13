@@ -521,7 +521,7 @@ def sweep_options_for(blocker_path: list[str], explicit: str | None = None, run_
 
 
 def _blocker_settings_in_doc(doc: dict | None, blocker_path: list[str]) -> list[dict]:
-    """Return global non-live-mode settings matching `blocker_path`."""
+    """Return global non-live-mode settings matching `blocker_path`, excluding child/copy rows and preferring proved."""
     if not doc:
         return []
     want = [match.key(x) for x in blocker_path]
@@ -531,9 +531,12 @@ def _blocker_settings_in_doc(doc: dict | None, blocker_path: list[str]) -> list[
         key = str(st.get("key") or "")
         if not key.startswith("global:") or (live_key and key == live_key):
             continue
+        if st.get("under_option") or st.get("copy_of"):
+            continue
         row = st.get("row") or []
         if [match.key(str(x)) for x in row] == want:
             out.append(st)
+    out.sort(key=lambda st: 1 if (st.get("proved") or {}).get("evidence_tier") == "unverified" else 0)
     return out
 
 
@@ -554,10 +557,6 @@ def _decode_blocker_code(post_dat: Path | None, blocker_path: list[str], opt_lab
                     continue
                 val_map = {int(v): option_key(str(lab)) for v, lab in st.get("values") or ()}
                 if val in val_map and val_map[val] == want_opt:
-                    return int(val)
-            for st in candidates:
-                val = held_value(cs, st["key"])
-                if isinstance(val, int) and not isinstance(val, bool):
                     return int(val)
         except (OSError, ValueError):
             pass

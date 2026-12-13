@@ -171,13 +171,18 @@ It prints the model, firmware and lens (never the serial number), downloads the 
 `runs/<model>_fw<firmware>/kit2_identify/`, and prints the file's layout fingerprint and the camera's key ("this
 camera is ILCE-7M4_fw2.00"). Then one of three:
 
-- **KNOWN ... definition ..., model page ...:** this body and firmware are mapped. Read its model page in
-  `docs/models/` before going on.
+- **KNOWN ... definition ..., camera-verified** (with **model page ...**): this body and firmware are mapped. Read its
+  model page in `docs/models/` before going on. **Partly verified (mixed ...)** means some settings are proved and
+  others are unproved firmware-extracted stubs; **Draft (unverified ...)** means none have been proved on a camera yet
+  (prove before trusting).
 - **Same model, different layout** (a firmware update moved records: the old definition is a hint only), or
   **UNKNOWN layout** (a new model or firmware): after step 6, do the playbook's
   [section 16](REMAPPING_PLAYBOOK.md#16-new-model-first-day), "New model: first day", then come back for steps 7 to 9.
 
-When no known container block reads the file, identify.py prints a draft block: correct it into the camera's
+When a known container block already reads the file cleanly (`checksums ok`), `--init-camera` takes a second read-only
+download ~1.5 s later and scaffolds `data/<model>_fw<fw>/camera_<model>_fw<fw>.json` (`section_counts`, `file`, and
+live `volatile_records`) automatically (`--force` overwrites an existing camera file). When no known container block
+reads the file, identify.py prints a draft block: correct it into the camera's
 `data/<model>_fw<fw>/camera_<model>_fw<fw>.json` ("file"; [the container block](DATA_CONTRACTS.md#the-container-block-file))
 and run it again until the file reads and both checksums hold. `kit/tools/identify.py FILE.DAT` reads a saved file
 with no camera.

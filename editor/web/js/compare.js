@@ -82,7 +82,8 @@ function cmpRender(s, f) {
  *  longer shown, takes its columns with it (`prune_cols`). */
 function cmpSync(s) {
   const c = s.compare || { b: null, base: null, cols: [] };
-  const files = { a: s.file ? s.file.name : null, b: c.b ? c.b.name : null, base: c.base ? c.base.name : null };
+  const fid = (f) => (f ? `${f.opened ?? ""}:${f.name}` : null);
+  const files = { a: fid(s.file), b: fid(c.b), base: fid(c.base) };
   const was = cmp.files, t = view.target;
   const swapped = was && files.a && files.b && files.a === was.b && files.b === was.a;
   if (cmp.cols === null || !was) {
@@ -169,8 +170,8 @@ function cmpCsvPayload() {
 }
 
 async function cmpSaveAll() {
-  await downloadFile("a");
-  await downloadFile("b");
+  if (state && state.file) await downloadFile("a");
+  if (state && state.compare && state.compare.b) await downloadFile("b");
 }
 
 function cmpCanSave(f) {
@@ -263,7 +264,7 @@ function drawCompareBar(s, f) {
       const peer = (peers[src] || []).find((p) => p && p.name === x.name);
       return editFileLabel(x, peer);
     };
-    const badge = (b, src) => (!b ? [] : [firmwareBadge(b, who[src]), b.kind === "ok" ? null : describeButton(src, who[src])]);
+    const badge = (b, src) => (!b ? [] : [firmwareBadge(b, who[src]), b.describe_support ? describeButton(src, who[src]) : null]);
     const file = (x, src) => {
       if (!x) return [none()];
       const lbl = slotLabel(x, src);
@@ -914,7 +915,7 @@ function cmpRow(j, r, i) {
       : [c.text_full, otherSysNote, c.why, c.was !== undefined ? `was ${c.was || "(empty)"}` : null, sharedNote, c.editable ? "Click to change this value; right-click for more" : null].filter(Boolean).join("\n\n") || null;
     const span = el("span", { class: stored ? null : "weak", title }, c.text);
     if (c.text_full) span.dataset.full = c.text_full;
-    const td = el("td", { class: "cmp-v" + (c.edited ? " edited" : c.differs ? " diff" : "") + (c.editable ? " take" : ""), "data-c": String(ci), "data-ctl": "c" + ci },
+    const td = el("td", { class: "cmp-v" + (c.edited ? " edited" : c.differs ? " diff" : "") + (c.editable ? " take" : ""), "data-c": String(ci), "data-ctl": "c" + ci, "data-cell-key": r.key, "data-col": cmpColId(colMeta) },
       span, c.other_system ? el("span", { class: "cmp-sys-chip warn", title: otherSysNote }, c.other_system) : null);
     td.addEventListener("click", () => cmpSelectCursor(j, i));
     if (c.editable) {
@@ -1011,6 +1012,7 @@ async function cmpPick(j, r, ci, td) {
   const cellKey = (cell && cell.key) || r.key;
   const colTuple = cmpColTuple(c);
   cmpHideMenu();
+  if (typeof hideMyMenu === "function") hideMyMenu(false);
   if (!c || !c.editable || !cell || !cell.editable) return;
   const was = cmp.pick;
   cmpPickClose();
@@ -1018,17 +1020,25 @@ async function cmpPick(j, r, ci, td) {
   const rect = td ? td.getBoundingClientRect() : { left: 8, bottom: 80 };
   const box = el("div", { class: "cmp-picker", role: "dialog", "aria-label": `${r.name}, ${c.name}` });
   document.body.append(box);
-  cmp.pick = { box, key: cellKey, col: colTuple, name: c.name, x: rect.left, y: rect.bottom + 2, keys: keyboardFocus(), from: td, focused: false };
+  cmp.pick = { box, key: cellKey, mainKey: r.key, ci, col: colTuple, colId: cmpColId(c), name: c.name, x: rect.left, y: rect.bottom + 2, keys: keyboardFocus(), from: td, focused: false };
   placeAt(box, cmp.pick.x, cmp.pick.y);
   // its row stays shown while it is changed or reverted here, even once it no longer differs
   cmp.kept = r.key;
   await cmpPickRefresh();
 }
 
+let cmpPickSeq = 0;
+
 /** The picker drawn again from the setting as it is now; closed when the editor no longer offers it. */
 async function cmpPickRefresh() {
   const p = cmp.pick;
   if (!p) return;
+  if (!p.mem && cmp.last && Array.isArray(cmp.last.rows) && p.mainKey !== undefined && typeof p.ci === "number") {
+    const cr = cmp.last.rows.find((x) => x.key === p.mainKey);
+    const cell = cr && cr.cells && cr.cells[p.ci];
+    if (cell && cell.key) p.key = cell.key;
+  }
+  const seq = ++cmpPickSeq;
   let j;
   try {
     j = await api("compare_cell", {
@@ -1038,12 +1048,13 @@ async function cmpPickRefresh() {
       ...(p.col[2] ? { mode: p.col[2] } : {}),
     });
   } catch (e) {
+    if (seq !== cmpPickSeq) return;
     if (e instanceof CodeError) { lostAccess(e); return; }
     cmpPickClose();
     failed(e);
     return;
   }
-  if (cmp.pick !== p || !j || !j.row) return;
+  if (seq !== cmpPickSeq || cmp.pick !== p || !j || !j.row) return;
   const mark = focusMark(p.box);
   const row = drawRow({ ...j.row, col: p.col });
   // why a value is not in the choice, as the window's in-place choice says it: the values held back (hidden_words, in
@@ -1067,7 +1078,13 @@ function cmpPickClose() {
   if (!p) return;
   const inside = p.box.contains(document.activeElement);
   p.box.remove();
-  if (inside && p.from && document.contains(p.from)) p.from.focus({ preventScroll: true });
+  if (inside) {
+    if (p.from && document.contains(p.from)) p.from.focus({ preventScroll: true });
+    else if (p.colId) {
+      const again = document.querySelector(`#content td[data-cell-key="${CSS.escape(p.mainKey || p.key)}"][data-col="${CSS.escape(p.colId)}"]`);
+      if (again) again.focus({ preventScroll: true });
+    }
+  }
 }
 
 /** A change from the picker: "set" with the cell's column (its row stays shown where it was: `kept`), and a choice
@@ -1455,11 +1472,12 @@ async function cmpOpenInEdit(r, section, mode = null) {
   // the column's set where it keeps the setting, as the window opens it: one of file A's columns Compare shows (another
   // camera menu's memory set too, which the Editing row of the menu shown does not offer), or one the Editing row offers
   const keeps = !!mode || keptIn(r, section);
-  const known = ((cmp.last && cmp.last.cols) || []).some((c) => c.editable && c.section === section) || state.targets.some(([i]) => i === section);
+  const isFileA = (c) => (c.src ? c.src === "a" : !!c.editable);
+  const known = ((cmp.last && cmp.last.cols) || []).some((c) => isFileA(c) && c.section === section) || state.targets.some(([i]) => i === section);
   // one only the memories keep, asked for in a set that does not keep it: the first memory of file A among the columns
-  const memory = r.live === false ? ((cmp.last && cmp.last.cols) || []).find((c) => c.editable && c.section !== 0) : null;
+  const memory = r.live === false ? ((cmp.last && cmp.last.cols) || []).find((c) => isFileA(c) && c.section !== 0) : null;
   const target = keeps && known ? section : memory ? memory.section : 0;
-  const ci = ((cmp.last && cmp.last.cols) || []).findIndex((c) => c.editable && c.section === target);
+  const ci = ((cmp.last && cmp.last.cols) || []).findIndex((c) => isFileA(c) && c.section === target && (!mode || c.mode === mode));
   const edited = ci >= 0 ? (!!r.cells[ci] && r.cells[ci].edited) : (r.cells || []).some((cell) => !!cell.edited);
   if (view.only && !edited) {
     view.only = false;
@@ -1470,7 +1488,16 @@ async function cmpOpenInEdit(r, section, mode = null) {
   cmp.back = { page: "tab", q: "" };
   cmpSetMode("edit");
   // in the camera's menu Compare showed it in, its row there (`open_menu`, `open_key`)
-  await openSetting({ tab: r.tab, group: r.group, open_group: r.open_group, open_tab: r.open_tab, open_menu: mode || r.open_menu, open_key: r.open_key, key: r.key });
+  const modeCellKey = mode && mode !== r.open_menu && ci >= 0 && r.cells[ci] && r.cells[ci].key;
+  await openSetting({
+    tab: r.tab,
+    group: r.group,
+    open_group: r.open_group,
+    open_tab: r.open_tab,
+    open_sub: r.open_sub,
+    open_menu: mode || r.open_menu,
+    ...(mode && mode !== r.open_menu ? { key: modeCellKey || r.key } : { open_key: r.open_key, key: r.key }),
+  });
 }
 
 /** Whether Edit still shows what "Open in Edit" opened: that setting's tab, in that set. */
@@ -1505,7 +1532,7 @@ function cmpKey(e) {
     cmpPickClose();
     return true;
   }
-  if (view.mode !== "compare" || cmp.records || !state || !state.file) return false;
+  if (view.mode !== "compare" || cmp.records || !state || (!state.file && !(state.compare && state.compare.b))) return false;
   const a = document.activeElement;
   if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT" || a.isContentEditable)) return false;
   if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {

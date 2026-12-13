@@ -1227,7 +1227,7 @@ def test_a_page_scan_refuses_a_folder_holding_a_scan_of_no_mode_or_another(own_r
             scan_until_eyes(monkeypatch, *argv)
         said = str(e.value)
         assert "records no mode" in said and "Nothing was sent to the camera" in said and "new --run" in said
-        assert "kit/page_model.py --mode <Stills|Movie|S&Q> kit2_page_scan" in said
+        assert f"{kit_command('kit/page_model.py', '--mode')} <Stills|Movie|S&Q> kit2_page_scan" in said
     assert not (old / runner.SCAN_MODE_FILE).exists(), "the old scan is not labelled"
     (old / "scan_rekeyed.json").unlink()
     with pytest.raises(SystemExit, match="records no mode"):

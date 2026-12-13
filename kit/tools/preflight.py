@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -211,13 +212,43 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None, *, link_class=Link, input_fn=input, isatty_fn=None) -> int:
     ap = build_parser()
     a = ap.parse_args(argv)
-    run_root = paths.run_root(a.camera)
-    run = Run(a.run, root=run_root)
-    tty = sys.stdin.isatty() if isatty_fn is None else bool(isatty_fn())
+    run = None
     try:
-        with link_class(run) as link:
-            status = link.power_thermal_status()
-            transport = getattr(link, "connection", "") or ("usb" if "--usb" in getattr(link, "args", ()) else "network")
+        run_root = paths.run_root(a.camera)
+        run = Run(a.run, root=run_root)
+    except paths.NoCamera:
+        if a.camera is not None:
+            raise
+    tty = (sys.stdin.isatty() and sys.stdout.isatty()) if isatty_fn is None else bool(isatty_fn())
+    try:
+        if run is not None:
+            with link_class(run) as link:
+                status = link.power_thermal_status()
+                transport = getattr(link, "connection", "") or ("usb" if "--usb" in getattr(link, "args", ()) else "network")
+        else:
+            with tempfile.TemporaryDirectory(prefix="camset-preflight-") as tmp:
+                first = Run(a.run, root=Path(tmp))
+                with link_class(first) as link:
+                    cam = None
+                    if hasattr(link, "props"):
+                        props = {p["name"]: p for p in link.props()}
+                        model = str(props.get("ModelName", {}).get("text") or "")
+                        fw = str(props.get("SoftwareVersion", {}).get("text") or "")
+                        candidate = paths.key(model, fw)
+                        if paths.KEY.match(candidate):
+                            cam = candidate
+                    if cam:
+                        real_run = Run(a.run, root=paths.run_root(cam))
+                        ev_src = first.dir / "events.jsonl"
+                        if ev_src.exists():
+                            with open(real_run.dir / "events.jsonl", "a", encoding="utf-8", newline="\n") as f:
+                                f.write(ev_src.read_text(encoding="utf-8"))
+                        if hasattr(link, "use_run"):
+                            link.use_run(real_run)
+                    status = link.power_thermal_status()
+                    transport = getattr(link, "connection", "") or (
+                        "usb" if "--usb" in getattr(link, "args", ()) else "network"
+                    )
     except LinkError as e:
         print(f"preflight: could not reach camera: {e}", flush=True)
         return 1

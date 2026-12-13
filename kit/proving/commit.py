@@ -27,7 +27,7 @@ import re
 from typing import NamedTuple
 
 from camkit import ocr, safety
-from camkit.live import MENU_PAGES
+from camkit.live import MENU_PAGES, leave_notice
 
 from . import screens
 from .base import Failed
@@ -102,7 +102,9 @@ def after_ok(cam, name: str, *, back=None, page=None, info: bool = True, label=N
         else:
             notice = {"text": text, "frame": frame}
             say(f"   {'refused' if refused else 'notice after OK'}: {text[:90]!r}")
-        cam.press("menu")
+        leave_notice(cam)
+        if cam.read().kind in ("list", "sidelist", "dialog", "checklist", "buttons"):
+            cam.press("menu")
         return Outcome(REFUSED if refused else NOTICE_CLOSED, notice)
     if s.kind == "shooting":
         say("   the menu closed after OK")

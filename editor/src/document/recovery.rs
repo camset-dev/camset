@@ -43,6 +43,9 @@ pub struct Meta {
     /// When the journal was last written (local YYYYMMDD_HHMMSS) and how many edits it holds.
     pub time: String,
     pub edits: usize,
+    /// Which slot (`""` for File A, `"b"` for File B) held these edits.
+    #[serde(default)]
+    pub slot: String,
     /// The editor that wrote it (its process id): a journal of an editor still running is not offered to another.
     pub pid: u32,
 }

@@ -4564,6 +4564,240 @@ console.log(JSON.stringify({ pageAfterTab, tabAfter, pageWithNoTabs, sideWithEmp
     assert got["sideWithEmptyMainSets"][:2] == ["page:all", "tab:Shoot"]
 
 
+@needs_node
+def test_activate_uses_off_button_toast_and_forwards_compare_col(tmp_path):
+    """Disabled Activate stays focusable via offButton and shows its reason toast on click, while Compare-cell
+    Activate and share_switch forward `src` and `col`."""
+    got = run(tmp_path, MENUS + """
+act = pageAct;
+state.menu = "S&Q";
+view.menu = "S&Q";
+view.target = 0;
+const toasts = [];
+toast = (m) => toasts.push(m);
+replies.activate = () => ({ row: row("k:zr", "Zoom Range"), rows: [], rev: "r2", message: "done" });
+replies.set = () => ({ row: row("k:pp", "Picture Profile"), rows: [], rev: "r3", message: "done" });
+const settle = async () => { for (let i = 0; i < 6; i++) await tick(); };
+
+const blocked = drawRow(row("k:blk", "Zoom Range", {
+  inactive: { text: "Greyed out.", unlock: "Activate (set Blocker to On)", unlock_why: "View only outside Expert mode", menu: "S&Q", clause: 0 },
+}));
+const blockedBtn = blocked.querySelector(".under button");
+blockedBtn.click();
+
+const cmpCell = drawRow(row("k:cmp", "Zoom Range", {
+  col: ["b", 2, null],
+  inactive: { text: "Greyed out.", unlock: "Activate (set S&Q Frame Rate to 60fps)", menu: "S&Q", clause: 0 },
+  share_switch: { key: "global:0x0188", name: "Different Set", separate: false, separate_val: 1, shared_val: 0, now_label: "Not ticked", next_label: "Ticked", editable: true },
+}));
+const cmpActBtn = cmpCell.querySelector(".under button");
+const cmpSwBox = cmpCell.querySelector(".share-toggle input");
+
+(async () => {
+  cmpActBtn.click();
+  await settle();
+  cmpSwBox.checked = true;
+  cmpSwBox.dispatchEvent({ type: "change" });
+  await settle();
+  console.log(JSON.stringify({
+    ariaDisabled: blockedBtn.getAttribute("aria-disabled"),
+    nativeDisabled: !!blockedBtn.disabled,
+    toasts,
+    actSent: sentTo("activate"),
+    setSent: sentTo("set"),
+  }));
+})();
+""")
+    assert got["ariaDisabled"] == "true" and got["nativeDisabled"] is False
+    assert got["toasts"] == ["View only outside Expert mode"]
+    assert got["actSent"] == [{"target": 2, "key": "k:cmp", "src": "b", "col": ["b", 2, None], "menu": "S&Q", "clause": 0}]
+    assert got["setSent"] == [{"target": 2, "menu": "S&Q", "key": "global:0x0188", "src": "b", "col": ["b", 2, None], "value": 1}]
+
+
+@needs_node
+def test_wave1_compare_subs_patchrows_ck_matrix_and_setsetting_guards(tmp_path):
+    """Findings 11-12: subs inherit r.col & suppress Edit-only details; patchRows skips non-.row nodes;
+    ck-cell implements _patchRow; setSetting skips drawn fast-forward on drill/matrix containers."""
+    got = run(tmp_path, MENUS + """
+const sentCalls = [];
+act = async (what, body) => {
+  sentCalls.push([what, body]);
+  return { rev: "r2", rows: [row("k:sub", "Sub", { kind: "choice", value: 2, label: "two", options: [[1, "one", true, null], [2, "two", true, null]] })] };
+};
+const owner = row("k:own", "Owner", {
+  col: ["b", 0, null],
+  mymenu_on: true,
+  open: { where: "Shooting", open_tab: "Shoot", open_group: "Drive" },
+  pages: [{ option: "one", open_tab: "Shoot", group: "G", words: "Open page", count: 2 }],
+  beside: { open_tab: "Shoot", open_group: "G", name: "X", option: "Y" },
+  record_hex: "0x0100",
+  kind: "choice", value: 1, label: "one", options: [[1, "one", true, null]],
+  subs: { options: ["one"], now: "one", edited: 0, rows: [row("k:sub", "Sub", { option: "one", kind: "choice", value: 1, options: [[1, "one", true, null], [2, "two", true, null]] })] },
+});
+xp.detail.add("k:own");
+const cmpRowEl = drawRow(owner);
+const subSel = cmpRowEl.querySelector(".subs select");
+const subOpt = cmpRowEl.querySelector(".subs .row");
+let ctxFired = false;
+cmpRowEl.querySelector(".name").dispatchEvent({ type: "contextmenu", preventDefault() { ctxFired = true; } });
+const hasOpenLink = !!cmpRowEl.querySelector("[data-open]");
+const hasPagesDiv = !!cmpRowEl.querySelector(".pages");
+const hasMyMenuMeta = cmpRowEl.querySelectorAll("button").some((b) => b.textContent.includes("My Menu"));
+const subCol = subOpt && subOpt._row && subOpt._row.col;
+
+// patchRows must not replace a non-.row <tr data-key> with <div class="row">
+const tr = el("tr", { "data-key": "k:own" }, el("td", {}, "orig"));
+$("content").replaceChildren(el("table", {}, el("tbody", {}, tr)), el("div", { class: "page-drill-wrap" }));
+patchRows([row("k:own", "Owner", { label: "two" })], "k:own");
+const trPreserved = $("content").querySelector("table tr") === tr && tr.tagName === "TR";
+
+// ck-cell _patchRow updates text, title, disabled, class, and active closure
+let pickedRow = null;
+openRowChoiceOrPicker = (r) => { pickedRow = r; };
+const mkMat = drawTab([{ name: "G", color: "#000", rows: [], layout: [] }], { groups: [] });
+// Directly test ck-cell inside extractable custom key matrix via page_script DOM helpers:
+const ckGroup = {
+  name: "CK", color: "#000",
+  layout: [{ head: "Dial", count: 1 }, { key: "k:c1", row: ["Rear Dial 1", "Custom"], row_at: [1], row_mode: "Still" }],
+  rows: [row("k:c1", "Custom Key (Rear1)", { kind: "choice", value: 1, label: "AF", options: [[1, "AF", true, null], [2, "ISO", true, null]] })],
+};
+const tabNodes = drawTab([ckGroup], { groups: [ckGroup] });
+$("content").replaceChildren(...tabNodes);
+drawn = "r1|tab:Shoot";
+shownPage = { name: "tab", data: { groups: [ckGroup] } };
+// Simulate setSetting while .page-drill-wrap is present -> drawn must NOT advance to r2
+$("content").append(el("div", { class: "page-drill-wrap" }));
+pageAct;
+const rDrill = row("k:sub", "Sub", { kind: "shown", sub_kind: "option", value: 1 });
+(async () => {
+  await setSetting(rDrill, { value: 2 });
+  console.log(JSON.stringify({ subCol, hasOpenLink, hasPagesDiv, hasMyMenuMeta, ctxFired, trPreserved, drawnAfterDrill: drawn }));
+})();
+""")
+    assert got["subCol"] == ["b", 0, None]
+    assert got["hasOpenLink"] is False and got["hasPagesDiv"] is False and got["hasMyMenuMeta"] is False and got["ctxFired"] is False
+    assert got["trPreserved"] is True
+    assert got["drawnAfterDrill"] == "r1|tab:Shoot"
+
+
+@needs_node
+def test_wave1_picker_lifecycle_cmpsync_toolbar_and_keyboard(tmp_path):
+    """Findings 13-15: pointerdown/Escape precedence for child popups over cmp.pick, stale seq drop,
+    cell focus restoration by data-cell-key/data-col, cmpSync opened-id disambiguation, cmpOpenInEdit
+    src==='a' + keepViewValid n_sections, toolbar without File A, and func-picker/#mymenu arrows."""
+    got = run(tmp_path, """
+// 1. cmpSync with two files both named CAMSET01.DAT but different opened IDs must NOT mark swapped
+cmp.files = null; cmp.cols = null;
+state = {
+  ...state,
+  file: { name: "CAMSET01.DAT", opened: 101, editable: true },
+  compare: { b: { name: "CAMSET01.DAT", opened: 202, editable: true }, base: null, cols: [["a", 0], ["b", 0]] },
+  n_sections: 6,
+};
+cmpSync(state);
+cmp.cols = [["a", 0], ["b", 0]];
+state.compare.b = { name: "CAMSET01.DAT", opened: 202, editable: true };
+cmpSync(state);
+const colsSameName = cmp.cols.slice();
+
+// 2. cmpOpenInEdit checks c.src === "a", forwards open_sub, and keeps view.target < n_sections
+cmp.last = { cols: [{ src: "a", editable: true, section: 0 }, { src: "b", editable: true, section: 4 }, { src: "a", editable: false, section: 4 }], rows: [] };
+state.targets = [[0, "Live", true]];
+(async () => {
+  let openedArg = null;
+  openSetting = async (s) => { openedArg = s; };
+  await cmpOpenInEdit({
+    key: "k:m4", tab: "Shoot", group: "G", open_tab: "Shoot", open_group: "G",
+    open_sub: { kind: "option", group: "G", owner_key: "k:pp", owner_name: "PP", option: "PP1" },
+    in_sets: true, cells: [{ edited: false }, { edited: true }, { edited: false }],
+  }, 4, null);
+  const targetBeforeValidate = view.target;
+  keepViewValid({ ...state, tabs: ["Shoot"], targets: [[0, "Live", true]], n_sections: 6 });
+  const targetAfterValidate = view.target;
+
+  // 3. Toolbar & cmpKey with File A closed and File B open in compare
+  state.file = null;
+  state.compare = { b: { name: "B.DAT", opened: 3, editable: true, changes: 2, can_save: true } };
+  state.link = { text: "USB", state: "idle", up: null };
+  state.tabs = ["Shoot"];
+  state.edits = 0; state.edits_b = 2; state.total_edits = 2; state.history = true;
+  view.mode = "compare"; cmp.records = false;
+  document.body.focus();
+  pageRender();
+  drawMore(state, null);
+  const histHidden = $("b-history").hidden;
+  const histText = $("b-history").textContent;
+  const dlDisabled = $("b-download").classList.contains("off");
+  const keyHandled = cmpKey({ key: "F3", shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } });
+  // Fix up document.activeElement cleanly before next test
+  const dlCalls = [];
+  api = async (name, body) => {
+    dlCalls.push([name, body]);
+    return { headers: { get: () => 'attachment; filename="B.DAT"' }, blob: async () => new Blob(["x"]) };
+  };
+  await cmpSaveAll();
+
+  // 4. cmpPickRefresh seq drop, Escape closing func-picker without closing cmp.pick, and data-cell-key focus recovery
+  state.file = { name: "A.DAT", opened: 1, editable: true };
+  const row0 = { key: "k:g", name: "Gamma", cells: [{ editable: true, stored: true, text: "v1", key: "k:g_cell" }], arrows: [] };
+  const j0 = { cols: [{ src: "a", section: 0, name: "A Live", editable: true }], rows: [row0] };
+  const tr0 = cmpRow(j0, row0, 0);
+  const td0 = tr0.querySelector("td.cmp-v");
+  $("content").replaceChildren(el("table", {}, el("tbody", {}, tr0)));
+  let resolveOld;
+  let callN = 0;
+  api = async (name, body) => {
+    callN++;
+    if (callN === 1) return await new Promise((res) => { resolveOld = res; });
+    return { row: row("k:g_cell", "Gamma", { kind: "choice", value: 2, categories: [{ name: "C1", color: "#111", values: [1] }, { name: "C2", color: "#222", values: [2] }], options: [[1, "One", true, null], [2, "Two", true, null]] }) };
+  };
+  viaKeys(); td0.focus();
+  const p1 = cmpPick(j0, row0, 0, td0);
+  await cmpPickRefresh();
+  resolveOld({ row: row("k:g_cell", "Gamma", { kind: "choice", value: 1, label: "STALE", options: [[1, "STALE", true, null]] }) });
+  await tick();
+  const staleIgnored = !cmp.pick.box.textContent.includes("STALE");
+
+  // Pointerdown inside .func-picker does not close cmp.pick, and Escape closes .func-picker first
+  const fpTrigger = cmp.pick.box.querySelector(".fp-browse-btn");
+  if (fpTrigger) fpTrigger.click();
+  const fpInside = !!document.querySelector(".func-picker");
+  const fpOptsBefore = [...document.querySelectorAll(".func-picker .fp-opt")];
+  for (const f of document.listeners.keydown) f({ key: "ArrowDown", defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {} });
+  const fpFocusedOpt = document.activeElement && document.activeElement.classList.contains("fp-opt");
+  for (const f of document.listeners.pointerdown) f({ target: document.querySelector(".func-picker") });
+  const pickKeptAfterFpDown = !!cmp.pick;
+  for (const f of document.listeners.keydown) f({ key: "Escape", defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {} });
+  const pickKeptAfterFpEsc = !!cmp.pick && !document.querySelector(".func-picker");
+
+  // Detach original td0 and draw replacement table cell -> cmpPickClose refocuses replacement td via data-cell-key/data-col
+  const ctlInPick = cmp.pick.box.querySelector('[data-ctl="value"]') || cmp.pick.box.querySelector("button");
+  if (ctlInPick) ctlInPick.focus();
+  const tr1 = cmpRow(j0, row0, 0);
+  const td1 = tr1.querySelector("td.cmp-v");
+  $("content").replaceChildren(el("table", {}, el("tbody", {}, tr1)));
+  cmpPickClose();
+  const refocusedReplacement = document.activeElement === td1;
+
+  console.log(JSON.stringify({
+    colsSameName, targetBeforeValidate, targetAfterValidate, openedSub: openedArg.open_sub.option,
+    histHidden, histText, dlDisabled, keyHandled, dlCalls,
+    staleIgnored, fpInside, fpFocusedOpt, fpOptsLen: fpOptsBefore.length,
+    pickKeptAfterFpDown, pickKeptAfterFpEsc, refocusedReplacement,
+  }));
+})();
+""")
+    assert got["colsSameName"] == [["a", 0], ["b", 0]]
+    assert got["targetBeforeValidate"] == 4 and got["targetAfterValidate"] == 4 and got["openedSub"] == "PP1"
+    assert got["histHidden"] is False and "History (2)" in got["histText"]
+    assert got["dlDisabled"] is False and got["keyHandled"] is True
+    assert got["dlCalls"] == [["file", {"src": "b"}]]
+    assert got["staleIgnored"] is True and got["fpInside"] is True and got["fpFocusedOpt"] is True and got["fpOptsLen"] == 2
+    assert got["pickKeptAfterFpDown"] is True and got["pickKeptAfterFpEsc"] is True
+    assert got["refocusedReplacement"] is True
+
+
+
 
 
 

@@ -116,7 +116,7 @@ function keepViewValid(s) {
     view.page = "ftp";
     view.mode = "edit";
   }
-  if (!s.targets.some(([i]) => i === view.target)) view.target = 0;
+  if (!s.targets.some(([i]) => i === view.target) && !(cmp.from && cmp.from.target === view.target && view.target > 0 && (!s.n_sections || view.target < s.n_sections))) view.target = 0;
   if (view.page === "tab" && view.tab && !s.tabs.includes(view.tab)) Object.assign(view, menuPlace(view.tab));
   if ((view.page === "mymenu" && !s.my_menu) || (view.page === "memories" && !s.memories)) view.page = "main";
   if (!view.tab || !s.tabs.includes(view.tab)) view.tab = s.tabs[0] || null;
@@ -186,7 +186,7 @@ function render() {
   $("busy").hidden = !busy;
   greyOut($("b-undo"), s.can_undo ? "" : "There is no edit to undo.");
   greyOut($("b-redo"), s.can_redo ? "" : "There is nothing to redo: Redo puts back an edit that Undo took away.");
-  greyOut($("b-download"), f ? "" : "Read the camera or open a file first: there is nothing to download yet.");
+  greyOut($("b-download"), f || (view.mode === "compare" && cmpB) ? "" : "Read the camera or open a file first: there is nothing to download yet.");
 
   // the Editing row: the sets, the search, the file and its firmware
   $("bar2").hidden = !f;
@@ -394,8 +394,8 @@ function drawFile(f) {
     modelTag ? el("span", { class: "small weak", title: titleTip }, modelTag) : null,
     def ? el("span", { class: "small weak", title: def.tip }, def.text) : null,
     firmwareBadge(badge),
-    // Describe for support… for a firmware not checked; Edit anyway… / Edit draft anyway… open the unlock modal
-    f.badge && f.badge.kind !== "ok" ? describeButton("a") : null,
+    // Describe for support… for an unrecognised firmware; Edit anyway… / Edit draft anyway… open the unlock modal
+    f.badge && f.badge.describe_support ? describeButton("a") : null,
     f.edit_anyway ? editAnywayButton("a", f) : null,
     f.edit_draft ? editDraftButton("a", f) : (f.draft_editing ? draftEditingBadge() : null)].filter(Boolean));
 }
@@ -518,6 +518,7 @@ function drawSide() {
   if ($("side").dataset.key === key) return;
   $("side").dataset.key = key;
   const go = (page, tab) => () => {
+    cmpPickClose();
     view.page = page;
     view.sub = null;
     if (tab) view.tab = tab;
@@ -631,10 +632,13 @@ function drawMore(s, f) {
   $("b-recent-box").hidden = !recent.length;
   $("b-samples").hidden = !s.sample;
   $("b-csv").hidden = !f;
+  const cmpB = s.compare && s.compare.b;
+  const hasDoc = !!(f || cmpB);
+  const totalEdits = s.total_edits ?? ((s.edits || 0) + (s.edits_b || (cmpB && cmpB.changes) || 0));
   const hist = $("b-history");
-  hist.hidden = !f;
-  greyOut(hist, s.history || s.can_redo || s.edits ? "" : "No edits in this session yet: Edit history lists each one once it is made.");
-  setText(hist, s.edits ? `🕓 History (${s.edits})` : "🕓 History");
+  hist.hidden = !hasDoc;
+  greyOut(hist, s.history || s.can_redo || totalEdits ? "" : "No edits in this session yet: Edit history lists each one once it is made.");
+  setText(hist, totalEdits ? `🕓 History (${totalEdits})` : "🕓 History");
   const cam = s.camera && s.camera.button;
   // the camera button carries the link and its state; the link's own text only stands in without it
   $("link").hidden = !!cam;
@@ -860,7 +864,7 @@ function patchGroups(a, b) {
   if (boxes.length !== db.length) return false;
   const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
   for (let i = 0; i < db.length; i++) {
-    if (!same(da[i], db[i]) && boxes[i].querySelector(".fn-grid-wrap, .ck-panel, .ck-mode-wrap, .hold-matrix-wrap")) return false;
+    if (!same(da[i], db[i]) && boxes[i].querySelector(".fn-grid-wrap, .ck-panel, .ck-matrix, .ck-mode-wrap, .hold-matrix-wrap, .page-drill-wrap")) return false;
   }
   db.forEach((g, i) => {
     const d = boxes[i], was = da[i];
@@ -873,7 +877,7 @@ function patchGroups(a, b) {
       for (const node of d.querySelectorAll(`[data-key="${CSS.escape(r.key)}"]`)) {
         if (typeof node._patchRow === "function") node._patchRow(r);
         else if (node.tagName === "TD") swapNode(node, familyCell(r));
-        else redrawRow(node, r);
+        else if (node.classList && node.classList.contains("row")) redrawRow(node, r);
       }
     }
   });
@@ -897,7 +901,7 @@ function keepScroll() {
 
 /** The set a row shows and changes: the one it was drawn for (the My Menu page's rows are the live settings'), else
  *  the set the page edits. */
-const rowTarget = (r) => r.target ?? view.target;
+const rowTarget = (r) => r.target ?? (Array.isArray(r.col) ? r.col[1] : undefined) ?? view.target;
 
 /** The rows an answer carries: `rows`, or the one `row`. */
 const replyRows = (j) => (!j ? [] : Array.isArray(j.rows) ? j.rows.filter(Boolean) : j.row ? [j.row] : []);
@@ -905,12 +909,16 @@ const replyRows = (j) => (!j ? [] : Array.isArray(j.rows) ? j.rows.filter(Boolea
 /** Change a setting from its row, its Main tile or its Picture Profile cell. The rows the editor answers with are
  *  drawn in place at once, and the rest of the page follows when it is fetched again; a change the editor did not
  *  take puts the setting's real value back: the one the refusal carries, else the one shown before. */
+let setSeq = 0;
+
 function setSetting(r, body) {
   // from the compare's picker: the cell's column goes with it, and the compare, not a page of rows, shows the answer
   if (r.col) return cmpPickSet(r, body);
+  const seq = ++setSeq;
   // the rows the editor answers with are drawn as the page's camera menu shows them (`placed`)
   return act("set", { target: rowTarget(r), key: r.key, ...body }, null, {
     done: (j) => {
+      if (seq !== setSeq) return;
       xp.inlineCache.clear();
       const rows = replyRows(j);
       if (r.pages && r.pages.some((p) => p.drill) && "value" in body && rows[0]) {
@@ -924,12 +932,15 @@ function setSetting(r, body) {
       // the editor names every row the change touched (`rows`, those it greys out or brings back included) and the
       // new `rev`, so a tab or a search is left as it is now drawn: it is not fetched again for this change (each
       // group's head is drawn again for its count of edits)
-      if (typeof j.rev === "string" && Array.isArray(j.rows) && drawn && shownPage && (shownPage.name === "tab" || shownPage.name === "search") && !view.only) {
+      const skipFastForward = r.sub_kind || rows.some((x) => x.sub_kind)
+        || $("content").querySelector(".page-drill-wrap, .ck-panel, .ck-matrix, .fn-grid-wrap, .ck-mode-wrap, .hold-matrix-wrap");
+      if (!skipFastForward && typeof j.rev === "string" && Array.isArray(j.rows) && drawn && shownPage && (shownPage.name === "tab" || shownPage.name === "search") && !view.only) {
         drawn = [j.rev, ...drawn.split("|").slice(1)].join("|");
         for (const d of $("content").querySelectorAll("details.grp[data-group]")) if (d._group) d.querySelector(":scope > summary").replaceChildren(...groupHead(d._group));
       }
     },
     undo: (e) => {
+      if (seq !== setSeq) return;
       const b = (e && e.body) || {};
       const rows = replyRows(b);
       if (rows.length) patchRows(rows, r.key);
@@ -953,7 +964,7 @@ function patchRows(rows, asKey) {
         else if (node.classList.contains("tile")) swapNode(node, drawTile({ ...node._tile, edit: row, text: row.label, changed: row.changed }));
         else if (node.tagName === "TD") swapNode(node, familyCell({ ...row, cell_title: was.cell_title }));
         // a Main row is named by its tile
-        else redrawRow(node, was.caption ? { ...row, name: was.name, caption: was.caption, editable: was.editable && row.editable } : row);
+        else if (node.classList && node.classList.contains("row")) redrawRow(node, was.caption ? { ...row, name: was.name, caption: was.caption, editable: was.editable && row.editable } : row);
       }
     }
   });

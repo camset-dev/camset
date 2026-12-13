@@ -15,7 +15,7 @@ the download.
 """
 import hashlib
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from . import jsonl, paths
 
@@ -169,10 +169,11 @@ def _found(logged, root: Path) -> Path | None:
     that moved, or runs moved under their camera's folder)."""
     if not logged:
         return None
-    p = Path(logged)
+    norm = str(logged).replace("\\", "/")
+    p = Path(norm)
     if p.is_file():
         return p
-    parts = p.parts
+    parts = PurePosixPath(norm).parts
     if "runs" in parts:
         rest = parts[len(parts) - parts[::-1].index("runs"):]
         for tail in (rest, rest[1:] if rest and paths.KEY.match(rest[0]) else None):

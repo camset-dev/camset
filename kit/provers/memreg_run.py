@@ -1313,7 +1313,7 @@ def exposure_mode_lines(
         return [], []
     model = model_name or getattr(start_cs, "model", None) or ""
     filled_rid = FILLED_MARK[model][0] if model in FILLED_MARK else None
-    vol = camset.volatile(model) if model else set()
+    vol = camset.volatile(model, getattr(start_cs, "firmware", None)) if model else set()
 
     common_keys: set[tuple[int, int]] | None = None
     for cap in captures:
@@ -1465,8 +1465,17 @@ def prove_exposure_modes(a, doc: dict, allowance: str, profile=None) -> int:
         fam_kw = {"families": families} if len(families) != len(shootmode_run.FAMILIES) else {}
 
         mode_switch.open_menu(cam)
-        mode_switch.dial_by_menu(cam, cycle, model, say)
-        runner.close_screen(cam, link)
+        dial_in_model = (not model) or any(
+            match.key(str(r.get("label") or "")) == match.key(mode_switch.DIAL_ROW)
+            for pg in (model.values() if isinstance(model, dict) else model)
+            if isinstance(pg, dict)
+            for r in (pg.get("rows") or ())
+            if isinstance(r, dict)
+        )
+        if dial_in_model:
+            mode_switch.dial_by_menu(cam, cycle, model, say)
+            runner.close_screen(cam, link)
+            mode_switch.open_menu(cam)
 
         for code in modes:
             if (run.dir / "STOP").exists():

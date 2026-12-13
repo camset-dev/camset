@@ -127,10 +127,8 @@ def main():
         sys.exit("--closed needs --each and HDMI eyes (the OSD comes through the session)")
     run = Run("kit2_hdmi_watch")
     hdmi = OsdFeed(run) if a.eyes == "osd" else HdmiSource.from_config(run)
-    link = Link(run).open() if (a.link or a.download or a.eyes == "osd") and not a.closed else None
-    if a.eyes == "osd":
-        hdmi.attach(link)
-    hand = open(run.dir / "hand.jsonl", "a", encoding="utf-8", newline="\n") if a.each else None  # noqa: SIM115 (closed in the finally below)
+    link = None
+    hand = None
 
     def fetch(name):
         if not a.closed:
@@ -146,6 +144,10 @@ def main():
         return got
 
     try:
+        link = Link(run).open() if (a.link or a.download or a.eyes == "osd") and not a.closed else None
+        if a.eyes == "osd":
+            hdmi.attach(link)
+        hand = open(run.dir / "hand.jsonl", "a", encoding="utf-8", newline="\n") if a.each else None  # noqa: SIM115 (closed in the finally below)
         before = None
         if a.download:
             wait_for_shooting(hdmi, "the first settings download")

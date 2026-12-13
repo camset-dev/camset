@@ -3324,3 +3324,96 @@ def test_settle_probe_recommend_timing_and_write_config(tmp_path, monkeypatch):
     saved_after = json.loads(cfg.read_text(encoding="utf-8"))
     assert saved_after["timing"]["osd_lan"]["step_retry_pause"] == 0.5
     assert saved_after["timing"]["hdmi"]["press_hold_ms"] == 60
+
+
+def test_calibration_marquee_filtering_missing_config_stop_and_eyes_case(tmp_path, monkeypatch):
+    """Marquee-scroll gap filtering excludes delayed label scrolling, wired osd_lan keeps 0.25 s fast floor,
+    write_timing_config creates missing private/config.json, STOP aborts calibrate with EXIT_INCOMPLETE without writing,
+    CAMSET_EYES=OSD is case-insensitive, unattended catches malformed timing errors, and Link.press uses calibrated hold_ms."""
+    import json
+
+    import camkit
+    import runner
+    import settle_probe as P
+    import unattended
+    from camkit import link as link_mod
+    from camkit.runs import Run
+    from exit_status import EXIT_INCOMPLETE
+
+    # 1. Marquee scroll gaps > 0.40s (HDMI) and > 0.90s (OSD) excluded from spans/last
+    rec_hdmi = P.recommend_timing(
+        [{"key": "down", "first": 0.12, "last": 1.90, "changes": 4, "changes_at": [0.12, 0.25, 1.50, 1.90]}],
+        "hdmi",
+    )
+    assert rec_hdmi["measured"]["max_last"] == pytest.approx(0.25)
+    assert rec_hdmi["measured"]["max_span"] == pytest.approx(0.13)
+    assert rec_hdmi["timing"]["quiet"] == pytest.approx(0.23, abs=0.01)
+
+    rec_osd = P.recommend_timing(
+        [{"key": "down", "first": 0.35, "last": 2.10, "changes": 4, "changes_at": [0.35, 0.45, 1.60, 2.10]}],
+        "osd", connection="lan",
+    )
+    assert rec_osd["measured"]["max_last"] == pytest.approx(0.45)
+    assert rec_osd["measured"]["max_span"] == pytest.approx(0.10)
+    assert rec_osd["timing"]["quiet"] == pytest.approx(0.45, abs=0.01)
+
+    # Fast single-step wired LAN keeps 0.25s floor while osd_usb uses 0.75s
+    assert P.recommend_timing([{"key": "down", "first": 0.30, "last": 0.30, "changes": 1, "changes_at": [0.30]}], "osd", connection="lan")["timing"]["quiet"] == 0.25
+    assert P.recommend_timing([{"key": "down", "first": 0.30, "last": 0.30, "changes": 1, "changes_at": [0.30]}], "osd", connection="usb")["timing"]["quiet"] == 0.75
+
+    # 2. write_timing_config bootstraps missing config.json cleanly
+    new_cfg = tmp_path / "fresh" / "config.json"
+    monkeypatch.setattr(camkit, "CONFIG", new_cfg)
+    P.write_timing_config("osd_lan", {"quiet": 0.25, "late": 6.0, "step_retry_pause": 0.55, "press_hold_ms": 60})
+    created = json.loads(new_cfg.read_text(encoding="utf-8"))
+    assert created["timing"]["osd_lan"]["quiet"] == 0.25
+
+    # 3. Case-insensitive CAMSET_EYES + Link.press calibrated hold_ms
+    new_cfg.write_text(json.dumps({"eyes": "HDMI", "timing": {"hdmi_usb": {"press_hold_ms": 115}}}), encoding="utf-8")
+    monkeypatch.setenv("CAMSET_EYES", "OSD")
+    assert runner.current_eyes() == "osd"
+    monkeypatch.delenv("CAMSET_EYES", raising=False)
+    sent_press = []
+    lnk = link_mod.Link.__new__(link_mod.Link)
+    lnk.eyes = "hdmi"
+    lnk.connection = "usb"
+    lnk.opened = True
+    lnk.run = SimpleNamespace(log=lambda *a, **k: None)
+    lnk._must = lambda cmd, **kw: sent_press.append(cmd) or {"ok": True}
+    lnk.press("down", screen=SimpleNamespace(kind="menu"))
+    assert sent_press == ["press down 115"]
+
+    # 4. calibrate STOP aborts cleanly with EXIT_INCOMPLETE without writing config
+    monkeypatch.setattr(P, "Run", lambda name: Run(name, root=tmp_path))
+    monkeypatch.setattr(P, "eyes_from_config", lambda run: SimpleNamespace(name="hdmi"))
+
+    class DummySessionStop:
+        def __init__(self, *a, **k):
+            self.cam = SimpleNamespace(read=lambda: SimpleNamespace(kind="menu"))
+            self.link = SimpleNamespace(connection="lan")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(runner, "prover_session", DummySessionStop)
+    import camkit.live as live_mod
+    monkeypatch.setattr(live_mod, "menu_from_shooting", lambda *a, **k: None)
+    monkeypatch.setattr(P, "probe_presses", lambda *a, **k: [{"key": "down", "kind_before": "menu", "first": None, "last": None, "changes": 0}] * 6)
+    rc = P.main(["calibrate", "--write"])
+    assert rc == EXIT_INCOMPLETE
+    assert "hdmi" not in json.loads(new_cfg.read_text(encoding="utf-8")).get("timing", {})
+
+    # 5. unattended.build_plan handles malformed timing ValueError gracefully
+    bad_cfg = tmp_path / "bad_cfg.json"
+    bad_cfg.write_text(json.dumps({"eyes": "osd", "timing": {"osd_lan": {"quiet": 999.0}}}), encoding="utf-8")
+    monkeypatch.setattr(camkit, "CONFIG", bad_cfg)
+    cam_root = tmp_path / "runs" / "ILCE-TEST_fw1.00"
+    (cam_root / "kit2_page_scan").mkdir(parents=True)
+    plan = unattended.build_plan("ILCE-TEST_fw1.00", cam_root, eyes="osd")
+    assert plan["timing_calibrated"] is False

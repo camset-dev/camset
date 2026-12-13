@@ -181,11 +181,15 @@ def goto_disp_slot(cam, cycle, model, slot_info: dict, after_dl: bool = False) -
         raise RuntimeError(f"Expected {label!r}, got {lit!r} ({cam.frame.path.name})")
 
 
-def goto_disp_sub(cam, cycle, model, slot_info: dict, sub_label: str, after_dl: bool = False) -> None:
+def goto_disp_sub(cam, cycle, model, slot_info: dict, sub_label: str, after_dl: bool = False) -> bool:
+    """Navigate to DISP submenu/checklist `sub_label`; returns True if DISP opened directly as a checklist."""
     goto_disp_slot(cam, cycle, model, slot_info, after_dl=after_dl)
     cam.press("right")
-    if cam.read().kind != "submenu":
-        raise RuntimeError(f"Right on {slot_info['label']!r} opened {cam.read().kind} ({cam.frame.path.name})")
+    opened_kind = cam.read().kind
+    if opened_kind == "checklist" and cam.read().focus == "rows":
+        return True
+    if opened_kind != "submenu":
+        raise RuntimeError(f"Right on {slot_info['label']!r} opened {opened_kind} ({cam.frame.path.name})")
     if not nav.find_row(cam, sub_label):
         raise RuntimeError(f"Could not find {sub_label!r} in DISP submenu")
     cam.press("right")
@@ -194,6 +198,7 @@ def goto_disp_sub(cam, cycle, model, slot_info: dict, sub_label: str, after_dl: 
     hdr = text_all(cam)
     if sub_label.lower() not in hdr.lower():
         raise RuntimeError(f"Checklist header {hdr!r} does not name {sub_label!r} ({cam.frame.path.name})")
+    return False
 
 
 def catalog_items(cam) -> list[dict]:
@@ -480,7 +485,7 @@ def _custom_enter_or_exit(cam, run, seen_path: list[str], prev_dat: Path, prev_c
 
     Returns `(open_kind, open_frame, prev_dat, prev_cs, after_dl, greyed_or_blocked)`.
     """
-    seen = first_open.seen_record()
+    seen = first_open.seen_record(run.root.name)
     is_seen = seen.seen(seen_path)
     if not is_seen:
         why_cards = cards_statement_refused(PROG)
@@ -740,7 +745,8 @@ def run_disp(a) -> int:
     nav.CYCLE, nav.MODEL = cycle, model
     slots = find_disp_slots(model)
     if not slots:
-        sys.exit("disp_run: no DISP row found in page model")
+        print("disp_run: no DISP row found in page model; skipping", flush=True)
+        return 0
     if a.slots is not None:
         want = set(a.slots)
         slots = [sl for sl in slots if sl["slot"] in want]
@@ -759,13 +765,74 @@ def run_disp(a) -> int:
             try:
                 with open(proof_path, "a", encoding="utf-8", newline="\n") as out:
                     for slot_info in slots:
+                        direct_only = False
                         for sub_label in a.screens:
+                            if direct_only:
+                                print(f"  skipping {sub_label!r} on slot {slot_info['slot']}: DISP opened directly as a checklist",
+                                      flush=True)
+                                continue
                             nav.QUIET_SHOOTING = (slot_info["slot"] > 0 or sub_label == "Monitor")
                             print(f"\n=== DISP slot {slot_info['slot']} ({slot_info['label']}) > {sub_label} ===",
                                   flush=True)
                             try:
-                                goto_disp_sub(cam, cycle, model, slot_info, sub_label, after_dl=after_dl)
-                                after_dl = False
+                                seen = first_open.seen_record(run.root.name)
+                                disp_path = _safety_path(slot_info, sub_label)
+                                disp_first = not seen.seen(disp_path)
+                                if disp_first:
+                                    unseen_path = disp_path if seen.seen(disp_path[:1]) else disp_path[:1]
+                                    why_cards = cards_statement_refused(PROG)
+                                    if seen.skips(unseen_path, why_cards) or seen.skips(disp_path, why_cards):
+                                        raise RuntimeError(
+                                            f"{first_open.UNSEEN} for {' > '.join(disp_path)!r}: "
+                                            f"{why_cards or 'previous first open failed'}"
+                                        )
+                                    runs.mark_restore_by_hand(
+                                        run.root,
+                                        run.dir.name,
+                                        prev_dat,
+                                        f"first open of {' > '.join(disp_path)!r} may drop the link or change settings",
+                                    )
+                                    first_open.failed_look(
+                                        run.root.name, run.dir.name, disp_path, "not_reached", note=first_open.PENDING
+                                    )
+                                try:
+                                    is_direct = goto_disp_sub(cam, cycle, model, slot_info, sub_label, after_dl=after_dl)
+                                    after_dl = False
+                                except Exception:
+                                    if disp_first:
+                                        first_open.failed_look(run.root.name, run.dir.name, disp_path, "acted")
+                                    raise
+                                if is_direct:
+                                    direct_only = True
+                                if disp_first:
+                                    _exit_menu_layers(cam)
+                                    chk_dat = dl_retry(link, f"disp-firstopen-{_slug(sub_label)}")
+                                    done_at = time.monotonic()
+                                    ch = camset.diff(prev_cs, camset.read(chk_dat))
+                                    if ch:
+                                        first_open.failed_look(
+                                            run.root.name,
+                                            run.dir.name,
+                                            disp_path,
+                                            "changed",
+                                            records=[c.key for c in ch],
+                                        )
+                                        raise RuntimeError(
+                                            f"First open of {' > '.join(disp_path)!r} changed records: "
+                                            f"{[c.key for c in ch]}"
+                                        )
+                                    runs.clear_restore_by_hand(run.root)
+                                    coverage.append_look(run.root.name, {
+                                        "t": coverage.now(), "run": run.dir.name, "kit": coverage.kit_commit(),
+                                        "by": "prove", "path": [str(x) for x in disp_path], "option": None,
+                                        "did": "open", "screen": "checklist", "result": "no_change",
+                                        "records_changed": [],
+                                    })
+                                    prev_dat = chk_dat
+                                    prev_cs = camset.read(chk_dat)
+                                    nav.after_download(cam, done_at)
+                                    goto_disp_sub(cam, cycle, model, slot_info, sub_label, after_dl=True)
+                                    after_dl = False
                             except Exception as e:
                                 print(f"  skipping {sub_label!r} on slot {slot_info['slot']}: {e}", flush=True)
                                 ensure_menu(cam)

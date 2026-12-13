@@ -14,6 +14,7 @@ import pytest
 import camkit
 from camkit import vlm
 from camkit.runs import Run
+from camkit.start import kit_command
 
 
 def server(said: dict, sent: list):
@@ -157,7 +158,7 @@ def test_no_reader_answering_stops_the_run_naming_each_and_what_to_do(world):
     assert "  'vllm' (second reader): did not answer right: no answer within 25 s (timed out)\n" in said
     assert ("  'omlx' (third reader): did not answer right: HTTP 507 Insufficient Storage: Insufficient Storage: the "
             "model needs more memory than is free\n") in said
-    assert "kit/tools/reader_check.py" in said and "127.0.0.1" not in said
+    assert kit_command("kit/tools/reader_check.py") in said and "127.0.0.1" not in said
     assert vlm._CHECKED is None                                  # asked again next time, nothing remembered
 
 

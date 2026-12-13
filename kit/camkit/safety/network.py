@@ -162,15 +162,15 @@ def _network_decisions(scope) -> tuple:
                 refusals.append(f"{where} ({day}): its \"options\" name {row!r}, a row it does not name in \"rows\"")
             elif not isinstance(opts, list) or not opts or not all(isinstance(o, str) and _pkg().plain(o) for o in opts):
                 refusals.append(f"{where} ({day}): its \"options\" for {row!r} are not a list of option names")
-            elif any(option_refused(o) for o in opts):
-                bad = next(o for o in opts if option_refused(o))
-                refusals.append(f"{where} ({day}): its \"options\" for {row!r} name {bad!r}: {option_refused(bad)}")
             elif address_screen(row):
                 refusals.append(f"{where} ({day}): its \"options\" name {row!r}, an address screen, which has no "
                                 "option to choose")
             elif never_choose(row):
                 refusals.append(f"{where} ({day}): its \"options\" name {row!r}: {never_choose(row)} (the choice drops "
                                 "the link, starts a connection or a pairing, or changes what no file puts back)")
+            elif any(option_refused(o) for o in opts):
+                bad = next(o for o in opts if option_refused(o))
+                refusals.append(f"{where} ({day}): its \"options\" for {row!r} name {bad!r}: {option_refused(bad)}")
             elif row.strip() in accepted:
                 have = options.setdefault(row.strip(), [])
                 have += [o.strip() for o in opts if _pkg().plain(o) not in {_pkg().plain(x) for x in have}]
@@ -590,6 +590,7 @@ def look_refused(key, lit, row: str, options=()) -> str:
 # device's name, an address. Every pattern of _IDENTITY, _CREDENTIALS and _ADDRESS_SCREENS, and these words besides
 _IDENTITY_SCREEN = [r"pairing", r"paired", r"ssid", r"access point", r"device name", r"dev[il1|!]ce\s?addr",
                     r"mac\s?addr", r"ip\s?addr", r"password", r"pass\s?key", r"\bpw\b", r"\bwps\b", r"\bpin\b",
+                    r"smartphone connect", r"smartphone regist",
                     r"searching", r"awaiting\s?connect", r"connecting", r"connected to", r"connect\s?to\b", r"user\s?name",
                     r"account", r"server"]
 _IDENTITY_SCREEN_RE = _Rx(_IDENTITY_SCREEN + _IDENTITY + _CREDENTIALS + _ADDRESS_SCREENS)

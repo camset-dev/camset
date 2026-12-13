@@ -93,8 +93,7 @@ pub(crate) fn plain_path(p: &Path) -> PathBuf {
 /// This user's home folder (empty when the system names none): %USERPROFILE% on Windows, where $HOME, when it is set
 /// at all, is a Unix shell's (Git Bash's, MSYS2's) and may be spelled its way (/c/Users/you); $HOME elsewhere.
 pub(crate) fn home_folder() -> PathBuf {
-    let names = if cfg!(windows) { ["USERPROFILE", "HOME"] } else { ["HOME", "USERPROFILE"] };
-    names.into_iter().filter_map(std::env::var_os).find(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_default()
+    camset_editor::schema::home_dir().unwrap_or_default()
 }
 
 /// Make one of the editor's own folders (the preferences folder, ~/.config/camset) and its parents, and keep it readable
@@ -174,9 +173,9 @@ pub(crate) fn keep_copy(dir: &Path, path: &Path, bytes: &[u8]) -> std::io::Resul
     }
     let stem: String = path.file_stem().unwrap_or_default().to_string_lossy().chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').take(40).collect();
-    std::fs::create_dir_all(dir)?;
+    private_dir(dir)?;
     let copy = dir.join(format!("{stem}_{hash}.DAT"));
-    write_atomic(&copy, bytes)?;
+    write_private_bytes(&copy, bytes)?;
     Ok(copy)
 }
 
@@ -214,7 +213,7 @@ pub(crate) fn write_atomic(p: &Path, bytes: &[u8]) -> std::io::Result<()> {
 pub(crate) fn write_private_bytes(p: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     if let Some(parent) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
-        std::fs::create_dir_all(parent)?;
+        private_dir(parent)?;
     }
     let (tmp, mut file) = (0..100).find_map(|_| {
         let tmp = p.with_file_name(part_name(p));

@@ -10,6 +10,7 @@ import numpy as np
 
 from camkit import camset, ocr, safety, screen
 from camkit.frames import load
+from camkit.live import leave_notice
 from camkit.vlm import PROMPTS
 from runner import changes_of
 
@@ -348,7 +349,9 @@ def prove_fields_row(cam, link, run, job, base_path: Path, out, top=None) -> Pat
                 raise Failed(f"{name}: after OK a confirmation came up ({why}; {cam.frame.path.name})")
             notice = {"text": text_n, "frame": cam.frame.path.name}
             print(f"   notice after OK: {text_n[:90]!r}", flush=True)
-            cam.press("menu")
+            leave_notice(cam)
+            if cam.read().kind == "fields":
+                cam.press("menu")
         elif s.kind != "shooting" and not same_place(place(cam), row_place):
             raise Failed(f"{name}: after OK the screen is {s.kind} ({cam.frame.path.name}), not the row")
         return notice

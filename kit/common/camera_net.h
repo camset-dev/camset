@@ -24,6 +24,17 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <iphlpapi.h>   // SendARP, for neighbourMac
+#include <windows.h>
+#include <aclapi.h>
+#include <fcntl.h>
+#include <io.h>
+#include <process.h>
+#include <sddl.h>
+#include <share.h>
+#include <sys/stat.h>
+#ifdef _MSC_VER
+#pragma comment(lib, "advapi32.lib")
+#endif
 #else
 #include <arpa/inet.h>
 #include <cerrno>
@@ -34,6 +45,7 @@
 #include <unistd.h>
 #endif
 
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cstddef>
@@ -294,14 +306,37 @@ inline std::filesystem::path envPath(const wchar_t* name) {
 }
 #endif
 
+// Overwrite string contents before releasing so credentials/secrets are not left in freed heap memory.
+inline void wipeString(std::string* s) {
+    if (!s) return;
+    if (!s->empty()) {
+        volatile char* p = &(*s)[0];
+        for (size_t i = 0; i < s->size(); ++i) p[i] = '\0';
+        std::atomic_signal_fence(std::memory_order_seq_cst);
+    }
+    s->clear();
+}
+
+inline void wipeString(std::string& s) {
+    wipeString(&s);
+}
+
 inline std::filesystem::path homeDir() {
 #ifdef _WIN32
-    std::filesystem::path h = envPath(L"HOME");
-    return h.empty() ? envPath(L"USERPROFILE") : h;
+    auto pick = [](const wchar_t* name) -> std::filesystem::path {
+        const std::filesystem::path p = envPath(name);
+        const std::string t = trimmed(p.u8string());
+        return t.empty() ? std::filesystem::path() : std::filesystem::u8path(t);
+    };
+    std::filesystem::path h = pick(L"USERPROFILE");
+    if (h.empty()) h = pick(L"HOME");
 #else
-    const char* h = std::getenv("HOME");
-    return h ? std::filesystem::path(h) : std::filesystem::path();
+    const char* raw = std::getenv("HOME");
+    const std::string t = raw ? trimmed(std::string(raw)) : std::string();
+    std::filesystem::path h = t.empty() ? std::filesystem::path() : std::filesystem::u8path(t);
 #endif
+    if (h.empty() || !h.is_absolute()) return {};
+    return h;
 }
 
 // The folder that keeps the credentials file (network.json) and the cameras this computer trusts
@@ -405,11 +440,30 @@ inline bool value(const std::string& s, size_t& i, const std::string& path, std:
 
 // from: "camera" (its own entry), "default", or "" (none). under: for "camera", the MAC address it was found under
 // (chooseLogin): "sdk_mac", "neighbour_mac" or "CAMSET_MAC".
-struct Login { std::string user, password, from, under; };
+struct Login {
+    std::string user, password, from, under;
+    Login() = default;
+    Login(std::string u, std::string pw, std::string f, std::string un)
+        : user(std::move(u)), password(std::move(pw)), from(std::move(f)), under(std::move(un)) {}
+    Login(const Login&) = default;
+    Login& operator=(const Login&) = default;
+    Login(Login&&) = default;
+    Login& operator=(Login&&) = default;
+    ~Login() {
+        wipeString(user);
+        wipeString(password);
+    }
+};
 
 // The login for the camera with this MAC address: its own entry under "cameras", else the default pair.
 inline Login pickLogin(const std::string& text, const std::string& mac) {
     std::map<std::string, std::string> f;
+    struct MapWiper {
+        std::map<std::string, std::string>& m;
+        ~MapWiper() {
+            for (auto& kv : m) wipeString(kv.second);
+        }
+    } wipeGuard{f};
     size_t i = 0;
     creds::value(text, i, "", f);
     if (const std::string want = macKey(mac); !want.empty())
@@ -439,14 +493,49 @@ inline Login chooseLogin(const std::string& text, const std::string& sdkMac, con
 }
 
 // ---------- the credentials file must be private ----------
-// True when other users of this computer may read or change the file (any group or others permission bit), as ssh
-// refuses a private key others can read: the helpers then refuse to use it and say how to make it private. False when
-// there is no file. Windows: not checked (false); the file sits in the user's own profile folder, whose access list
-// keeps other users out.
+// True when other users of this computer may read or change the file (any group or others permission bit on POSIX, or
+// an explicit broad DACL entry on Windows for Everyone, Users, Authenticated Users, or Guests). False when there is no file.
 inline bool openToOthers(const std::filesystem::path& p) {
 #ifdef _WIN32
-    (void)p;
-    return false;
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    if (!fs::exists(p, ec) || ec) return false;
+    PACL dacl = nullptr;
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    const DWORD rc = GetNamedSecurityInfoW(
+        p.c_str(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
+        nullptr, nullptr, &dacl, nullptr, &sd);
+    if (rc != ERROR_SUCCESS) {
+        if (sd) LocalFree(sd);
+        return false;
+    }
+    auto isBroadSid = [](WELL_KNOWN_SID_TYPE kind, PSID sid) -> bool {
+        BYTE buf[SECURITY_MAX_SID_SIZE];
+        DWORD sz = sizeof(buf);
+        return CreateWellKnownSid(kind, nullptr, buf, &sz) && EqualSid(sid, buf);
+    };
+    bool open = false;
+    if (dacl) {
+        ACL_SIZE_INFORMATION info{};
+        if (GetAclInformation(dacl, &info, sizeof(info), AclSizeInformation)) {
+            for (DWORD i = 0; i < info.AceCount && !open; ++i) {
+                LPVOID rawAce = nullptr;
+                if (!GetAce(dacl, i, &rawAce) || !rawAce) continue;
+                auto* hdr = static_cast<PACE_HEADER>(rawAce);
+                if (hdr->AceType != ACCESS_ALLOWED_ACE_TYPE) continue;
+                if (hdr->AceFlags & INHERIT_ONLY_ACE) continue;
+                auto* ace = static_cast<PACCESS_ALLOWED_ACE>(rawAce);
+                if (ace->Mask == 0) continue;
+                PSID sid = reinterpret_cast<PSID>(&ace->SidStart);
+                if (isBroadSid(WinWorldSid, sid) || isBroadSid(WinBuiltinUsersSid, sid) ||
+                    isBroadSid(WinAuthenticatedUserSid, sid) || isBroadSid(WinBuiltinGuestsSid, sid)) {
+                    open = true;
+                }
+            }
+        }
+    }
+    if (sd) LocalFree(sd);
+    return open;
 #else
     namespace fs = std::filesystem;
     std::error_code ec;
@@ -476,6 +565,12 @@ struct Credentials {
     std::filesystem::path file;
     std::string text;
     bool open = false;
+    Credentials() = default;
+    Credentials(const Credentials&) = default;
+    Credentials& operator=(const Credentials&) = default;
+    Credentials(Credentials&&) = default;
+    Credentials& operator=(Credentials&&) = default;
+    ~Credentials() { wipeString(text); }
 };
 
 inline Credentials readCredentials(const std::filesystem::path& dir) {
@@ -634,8 +729,9 @@ inline void trustCamera(Trusted& t, const std::string& fp, const std::vector<std
     if (!address.empty()) t.byAddress[address] = fp;
 }
 
-// Write a file whole, readable by this user only (mode 600 before anything is written into it), through a temporary
-// file beside it that is renamed over it, so a crash never leaves half a file. A missing folder is made, mode 700.
+// Write a file whole, readable by this user only (mode 600 / owner-only DACL before anything is written into it),
+// through a unique temporary file beside it that is renamed over it, so a crash never leaves half a file. A missing
+// folder is made, mode 700.
 inline bool writePrivateFile(const std::filesystem::path& p, const std::string& text) {
     namespace fs = std::filesystem;
     std::error_code ec;
@@ -644,19 +740,118 @@ inline bool writePrivateFile(const std::filesystem::path& p, const std::string& 
         fs::create_directories(dir, ec);
         fs::permissions(dir, fs::perms::owner_all, fs::perm_options::replace, ec);
     }
-    const fs::path tmp = dir / fs::u8path("." + p.filename().u8string() + ".part");
+    static std::atomic<unsigned long> seq{0};
+    const unsigned long n = ++seq;
+#ifdef _WIN32
+    const long pid = static_cast<long>(_getpid());
+#else
+    const long pid = static_cast<long>(::getpid());
+#endif
+    const fs::path tmp =
+        dir / fs::u8path("." + p.filename().u8string() + ".part." + std::to_string(pid) + "." + std::to_string(n));
+#ifdef _WIN32
+    HANDLE h = INVALID_HANDLE_VALUE;
     {
-        std::ofstream make(tmp, std::ios::binary | std::ios::trunc);
-        if (!make) return false;
+        HANDLE tok = nullptr;
+        if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok)) return false;
+        DWORD need = 0;
+        GetTokenInformation(tok, TokenUser, nullptr, 0, &need);
+        std::vector<BYTE> tokBuf(need > 0 ? need : 1);
+        if (need == 0 || !GetTokenInformation(tok, TokenUser, tokBuf.data(), need, &need)) {
+            CloseHandle(tok);
+            return false;
+        }
+        CloseHandle(tok);
+
+        BYTE sysSid[SECURITY_MAX_SID_SIZE], adminSid[SECURITY_MAX_SID_SIZE];
+        DWORD sysSz = sizeof(sysSid), adminSz = sizeof(adminSid);
+        EXPLICIT_ACCESSW ea[3]{};
+        auto* tu = reinterpret_cast<PTOKEN_USER>(tokBuf.data());
+        auto setEa = [](EXPLICIT_ACCESSW& out, PSID sid) {
+            out.grfAccessPermissions = GENERIC_ALL;
+            out.grfAccessMode = SET_ACCESS;
+            out.grfInheritance = NO_INHERITANCE;
+            out.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+            out.Trustee.TrusteeType = TRUSTEE_IS_UNKNOWN;
+            out.Trustee.ptstrName = reinterpret_cast<LPWSTR>(sid);
+        };
+        setEa(ea[0], tu->User.Sid);
+        DWORD cnt = 1;
+        if (CreateWellKnownSid(WinLocalSystemSid, nullptr, sysSid, &sysSz)) setEa(ea[cnt++], sysSid);
+        if (CreateWellKnownSid(WinBuiltinAdministratorsSid, nullptr, adminSid, &adminSz)) setEa(ea[cnt++], adminSid);
+
+        PACL newDacl = nullptr;
+        if (SetEntriesInAclW(cnt, ea, nullptr, &newDacl) != ERROR_SUCCESS || !newDacl) {
+            return false;
+        }
+        SECURITY_DESCRIPTOR sd{};
+        SECURITY_ATTRIBUTES sa{};
+        sa.nLength = sizeof(sa);
+        sa.lpSecurityDescriptor = &sd;
+        sa.bInheritHandle = FALSE;
+        if (InitializeSecurityDescriptor(&sd, SECURITY_DESCRIPTOR_REVISION) &&
+            SetSecurityDescriptorDacl(&sd, TRUE, newDacl, FALSE)) {
+            h = CreateFileW(tmp.c_str(), GENERIC_WRITE | WRITE_DAC, 0, &sa, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (h != INVALID_HANDLE_VALUE) {
+                if (SetSecurityInfo(h, SE_FILE_OBJECT,
+                                    DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                                    nullptr, nullptr, newDacl, nullptr) != ERROR_SUCCESS) {
+                    CloseHandle(h);
+                    h = INVALID_HANDLE_VALUE;
+                    std::error_code ignored;
+                    fs::remove(tmp, ignored);
+                }
+            }
+        }
+        LocalFree(newDacl);
     }
-    fs::permissions(tmp, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::replace, ec);
-    bool ok = !ec;
+    if (h == INVALID_HANDLE_VALUE) return false;
+    bool ok = true;
+    size_t off = 0;
+    while (off < text.size()) {
+        const DWORD chunk = static_cast<DWORD>((std::min)(text.size() - off, static_cast<size_t>(1u << 20)));
+        DWORD written = 0;
+        if (!WriteFile(h, text.data() + off, chunk, &written, nullptr) || written == 0) {
+            ok = false;
+            break;
+        }
+        off += static_cast<size_t>(written);
+    }
+    if (!CloseHandle(h)) ok = false;
     if (ok) {
-        std::ofstream o(tmp, std::ios::binary | std::ios::trunc);
-        o << text;
-        o.flush();
-        ok = o.good();
+        bool moved = false;
+        for (int attempt = 0; attempt < 5; ++attempt) {
+            if (MoveFileExW(tmp.c_str(), p.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+                moved = true;
+                break;
+            }
+            const DWORD err = GetLastError();
+            if (err != ERROR_SHARING_VIOLATION && err != ERROR_ACCESS_DENIED) break;
+            Sleep(15);
+        }
+        ok = moved;
     }
+    if (!ok) {
+        std::error_code ignored;
+        fs::remove(tmp, ignored);
+        return false;
+    }
+    return true;
+#else
+    const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+    if (fd < 0) return false;
+    bool ok = true;
+    size_t off = 0;
+    while (off < text.size()) {
+        const ssize_t w = ::write(fd, text.data() + off, text.size() - off);
+        if (w <= 0) {
+            if (w < 0 && errno == EINTR) continue;
+            ok = false;
+            break;
+        }
+        off += static_cast<size_t>(w);
+    }
+    if (::close(fd) != 0) ok = false;
     if (ok) fs::rename(tmp, p, ec);
     if (!ok || ec) {
         std::error_code ignored;
@@ -664,6 +859,7 @@ inline bool writePrivateFile(const std::filesystem::path& p, const std::string& 
         return false;
     }
     return true;
+#endif
 }
 
 // Keep `fp` for the camera just connected to (trustCamera) in `file`, written whole and private; false when it could

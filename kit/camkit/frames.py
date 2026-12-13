@@ -12,6 +12,7 @@ unexpected change is confirmed by a second frame.
 """
 import atexit
 import contextlib
+import locale
 import math
 import os
 import re
@@ -21,6 +22,7 @@ import sys
 import tempfile
 import threading
 import time
+import weakref
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
@@ -67,9 +69,14 @@ def load(path: Path, source="file") -> Frame:
         img = opened.convert("RGBA") if opened.mode in ("RGBA", "LA", "P") else opened.convert("RGB")
     if img.mode == "RGBA":
         img = Image.alpha_composite(Image.new("RGBA", img.size, (0, 0, 0, 255)), img).convert("RGB")
+    w, h = img.size
+    if source == "osd":
+        long_edge, short_edge = max(w, h), min(w, h)
+        if short_edge <= 0 or abs(long_edge / short_edge - 4 / 3) > 0.05:
+            raise RuntimeError(f"unsupported OSD frame size {w}x{h} (expected ~4:3)")
     native = None
     if img.size != (W, H):
-        if img.size == (H, W):
+        if w < h:
             native = np.asarray(img)
         img = img.resize((W, H), Image.LANCZOS)
     return Frame(np.asarray(img), time.monotonic(), Path(path), source, native=native)
@@ -78,11 +85,14 @@ def load(path: Path, source="file") -> Frame:
 def upright_image(f, k: int) -> np.ndarray:
     """Return the portrait (480x640, numpy shape (640, 480, 3)) upright image for frame `f`.
 
-    Uses the unresized native array on ``f.native`` when present (zero resampling), otherwise resizes a
-    legacy squeezed 640x480 OSD frame back to 480x640, and rotates HDMI frames by ``k``."""
+    Uses the unresized native array on ``f.native`` when present (zero resampling for 480x640, or portrait
+    resize for other portrait sizes), otherwise resizes a legacy squeezed 640x480 OSD frame back to 480x640,
+    and rotates HDMI frames by ``k``."""
     native = getattr(f, "native", None)
-    if native is not None and native.shape[:2] == (W, H):
-        return np.ascontiguousarray(native)
+    if native is not None and getattr(native, "ndim", 0) >= 2 and native.shape[0] > native.shape[1]:
+        if native.shape[:2] == (W, H):
+            return np.ascontiguousarray(native)
+        return np.asarray(Image.fromarray(native).resize((H, W), Image.LANCZOS))
     if getattr(f, "source", "") == "osd":
         return np.asarray(Image.fromarray(f.image).resize((H, W), Image.LANCZOS))
     return np.ascontiguousarray(np.rot90(f.image, k))
@@ -376,9 +386,11 @@ class OsdSource:
         ov = timing_for("osd", conn)
         if conn not in OSD_MEASURED_LINKS:
             on = None                       # a link not measured: the key's window
-        default_quiet = ov["quiet"] if "quiet" in ov else window(OSD_QUIET, tag, self.QUIET, on)
+        base_quiet = window(OSD_QUIET, tag, self.QUIET, on)
+        default_quiet = max(base_quiet, ov["quiet"]) if "quiet" in ov else base_quiet
         quiet = max(quiet, default_quiet)
-        late = ov["late"] if "late" in ov else window(OSD_LATE, tag, self.LATE, on)
+        base_late = window(OSD_LATE, tag, self.LATE, on)
+        late = max(base_late, ov["late"]) if "late" in ov else base_late
         timeout = max(timeout, quiet + late)
         last, stable_since, moved = None, None, before is None
         while time.monotonic() - start < timeout:
@@ -444,7 +456,7 @@ def eyes_default() -> str:
 def eyes_from_config(run):
     """The kit's eyes as CAMSET_EYES or private/config.json "eyes" says: "hdmi" (the capture dongle) or "osd"
     (the camera's own screen through the SDK; attach the link once a session opens); see eyes_default."""
-    if (os.environ.get("CAMSET_EYES") or eyes_default()) == "osd":    # CAMSET_EYES overrides
+    if _norm_eyes(os.environ.get("CAMSET_EYES") or eyes_default()) == "osd":    # CAMSET_EYES overrides
         return OsdFeed(run)
     return HdmiSource.from_config(run)
 
@@ -452,33 +464,63 @@ def eyes_from_config(run):
 def avfoundation_devices() -> list[str]:
     """macOS: AVFoundation video device names from ffmpeg's listing, without the [uid:...] / [serial:...]
     suffixes FFmpeg 9.1 appends (which ffmpeg's own -i NAME:none input does not take)."""
-    out = subprocess.run(["ffmpeg", "-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", ""],
-                         capture_output=True, text=True).stderr
+    try:
+        out = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", ""],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
+        ).stderr or ""
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        return []
     video = out.split("video devices:")[1].split("audio devices:")[0] if "video devices:" in out else ""
     return [re.sub(r"(?:\s+\[(?:uid|serial):[^\]]*\])+$", "", n).strip()
             for n in re.findall(r"\[\d+\] (.+)", video)]
 
 
+def _decode_console_bytes(raw) -> str:
+    if not raw:
+        return ""
+    if isinstance(raw, str):
+        return raw
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        enc = locale.getpreferredencoding(False) or "utf-8"
+        return raw.decode(enc, errors="replace")
+
+
 def dshow_devices() -> list[str]:
-    """Windows: DirectShow video devices, from ffmpeg's listing ("NAME" (video), or the older
+    """Windows: DirectShow video devices, from ffmpeg's listing ("NAME" (video) / (video, audio), or the older
     section form)."""
-    out = subprocess.run(["ffmpeg", "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"],
-                         capture_output=True, text=True, encoding="utf-8", errors="replace").stderr
-    found = re.findall(r'"([^"]+)" \(video\)', out)
+    try:
+        res = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"],
+            capture_output=True, timeout=10,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        return []
+    out = _decode_console_bytes(getattr(res, "stderr", b""))
+    found = re.findall(r'"([^"]+)" \((?:video|video,\s*audio)\)', out)
     if not found and "DirectShow video devices" in out:
         video = out.split("DirectShow video devices")[1].split("DirectShow audio devices")[0]
-        found = [n for n in re.findall(r'"([^"]+)"', video) if not n.startswith("@device")]
+        quoted_names = re.findall(r'"([^"]+)"', video)
+        friendly = [n for n in quoted_names if not n.startswith("@device")]
+        found = friendly or quoted_names
     return found
 
 
 def v4l2_devices() -> dict[str, str]:
-    """Linux: {name: /dev/videoN} for each device's capture node (index 0; the others carry metadata)."""
+    """Linux: {name: /dev/videoN} for each existing capture node (index 0; duplicates keep node path)."""
     out = {}
     for d in sorted(Path("/sys/class/video4linux").glob("video*"), key=lambda p: int(p.name[5:] or 0)):
         try:
             if (d / "index").read_text(encoding="utf-8").strip() != "0":
                 continue
-            out.setdefault((d / "name").read_text(encoding="utf-8").strip(), f"/dev/{d.name}")
+            dev = Path(f"/dev/{d.name}")
+            if not dev.exists():
+                continue
+            name = (d / "name").read_text(encoding="utf-8").strip()
+            key = name if name not in out else f"{name} ({dev})"
+            out[key] = str(dev)
         except OSError:
             continue
     return out
@@ -589,6 +631,14 @@ def feed_error(lines, size, fps) -> str:
             "\"hdmi\": \"capture\", else its size and fps)")
 
 
+def _close_hdmi_ref(ref) -> None:
+    """Best-effort interpreter-exit cleanup for unclosed HdmiSource instances without retaining strong refs."""
+    src = ref()
+    if src is not None:
+        with contextlib.suppress(Exception):
+            src.close()
+
+
 class HdmiSource:
     """Continuous capture from a named HDMI dongle; grab() returns the newest frame.
 
@@ -629,9 +679,11 @@ class HdmiSource:
         self._restarted = 0.0
         self.errors: deque = deque(maxlen=20)          # ffmpeg's last error lines
         self._start()
+        atexit.register(_close_hdmi_ref, weakref.ref(self))
 
     def _start(self):
-        self.proc = subprocess.Popen(self.cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        kw = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {}
+        self.proc = subprocess.Popen(self.cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kw)
         self._running = True
         threading.Thread(target=self._read, args=(self.proc,), daemon=True).start()
         threading.Thread(target=self._drain, args=(self.proc,), daemon=True).start()
@@ -770,9 +822,11 @@ class HdmiSource:
         HDMI_QUIET, HDMI_NOTHING; the class's QUIET and NOTHING for any other) and the screen it went out on (`on`,
         where camkit.live.step_place names one); a settle that expects no change waits UNEXPECTED."""
         ov = timing_for("hdmi", link_connection(getattr(self, "link", None)))
-        if quiet is None:
-            quiet = ov.get("quiet") or window(HDMI_QUIET, tag, self.QUIET, on)
-        nothing = (ov.get("nothing") or window(HDMI_NOTHING, tag, self.NOTHING, on)) if expect_change else self.UNEXPECTED
+        base_quiet = window(HDMI_QUIET, tag, self.QUIET, on)
+        default_quiet = max(base_quiet, ov["quiet"]) if "quiet" in ov else base_quiet
+        quiet = default_quiet if quiet is None else max(quiet, default_quiet)
+        base_nothing = window(HDMI_NOTHING, tag, self.NOTHING, on)
+        nothing = (max(base_nothing, ov["nothing"]) if "nothing" in ov else base_nothing) if expect_change else self.UNEXPECTED
         timeout = max(timeout, quiet + nothing + 0.5)
         start = sent_at or time.monotonic()
         steady = ~self.noisy(start)
@@ -840,7 +894,15 @@ class HdmiSource:
 
     def close(self):
         self._running = False
-        self._stop(self.proc)
+        proc, self.proc = getattr(self, "proc", None), None
+        if proc is not None:
+            self._stop(proc)
+
+    def __enter__(self) -> "HdmiSource":
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        self.close()
 
 
 def canonical(img: np.ndarray, crop: tuple | None = None) -> np.ndarray:

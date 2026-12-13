@@ -134,14 +134,77 @@ def _apple_run(chunk: list[Path]) -> str:
     ).stdout
 
 
+def _is_enclosed_badge(crop_rgb) -> bool:
+    """True when `crop_rgb` contains a compact enclosed circular/square badge (hole inside filled contour),
+    as Sony's circled key numbers ①..⑨ produce when RapidOCR misreads them as '?'. Genuine '?`/`？`/`¿`/`؟` glyphs
+    are open curves with zero interior holes."""
+    import cv2
+    import numpy as np
+
+    if crop_rgb is None or crop_rgb.ndim != 3:
+        return False
+    h, w = crop_rgb.shape[:2]
+    if not (12 <= h <= 46 and 12 <= w <= 56):
+        return False
+    gray = cv2.cvtColor(crop_rgb, cv2.COLOR_RGB2GRAY)
+    border = np.concatenate([gray[0, :], gray[-1, :], gray[:, 0], gray[:, -1]])
+    pad_val = int(np.median(border)) if border.size else 0
+    padded = cv2.copyMakeBorder(gray, 2, 2, 2, 2, cv2.BORDER_CONSTANT, value=pad_val)
+    kernel = np.ones((3, 3), np.uint8)
+    for flag in (cv2.THRESH_BINARY | cv2.THRESH_OTSU, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU):
+        _, fg = cv2.threshold(padded, 0, 255, flag)
+        if fg[0, 0] != 0:
+            continue
+        contours, _ = cv2.findContours(fg, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        for cnt in contours:
+            _, _, bw, bh = cv2.boundingRect(cnt)
+            if not (15 <= bw <= 40 and 15 <= bh <= 40):
+                continue
+            aspect = bw / float(bh)
+            if not (0.72 <= aspect <= 1.38):
+                continue
+            filled = np.zeros_like(fg)
+            cv2.drawContours(filled, [cnt], -1, 255, -1)
+            area = int(np.count_nonzero(filled))
+            if area < 170 or (area / float(bw * bh)) < 0.60:
+                continue
+            interior = cv2.erode(filled, kernel, iterations=1)
+            hole_px = int(np.count_nonzero((interior > 0) & (fg == 0)))
+            if hole_px >= 10:
+                return True
+    return False
+
+
 def _rapidocr(path: Path) -> list[dict]:
     """One image through RapidOCR, in the Apple helper's shape and reading order."""
     global _rapid
-    with _RAPID_LOCK:
-        if _rapid is None:
-            from rapidocr_onnxruntime import RapidOCR
-            _rapid = RapidOCR()
-        found, _ = _rapid(str(path))
+    import numpy as np
+    from PIL import Image
+
+    try:
+        with Image.open(path) as im:
+            if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
+                rgba = im.convert("RGBA")
+                bg = Image.new("RGBA", rgba.size, (0, 0, 0, 255))
+                im = Image.alpha_composite(bg, rgba).convert("RGB")
+            else:
+                im = im.convert("RGB")
+            rgb = np.asarray(im, dtype=np.uint8)
+        if rgb.ndim != 3 or rgb.shape[0] <= 0 or rgb.shape[1] <= 0 or rgb.shape[2] < 3:
+            raise ValueError(f"unexpected image shape {rgb.shape}")
+        bgr = np.ascontiguousarray(rgb[:, :, :3][:, :, ::-1])
+    except Exception as e:
+        raise RuntimeError(f"RapidOCR could not decode {path}: {e}") from e
+
+    try:
+        with _RAPID_LOCK:
+            if _rapid is None:
+                from rapidocr_onnxruntime import RapidOCR
+                _rapid = RapidOCR(width_height_ratio=-1, min_height=0)
+            found, _ = _rapid(bgr)
+    except Exception as e:
+        raise RuntimeError(f"RapidOCR failed on {path}: {e}") from e
+
     lines = []
     for box, text, score in found or []:
         xs, ys = [int(round(p[0])) for p in box], [int(round(p[1])) for p in box]
@@ -153,7 +216,41 @@ def _rapidocr(path: Path) -> list[dict]:
             rows[-1].append(ln)
         else:
             rows.append([ln])
-    return [ln for row in rows for ln in sorted(row, key=lambda ln: ln["x"])]
+    ordered = [ln for row in rows for ln in sorted(row, key=lambda ln: ln["x"])]
+
+    if rgb.shape[:2] == (480, 640) and any(
+        ln["text"] and ln["text"][0] in _QMARKS
+        and ln["y"] >= 50 and ln["y"] + ln["h"] <= 415 and 56 <= ln["x"] <= 395
+        for ln in ordered
+    ):
+        from . import screen as _screen
+        if _screen.classify(_screen.features(rgb[:, :, :3])) in (
+            "menu", "keyset", "picker", "list", "sidelist", "table"
+        ):
+            cleaned = []
+            for ln in ordered:
+                txt = ln["text"]
+                if (txt and txt[0] in _QMARKS
+                        and ln["y"] >= 50 and ln["y"] + ln["h"] <= 415 and 56 <= ln["x"] <= 395):
+                    y0 = max(0, ln["y"] - 2)
+                    y1 = min(480, ln["y"] + ln["h"] + 2)
+                    x0 = max(0, ln["x"] - 2)
+                    if txt in tuple(_QMARKS):
+                        x1 = min(640, ln["x"] + max(ln["w"], ln["h"]) + 4)
+                        if _is_enclosed_badge(rgb[y0:y1, x0:x1, :3]):
+                            continue
+                    elif len(txt) >= 2 and txt[0] in _QMARKS and txt[1].isspace():
+                        badge_w = min(ln["w"], ln["h"] + 6)
+                        x1 = min(640, ln["x"] + badge_w + 4)
+                        if _is_enclosed_badge(rgb[y0:y1, x0:x1, :3]):
+                            rest = txt[1:].lstrip()
+                            if not rest:
+                                continue
+                            shift = min(ln["w"], badge_w)
+                            ln = {**ln, "text": rest, "x": ln["x"] + shift, "w": max(1, ln["w"] - shift)}
+                cleaned.append(ln)
+            return cleaned
+    return ordered
 
 
 def read(paths, eng: str | None = None) -> dict[Path, list[Line]]:

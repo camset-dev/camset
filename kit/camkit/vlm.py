@@ -998,6 +998,7 @@ def _passed(checks: list) -> None:
     stand_ins, why = verdict(checks)
     if why:
         lines = [f"  {c.who()}: {c.outcome()}" for c in checks]
+        from . import start
         raise ConfigMissing(
             f"The start check: {why}, so this run stops before it opens the camera link, and nothing is pressed (a "
             f"reader is required: docs/decisions/0022). Each reader was asked to read {CHECK_TEXT!r} off a small "
@@ -1005,7 +1006,7 @@ def _passed(checks: list) -> None:
             "What to do: start each reader's server, or give it what it says it lacks (an HTTP 507 is the server short "
             "of memory or disk, a 503 one still loading its model; a paid reader, its key in the environment variable "
             "its entry names), and check its \"url\" and \"model\" in private/config.json; then "
-            ".venv/bin/python kit/tools/reader_check.py asks the same question with no camera (docs/QUICKSTART.md, "
+            f"{start.kit_command('kit/tools/reader_check.py')} asks the same question with no camera (docs/QUICKSTART.md, "
             "\"Choosing a reader\").")
     print("readers: " + "; ".join(f"{c.who()} {c.outcome()}" for c in checks), flush=True)
     with _STATE_LOCK:

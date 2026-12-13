@@ -67,7 +67,7 @@ impl App {
 
     /// If `path` is a Sony `CASE` encrypted file, queue the unlock prompt; returns `Ok(true)` if handled.
     pub(crate) fn maybe_open_ftp(&mut self, path: &Path) -> Result<bool, std::io::Error> {
-        let bytes = std::fs::read(path)?;
+        let bytes = camset_editor::schema::read_bytes_bounded(path, camset_editor::schema::MAX_DAT_BYTES)?;
         if is_case_file(&bytes) {
             self.open_ftp_bytes(path.to_path_buf(), bytes);
             return Ok(true);
@@ -83,8 +83,10 @@ impl App {
         password: &str,
         source: FtpSource,
     ) -> Result<(), String> {
-        let plain = decrypt_case(bytes, password).map_err(|e| e.to_string())?;
-        self.open_ftp_plain_bytes(path, &plain, source)
+        let mut plain = decrypt_case(bytes, password).map_err(|e| e.to_string())?;
+        let res = self.open_ftp_plain_bytes(path, &plain, source);
+        camset_editor::ftpset::wipe_bytes(&mut plain);
+        res
     }
 
     /// Open already-decrypted inner `SONY1` payload bytes as `self.ftp_doc`.
@@ -642,6 +644,8 @@ impl App {
                                 );
                                 if resp.changed() && val != f.text {
                                     set_text_cmd = Some((f.record_id, f.slot, val));
+                                } else if *sensitive {
+                                    wipe_string(&mut val);
                                 }
                                 if *sensitive {
                                     let eye = if is_revealed { "Hide" } else { "Show" };

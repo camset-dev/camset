@@ -31,6 +31,7 @@ from pathlib import Path
 
 from . import camset, screen
 from . import link as links
+from .start import kit_command
 from .frames import link_connection, load
 from .link import Disconnected, Link, LinkError, StopRequested
 
@@ -249,7 +250,7 @@ def held_in_playback(link, start: Path, say=_say) -> None:
     except ValueError:
         shown = str(start)
     say(f"{PLAYBACK_HELD}: no settings download or upload was asked. Once the camera shows its shooting screen, put the "
-        f"start file back with\n  .venv/bin/python -u kit/tools/upload_check.py {shown}\n({marker} names it; "
+        f"start file back with\n  {kit_command('kit/tools/upload_check.py', shown, unbuffered=True)}\n({marker} names it; "
         "docs/decisions/0015)")
     raise SystemExit(EXIT_RESTORE_BY_HAND)
 
@@ -258,11 +259,16 @@ def kind_seen(link, f, s=None) -> str:
     """The kind of the screen on frame `f` (its reading `s`, read here when None) for whatever waits for or acts on the
     shooting screen: the reader's, a black frame the camera's own picture reads as the shooting screen taken for one
     (osd_shooting), an empty-card Playback placeholder, or a clean Playback photo whose SDK OSD reads as the shooting
-    screen or is completely blank (zero pixels) while the camera says it is in Playback (PLAYBACK), and the shooting
-    screen told from the playback view (playback_kind)."""
-    kind = (s if s is not None else screen.read(f)).kind
+    screen or is completely blank (zero pixels) or a headerless Playback layout misread as `"table"` while the camera
+    says it is in Playback (PLAYBACK), and the shooting screen told from the playback view (playback_kind)."""
+    s_obj = s if s is not None else screen.read(f)
+    kind = s_obj.kind
     if kind != "shooting" and link is not None and osd_shooting(link, f):
         kind = "shooting"
+    if kind == "table" and link is not None:
+        feats = getattr(s_obj, "features", None) or {}
+        if feats.get("title_line", 0) < 0.5 and feats.get("footer_line", 0) < 0.5 and in_playback_now(link):
+            return PLAYBACK
     if kind == "unknown" and link is not None:
         img = getattr(f, "image", None)
         if screen.is_playback_placeholder(img) and in_playback_now(link):

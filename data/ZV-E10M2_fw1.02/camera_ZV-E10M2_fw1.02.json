@@ -133,7 +133,7 @@
             "global:0x10b7"
           ],
           "memory_keys": [
-            "set:0x11af"
+            "set:0x0b8f"
           ]
         },
         {
@@ -391,11 +391,7 @@
     "packed": true
   },
   "memory_sets": {
-    "dial": [
-      1,
-      2,
-      3
-    ],
+    "dial": [],
     "modes": {
       "Stills": [
         1,

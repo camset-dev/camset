@@ -184,7 +184,7 @@ class Miner:
     def start(self, cs) -> None:
         """The record keys as the ledger names them (camkit.coverage.records_of: section 0 live, the sets' one layout as
         "set:"), those no setting covers, the volatile ones aside, each with its value in the first file read."""
-        noisy = {rid for _, rid in self.camset.volatile(cs.model)}
+        noisy = {rid for _, rid in self.camset.volatile(cs)}
         keys = [f"global:0x{rid:04x}" for rid in cs.sections[0] if rid not in noisy]
         keys += [f"set:0x{rid:04x}" for rid in (cs.sections[1] if len(cs.sections) > 1 else {})]
         self.values = {k: {self.value(cs, k)} for k in keys if k not in self.on}

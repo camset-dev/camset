@@ -140,6 +140,9 @@ def with_copies(doc: dict, table: dict, run_root: Path, most: int = SAMPLE, mode
     copy with copy_for lists only its own modes' rows in proved.menu: copies and copy_of say they belong together, the
     same way whatever the proofs wrote, where the records a proof wrote would tell how the camera's Different Set for
     Still/Mv box stood (decision 16). Returns how many live settings carry copies, or None with no downloads."""
+    from camkit import definitions
+    if not table and definitions.doc_evidence_tier(doc) in ("unverified", "mixed"):
+        return None
     files = downloads(run_root, most)
     if not files:
         print(f"copies: no downloads in {run_root} to check the rule on, so the definition's are left as they are")
@@ -298,7 +301,20 @@ def with_keeps_apart(doc: dict, table: dict, run_root: Path | None = None, evide
     `evidence`: the plain pass's KEEPS_APART part of the hand evidence, read apart ({switch key: {place: fields}});
     the ILCE-1M2's pass has it put back into the entries. Keys and value codes only, never a value a file held
     (docs/decisions/0016). Returns how many switches carry one."""
+    from camkit import definitions
     by_key = {s["key"]: s for s in doc["settings"]}
+    if not table and definitions.doc_evidence_tier(doc) in ("unverified", "mixed"):
+        kept_count = 0
+        for s in doc["settings"]:
+            ka = s.get("keeps_apart")
+            if isinstance(ka, list):
+                valid = [e for e in ka if isinstance(e, dict) and e.get("setting") in by_key and bool(by_key[e["setting"]].get("copies"))]
+                if valid:
+                    s["keeps_apart"] = valid
+                    kept_count += 1
+                else:
+                    s.pop("keeps_apart", None)
+        return kept_count
     kept, taken = [], {}
     for key, entries in table.items():
         switch = by_key.get(key)

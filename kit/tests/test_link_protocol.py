@@ -741,6 +741,34 @@ def test_ftp_protocol_args_and_to_send_raw(tmp_path):
     res = subprocess.run([str(raw_exe), str(blob), digest], capture_output=True, text=True, timeout=30)
     assert res.returncode == 0, res.stdout + res.stderr
 
+    # Verify protocol::uploadFtpArgs never echoes swapped secret values from the SHA-256 argument in exceptions.
+    bad_hash_src = tmp_path / "upload_ftp_err.cpp"
+    bad_hash_src.write_text(
+        '#include "link/protocol.h"\n'
+        '#include <iostream>\n'
+        '#include <sstream>\n'
+        'int main() {\n'
+        '    std::istringstream in("\\"/tmp/f.DAT\\" my_secret_pw actual_pw\\n");\n'
+        '    std::string hash, pw;\n'
+        '    try {\n'
+        '        (void)protocol::uploadFtpArgs(in, hash, pw);\n'
+        '        return 2;\n'
+        '    } catch (const std::exception& e) {\n'
+        '        std::cout << e.what() << "\\n";\n'
+        '        return 0;\n'
+        '    }\n'
+        '}\n',
+        encoding="utf-8",
+    )
+    bad_hash_exe = tmp_path / ("upload_ftp_err.exe" if sys.platform == "win32" else "upload_ftp_err")
+    rc2 = subprocess.run([cxx, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "kit"), str(bad_hash_src),
+                          "-o", str(bad_hash_exe)], capture_output=True, text=True, timeout=120)
+    assert rc2.returncode == 0, rc2.stderr
+    res2 = subprocess.run([str(bad_hash_exe)], capture_output=True, text=True, timeout=30)
+    assert res2.returncode == 0, res2.stdout + res2.stderr
+    assert "my_secret_pw" not in res2.stdout
+    assert "64 hex digits" in res2.stdout
+
 
 def test_ftp_commands_provenance_redaction_and_picture_refusal(tmp_path):
     """Link.download_ftp and upload_ftp enforce provenance, respect --picture, and never log FTP passwords."""

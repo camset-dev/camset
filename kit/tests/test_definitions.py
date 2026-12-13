@@ -351,7 +351,8 @@ def test_the_plain_pass_names_a_grids_ends_and_zero_and_keeps_it_sampled(tmp_pat
 
 def test_volatile_records_are_per_body_and_bodies_are_not_mixed(tmp_path):
     a1 = camset.read(SAMPLE)
-    assert camset.volatile("ILCE-1M2") and camset.volatile("ILCE-7M5") == set()
+    assert camset.volatile("ILCE-1M2") and camset.volatile("ILCE-7M5") and camset.volatile("ILCE-1M2").isdisjoint(camset.volatile("ILCE-7M5"))
+    assert camset.volatile("ILCE-0X0") == set()
     other = camset.read(other_body(tmp_path / "x.DAT"))
     assert other.model == "ILCE-7M5"
     with pytest.raises(ValueError, match="two bodies"):

@@ -11,7 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(1, str(Path(__file__).resolve().parent))
 
-from camkit import camset, first_open, live, safety, statements  # noqa: E402
+from camkit import camset, first_open, live, memory_profile, safety, statements  # noqa: E402
 from camkit.frames import eyes_from_config  # noqa: E402
 from camkit.runs import MAIN_RUN, Run, mark_proof_run  # noqa: E402
 import afreg_run  # noqa: E402
@@ -125,19 +125,25 @@ def _active_model_name(run: Run) -> str:
     return name.split("_fw", 1)[0] if "_fw" in name else name
 
 
-def _slot_setup(allow, slot: str, start_cs, model_name: str, require: bool = False) -> tuple[bool, str | None, int | None, frozenset]:
+def _profile_slots(run: Run) -> dict[str, tuple[str, str, int]]:
+    return memory_profile.load_profile(definition(run), camera=run.root.name).slots
+
+
+def _slot_setup(allow, slot: str, start_cs, model_name: str, require: bool = False,
+                slots: dict | None = None, camera: str | None = None) -> tuple[bool, str | None, int | None, frozenset]:
     """Resolve optional or required filled memory slot registration settings."""
     if not memreg_run.memory_allowed(allow):
         if require:
             sys.exit(f'--allow "{memreg_run.MEMORY_ROW}" is required')
         return False, None, None, frozenset()
-    if slot not in memreg_run.SLOTS:
-        sys.exit(f"unknown --slot {slot!r}; choose from {', '.join(memreg_run.SLOTS)}")
-    unseen = memreg_run.slot_unseen(slot)
+    slot_map = slots or memreg_run.SLOTS
+    if slot not in slot_map:
+        sys.exit(f"unknown --slot {slot!r}; choose from {', '.join(slot_map)}")
+    unseen = memreg_run.slot_unseen(slot, camera=camera, slots=slot_map)
     if unseen:
         sys.exit(unseen)
-    _, tab, section = memreg_run.SLOTS[slot]
-    why_fam = memreg_run.family_refused(start_cs, model_name, slot)
+    _, tab, section = slot_map[slot]
+    why_fam = memreg_run.family_refused(start_cs, model_name, slot, slots=slot_map)
     if why_fam:
         sys.exit(why_fam)
     if model_name not in memreg_run.FILLED_MARK:
@@ -147,12 +153,14 @@ def _slot_setup(allow, slot: str, start_cs, model_name: str, require: bool = Fal
     return True, tab, section, memreg_run.expected_keys(model_name, section)
 
 
-def _peek_memory_expected(scan_dir: Path, run: Run, allow, slot: str) -> frozenset:
+def _peek_memory_expected(scan_dir: Path, run: Run, allow, slot: str,
+                          slots: dict | None = None) -> frozenset:
     """Compute `expected_keys` for `prover_session` before opening the link when memory allow is set."""
-    if not memreg_run.memory_allowed(allow) or slot not in memreg_run.SLOTS:
+    slot_map = slots or _profile_slots(run)
+    if not memreg_run.memory_allowed(allow) or slot not in slot_map:
         return frozenset()
     model_name = _active_model_name(run)
-    _, _, section = memreg_run.SLOTS[slot]
+    _, _, section = slot_map[slot]
     try:
         return memreg_run.expected_keys(model_name, section)
     except Exception:
@@ -251,11 +259,19 @@ def _emit_mirror_for_keys(
     out.flush()
 
 
+def _mode_map_rel(in_mode_name: str, run_root: Path) -> str | None:
+    slug = {"Movie": "movie", "S&Q": "sq"}.get(in_mode_name)
+    if not slug:
+        return None
+    rel = f"kit2_crawl_{slug}/map.json"
+    return rel if (run_root / rel).is_file() else None
+
+
 def run_last_left(a, run: Run, say) -> list[dict]:
     """Prove `Spot size when Spot was last left` and `Tracking start area when Tracking was last left`."""
     scan_dir = in_mode(a.scan, a.in_mode)
     cycle, model = load_scan(scan_dir)
-    labels, kind = unblock_run.labels_of([afreg_run.ROW])
+    labels, kind = unblock_run.labels_of([afreg_run.ROW], mp=_mode_map_rel(a.in_mode, run.root))
     if kind != "dialog" or not labels:
         raise Failed(f"{afreg_run.ROW}: no Focus Area carousel in {scan_dir.name}")
     axes_doc = read_json(AXES) if Path(AXES).is_file() else {}
@@ -276,7 +292,8 @@ def run_last_left(a, run: Run, say) -> list[dict]:
         print(f"  tracking ({len(groups['tracking'])}): {groups['tracking']}")
         return []
 
-    expected = _peek_memory_expected(scan_dir, run, a.allow, a.slot)
+    slots = _profile_slots(run)
+    expected = _peek_memory_expected(scan_dir, run, a.allow, a.slot, slots=slots)
     hdmi = eyes_from_config(run)
     model_name = _active_model_name(run)
     rows_written: list[dict] = []
@@ -284,7 +301,8 @@ def run_last_left(a, run: Run, say) -> list[dict]:
     ok = False
     with prover_session(run, hdmi, may_open=may_open, expected=expected, end_why="focus last-left finished") as s:
         start_cs = camset.read(s.start)
-        use_mem, slot_tab, section, _ = _slot_setup(a.allow, a.slot, start_cs, model_name, require=False)
+        use_mem, slot_tab, section, _ = _slot_setup(a.allow, a.slot, start_cs, model_name, require=False,
+                                                    slots=slots, camera=run.root.name)
         _prepare_focus_continuous(s.cam, cycle, model, say)
         afreg_run.choose_area(s.cam, run, cycle, model, labels, axes, anchor_r, None)
         fa_keys = _focus_area_keys(definition(run), model_name)
@@ -424,7 +442,8 @@ def run_magnifier(a, run: Run, say) -> list[dict]:
         print(f"  open {MAGNIFIER_ROW!r}, exit via MENU, ms_left x{MAGNIFIER_LEFT_PRESSES}, ms_up x{MAGNIFIER_UP_PRESSES} (never C4)")
         return []
 
-    expected = _peek_memory_expected(scan_dir, run, a.allow, a.slot)
+    slots = _profile_slots(run)
+    expected = _peek_memory_expected(scan_dir, run, a.allow, a.slot, slots=slots)
     hdmi = eyes_from_config(run)
     model_name = _active_model_name(run)
     events: list[dict] = []
@@ -432,7 +451,8 @@ def run_magnifier(a, run: Run, say) -> list[dict]:
     ok = False
     with prover_session(run, hdmi, may_open=may_open, expected=expected, end_why="focus magnifier finished") as s:
         start_cs = camset.read(s.start)
-        use_mem, slot_tab, section, _ = _slot_setup(a.allow, a.slot, start_cs, model_name, require=False)
+        use_mem, slot_tab, section, _ = _slot_setup(a.allow, a.slot, start_cs, model_name, require=False,
+                                                    slots=slots, camera=run.root.name)
         if a.in_mode == "Stills":
             _set_focus_for_magnifier(s.cam, cycle, model, say)
 
@@ -550,7 +570,7 @@ def _choose_chooser_option(cam, opt_label: str, steps: int, answer: str) -> None
     post_kind = cam.read().kind
     post_text = live.text_of(cam)
     if post_kind == "notice":
-        cam.press("menu")
+        live.leave_notice(cam)
     elif post_kind in ("table", "unknown") and re.search(r"\bOK\b", post_text):
         info_notice_ok(cam, answer, kinds=("table", "unknown"), words=False)
     elif post_kind in ("buttons", "dialog"):

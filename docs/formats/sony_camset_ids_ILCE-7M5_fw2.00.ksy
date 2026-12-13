@@ -994,169 +994,169 @@ enums:
       doc: 'Airplane Mode [Network > Airplane Mode]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on
         the camera.'
     0x0403:
-      id: custom_key_dial_set_front_dial_4_229_218
-      doc: Custom Key/Dial Set. / Front dial @4.229.218 [Setup > Custom Key/Dial Set. / Front dial @4.229.218].
-        live settings; 1 of 1 settings on it proved on the camera.
+      id: custom_key_still_front_dial
+      doc: 'Custom Key (Still): Front dial [Setup > Operation Customize]. live settings; 1 of 1 settings on it proved
+        on the camera.'
     0x0405:
-      id: custom_key_dial_set_rear_dial_l_4_229_270
-      doc: Custom Key/Dial Set. / Rear Dial L @4.229.270 [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      id: custom_key_still_rear_dial_l
+      doc: 'Custom Key (Still): Rear Dial L [Setup > Operation Customize]. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x0407:
-      id: custom_key_dial_set_rear_dial_r_4_229_322
-      doc: Custom Key/Dial Set. / Rear Dial R @4.229.322 [Setup > Custom Key/Dial Set. / Rear Dial R @4.229.322].
-        live settings; 1 of 1 settings on it proved on the camera.
+      id: custom_key_still_rear_dial_r
+      doc: 'Custom Key (Still): Rear Dial R [Setup > Operation Customize]. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x0409:
-      id: custom_key_dial_set_control_wheel_4_229_374
-      doc: Custom Key/Dial Set. / Control Wheel @4.229.374 [Setup > Operation Customize]. live settings; 1 of 1
-        settings on it proved on the camera.
+      id: custom_key_still_control_wheel
+      doc: 'Custom Key (Still): Control Wheel [Setup > Operation Customize]. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x040b:
-      id: custom_key_dial_set_custom_button_1_0_key_2
-      doc: Custom Key/Dial Set. / Custom Button 1 @0.key.2 [Setup > Operation Customize]. live settings; 1 of 1
-        settings on it proved on the camera.
+      id: custom_key_still_custom_button_1
+      doc: 'Custom Key (Still): Custom Button 1 [Setup > Operation Customize]. live settings; 1 of 1 settings on
+        it proved on the camera.'
     0x040c:
-      id: custom_key_dial_set_custom_button_2_2_key_1
-      doc: Custom Key/Dial Set. / Custom Button 2 @2.key.1 [Setup > Operation Customize]. live settings; 1 of 1
-        settings on it proved on the camera.
+      id: custom_key_still_custom_button_2
+      doc: 'Custom Key (Still): Custom Button 2 [Setup > Operation Customize]. live settings; 1 of 1 settings on
+        it proved on the camera.'
     0x040d:
-      id: custom_key_dial_set_custom_button_3_0_key_3
-      doc: Custom Key/Dial Set. / Custom Button 3 @0.key.3 [Setup > Operation Customize]. live settings; 1 of 1
-        settings on it proved on the camera.
+      id: custom_key_still_custom_button_3
+      doc: 'Custom Key (Still): Custom Button 3 [Setup > Operation Customize]. live settings; 1 of 1 settings on
+        it proved on the camera.'
     0x040e:
-      id: custom_key_dial_set_custom_button_4_0_key_4
-      doc: Custom Key/Dial Set. / Custom Button 4 @0.key.4 [Setup > Operation Customize]. live settings; 1 of 1
-        settings on it proved on the camera.
+      id: custom_key_still_custom_button_4
+      doc: 'Custom Key (Still): Custom Button 4 [Setup > Operation Customize]. live settings; 1 of 1 settings on
+        it proved on the camera.'
     0x0413:
-      id: custom_key_dial_set_multi_slc_center_btn_1_key_0
-      doc: Custom Key/Dial Set. / Multi-Slc Center Btn @1.key.0 [Setup > Custom Key/Dial Set. / Multi-Slc Center
-        Btn @1.key.0]. live settings; 1 of 1 settings on it proved on the camera.
+      id: custom_key_still_multi_slc_center_btn
+      doc: 'Custom Key (Still): Multi-Slc Center Btn [Setup > Operation Customize]. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x0414:
-      id: custom_key_dial_set_center_button_1_key_1
-      doc: Custom Key/Dial Set. / Center Button @1.key.1 [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      id: custom_key_still_center_button
+      doc: 'Custom Key (Still): Center Button [Setup > Operation Customize]. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x0415:
-      id: custom_key_dial_set_left_button_1_key_2
-      doc: Custom Key/Dial Set. / Left Button @1.key.2 [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      id: custom_key_still_left_button
+      doc: 'Custom Key (Still): Left Button [Setup > Operation Customize]. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x0416:
-      id: custom_key_dial_set_right_button_1_key_3
-      doc: Custom Key/Dial Set. / Right Button @1.key.3 [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      id: custom_key_still_right_button
+      doc: 'Custom Key (Still): Right Button [Setup > Operation Customize]. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x0417:
-      id: custom_key_dial_set_down_button_1_key_4
-      doc: Custom Key/Dial Set. / Down Button @1.key.4 [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      id: custom_key_still_down_button
+      doc: 'Custom Key (Still): Down Button [Setup > Operation Customize]. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x0418:
-      id: custom_key_dial_set_ael_button_0_key_0
-      doc: Custom Key/Dial Set. / AEL Button @0.key.0 [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      id: custom_key_still_ael_button
+      doc: 'Custom Key (Still): AEL Button [Setup > Operation Customize]. live settings; 1 of 1 settings on it proved
+        on the camera.'
     0x0419:
-      id: custom_key_dial_set_af_on_button_0_key_1
-      doc: Custom Key/Dial Set. / AF-ON Button @0.key.1 [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      id: custom_key_still_af_on_button
+      doc: 'Custom Key (Still): AF-ON Button [Setup > Operation Customize]. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x041a:
-      id: custom_key_dial_set_movie_button_2_key_0
-      doc: Custom Key/Dial Set. / MOVIE Button @2.key.0 [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      id: custom_key_still_movie_button
+      doc: 'Custom Key (Still): MOVIE Button [Setup > Operation Customize]. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x041b:
-      id: custom_key_dial_set_focus_hold_button_3_key_0
-      doc: Custom Key/Dial Set. / Focus Hold Button @3.key.0 [Setup > Operation Customize]. live settings; 1 of
-        1 settings on it proved on the camera.
+      id: custom_key_still_focus_hold_button
+      doc: 'Custom Key (Still): Focus Hold Button [Setup > Operation Customize]. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x041d:
-      id: custom_key_dial_set_movie_front_dial_4_229_218
-      doc: 'Custom Key/Dial Set. / movie: Front dial @4.229.218 [Setup > Custom Key/Dial Set. / movie: Front dial
-        @4.229.218]. live settings; 1 of 1 settings on it proved on the camera.'
+      id: custom_key_movie_front_dial
+      doc: 'Custom Key (Movie): Front dial [Setup > Operation Customize]. live settings; 1 of 1 settings on it proved
+        on the camera.'
     0x041f:
-      id: custom_key_dial_set_movie_rear_dial_l_4_229_270
-      doc: 'Custom Key/Dial Set. / movie: Rear Dial L @4.229.270 [Setup > Operation Customize]. live settings; 1
-        of 1 settings on it proved on the camera.'
+      id: custom_key_movie_rear_dial_l
+      doc: 'Custom Key (Movie): Rear Dial L [Setup > Operation Customize]. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x0421:
-      id: custom_key_dial_set_movie_rear_dial_r_4_229_322
-      doc: 'Custom Key/Dial Set. / movie: Rear Dial R @4.229.322 [Setup > Custom Key/Dial Set. / movie: Rear Dial
-        R @4.229.322]. live settings; 1 of 1 settings on it proved on the camera.'
+      id: custom_key_movie_rear_dial_r
+      doc: 'Custom Key (Movie): Rear Dial R [Setup > Operation Customize]. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x0423:
-      id: custom_key_dial_set_movie_control_wheel_4_229_374
-      doc: 'Custom Key/Dial Set. / movie: Control Wheel @4.229.374 [Setup > Operation Customize]. live settings;
-        1 of 1 settings on it proved on the camera.'
+      id: custom_key_movie_control_wheel
+      doc: 'Custom Key (Movie): Control Wheel [Setup > Operation Customize]. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x0425:
-      id: custom_key_dial_set_movie_custom_button_1_0_key_2
-      doc: 'Custom Key/Dial Set. / movie: Custom Button 1 @0.key.2 [Setup > Operation Customize]. live settings;
-        1 of 1 settings on it proved on the camera.'
+      id: custom_key_movie_custom_button_1
+      doc: 'Custom Key (Movie): Custom Button 1 [Setup > Operation Customize]. live settings; 1 of 1 settings on
+        it proved on the camera.'
     0x0426:
-      id: custom_key_dial_set_movie_custom_button_2_2_key_1
-      doc: 'Custom Key/Dial Set. / movie: Custom Button 2 @2.key.1 [Setup > Operation Customize]. live settings;
-        1 of 1 settings on it proved on the camera.'
+      id: custom_key_movie_custom_button_2
+      doc: 'Custom Key (Movie): Custom Button 2 [Setup > Operation Customize]. live settings; 1 of 1 settings on
+        it proved on the camera.'
     0x0427:
-      id: custom_key_dial_set_movie_custom_button_3_0_key_3
-      doc: 'Custom Key/Dial Set. / movie: Custom Button 3 @0.key.3 [Setup > Operation Customize]. live settings;
-        1 of 1 settings on it proved on the camera.'
+      id: custom_key_movie_custom_button_3
+      doc: 'Custom Key (Movie): Custom Button 3 [Setup > Operation Customize]. live settings; 1 of 1 settings on
+        it proved on the camera.'
     0x0428:
-      id: custom_key_dial_set_movie_custom_button_4_0_key_4
-      doc: 'Custom Key/Dial Set. / movie: Custom Button 4 @0.key.4 [Setup > Operation Customize]. live settings;
-        1 of 1 settings on it proved on the camera.'
+      id: custom_key_movie_custom_button_4
+      doc: 'Custom Key (Movie): Custom Button 4 [Setup > Operation Customize]. live settings; 1 of 1 settings on
+        it proved on the camera.'
     0x042d:
-      id: custom_key_dial_set_movie_multi_slc_center_btn_1_key_0
-      doc: 'Custom Key/Dial Set. / movie: Multi-Slc Center Btn @1.key.0 [Setup > Custom Key/Dial Set. / movie: Multi-Slc
-        Center Btn @1.key.0]. live settings; 1 of 1 settings on it proved on the camera.'
+      id: custom_key_movie_multi_slc_center_btn
+      doc: 'Custom Key (Movie): Multi-Slc Center Btn [Setup > Operation Customize]. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x042e:
-      id: custom_key_dial_set_movie_center_button_1_key_1
-      doc: 'Custom Key/Dial Set. / movie: Center Button @1.key.1 [Setup > Operation Customize]. live settings; 1
-        of 1 settings on it proved on the camera.'
+      id: custom_key_movie_center_button
+      doc: 'Custom Key (Movie): Center Button [Setup > Operation Customize]. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x042f:
-      id: custom_key_dial_set_movie_left_button_1_key_2
-      doc: 'Custom Key/Dial Set. / movie: Left Button @1.key.2 [Setup > Operation Customize]. live settings; 1 of
-        1 settings on it proved on the camera.'
+      id: custom_key_movie_left_button
+      doc: 'Custom Key (Movie): Left Button [Setup > Operation Customize]. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x0430:
-      id: custom_key_dial_set_movie_right_button_1_key_3
-      doc: 'Custom Key/Dial Set. / movie: Right Button @1.key.3 [Setup > Operation Customize]. live settings; 1
-        of 1 settings on it proved on the camera.'
+      id: custom_key_movie_right_button
+      doc: 'Custom Key (Movie): Right Button [Setup > Operation Customize]. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x0431:
-      id: custom_key_dial_set_movie_down_button_1_key_4
-      doc: 'Custom Key/Dial Set. / movie: Down Button @1.key.4 [Setup > Operation Customize]. live settings; 1 of
-        1 settings on it proved on the camera.'
+      id: custom_key_movie_down_button
+      doc: 'Custom Key (Movie): Down Button [Setup > Operation Customize]. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x0432:
-      id: custom_key_dial_set_movie_ael_button_0_key_0
-      doc: 'Custom Key/Dial Set. / movie: AEL Button @0.key.0 [Setup > Operation Customize]. live settings; 1 of
-        1 settings on it proved on the camera.'
+      id: custom_key_movie_ael_button
+      doc: 'Custom Key (Movie): AEL Button [Setup > Operation Customize]. live settings; 1 of 1 settings on it proved
+        on the camera.'
     0x0433:
-      id: custom_key_dial_set_movie_af_on_button_0_key_1
-      doc: 'Custom Key/Dial Set. / movie: AF-ON Button @0.key.1 [Setup > Operation Customize]. live settings; 1
-        of 1 settings on it proved on the camera.'
+      id: custom_key_movie_af_on_button
+      doc: 'Custom Key (Movie): AF-ON Button [Setup > Operation Customize]. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x0434:
-      id: custom_key_dial_set_movie_movie_button_2_key_0
-      doc: 'Custom Key/Dial Set. / movie: MOVIE Button @2.key.0 [Setup > Operation Customize]. live settings; 1
-        of 1 settings on it proved on the camera.'
+      id: custom_key_movie_movie_button
+      doc: 'Custom Key (Movie): MOVIE Button [Setup > Operation Customize]. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x0435:
-      id: custom_key_dial_set_movie_focus_hold_button_3_key_0
-      doc: 'Custom Key/Dial Set. / movie: Focus Hold Button @3.key.0 [Setup > Operation Customize]. live settings;
-        1 of 1 settings on it proved on the camera.'
+      id: custom_key_movie_focus_hold_button
+      doc: 'Custom Key (Movie): Focus Hold Button [Setup > Operation Customize]. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x0436:
-      id: custom_key_setting_custom_button_1_0_key_2
-      doc: Custom Key Setting / Custom Button 1 @0.key.2 [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      id: custom_key_playback_custom_button_1
+      doc: 'Custom Key (Playback): Custom Button 1 [Setup > Operation Customize]. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x0437:
-      id: custom_key_setting_custom_button_2_1_key_1
-      doc: Custom Key Setting / Custom Button 2 @1.key.1 [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      id: custom_key_playback_custom_button_2
+      doc: 'Custom Key (Playback): Custom Button 2 [Setup > Operation Customize]. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x0438:
-      id: custom_key_setting_custom_button_3_0_key_3
-      doc: Custom Key Setting / Custom Button 3 @0.key.3 [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      id: custom_key_playback_custom_button_3
+      doc: 'Custom Key (Playback): Custom Button 3 [Setup > Operation Customize]. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x0439:
-      id: custom_key_setting_custom_button_4_0_key_5
-      doc: Custom Key Setting / Custom Button 4 @0.key.5 [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      id: custom_key_playback_custom_button_4
+      doc: 'Custom Key (Playback): Custom Button 4 [Setup > Operation Customize]. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x043d:
-      id: custom_key_setting_ael_button_0_key_0
-      doc: Custom Key Setting / AEL Button @0.key.0 [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      id: custom_key_playback_ael_button
+      doc: 'Custom Key (Playback): AEL Button [Setup > Operation Customize]. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x043e:
-      id: custom_key_setting_movie_button_1_key_0
-      doc: Custom Key Setting / MOVIE Button @1.key.0 [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      id: custom_key_playback_movie_button
+      doc: 'Custom Key (Playback): MOVIE Button [Setup > Operation Customize]. live settings; 1 of 1 settings on
+        it proved on the camera.'
     0x0440:
-      id: custom_key_setting_fn_button_0_key_4
-      doc: Custom Key Setting / Fn Button @0.key.4 [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      id: custom_key_playback_fn_button
+      doc: 'Custom Key (Playback): Fn Button [Setup > Operation Customize]. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x0441:
       id: fn_menu_settings_still_upper_1_array
       doc: Fn Menu Settings / Still Upper / 1 [Setup > Operation Customize]. live settings; 12 of 12 settings on
@@ -1170,21 +1170,21 @@ enums:
       doc: 'REC w/ Shutter [Setup > Operation Customize]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
         on the camera.'
     0x045b:
-      id: my_dial_settings_front_dial_448_148_array
-      doc: My Dial Settings / Front dial @448,148 [Setup > Dial Customize]. live settings; 3 of 3 settings on it
-        proved on the camera.
+      id: my_dial_settings_front_dial_1_array
+      doc: My Dial Settings / Front dial / 1 [Setup > Dial Customize]. live settings; 3 of 3 settings on it proved
+        on the camera.
     0x045e:
-      id: my_dial_settings_rear_dial_l_448_196_array
-      doc: My Dial Settings / Rear Dial L @448,196 [Setup > Dial Customize]. live settings; 3 of 3 settings on it
-        proved on the camera.
+      id: my_dial_settings_rear_dial_l_1_array
+      doc: My Dial Settings / Rear Dial L / 1 [Setup > Dial Customize]. live settings; 3 of 3 settings on it proved
+        on the camera.
     0x0461:
-      id: my_dial_settings_rear_dial_r_448_248_array
-      doc: My Dial Settings / Rear Dial R @448,248 [Setup > My Dial Settings / Rear Dial R @448,248]. live settings;
-        3 of 3 settings on it proved on the camera.
+      id: my_dial_settings_rear_dial_r_1_array
+      doc: My Dial Settings / Rear Dial R / 1 [Setup > Dial Customize]. live settings; 3 of 3 settings on it proved
+        on the camera.
     0x0464:
-      id: my_dial_settings_control_wheel_448_296_array
-      doc: My Dial Settings / Control Wheel @448,296 [Setup > Dial Customize]. live settings; 3 of 3 settings on
-        it proved on the camera.
+      id: my_dial_settings_control_wheel_1_array
+      doc: My Dial Settings / Control Wheel / 1 [Setup > Dial Customize]. live settings; 3 of 3 settings on it proved
+        on the camera.
     0x0468:
       id: av_tv_rotate
       doc: 'Av/Tv Rotate [Setup > Dial Customize]: 0 Normal, 1 Reverse. live settings; 1 of 1 settings on it proved
@@ -2984,9 +2984,9 @@ enums:
       doc: 'Wi-Fi Connect [Network > Wi-Fi Connect]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on
         the camera.'
     0x1304:
-      id: custom_key_setting_af_on_button_0_key_1
-      doc: Custom Key Setting / AF-ON Button @0.key.1 [Setup > Operation Customize]. live settings; 1 of 1 settings
-        on it proved on the camera.
+      id: custom_key_playback_af_on_button
+      doc: 'Custom Key (Playback): AF-ON Button [Setup > Operation Customize]. live settings; 1 of 1 settings on
+        it proved on the camera.'
     0x1342:
       id: rating
       doc: 'Rating [Playback > Playback Target]: 0 ★OFF, 1 ★. live settings; 1 of 1 settings on it proved on the
@@ -4071,17 +4071,63 @@ enums:
   jpeg_heif_switch_01e2: 0x01e2
   jpeg_heif_switch_01ee: 0x01ee
   file_format: 0x01fc
+  custom_key_dial_set_front_dial_4_229_218: 0x0403
+  custom_key_dial_set_rear_dial_l_4_229_270: 0x0405
   custom_key_dial_set_r_rear_dial_r_4_229_322: 0x0407
+  custom_key_dial_set_rear_dial_r_4_229_322: 0x0407
+  custom_key_dial_set_control_wheel_4_229_374: 0x0409
+  custom_key_dial_set_custom_button_1_0_key_2: 0x040b
+  custom_key_dial_set_custom_button_2_2_key_1: 0x040c
+  custom_key_dial_set_custom_button_3_0_key_3: 0x040d
+  custom_key_dial_set_custom_button_4_0_key_4: 0x040e
   custom_key_dial_set_multi_sic_center_btn_1_key_0: 0x0413
+  custom_key_dial_set_multi_slc_center_btn_1_key_0: 0x0413
+  custom_key_dial_set_center_button_1_key_1: 0x0414
+  custom_key_dial_set_left_button_1_key_2: 0x0415
+  custom_key_dial_set_right_button_1_key_3: 0x0416
+  custom_key_dial_set_down_button_1_key_4: 0x0417
+  custom_key_dial_set_ael_button_0_key_0: 0x0418
+  custom_key_dial_set_af_on_button_0_key_1: 0x0419
+  custom_key_dial_set_movie_button_2_key_0: 0x041a
+  custom_key_dial_set_focus_hold_button_3_key_0: 0x041b
+  custom_key_dial_set_movie_front_dial_4_229_218: 0x041d
+  custom_key_dial_set_movie_rear_dial_l_4_229_270: 0x041f
+  custom_key_dial_set_movie_rear_dial_r_4_229_322: 0x0421
   custom_key_dial_set_movie_t_r_rear_dial_r_4_229_322: 0x0421
+  custom_key_dial_set_movie_control_wheel_4_229_374: 0x0423
+  custom_key_dial_set_movie_custom_button_1_0_key_2: 0x0425
+  custom_key_dial_set_movie_custom_button_2_2_key_1: 0x0426
+  custom_key_dial_set_movie_custom_button_3_0_key_3: 0x0427
+  custom_key_dial_set_movie_custom_button_4_0_key_4: 0x0428
   custom_key_dial_set_movie_multi_sic_center_btn_1_key_0: 0x042d
+  custom_key_dial_set_movie_multi_slc_center_btn_1_key_0: 0x042d
+  custom_key_dial_set_movie_center_button_1_key_1: 0x042e
+  custom_key_dial_set_movie_left_button_1_key_2: 0x042f
+  custom_key_dial_set_movie_right_button_1_key_3: 0x0430
+  custom_key_dial_set_movie_down_button_1_key_4: 0x0431
+  custom_key_dial_set_movie_ael_button_0_key_0: 0x0432
+  custom_key_dial_set_movie_af_on_button_0_key_1: 0x0433
+  custom_key_dial_set_movie_movie_button_2_key_0: 0x0434
+  custom_key_dial_set_movie_focus_hold_button_3_key_0: 0x0435
+  custom_key_setting_custom_button_1_0_key_2: 0x0436
+  custom_key_setting_custom_button_2_1_key_1: 0x0437
+  custom_key_setting_custom_button_3_0_key_3: 0x0438
+  custom_key_setting_custom_button_4_0_key_5: 0x0439
+  custom_key_setting_ael_button_0_key_0: 0x043d
+  custom_key_setting_movie_button_1_key_0: 0x043e
+  custom_key_setting_fn_button_0_key_4: 0x0440
+  my_dial_settings_front_dial_448_148_array: 0x045b
+  my_dial_settings_rear_dial_l_448_196_array: 0x045e
   my_dial_settings_r_rear_dial_r_448_248_array: 0x0461
+  my_dial_settings_rear_dial_r_448_248_array: 0x0461
+  my_dial_settings_control_wheel_448_296_array: 0x0464
   add_item_array: 0x0c87
   add_item_array_0c8e: 0x0c8e
   add_item_array_0c95: 0x0c95
   add_item_array_0c9c: 0x0c9c
   add_item_array_0ca3: 0x0ca3
   add_item_array_0caa: 0x0caa
+  custom_key_setting_af_on_button_0_key_1: 0x1304
   file_format_1816: 0x1816
   file_format_1a52: 0x1a52
   monitor_display_all_info: 0x1b63

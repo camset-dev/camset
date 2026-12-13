@@ -85,6 +85,15 @@ def _single_rule_problems(rule, where: str, field: str, names: list = (), live: 
     for k in ("values", "except"):
         if (k in rule or k == "values") and not (isinstance(rule.get(k), list) and all(_is_int(v) for v in rule[k])):
             out.append(f"{where}: {field}'s {k} is not a list of whole numbers")
+    vals = rule.get("values")
+    exc = rule.get("except")
+    vals_ok = isinstance(vals, list) and all(_is_int(v) for v in vals)
+    exc_ok = exc is None or (isinstance(exc, list) and all(_is_int(v) for v in exc))
+    if vals_ok and exc_ok:
+        if not vals and not exc:
+            out.append(f"{where}: {field} leaves both values and except empty (rule can never hold)")
+        elif vals and exc:
+            out.append(f"{where}: {field} sets both values and except (ambiguous condition)")
     if live is not None and rule.get("record") == live:
         out.append(f"{where}: {field} stands on the live-mode record: write the modes it holds in as grey_in, or as "
                    "the family of a rule on another record")
@@ -195,7 +204,7 @@ def _slot_from_setting(s: dict) -> tuple[int, int | None] | None:
         return None
     rid = s.get("id")
     if not _is_int(rid):
-        m = re.match(r"^global:0x([0-9a-fA-F]+)(?:\[(\d+)\])?$", key)
+        m = re.match(r"^global:0x([0-9a-fA-F]+)(?:@\d+)?(?:\[(\d+)\])?$", key)
         if not m:
             return None
         rid = int(m.group(1), 16)
@@ -244,17 +253,36 @@ def reference_problems(doc: dict) -> list[str]:
         if not isinstance(s, dict):
             continue
         where = s.get("key") or s.get("name") or "a setting"
+        own_slot = _slot_from_setting(s)
+        known_opt = {
+            v for v, _ in (s.get("values") or ()) if isinstance(v, int) and not isinstance(v, bool)
+        }
+        if known_opt and "range" not in s:
+            for i, entry in enumerate(s.get("option_inactive") or ()):
+                if not isinstance(entry, dict):
+                    continue
+                for v in entry.get("option_values") or ():
+                    if _is_int(v) and v not in known_opt:
+                        out.append(f"{where}: option_inactive[{i}]'s option_values includes {v}, which is not among its values")
         for field, rule in iter_rule_clauses(s):
             rec = rule.get("record")
             if not _is_int(rec):
                 continue
             idx = rule.get("index") if _is_int(rule.get("index")) else None
+            if own_slot is not None and own_slot == (rec, idx):
+                out.append(f"{where}: {field} references its own setting record")
+                continue
             hits = by_slot.get((rec, idx))
             if not hits:
                 slot_s = f"0x{rec:04x}[{idx}]" if idx is not None else f"0x{rec:04x}"
                 out.append(f"{where}: {field} references missing blocker record {slot_s}")
                 continue
             unlock = rule.get("unlock")
+            if rule.get("unlock_label") and not _is_int(unlock):
+                out.append(f"{where}: {field} has unlock_label without an integer unlock")
+            if not rule.get("values") and not rule.get("except"):
+                out.append(f"{where}: {field} leaves both values and except empty (rule can never hold)")
+                continue
             if _is_int(unlock) and holds(rule, unlock):
                 out.append(f"{where}: {field}'s unlock value {unlock} triggers its own grey rule")
                 continue
@@ -264,6 +292,10 @@ def reference_problems(doc: dict) -> list[str]:
                 for v, _ in (h.get("values") or ())
                 if isinstance(v, int) and not isinstance(v, bool)
             }
+            if len(known) >= 2 and not any("range" in h for h in hits) and not any(holds(rule, v) for v in known):
+                slot_s = f"0x{rec:04x}[{idx}]" if idx is not None else f"0x{rec:04x}"
+                out.append(f"{where}: {field}'s rule never holds for any value of blocker {slot_s}")
+                continue
             if known and not any("range" in h for h in hits) and _is_int(unlock) and unlock not in known:
                 slot_s = f"0x{rec:04x}[{idx}]" if idx is not None else f"0x{rec:04x}"
                 out.append(f"{where}: {field}'s unlock value {unlock} is not among blocker {slot_s}'s values")

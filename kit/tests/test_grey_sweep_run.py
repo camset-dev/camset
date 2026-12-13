@@ -478,3 +478,33 @@ def test_grey_sweep_exit_5_skips_mode_switch_restore_and_respects_stop(tmp_path,
     monkeypatch.setattr(gs.Run, "stop_requested", lambda self: True)
     rc2 = gs.main(["--in", "Stills", "--eyes", "osd"])
     assert rc2 == 1
+
+
+def test_aggregate_draft_rules_merges_entries_and_deduplicates_looks(tmp_path):
+    run_root = tmp_path / "runs"
+    (run_root / "kit2_gs_a").mkdir(parents=True)
+    (run_root / "kit2_gs_b").mkdir(parents=True)
+
+    rule_a = {"all": [{"record": 0x0248, "name": "S&Q Frame Rate", "values": [2], "unlock": 4, "unlock_label": "60fps"}]}
+    rule_b = {"all": [{"record": 0x049c, "name": "HDMI Info", "values": [0], "unlock": 1, "unlock_label": "Off"}]}
+    look_1 = {"run": "r1", "line": 1, "mode": "S&Q", "drawn": "grey", "kit_set": ["blocker"], "blocker": 2}
+    look_2 = {"run": "r2", "line": 3, "mode": "Movie", "drawn": "white", "kit_set": ["mode"]}
+
+    (run_root / "kit2_gs_a" / "draft_grey_rules.json").write_text(json.dumps({
+        "GREY_RULES": {
+            "global:0x02ff": {"name": "Zoom Range", "grey_in": ["S&Q"], "inactive_rules": [rule_a]},
+        },
+        "evidence": {"GREY_RULES": {"global:0x02ff": {"looks": [look_1]}}},
+    }), encoding="utf-8")
+    (run_root / "kit2_gs_b" / "draft_grey_rules.json").write_text(json.dumps({
+        "GREY_RULES": {
+            "global:0x02ff": {"name": "Zoom Range", "grey_in": ["S&Q", "Time-lapse"], "inactive_rules": [rule_a, rule_b]},
+        },
+        "evidence": {"GREY_RULES": {"global:0x02ff": {"looks": [look_1, look_2]}}},
+    }), encoding="utf-8")
+
+    agg = gs.aggregate_draft_rules(run_root, "kit2_gs", "Stills")
+    fix = agg["GREY_RULES"]["global:0x02ff"]
+    assert fix["grey_in"] == ["S&Q", "Time-lapse"]
+    assert fix["inactive_rules"] == [rule_a, rule_b]
+    assert agg["evidence"]["GREY_RULES"]["global:0x02ff"]["looks"] == [look_1, look_2]

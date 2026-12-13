@@ -2397,17 +2397,21 @@ def test_ocr_read_keeps_what_the_helper_read_and_says_what_it_could_not(tmp_path
     assert [ln.text for ln in ocr.read([a], "apple")[a]] == ["A"]          # kept: not asked again
 
 
-def test_rapidocr_lines_in_reading_order(monkeypatch):
+def test_rapidocr_lines_in_reading_order(tmp_path, monkeypatch):
     """RapidOCR's boxes come back in the Apple helper's shape: a row's lines left to right, rows
     top to bottom (lines within 8 px share a row)."""
+    from PIL import Image
+
     from camkit import ocr
 
     def box(x0, y0, x1, y1):
         return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
     found = [(box(470, 104, 560, 130), "Standard", 0.9), (box(140, 50, 300, 78), "File Format", 0.95),
              (box(140, 100, 320, 128), "Movie Settings", 0.9), (box(500, 52, 600, 76), "XAVC S 4K", 0.8)]
-    monkeypatch.setattr(ocr, "_rapid", lambda path: (found, None))
-    lines = ocr._rapidocr(Path("unused.png"))
+    png = tmp_path / "unused.png"
+    Image.new("RGB", (8, 8)).save(png)
+    monkeypatch.setattr(ocr, "_rapid", lambda _img: (found, None))
+    lines = ocr._rapidocr(png)
     assert [ln["text"] for ln in lines] == ["File Format", "XAVC S 4K", "Movie Settings", "Standard"]
     assert lines[0] == {"text": "File Format", "conf": 0.95, "x": 140, "y": 50, "w": 160, "h": 28}
 
@@ -4462,6 +4466,7 @@ def test_the_hdmi_feed_reads_ffmpeg_errors_as_they_come(tmp_path):
               "import time; time.sleep(30)\n")
     src.cmd = [sys.executable, "-c", script]
     src._start()
+    proc = src.proc
     try:
         end = time.monotonic() + 20
         while (src._latest is None or not src.errors or not src.errors[-1].startswith("error 1999")) \
@@ -4472,7 +4477,7 @@ def test_the_hdmi_feed_reads_ffmpeg_errors_as_they_come(tmp_path):
         t0 = time.monotonic()
     finally:
         src.close()
-    assert src.proc.poll() is not None and time.monotonic() - t0 < 2.5      # stopped at once, not after 3 s
+    assert proc.poll() is not None and src.proc is None and time.monotonic() - t0 < 2.5      # stopped at once, not after 3 s
 
 
 # ---------------------------------------------------------------- unseen values: the report's line rule and held axes

@@ -708,6 +708,9 @@ def _parse_args():
                     help="only finish a write cut short (its marker left beside the evidence file): the definition it "
                          "was writing, the evidence file's proofs' lean forms put in, written only when it is the one "
                          "the marker names (the stop that finds the marker names this)")
+    ap.add_argument("--overlay-out", type=Path, default=None, metavar="PATH",
+                    help="write a lean public overlay definition to PATH without touching editor/definitions/ or "
+                         "private/evidence/ (for merging with kit/tools/layer_definition.py --overlay)")
     a = ap.parse_args()
     return a
 
@@ -720,7 +723,7 @@ def _handle_mode_flags(a, target: Path) -> bool:
         _keys, said = definitions.finish_write(target)
         print(said)
         return True
-    if a.write and not a.dry_run:
+    if a.write and not a.dry_run and a.overlay_out is None:
         # the mapper's menu tree, accepted rulings and record shapes, if still at their old place in data/
         datafiles.stop_if_left(target.stem, "kit/definition_update.py --write")
     if a.option_trees:
@@ -736,8 +739,11 @@ def _handle_mode_flags(a, target: Path) -> bool:
             say_stale(target)
         return True
     if target.stem != paths.A1II:
+        kwargs = {"accept_lost": a.accept_lost_menus}
+        if a.overlay_out is not None:
+            kwargs["overlay_out"] = a.overlay_out
         generic_main(target, RUN, a.write and not a.dry_run, a.force, a.accept_stale,   # any other camera: the plain pass
-                     accept_lost=a.accept_lost_menus)
+                     **kwargs)
         return True
     return False
 
@@ -747,7 +753,7 @@ def _load_pass_state(a, target: Path) -> SimpleNamespace:
     # the hand tables' evidence (writer/hand_evidence.py) is the mapper's, in the private overlay: without it the tables
     # give no hand proofs, and a definition written so would lose every one of them (the plain pass refuses alike)
     missing = hand_evidence.missing(paths.A1II, HAND_EVIDENCE, {n: getattr(HAND, n) for n in hand_evidence.COMPLETES})
-    if a.write and not a.dry_run and missing:
+    if a.write and not a.dry_run and a.overlay_out is None and missing:
         sys.exit(missing)
     # a hand proof the hand evidence gives names its run, day and menu row there, as the plain pass asks, by the same
     # rule (the tables hold the evidence put back): no default stands in for one (hand_facts.hand_proof_stop)
@@ -755,9 +761,14 @@ def _load_pass_state(a, target: Path) -> SimpleNamespace:
     if gaps:
         sys.exit(hand_facts.hand_proof_stop(paths.A1II, gaps))
     # a grey_in or inactive_if rests on the kit's looks of each side, which the hand evidence puts back into its entry
-    # (camkit.grey_rules): checked where that evidence is, by the plain pass's rule
-    gaps = hand_facts.grey_look_gaps(GREY_RULES, {"GREY_RULES": GREY_RULES}, hand_facts.camera_modes(paths.A1II)) \
-        if HAND_EVIDENCE is not None else []
+    # (camkit.grey_rules): when HAND_EVIDENCE is absent, any new/changed grey_in or inactive_if not already identically
+    # present on the public definition still requires looks
+    if HAND_EVIDENCE is not None:
+        gaps = hand_facts.grey_look_gaps(GREY_RULES, {"GREY_RULES": GREY_RULES}, hand_facts.camera_modes(paths.A1II))
+    else:
+        existing_pub = definitions.load_public(target) if target.exists() else None
+        unbacked = hand_facts.unbacked_grey_rules(GREY_RULES, existing_pub)
+        gaps = hand_facts.grey_look_gaps(unbacked, {}, hand_facts.camera_modes(paths.A1II))
     if gaps:
         sys.exit(hand_facts.grey_look_stop(paths.A1II, gaps))
     doc = definitions.load(target)
@@ -1795,7 +1806,13 @@ def _finalize_and_write(a, target: Path, doc: dict, by_key: dict, report: list,
     print(f"names: {dict(names.most_common())}")
     # a public list one value short, after the names and the marks: an open question; one of a start's value, a refusal
     open_ones += listgaps.questions(doc, RUN_ROOT)
-    gate(open_ones, target.stem, a.force, a.write and not a.dry_run)
+    gate(open_ones, target.stem, a.force, a.write and not a.dry_run and a.overlay_out is None)
+    if a.overlay_out is not None:
+        pub, _ = definitions.split(doc)
+        a.overlay_out.parent.mkdir(parents=True, exist_ok=True)
+        definitions._dump(a.overlay_out, definitions.public_text(pub))
+        print(f"wrote overlay {a.overlay_out}")
+        return
     if a.write and not a.dry_run:
         # every refusal first, then the reset file, then this; a reason's day taken out on purpose is no evidence lost
         write_definition(target, doc, a.accept_stale, taken_out=taken_out, accept_lost=a.accept_lost_menus)

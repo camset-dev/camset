@@ -12,6 +12,7 @@ import numpy as np
 
 from camkit import camset, match, ocr, safety, screen
 from camkit.frames import load
+from camkit.live import leave_notice
 from runner import changes_of
 
 from . import greyed
@@ -293,7 +294,9 @@ def _prove_side_row(cam, link, run, job, base_path: Path, out, top, flags) -> Pa
             refused = bool(re.search(r"not available|invalid", text_n, re.I))
             notice = {"text": text_n, "frame": cam.frame.path.name}
             print(f"   {'refused' if refused else 'notice after OK'}: {text_n[:90]!r}", flush=True)
-            cam.press("menu")
+            leave_notice(cam)
+            if not same_place(place(cam), row_place) and cam.read().kind in ("sidelist", "list", "dialog"):
+                cam.press("menu")
         elif not same_place(place(cam), row_place):
             raise Failed(f"{name}: after OK the screen is {s.kind} ({cam.frame.path.name}), not the row")
         reason = greyed.tried(name, vals[k], notice, not refused) if what == greyed.TRY else None

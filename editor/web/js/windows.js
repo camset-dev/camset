@@ -182,18 +182,28 @@ function openUnlockModal(src, fileInfo) {
         el("button", { onclick: async () => { closeUnlockModal(dismissKey); await act("edit_anyway", { src }); } }, "Edit this file"),
         el("button", { onclick: close }, "Keep view-only")));
   } else {
-    const title = isB ? "Edit file B with unverified draft definition" : "Edit with unverified draft definition";
+    const mixed = !!u.mixed;
+    const title = mixed
+      ? (isB ? "Unlock unverified settings in file B" : "Partly verified definition — unlock unverified settings?")
+      : (isB ? "Edit file B with unverified draft definition" : "Edit with unverified draft definition");
+    const lead = mixed
+      ? `${u.model} firmware ${u.firmware} uses a partly verified definition (${u.proved} of ${u.all_settings} settings proved on camera); camera-proved settings are already editable, and unlocking lets you edit the remaining ${u.held} of ${u.total} live unverified settings.`
+      : `${u.model} firmware ${u.firmware} is currently described by an unverified draft definition that has not yet been proved on a camera.`;
+    const firstBullet = mixed
+      ? `${u.held} of ${u.total} live unverified settings fit the records in this file and will unlock alongside camera-proved settings. Disputed, unproved, or missing settings stay locked.`
+      : `${u.held} of ${u.total} live draft settings fit the records in this file and can be changed. Settings marked disputed, unproved, or missing stay locked.`;
+    const cancelLabel = mixed ? "Keep unverified locked" : "Keep view-only";
     showWindow(box, title, close,
-      el("p", {}, `${u.model} firmware ${u.firmware} is currently described by an unverified draft definition that has not yet been proved on a camera.`),
+      el("p", {}, lead),
       el("p", { class: "strong" }, "Editing draft settings anyway:"),
       el("ul", {},
-        el("li", {}, `${u.held} of ${u.total} live draft settings fit the records in this file and can be changed. Settings marked disputed, unproved, or missing stay locked.`),
+        el("li", {}, firstBullet),
         el("li", {}, "Every edited value is flagged as not yet checked on a camera in the pre-save and write review window, and a camera may reject the file or rewrite a value."),
         el("li", {}, "Before writing to a camera, the editor keeps the camera's current settings so ↩ Put the camera back can undo the write."),
         el("li", {}, "Save As writes a new file. The file you opened stays untouched, and a backup copy is kept under 📂 Backups.")),
       el("div", { class: "buttons" },
         el("button", { onclick: async () => { closeUnlockModal(dismissKey); await act("edit_draft", { src }); } }, "Edit draft settings"),
-        el("button", { onclick: close }, "Keep view-only")));
+        el("button", { onclick: close }, cancelLabel)));
   }
 }
 
@@ -211,7 +221,7 @@ function maybeAutoUnlock(f, cmpB) {
   if (dialogs.some((d) => d.modal)) return;
   for (const [src, fileInfo] of [["a", f], ["b", cmpB]]) {
     const k = unlockDismissKey(fileInfo);
-    if (k && !xp.dismissedUnlock.has(k)) {
+    if (k && !(fileInfo && fileInfo.unlock && fileInfo.unlock.mixed) && !xp.dismissedUnlock.has(k)) {
       openUnlockModal(src, fileInfo);
       break;
     }
@@ -656,9 +666,17 @@ function keepCamera(j) {
 }
 
 /** Ask the editor for the camera cards (the state carries only the link, busy and the button). */
+let cameraCardsSeq = 0;
 async function loadCameraCards() {
-  try { keepCamera(await api("camera_cards")); } catch (e) { failed(e); }
-  drawWindows();
+  const seq = ++cameraCardsSeq;
+  try {
+    const j = await api("camera_cards");
+    if (seq !== cameraCardsSeq) return;
+    keepCamera(j);
+  } catch (e) {
+    if (seq === cameraCardsSeq) failed(e);
+  }
+  if (seq === cameraCardsSeq) drawWindows();
 }
 
 /** A serial number or MAC address cell: the value, or a weak "not yet known" that says why on hover. */
@@ -735,11 +753,12 @@ function drawBackups() {
       el("td", {}, el("button", { class: "small", onclick: open(x), title: "Open this copy; edits go to a new file with Save As, so the copy stays as it is" }, "Open"))))))) : null);
 }
 
-/** Sample cameras: bundled scrubbed camera files grouped into Verified and Draft (view-only). */
+/** Sample cameras: bundled scrubbed camera files grouped into Verified, Partly verified, and Draft (view-only). */
 function drawSamples() {
   const list = state.samples || [];
   if (drawnFor("samples", JSON.stringify(list))) return;
-  const verified = list.filter((x) => !x.draft);
+  const verified = list.filter((x) => !x.draft && !x.partly_verified);
+  const mixed = list.filter((x) => x.partly_verified);
   const draft = list.filter((x) => x.draft);
   const openSample = (x) => () => {
     closeWindow("samples");
@@ -765,7 +784,9 @@ function drawSamples() {
             "aria-label": `Open ${x.model_words} (fw ${x.firmware})`,
             title: x.draft
               ? "Draft definition — opens view-only by default; use \"Edit draft anyway…\" to try editing."
-              : `Open scrubbed sample for ${x.model_words} firmware ${x.firmware}`,
+              : x.partly_verified
+                ? "Partly verified definition — proved settings are editable; unverified settings open view-only until unlocked."
+                : `Open scrubbed sample for ${x.model_words} firmware ${x.firmware}`,
             onclick: openSample(x),
           }, "Open"))))))))
     : null);
@@ -773,7 +794,8 @@ function drawSamples() {
     el("p", { class: "small weak" }, "Open a bundled scrubbed camera file to explore the editor without connecting a camera. Never load a sample file onto a real camera."),
     !list.length ? el("p", {}, "No bundled sample cameras found.") : null,
     group(`Verified (${verified.length})`, null, verified, false),
-    group(`Draft — view-only (${draft.length})`, "Preliminary definitions not yet verified option-by-option on hardware; open view-only by default (use \"Edit draft anyway…\" to try editing).", draft, verified.length > 0));
+    group(`Partly verified (${mixed.length})`, "Camera-proved core settings editable right away; remaining unverified settings open view-only until unlocked.", mixed, verified.length > 0),
+    group(`Draft — view-only (${draft.length})`, "Preliminary definitions not yet verified option-by-option on hardware; open view-only by default (use \"Edit draft anyway…\" to try editing).", draft, verified.length > 0 || mixed.length > 0));
 }
 
 /** Ask the editor for the session's edits, for Edit history. Two edits in a row ask twice: the answer to the older

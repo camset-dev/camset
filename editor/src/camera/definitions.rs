@@ -69,6 +69,8 @@ impl App {
             Match::Exact if s.layout(signature).is_some() && s.camera.knows(c) => {
                 if s.is_unverified_draft() {
                     format!("Opened {shown} ({model} firmware {}{video}, saved {}) — unverified draft — view-only until unlocked.", c.firmware(), self.stamp_words(&c.timestamp()))
+                } else if s.is_mixed_draft() {
+                    format!("Opened {shown} ({model} firmware {}{video}, saved {}) — partly verified ({} of {} settings proved; unverified settings view-only until unlocked).", c.firmware(), self.stamp_words(&c.timestamp()), s.proved(), s.settings.len())
                 } else {
                     format!("Opened {shown} ({model} firmware {}{video}, saved {})", c.firmware(), self.stamp_words(&c.timestamp()))
                 }
@@ -121,7 +123,7 @@ impl App {
     /// firmware give it; a file of that name already there is replaced only once the person agrees (`replace`).
     pub(crate) fn add_definition(&mut self, p: &Path, replace: bool) {
         let shown = p.file_name().unwrap_or_default().to_string_lossy().to_string();
-        let text = match std::fs::read_to_string(p) {
+        let text = match camset_editor::schema::read_string_bounded(p, camset_editor::schema::MAX_JSON_BYTES) {
             Ok(t) => t,
             Err(e) => {
                 let details = details(self.expert_tech_details(), format_args!("{}: {e}", p.display()));
@@ -195,7 +197,7 @@ impl App {
         };
         let def = &self.defs.list[i];
         let (model, fw, word) = (def.model.clone(), def.firmware().to_string(), def.origin.word());
-        if self.unsaved() > 0 {
+        if self.total_unsaved() > 0 {
             self.status = format!("Reading with {model} firmware {fw} would strand unsaved edits: save or undo your edits first.");
             return;
         }
@@ -204,15 +206,28 @@ impl App {
             return;
         };
         let mut reread = None;
-        if block != **d.edited.format() {
+        let arc_block = std::sync::Arc::new(block);
+        if *arc_block != **d.edited.format() {
             // the file as last saved, and the baseline its edits are judged against, each from its own bytes
-            let block = std::sync::Arc::new(block);
-            match CamSet::read(&d.original.to_bytes(), &block).and_then(|c| Ok((c, CamSet::read(&d.baseline.to_bytes(), &block)?))) {
+            match CamSet::read(&d.original.to_bytes(), &arc_block).and_then(|c| Ok((c, CamSet::read(&d.baseline.to_bytes(), &arc_block)?))) {
                 Ok(both) => reread = Some(both),
                 Err(e) => {
                     let details = details(self.expert_tech_details(), &e);
                     self.status = format!("The {model} firmware {fw} definition does not read this file.{details}");
                     return;
+                }
+            }
+        }
+        let mut reread_b = None;
+        if let Some(b) = &self.compare {
+            if *arc_block != **b.edited.format() {
+                match CamSet::read(&b.original.to_bytes(), &arc_block).and_then(|c| Ok((c, CamSet::read(&b.baseline.to_bytes(), &arc_block)?))) {
+                    Ok(both) => reread_b = Some(both),
+                    Err(e) => {
+                        let details = details(self.expert_tech_details(), &e);
+                        self.status = format!("The {model} firmware {fw} definition does not read file B.{details}");
+                        return;
+                    }
                 }
             }
         }
@@ -224,11 +239,29 @@ impl App {
                 d.edited = c;
                 d.rev = next_open();
             }
-            d.override_def = Some(origin);
+            d.override_def = Some(origin.clone());
             d.unchecked_ok = false;
             d.draft_ok = false;
         }
+        if let Some(b) = &mut self.compare {
+            if let Some((c, baseline)) = reread_b {
+                b.signature = c.layout_signature();
+                b.original = c.clone();
+                b.baseline = baseline;
+                b.edited = c;
+            }
+            b.how = match def.layout(&b.signature) {
+                Some(_) if def.camera.knows(&b.edited) => Match::Exact,
+                _ if def.model == b.edited.model() => Match::Near { file_fw: b.edited.firmware().to_string() },
+                _ => Match::None,
+            };
+            b.override_def = Some(origin);
+            b.unchecked_ok = false;
+            b.draft_ok = false;
+            b.rev = next_open();
+        }
         self.drop_history_for(Src::A);
+        self.drop_history_for(Src::B);
         self.adopt(Some(i));
         self.status = format!("Read with the {model} firmware {fw} definition ({word}), chosen by hand: the names shown are that definition's. A save or a write says so before it goes ahead.");
     }
@@ -355,32 +388,49 @@ impl App {
         let target = self.draft_unlock_src;
         let show_after = self.with_active_src(target, |app| {
             let Some(d) = &app.doc else { return false };
-            if !app.schema.is_unverified_draft() { return false; }
+            if !app.schema.has_unverified_draft() { return false; }
             let _ = d;
             let model = app.schema.model.clone();
             let fw = app.schema.firmwares();
+            let mixed = app.schema.is_mixed_draft();
             let unlockable: Vec<&Setting> = app.schema.settings.iter()
                 .filter(|s| s.area == "global" && s.scalar && app.is_draft_unlockable(s, 0))
                 .collect();
             let held = unlockable.iter().filter(|s| app.shape_ok_in(s, 0)).count();
             let (mut go, mut cancel) = (false, false);
-            let title = if target == Src::B {
+            let title = if mixed {
+                if target == Src::B {
+                    "Unlock unverified settings in file B"
+                } else {
+                    "Partly verified definition — unlock unverified settings?"
+                }
+            } else if target == Src::B {
                 "Edit file B with unverified draft definition"
             } else {
                 "Edit with unverified draft definition"
             };
             egui::Window::new(title).collapsible(false).resizable(true).default_width(600.0).show(ctx, |ui| {
-                ui.label(format!("{model} firmware {fw} is currently described by an unverified draft definition that has not yet been proved on a camera."));
+                if mixed {
+                    ui.label(format!("{model} firmware {fw} uses a partly verified definition ({} of {} settings proved on camera); camera-proved settings are already editable, and unlocking lets you edit the remaining {held} of {} live unverified settings.",
+                        app.schema.proved(), app.schema.settings.len(), unlockable.len()));
+                } else {
+                    ui.label(format!("{model} firmware {fw} is currently described by an unverified draft definition that has not yet been proved on a camera."));
+                }
                 ui.add_space(6.0);
                 ui.label("Editing draft settings anyway:");
-                ui.label(format!("• {held} of {} live draft settings fit the records in this file and can be changed. Settings marked disputed, unproved, or missing stay locked.", unlockable.len()));
+                if mixed {
+                    ui.label(format!("• {held} of {} live unverified settings fit the records in this file and will unlock alongside camera-proved settings. Disputed, unproved, or missing settings stay locked.", unlockable.len()));
+                } else {
+                    ui.label(format!("• {held} of {} live draft settings fit the records in this file and can be changed. Settings marked disputed, unproved, or missing stay locked.", unlockable.len()));
+                }
                 ui.label("• Every edited value is flagged as not yet checked on a camera in the pre-save and write review window, and a camera may reject the file or rewrite a value.");
                 ui.label("• Before writing to a camera, the editor keeps the camera's current settings so ↩ Put the camera back can undo the write.");
                 ui.label("• Save As writes a new file. The file you opened stays untouched, and a backup copy is kept under 📂 Backups.");
                 ui.add_space(8.0);
+                let cancel_label = if mixed { "Keep unverified locked" } else { "Keep view-only" };
                 ui.horizontal(|ui| {
                     if ui.button("Edit draft settings").clicked() { go = true; }
-                    if ui.button("Keep view-only").clicked() { cancel = true; }
+                    if ui.button(cancel_label).clicked() { cancel = true; }
                 });
             });
             if go {
@@ -963,5 +1013,42 @@ pub(crate) mod other_model_tests {
         app.open_sample();
         assert!(app.foreign_a().is_none());
         let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
+    fn mixed_definition_does_not_auto_pop_unlock_and_shipped_samples_have_no_order_or_copy_issues() {
+        let (dir, user) = (definitions_tests::scratch("w3_mixed_src"), definitions_tests::scratch("w3_mixed_user"));
+        std::fs::write(user.join("ILCE-1M2_fw4.00.json"), definitions_tests::a1_with(|v| {
+            v["provenance"] = serde_json::json!({ "evidence_tier": "mixed" });
+            for item in v["settings"].as_array_mut().unwrap().iter_mut().take(2) {
+                if let Some(p) = item.get_mut("proved").and_then(|x| x.as_object_mut()) {
+                    p.insert("evidence_tier".into(), serde_json::json!("unverified"));
+                }
+            }
+        })).unwrap();
+        let mut app = definitions_tests::app_with(&user);
+        let f = dir.join("CAMSET01.DAT");
+        std::fs::write(&f, crate::test_support::camera_file()).unwrap();
+        app.open(f);
+        app.prompt_unlock_if_needed(Src::A);
+        assert!(!app.show_draft_unlock, "mixed tier should not auto-pop the Draft unlock modal on open");
+        assert!(app.schema.is_mixed_draft());
+        assert!(app.schema.has_unverified_draft());
+        assert!(app.editable());
+        assert!(app.send_blocked().is_none());
+
+        let mut check_app = App::new(vec![], Prefs::default());
+        let targets: Vec<(String, String)> = check_app.defs.samples().into_iter().map(|(i, _)| {
+            let s = &check_app.defs.list[i];
+            (s.model.clone(), s.firmware().to_string())
+        }).collect();
+        assert_eq!(targets.len(), 16);
+        for (model, fw) in targets {
+            check_app.open_sample_by_camera_now(&model, &fw);
+            let bad: Vec<_> = check_app.acceptance_issues().into_iter().filter(|is| matches!(is.kind, IssueKind::Order | IssueKind::Copy)).collect();
+            assert!(bad.is_empty(), "{model} {fw} has Order/Copy issues: {:?}", bad.iter().map(|i| &i.name).collect::<Vec<_>>());
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&user);
     }
 }

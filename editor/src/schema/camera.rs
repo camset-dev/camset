@@ -385,7 +385,7 @@ impl Mirror {
         let live = c.sections.first()?.get(self.live_record)?;
         let stride = self.element_bytes.unwrap_or(live.elem_size as usize);
         let live_len = stride.checked_mul(self.sections.len())?;
-        if stride == 0 || live.value.len() != live_len {
+        if stride == 0 || live.value.len() < live_len || live.value.len() % stride != 0 {
             return None;
         }
         let mut seen = std::collections::HashSet::with_capacity(self.sections.len());

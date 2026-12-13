@@ -672,8 +672,8 @@ enums:
         yet proved on the camera).
     0x020c:
       id: record_setting_020c
-      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
-        yet proved on the camera).
+      doc: Record Setting (0x020c) [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x020e:
       id: record_setting_020e
       doc: Record Setting (XAVC HS 4K 60p/50p Movie) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s)
@@ -760,8 +760,8 @@ enums:
         (not yet proved on the camera).
     0x0238:
       id: rec_frame_rate_0238
-      doc: Rec Frame Rate [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
-        yet proved on the camera).
+      doc: Rec Frame Rate (0x0238) [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x023a:
       id: rec_frame_rate_023a
       doc: Rec Frame Rate (XAVC HS 4K) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s) (not yet
@@ -791,8 +791,8 @@ enums:
         yet proved on the camera).
     0x0248:
       id: record_setting_0248
-      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
-        yet proved on the camera).
+      doc: Record Setting (0x0248) [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x024a:
       id: record_setting_024a
       doc: Record Setting (XAVC HS 4K 60p/50p) [Shooting > Image Quality/Rec]. live settings; 1 draft setting(s)
@@ -1764,8 +1764,8 @@ enums:
         proved on the camera).
     0x0408:
       id: rear_dial_r_0408
-      doc: Rear Dial R [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not yet
-        proved on the camera).
+      doc: Rear Dial R (0x0408) [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0409:
       id: custom_key_0409
       doc: 'Custom Key (Still): Control Wheel (M mode) [Setup > Operation Customize]. live settings; 1 draft setting(s)
@@ -1844,8 +1844,8 @@ enums:
         (not yet proved on the camera).'
     0x041c:
       id: control_ring_041c
-      doc: Control Ring [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not
-        yet proved on the camera).
+      doc: Control Ring (0x041c) [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x041d:
       id: custom_key_041d
       doc: 'Custom Key (Movie): Front dial (M mode) [Setup > Operation Customize]. live settings; 1 draft setting(s)
@@ -1868,8 +1868,8 @@ enums:
         proved on the camera).
     0x0422:
       id: rear_dial_r_0422
-      doc: Rear Dial R [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not yet
-        proved on the camera).
+      doc: Rear Dial R (0x0422) [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0423:
       id: custom_key_0423
       doc: 'Custom Key (Movie): Control Wheel (M mode) [Setup > Operation Customize]. live settings; 1 draft setting(s)
@@ -2323,9 +2323,9 @@ enums:
     0x04c0:
       id: drive_mode_cont_self_timer
       doc: 'Drive Mode Cont. Self Timer [Shooting > Drive Mode]: 0 Self-timer(Cont.): 10 Sec. 3 Img., 1 Self-timer(Cont.):
-        10 Sec. 5 Img., 2 Shoots 10 cont. shots 10 sec. after shutter button is pressed., 3 Self-timer(Cont.): 5
-        Sec. 3 Img., 4 Self-timer(Cont.): 5 Sec. 5 Img., 5 Self-timer(Cont.): 2 Sec. 3 Img., 6 Self-timer(Cont.):
-        2 Sec. 5 Img.. live settings; 1 draft setting(s) (not yet proved on the camera).'
+        10 Sec. 5 Img., 2 Self-timer(Cont.): 10 Sec. 10 Img., 3 Self-timer(Cont.): 5 Sec. 3 Img., 4 Self-timer(Cont.):
+        5 Sec. 5 Img., 5 Self-timer(Cont.): 2 Sec. 3 Img., 6 Self-timer(Cont.): 2 Sec. 5 Img.. live settings; 1
+        draft setting(s) (not yet proved on the camera).'
     0x04c2:
       id: drive_mode_cont_bracket
       doc: Drive Mode Cont. Bracket [Shooting > Drive Mode]. live settings; 1 draft setting(s) (not yet proved on
@@ -2886,9 +2886,9 @@ enums:
       doc: Interval Rec Shooting Start Time [Setup > Still Shooting / Exposure / Media]. live settings; 1 draft
         setting(s) (not yet proved on the camera).
     0x0c41:
-      id: select_playback_media
-      doc: 'Select Playback Media [Playback > Playback Target]: 0 SLOT1, 1 SLOT2. live settings; 1 draft setting(s)
-        (not yet proved on the camera).'
+      id: load_toggle_flag
+      doc: load toggle flag (flips 0/1 on every settings load) [Setup > Other settings]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x0c45:
       id: time_code_preset_hours
       doc: 'Time Code Preset: hours [Shooting > TC/UB]. live settings; 1 draft setting(s) (not yet proved on the
@@ -3182,12 +3182,12 @@ enums:
       doc: ISO (movie) [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x0e17:
       id: focus_mode_0e17
-      doc: 'Focus Mode (stills) [Focus > AF/MF]: 0 AF S, 1 AF A, 2 AF C, 3 Pf, 4 Dmf, 5 Semi Manual, 6 MF. live
-        settings; 1 draft setting(s) (not yet proved on the camera).'
+      doc: 'Focus Mode (stills) [Focus > AF/MF]: 0 Single-shot AF, 1 Automatic AF, 2 Continuous AF, 3 Pf, 4 Dmf,
+        5 Semi Manual, 6 Manual Focus. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0e19:
       id: focus_mode_0e19
-      doc: 'Focus Mode (movie) [Focus > AF/MF]: 0 AF S, 1 AF A, 2 AF C, 3 Pf, 4 Dmf, 5 Semi Manual, 6 MF. live settings;
-        1 draft setting(s) (not yet proved on the camera).'
+      doc: 'Focus Mode (movie) [Focus > AF/MF]: 0 Single-shot AF, 1 Automatic AF, 2 Continuous AF, 3 Pf, 4 Dmf,
+        5 Semi Manual, 6 Manual Focus. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0e1b:
       id: iso_auto_range_limit_min
       doc: ISO Auto Range Limit Min [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved
@@ -4017,12 +4017,12 @@ enums:
         to 15 seconds, 3 Don''t Cut. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x103d:
       id: button
-      doc: Button [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not yet proved
-        on the camera).
+      doc: Button (0x103d) [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x103e:
       id: button_103e
-      doc: Button [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not yet proved
-        on the camera).
+      doc: Button (0x103e) [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x103f:
       id: icon_touch_function
       doc: 'Icon Touch Function [Setup > Touch Operation]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet
@@ -4065,8 +4065,8 @@ enums:
         yet proved on the camera).'
     0x104d:
       id: base_iso
-      doc: 'Base ISO [Exposure/Color > Exposure]: 0 ISO 800, 1 ISO 2500, 2 -. live settings; 1 draft setting(s)
-        (not yet proved on the camera).'
+      doc: 'Base ISO [Exposure/Color > Exposure]: 0 ISO 800, 1 ISO 4000. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x104f:
       id: base_iso_switch_ei
       doc: Base ISO Switch EI [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved on
@@ -4376,16 +4376,16 @@ enums:
         5 24 00P, 6 -. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x11e9:
       id: rec_frame_rate_11e9
-      doc: 'Rec Frame Rate [Setup > Movie / S&Q / HFR / Time-lapse / Audio]: 0 60p, 1 50p, 2 30p, 3 25p, 4 24p,
-        5 24 00P, 6 -. live settings; 1 draft setting(s) (not yet proved on the camera).'
+      doc: 'Rec Frame Rate (0x11e9) [Setup > Movie / S&Q / HFR / Time-lapse / Audio]: 0 60p, 1 50p, 2 30p, 3 25p,
+        4 24p, 5 24 00P, 6 -. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x11eb:
       id: rec_frame_rate_11eb
-      doc: 'Rec Frame Rate [Setup > Movie / S&Q / HFR / Time-lapse / Audio]: 0 60p, 1 50p, 2 30p, 3 25p, 4 24p,
-        5 24 00P, 6 -. live settings; 1 draft setting(s) (not yet proved on the camera).'
+      doc: 'Rec Frame Rate (0x11eb) [Setup > Movie / S&Q / HFR / Time-lapse / Audio]: 0 60p, 1 50p, 2 30p, 3 25p,
+        4 24p, 5 24 00P, 6 -. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x11ed:
       id: rec_frame_rate_11ed
-      doc: 'Rec Frame Rate [Setup > Movie / S&Q / HFR / Time-lapse / Audio]: 0 60p, 1 50p, 2 30p, 3 25p, 4 24p,
-        5 24 00P, 6 -. live settings; 1 draft setting(s) (not yet proved on the camera).'
+      doc: 'Rec Frame Rate (0x11ed) [Setup > Movie / S&Q / HFR / Time-lapse / Audio]: 0 60p, 1 50p, 2 30p, 3 25p,
+        4 24p, 5 24 00P, 6 -. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x11ef:
       id: interval_time
       doc: Interval Time [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
@@ -5935,28 +5935,28 @@ enums:
         5 24.00p, 6 -. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1858:
       id: record_setting_1858
-      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
-        yet proved on the camera).
+      doc: Record Setting (0x1858) [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x185a:
       id: record_setting_185a
-      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
-        yet proved on the camera).
+      doc: Record Setting (0x185a) [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x185c:
       id: record_setting_185c
-      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
-        yet proved on the camera).
+      doc: Record Setting (0x185c) [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x185e:
       id: record_setting_185e
-      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
-        yet proved on the camera).
+      doc: Record Setting (0x185e) [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x1860:
       id: record_setting_1860
-      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
-        yet proved on the camera).
+      doc: Record Setting (0x1860) [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x1862:
       id: record_setting_1862
-      doc: Record Setting [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s) (not
-        yet proved on the camera).
+      doc: Record Setting (0x1862) [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x1864:
       id: preset_lens_zoom_support
       doc: 'Preset Lens Zoom Support [Focus > AF/MF]: 0 Power Zoom Support, 1 Power Zoom Sw Support, 2 Manual Zoom
@@ -6341,8 +6341,8 @@ enums:
         (not yet proved on the camera).'
     0x1b12:
       id: number_of_shots_1b12
-      doc: 'Number of Shots [Setup > Still Shooting / Exposure / Media]: 0 4 shots, 1 8 shots, 2 16 shots, 3 32
-        shots. live settings; 1 draft setting(s) (not yet proved on the camera).'
+      doc: 'Number of Shots (0x1b12) [Setup > Still Shooting / Exposure / Media]: 0 4 shots, 1 8 shots, 2 16 shots,
+        3 32 shots. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1b26:
       id: shoot_start_display_1b26
       doc: 'Shoot. Start Display [Shooting > Shutter/Silent]: 0 On, 1 Off. live settings; 1 draft setting(s) (not
@@ -6650,3 +6650,5 @@ enums:
       id: black_belt_custom3_setting_index5
       doc: Black Belt Custom3 Setting Index5 [Setup > Other Settings & State]. live settings; 1 draft setting(s)
         (not yet proved on the camera).
+-retired-ids:
+  select_playback_media: 0x0c41

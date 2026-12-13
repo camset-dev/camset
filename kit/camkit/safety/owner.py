@@ -137,7 +137,8 @@ _OWNER_NEVER_RES = [(re.compile(rx), why) for rx, why in OWNER_NEVER]
 _ACTS_WHOLE = r"^(?:[^0-9a-z(]+|[0-9a-z]{1,2} )?(?:cont\. ?play for interval|zoom)[\s.:;,!?…]*$"
 _ACTS_ON_OPEN = [r"\bwps\b", r"pairing", r"access point", r"root certif", r"create new folder",
                  r"forced file number reset", r"tether", r"usb[\s-]?lan", _CLOUD, _CLOUD_SPLIT, r"network\s?streaming",
-                 r"ftp function", r"ftp transfer", r"^(?:[^0-9a-z(]+)?send[\s.:;,!?…]*$",
+                 r"ftp function", r"ftp transfer", r"smartphone regist", r"send to smartphone",
+                 r"^(?:[^0-9a-z(]+)?send[\s.:;,!?…]*$",
                  r"cleaning\s?mode", r"sensor\s?cleaning", r"pixel\s?mapping", r"test\s?flash", r"modell?ing", r"wps push",
                  r"wps pin", r"ip address", _ACTS_WHOLE]
 _ACTS_ON_OPEN_RE = _Rx(_ACTS_ON_OPEN)
@@ -145,6 +146,7 @@ _ACTS_ON_OPEN_RE = _Rx(_ACTS_ON_OPEN)
 # the run then restores by hand (loses_link)
 _LINK_RISK_OPEN_RE = _Rx([r"\bwps\b", r"wps push", r"wps pin", r"pairing", r"access point", r"tether", r"usb[\s-]?lan",
                           _CLOUD, _CLOUD_SPLIT, r"network\s?streaming", r"ftp function", r"ftp transfer",
+                          r"smartphone regist", r"send to smartphone",
                           r"^(?:[^0-9a-z(]+)?send[\s.:;,!?…]*$", r"ip address"])
 # The actions whose confirmation wipes the network setup and the access authentication, and the run's link with them;
 # kit/drive.py's NEVER_ENTER and camkit.live.LiveCamera's own check refuse Enter on a lit text or a screen reading one

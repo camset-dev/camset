@@ -66,30 +66,42 @@ def step_option(
         return tuple(getattr(s, a, None) for a in _NAV_POS_ATTRS)
 
     before = cam.read()
-    has_sig = hasattr(before, "signature")
+    has_sig = bool(getattr(before, "signature", ""))
     before_pos = _pos(before)
     has_pos = any(v is not None for v in before_pos)
-    before_lbl = label_fn(cam) if (label_fn is not None and not has_sig and not has_pos) else None
+    before_lbl = label_fn(cam) if label_fn is not None else None
 
     def _moved(after, *, check_label: bool = True) -> bool:
         if expected_kinds and after.kind not in expected_kinds:
             return True
-        if has_sig and hasattr(after, "signature"):
-            return not same_state(after, before)
-        after_pos = _pos(after)
-        if has_pos or any(v is not None for v in after_pos):
-            return after.kind != before.kind or after_pos != before_pos
+        state_moved: bool | None = None
+        if has_sig and bool(getattr(after, "signature", "")):
+            state_moved = not same_state(after, before)
+        elif has_pos or any(v is not None for v in _pos(after)):
+            state_moved = after.kind != before.kind or _pos(after) != before_pos
         if check_label and label_fn is not None:
             after_lbl = label_fn(cam)
-            if not before_lbl and not after_lbl:
-                return True
-            return after_lbl != before_lbl
-        return check_label
+            if bool(before_lbl) and bool(after_lbl):
+                if after_lbl != before_lbl:
+                    return True
+                if after.kind == "dialog":
+                    return False
+            if state_moved is not None:
+                return state_moved
+            return bool(before_lbl != after_lbl)
+        return state_moved if state_moved is not None else check_label
 
     cam.press(key)
     after = cam.read()
     if _moved(after):
         return True
+    if (
+        key in ("up", "down")
+        and getattr(before, "kind", None) in ("list", "submenu")
+        and getattr(before, "count", None) == 1
+        and getattr(before, "scroll", None) is None
+    ):
+        return False
     run = getattr(cam, "run", None)
     has_glance = callable(getattr(cam, "glance", None)) and callable(getattr(cam, "refresh", None))
     for attempt in range(1, retries + 1):
@@ -97,21 +109,24 @@ def step_option(
             time.sleep(wait_s)
         if has_glance:
             f_late, s_late = cam.glance(f"{key}-step-check")
-            if has_sig or has_pos or (expected_kinds and s_late.kind not in expected_kinds):
-                if _moved(s_late, check_label=False):
-                    cam.refresh(f"{key}-step-late", frame=f_late)
-                    if run is not None and hasattr(run, "log"):
-                        run.log("step_late", key=key, kind=getattr(before, "kind", None), attempt=attempt)
-                    return True
-            elif label_fn is not None:
-                cur_frame = getattr(cam, "frame", None)
-                tol = getattr(getattr(cam, "hdmi", None), "TOL", 0.001)
-                if cur_frame is None or not frames.same(f_late, cur_frame, tol):
+            cur_frame = getattr(cam, "frame", None)
+            tol = getattr(getattr(cam, "hdmi", None), "TOL", 0.001)
+            frame_changed = cur_frame is None or not frames.same(f_late, cur_frame, tol)
+            if frame_changed or _moved(s_late, check_label=False):
+                if callable(getattr(getattr(cam, "hdmi", None), "settle", None)) and cur_frame is not None and frame_changed:
+                    f_late, _ = cam.hdmi.settle(cur_frame, f"{key}-step-settle", expect_change=False)
+                    s_late = cam.reading(f_late) if callable(getattr(cam, "reading", None)) else s_late
+                if label_fn is not None and frame_changed:
                     cam.refresh(f"{key}-step-late", frame=f_late)
                     if _moved(cam.read()):
                         if run is not None and hasattr(run, "log"):
                             run.log("step_late", key=key, kind=getattr(before, "kind", None), attempt=attempt)
                         return True
+                elif _moved(s_late, check_label=False):
+                    cam.refresh(f"{key}-step-late", frame=f_late)
+                    if run is not None and hasattr(run, "log"):
+                        run.log("step_late", key=key, kind=getattr(before, "kind", None), attempt=attempt)
+                    return True
         if run is not None and hasattr(run, "log"):
             run.log("step_retry", key=key, kind=getattr(before, "kind", None), attempt=attempt)
         cam.press(key)
@@ -284,8 +299,11 @@ def enter_pp(cam, path, at=None):
     if cam.read().kind != "menu" or not at_label(cam, "menu", path[0]):
         raise NavFailed(f"not on the Picture Profile row ({cam.read().kind}, {cam.frame.path.name})")
     cam.press("right")
-    if cam.read().kind != "dialog":
-        raise NavFailed(f"Right on Picture Profile opened {cam.read().kind}, not its carousel")
+    kind = cam.read().kind
+    if kind == "notice":
+        raise Failed(f"Right on Picture Profile opened notice ({cam.frame.path.name})")
+    if kind != "dialog":
+        raise NavFailed(f"Right on Picture Profile opened {kind}, not its carousel")
     first = None
     for n in range(PP_LAP):
         title_settled(cam)          # the title redraws after the side strip: watched over HDMI, 0.4 s over OSD as before
@@ -300,15 +318,21 @@ def enter_pp(cam, path, at=None):
     else:
         raise NavFailed(f"the Picture Profile carousel never showed {path[1]!r} in {PP_LAP} options")
     cam.press("right")
-    if cam.read().kind != "submenu":
-        raise NavFailed(f"Right on {path[1]} opened {cam.read().kind}, not its panel")
+    kind = cam.read().kind
+    if kind == "notice":
+        raise Failed(f"Right on {path[1]} opened notice ({cam.frame.path.name})")
+    if kind != "submenu":
+        raise NavFailed(f"Right on {path[1]} opened {kind}, not its panel")
     for k, label in enumerate(path[2:]):
         if not find_row(cam, label, at=at if k == len(path) - 3 else None):
             raise NavFailed(f"no row {label!r} in {' > '.join(path[:2 + k])}")
         if k < len(path) - 3:
             cam.press("right")
-            if cam.read().kind != "submenu":
-                raise NavFailed(f"Right on {label!r} opened {cam.read().kind}, not its submenu")
+            kind = cam.read().kind
+            if kind == "notice":
+                raise Failed(f"Right on {label!r} opened notice ({cam.frame.path.name})")
+            if kind != "submenu":
+                raise NavFailed(f"Right on {label!r} opened {kind}, not its submenu")
 
 
 def enter_any(cam, path, start: int, at=None):

@@ -179,8 +179,13 @@ def with_option_trees(doc: dict, run: Path, audit: bool = False) -> int | None:
     from camkit import definitions
     from . import hand_tables          # the rows given by hand, whose row lists no option of theirs (option_tree.BY_HAND)
     hand = frozenset(hand_tables.load(definitions.key(doc), evidence=False).HAND_PLACES)
+    doc_tier = definitions.doc_evidence_tier(doc)
     found, why_not = option_tree.trees(doc, proofs, shared_from, hand)
-    doc["settings"] = [option_tree.with_tree(s, found.get(s["key"])) for s in doc["settings"]]
+    doc["settings"] = [
+        s if (s["key"] not in found and "option_tree" in s and definitions.is_unverified_setting(s, doc_tier))
+        else option_tree.with_tree(s, found.get(s["key"]))
+        for s in doc["settings"]
+    ]
     print(f"option trees: {len(found)} settings with the camera's nested options ({len(shared_from)} sharing another's, "
           f"of the same values); {len(why_not)} on a carousel row or with labels of the shape \"Main: Sub\" without one")
     if audit:
@@ -206,7 +211,7 @@ def kept_proof(old: dict | None, new: dict, gone: frozenset = frozenset(), writt
     which values no option was seen to write. A proof of another kind (values where there were samples) is the new
     one."""
     new = {k: v for k, v in new.items() if k != "inferred"}
-    if not old or ("values" in old) != ("values" in new) or ("sampled" in old) != ("sampled" in new):
+    if not old or old.get("evidence_tier") == "unverified" or ("values" in old) != ("values" in new) or ("sampled" in old) != ("sampled" in new):
         return new, []
     out, said = dict(new), []
     if old.get("names"):
@@ -512,12 +517,20 @@ def shown(value: int, shown_as: dict) -> str:
 
 def with_scales(doc: dict, run: Path) -> int | None:
     """Every number setting's shown_as from the run's proofs (scaled_numbers): a setting they give none loses an old
-    one. Untouched when the run has no proofs. Returns how many."""
+    one. Untouched when the run has no proofs; unverified Draft settings keep their pre-existing shown_as until proved.
+    Returns how many."""
+    from camkit import definitions
+
     proofs = option_tree.read_proofs(run)
     if not proofs:
         return None
+    doc_tier = definitions.doc_evidence_tier(doc)
     found = scaled_numbers(proofs, doc)
-    doc["settings"] = [with_shown_as(s, found.get(s["key"])) for s in doc["settings"]]
+    doc["settings"] = [
+        s if (s["key"] not in found and "shown_as" in s and definitions.is_unverified_setting(s, doc_tier))
+        else with_shown_as(s, found.get(s["key"]))
+        for s in doc["settings"]
+    ]
     print(f"shown as: {len(found)} number settings the camera shows scaled, divided by "
           f"{sorted({info['divide'] for info in found.values()})}")
     return len(found)

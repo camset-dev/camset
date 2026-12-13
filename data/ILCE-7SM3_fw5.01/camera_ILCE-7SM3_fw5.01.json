@@ -133,7 +133,7 @@
             "global:0x10b7"
           ],
           "memory_keys": [
-            "set:0x11b1"
+            "set:0x0b8f"
           ]
         },
         {
@@ -396,13 +396,7 @@
       2,
       3
     ],
-    "modes": {
-      "Stills": [
-        1,
-        2,
-        3
-      ]
-    },
+    "modes": {},
     "names": {
       "1": "Memory 1",
       "2": "Memory 2",
@@ -422,12 +416,32 @@
     ]
   },
   "live_mode": {
-    "key": "global:0x1a31",
+    "key": "global:0x02a8",
     "modes": {
       "0": "Stills",
-      "1": "Movie",
-      "2": "S&Q",
-      "3": "Time-lapse"
+      "1": "Stills",
+      "2": "Stills",
+      "3": "Stills",
+      "4": "Stills",
+      "5": "Stills",
+      "6": "Stills",
+      "8": "Movie",
+      "9": "Movie",
+      "10": "Movie",
+      "11": "Movie",
+      "12": "Movie",
+      "13": "Movie",
+      "14": "S&Q",
+      "15": "S&Q",
+      "16": "S&Q",
+      "17": "Stills",
+      "18": "Stills",
+      "19": "Stills",
+      "20": "Stills",
+      "21": "Stills",
+      "22": "Stills",
+      "23": "Stills",
+      "24": "Stills"
     }
   },
   "link_records": [
@@ -1145,5 +1159,19 @@
         "1": "On"
       }
     }
-  }
+  },
+  "mirrors": [
+    {
+      "what": "The exposure block of each memory set (aperture, shutter speed, ISO and the like)",
+      "live_record": 398,
+      "set_record": 386,
+      "element_bytes": 320,
+      "first_section": 1,
+      "sections": [
+        1,
+        2,
+        3
+      ]
+    }
+  ]
 }

@@ -189,6 +189,14 @@ def generic(doc: dict, report: list, run: Path, date: str, tables=None, unresolv
     unresolved = [] if unresolved is None else unresolved
     allowed = collections.defaultdict(set) if allowed is None else allowed
     cs = camset.read(newest_download(run))
+    doc_tier = definitions.doc_evidence_tier(doc)
+    if doc_tier == "unverified":
+        for s in doc["settings"]:
+            p = s.get("proved")
+            if isinstance(p, dict) and p and "evidence_tier" not in p:
+                p["evidence_tier"] = "unverified"
+    orig_unverified = {s["key"] for s in doc["settings"] if definitions.is_unverified_setting(s, doc_tier)}
+    promoted_fresh: set[str] = set()
     by_key = {s["key"]: s for s in doc["settings"]}
     changed, menus, proved, sampled = [], collections.defaultdict(set), collections.defaultdict(set), {}
     from_start = collections.Counter()
@@ -304,7 +312,8 @@ def generic(doc: dict, report: list, run: Path, date: str, tables=None, unresolv
                     continue
                 # the names the definition holds stay, a hand table's where the camera read otherwise; a value it does
                 # not name yet takes the camera's label, its readers' source, so no proved value is left without a name
-                labels = dict((v, lab) for v, lab in s.get("values") or [])
+                labels = {} if (k in orig_unverified and k not in promoted_fresh) else dict((v, lab) for v, lab in s.get("values") or [])
+                promoted_fresh.add(k)
                 for lab, v in r["proved"].items():
                     if isinstance(v, (list, dict)):
                         continue
@@ -323,7 +332,8 @@ def generic(doc: dict, report: list, run: Path, date: str, tables=None, unresolv
                                 "label": n.get("schema"), "camera": n.get("camera")}
                                for n in r.get("notes") or [] if n.get("kind") == "conflict"]
                 continue
-            labels = dict((v, lab) for v, lab in s.get("values") or [])
+            labels = {} if (k in orig_unverified and k not in promoted_fresh) else dict((v, lab) for v, lab in s.get("values") or [])
+            promoted_fresh.add(k)
             conflicts = {n["value"]: n for n in r.get("notes") or [] if n.get("kind") == "conflict"}
             for lab, v in r["proved"].items():
                 if not isinstance(v, (list, dict)) and v in conflicts and labels.get(v) and \
@@ -525,7 +535,7 @@ def like_more(s: dict, e: dict, r: dict, whole: bool) -> None:
 
 
 def generic_main(target: Path, run: Path, write: bool, force: bool = False, accept_stale: bool = False,
-                 accept_lost=None) -> dict:
+                 accept_lost=None, overlay_out: Path | None = None) -> dict:
     """definition_update for any definition but the ILCE-1M2 firmware 4.00's: the plain pass, from a seed when the camera
     has no definition yet, with the camera's own hand tables and their evidence apart (writer/hand_tables.load_plain
     of target's camera: either file refused in plain words where it does not fit its JSON Schema, the evidence holding
@@ -542,24 +552,33 @@ def generic_main(target: Path, run: Path, write: bool, force: bool = False, acce
     if why:
         sys.exit(hand_facts.refusal_words(camera, why))
     missing = hand_evidence.missing(camera, T.HAND_EVIDENCE, vars(T))
-    if write and missing:
+    if write and overlay_out is None and missing:
         sys.exit(missing)
     gaps = hand_facts.hand_proof_gaps(E)
     if gaps:
         sys.exit(hand_facts.hand_proof_stop(camera, gaps))
-    # a grey_in or inactive_if rests on the kit's looks of each side, in the hand evidence (camkit.grey_rules): checked
-    # where that evidence is (a clone without it writes the public entries as they stand)
-    gaps = hand_facts.grey_look_gaps(T.GREY_RULES, E, hand_facts.camera_modes(camera)) if T.HAND_EVIDENCE else []
+    # a grey_in or inactive_if rests on the kit's looks of each side, in the hand evidence (camkit.grey_rules): when
+    # HAND_EVIDENCE is absent, any new/changed grey_in or inactive_if not already identically on the existing public
+    # definition is still refused if its looks are missing
+    if T.HAND_EVIDENCE is not None:
+        gaps = hand_facts.grey_look_gaps(T.GREY_RULES, E, hand_facts.camera_modes(camera))
+    else:
+        existing_pub = definitions.load_public(target) if target.exists() else None
+        unbacked = hand_facts.unbacked_grey_rules(T.GREY_RULES, existing_pub)
+        gaps = hand_facts.grey_look_gaps(unbacked, {}, hand_facts.camera_modes(camera))
     if gaps:
         sys.exit(hand_facts.grey_look_stop(camera, gaps))
     if missing:                                 # a look goes on, and says what --write would stop on
         print(f"note, before --write: {missing}")
     with reworded(T.CONTEXT_WORDS):             # the camera's proof contexts the runs reworded (menu_row)
-        return plain(target, run, write, force, accept_stale, T, E, accept_lost=accept_lost)
+        kwargs = {"accept_lost": accept_lost}
+        if overlay_out is not None:
+            kwargs["overlay_out"] = overlay_out
+        return plain(target, run, write, force, accept_stale, T, E, **kwargs)
 
 
 def plain(target: Path, run: Path, write: bool, force: bool, accept_stale: bool, tables, evidence: dict = None,
-          accept_lost=None) -> dict:
+          accept_lost=None, overlay_out: Path | None = None) -> dict:
     """generic_main's pass, once the camera's hand tables (`tables`) and hand evidence (`evidence`) are read and
     checked."""
     import datetime
@@ -568,6 +587,7 @@ def plain(target: Path, run: Path, write: bool, force: bool, accept_stale: bool,
     if not report_file.exists():
         sys.exit(f"definition_update: no pass-2 report in {run} (kit/proof_report.py writes it)")
     doc = definitions.load(target) if target.exists() else seed(camera, run)
+    orig_tier = definitions.doc_evidence_tier(doc)
     rebuild = places_as_read(doc)           # on the definition as read, before this pass's proofs (from_data)
     why = model_refused(run, doc)
     if why:
@@ -653,9 +673,17 @@ def plain(target: Path, run: Path, write: bool, force: bool, accept_stale: bool,
         sony = help_files.taken(doc)
     elif tables.SHOOT_MODE_RECORDS:
         print("  shoot mode help  SHOOT_MODE_RECORDS: kit2_help/carousel_help.jsonl is not here, not applied")
+    has_proved_now = any(definitions.is_camera_proved_setting(s, None) for s in doc["settings"])
+    has_unv_now = any((s.get("proved") or {}).get("evidence_tier") == "unverified" for s in doc["settings"])
+    if has_proved_now and has_unv_now:
+        prov = doc.setdefault("provenance", {})
+        if isinstance(prov, dict):
+            prov["evidence_tier"] = "mixed"
+            prov.pop("bundle_sha256", None)
+            prov.pop("bundle_sri", None)
+    elif has_proved_now and not has_unv_now and orig_tier in ("unverified", "mixed"):
+        doc.pop("provenance", None)
     doc = from_data(doc, rebuild)
-    if tables.GROUP_NAMES:
-        hand_facts.group_names(doc, tables.GROUP_NAMES)
     mm_records, _ = hand_facts.my_menu_meta(doc)
     if mm_records:
         n_mc = hand_facts.my_menu_codes(doc, mm_records)
@@ -670,7 +698,13 @@ def plain(target: Path, run: Path, write: bool, force: bool, accept_stale: bool,
     # and a public list one value short, after the names and the marks (writer/listgaps.py): an open question; one of a
     # start's value, a refusal
     gate(questions(report, unresolved, frozenset(s["key"] for s in doc["settings"])) + listgaps.questions(doc, run.parent),
-         camera, force, write)
+         camera, force, write and overlay_out is None)
+    if overlay_out is not None:
+        pub, _ = definitions.split(doc)
+        overlay_out.parent.mkdir(parents=True, exist_ok=True)
+        definitions._dump(overlay_out, definitions.public_text(pub))
+        print(f"wrote overlay {overlay_out}")
+        return doc
     if write:
         write_definition(target, doc, accept_stale, taken_out=taken_out, accept_lost=accept_lost)   # every refusal first, the reset file, this
         print(f"wrote {target}")

@@ -527,6 +527,43 @@ def _grey_looks(ev: dict, k: str):
     return part(ev, "GREY_RULES", k).get("looks")
 
 
+def unbacked_grey_rules(
+    grey_rules_tbl: dict,
+    *existing_pub_docs: dict | None,
+    active_keys: set[str] | None = None,
+) -> dict:
+    """Subset of GREY_RULES holding new/modified `grey_in` or `inactive_if` rules not already identically present
+    on a camera-proved setting in `existing_pub_docs`, so contributors cannot bypass look-evidence checks when
+    HAND_EVIDENCE is absent."""
+    proved_docs: list[dict[str, dict]] = []
+    for doc in existing_pub_docs:
+        if not isinstance(doc, dict):
+            continue
+        doc_tier = definitions.doc_evidence_tier(doc)
+        proved_docs.append({
+            s["key"]: s
+            for s in doc.get("settings") or ()
+            if isinstance(s, dict) and s.get("key") and definitions.is_camera_proved_setting(s, doc_tier)
+        })
+    out = {}
+    for k, fix in (grey_rules_tbl or {}).items():
+        if not isinstance(fix, dict):
+            continue
+        if active_keys is not None and k not in active_keys:
+            continue
+        entry = {}
+        if "name" in fix:
+            entry["name"] = fix["name"]
+        for f in ("grey_in", "inactive_if"):
+            if f in fix and fix[f] is not None:
+                if any((d.get(k) or {}).get(f) == fix[f] for d in proved_docs):
+                    continue
+                entry[f] = fix[f]
+        if "grey_in" in entry or "inactive_if" in entry:
+            out[k] = entry
+    return out
+
+
 def grey_look_gaps(fixes: dict, ev: dict, names: list) -> list:
     """Each side of a GREY_RULES entry's grey_in or inactive_if its looks do not prove (camkit.grey_rules.
     look_problems; `ev`, the hand evidence by table and key, gives the looks; `names`, the camera's shooting modes),
@@ -863,8 +900,13 @@ def named_not_proved(doc: dict, over: dict, derived: dict | None = None) -> int:
     so its name's source is "counted", which the editor offers in Expert mode only; but one a rule named from another
     setting's proof this run (`derived`: a shared list backs it) is inferred, "derived", as the rule says. Both passes
     (name_sources). Returns how many it counted."""
+    from camkit import definitions
+
+    doc_tier = definitions.doc_evidence_tier(doc)
     n = 0
     for s in doc["settings"]:
+        if not definitions.is_camera_proved_setting(s, doc_tier):
+            continue
         srcs = over.get(s["key"])
         if not srcs:
             continue
@@ -886,9 +928,14 @@ def name_sources(doc: dict, readers: dict, over: dict, derived: dict) -> int:
     names, no proof and no shared list backing it, counted (named_not_proved), then each setting's sources from this
     run's readings, tables and rules (writer/proofs.with_names), none of a rule's or a table's taken from the old proof.
     Returns how many values it counted."""
+    from camkit import definitions
+
     from .proofs import with_names
+    doc_tier = definitions.doc_evidence_tier(doc)
     n = named_not_proved(doc, over, derived)
     for s in doc["settings"]:
+        if not definitions.is_camera_proved_setting(s, doc_tier):
+            continue
         with_names(s, readers[s["key"]], over[s["key"]], derived[s["key"]])
     return n
 

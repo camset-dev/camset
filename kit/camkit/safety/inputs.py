@@ -202,15 +202,16 @@ def c4_refused(kind) -> str:
             "displayed, C4 deletes it")
 
 
-def shooting_refused(key, kind, named=frozenset()) -> str:
+def shooting_refused(key, kind, named=frozenset(), *, live_shooting: bool = False) -> str:
     """Why `key` (a button pressed, or a dial turned) may not go out on a screen the reader read as `kind`, or "" when
     it may (decision 21): MENU always; on the shooting screen any other key only when the caller names it (`named`, the
     keys named for this press; one name given as a string is that name, as check_input's allow); with no screen given
     at all (kind None), no key but MENU, since nothing says it is not the shooting screen. On the camera's playback view
     (kind "playback": a screen read as the shooting screen while the camera says it is in Playback,
     camkit.session.playback_kind) no key but MENU, named or not, and the Playback button, which the link sends only to
-    leave it (camkit.link.Link.playback_refused). Any other kind, "unknown" among them, is not judged here
-    (SHOOTING_FREE's comment says what that leaves)."""
+    leave it (camkit.link.Link.playback_refused). When `live_shooting` is True outside a menu walk and `kind` is
+    "unknown", refuse non-MENU keys unless named in `named`. Without `live_shooting`, other kinds including "unknown"
+    are not judged here (SHOOTING_FREE's comment says what that leaves)."""
     named = {named} if isinstance(named, str) else named
     if key in SHOOTING_FREE:
         return ""
@@ -222,6 +223,9 @@ def shooting_refused(key, kind, named=frozenset()) -> str:
     if kind == "shooting" and key not in named:
         return (f"the screen is the shooting screen, where {key!r} does what the body makes of it (a Custom Key, the "
                 "focus frame, or the live exposure on a dial): only MENU goes out there, unless the caller names the key")
+    if live_shooting and kind == "unknown" and key not in named:
+        return (f"the screen reads as 'unknown' while the camera is in shooting/standby mode: only MENU goes out there "
+                f"unless the caller names {key!r}")
     return ""
 
 

@@ -171,6 +171,8 @@ def redact_command(command: str) -> str:
 PICTURE_ONLY = "release"
 # CameraOperatingMode as the SDK numbers it (CrCameraOperatingMode_Playback): C4 deletes the picture shown there
 PLAYBACK_MODE = 2
+# Transient props read failure retry cooldown on an open link so a single hiccup does not permanently blind in_playback
+PROPS_RETRY_S = 5.0
 # The property C4's check and in_playback read (operating_mode). camlink answers get with "unknown property NAME" both
 # when the body does not list a property and when the SDK's read of a listed one fails (kit/link/camlink.cpp cmdGet), so the words of the
 # answer never say which: whether the body lists it is learnt from props, once per open link (mode_listed)
@@ -419,7 +421,8 @@ class Link:
         # after one, however it was sent
         self.menus = 0
         self._mode_listed = None  # whether the body lists MODE_PROPERTY, once props has said (mode_listed)
-        self._props_failed = False    # props failed on this open link: in_playback asks it no more (C4's check does)
+        self._props_failed = False    # props failed on this open link: in_playback waits PROPS_RETRY_S before retrying
+        self._props_retry_at = 0.0
         # the SDK's network error on the remote link (NET_ERROR, NET_RECOVERED): in error since when (the clock's time),
         # recovered when; no disconnect (gone stays ""), and over once the recovery comes (network_error, wait_recovered)
         self._clock, self._sleep = time.monotonic, time.sleep       # the tests' own clock and sleep stand in
@@ -507,7 +510,7 @@ class Link:
             self.model = first.get("ready")
             self.connection = (str(first.get("connection") or "").split() or [""])[0].lower()
             self.ftp_settings = bool(first.get("ftp_settings"))
-            self._mode_listed, self._props_failed = None, False     # learnt afresh for every link opened
+            self._mode_listed, self._props_failed, self._props_retry_at = None, False, 0.0
             return self
         except BaseException:
             self.close()
@@ -567,13 +570,18 @@ class Link:
             self.proc.stdin.flush()
             self.proc.wait(30)
         except (OSError, subprocess.TimeoutExpired):
-            self.proc.terminate()
-            try:
-                self.proc.wait(30)
-            except subprocess.TimeoutExpired:
-                self.proc.kill()
-                with contextlib.suppress(subprocess.TimeoutExpired):
+            if os.name == "nt" and hasattr(signal, "CTRL_BREAK_EVENT") and hasattr(self.proc, "send_signal"):
+                with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+                    self.proc.send_signal(signal.CTRL_BREAK_EVENT)
                     self.proc.wait(5)
+            if self.proc.poll() is None:
+                self.proc.terminate()
+                try:
+                    self.proc.wait(30)
+                except subprocess.TimeoutExpired:
+                    self.proc.kill()
+                    with contextlib.suppress(subprocess.TimeoutExpired):
+                        self.proc.wait(5)
         with contextlib.suppress(OSError):
             self.proc.stdin.close()     # its stdout and stderr close as the pumps reach their end
         self.proc = None
@@ -929,7 +937,8 @@ class Link:
     def _shooting_checked(key: str, screen, on_shooting):
         """Refuses a key other than MENU on a screen read as the shooting screen, unless the caller names it for this
         press, and on no screen at all, named or not (safety.shooting_refused, decision 21)."""
-        why = safety.shooting_refused(key, getattr(screen, "kind", screen), on_shooting)
+        why = safety.shooting_refused(key, getattr(screen, "kind", screen), on_shooting,
+                                      live_shooting=bool(getattr(screen, "live_shooting", False)))
         if why:
             raise safety.Refused(f"{key} refused: {why} (docs/decisions/0021)")
 
@@ -1016,7 +1025,7 @@ class Link:
             self.run.log("cmd_refused", cmd=f"{verb} {name!r}", why=f"Refused: {why}")
             raise safety.Refused(why)
 
-    def press(self, button: str, hold_ms=60, allow=frozenset(), cleanup=False, screen=None,
+    def press(self, button: str, hold_ms=None, allow=frozenset(), cleanup=False, screen=None,
               on_shooting=frozenset(), judged=None) -> dict:
         """One button press. cleanup=True skips the STOP check (used to cancel a dialog on stop). A guarded button
         the caller allows goes out marked so ("allowed"): camlink presses no guarded button without it. screen: the
@@ -1028,6 +1037,15 @@ class Link:
         press sent past that check, or judged on a screen that has moved since, is refused here. The button's name must
         be written as the guards read it ("down", never " Down" or '"down"'): name_refused."""
         self._name_checked("press", button)
+        if hold_ms is None:
+            from . import frames
+            try:
+                hold_ms = frames.timing_for(
+                    os.environ.get("CAMSET_EYES") or frames.eyes_default(),
+                    self.connection,
+                ).get("press_hold_ms", 60)
+            except ValueError:
+                hold_ms = 60
         mark = " allowed" if button in safety.GUARDED_INPUTS and button in allow else ""
         return self._must(f"press {button} {int(hold_ms)}{mark}", allow=allow, cleanup=cleanup, screen=screen,
                           on_shooting=on_shooting, judged=judged)
@@ -1048,7 +1066,12 @@ class Link:
             return (f"whether the camera lists its operating mode could not be read (props: {why_not}): a link in "
                     "trouble is no ground for the trash button")
         if not listed:
-            return ""                           # the body does not list it: the screen alone decides (decision 7)
+            kind = getattr(screen, "kind", screen)
+            if kind in ("menu", "submenu", "list", "sidelist", "checklist", "picker", "fields") and getattr(
+                    screen, "help_glyph", None) is False:
+                return ("the body does not list its operating mode and the screen footer shows no help button: "
+                        "refusing C4 because in Playback it deletes (docs/decisions/0007)")
+            return ""                           # the body does not list it: the screen and help glyph decide (decision 7)
         if current is None:
             return (f"the camera lists its operating mode but did not give it ({why_not}): a link in trouble is no "
                     "ground for the trash button")
@@ -1079,14 +1102,19 @@ class Link:
         it gives another, None when the body lists none, the link is not open, or the read fails. The camera's playback
         view (one picture with its file name, date and exposure along the bottom) reads as the shooting screen to the
         reader: where this says True, the kit takes such a screen for the playback view (camkit.session.playback_kind,
-        docs/decisions/0021). A props that failed once on this open link is remembered for this question alone: from
-        then on it is None with nothing asked (each screen read as the shooting screen would else wait on props again);
-        C4's check still asks, and refuses (c4_refused)."""
-        if not getattr(self, "proc", None) or getattr(self, "_props_failed", False):
+        docs/decisions/0021). A props that failed once on this open link waits PROPS_RETRY_S before retrying so a transient
+        hiccup recovers automatically; C4's check still asks, and refuses (c4_refused)."""
+        clock = getattr(self, "_clock", time.monotonic)
+        if not getattr(self, "proc", None) or (
+                getattr(self, "_props_failed", False) and clock() < getattr(self, "_props_retry_at", float("inf"))):
             return None
         listed, current, _ = self.operating_mode()
         if listed is None:
             self._props_failed = True
+            self._props_retry_at = clock() + PROPS_RETRY_S
+            return None
+        self._props_failed = False
+        self._props_retry_at = 0.0
         if not listed or current is None:
             return None
         return current == PLAYBACK_MODE

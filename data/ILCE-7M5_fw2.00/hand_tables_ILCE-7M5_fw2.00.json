@@ -7907,12 +7907,14 @@
     "global:0x0c36": {
       "name": "Recall Custom hold: Exposure step",
       "tab": "Setup",
-      "group": "Other settings"
+      "group": "Other settings",
+      "modes": "Stills"
     },
     "global:0x0bee": {
       "name": "Recall Custom hold: Continuous speed (remembered)",
       "tab": "Setup",
-      "group": "Other settings"
+      "group": "Other settings",
+      "modes": "Stills"
     },
     "global:0x03c3": {
       "name": "JPEG/HEIF Switch (Playback)",
@@ -8678,44 +8680,240 @@
       "group": "NTSC/PAL Selector"
     },
     "global:0x0403": {
-      "name": "Custom Key/Dial Set. / Front dial @4.229.218",
-      "group": "Custom Key/Dial Set. / Front dial @4.229.218"
+      "name": "Custom Key (Still): Front dial",
+      "group": "Operation Customize"
     },
     "global:0x0407": {
-      "name": "Custom Key/Dial Set. / Rear Dial R @4.229.322",
-      "group": "Custom Key/Dial Set. / Rear Dial R @4.229.322"
+      "name": "Custom Key (Still): Rear Dial R",
+      "group": "Operation Customize"
     },
     "global:0x0413": {
-      "name": "Custom Key/Dial Set. / Multi-Slc Center Btn @1.key.0",
-      "group": "Custom Key/Dial Set. / Multi-Slc Center Btn @1.key.0"
+      "name": "Custom Key (Still): Multi-Slc Center Btn",
+      "group": "Operation Customize"
     },
     "global:0x041d": {
-      "name": "Custom Key/Dial Set. / movie: Front dial @4.229.218",
-      "group": "Custom Key/Dial Set. / movie: Front dial @4.229.218"
+      "name": "Custom Key (Movie): Front dial",
+      "group": "Operation Customize"
     },
     "global:0x0421": {
-      "name": "Custom Key/Dial Set. / movie: Rear Dial R @4.229.322",
-      "group": "Custom Key/Dial Set. / movie: Rear Dial R @4.229.322"
+      "name": "Custom Key (Movie): Rear Dial R",
+      "group": "Operation Customize"
     },
     "global:0x042d": {
-      "name": "Custom Key/Dial Set. / movie: Multi-Slc Center Btn @1.key.0",
-      "group": "Custom Key/Dial Set. / movie: Multi-Slc Center Btn @1.key.0"
+      "name": "Custom Key (Movie): Multi-Slc Center Btn",
+      "group": "Operation Customize"
     },
     "global:0x045b[2]": {
       "name": "My Dial Settings / Front dial / 3",
       "group": "My Dial Settings / Front dial / 3"
     },
     "global:0x0461[0]": {
-      "name": "My Dial Settings / Rear Dial R @448,248",
-      "group": "My Dial Settings / Rear Dial R @448,248"
+      "name": "My Dial Settings / Rear Dial R / 1",
+      "group": "Dial Customize"
     },
     "global:0x0461[1]": {
-      "name": "My Dial Settings / Rear Dial R @516,248",
-      "group": "My Dial Settings / Rear Dial R @516,248"
+      "name": "My Dial Settings / Rear Dial R / 2",
+      "group": "Dial Customize"
     },
     "global:0x0461[2]": {
-      "name": "My Dial Settings / Rear Dial R @588,248",
-      "group": "My Dial Settings / Rear Dial R @588,248"
+      "name": "My Dial Settings / Rear Dial R / 3",
+      "group": "Dial Customize"
+    },
+    "global:0x0bd6": {
+      "name": "Recall Custom hold: Aperture registered",
+      "modes": "Stills"
+    },
+    "global:0x0bde": {
+      "name": "Recall Custom hold: Shutter Speed registered",
+      "modes": "Stills"
+    },
+    "global:0x0c02": {
+      "name": "Recall Custom hold: ISO AUTO Minimum",
+      "modes": "Stills"
+    },
+    "global:0x0c06": {
+      "name": "Recall Custom hold: ISO AUTO Maximum",
+      "modes": "Stills"
+    },
+    "global:0x0c12": {
+      "name": "Recall Custom hold: Spot size",
+      "modes": "Stills"
+    },
+    "global:0x0418": {
+      "name": "Custom Key (Still): AEL Button",
+      "group": "Operation Customize"
+    },
+    "global:0x0419": {
+      "name": "Custom Key (Still): AF-ON Button",
+      "group": "Operation Customize"
+    },
+    "global:0x040b": {
+      "name": "Custom Key (Still): Custom Button 1",
+      "group": "Operation Customize"
+    },
+    "global:0x040d": {
+      "name": "Custom Key (Still): Custom Button 3",
+      "group": "Operation Customize"
+    },
+    "global:0x040e": {
+      "name": "Custom Key (Still): Custom Button 4",
+      "group": "Operation Customize"
+    },
+    "global:0x0414": {
+      "name": "Custom Key (Still): Center Button",
+      "group": "Operation Customize"
+    },
+    "global:0x0415": {
+      "name": "Custom Key (Still): Left Button",
+      "group": "Operation Customize"
+    },
+    "global:0x0416": {
+      "name": "Custom Key (Still): Right Button",
+      "group": "Operation Customize"
+    },
+    "global:0x0417": {
+      "name": "Custom Key (Still): Down Button",
+      "group": "Operation Customize"
+    },
+    "global:0x041a": {
+      "name": "Custom Key (Still): MOVIE Button",
+      "group": "Operation Customize"
+    },
+    "global:0x040c": {
+      "name": "Custom Key (Still): Custom Button 2",
+      "group": "Operation Customize"
+    },
+    "global:0x041b": {
+      "name": "Custom Key (Still): Focus Hold Button",
+      "group": "Operation Customize"
+    },
+    "global:0x0405": {
+      "name": "Custom Key (Still): Rear Dial L",
+      "group": "Operation Customize"
+    },
+    "global:0x0409": {
+      "name": "Custom Key (Still): Control Wheel",
+      "group": "Operation Customize"
+    },
+    "global:0x0432": {
+      "name": "Custom Key (Movie): AEL Button",
+      "group": "Operation Customize"
+    },
+    "global:0x0433": {
+      "name": "Custom Key (Movie): AF-ON Button",
+      "group": "Operation Customize"
+    },
+    "global:0x0425": {
+      "name": "Custom Key (Movie): Custom Button 1",
+      "group": "Operation Customize"
+    },
+    "global:0x0427": {
+      "name": "Custom Key (Movie): Custom Button 3",
+      "group": "Operation Customize"
+    },
+    "global:0x0428": {
+      "name": "Custom Key (Movie): Custom Button 4",
+      "group": "Operation Customize"
+    },
+    "global:0x042e": {
+      "name": "Custom Key (Movie): Center Button",
+      "group": "Operation Customize"
+    },
+    "global:0x042f": {
+      "name": "Custom Key (Movie): Left Button",
+      "group": "Operation Customize"
+    },
+    "global:0x0430": {
+      "name": "Custom Key (Movie): Right Button",
+      "group": "Operation Customize"
+    },
+    "global:0x0431": {
+      "name": "Custom Key (Movie): Down Button",
+      "group": "Operation Customize"
+    },
+    "global:0x0434": {
+      "name": "Custom Key (Movie): MOVIE Button",
+      "group": "Operation Customize"
+    },
+    "global:0x0426": {
+      "name": "Custom Key (Movie): Custom Button 2",
+      "group": "Operation Customize"
+    },
+    "global:0x0435": {
+      "name": "Custom Key (Movie): Focus Hold Button",
+      "group": "Operation Customize"
+    },
+    "global:0x041f": {
+      "name": "Custom Key (Movie): Rear Dial L",
+      "group": "Operation Customize"
+    },
+    "global:0x0423": {
+      "name": "Custom Key (Movie): Control Wheel",
+      "group": "Operation Customize"
+    },
+    "global:0x043d": {
+      "name": "Custom Key (Playback): AEL Button",
+      "group": "Operation Customize"
+    },
+    "global:0x1304": {
+      "name": "Custom Key (Playback): AF-ON Button",
+      "group": "Operation Customize"
+    },
+    "global:0x0436": {
+      "name": "Custom Key (Playback): Custom Button 1",
+      "group": "Operation Customize"
+    },
+    "global:0x0438": {
+      "name": "Custom Key (Playback): Custom Button 3",
+      "group": "Operation Customize"
+    },
+    "global:0x0440": {
+      "name": "Custom Key (Playback): Fn Button",
+      "group": "Operation Customize"
+    },
+    "global:0x0439": {
+      "name": "Custom Key (Playback): Custom Button 4",
+      "group": "Operation Customize"
+    },
+    "global:0x043e": {
+      "name": "Custom Key (Playback): MOVIE Button",
+      "group": "Operation Customize"
+    },
+    "global:0x0437": {
+      "name": "Custom Key (Playback): Custom Button 2",
+      "group": "Operation Customize"
+    },
+    "global:0x045b[0]": {
+      "name": "My Dial Settings / Front dial / 1",
+      "group": "Dial Customize"
+    },
+    "global:0x045b[1]": {
+      "name": "My Dial Settings / Front dial / 2",
+      "group": "Dial Customize"
+    },
+    "global:0x045e[0]": {
+      "name": "My Dial Settings / Rear Dial L / 1",
+      "group": "Dial Customize"
+    },
+    "global:0x045e[1]": {
+      "name": "My Dial Settings / Rear Dial L / 2",
+      "group": "Dial Customize"
+    },
+    "global:0x045e[2]": {
+      "name": "My Dial Settings / Rear Dial L / 3",
+      "group": "Dial Customize"
+    },
+    "global:0x0464[0]": {
+      "name": "My Dial Settings / Control Wheel / 1",
+      "group": "Dial Customize"
+    },
+    "global:0x0464[1]": {
+      "name": "My Dial Settings / Control Wheel / 2",
+      "group": "Dial Customize"
+    },
+    "global:0x0464[2]": {
+      "name": "My Dial Settings / Control Wheel / 3",
+      "group": "Dial Customize"
     }
   },
   "GREY_RULES": {

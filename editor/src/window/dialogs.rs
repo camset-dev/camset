@@ -230,10 +230,8 @@ impl App {
             DialogKind::OpenA | DialogKind::OpenB | DialogKind::OpenBase | DialogKind::OpenFtp => card().or_else(last),
             DialogKind::SaveFtp => self.ftp_doc.as_ref().and_then(|d| d.path.parent()).filter(|d| d.is_dir() && !Self::is_own_folder(d)).map(Path::to_path_buf).or_else(card).or_else(last),
             DialogKind::SaveAs(_, from) => from.parent().filter(|d| d.is_dir() && !Self::is_own_folder(d)).map(Path::to_path_buf).or_else(card).or_else(last),
-            DialogKind::SdkZip | DialogKind::SdkFolder => ["HOME", "USERPROFILE"]
-                .iter()
-                .find_map(std::env::var_os)
-                .map(|h| PathBuf::from(h).join("Downloads"))
+            DialogKind::SdkZip | DialogKind::SdkFolder => camset_editor::schema::home_dir()
+                .map(|h| h.join("Downloads"))
                 .filter(|d| d.is_dir()),
             _ => None,
         }

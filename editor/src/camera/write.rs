@@ -449,10 +449,7 @@ impl App {
             return Some(format!("This file is from a {}, and the camera definition is for the {}, so it is not written to a camera from here.", d.edited.model(), self.schema.model));
         }
         if !self.doc_editable(d) {
-            return Some(format!("This file is view only, so it is not written to a camera: {}", match src {
-                Src::B => format!("this firmware ({}) is view only.", d.edited.firmware()),
-                _ => self.view_only_cause(false),
-            }));
+            return Some(format!("This file is view only, so it is not written to a camera: {}", self.view_only_cause_for(src, false)));
         }
         if self.camera_job.is_some() {
             return Some("The camera link is busy: wait for the current camera action to finish, then try again.".into());
@@ -568,8 +565,15 @@ impl App {
                     .color(tone::caution(ui.visuals())));
                 ui.add_space(4.0);
             }
-            if self.schema.is_unverified_draft() {
-                ui.label(RichText::new(format!("This file uses an unverified draft definition ({} firmware {}): its settings have not been proved on a camera yet, so the camera may refuse the file or change values.{}",
+            let show_draft_caution = self.schema.is_unverified_draft()
+                || (self.schema.is_mixed_draft() && issues.iter().any(|x| x.kind == IssueKind::NotChecked));
+            if show_draft_caution {
+                let kind_words = if self.schema.is_mixed_draft() {
+                    format!("a partly verified definition ({} of {} settings proved on camera): any unverified settings", self.schema.proved(), self.schema.settings.len())
+                } else {
+                    "an unverified draft definition: its settings".to_string()
+                };
+                ui.label(RichText::new(format!("This file uses {} firmware {} under {kind_words} have not been proved on a camera yet, so the camera may refuse the file or change values.{}",
                     self.schema.model, self.schema.firmwares(),
                     if sending { " The editor reads the camera first and reads it back afterwards; ↩ Put the camera back undoes the write." } else { "" }))
                     .color(tone::caution(ui.visuals())));

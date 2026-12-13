@@ -30,6 +30,7 @@ if str(_KIT_DIR) not in sys.path:
 
 from camkit import (  # noqa: E402
     ROOT,
+    atomic,
     camset,
     coverage as ledger,
     datafiles,
@@ -511,6 +512,7 @@ def pending_unlock_prove_jobs(
     if in_mode != "Stills":
         return []
     doc = _load_public_def(camera)
+    doc_tier = definitions.doc_evidence_tier(doc) if doc else "camera_proved"
     settings = doc.get("settings") or ()
     tables_file = run_root / "kit2_tables" / "tables.json"
     tables_doc: dict[str, Any] = {}
@@ -526,11 +528,24 @@ def pending_unlock_prove_jobs(
     audio_args = ["--allow-audio"] if allow_audio else []
     jobs: list[dict[str, Any]] = []
 
+    def _is_unverified(st: dict[str, Any]) -> bool:
+        p = st.get("proved")
+        return ((p.get("evidence_tier") if isinstance(p, dict) else None) or doc_tier) == "unverified"
+
+    def _proved_labels(st: dict[str, Any]) -> set[str]:
+        if _is_unverified(st):
+            return set()
+        p = st.get("proved")
+        if isinstance(p, dict) and "values" in p:
+            allowed_codes = set(p.get("values") or ())
+            return {match.key(str(lab)) for code, lab in (st.get("values") or ()) if code in allowed_codes}
+        return {match.key(str(lab)) for _, lab in (st.get("values") or ())}
+
     # 1. Picture Profile > PP1 > Color Mode under Gamma=HLG (unlocks BT.2020 and 709)
     pp1_cm_row = _norm_row(["Picture Profile", "PP1", "Color Mode"])
     pp1_cm = [st for st in settings if _norm_row(st.get("row") or ()) == pp1_cm_row]
     if pp1_cm:
-        have_vals = {match.key(str(lab)) for st in pp1_cm for _, lab in (st.get("values") or ())}
+        have_vals = {lab for st in pp1_cm for lab in _proved_labels(st)}
         if not ({match.key("BT.2020"), match.key("709")} <= have_vals) and not _proof_has_completed(
             run_root / "kit2_pass2_pp_hlg_colormode", ["Picture Profile", "PP1", "Color Mode"]
         ):
@@ -564,7 +579,8 @@ def pending_unlock_prove_jobs(
         iq_prefix = _norm_row(["Image Quality Settings"])
         raw_ft_key = match.key("RAW File Type")
         has_iq_raw = any(
-            _norm_row(st.get("row") or ())[:1] == iq_prefix
+            not _is_unverified(st)
+            and _norm_row(st.get("row") or ())[:1] == iq_prefix
             and raw_ft_key in match.key(st.get("name") or "")
             for st in settings
         )
@@ -625,11 +641,12 @@ def pending_unlock_prove_jobs(
         raw_heif_key = match.key("RAW & HEIF")
         has_heif_ff = any(
             _norm_row(st.get("row") or ())[:1] == iq_prefix
-            and {heif_key, raw_heif_key} <= {match.key(str(lab)) for _, lab in (st.get("values") or ())}
+            and {heif_key, raw_heif_key} <= _proved_labels(st)
             for st in settings
         )
         has_heif_cell = any(
-            _norm_row(st.get("row") or ())[:1] == iq_prefix
+            not _is_unverified(st)
+            and _norm_row(st.get("row") or ())[:1] == iq_prefix
             and heif_key in match.key(st.get("name") or "")
             for st in settings
         )
@@ -682,7 +699,10 @@ def pending_unlock_prove_jobs(
     # 4. Anti-flicker Set. > Var. Shutter Set. only if seen and crawled as a provable list/sidelist/dialog
     vss_path = ["Anti-flicker Set.", "Var. Shutter Set."]
     if seen.seen(vss_path) and not safety.path_refused(vss_path, allowed=allow, allow_audio=allow_audio):
-        has_vss = any(_norm_row(st.get("row") or ()) == _norm_row(vss_path) and st.get("values") for st in settings)
+        has_vss = any(
+            not _is_unverified(st) and _norm_row(st.get("row") or ()) == _norm_row(vss_path) and st.get("values")
+            for st in settings
+        )
         if not has_vss and not _proof_has_completed(run_root / "kit2_pass2_var_shutter", vss_path):
             map_file = run_root / "kit2_pass1" / "map_all.json"
             if map_file.is_file():
@@ -769,7 +789,10 @@ def build_plan(
     active_eyes = "osd" if eyes == "osd-all" else (eyes if eyes in runner.EYES else runner.current_eyes())
     active_conn = link if link in ("lan", "usb") else (cam_link.configured_connection() or "")
     timing_profile = frames.timing_profile_name(active_eyes, active_conn)
-    is_calibrated = frames.timing_calibrated(active_eyes, active_conn)
+    try:
+        is_calibrated = frames.timing_calibrated(active_eyes, active_conn)
+    except ValueError:
+        is_calibrated = False
 
     ready_scan, target_scan = detect_scan(run_root, in_mode, scan, eyes=eyes)
     filled_slots, slot_dat = detect_filled_slots(
@@ -821,6 +844,8 @@ def build_plan(
                 skip_reason = "skipped via --skip-preflight"
             else:
                 pf_cmd = ["kit/tools/preflight.py", "--camera", camera]
+                if not getattr(first_open.seen_record(camera), "opened", True):
+                    pf_cmd.append("--require-cards")
                 if high_temp:
                     pf_cmd.append("--high-temp")
                 if keep_standard_temp:
@@ -996,23 +1021,26 @@ def build_plan(
             proving_scheduled = True
 
         elif stage == "filter":
-            filter_run = f"{run_name}_filter"
-            stage_steps.append({
-                "title": "playback filter condition",
-                "run": [
-                    "kit/provers/filter_run.py",
-                    "--scan",
-                    target_scan,
-                    "--in",
-                    in_mode,
-                    "--all",
-                    "--untick",
-                    "--run",
-                    filter_run,
-                ],
-                "stop": f"{filter_run}/STOP",
-            })
-            proving_scheduled = True
+            if _row_known_absent(run_root, target_scan, _load_public_def(camera), ["Playback Filter Condition"]):
+                skip_reason = "Playback Filter Condition not on this body's menu"
+            else:
+                filter_run = f"{run_name}_filter"
+                stage_steps.append({
+                    "title": "playback filter condition",
+                    "run": [
+                        "kit/provers/filter_run.py",
+                        "--scan",
+                        target_scan,
+                        "--in",
+                        in_mode,
+                        "--all",
+                        "--untick",
+                        "--run",
+                        filter_run,
+                    ],
+                    "stop": f"{filter_run}/STOP",
+                })
+                proving_scheduled = True
 
         elif stage == "shootmode":
             if not shootmode_start:
@@ -1328,7 +1356,9 @@ def build_plan(
                 proving_scheduled = True
 
         elif stage == "memreg_finder_rate":
-            if not has_allow(allow_list, MEMORY_ROW):
+            if _row_known_absent(run_root, target_scan, _load_public_def(camera), ["Finder Frame Rate"]):
+                skip_reason = "Finder Frame Rate not on this body's menu (no EVF)"
+            elif not has_allow(allow_list, MEMORY_ROW):
                 skip_reason = f"requires explicit --allow {MEMORY_ROW!r} (never auto-granted)"
             elif filled_slot is None:
                 skip_reason = f"no filled {in_mode} memory slot detected in latest settings download (never fills empty slots)"
@@ -1521,8 +1551,8 @@ def build_plan(
                 })
 
         elif stage == "grey_sweep":
-            if not (has_def or has_map or crawl_scheduled):
-                skip_reason = "requires camera definition or kit2_pass1/map_all.json for blocker options"
+            if not has_def:
+                skip_reason = "requires camera definition to decode blocker records (run definition_update first)"
             else:
                 gs_cmd = [
                     "kit/provers/grey_sweep_run.py",
@@ -1666,9 +1696,58 @@ _MODE_TO_FAMILY = {
 }
 
 
+def _row_known_absent(
+    run_root: Path,
+    scan_dir: str | None,
+    doc: dict[str, Any] | None,
+    labels: list[str] | tuple[str, ...],
+) -> bool:
+    """Return True when a complete scan, map, or definition exists and confirms none of `labels` exist on the body."""
+    wanted = {match.key(str(x)) for x in labels if str(x).strip()}
+    map_file = run_root / "kit2_pass1" / "map_all.json"
+    if map_file.is_file():
+        try:
+            rows = json.loads(map_file.read_text(encoding="utf-8")).get("rows") or []
+        except (OSError, ValueError):
+            rows = []
+        if len(rows) >= 20:
+            return not any(
+                match.key(str(p)) in wanted
+                for r in rows if isinstance(r, dict)
+                for p in (r.get("path") or ())
+            )
+    if scan_dir:
+        for fname in ("page_model.json", "model.json"):
+            pm_file = run_root / scan_dir / fname
+            if not pm_file.is_file():
+                continue
+            try:
+                raw_pm = json.loads(pm_file.read_text(encoding="utf-8"))
+                pages = list(raw_pm.values()) if isinstance(raw_pm, dict) else (raw_pm if isinstance(raw_pm, list) else [])
+            except (OSError, ValueError):
+                pages = []
+            if len(pages) >= 10:
+                found = any(
+                    match.key(str(row.get("label") or "")) in wanted
+                    or any(match.key(str(t)) in wanted for t in (row.get("readings") or {}).values() if isinstance(t, str))
+                    for pg in pages if isinstance(pg, dict)
+                    for row in (pg.get("rows") or ())
+                )
+                return not found
+    if doc and (len(doc.get("settings") or ()) >= 50 or len(doc.get("menu") or ()) >= 20):
+        in_doc = any(
+            match.key(str(s.get("name") or "")) in wanted
+            or any(match.key(str(x)) in wanted for x in (s.get("row") or ()))
+            for s in (doc.get("settings") or ())
+        ) or any(match.key(str(m.get("label") or "")) in wanted for m in (doc.get("menu") or ()))
+        return not in_doc
+    return False
+
+
 def _supports_menu_mode_switch(camera: str, run_root: Path, stills_scan: str | None = None) -> tuple[bool, str]:
-    """Return whether `camera` is known (or still unknown) to support Mode Dial Control Set via menus."""
+    """Return whether `camera` is known (or still unknown) to switch modes via Mode Dial Control Set or dial-less Shoot Mode."""
     want = match.key("Mode Dial Control Set")
+    want_sm = match.key("Shoot Mode")
     map_file = run_root / "kit2_pass1" / "map_all.json"
     if map_file.is_file():
         try:
@@ -1677,6 +1756,12 @@ def _supports_menu_mode_switch(camera: str, run_root: Path, stills_scan: str | N
             rows = []
         if any(any(match.key(str(p)) == want for p in (r.get("path") or ())) for r in rows):
             return (True, "kit2_pass1/map_all.json")
+        if any(
+            [match.key(str(p)) for p in (r.get("path") or ())] == [want_sm]
+            and any(k in match.key(str(o.get("label") or "")) for o in (r.get("options") or ()) for k in ("movie", "sq", "stills"))
+            for r in rows if isinstance(r, dict)
+        ):
+            return (True, "kit2_pass1/map_all.json (Shoot Mode)")
         if len(rows) >= 20:
             return (False, "kit2_pass1/map_all.json")
     if stills_scan:
@@ -1707,6 +1792,14 @@ def _supports_menu_mode_switch(camera: str, run_root: Path, stills_scan: str | N
         ) or any(match.key(str(m.get("label") or "")) == want for m in (doc.get("menu") or ()))
         if has_row:
             return (True, f"definition {camera}")
+        mem_sets = ((doc.get("camera") or {}).get("memory_sets") or {}) if isinstance(doc.get("camera"), dict) else {}
+        dial_list = mem_sets.get("dial") if isinstance(mem_sets, dict) else None
+        has_dialless_sm = isinstance(dial_list, list) and len(dial_list) == 0 and any(
+            [match.key(str(x)) for x in (s.get("row") or ())] == [want_sm]
+            for s in (doc.get("settings") or ())
+        )
+        if has_dialless_sm:
+            return (True, f"definition {camera} (dial-less Shoot Mode)")
         if len(doc.get("settings") or ()) >= 50 or len(doc.get("menu") or ()) >= 20:
             return (False, f"definition {camera}")
     return (True, "unknown body")
@@ -2291,9 +2384,7 @@ def write_status_file(
         "returncode": returncode,
         "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
-    tmp = out_path.with_name(out_path.name + ".part")
-    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    tmp.replace(out_path)
+    atomic.atomic_write_text(out_path, json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
     return out_path
 
 

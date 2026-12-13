@@ -147,7 +147,7 @@ inline std::string uploadFtpArgs(std::istream& in, std::string& hash, std::strin
     password.clear();
     if (!word(in, path) || !word(in, hash) || !word(in, password) || path.empty() || password.empty())
         throw std::runtime_error("uploadftp PATH SHA256 PASSWORD");
-    if (!isSha256(hash)) throw std::runtime_error("not a SHA-256 (64 hex digits) after the path: " + hash);
+    if (!isSha256(hash)) throw std::runtime_error("not a SHA-256 (64 hex digits) after the path");
     if (word(in, extra)) throw std::runtime_error("text after the password");
     return path;
 }

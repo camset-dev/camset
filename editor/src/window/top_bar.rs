@@ -141,6 +141,15 @@ impl App {
                 ui.label(RichText::new(format!("⚠ draft firmware {}{video}", l.firmware)).color(tone::caution(ui.visuals())).strong())
                     .on_hover_text(info);
             }
+            Some(l) if self.schema.is_mixed_draft() => {
+                let layout = if self.expert_tech_details() { format!(" (layout {signature})") } else { String::new() };
+                let info = format!(
+                    "{} · saved {}{video_tip}\nThis firmware is covered by a partly verified definition ({} of {} settings proved on camera{layout}): camera-proved settings can be edited; unverified settings stay view-only unless unlocked with \"Edit draft anyway…\".\n{}",
+                    c.model(), self.stamp_words(&c.timestamp()), self.schema.proved(), self.schema.settings.len(), l.note_shown(self.expert_tech_details())
+                ).trim_end().to_string();
+                ui.label(RichText::new(format!("⚠ partly verified firmware {}{video}", l.firmware)).color(tone::caution(ui.visuals())).strong())
+                    .on_hover_text(info);
+            }
             Some(l) => {
                 let layout = if self.expert_tech_details() { format!(" (layout {signature})") } else { String::new() };
                 // the layout's note is the mapping team's words: Expert mode only (`note_shown`)
@@ -584,8 +593,8 @@ impl App {
                     }
                 });
             });
-            let (verified, draft) = self.sample_groups();
-            ui.add_enabled_ui(!verified.is_empty() || !draft.is_empty(), |ui| {
+            let (verified, mixed, draft) = self.sample_groups_by_tier();
+            ui.add_enabled_ui(!verified.is_empty() || !mixed.is_empty() || !draft.is_empty(), |ui| {
                 ui.menu_button("Samples", |ui| {
                     ui.set_min_width(240.0);
                     egui::ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
@@ -601,7 +610,22 @@ impl App {
                                 }
                             }
                         }
-                        if !verified.is_empty() && !draft.is_empty() {
+                        if !mixed.is_empty() {
+                            if !verified.is_empty() {
+                                ui.separator();
+                            }
+                            ui.label(RichText::new("Partly verified").small().color(tone::weak(ui.visuals())));
+                            for entry in &mixed {
+                                if ui.button(format!("{} (fw {})", entry.words, entry.firmware))
+                                    .on_hover_text("Partly verified definition — proved settings are editable; unverified settings open view-only until unlocked.")
+                                    .clicked()
+                                {
+                                    pick_sample = Some((entry.model.clone(), entry.firmware.clone()));
+                                    ui.close_menu();
+                                }
+                            }
+                        }
+                        if (!verified.is_empty() || !mixed.is_empty()) && !draft.is_empty() {
                             ui.separator();
                         }
                         if !draft.is_empty() {

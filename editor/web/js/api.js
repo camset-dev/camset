@@ -241,6 +241,7 @@ async function poll() {
     }
     // a menu picked that the camera's menus no longer hold (another definition): the one the editor names from now on
     if (view.menu && s.menus && !s.menus.some((m) => m.name === view.menu)) view.menu = null;
+    if (!state || state.rev !== s.rev) xp.inlineCache.clear();
     state = s;
     away.slow = false;
     backAgain(s);

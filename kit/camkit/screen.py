@@ -256,6 +256,7 @@ class Screen:
     struct: tuple = ()                              # exact parts of the signature (see same_state)
     bits: np.ndarray = dataclasses.field(default_factory=lambda: np.zeros(0, np.uint8))   # picture cells
     page: np.ndarray = dataclasses.field(default_factory=lambda: np.zeros(0, np.uint8))   # page_bits, unpacked
+    help_glyph: bool | None = None                  # menu/option screens: whether footer draws the '?' help button
 
     @property
     def at_start(self) -> bool | None:
@@ -511,6 +512,12 @@ def features(a: np.ndarray) -> dict:
     back = _back_box(g)
     wb = _wb_found(g)
     tabs_bands = _icon_tabs(g, o)
+    title_line = _neutral_line(a, g, range(51, 56))
+    footer_line = _neutral_line(a, g, range(424, 429))
+    grey_tabs = sum(
+        float(sat[max(0, t0):min(480, b0 + 1), 2:52].mean()) < 8
+        for t0, b0 in tabs_bands[:6]
+    )
     f = {
         "divider": round(divider, 3),
         "tab_sat": round(float(sat[45:425, 0:47].mean()), 1),
@@ -541,8 +548,8 @@ def features(a: np.ndarray) -> dict:
         # menu background (left_dark 0.76, this 0.99 on a submenu); menu pages stay under 0.6, Custom
         # Key Setting's three tabs at 0.80, submenus over 0.95
         "dark_col": round(float((g[60:420, 0:50] < 40).mean()), 3),
-        "title_line": _neutral_line(a, g, range(51, 56)),
-        "footer_line": _neutral_line(a, g, range(424, 429)),
+        "title_line": title_line,
+        "footer_line": footer_line,
         "field_arrows": sum(k is not None for k in arrows),
         "field_arrows_boxed": sum(k == "box" for k in arrows),
         "checkboxes": len(_checkboxes(g, o)),
@@ -569,11 +576,12 @@ def features(a: np.ndarray) -> dict:
         # Custom Key/Dial Set.'s icon column ends at x 52, its keys start at x 64: nothing light between
         # (a table's row labels run across: Image Quality Settings 0.11, My Dial 0.15)
         "icon_gap": round(float((g[50:420, 52:62] > 120).mean()), 3),
-        # its unselected tabs are plain grey icons; menu tabs are tinted (sat 22-43) even unselected
-        "grey_tabs": sum(float(sat[KEY_TAB_TOP + KEY_TAB_PITCH * i + 8:KEY_TAB_TOP + KEY_TAB_PITCH * i + 55, 2:52].mean()) < 8
-                         for i in range(6)),
+        # its unselected tabs are plain grey icons; measure over occupied tab bands only so bodies
+        # with 2-3 tabs and dark/tinted live view below the last tab still pass
+        "grey_tabs": grey_tabs,
         "cell_box": cell,
         "cell_grid": _grid_column(g, cell),
+        "big6_hud": _is_big6_hud(g, sat, title_line, footer_line) if cell is not None else False,
     }
     # boxed options alone ("buttons"): looked for only under a title's rule and over a footer's, with no tab column
     f["option_boxes"] = (_option_boxes(a, g, o) if f["title_line"] > 0.9 and f["footer_line"] > 0.9 and f["tab_sat"] < 8
@@ -1030,12 +1038,14 @@ def _cell_box(o):
 
 
 def _is_keyset(f) -> bool:
-    """Custom Key/Dial Set. (five or six tabs) and Playback's Custom Key Setting (two or three):
+    """Custom Key/Dial Set. (five or six tabs) and Playback/Cinema Custom Key Setting (two or three):
     grey icon tabs (one orange box while the tabs have the focus, which makes the column colourful
     enough for a menu page), clear of the key rows, no title line, no full footer line."""
+    tabs = f["icon_tabs"]
+    min_grey = 5 if tabs >= 6 else max(1, tabs - 1) if tabs >= 2 else 99
     return (f["top_bar"] > 0.6 and f["title_line"] < 0.5
-            and (f["icon_tabs"] >= 3 or (f["icon_tabs"] >= 2 and f.get("divider", 0) > 0.05))
-            and f["icon_gap"] < 0.02 and f["grey_tabs"] >= 5 and f["footer_line"] < 0.5)
+            and (tabs >= 3 or (tabs >= 2 and f.get("divider", 0) > 0.05))
+            and f["icon_gap"] < 0.02 and f["grey_tabs"] >= min_grey and f["footer_line"] < 0.5)
 
 
 def _table_focus(f) -> str | None:
@@ -1063,14 +1073,53 @@ def _table_cursor(f) -> bool:
     return _table_focus(f) is not None
 
 
+def _is_big6_hud(g, sat, title_line: float, footer_line: float) -> bool:
+    """Cinema Line BIG6 3x2 status HUD: two 1/3 vertical dividers and one horizontal midline divider without
+    menu/table title or footer rules."""
+    if title_line >= 0.5 or footer_line >= 0.5:
+        return False
+    line = (g > 40) & (g < 180) & (sat < 30)
+    col1 = max(float(line[60:420, x].mean()) for x in range(200, 227))
+    col2 = max(float(line[60:420, x].mean()) for x in range(413, 440))
+    rowm = max(float(line[y, 20:620].mean()) for y in range(220, 261))
+    return col1 >= 0.55 and col2 >= 0.55 and rowm >= 0.65
+
+
+def _bare_chevron(g, o, box) -> bool:
+    """Detect a touchless bare right-pointing chevron glyph ('›' / '>') inside `box` when Touch Operation is Off."""
+    import cv2
+    x0, y0, x1, y1 = box
+    rx0, ry0, rx1, ry1 = max(0, x0 + 8), max(0, y0 + 10), min(640, x1 - 8), min(480, y1 - 10)
+    if rx1 - rx0 < 10 or ry1 - ry0 < 14:
+        return False
+    m = ((g[ry0:ry1, rx0:rx1] > 150) & ~o[ry0:ry1, rx0:rx1]).astype(np.uint8)
+    n, lab, st, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
+    glyphs = [r for r in st[1:] if r[4] >= 8]
+    if len(glyphs) != 1:
+        return False
+    bx, by, bw, bh, area = (int(v) for v in glyphs[0])
+    if not (5 <= bw <= 16 and 10 <= bh <= 24 and bh > bw and area / (bw * bh) < 0.7):
+        return False
+    comp = m[by:by + bh, bx:bx + bw] > 0
+    left_top = int(np.flatnonzero(comp[0])[0]) if comp[0].any() else bw
+    left_bot = int(np.flatnonzero(comp[-1])[0]) if comp[-1].any() else bw
+    mid_row = comp[bh // 2]
+    if not mid_row.any():
+        return False
+    right_mid = int(np.flatnonzero(mid_row)[-1])
+    return right_mid >= max(left_top, left_bot) + 3
+
+
 def _fn_tile(f) -> tuple | None:
-    """(tile row, column) of an Fn Menu Settings tile cursor, or None."""
+    """(tile row, column) of an Fn Menu Settings tile cursor, or None (6 columns per strip)."""
     if not f["cell_box"]:
         return None
     x, y, w, h = f["cell_box"]
+    if not (86 <= w <= 116 and 44 <= h <= 64):
+        return None
     c = round(x / FN_TILE_DX)
-    r = next((i for i, t in enumerate(FN_TILE_ROWS) if abs(y - t) <= 6), None)
-    if r is None or not 0 <= c < 6 or abs(x - c * FN_TILE_DX) > 5 or not 96 <= w <= 112 or not 50 <= h <= 62:
+    r = next((i for i, t in enumerate(FN_TILE_ROWS) if abs(y - t) <= 8), None)
+    if r is None or not 0 <= c < 6 or abs(x - c * FN_TILE_DX) > 8:
         return None
     return r, c
 
@@ -1452,6 +1501,8 @@ def _classify(f: dict) -> str:
     # between 40 and 150 the corpus held only notices, read before this
     if f["footer_line"] > 0.9 and f["title_line"] < 0.5 and f["title_orange"] > 40:
         return "guide"
+    if f.get("big6_hud"):
+        return "shooting"
     # after the side list: its bar near the bottom is button-sized
     # Image Quality Settings' Rec. Media Settings button reaches the left edge (x 16), which makes the
     # tab column colourful: a wide button low on the screen is allowed that
@@ -1473,11 +1524,11 @@ def _dialog(a, s: Screen):
     lit = np.where(o, 255, g)          # orange text and icons count as ink too
     for name, box in GLYPHS.items():
         s.glyphs[name] = _glyph(g, name, box) > 0.7
-    # › box: two tall light edges near x 129 and x 178
+    # › box: two tall light edges near x 129 and x 178, or touchless bare › chevron when Touch Operation is Off
     x0, y0, x1, y1 = SUB_BOX
     left = max(float((g[y0 + 7:y1 - 7, x] > 150).mean()) for x in range(x0, x0 + 10))
     right = max(float((g[y0 + 7:y1 - 7, x] > 150).mean()) for x in range(x1 - 12, x1))
-    s.glyphs["sub_box"] = min(left, right) > 0.8
+    s.glyphs["sub_box"] = min(left, right) > 0.8 or _bare_chevron(g, o, SUB_BOX)
     for (t, b) in DIALOG_SLOTS:
         region = (slice(t, b), slice(20, 88))
         if o[region].sum() > 60:
@@ -2449,6 +2500,9 @@ def read(frame: Frame) -> Screen:
         # orange counts as ink: on a question notice the orange moves between OK and Cancel
         lit = np.where(_orange(a), 255, _grey(a))
         _sig(s, s.kind.encode(), _binarize_small(lit, (0, 0, 640, 480), (64, 48)))
+    if s.kind in ("menu", "submenu", "dialog", "list", "sidelist", "checklist", "picker", "fields") \
+            and isinstance(a, np.ndarray) and a.shape[:2] == (480, 640):
+        s.help_glyph = help_glyph(a) is not None
     s.page = np.unpackbits(np.concatenate(page_bits(a)))
     return s
 

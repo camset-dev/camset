@@ -1,6 +1,11 @@
 use super::*;
 use serde_json::{json, Value};
 
+pub(super) enum UntickPlan {
+    Direct(Vec<Action>),
+    Resolved { acts: Vec<Action>, ask: Box<UntickAsk>, like_camera: bool },
+}
+
 impl App {
     /// The Main page for `target`, as the window's: the definition's pages (Stills, Movie, …),
     /// the tiles of page `set` with their values and, for a tile holding one setting that can be
@@ -616,8 +621,12 @@ impl App {
     /// record for that menu), the leading one first; a key the menu shows in another's row (a copy in its setting's
     /// row) finds that row. A key the menu does not list: `web_linked`.
     pub(crate) fn web_linked_in(&self, target: usize, menu: Option<&str>, key: &str) -> Option<Vec<Setting>> {
+        self.web_linked_in_bind(target, menu, &self.bind_for(target), key)
+    }
+
+    pub(crate) fn web_linked_in_bind(&self, target: usize, menu: Option<&str>, bind: &Bind, key: &str) -> Option<Vec<Setting>> {
         let Some(m) = menu.filter(|m| self.menu_named(m).is_some()) else { return self.web_linked(target, key) };
-        let listed = self.listed(m, &self.bind_for(target));
+        let listed = self.listed(m, bind);
         let row = listed.rows.iter().find(|s| s.key == key).or_else(|| listed.by_key.get(key).map(|&i| &listed.rows[i]));
         let Some(s) = row.filter(|s| self.web_kept(target, s)) else { return self.web_linked(target, key) };
         Some(listed.rows.iter().filter(|o| self.web_kept(target, o) && self.same_row(o, s)).cloned().collect())
@@ -658,12 +667,29 @@ impl App {
         let locked = linked.iter().find_map(|l| self.locked_why(l, target));
         let shapes = linked.iter().all(|l| self.shape_ok_in(l, target)) && locked.is_none();
         let editable = self.editable();
+        let non_scalar = !s.scalar && s.index.is_none() && s.text.is_none();
+        let row_changed = if non_scalar {
+            doc.edited.sections.get(target).and_then(|sec| sec.get(s.id)).map(|r| &r.value)
+                != doc.original.sections.get(target).and_then(|sec| sec.get(s.id)).map(|r| &r.value)
+        } else {
+            cur != orig
+        };
+        let label_str = if non_scalar && cur.is_none() {
+            Self::describe_in_set(&doc.edited, target, s)
+        } else {
+            Self::describe(s, cur)
+        };
+        let orig_str = if non_scalar && orig.is_none() {
+            Self::describe_in_set(&doc.original, target, s)
+        } else {
+            Self::describe(s, orig)
+        };
         let mut row = json!({
             "key": s.key, "name": s.name,
             // the set the row shows and changes (the My Menu page's rows are the live settings', whatever set the page edits)
             "target": target,
-            "changed": cur != orig,
-            "label": Self::describe(s, cur), "original": Self::describe(s, orig),
+            "changed": row_changed,
+            "label": label_str, "original": orig_str,
         });
         // in a camera's menu, the row is titled as the camera draws it: the setting's own name, for its details
         let full = self.full_name(s);
@@ -714,7 +740,13 @@ impl App {
             // its hover: why no proof reaches it, or what a proof is (`proved_hover`: a list proved partly on another
             // setting says so), as the window's proof line says
             row["proof_why"] = json!(s.unproved_in(target).map(|u| u.why.clone())
-                .or_else(|| s.proved.as_ref().map(|_| proved_hover(s).to_string()))
+                .or_else(|| s.proved.as_ref().map(|p| {
+                    if p.is_unverified() {
+                        "Draft definition entry: not yet proved by choosing each option in the camera's own menu.".to_string()
+                    } else {
+                        proved_hover(s).to_string()
+                    }
+                }))
                 .or_else(|| s.unproved_reason.as_ref().map(|u| u.why.clone())).unwrap_or_default());
         } else if s.not_on_camera() {
             // with the proof line off, the one plain fact it carries: the camera's menu has no row for it
@@ -750,7 +782,7 @@ impl App {
                 if let Some(a) = s.shown_as.filter(|a| a.divide > 0) {
                     row["shown_as"] = json!({ "divide": a.divide, "decimals": a.decimals });
                 }
-            } else if s.values.len() >= 2 {
+            } else if s.scalar && s.values.len() >= 2 {
                 // [value, label (with the raw code when Settings shows them), established by a proof on the camera
                 // (`Setting::established`), its help]; null for a value the menus never offer (listed only while the
                 // file holds it): the window draws it as the value held now with no mark, its hover saying why, and so
@@ -827,33 +859,20 @@ impl App {
                 row["warn"] = json!(match row["warn"].as_str() { Some(w) => format!("{w}. {why}"), None => why });
             }
         }
-        if let Some((r, sec, slot, bv)) = self.inactive_when_holds(s, target) {
-            let can_unlock = editable && !r.unlock_label.is_empty();
-            let unlock_why = if can_unlock { self.slot_locked_why(sec, slot) } else { None };
-            row["inactive"] = json!({
-                "text": format!("Greyed out on the camera while {} = {}. The value is kept and takes effect when {} changes.",
-                    r.name, Self::describe_slot(&self.schema, slot, bv), r.name),
-                "unlock": if can_unlock { Some(format!("Activate (set {} to {})", r.name, r.unlock_label)) } else { None },
-                "unlock_why": unlock_why,
-                "menu": now,
-            });
-        } else {
-            let lines: Vec<_> = self.grey_lines(s, target, now).into_iter().filter(|l| l.is_rule).collect();
-            let to_json = |clause: usize, l: &crate::pages::detail::GreyLine| {
-                let act = l.activate.as_ref().filter(|_| editable);
-                let unlock = act.map(|(_, _, _, name, label)| format!("Activate (set {name} to {label})"));
-                let unlock_why = act.and_then(|(sec, slot, _, _, _)| self.slot_locked_why(*sec, *slot));
-                let mut obj = json!({ "text": l.text, "unlock": unlock, "unlock_why": unlock_why, "muted": l.muted, "cable": l.cable, "menu": now });
-                if clause > 0 {
-                    obj["clause"] = json!(clause);
-                }
-                obj
-            };
-            if let Some((first, rest)) = lines.split_first() {
-                row["inactive"] = to_json(0, first);
-                if !rest.is_empty() {
-                    row["inactive_extra"] = json!(rest.iter().enumerate().map(|(i, l)| to_json(i + 1, l)).collect::<Vec<_>>());
-                }
+        let lines = self.active_grey_rules(s, target, now);
+        let to_json = |clause: usize, l: &crate::pages::detail::GreyLine| {
+            let act = l.activate.as_ref().filter(|_| editable);
+            let unlock = act.map(|(_, _, _, name, label)| format!("Activate (set {name} to {label})"));
+            let unlock_why = act.and_then(|(sec, slot, unlock, _, _)| self.activate_blocked_why(*sec, *slot, *unlock));
+            json!({
+                "text": l.text, "unlock": unlock, "unlock_why": unlock_why,
+                "muted": l.muted, "cable": l.cable, "menu": now, "clause": clause,
+            })
+        };
+        if let Some((first, rest)) = lines.split_first() {
+            row["inactive"] = to_json(0, first);
+            if !rest.is_empty() {
+                row["inactive_extra"] = json!(rest.iter().enumerate().map(|(i, l)| to_json(i + 1, l)).collect::<Vec<_>>());
             }
         }
         // as the menu shown stands for it (`grey`): dimmed, or as usual with the words beside it; and where the camera
@@ -1022,9 +1041,18 @@ impl App {
     /// it); from Compare (`col`), the cell's own records.
     pub(super) fn web_set(&mut self, target: usize, body: &Value, from: &str, col_check: Result<(), (u16, &str)>) -> WebReply {
         let key = body["key"].as_str().unwrap_or("");
-        let menu = self.web_menu(body, target);
+        let col_mode = body.get("col").and_then(|c| c.get(2)).and_then(Value::as_str).filter(|m| self.menu_named(m).is_some()).map(str::to_string);
+        let has_col_mode = col_mode.is_some();
+        let menu = col_mode.or_else(|| self.web_menu(body, target));
         let menu = menu.as_deref();
-        let in_menu = if body.get("col").is_some_and(|c| !c.is_null()) { None } else { self.web_linked_in(target, menu, key).filter(|l| l.iter().any(|o| o.key == key)) };
+        let has_col = body.get("col").is_some_and(|c| !c.is_null());
+        let in_menu = if has_col_mode {
+            self.web_linked_in_bind(target, menu, &Bind::Menu, key)
+        } else if has_col {
+            None
+        } else {
+            self.web_linked_in(target, menu, key).filter(|l| l.iter().any(|o| o.key == key))
+        };
         let Some(mut linked) = in_menu.or_else(|| self.web_linked(target, key)) else { return WebReply::error(404, "No such setting here.") };
         // the record asked for first, as the page drew it (a Main tile keyed to another record of the row than its
         // first): the value is that record's own number, and its other records follow it (`apply`)
@@ -1079,7 +1107,7 @@ impl App {
                 }
             }
             let ok = match self.edit_range(s) {
-                Some((lo, hi)) => (lo..=hi).contains(&v) && (v - lo) % s.step.unwrap_or(1).max(1) == 0,
+                Some((lo, hi)) => (lo..=hi).contains(&v) && (v as i128 - lo as i128).rem_euclid(s.step.unwrap_or(1).max(1) as i128) == 0,
                 None => self.offered_values(s, target).iter().any(|(o, _)| *o == v) || Some(v) == cur,
             };
             if !ok {
@@ -1122,7 +1150,7 @@ impl App {
         // the rows greyed out (or no longer) by a record this change wrote, each once
         let mut keys: Vec<String> = Vec::new();
         let hits = |r: &camset_editor::schema::InactiveRule| {
-            let (sec, slot) = self.blocker_target(target, r.record, r.index);
+            let (sec, slot) = self.blocker_target_in_for_codes(Src::A, target, r.record, r.index, menu, &r.values);
             sec == target && linked.iter().any(|l| l.id == slot.0 && (slot.1.is_none() || l.index.is_none() || l.index == slot.1))
         };
         for o in self.settings_in(target, None) {
@@ -1189,24 +1217,46 @@ impl App {
     /// it (`UntickAsk::web`, with the file's state, `rev`, which the answer must carry back), Err(Ok), while there is no
     /// answer; or, Err(Err), why an answer is not taken: one to a file since changed, or one the question does not
     /// offer.
-    pub(super) fn web_untick(&self, acts: &[Action], body: &Value) -> Result<Option<(UntickAsk, bool)>, Result<Value, String>> {
+    pub(super) fn web_untick_plan(&self, acts: Vec<Action>, body: &Value, expected_rev: Option<&str>) -> Result<UntickPlan, Result<Value, String>> {
+        let rev_now = expected_rev.map(str::to_string).unwrap_or_else(|| self.ask_rev());
         // an answer is to the question asked of the file as it was then (its `rev`, `ask_rev`, which the page sends
         // back as `ask_rev`): one to a file since changed (another edit, the history moved) is refused, as the window
         // refuses it
-        if body["untick"].is_string() && body["ask_rev"].as_str() != Some(self.ask_rev().as_str()) {
+        if body["untick"].is_string() && body["ask_rev"].as_str() != Some(rev_now.as_str()) {
             return Err(Err("Not changed: the file changed while the question was open. Make the change again to see the question as the file stands now.".into()));
         }
-        let Some(ask) = self.untick_ask(acts) else { return Ok(None) };
+        let Some(ask) = self.untick_ask(&acts) else { return Ok(UntickPlan::Direct(acts)) };
         match body["untick"].as_str() {
             None => {
                 let mut q = ask.web();
-                q["rev"] = json!(self.ask_rev());
+                q["rev"] = json!(rev_now);
                 Err(Ok(q))
             }
-            Some("box") => Ok(Some((ask, false))),
-            Some("camera") => Ok(Some((ask, true))),
+            Some("box") => Ok(UntickPlan::Resolved { acts, ask: Box::new(ask), like_camera: false }),
+            Some("camera") => Ok(UntickPlan::Resolved { acts, ask: Box::new(ask), like_camera: true }),
             Some(_) => Err(Err(format!("Not changed: the question before setting {} to {} has no such answer.", ask.switch, ask.to_label))),
         }
+    }
+
+    pub(super) fn web_untick(&self, acts: &[Action], body: &Value) -> Result<Option<(UntickAsk, bool)>, Result<Value, String>> {
+        match self.web_untick_plan(acts.to_vec(), body, None)? {
+            UntickPlan::Direct(_) => Ok(None),
+            UntickPlan::Resolved { ask, like_camera, .. } => Ok(Some((*ask, like_camera))),
+        }
+    }
+
+    pub(super) fn web_untick_exec(&mut self, plan: UntickPlan) -> Result<(), Result<Value, String>> {
+        let made = match plan {
+            UntickPlan::Direct(acts) => self.apply(acts),
+            UntickPlan::Resolved { acts, ask, like_camera } => self.apply_untick(acts, &ask, like_camera),
+        };
+        if let Some(why) = made {
+            self.rows_copied.take();
+            self.rows_set.take();
+            self.copy_skipped.take();
+            return Err(Err(why));
+        }
+        Ok(())
     }
 
     /// `acts` made for a page request that may change a switch as `untick_ask` asks about (`web_untick`): its question
@@ -1214,9 +1264,8 @@ impl App {
     /// several rows at once told `apply` is let go with a question or a refusal of the answer, so nothing is left for
     /// the next step.
     pub(super) fn web_untick_apply(&mut self, acts: Vec<Action>, body: &Value) -> Result<(), Result<Value, String>> {
-        let made = match self.web_untick(&acts, body) {
-            Ok(None) => self.apply(acts),
-            Ok(Some((ask, like_camera))) => self.apply_untick(acts, &ask, like_camera),
+        let plan = match self.web_untick_plan(acts, body, None) {
+            Ok(p) => p,
             Err(e) => {
                 self.rows_copied.take();
                 self.rows_set.take();
@@ -1224,7 +1273,7 @@ impl App {
                 return Err(e);
             }
         };
-        made.map_or(Ok(()), |why| Err(Err(why)))
+        self.web_untick_exec(plan)
     }
 
     /// The hover texts of a row's detail lines, the same for every row, so they are sent once.
@@ -1259,7 +1308,9 @@ impl App {
     /// The open file holds this camera's My Menu (`mymenu_pages`), so its items can be added and removed.
     pub(super) fn web_has_mymenu(&self) -> bool {
         let Some(mm) = self.schema.camera.my_menu.as_ref().filter(|m| !m.records.is_empty()) else { return false };
-        self.doc.as_ref().and_then(|d| d.edited.sections.first()).is_some_and(|sec| mm.records.iter().all(|&id| sec.get(id).is_some()))
+        self.doc.as_ref().and_then(|d| d.edited.sections.first()).is_some_and(|sec| {
+            mm.records.iter().all(|&id| sec.get(id).is_some_and(|r| r.count > 0 && matches!(r.elem_size, 1 | 2 | 4 | 8)))
+        })
     }
 
     /// The My Menu page as the window's (`mymenu_view`), always for the live settings (`target` names the set the page

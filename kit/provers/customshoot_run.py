@@ -383,37 +383,60 @@ def put_back_command(scan, against=None, under=None) -> str:
     )
 
 
-def hold_restores(start_copy: list) -> list:
-    """The holds (1-3) whose screen opened and left puts the working copy back as the start file has it: those whose
-    slot of the working copy's record holds what its fourth slot holds; [] where none does."""
-    if len(start_copy) < 4:
+def available_holds(model: dict | list | None = None) -> tuple[int, ...]:
+    """Return 1-based Recall Custom hold indices present in `model` (defaults to `(1, 2, 3)` if model empty)."""
+    if not model:
+        return (1, 2, 3)
+    pages = list(model.values()) if isinstance(model, dict) else list(model)
+    labels = {
+        re.sub(r"[^0-9a-z]+", "", str(r.get("label") or "").lower())
+        for pg in pages if isinstance(pg, dict)
+        for r in (pg.get("rows") or ())
+        if isinstance(r, dict)
+    }
+    if not labels:
+        return (1, 2, 3)
+    found = tuple(
+        h for h in (1, 2, 3)
+        if re.sub(r"[^0-9a-z]+", "", f"Recall Custom hold {h}".lower()) in labels
+    )
+    return found or (1, 2, 3)
+
+
+def hold_restores(start_copy: list, last_hold: int = LAST_OPENED) -> list:
+    """The holds whose screen opened and left puts the working copy back as the start file has it: those whose
+    slot of the working copy's record holds what its trailing working-copy slot holds; [] where none does."""
+    if not start_copy or len(start_copy) < 2:
         return []
-    return [k + 1 for k, v in enumerate(start_copy[:3]) if v == start_copy[3]]
+    n_holds = min(max(1, int(last_hold)), len(start_copy) - 1)
+    return [k + 1 for k, v in enumerate(start_copy[:n_holds]) if v == start_copy[-1]]
 
 
-def copy_remedy(start_copy: list, scan, start, under, offer: bool = True) -> tuple:
-    """(the words that say how the working copy goes back as the start file has it, the exit status): hold LAST_OPENED
-    restores it (the start file's fourth slot holds its slot's value): the --put-back command against the start file,
+def copy_remedy(start_copy: list, scan, start, under, offer: bool = True, last_hold: int = LAST_OPENED) -> tuple:
+    """(the words that say how the working copy goes back as the start file has it, the exit status): hold `last_hold`
+    restores it (the start file's last slot holds its slot's value): the --put-back command against the start file,
     EXIT_INCOMPLETE, where `offer` (no put-back was done); another hold restores it: open that hold's screen and leave
-    it by hand, EXIT_UNRESTORED (opening hold LAST_OPENED would move the copy away from the start file); none does: so,
+    it by hand, EXIT_UNRESTORED (opening hold `last_hold` would move the copy away from the start file); none does: so,
     EXIT_UNRESTORED."""
-    holds = hold_restores(start_copy)
-    if LAST_OPENED in holds and offer:
-        return (f"Opening hold {LAST_OPENED} restores it: put it back with:\n  "
+    holds = hold_restores(start_copy, last_hold=last_hold)
+    if last_hold in holds and offer:
+        return (f"Opening hold {last_hold} restores it: put it back with:\n  "
                 f"{put_back_command(scan, start, under)}", EXIT_INCOMPLETE)
-    if LAST_OPENED in holds:
-        return (f"Hold {LAST_OPENED}'s screen was opened and left and the copy did not follow it: look at the camera.",
+    if last_hold in holds:
+        return (f"Hold {last_hold}'s screen was opened and left and the copy did not follow it: look at the camera.",
                 EXIT_UNRESTORED)
+    slot_words = "fourth slot" if len(start_copy) == 4 else "last slot"
     if holds:
         k, rest = holds[0], "".join(f" (and hold {x}'s)" for x in holds[1:])
-        return (f"Opening hold {LAST_OPENED} would not restore it: the start file's fourth slot holds what hold {k}'s "
+        return (f"Opening hold {last_hold} would not restore it: the start file's {slot_words} holds what hold {k}'s "
                 f"slot holds{rest}. Open Recall Custom hold {k}'s registration screen ({ROW} > Recall Custom hold {k}) "
                 "and leave it with MENU, by hand.", EXIT_UNRESTORED)
-    return ("No hold's screen restores it: no hold's slot in the start file holds what its fourth slot holds.",
+    return (f"No hold's screen restores it: no hold's slot in the start file holds what its {slot_words} holds.",
             EXIT_UNRESTORED)
 
 
-def put_back(run, hdmi, cycle, model, allow, start: Path, ended: float, stopped: list) -> tuple:
+def put_back(run, hdmi, cycle, model, allow, start: Path, ended: float, stopped: list,
+             last_hold: int = LAST_OPENED) -> tuple:
     """The hold's working copy put back in a session of its own, after the run's session restored its start file: hold
     LAST_OPENED's screen opened and left with MENU (cancel_hold), then the last download compared with the start file,
     every record, the working copy's among them. Once the run was told to stop (told_to_stop) it presses nothing here:
@@ -436,7 +459,7 @@ def put_back(run, hdmi, cycle, model, allow, start: Path, ended: float, stopped:
         else:
             cam = LiveCamera(link, hdmi, run, may_open=set(allow))     # the owner's word for Reg. Custom Shoot Set
             try:
-                cancel_hold(cam, link, cycle, model, LAST_OPENED)
+                cancel_hold(cam, link, cycle, model, last_hold)
                 done = True
             except StopRequested as e:
                 stopped.append(e)
@@ -451,7 +474,7 @@ def put_back(run, hdmi, cycle, model, allow, start: Path, ended: float, stopped:
 
 
 def run_end(run, restored: bool, last: list, stopped: list, opened, done: bool, keys: frozenset, scan,
-            start=None) -> int:
+            start=None, last_hold: int = LAST_OPENED) -> int:
     """The exit status of a Recall Custom run once its put-back is over, said in true words. `last`: the records that
     differ between `start` (the file the camera must be on: the run's start download, or --put-back's --against file)
     and the last download; the working copy's record (`keys`) is judged by `start`'s slots (copy_remedy).
@@ -484,8 +507,8 @@ def run_end(run, restored: bool, last: list, stopped: list, opened, done: bool, 
     if done and copy:
         # the put-back was done (no stop asked for, whether or not a failure ended the session) and the copy differs:
         # not on its start file, however the session ended; how it goes back, never --put-back (it was just done)
-        words, _ = copy_remedy(copy[0].before, scan, start, under, offer=False)
-        print(f"the working copy's record ({copy[0].key}) still differs from the start file after hold {LAST_OPENED}'s "
+        words, _ = copy_remedy(copy[0].before, scan, start, under, offer=False, last_hold=last_hold)
+        print(f"the working copy's record ({copy[0].key}) still differs from the start file after hold {last_hold}'s "
               f"screen was opened and left. {words}", flush=True)
         return EXIT_UNRESTORED
     if not stopped:
@@ -499,11 +522,11 @@ def run_end(run, restored: bool, last: list, stopped: list, opened, done: bool, 
         return code
     if copy and opened is None:
         print(f"the working copy's record ({named}) differs from the start file though this run opened no hold's "
-              "screen: a record that differs is owed. " + copy_remedy(copy[0].before, scan, start, under)[0],
+              "screen: a record that differs is owed. " + copy_remedy(copy[0].before, scan, start, under, last_hold=last_hold)[0],
               flush=True)
         return EXIT_UNRESTORED
     if copy:
-        words, owed = copy_remedy(copy[0].before, scan, start, under)
+        words, owed = copy_remedy(copy[0].before, scan, start, under, last_hold=last_hold)
         print(f"the hold's working copy ({named}'s fourth slot, which no settings file sets back) was not put back, "
               f"because {why}; it differs from the start file. {words}", flush=True)
         return code if owed == EXIT_INCOMPLETE else owed
@@ -516,13 +539,14 @@ def run_end(run, restored: bool, last: list, stopped: list, opened, done: bool, 
 
 
 def discover_working_copy(run, hdmi, cycle, model, allow) -> int:
-    """Open and cancel Recall Custom holds 1-3 in order to discover candidate non-file working-copy records."""
+    """Open and cancel available Recall Custom holds in order to discover candidate non-file working-copy records."""
     keys = working_copy_keys(run)
+    holds = available_holds(model)
     cs_by_hold = {}
     with prover_session(run, hdmi, may_open=set(allow), exit_unrestored=False, readers=False,
                         expected=keys, end_why="the settings download after opening each hold") as s:
         start_cs = camset.read(s.start)
-        for h in (1, 2, 3):
+        for h in holds:
             cancel_hold(s.cam, s.link, cycle, model, h)
             to_shooting(s.link, hdmi, f"the download after hold {h}")
             dl = s.link.download(f"hold{h}-open")
@@ -531,12 +555,12 @@ def discover_working_copy(run, hdmi, cycle, model, allow) -> int:
             wait_lock(done, hdmi, clock=time)
         candidates = find_working_copy(cs_by_hold, start_cs)
     out_file = run.dir / "working_copy_candidates.json"
-    write_json(out_file, {"start": s.start.name, "candidates": candidates}, indent=1)
+    write_json(out_file, {"start": s.start.name, "holds": list(holds), "candidates": candidates}, indent=1)
     if candidates:
         summary = ", ".join(f"{c['key']} ({c['distinct_across_holds']} distinct)" for c in candidates)
-        print(f"working copy candidates across holds 1-3: {summary} (saved in {out_file.name})", flush=True)
+        print(f"working copy candidates across holds {holds}: {summary} (saved in {out_file.name})", flush=True)
     else:
-        print(f"no working copy candidates varied across holds 1-3 (saved in {out_file.name})", flush=True)
+        print(f"no working copy candidates varied across holds {holds} (saved in {out_file.name})", flush=True)
     return 0
 
 
@@ -570,6 +594,11 @@ def main():
     if a.discover_working_copy:
         hdmi = eyes_from_config(run)
         return sys.exit(discover_working_copy(run, hdmi, cycle, model, a.allow))
+    holds = available_holds(model)
+    if a.hold not in holds:
+        print(f"Recall Custom hold {a.hold}: not on this body's menu (available: {list(holds)}); skipping", flush=True)
+        return 0
+    last_hold = max(holds)
     h, n = a.hold, len(ITEMS)
     path = [ROW, f"Recall Custom hold {h}"]
     check_readers()     # no reader listed: stop before the link opens, nothing pressed
@@ -629,10 +658,10 @@ def main():
         opened = OPENED["hold"]         # whether this run opened a hold's screen: only then did the working copy move
         # the hold's working copy put back (put_back), which the start file does not cover; after a stop it presses
         # nothing, and run_end says what is owed
-        last, done = put_back(run, hdmi, cycle, model, a.allow, start, ended, stopped)
+        last, done = put_back(run, hdmi, cycle, model, a.allow, start, ended, stopped, last_hold=last_hold)
     finally:
         hdmi.close()
-    code = run_end(run, s.restored, last, stopped, opened, done, keys, a.scan, start)
+    code = run_end(run, s.restored, last, stopped, opened, done, keys, a.scan, start, last_hold=last_hold)
     if code:
         sys.exit(code)
 

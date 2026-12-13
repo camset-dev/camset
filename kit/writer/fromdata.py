@@ -233,28 +233,18 @@ def places_as_read(doc: dict) -> bool | str:
     return NO_PATHS if definitions.split(doc)[1]["settings"] else NO_EVIDENCE
 
 
-def places(doc: dict, menus: list = None, hand: dict = None, rebuild: bool | str = True, icons: dict = None) -> dict | None:
-    """Each setting's place on the camera, from the camera's menu tree (the Stills menu, and the other shooting modes'
-    menus it holds: the mapper's own, private whole, camkit.datafiles) and the setting's own proof paths, or its rows
-    given by hand (`hand`: HAND_PLACES, {key: [row paths]}, camkit.placement.with_hand) (camkit.placement, the proof
-    viewer's placement): {key: {"row", "row_at"[, "under_option"][, "row_tab"][, "row_group"][, "row_mode"]}}; with the
-    camera's menus (`menus`, the MENUS table's entries, each menu's Help Guide words with them), each placed setting's
-    "row_menus" and, where a menu places it otherwise, "row_places" too (camkit.placement.by_menu, the camera's Help Guide
-    menu list telling records that differ by mode apart). None, so the places stay as they are, for a definition read without its
-    evidence (no setting holds its proof paths, proved.menu, which are evidence: camkit.definitions; or `rebuild`
-    other than True: places_as_read said so of the definition as read, before the pass gave a few settings proof paths,
-    False or why) or with no menu tree on this computer (a fresh clone, CI: the places are what is public of the menus).
-    Once every place is found and every menu looked up, a row the camera tells from a row of its label beside it by
-    its icon alone takes that icon's words in its label (`icons`: ROW_ICONS, camkit.placement.with_icons)."""
+def _places(doc: dict, menus: list = None, hand: dict = None, rebuild: bool | str = True, icons: dict = None) -> tuple[dict | None, bool]:
+    """Internal implementation of places() returning `(found, menus_deferred)` so Draft/Mixed definitions with partial
+    menu crawls keep existing `camera.menus` when `menus_refusal` defers menu rebuilding."""
     if not any("menu" in (s.get("proved") or {}) for s in doc["settings"]):
-        return None
+        return None, False
     if rebuild is not True:          # each write that keeps them says so, and why, on the console
         print("places: " + KEPT_PLACES.format(rebuild if isinstance(rebuild, str) else NO_EVIDENCE))
-        return None
+        return None, False
     tree = definitions.menu_tree_file(definitions.key(doc))
     if not tree.exists():
         datafiles.say_no_menu_tree(tree, NO_TREE)
-        return None
+        return None, False
     tree, boxes, hand = datafiles.load_menu_tree(tree), box_orders(definitions.key(doc)), hand or {}
     modes = placement.menu_modes_of(doc)          # from the proofs' evidence, never the runs
     guide = definitions.data_dir(definitions.key(doc)) / f"help_guide_menu_{definitions.key(doc)}.jsonl"
@@ -271,9 +261,13 @@ def places(doc: dict, menus: list = None, hand: dict = None, rebuild: bool | str
                                   "now, then run the command again.")
     if not menus:
         icons_refusal(doc, placement.with_icons(doc, tree, found, icons or {}, guide=guide))
-        return found
+        return found, False
     why = placement.menus_refusal(tree, menus)
     if why:
+        if definitions.doc_evidence_tier(doc) in ("unverified", "mixed"):
+            print(f"menus: keeping existing menus until every mode in MENUS is crawled ({why})")
+            icons_refusal(doc, placement.with_icons(doc, tree, found, icons or {}, guide=guide))
+            return found, True
         raise hand_tables.Refused(f"{paths.shown(datafiles.hand_tables_file(definitions.key(doc)))}: {why}. Nothing was "
                                   "written: name MENUS' modes as the camera file and the menu tree name them (kit/tools/"
                                   "menu_tree.py --mode), then run the command again.")
@@ -283,7 +277,23 @@ def places(doc: dict, menus: list = None, hand: dict = None, rebuild: bool | str
     say_fewer_menus(placement.fewer_menus(doc, tree, menus, out, opened, guide), [m["name"] for m in menus], opened)
     # last: the camera's labels first
     icons_refusal(doc, placement.with_icons(doc, tree, out, icons or {}, menus, guide))
-    return out
+    return out, False
+
+
+def places(doc: dict, menus: list = None, hand: dict = None, rebuild: bool | str = True, icons: dict = None) -> dict | None:
+    """Each setting's place on the camera, from the camera's menu tree (the Stills menu, and the other shooting modes'
+    menus it holds: the mapper's own, private whole, camkit.datafiles) and the setting's own proof paths, or its rows
+    given by hand (`hand`: HAND_PLACES, {key: [row paths]}, camkit.placement.with_hand) (camkit.placement, the proof
+    viewer's placement): {key: {"row", "row_at"[, "under_option"][, "row_tab"][, "row_group"][, "row_mode"]}}; with the
+    camera's menus (`menus`, the MENUS table's entries, each menu's Help Guide words with them), each placed setting's
+    "row_menus" and, where a menu places it otherwise, "row_places" too (camkit.placement.by_menu, the camera's Help Guide
+    menu list telling records that differ by mode apart). None, so the places stay as they are, for a definition read without its
+    evidence (no setting holds its proof paths, proved.menu, which are evidence: camkit.definitions; or `rebuild`
+    other than True: places_as_read said so of the definition as read, before the pass gave a few settings proof paths,
+    False or why) or with no menu tree on this computer (a fresh clone, CI: the places are what is public of the menus).
+    Once every place is found and every menu looked up, a row the camera tells from a row of its label beside it by
+    its icon alone takes that icon's words in its label (`icons`: ROW_ICONS, camkit.placement.with_icons)."""
+    return _places(doc, menus, hand, rebuild, icons)[0]
 
 
 def icons_refusal(doc: dict, unused: list) -> None:
@@ -757,17 +767,42 @@ def _from_data(doc: dict, rebuild: bool | str = None) -> dict:
     mirror_names(doc)
     own_help(doc)
     doc["layouts"] = [with_evidence_apart(with_tidy_note(lay)) for lay in doc["layouts"]]
-    found = places(doc, menus and tables.MENUS, {k: [e["row"]] for k, e in tables.HAND_PLACES.items()}, rebuild,
-                   tables.ROW_ICONS)
-    if found is None and kept is None:
+    from . import hand_facts
+    found, menus_deferred = _places(doc, menus and tables.MENUS, {k: [e["row"]] for k, e in tables.HAND_PLACES.items()}, rebuild,
+                                    tables.ROW_ICONS)
+    if (found is None or menus_deferred) and kept is None:
         kept = menus_named(doc, menus)
     if "camera" in doc:
-        doc["camera"] = with_menus(doc["camera"], menus if found is not None else kept)
+        doc["camera"] = with_menus(doc["camera"], menus if (found is not None and not menus_deferred) else kept)
     slots, mirror = mymenu_slots(doc), mirror_of(doc)
+    doc_tier = definitions.doc_evidence_tier(doc)
+    if isinstance(doc.get("provenance"), dict) and doc_tier != "unverified":
+        doc["provenance"] = {
+            k: v for k, v in doc["provenance"].items() if k not in ("bundle_sha256", "bundle_sri")
+        }
+    overrides = getattr(tables, "SETTING_OVERRIDES", None) or {}
+    if overrides:
+        for s in doc["settings"]:
+            fix = overrides.get(s["key"])
+            if isinstance(fix, dict) and definitions.is_camera_proved_setting(s, doc_tier):
+                pub_fix = hand_facts.public_fix(fix)
+                skip_place_fields = "row" in s and bool(s.get("tab")) and pub_fix.get("tab") == ""
+                for field in ("name", "tab", "group", "range", "unit", "modes", "note"):
+                    if skip_place_fields and field in ("tab", "group"):
+                        continue
+                    if field in pub_fix and pub_fix[field] is not None:
+                        s[field] = json.loads(json.dumps(pub_fix[field]))
     names = sorted({s["name"] for s in doc["settings"]}, key=len, reverse=True)
 
     def placed(s):
-        return s if found is None else with_place(s, found.get(s["key"], {}), doc.get("tabs") or ())
+        if found is None:
+            return s
+        if s["key"] not in found and "menu" not in (s.get("proved") or {}) and s["key"] not in tables.HAND_PLACES:
+            p = s.get("proved")
+            tier = (p.get("evidence_tier") if isinstance(p, dict) else None) or doc_tier
+            if tier == "unverified":
+                return s
+        return with_place(s, found.get(s["key"], {}), doc.get("tabs") or ())
     by_hand = frozenset(tables.HAND_PLACES)
     tile_keys = frozenset(
         k
@@ -778,6 +813,8 @@ def _from_data(doc: dict, rebuild: bool | str = None) -> dict:
     doc["settings"] = [with_scalar(with_expert(placed(with_plain_words(with_evidence_apart(with_tidy_note(s)), names)), slots, mirror, by_hand, tile_keys))
                        for s in doc["settings"]]
     with_screens(doc, tables.SCREEN_PANES)          # the two-pane screens: "screen" on the master, "pane" on its members
+    if getattr(tables, "GROUP_NAMES", None):
+        hand_facts.group_names(doc, tables.GROUP_NAMES)
     camera_order(doc)                               # each setting's `order` from the camera's layout, the array sorted by it
     say_lost_menus(lost_menus(was, doc))          # a write refuses it unless told the count (lost_refusal)
     why = linked_refusal(doc)

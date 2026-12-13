@@ -122,9 +122,12 @@ def _merged_camera_block(doc: dict | None, camera_key: str, camera_file: Path | 
 def slots_from_modes(
     modes: dict | None,
     body_tabs: tuple[str, ...] = DEFAULT_BODY_TABS,
+    max_section: int | None = None,
 ) -> dict[str, tuple[str, str, int]]:
     """Build `{slot_name: (family, tab, section)}` from `camera.memory_sets.modes`."""
     if not isinstance(modes, dict) or not modes:
+        if max_section is not None and max_section > 0:
+            return {k: v for k, v in DEFAULT_SLOTS.items() if v[2] <= max_section}
         return dict(DEFAULT_SLOTS)
     out: dict[str, tuple[str, str, int]] = {}
     for family, sections in modes.items():
@@ -135,7 +138,11 @@ def slots_from_modes(
             tab = body_tabs[idx] if idx < len(body_tabs) else str(idx + 1)
             name = tab if fam == "Stills" else f"{fam} {tab}"
             out[name] = (fam, tab, int(sec))
-    return out or dict(DEFAULT_SLOTS)
+    if out:
+        return out
+    if max_section is not None and max_section > 0:
+        return {k: v for k, v in DEFAULT_SLOTS.items() if v[2] <= max_section}
+    return dict(DEFAULT_SLOTS)
 
 
 def slot_screen_from_dict(raw: dict | None, *, body_count: int | None = None) -> SlotScreen:
@@ -178,9 +185,11 @@ def load_profile(
         camera_key = model
     mem_sets = cam_block.get("memory_sets") if isinstance(cam_block.get("memory_sets"), dict) else {}
     modes = mem_sets.get("modes") if isinstance(mem_sets.get("modes"), dict) else None
+    sc = cam_block.get("section_counts") if isinstance(cam_block.get("section_counts"), list) else None
+    max_section = (len(sc) - 1) if (sc and len(sc) > 1) else None
     body_count = max((len(v) for v in modes.values() if isinstance(v, list)), default=0) if modes else None
     screen_cfg = slot_screen_from_dict(mem_sets.get("screen"), body_count=body_count)
-    slots = slots_from_modes(modes, body_tabs=screen_cfg.body_tabs)
+    slots = slots_from_modes(modes, body_tabs=screen_cfg.body_tabs, max_section=max_section)
     text_block = cam_block.get("text") if isinstance(cam_block.get("text"), dict) else {}
     memory_row = str(text_block.get("memory_register_menu") or DEFAULT_MEMORY_ROW)
     return MemoryProfile(

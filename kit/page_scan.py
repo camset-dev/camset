@@ -40,7 +40,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from camkit import jsonl, live, paths, safety, screen, session  # noqa: E402
+from camkit import jsonl, live, paths, safety, screen, session, start  # noqa: E402
 
 _REAL_LIT_BOX = live.lit_box
 from camkit.frames import eyes_from_config  # noqa: E402
@@ -287,10 +287,11 @@ def refuse_folder(d: Path, mode: str) -> None:
     had = recorded_mode(d)
     if held and had != mode:
         what = f"records {had} mode" if had else "records no mode"
+        cmd = f"{start.kit_command('kit/page_model.py', '--mode')} <Stills|Movie|S&Q> {start.quoted(d.name)}"
         sys.exit(f"page_scan: {paths.shown(d)} holds a page scan already ({', '.join(held)}) that {what}, and this "
                  f"scan is of the {mode} mode menu: scanning into it would label that scan as {mode}. Nothing was "
                  f"sent to the camera. Use a new --run, or, if you know the mode the old scan was made in, record it "
-                 f"first with .venv/bin/python kit/page_model.py --mode <Stills|Movie|S&Q> {d.name}.")
+                 f"first with {cmd}.")
 
 
 def main():

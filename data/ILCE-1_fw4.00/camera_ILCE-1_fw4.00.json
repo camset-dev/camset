@@ -133,7 +133,7 @@
             "global:0x10b7"
           ],
           "memory_keys": [
-            "set:0x11b1"
+            "set:0x0b8f"
           ]
         },
         {
@@ -396,13 +396,7 @@
       2,
       3
     ],
-    "modes": {
-      "Stills": [
-        1,
-        2,
-        3
-      ]
-    },
+    "modes": {},
     "names": {
       "1": "Memory 1",
       "2": "Memory 2",
@@ -1162,5 +1156,19 @@
         "1": "On"
       }
     }
-  }
+  },
+  "mirrors": [
+    {
+      "what": "The exposure block of each memory set (aperture, shutter speed, ISO and the like)",
+      "live_record": 398,
+      "set_record": 386,
+      "element_bytes": 320,
+      "first_section": 1,
+      "sections": [
+        1,
+        2,
+        3
+      ]
+    }
+  ]
 }

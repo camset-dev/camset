@@ -1,11 +1,10 @@
 """Ledger universe, status calculation, validity checks, and public/private builders."""
 import json
-import os
 import re
 from pathlib import Path
 import sys
 
-from .. import jsonl, placement, row_names, safety
+from .. import atomic, jsonl, placement, row_names, safety
 from .model import (
     BLOCKER_KEYS,
     DATE,
@@ -131,21 +130,28 @@ def build(camera: str = None, *, src: Sources = None, public: bool = False, vali
         pkg._MEMO = outer
 
 
+def _is_unverified(s: dict, doc_tier: str | None) -> bool:
+    """Whether `s` carries an unverified (firmware-extracted Draft) status rather than camera proof."""
+    p = s.get("proved")
+    return ((p.get("evidence_tier") if isinstance(p, dict) else None) or doc_tier) == "unverified"
+
+
 def _build(camera, src, public, validity) -> Ledger:
     src = src or load_sources(camera, public=public)
     led = _pkg().Ledger(src)
     defn = src.definition
     if not defn:
         return led
+    doc_tier = _pkg().definitions.doc_evidence_tier(defn)
     settings = defn.get("settings") or []
     by_key = {s["key"]: s for s in settings}
     _universe(led, defn, settings, src)
     facts = _pkg()._facts(led, src, by_key)
-    _row_statuses(led, facts, by_key, src)
-    _option_statuses(led, settings, facts, src)
+    _row_statuses(led, facts, by_key, src, doc_tier=doc_tier)
+    _option_statuses(led, settings, facts, src, doc_tier=doc_tier)
     _cite_shared(led)
     _values_left(led)
-    _record_statuses(led, settings, src, facts)
+    _record_statuses(led, settings, src, facts, doc_tier=doc_tier)
     if validity:
         _validity(led, by_key, src)
     return led
@@ -437,7 +443,7 @@ def _tie_through(led: Ledger, settings: list) -> None:
                         e["through"].append(s["key"])
 
 
-def _row_statuses(led: Ledger, facts: Facts, by_key: dict, src: Sources) -> None:
+def _row_statuses(led: Ledger, facts: Facts, by_key: dict, src: Sources, doc_tier: str | None = None) -> None:
     _tie_unplaced(led, list(by_key.values()), src)
     _tie_through(led, list(by_key.values()))
     sony, header = save_load(src.camera_file)
@@ -447,7 +453,7 @@ def _row_statuses(led: Ledger, facts: Facts, by_key: dict, src: Sources) -> None
             firsts.setdefault((e["mode"], e["tab"], _pkg().plain(e["path"][0])), e)
     covered = set(records_covered(list(by_key.values())))
     for e in led.rows:
-        _one_row(e, facts.of(e), by_key, sony, header, src.hand_proved, covered)
+        _one_row(e, facts.of(e), by_key, sony, header, src.hand_proved, covered, doc_tier=doc_tier)
     for e in led.rows:                # a label the menu repeats in a tab: the first one holds the settings
         first = firsts.get((e["mode"], e["tab"], _pkg().plain(e["path"][0])))
         if len(e["path"]) == 1 and e["nth"] and first is not None and _pkg()._row_settings(led, first) \
@@ -458,13 +464,14 @@ def _row_statuses(led: Ledger, facts: Facts, by_key: dict, src: Sources) -> None
             e.pop("cites", None)
 
 
-def _one_row(e: dict, fx: dict, by_key: dict, sony: dict, header: set, hand_proved: dict, covered: set = None) -> None:
+def _one_row(e: dict, fx: dict, by_key: dict, sony: dict, header: set, hand_proved: dict, covered: set = None,
+             doc_tier: str | None = None) -> None:
     """The row's status from its settings and facts (the first of STATUSES that applies), and what the private form
     cites: among them the records a look saw change that no setting covers (`covered`, records_covered's keys; a
     record a setting maps is no lead)."""
     keys = list(dict.fromkeys(e["settings"] + e["tied"] + e.get("through", [])))
     ss = [by_key[k] for k in keys if k in by_key]
-    states = [setting_state(s) for s in ss]
+    states = [setting_state(s, doc_tier) for s in ss]
     rule, opener, never_choose, closed = None, None, False, None
     for lab in e["path"]:
         rule = rule_class(lab)
@@ -496,7 +503,7 @@ def _one_row(e: dict, fx: dict, by_key: dict, sony: dict, header: set, hand_prov
     status = None
     if ss and all(x == "proved" for x in states):
         status = "proved"
-    elif fx.get("hand_changed") or any(bool(hand_proved.get(s["key"])) and setting_state(s) is None for s in ss):
+    elif fx.get("hand_changed") or any(bool(hand_proved.get(s["key"])) and setting_state(s, doc_tier) is None for s in ss):
         status = "proved by hand"
         cites = fx.get("hand_changed") or []
     elif ss and all(x in ("proved", "sampled") for x in states):
@@ -538,14 +545,15 @@ def _one_row(e: dict, fx: dict, by_key: dict, sony: dict, header: set, hand_prov
             "equipment")), None)
         e["equipment"] = eq or next((equipment_in((s.get("unproved_reason") or {}).get("why")) or
                                      "named in its setting's reason" for s in ss
-                                     if setting_state(s) == "needs equipment"), None)
+                                     if setting_state(s, doc_tier) == "needs equipment"), None)
         cites = fx.get("equipment") or []
     elif "no proof possible" in states and all(x is not None for x in states):
         # every setting's state known: one with neither a proof nor a reason is still to prove
         status = "no proof possible"
         e["reason"] = sorted({(s.get("unproved_reason") or {}).get("kind") for s in ss
-                              if setting_state(s) == "no proof possible"} - {None})
-    elif fx.get("greyed") or fx.get("proof_refused") or any(s.get("inactive_when") for s in ss) \
+                              if setting_state(s, doc_tier) == "no proof possible"} - {None})
+    elif fx.get("greyed") or fx.get("proof_refused") \
+            or any(s.get("inactive_when") and not _is_unverified(s, doc_tier) for s in ss) \
             or any(isinstance(s.get("inactive_if"), dict) and not s["inactive_if"].get("hdmi_device")
                    and (not s["inactive_if"].get("family") or e.get("mode") in s["inactive_if"]["family"]) for s in ss) \
             or any(isinstance(c, dict) and not c.get("hdmi_device")
@@ -555,7 +563,8 @@ def _one_row(e: dict, fx: dict, by_key: dict, sony: dict, header: set, hand_prov
         status = "greyed in state"
         cites = (fx.get("greyed") or []) + (fx.get("proof_refused") or [])
         blockers = [c["blocker"] for c in cites if c.get("blocker")]
-        inact = [s["inactive_when"] for s in ss if isinstance(s.get("inactive_when"), dict)] + [
+        inact = [s["inactive_when"] for s in ss
+                 if isinstance(s.get("inactive_when"), dict) and not _is_unverified(s, doc_tier)] + [
             s["inactive_if"] for s in ss if isinstance(s.get("inactive_if"), dict)
             and not s["inactive_if"].get("hdmi_device")
             and (not s["inactive_if"].get("family") or e.get("mode") in s["inactive_if"]["family"])
@@ -598,17 +607,18 @@ def _one_row(e: dict, fx: dict, by_key: dict, sony: dict, header: set, hand_prov
             e["options_seen"] = list(dict.fromkeys(opts))
 
 
-def _option_statuses(led: Ledger, settings: list, facts: Facts, src: Sources) -> None:
+def _option_statuses(led: Ledger, settings: list, facts: Facts, src: Sources, doc_tier: str | None = None) -> None:
     sony, _header = save_load(src.camera_file)
     reasons = src.hand.get("UNPROVED") or {}
-    follows = readout_follows(settings) if src.private else {}      # INFERRED is the private form's alone
+    follows = readout_follows(settings, doc_tier=doc_tier) if src.private else {}      # INFERRED is the private form's alone
     for s in settings:
         p = s.get("proved") if isinstance(s.get("proved"), dict) else None
-        linear = bool(p and (p.get("sampled") or {}).get("linear") is True)
-        proved, by_sample, inferred, either = proof_values(p)
+        linear = bool(p and _pkg().definitions.is_camera_proved_setting(s, doc_tier)
+                      and (p.get("sampled") or {}).get("linear") is True)
+        proved, by_sample, inferred, either = proof_values(p, doc_tier=doc_tier)
         offered_not = {x.get("value") for x in s.get("not_offered") or [] if isinstance(x, dict)}
         hand = src.hand_proved.get(s["key"], set())
-        state = setting_state(s)
+        state = setting_state(s, doc_tier)
         # a reason the hand tables give a setting a proof reached: no menu choice proves the values that proof does not
         # cover (the a1 II's Base Look copies, which only Camera Settings Reset writes): a fact of the model, by data
         why = reasons.get(s["key"])
@@ -658,7 +668,7 @@ def _option_statuses(led: Ledger, settings: list, facts: Facts, src: Sources) ->
 VIEW_ONLY = "view only"
 
 
-def readout_follows(settings: list) -> dict:
+def readout_follows(settings: list, doc_tier: str | None = None) -> dict:
     """{readout key: {value: the key of the setting a proof chose it on}} for each view-only readout (VIEW_ONLY in its
     note) that holds the codes of a setting placed on its own menu row: one that is no readout, whose values give two
     names at least of the readout's the readout's codes, and no name of the readout's another code. A value of the
@@ -680,29 +690,29 @@ def readout_follows(settings: list) -> dict:
         mine = {v: lab for v, lab in s.get("values") or [] if isinstance(lab, str)}
         got = {}
         for o in by_row[tuple(s["row"])]:
-            if o is s or readout(o) or not isinstance(o.get("proved"), dict):
+            if o is s or readout(o) or not _pkg().definitions.is_camera_proved_setting(o, doc_tier):
                 continue
             theirs = {v: lab for v, lab in o.get("values") or [] if isinstance(lab, str)}
             same = {v for v, lab in mine.items() if v in theirs and same_label(lab, theirs[v])}
             elsewhere = any(same_label(lab, t) for v, lab in mine.items() for w, t in theirs.items() if w != v)
             if len(same) < 2 or elsewhere:
                 continue
-            for v in sorted(same & proof_values(o["proved"])[0]):
+            for v in sorted(same & proof_values(o["proved"], doc_tier=doc_tier)[0]):
                 got.setdefault(v, o["key"])
         if got:
             out[s["key"]] = got
     return out
 
 
-def proof_values(p: dict | None) -> tuple:
+def proof_values(p: dict | None, doc_tier: str | None = None) -> tuple:
     """(proved, sampled, inferred, either): a setting's proof's values as the ledger reads them, the one reading for
     both forms (docs/decisions/0025). A whole proof (the private build, its names there) says value by value: proved,
     those its lean form lists that no rule named from another setting's proof nor a sample between its points (chosen
     on the setting, or a held value a hand table names); sampled, those named "sampled"; inferred, those the writer named
     from a shared list (camkit.definitions.inferred). A proof read lean (the public build) says what the public file
     says: its listed values proved, or sampled for a scale off its line, or, where the setting carries the mark
-    (proved.shared), either (proved or inferred, the file does not say which)."""
-    if not p:
+    (proved.shared), either (proved or inferred, the file does not say which). Unverified Draft proofs yield empty."""
+    if not p or (p.get("evidence_tier") or doc_tier) == "unverified":
         return set(), set(), set(), set()
     listed = set(_pkg().definitions.lean_proof(p).get("values") or [])
     off_line = "sampled" in p and (p.get("sampled") or {}).get("linear") is not True
@@ -1030,7 +1040,7 @@ def records_covered(settings: list) -> dict:
     return on
 
 
-def _record_statuses(led: Ledger, settings: list, src: Sources, facts: Facts) -> None:
+def _record_statuses(led: Ledger, settings: list, src: Sources, facts: Facts, doc_tier: str | None = None) -> None:
     on = records_covered(settings)
     leads = {}
     for part in ("live", "sets"):
@@ -1047,7 +1057,7 @@ def _record_statuses(led: Ledger, settings: list, src: Sources, facts: Facts) ->
         fields = [s for s in ss if "@" in s["key"]]
         mapped = {int(m.group(1)) for s in ss if (m := re.search(r"\[(\d+)\]$", s["key"]))}
         whole_rec = any("@" not in s["key"] and "[" not in s["key"] for s in ss)
-        states = [setting_state(s) for s in ss]
+        states = [setting_state(s, doc_tier) for s in ss]
         if fields and size is not None and FIELD_BYTES * len(fields) < size * count:
             entry["status"] = "partly named"
             entry["named_bytes"] = FIELD_BYTES * len(fields)
@@ -1583,13 +1593,8 @@ def seen_doc(camera: str, facts: list) -> dict:
 
 
 def _replace(p: Path, t: str, private: bool = False) -> Path:
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(p.name + ".part")
-    tmp.write_text(t, encoding="utf-8", newline="\n")
-    if private and os.name != "nt":
-        os.chmod(tmp, 0o600)
-    tmp.replace(p)
-    return p
+    mode = 0o600 if private else None
+    return atomic.atomic_write_text(p, t, mode=mode)
 
 
 def write(led: Ledger, private_path: Path = None, seen_path: Path = None) -> list:
