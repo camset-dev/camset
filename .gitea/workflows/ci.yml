@@ -237,7 +237,7 @@ jobs:
               if ($LASTEXITCODE) { throw "Windows pytest failed" }
 
               $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-              $vsPath = & $vswhere -latest -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+              $vsPath = (& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1)
               if (-not $vsPath) { throw "MSVC Build Tools not found" }
               $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvars64.bat"
               $cmdFile = Join-Path $work "run_cpp.cmd"

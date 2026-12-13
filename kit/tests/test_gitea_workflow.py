@@ -53,6 +53,7 @@ def test_gitea_workflow_covers_all_three_os_checks_hash_locks_and_vm_teardown():
     win_steps = jobs["windows"]["steps"]
     win_text = "\n".join(s.get("run", "") for s in win_steps)
     assert "git bundle create" in win_text
+    assert "-products *" in win_text
     assert "cargo clippy --release --locked --all-targets -- -D warnings" in win_text
     assert "smoke_packages.py --windows-kvm --keep-win-running" in win_text
     assert "--require-hashes -r kit\\requirements.txt" in win_text
