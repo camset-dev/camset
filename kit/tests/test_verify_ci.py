@@ -110,3 +110,74 @@ def test_verify_ci_stays_in_sync_with_kit_ci_schemas_and_cpp_tests():
     cpp_runs = "\n".join(s.get("run", "") for s in kit_steps if ".cpp" in (s.get("run") or ""))
     for target in verify_ci.CPP_TESTS:
         assert f"{target}.cpp" in cpp_runs, target
+
+
+def test_cargo_rust_version_and_msrv_step(tmp_path):
+    assert verify_ci.cargo_rust_version(ROOT / "editor" / "Cargo.toml") == "1.88"
+    steps = verify_ci.build_steps(root=ROOT, python_exe=sys.executable, editor_only=True, msrv=True, cpp_dir=tmp_path)
+    assert [name for name, _ in steps] == ["web_js", "cargo_clippy", "cargo_test", "web_live_contract", "cargo_msrv"]
+    msrv_cmds = dict(steps)["cargo_msrv"]
+    assert msrv_cmds[0] == ["rustup", "toolchain", "install", "1.88", "--profile", "minimal", "--no-self-update"]
+    assert msrv_cmds[1] == ["cargo", "+1.88", "check", "--manifest-path", "editor/Cargo.toml", "--locked"]
+
+
+def test_install_pre_push_hook_gates_only_github_non_deletes(tmp_path):
+    import os
+    import shutil
+
+    sh_exe = shutil.which("sh")
+    assert sh_exe, "POSIX sh is required to run git pre-push hook tests"
+
+    repo = _init_release_repo(tmp_path, "0.5.1")
+    tools_dir = repo / "kit" / "tools"
+    tools_dir.mkdir(parents=True)
+    marker = repo / "verify_calls.log"
+    (tools_dir / "verify_ci.py").write_text(
+        f"import pathlib\np = pathlib.Path({str(marker)!r})\n"
+        "p.write_text((p.read_text() if p.exists() else '') + 'called\\n')\n",
+        encoding="utf-8",
+    )
+
+    hook = verify_ci.install_pre_push_hook(repo)
+    assert hook.is_file()
+    if os.name != "nt":
+        assert hook.stat().st_mode & 0o111
+
+    real_oid = "1" * 40
+    zero_oid = "0" * 40
+
+    # Gitea push exits immediately without calling verify_ci.py
+    gitea_res = subprocess.run(
+        [sh_exe, str(hook), "gitea", "https://git.example.org/camset/camset.git"],
+        cwd=repo,
+        input=f"refs/heads/main {real_oid} refs/heads/main {zero_oid}\n",
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert gitea_res.returncode == 0, gitea_res.stderr
+    assert not marker.exists()
+
+    # Delete-only push to GitHub skips verify_ci.py
+    del_res = subprocess.run(
+        [sh_exe, str(hook), "github", "https://github.com/camset-dev/camset.git"],
+        cwd=repo,
+        input=f"(delete) {zero_oid} refs/heads/old {real_oid}\n",
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert del_res.returncode == 0, del_res.stderr
+    assert not marker.exists()
+
+    # Non-delete push to GitHub runs verify_ci.py
+    gh_res = subprocess.run(
+        [sh_exe, str(hook), "github", "https://github.com/camset-dev/camset.git"],
+        cwd=repo,
+        input=f"refs/heads/main {real_oid} refs/heads/main {zero_oid}\n",
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert gh_res.returncode == 0, gh_res.stderr
+    assert marker.read_text(encoding="utf-8") == "called\n"

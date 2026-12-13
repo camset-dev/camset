@@ -12,6 +12,8 @@ Runs the same checks as .github/workflows/kit-ci.yml, editor-ci.yml, and docs.ym
   - cargo clippy --release --locked --all-targets -- -D warnings
   - cargo test --release --locked
   - editor/web/tests/live_contract.test.mjs live headless web contract test
+  - optional cargo check with MSRV from editor/Cargo.toml (--msrv)
+  - optional GitHub-only pre-push git hook installation (--install-pre-push)
   - zensical build --strict
 """
 from __future__ import annotations
@@ -72,21 +74,32 @@ def has_xdist(python_exe: str) -> bool:
     return r.returncode == 0
 
 
-def cargo_package_version(cargo_toml: Path) -> str | None:
-    """Extract [package] version from editor/Cargo.toml."""
+def _cargo_package_field(cargo_toml: Path, field: str) -> str | None:
+    """Extract a string `field = "..."` from the [package] table of editor/Cargo.toml."""
     if not cargo_toml.is_file():
         return None
     in_pkg = False
+    pat = re.compile(rf'^{re.escape(field)}\s*=\s*"([^"]+)"')
     for raw in cargo_toml.read_text(encoding="utf-8").splitlines():
         line = raw.strip()
         if line.startswith("[") and line.endswith("]"):
             in_pkg = line == "[package]"
             continue
         if in_pkg:
-            m = re.match(r'^version\s*=\s*"([^"]+)"', line)
+            m = pat.match(line)
             if m:
                 return m.group(1)
     return None
+
+
+def cargo_package_version(cargo_toml: Path) -> str | None:
+    """Extract [package] version from editor/Cargo.toml."""
+    return _cargo_package_field(cargo_toml, "version")
+
+
+def cargo_rust_version(cargo_toml: Path) -> str | None:
+    """Extract [package] rust-version (MSRV) from editor/Cargo.toml."""
+    return _cargo_package_field(cargo_toml, "rust-version")
 
 
 def cargo_lock_version(cargo_lock: Path, package_name: str = "camset-editor") -> str | None:
@@ -206,6 +219,74 @@ def js_commands(root: Path = ROOT) -> list[list[str]]:
     return [["node", "--check", rel] for rel in files]
 
 
+PRE_PUSH_HOOK = """#!/bin/sh
+set -eu
+
+if [ "${CAMSET_SKIP_PRE_PUSH:-0}" = "1" ]; then
+    exit 0
+fi
+
+remote_name="${1:-}"
+remote_url="${2:-}"
+case "$remote_name" in
+    github) ;;
+    *)
+        case "$remote_url" in
+            *://github.com/*|*github.com:*) ;;
+            *) exit 0 ;;
+        esac
+        ;;
+esac
+
+has_push=0
+while IFS=' ' read -r _local_ref local_sha _remote_ref _remote_sha; do
+    [ -n "${local_sha:-}" ] || continue
+    if [ -n "$(printf '%s' "$local_sha" | tr -d '0')" ]; then
+        has_push=1
+        break
+    fi
+done
+
+if [ "$has_push" -eq 0 ]; then
+    exit 0
+fi
+
+repo_root="$(git rev-parse --show-toplevel)"
+if [ -x "$repo_root/.venv/bin/python" ]; then
+    py="$repo_root/.venv/bin/python"
+elif [ -x "$repo_root/.venv/Scripts/python.exe" ]; then
+    py="$repo_root/.venv/Scripts/python.exe"
+elif command -v python3 >/dev/null 2>&1; then
+    py="python3"
+else
+    py="python"
+fi
+
+echo "Running Camset CI-parity verification before push to GitHub ($remote_name)..."
+exec "$py" "$repo_root/kit/tools/verify_ci.py"
+"""
+
+
+def install_pre_push_hook(root: Path = ROOT) -> Path:
+    """Install a pre-push hook that runs verify_ci.py on pushes to GitHub while keeping Gitea pushes instant."""
+    res = subprocess.run(
+        ["git", "rev-parse", "--git-path", "hooks"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    hooks_dir = Path(res.stdout.strip())
+    if not hooks_dir.is_absolute():
+        hooks_dir = (root / hooks_dir).resolve()
+    hooks_dir.mkdir(parents=True, exist_ok=True)
+    hook_path = hooks_dir / "pre-push"
+    hook_path.write_text(PRE_PUSH_HOOK, encoding="utf-8", newline="\n")
+    if os.name != "nt":
+        hook_path.chmod(0o755)
+    return hook_path
+
+
 def build_steps(
     *,
     root: Path = ROOT,
@@ -214,6 +295,7 @@ def build_steps(
     editor_only: bool = False,
     no_docs: bool = False,
     serial: bool = False,
+    msrv: bool = False,
     cpp_dir: Path | None = None,
 ) -> list[tuple[str, list[list[str]]]]:
     """Return ordered (step_name, commands) pairs matching kit-ci.yml, editor-ci.yml, and docs.yml."""
@@ -249,6 +331,12 @@ def build_steps(
             ["cargo", "build", "--manifest-path", "editor/Cargo.toml", "--release", "--locked"],
             ["node", "--test", "editor/web/tests/live_contract.test.mjs"],
         ]))
+        if msrv:
+            msrv_ver = cargo_rust_version(root / "editor" / "Cargo.toml") or "1.88"
+            steps.append(("cargo_msrv", [
+                ["rustup", "toolchain", "install", msrv_ver, "--profile", "minimal", "--no-self-update"],
+                ["cargo", f"+{msrv_ver}", "check", "--manifest-path", "editor/Cargo.toml", "--locked"],
+            ]))
 
     if not editor_only and not no_docs:
         zensical = sibling_tool(python_exe, "zensical")
@@ -288,8 +376,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     scope.add_argument("--editor-only", action="store_true", help="Run editor JS, clippy, and Cargo release tests only")
     ap.add_argument("--no-docs", action="store_true", help="Skip strict Zensical docs build")
     ap.add_argument("--serial", action="store_true", help="Run pytest serially without -n auto")
+    ap.add_argument("--msrv", action="store_true", help="Also verify editor MSRV from editor/Cargo.toml (rustup + cargo check)")
     ap.add_argument("--list", action="store_true", help="Print planned steps and commands without executing them")
     ap.add_argument("--python", default=None, help="Python interpreter for kit commands (default: .venv Python)")
+    ap.add_argument("--install-pre-push", action="store_true",
+                    help="Install git pre-push hook that runs verify_ci.py on GitHub pushes only")
     ap.add_argument("--release-check", action="store_true",
                     help="Also verify clean tree, Cargo/lock/CHANGELOG/docs version sync, and unused release tag")
     return ap.parse_args(argv)
@@ -297,6 +388,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    if args.install_pre_push:
+        hook_path = install_pre_push_hook(ROOT)
+        print(f"Installed pre-push hook at {hook_path}")
+        return 0
+
     if args.release_check:
         problems = release_check(ROOT)
         if problems:
@@ -315,6 +411,7 @@ def main(argv: list[str] | None = None) -> int:
             editor_only=args.editor_only,
             no_docs=args.no_docs,
             serial=args.serial,
+            msrv=args.msrv,
         )
         for name, cmds in steps:
             print(f"{name}:")
@@ -332,6 +429,7 @@ def main(argv: list[str] | None = None) -> int:
             editor_only=args.editor_only,
             no_docs=args.no_docs,
             serial=args.serial,
+            msrv=args.msrv,
             cpp_dir=Path(tmp),
         )
         return run_steps(steps, root=ROOT)

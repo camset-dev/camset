@@ -136,17 +136,49 @@ jobs:
           "$($setup.Name): $($setup.Length) bytes; " + (($info.Keys | ForEach-Object { "$($_): $($info[$_])" }) -join '; ')
           if ($info.ProductName -cne 'Camset Editor' -or $info.ProductVersion -cne $v -or $info.FileVersion -cne $v -or $info.FileDescription -cne 'Camset Editor Setup' -or $info.CompanyName -cne 'Camset contributors' -or $info.LegalCopyright -cne $copyright) { throw "$($setup.Name) lacks its version details (Camset Editor $v and the copyright sentence of camset_editor.exe): the VersionInfo lines of installer.iss say what it carries" }
           Remove-Item -Recurse -Force target/dist
+      - name: The Windows program serves the live headless web contract
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          node --version
+          $env:CAMSET_EDITOR_BIN = (Resolve-Path target/release/camset_editor.exe).Path
+          node --test web/tests/live_contract.test.mjs
       - name: The macOS app and disk image build
         if: runner.os == 'macOS'
         run: |
           sh packaging/build_macos_app.sh
-          ls target/dist/*.dmg >/dev/null
+          dmg=$(ls target/dist/*.dmg | head -n 1)
+          test -n "$dmg"
+          mnt=$(mktemp -d)
+          stage=$(mktemp -d)
+          cleanup() {
+            hdiutil detach "$mnt" -force >/dev/null 2>&1 || true
+            rm -rf "$mnt" "$stage"
+          }
+          trap cleanup EXIT
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg" >/dev/null
+          codesign --verify --deep --strict "$mnt/Camset Editor.app"
+          ditto "$mnt/Camset Editor.app" "$stage/Camset Editor.app"
+          node --version
+          CAMSET_EDITOR_BIN="$stage/Camset Editor.app/Contents/MacOS/camset_editor" node --test web/tests/live_contract.test.mjs
           rm -rf target/dist target/dmg target/AppIcon.iconset
       - name: The Linux tarball builds
         if: runner.os == 'Linux'
         run: |
           sh packaging/build_linux.sh
-          ls target/dist/*.tar.gz >/dev/null
+          tarball=$(ls target/dist/*.tar.gz | head -n 1)
+          test -n "$tarball"
+          stage=$(mktemp -d)
+          trap 'rm -rf "$stage"' EXIT
+          tar -xzf "$tarball" -C "$stage"
+          pkg=$(find "$stage" -mindepth 1 -maxdepth 1 -type d | head -n 1)
+          home_dir="$stage/home with space"
+          mkdir -p "$home_dir"
+          HOME="$home_dir" sh "$pkg/install.sh"
+          grep -F 'Exec="'"$home_dir"'/.local/bin/camset_editor"' "$home_dir/.local/share/applications"/*.desktop
+          ls "$home_dir/.local/share/camset-editor/definitions"/*.json >/dev/null
+          node --version
+          CAMSET_EDITOR_BIN="$home_dir/.local/bin/camset_editor" node --test web/tests/live_contract.test.mjs
           rm -rf target/dist
       - name: The web page script parses cleanly
         if: runner.os == 'Linux'
