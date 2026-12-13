@@ -275,7 +275,9 @@ esac
 has_push=0
 push_range=""
 while IFS=' ' read -r _local_ref local_sha _remote_ref remote_sha; do
-    [ -n "${local_sha:-}" ] || continue
+    local_sha=$(printf '%s' "${local_sha:-}" | tr -d '\r')
+    remote_sha=$(printf '%s' "${remote_sha:-}" | tr -d '\r')
+    [ -n "$local_sha" ] || continue
     if [ -n "$(printf '%s' "$local_sha" | tr -d '0')" ]; then
         has_push=1
         if [ -z "$push_range" ]; then

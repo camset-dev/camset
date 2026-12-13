@@ -1614,5 +1614,5 @@ def test_windows_cmake_configure_failure_preserves_fail_row_and_linux_steps(tmp_
 
     monkeypatch.setattr(kitsetup, "UDEV_RULE", tmp_path / "no-such-udev.rules")
     kitsetup.step_access(lenv)
-    last_a = kitsetup.last_rows(lenv.rows)[-1]
-    assert last_a.state == "DO" and "udevadm" in last_a.what
+    access_rows = {r.piece: r for r in kitsetup.last_rows(lenv.rows)}
+    assert access_rows["camera access"].state == "DO" and "udevadm" in access_rows["camera access"].what

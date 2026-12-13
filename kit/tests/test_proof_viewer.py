@@ -3076,7 +3076,7 @@ def test_public_viewer_renders_all_16_cameras_and_single_decompression(tmp_path)
     vp.public_main(str(out_dir), single=False)
     vp.public_main(str(out_single), single=True)
 
-    cameras = [p.stem for p in sorted((ROOT / "editor" / "definitions").glob("*.json"))]
+    cameras = sorted(p.stem for p in (ROOT / "editor" / "definitions").glob("*.json"))
     assert len(cameras) == 16
     for key in cameras:
         assert (out_dir / "data" / f"{key}.js").is_file()
