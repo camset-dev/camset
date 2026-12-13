@@ -23,24 +23,27 @@ Results: runs/<model>_fw<fw>/kit2_tables/tables.json {row: {"cells": [...], "but
 """
 import argparse
 import collections
+import contextlib
 import re
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from camkit import ocr, paths, safety, screen  # noqa: E402
+from camkit import coverage, first_open, ocr, paths, safety, screen  # noqa: E402
 from camkit.frames import eyes_from_config  # noqa: E402
 from camkit.link import StopRequested  # noqa: E402
 from camkit.live import leave_notice, lit_text  # noqa: E402
-from camkit.runs import Run  # noqa: E402
+from camkit.runs import Run, clear_restore_by_hand, mark_restore_by_hand  # noqa: E402
 from camkit.screen import same_position, same_state  # noqa: E402
-from crawl_run import find_position, go_to  # noqa: E402
+from camkit.session import compared, in_playback_now, wait_for  # noqa: E402
+from crawl_run import find_position, go_to, target_of  # noqa: E402
 from prove_run import Failed, at_label, bar_text, place, same_place  # noqa: E402
 from proving import base, prereq, screens  # noqa: E402
 from proving.nav import step_option  # noqa: E402
-from runner import (add_allow_argument, add_info_ok_argument, add_scan_argument, allowed_or_exit,  # noqa: E402
-                    info_ok_or_exit, load_scan, menu_from_shooting, prover_session, read_json, recorded_mode,
-                    scan_dir, write_json)
+from runner import (EXIT_INCOMPLETE, add_allow_argument, add_info_ok_argument, add_scan_argument,  # noqa: E402
+                    allowed_or_exit, cards_statement_refused, info_ok_or_exit, load_scan, menu_from_shooting,
+                    prover_session, read_json, recorded_mode, scan_dir, write_json)
 
 TABLES = {
     "Image Quality Settings": {"path": ["Image Quality Settings"], "screen": "table"},
@@ -583,6 +586,25 @@ def diff_pickers(tables_data: dict, table_names=None, baseline: str | None = Non
     return out
 
 
+def _table_in_model(table_spec: dict, model: dict, cycle: list | None = None) -> bool:
+    """Whether the table's root menu row exists in the page scan's model."""
+    path = table_spec.get("path") or []
+    if not path or not model:
+        return True
+    label = path[0]
+    if cycle:
+        return target_of(cycle, model, label)[0] is not None
+    from page_model import same_text
+
+    return any(
+        same_text(row.get("label"), label)
+        for page in model.values()
+        if isinstance(page, dict)
+        for row in (page.get("rows") or ())
+        if isinstance(row, dict)
+    )
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--rows", action="append", default=None, help="tables to walk (default: all)")
@@ -630,6 +652,14 @@ def main():
     screens.INFO_OK.update(info_ok_or_exit(a.info_ok, [" > ".join(TABLES[t]["path"]) for t in todo],
                                            labels={x for t in todo for x in TABLES[t]["path"]}))
     cycle, model = load_scan(a.scan)
+    if model:
+        applicable = []
+        for name in todo:
+            if _table_in_model(TABLES[name], model, cycle):
+                applicable.append(name)
+            else:
+                print(f"{name}: not on this body's menu; skipped", flush=True)
+        todo = applicable
     run = Run(a.run)
     out_path = run.dir / "tables.json"
     found = read_json(out_path) if out_path.exists() else {}
@@ -638,6 +668,8 @@ def main():
     # a read-only walk in the session every runner runs (runner.prover_session): closed with cleanup presses after it
     # whatever stopped it; if anything changed, the start goes back, and a camera not known to be as the start file
     # exits EXIT_UNRESTORED
+    failed_tables: list[str] = []
+    unhandled = False
     with prover_session(run, hdmi, start_why="the settings download", say_start=False,
                         end_why="the settings download after the walk", watch_restart=bool(sets),
                         **({"may_open": set(a.allow)} if a.allow else {})) as s:
@@ -655,37 +687,121 @@ def main():
                     mode=set_mode,
                     allowed=tuple(a.allow),
                 )
-            menu_from_shooting(cam)
-            j = next((i for i, p in enumerate(cycle) if same_position(cam.read(), p["screen"])), None)
-            if j is None and cam.read().kind == "menu":
-                j = find_position(cam, cycle, model)
-            if j is None:
-                raise Failed(f"the menu opened on a screen the scan does not know ({cam.read().kind})")
-            for name in todo:
+            if todo or not model:
+                menu_from_shooting(cam)
+                j = next((i for i, p in enumerate(cycle) if same_position(cam.read(), p["screen"])), None)
+                if j is None and cam.read().kind == "menu":
+                    j = find_position(cam, cycle, model)
+                if j is None:
+                    raise Failed(f"the menu opened on a screen the scan does not know ({cam.read().kind})")
+            for idx_t, name in enumerate(todo):
                 t = TABLES[name]
-                j = go_to(cam, cycle, model, j, t["path"][0])
-                for _ in range(t.get("nth", 0)):            # the next row with the same label
-                    cam.press("down")
-                    j = (j + 1) % len(cycle)
+                row_path = t["path"]
+                try:
+                    if idx_t > 0:
+                        if cam.read().kind != "menu":
+                            menu_from_shooting(cam)
+                        j = next((i for i, p in enumerate(cycle) if same_position(cam.read(), p["screen"])), None)
+                        if j is None and cam.read().kind == "menu":
+                            j = find_position(cam, cycle, model)
+                        if j is None:
+                            raise Failed(f"before {name!r}, the menu did not match scan")
+                    seen = first_open.seen_record(run.root.name)
+                    is_first = not seen.seen(row_path)
+                    if is_first:
+                        why_cards = cards_statement_refused("table_walk.py")
+                        if seen.skips(row_path, why_cards):
+                            print(f"{name}: {first_open.UNSEEN} ({why_cards or 'previous first open failed'}): skipped",
+                                  flush=True)
+                            continue
+                    j = go_to(cam, cycle, model, j, t["path"][0])
+                    for _ in range(t.get("nth", 0)):            # the next row with the same label
+                        cam.press("down")
+                        j = (j + 1) % len(cycle)
+                        if not same_position(cam.read(), cycle[j]["screen"]):
+                            j = None
+                            break
+                    if j is None or not at_label(cam, "menu", t["path"][0]):
+                        raise Failed(f"on the way to {name!r} a screen was not the one the scan recorded")
+                    if is_first:
+                        mark_restore_by_hand(
+                            run.root,
+                            run.dir.name,
+                            s.start,
+                            f"the first open of {' > '.join(row_path)!r} on this body may drop the link or act",
+                        )
+                        first_open.failed_look(run.root.name, run.dir.name, row_path, "not_reached",
+                                               note=first_open.PENDING)
+                        try:
+                            right_on_row(cam, name)
+                        except Exception:
+                            first_open.failed_look(run.root.name, run.dir.name, row_path, "acted")
+                            raise
+                        opened_kind = cam.read().kind
+                        cam.press("menu")
+                        if cam.read().kind not in ("menu", "shooting", "playback"):
+                            cam.press("menu")
+                        if cam.read().kind == "menu":
+                            cam.press("menu")
+                        view = wait_for(hdmi, ("shooting", "playback"), "a first open's check", link=s.link)
+                        if view == "playback" or in_playback_now(s.link):
+                            first_open.failed_look(run.root.name, run.dir.name, row_path, "acted")
+                            raise Failed(f"{name}: first open reached playback view; cannot verify settings")
+                        after = s.link.download("first-open")
+                        done = time.monotonic()
+                        changes = compared(s.start, after, say=lambda m: None)
+                        if changes:
+                            first_open.failed_look(run.root.name, run.dir.name, row_path, "changed",
+                                                   records=[c.key for c in changes])
+                            raise Failed(f"{name}: first open changed records: {[c.key for c in changes]}")
+                        clear_restore_by_hand(run.root)
+                        coverage.append_look(run.root.name, {
+                            "t": coverage.now(), "run": run.dir.name, "kit": coverage.kit_commit(),
+                            "by": "prove", "path": [str(x) for x in row_path], "option": None, "did": "open",
+                            "screen": opened_kind, "result": "no_change", "records_changed": [],
+                        })
+                        base.wait_lock(done, hdmi, clock=time)
+                        menu_from_shooting(cam)
+                        j = find_position(cam, cycle, model)
+                        if j is None:
+                            raise Failed(f"{name}: menu after first-open check did not match scan")
+                        j = go_to(cam, cycle, model, j, t["path"][0])
+                        for _ in range(t.get("nth", 0)):
+                            cam.press("down")
+                            j = (j + 1) % len(cycle)
+                            if not same_position(cam.read(), cycle[j]["screen"]):
+                                j = None
+                                break
+                        if j is None or not at_label(cam, "menu", t["path"][0]):
+                            raise Failed(f"after first-open check on {name!r}, row did not match scan")
+                    if t["screen"] == "keyset":
+                        found[name] = walk_keyset(cam, name, a.max_options)
+                    else:
+                        only = {tuple(int(v) for v in c.split(",")) for c in a.cell} if a.cell else None
+                        found[name] = walk_table(cam, name, a.max_options, only, found.get(name))
+                    write_json(out_path, found, indent=1, ensure_ascii=False)     # whole: the earlier tables' walks stay
                     if not same_position(cam.read(), cycle[j]["screen"]):
-                        j = None
-                        break
-                if j is None or not at_label(cam, "menu", t["path"][0]):
-                    raise Failed(f"on the way to {name!r} a screen was not the one the scan recorded")
-                if t["screen"] == "keyset":
-                    found[name] = walk_keyset(cam, name, a.max_options)
-                else:
-                    only = {tuple(int(v) for v in c.split(",")) for c in a.cell} if a.cell else None
-                    found[name] = walk_table(cam, name, a.max_options, only, found.get(name))
-                write_json(out_path, found, indent=1, ensure_ascii=False)     # whole: the earlier tables' walks stay
-                if not same_position(cam.read(), cycle[j]["screen"]):
-                    raise Failed(f"back on {name!r}, the row does not look as the scan recorded it")
+                        raise Failed(f"back on {name!r}, the row does not look as the scan recorded it")
+                except Failed as exc:
+                    print(f"{name}: failed: {exc}", flush=True)
+                    failed_tables.append(name)
+                    try:
+                        import json as _json
+                        with open(run.dir / "failures.jsonl", "a", encoding="utf-8", newline="\n") as ff:
+                            ff.write(_json.dumps({"path": [str(x) for x in row_path], "table": name,
+                                                  "why": str(exc)}) + "\n")
+                    except OSError:
+                        pass
+                    with contextlib.suppress(Exception):
+                        s.close()
         except StopRequested:
             print("STOP file: cancelling", flush=True)
         except Exception as e:
             print(f"error: {type(e).__name__}: {e}; cancelling", flush=True)
+            unhandled = True
         s.close()               # cleanup presses; when they fail too, the restore all the same
+    return EXIT_INCOMPLETE if (failed_tables or unhandled) else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -498,7 +498,7 @@ static bool connectUsb() {
             printCause("usb_no_permission");
             std::cerr << "A Sony camera is plugged in, but this user may not open it. If a normal user cannot see the camera\n"
                          "over USB, a udev rule (kit/setup.py prints it under camera access):\n"
-                         "  echo 'SUBSYSTEM==\"usb\", ATTR{idVendor}==\"054c\", MODE=\"0666\"' | sudo tee /etc/udev/rules.d/60-sony-camera.rules"
+                         "  echo 'SUBSYSTEM==\"usb\", ATTR{idVendor}==\"054c\", TAG+=\"uaccess\"' | sudo tee /etc/udev/rules.d/60-sony-camera.rules"
                          " && sudo udevadm control --reload-rules && sudo udevadm trigger\n"
                          "then unplug and replug the camera.\n";
         } else {
@@ -891,13 +891,6 @@ static int cmdDownload(const fs::path& out, const std::string& name) {
     if (f.empty()) printCause("download_refused");
     std::cout << (f.empty() ? "download failed" : "saved " + f) << "\n";
     return f.empty() ? 1 : 0;
-}
-
-static void wipeString(std::string* s) {
-    if (!s) return;
-    volatile char* p = s->data();
-    for (std::size_t i = 0; i < s->size(); ++i) p[i] = 0;
-    s->clear();
 }
 
 static bool readPasswordFromStdin(std::string* out, std::string* why) {
@@ -1298,7 +1291,9 @@ static std::string serveCommand(const std::string& c, std::istringstream& ss, co
 // --max-seconds (default 600) whatever arrives, even when no line comes, as a run's STOP file would.
 static int cmdServe(const fs::path& out, int maxSeconds) {
     std::cout << "ready" << std::endl;
-    auto in = std::make_shared<Lines>();
+    // Intentional process-lifetime heap allocation: the detached stdin reader thread may stay blocked in
+    // std::getline(std::cin, ...) during teardown when cmdServe returns on --max-seconds or g_stop.
+    auto* in = new Lines();
     std::thread([in] {
         std::string l;
         while (std::getline(std::cin, l)) { std::lock_guard<std::mutex> g(in->m); in->q.push_back(l); in->cv.notify_one(); }

@@ -481,7 +481,7 @@ After new proofs, run these in order.
    rules or the hand tables, never the definition by hand. When contributing onto an existing Draft or `mixed` definition
    without the earlier mapper's private runs, layer your public result with `kit/tools/layer_definition.py`
    ([Layering a second mapper's proofs](DATA_CONTRACTS.md#layering-a-second-mappers-proofs)), then run
-   `kit/definition_update.py --from-data --write` and `kit/tools/build_docs.py --write`.
+   `kit/definition_update.py --from-data --write` and `kit/tools/build_docs.py`.
 4. `--write` refuses (exit 1) while the report holds a question
    `private/evidence/<model>_fw<fw>/accepted_<model>_fw<fw>.json` does not accept: settle each with a proof, or look at
    it and accept it with why ([the accepted file](DATA_CONTRACTS.md#the-accepted-file-what-the-report-leaves-open)).
@@ -713,7 +713,10 @@ block):
 2. **Check the screens.** Open one screen of each type by hand while `kit/tools/hdmi_watch.py` records, and score the
    readers on those frames; recalibrate the HDMI crop and recut templates where they miss.
 3. **Download twice with nothing changed, and once after turning the camera,** to find the volatile records, and write
-   them into the camera file (`volatile_records`) before the first crawl, or every row fails its last diff.
+   them into the camera file (`volatile_records`) before the first crawl, or every row fails its last diff. For a body
+   whose container block already parses cleanly, `.venv/bin/python kit/tools/identify.py --camera --init-camera`
+   scaffolds `data/<model>_fw<fw>/camera_<model>_fw<fw>.json` with `section_counts`, `file`, and live
+   `volatile_records` from two read-only downloads ~1.5 s apart.
 4. **Upload the download back and download again** to find the records a file cannot set.
 5. **Find the records that hold an owner's own data,** this body's own ids, and write them into the camera file
    (`personal_records`), as

@@ -815,12 +815,20 @@ static void runCommand(const std::string& cmd, std::istringstream& in) {
     else if (cmd == "download") { const std::string d = word(); cmdDownload(d, rest()); }
     else if (cmd == "downloadftp") {
         std::string name, password;
+        struct PasswordWiper {
+            std::string& s;
+            ~PasswordWiper() { wipeString(s); }
+        } wipePw{password};
         const std::string d = protocol::downloadFtpArgs(in, name, password);
         cmdDownloadFtp(d, name, password);
     }
     else if (cmd == "upload") { std::string hash; const std::string p = protocol::pathAndHash(in, hash); cmdUpload(p, hash); }
     else if (cmd == "uploadftp") {
         std::string hash, password;
+        struct PasswordWiper {
+            std::string& s;
+            ~PasswordWiper() { wipeString(s); }
+        } wipePw{password};
         const std::string p = protocol::uploadFtpArgs(in, hash, password);
         cmdUploadFtp(p, hash, password);
     }
@@ -888,6 +896,10 @@ static std::string signalName(int sig) {
 static void serve() {
     std::string line;
     while (!g_signal && protocol::readLine(std::cin, line)) {
+        struct LineWiper {
+            std::string& s;
+            ~LineWiper() { wipeString(s); }
+        } wipeLine{line};
         std::istringstream in(line);
         std::string cmd;
         g_id = protocol::command(in, cmd);   // "@N" first: the reply echoes it as "id"
@@ -913,6 +925,7 @@ static void serve() {
         }
         g_id.clear();
     }
+    wipeString(line);
     if (const int sig = g_signal) {
         event(Obj().s("event", "signal").s("signal", signalName(sig)));
         reply(Obj().b("ok", false).s("cause", "signal")

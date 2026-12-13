@@ -61,10 +61,11 @@ _IDENTITY = [
     r"usb\s?streaming", r"output\s?res\s?/\s?frame\s?rate", r"movie\s?rec\s?during\s?streaming",
     r"wired lan connect", r"ip address", r"ssid", r"\bwps\b", r"wps push", r"wps pin",
     r"access point", r"access authen", r"pairing", r"paired",
+    r"smartphone regist", r"send to smartphone", r"change title",
     _CLOUD, _CLOUD_SPLIT, r"network\s?streaming", r"tether", r"device name", r"root certif",
     # FTP server/login/transfer stay closed; FTP Function is gated by active transport
     r"ftp function", r"server setting", r"save/load ftp",
-    r"remote shoot function", r"pc\s?remote\s?(?:function|cnct)", r"cnct\. while",
+    r"remote shoot function", r"(?:pc remote (?:function|cnct)|^pc remote$)", r"cnct\. (?:while|during)",
     r"set\s?photog(?:rapher)?", r"set\s?copyright",
     r"reg(?:ister|\.)?\s?[il1|]ptc",
 ]
@@ -88,19 +89,19 @@ _IDENTITY = [
 _IDENTITY_LIFTABLE = [
     r"wired lan connect",
     r"remote shoot function",
-    r"cnct\. while",
+    r"cnct\. (?:while|during)",
     r"paired",
 ]
 _IDENTITY_FIXED = [p for p in _IDENTITY if p not in _IDENTITY_LIFTABLE]
 _NOT_LIFTED_WHY = [(re.compile(rx), why) for rx, why in (
-    (_CLOUD + "|" + _CLOUD_SPLIT + r"|network ?streaming|tether|usb[\s-]?lan|ftp ?function",
+    (_CLOUD + "|" + _CLOUD_SPLIT + r"|network ?streaming|tether|usb[\s-]?lan|ftp ?function|smartphone ?regist|send ?to ?smartphone",
      "its opening may itself start or end a connection or act, and nobody has yet seen on the camera what Right does "
      "there"),
     (r"server ?setting", "the FTP server's login sits behind it (credentials, docs/decisions/0009)"),
-    (r"device ?name", "its opening shows a keyboard and the device's name, which no settings file holds"),
+    (r"device ?name|change ?title", "its opening shows a keyboard and a name or title, which no settings file holds"),
     (r"ip ?address", "opening or leaving it over the network link dropped the link; by the owner's hand unless "
                      "connected over USB"),
-    (r"date/time|^area/|language|usb ?connection|usb ?cnct|pc\s?remote\s?(?:function|cnct)",
+    (r"date/time|^area/|language|usb ?connection|usb ?cnct|pc ?remote ?(?:function|cnct)|^pc ?remote$",
      "not yet seen opened; by the owner's hand"),
 )]
 # Rows of the classes a network decision opens in which no option is ever chosen, whatever a decision names: the choice
@@ -111,9 +112,9 @@ _NOT_LIFTED_WHY = [(re.compile(rx), why) for rx, why in (
 # file puts back or what every other setting means (Language, Area/Date/Time, the device's name, a paired device). Matched in
 # the row's name as a decision names it (never_choose)
 _NEVER_CHOOSE = [
-    r"wired lan connect", r"remote shoot", r"pc\s?remote\s?(?:function|cnct)", r"connection method", r"pairing",
-    r"paired", r"ip address", r"subnet",
-    r"gateway", r"(?<![a-z])dns", r"cnct\. while", _CLOUD, _CLOUD_SPLIT, r"network\s?streaming", r"tether",
+    r"wired lan connect", r"remote shoot", r"(?:pc remote (?:function|cnct)|^pc remote$)", r"connection method", r"pairing",
+    r"paired", r"smartphone regist", r"send to smartphone", r"change title", r"ip address", r"subnet",
+    r"gateway", r"(?<![a-z])dns", r"cnct\. (?:while|during)", _CLOUD, _CLOUD_SPLIT, r"network\s?streaming", r"tether",
     r"(?<![a-z])usb(?!\s*(?:streaming|lun|power))", r"language",
     r"^area/", r"date/time", r"device name", r"ftp", r"server",
     _WIFI + r"connect", r"[b8]lue\s?t[o0]{1,2}th\s?r(?:m|n|rn)t", r"bluetooth\s?remote\s?c(?:trl|ontrol)",
@@ -160,6 +161,8 @@ _SECRET_READ_SCREENS = [
     *_ADDRESS_SCREENS,
     *_CREDENTIALS,
     r"ip address",
+    r"smartphone connect",
+    r"smartphone regist",
     r"disp(?:lay|\.)?\s?serial",
     r"display\s?ftp",
     r"d[il1|]sp(?:lay)?\.?\s?copyright",
@@ -860,13 +863,13 @@ _USB_CONFLICT_RE = _Rx([
 ])
 _LAN_CONFLICT_RE = _Rx([
     r"wired lan connect", r"ip address", _WIFI + r"connect", r"airplane mode",
-    r"network\s?streaming", r"ftp function", r"cnct\. while",
+    r"network\s?streaming", r"ftp (?:function|transfer func\.?)", r"cnct\. (?:while|during)",
     r"reset ?network", r"ssid/pw reset",
 ])
 _LAN_ONLY_LIFT_RE = _Rx([
     r"wired lan connect", r"ip address", _WIFI + r"connect", r"airplane mode",
     r"[b8]lue\s?t[o0]{1,2}th\s?r(?:m|n|rn)t", r"bluetooth\s?remote\s?c(?:trl|ontrol)",
-    r"ftp function", r"cnct\. while", r"network\s?streaming",
+    r"ftp function", r"cnct\. (?:while|during)", r"network\s?streaming",
 ])
 _USB_ONLY_LIFT_RE = _Rx([
     r"usb\s?connection", r"usb\s?cnct", r"usb\s?streaming",
@@ -874,7 +877,9 @@ _USB_ONLY_LIFT_RE = _Rx([
 ])
 _HARD_IDENTITY_LOCK_RE = _Rx([
     r"pairing", r"paired", r"\bwps\b", r"access point", r"device name", r"root certif",
-    r"server setting", r"save/load ftp", r"remote shoot function", r"pc\s?remote\s?(?:function|cnct)", r"language",
+    r"smartphone regist", r"send to smartphone", r"change title",
+    r"server setting", r"save/load ftp", r"remote shoot function",
+    r"(?:pc remote (?:function|cnct)|^pc remote$)", r"language",
     r"date/time", r"^area/", _CLOUD, _CLOUD_SPLIT, r"set\s?photog(?:rapher)?",
     r"set\s?copyright", r"reg(?:ister|\.)?\s?[il1|]ptc", r"usb[\s-]?lan", r"tether",
 ])
@@ -922,11 +927,12 @@ def usb_streaming_row(label: str) -> str | None:
     return None
 
 
-def link_refused(label: str, *, usb: bool = False, connection: str | None = None) -> str | None:
+def link_refused(label: str, *, usb: bool = False, connection: str | None = None,
+                 group: str | None = None) -> str | None:
     """Refuse rows that conflict with the active transport (`usb` or `lan`), else None (docs/decisions/0008)."""
     mode = _conn_mode(usb=usb, connection=connection)
     if mode == "usb":
-        if usb_streaming_row(label):
+        if usb_streaming_row(label) or (group and usb_streaming_row(group)):
             return "USB Streaming cannot be opened while connected over USB (docs/decisions/0008)"
         for text, raw in _pairs(label):
             m = _USB_CONFLICT_RE.search(text) or _USB_CONFLICT_RE.search(raw)
@@ -1421,7 +1427,10 @@ TRASH_KEYS = frozenset({"c4", "delete"})
 QUESTION_MARKS = "?？¿؟"
 # A line of a notice that is a button's word alone, its dot or bullet aside (lone_ok's words, a refusal only)
 _BUTTON_LINE = re.compile(r"[\s•●.:]*(?:ok|enter|execute|yes|no|cancel|set|done|back|close|exit|apply|return|stop|"
-                          r"start|resume|retry|later|abort|quit|not\s*now)[\s•●.:]*")
+                          r"start|resume|retry|later|abort|quit|not\s*now|agree|disagree|confirm|continue|proceed|"
+                          r"skip|keep|discard|save|change)[\s•●.:]*")
+# Solo button words (whole line only) such as Next that may appear at the end of wrapped English prose ("...in the next")
+_BUTTON_LINE_SOLO = re.compile(r"[\s•●.:>›]*(?:next)[\s•●.:>›]*")
 # Cancel as OCR may give it, in any reading, words run together included ("Cance1", "Canc el", "Cancelar"): a refusal
 # only (button_line, lone_ok); prose that holds it ("you can celebrate") fails closed
 CANCEL_SEEN = re.compile(r"cance[l1i|!]")
@@ -1439,6 +1448,8 @@ def button_line(t) -> bool:
     passes (the a1 II's Custom Key/Dial Set. first-time screen was refused on "canc", its only way past),
     and prose that holds a Cancel ("you can celebrate") fails closed."""
     words = str(t or "").split()
+    if any(_BUTTON_LINE_SOLO.fullmatch(r) for r in readings(t)):
+        return True
     for part in (t, " ".join(words[-1:]), " ".join(words[-2:])):
         if part and any(_BUTTON_LINE.fullmatch(r) for r in readings(part)):
             return True

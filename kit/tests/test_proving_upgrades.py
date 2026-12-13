@@ -771,3 +771,81 @@ def test_step_option_glances_before_retry_to_avoid_double_step_on_late_frame(mon
     assert lbl_cam.pressed == ["down"]
     assert sleeps2 == [0.35]
     assert [e[0] for e in events2] == ["step_late"]
+
+
+def test_step_option_scrolling_sidelist_single_option_and_enter_pp_notice(monkeypatch):
+    from types import SimpleNamespace
+    import numpy as np
+    from proving import nav
+    from proving.base import Failed
+
+    # 1. Scrolling sidelist with unchanged frame signature succeeds via label_fn without spurious retry
+    frame0 = SimpleNamespace(image=np.zeros((480, 640, 3), np.uint8), t=0.0, path=Path("f.png"), kind="hdmi")
+
+    class ScrollingSideListCam:
+        def __init__(self):
+            self.hdmi = SimpleNamespace(name="hdmi", TOL=0.001, settle=lambda b, tag, expect_change=False: (b, False))
+            self.run = SimpleNamespace(log=lambda *a, **k: None)
+            self.frame = frame0
+            self.pressed = []
+            self.lbl = "Off"
+
+        def read(self):
+            return SimpleNamespace(kind="sidelist", signature="same-sig", struct=(b"same",))
+
+        def press(self, key):
+            self.pressed.append(key)
+            self.lbl = "PP1"
+
+        def glance(self, tag):
+            return self.frame, self.read()
+
+        def refresh(self, tag, frame=None):
+            return self.read()
+
+    sc = ScrollingSideListCam()
+    assert nav.step_option(sc, "down", expected_kinds=("sidelist",), label_fn=lambda c: c.lbl) is True
+    assert sc.pressed == ["down"]
+
+    # 2. Single-option unscrollable list skips retry immediately
+    class SingleOptCam:
+        def __init__(self):
+            self.hdmi = SimpleNamespace(name="hdmi", TOL=0.001)
+            self.run = SimpleNamespace(log=lambda *a, **k: None)
+            self.frame = frame0
+            self.pressed = []
+
+        def read(self):
+            return SimpleNamespace(kind="list", signature="only", struct=(b"only",), count=1, scroll=None)
+
+        def press(self, key):
+            self.pressed.append(key)
+
+        def glance(self, tag):
+            return self.frame, self.read()
+
+        def refresh(self, tag, frame=None):
+            return self.read()
+
+    so = SingleOptCam()
+    assert nav.step_option(so, "down", expected_kinds=("list",), retries=1) is False
+    assert so.pressed == ["down"]
+
+    # 3. enter_pp raises Failed (not NavFailed) when Right opens a notice
+    class PpNoticeCam:
+        def __init__(self):
+            self.frame = frame0
+            self.kind = "menu"
+
+        def read(self):
+            if self.kind == "menu":
+                return SimpleNamespace(kind="menu", label="Picture Profile", row=0, rows=[SimpleNamespace(label="Picture Profile", highlighted=True)])
+            return SimpleNamespace(kind="notice")
+
+        def press(self, key):
+            if key == "right":
+                self.kind = "notice"
+
+    monkeypatch.setattr(nav, "at_label", lambda cam, kind, lbl: lbl == "Picture Profile")
+    with pytest.raises(Failed, match="notice"):
+        nav.enter_pp(PpNoticeCam(), ["Picture Profile", "PP1"])

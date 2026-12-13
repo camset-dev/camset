@@ -208,7 +208,7 @@ from runner import (EXIT_INCOMPLETE, EXIT_NOT_CONFIRMED, EXIT_RESTORE_BY_HAND, E
                     add_audio_argument, add_info_ok_argument, add_network_argument, add_owner_argument, add_scan_argument,
                     cards_statement_refused, changes_kept, close_for_restore, close_menu_and_wait,
                     confirm_phrase_or_exit, cut_names, defined_values, definition, end_session, info_ok_or_exit,
-                    row_labels,
+                    kit_command, row_labels,
                     known_labels, known_values, label_readings, load_scan, log_network_decided, log_owner_decided,
                     menu_from_shooting,
                     network_decided_or_exit, network_readings, network_values, owner_decided_or_exit,
@@ -2469,7 +2469,7 @@ def _report_session_outcome(a, plan: SimpleNamespace, ctx: SimpleNamespace, stat
               f"start file; no run opens a link until it is back. First look at the camera: whatever it still shows "
               f"(a question, a pairing, search or connection screen) is cancelled there by hand, with MENU or Cancel, "
               f"never Enter or OK. Once the camera is reachable again (by hand, as its owner sets it up), put the start "
-              f"file back with\n  .venv/bin/python -u kit/tools/upload_check.py {run.dir.name}/dat/{before.name}\n"
+              f"file back with\n  {kit_command('kit/tools/upload_check.py', f'{run.dir.name}/dat/{before.name}', unbuffered=True)}\n"
               f"(docs/decisions/0015)", flush=True)
         sys.exit(EXIT_RESTORE_BY_HAND)       # the start file goes back by hand, once the link is back (exit_status)
     if not restored:

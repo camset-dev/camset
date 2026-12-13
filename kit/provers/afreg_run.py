@@ -399,18 +399,24 @@ def setup_rows(grip: str | None, focus: bool) -> list:
 
 def available_dials() -> set[str] | None:
     """Which dial cells Mode Dial Control Set has in the camera's table walk (`proving.base.TABLES`);
-    None when the table file or row is absent (preserving legacy behavior for tests)."""
+    None when the table file does not exist (legacy test compat), or `set()` when `DIAL_ROW` is absent
+    or is a `"list"` row rather than a multi-dial `"table"`."""
     from proving import base
     p = Path(base.TABLES)
     if not p.exists():
         return None
     try:
-        entry = read_json(p).get(DIAL_ROW)
+        tables = read_json(p)
     except (OSError, ValueError):
         return None
-    cells = entry.get("cells") if isinstance(entry, dict) else None
-    if not isinstance(cells, list) or not cells:
+    if not isinstance(tables, dict) or not tables:
         return None
+    entry = tables.get(DIAL_ROW)
+    if not isinstance(entry, dict) or entry.get("screen") == "list":
+        return set()
+    cells = entry.get("cells")
+    if not isinstance(cells, list) or not cells:
+        return set()
     return {match.key(c.get("row_label")) for c in cells if c.get("row_label")}
 
 
@@ -636,9 +642,10 @@ def choose_area(cam, run, cycle, model, labels, axes, r: tuple, grip: str | None
             raise Failed(f"after OK on {step} the screen ({kind}, {name}) is not the shooting screen: taken for a notice "
                          "drawn held vertically (its words are in the run's events.jsonl)")
     if cam.read().kind == "notice":
+        from camkit.live import leave_notice
         said = ocr.text_in(ocr.read([cam.frame.path])[cam.frame.path], (0, 0, 640, 480))
         name = kept_notice(cam, step, said, "area_notice")
-        cam.press("menu")
+        leave_notice(cam)
         raise Failed(f"a notice refused {step} ({name}; its words are in the run's events.jsonl)")
     return {"shown": shown, "vlm": seen_vlm, "chosen_frame": chosen, "row_frame": cam.frame.path.name, **how}
 

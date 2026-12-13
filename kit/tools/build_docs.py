@@ -168,10 +168,14 @@ def status_md(doc, sample=None) -> str:
         by_tab[tab_of(s)][state(s, doc)] += 1
     total = collections.Counter(state(s, doc) for s in settings)
     has_draft = total["draft"] > 0
+    doc_tier = definitions.doc_evidence_tier(doc)
+    is_mixed = has_draft and (doc_tier == "mixed" or total["proved"] > 0)
     lay = (doc.get("layouts") or [{}])[0]
     L = [f"# Status: {lay.get('model', doc.get('model'))}, firmware {lay.get('firmware', '?')}", "",
          HEAD.format(src=f"`editor/definitions/{definitions.key(doc)}.json` and the layout's reference file"), ""]
-    if has_draft:
+    if is_mixed:
+        L += ["> **Partly verified definition:** combines camera-proved settings with unverified Draft entries extracted from camera firmware.", ""]
+    elif has_draft:
         L += ["> **Draft definition:** extracted from camera firmware and not yet proved on a physical camera.", ""]
     L += ["What the schema knows and how much of it the camera has proved. A setting is proved when the camera showed "
           "the option and wrote the value ([mapping playbook](REMAPPING_PLAYBOOK.md)); \"no proof possible\" is a setting no proof "
@@ -208,9 +212,14 @@ def status_md(doc, sample=None) -> str:
 
     open_settings = sorted((s for s in settings if state(s, doc) == "open"), key=lambda s: s["key"])
     if has_draft and not open_settings:
-        L += ["", "## Not proved", "",
-              f"All {total['draft']} named settings in this Draft definition were extracted from firmware and have not "
-              "been proved on a physical camera yet."]
+        if is_mixed:
+            L += ["", "## Not proved", "",
+                  f"The remaining {total['draft']} unverified Draft settings in this partly verified definition were extracted "
+                  f"from firmware and have not been proved on a physical camera yet ({total['proved']} settings are camera-proved)."]
+        else:
+            L += ["", "## Not proved", "",
+                  f"All {total['draft']} named settings in this Draft definition were extracted from firmware and have not "
+                  "been proved on a physical camera yet."]
     else:
         L += ["", "## Not proved", "", "| Record | Setting | Where | Known |", "|---|---|---|---|"]
         for s in open_settings:
@@ -788,7 +797,7 @@ def stale() -> list:
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     ap.add_argument("--check", action="store_true", help="only list the generated files that are out of date")
     ap.add_argument("--write-definition", action="store_true",
                     help="first rewrite the definition of the camera the kit works on from its runs "

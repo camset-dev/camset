@@ -38,10 +38,11 @@ import json
 import os
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from camkit import ROOT, camset, definitions  # noqa: E402
+from camkit import ROOT, atomic, camset, definitions  # noqa: E402
 
 
 def signature(data: bytes) -> str:
@@ -54,11 +55,21 @@ def known(sig: str, model: str) -> list[str]:
     a definition of the same model on another layout, else that it is unknown."""
     out, same = [], []
     for path, s in definitions.every(evidence=False):
-        rel = path.relative_to(ROOT).as_posix()
+        try:
+            rel = path.relative_to(ROOT).as_posix()
+        except ValueError:
+            rel = path.as_posix()
+        tier = definitions.doc_evidence_tier(s)
+        if tier == "unverified":
+            status = "Draft (unverified — extracted from firmware, not proved on a camera; prove before trusting)"
+        elif tier == "mixed":
+            status = "Partly verified (mixed — camera-proved and Draft settings; check unproved settings before trusting)"
+        else:
+            status = "camera-verified"
         for lay in s.get("layouts") or []:
             if lay.get("signature") == sig:
                 doc = lay.get("doc") or (s.get("camera") or {}).get("doc")
-                out.append(f"KNOWN: {lay.get('model')} firmware {lay.get('firmware')}: definition {rel}"
+                out.append(f"KNOWN: {lay.get('model')} firmware {lay.get('firmware')}: definition {rel}, {status}"
                            + (f", model page {doc}" if doc else ""))
         if s.get("model") == model:
             same.append(rel)
@@ -127,7 +138,42 @@ def describe(path: Path) -> str:
     return "\n".join(lines)
 
 
-def ask_camera() -> list:
+def init_camera_file(
+    cam_key: str,
+    cs,
+    volatile_records: list[int] | tuple[int, ...] = (),
+    *,
+    force: bool = False,
+    root: Path | None = None,
+) -> Path:
+    """Scaffold data/<cam_key>/camera_<cam_key>.json from a parsed Camset and measured volatile live record ids."""
+    from writer import hand_evidence
+
+    base = root or ROOT
+    out = base / "data" / cam_key / f"camera_{cam_key}.json"
+    if out.exists() and not force:
+        try:
+            shown = out.relative_to(base).as_posix()
+        except ValueError:
+            shown = out.as_posix()
+        raise SystemExit(f"{shown} already exists (pass --force to overwrite)")
+    doc = {
+        "$schema": "../../schemas/camera.schema.json",
+        "_comment": f"Camera-specific facts for {cs.model} firmware {cs.firmware} (docs/DATA_CONTRACTS.md).",
+        "model": cs.model,
+        "section_counts": [len(s) for s in cs.sections],
+        "file": cs.block.as_json(),
+        "volatile_records": sorted({int(r) for r in volatile_records}),
+        "tab_colors": {},
+    }
+    problems = hand_evidence.schema_problems(doc, "camera")
+    if problems:
+        raise SystemExit(f"camera file fails camera.schema.json: {'; '.join(problems)}")
+    atomic.atomic_write_text(out, json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
+    return out
+
+
+def ask_camera(*, init_camera: bool = False, force: bool = False) -> list:
     """Ask the connected camera which it is, download its settings into that camera's own folder
     (runs/<model>_fw<fw>/kit2_identify), and identify the file. Returns the lines to print after the file's."""
     from camkit import models, paths
@@ -142,6 +188,7 @@ def ask_camera() -> list:
             named = (paths.checked(os.environ[paths.ENV], where), where)
         else:
             named = None
+    got2 = None
     with tempfile.TemporaryDirectory(prefix="camset-identify-") as tmp:
         # the link opens before the camera has said which it is: its first lines wait in a folder of their own
         first = Run("kit2_identify", root=Path(tmp))
@@ -163,6 +210,9 @@ def ask_camera() -> list:
                 f.write((first.dir / "events.jsonl").read_text(encoding="utf-8"))
             link.use_run(run)
             got = link.download("identify")
+            if init_camera:
+                time.sleep(1.5)                 # not the lock: wait so volatile live records tick before 2nd download
+                got2 = link.download("identify_volatile")
     print(describe(got))
     out = [f"this camera is {cam}: its runs go to {paths.shown(run.root)}/"]
     try:
@@ -179,6 +229,24 @@ def ask_camera() -> list:
         out.append(f"  {named[1]} names {named[0]}, not this camera: set \"camera\": \"{cam}\" in "
                    f"private/config.json (with its entry in \"cameras\" if the config lists them), or add "
                    f"--camera {cam} to each command, before the next one")
+    if init_camera:
+        try:
+            cs1 = camset.read(got)
+            cs2 = camset.read(got2) if got2 is not None else cs1
+        except (OSError, ValueError) as e:
+            out.append(f"  --init-camera: did not write camera file ({e}; fix the \"file\" block first)")
+        else:
+            s1, s2 = cs1.sections[0], cs2.sections[0]
+            vol = sorted(
+                {rid for rid in s1 if rid not in s2 or s1[rid].raw != s2[rid].raw}
+                | {rid for rid in s2 if rid not in s1}
+            )
+            written = init_camera_file(cam, cs1, vol, force=force)
+            try:
+                shown = written.relative_to(ROOT).as_posix()
+            except ValueError:
+                shown = written.as_posix()
+            out.append(f"  --init-camera: wrote {shown} ({len(vol)} volatile live record(s))")
     return out
 
 
@@ -188,14 +256,41 @@ def main():
     ap.add_argument("files", nargs="*", type=Path)
     ap.add_argument("--camera", action="store_true", help="ask the connected camera, then identify its download "
                     "(--camera <model>_fw<fw>: the same, saying which camera you expect)")
+    ap.add_argument("--init-camera", action="store_true", help="with --camera (or 2+ settings files): download "
+                    "twice ~1.5s apart (read-only) and scaffold data/<model>_fw<fw>/camera_<model>_fw<fw>.json if "
+                    "checksums hold")
+    ap.add_argument("--force", action="store_true", help="with --init-camera: overwrite an existing camera file")
     a = ap.parse_args()
     ask = a.camera or bool(paths.named_on_command_line())
     if not a.files and not ask:
         ap.error("give settings files, or --camera")
     for f in a.files:
         print(describe(f))
+    if a.init_camera and a.files and not ask:
+        parsed = []
+        for f in a.files:
+            try:
+                parsed.append(camset.read(f))
+            except (OSError, ValueError) as e:
+                sys.exit(f"--init-camera: cannot read {f}: {e}")
+        identities = {(cs.model, cs.firmware) for cs in parsed}
+        if len(identities) != 1:
+            sys.exit(f"--init-camera: files must share one model and firmware, got {sorted(identities)}")
+        cs0 = parsed[0]
+        vol = sorted({
+            c.id
+            for x, y in zip(parsed, parsed[1:], strict=False)
+            for c in camset.diff(x, y, sections={0}, include_volatile=True)
+        })
+        cam_key = paths.key(cs0.model, cs0.firmware)
+        written = init_camera_file(cam_key, cs0, vol, force=a.force)
+        try:
+            shown = written.relative_to(ROOT).as_posix()
+        except ValueError:
+            shown = written.as_posix()
+        print(f"  --init-camera: wrote {shown} ({len(vol)} volatile live record(s))")
     if ask:
-        print("\n".join(ask_camera()))
+        print("\n".join(ask_camera(init_camera=a.init_camera, force=a.force)))
 
 
 if __name__ == "__main__":

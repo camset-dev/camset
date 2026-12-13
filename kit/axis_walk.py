@@ -32,8 +32,8 @@ from crawl_run import find_position, go_to  # noqa: E402
 from prove_run import PASS1, carousel_text, enter_any, frame_file, main_name, option_key  # noqa: E402
 from proving.base import map_key  # noqa: E402
 from proving.screens import title_settled  # noqa: E402
-from runner import (add_scan_argument, load_scan, menu_from_shooting, prover_session, read_json,  # noqa: E402
-                    write_json)
+from runner import (EXIT_INCOMPLETE, add_scan_argument, load_scan, menu_from_shooting,  # noqa: E402
+                    prover_session, read_json, write_json)
 
 AXIS_GLYPHS = ("side_left", "side_right")
 MAX_AXIS = 40
@@ -158,7 +158,7 @@ def title(cam) -> str:
     return carousel_text(cam)
 
 
-def main():
+def main() -> int:
     global MAP
     ap = argparse.ArgumentParser()
     ap.add_argument("--rows", action="append", default=None)
@@ -185,6 +185,7 @@ def main():
     hdmi = eyes_from_config(run)
     # a read-only walk in the session every runner runs (runner.prover_session): if anything changed, the start goes
     # back, and a camera not known to be as the start file exits EXIT_UNRESTORED
+    failed = False
     with prover_session(run, hdmi, start_why="the settings download", say_start=False,
                         end_why="the settings download after the walk", watch_restart=False) as s:
         cam = s.cam
@@ -225,8 +226,10 @@ def main():
                         raise RuntimeError(f"back from {row!r}, its menu page does not look as the scan recorded it")
         except Exception as e:
             print(f"error: {type(e).__name__}: {e}; cancelling", flush=True)
+            failed = True
             s.close()           # cleanup presses; when they fail too, the restore all the same
+    return EXIT_INCOMPLETE if failed else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

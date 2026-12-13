@@ -18,7 +18,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from camkit import ROOT, definitions, standards  # noqa: E402
+from camkit import ROOT, atomic, definitions, standards  # noqa: E402
 
 SCHEMA_VERSION = "1.0.0"
 DEFAULT_DEFINITIONS_DIR = ROOT / "editor" / "definitions"
@@ -38,10 +38,7 @@ def _camera_meta(doc: dict) -> tuple[str, str, str, int, str]:
 
 
 def _write_atomic_bytes(path: Path, data: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.part")
-    tmp.write_bytes(data)
-    tmp.replace(path)
+    atomic.atomic_write_bytes(path, data)
 
 
 def export_definitions(

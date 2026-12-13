@@ -136,7 +136,7 @@ def test_the_pages_render_per_definition_and_the_header_from_its_block():
     assert status.startswith("# Status: ILCE-1M2, firmware 4.00") and "editor/definitions/ILCE-1M2_fw4.00.DAT" in status
 
 
-def test_draft_status_md_and_ilce_7m5_tabs_and_model_appendix():
+def test_draft_status_md_and_ilce_7m5_tabs_and_model_appendix(monkeypatch):
     """Draft definitions show 0 proved and a Draft column in status_md/model_appendix; ILCE-7M5 aggregates by row_tab
     without bogus submenu tabs and omits empty volatile section."""
     from camkit import definitions
@@ -159,7 +159,9 @@ def test_draft_status_md_and_ilce_7m5_tabs_and_model_appendix():
     for tab in ("Shooting", "Exposure/Color", "Focus", "Playback", "Network", "Setup", "My Menu", "Other"):
         assert f"| {tab} |" in s_m5
     m_m5 = model_appendix.measured(m5, m5["layouts"][0])
-    assert "Ignored as volatile" not in m_m5
+    assert "Ignored as volatile" in m_m5 and "global:0x0c41" in m_m5
+    monkeypatch.setattr(model_appendix.camset, "volatile", lambda *a, **kw: set())
+    assert "Ignored as volatile" not in model_appendix.measured(m5, m5["layouts"][0])
 
 
 # ---------------------------------------------------------------- one source per fact: the drift test

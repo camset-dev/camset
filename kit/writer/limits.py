@@ -103,7 +103,30 @@ def with_limit_pairs(doc: dict, table: dict, run_root: Path | None = None, evide
     file, a direction the table marks gets moves_it only where the evidence shows it (moved_proof), said otherwise; the
     evidence never sets moves_it, and the fields it adds are never written. Keys only, never a value a file held
     (docs/decisions/0016). Returns how many pairs are written."""
+    from camkit import definitions
     by_key = {s["key"]: s for s in doc["settings"]}
+    if not table and definitions.doc_evidence_tier(doc) in ("unverified", "mixed"):
+        taken_existing, pairs_existing = set(), 0
+        valid_pairs = {}
+        for s in doc["settings"]:
+            am = s.get("at_most")
+            if isinstance(am, dict):
+                up_k = am.get("setting")
+                if pair_problem(s["key"], up_k, by_key, taken_existing) is None:
+                    up = by_key[up_k]
+                    if isinstance(up.get("at_least"), dict) and up["at_least"].get("setting") == s["key"]:
+                        taken_existing |= {s["key"], up_k}
+                        valid_pairs[s["key"]] = ("at_most", dict(am))
+                        valid_pairs[up_k] = ("at_least", dict(up["at_least"]))
+                        pairs_existing += 1
+        for s in doc["settings"]:
+            got = valid_pairs.get(s["key"])
+            for field in ("at_most", "at_least"):
+                if got and got[0] == field:
+                    s[field] = got[1]
+                else:
+                    s.pop(field, None)
+        return pairs_existing
     kept, taken = [], set()
     for lower, e in table.items():
         why = pair_problem(lower, e["upper"], by_key, taken)

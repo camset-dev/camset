@@ -34,16 +34,18 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from camkit import camset, definitions, live, ocr, safety, screen  # noqa: E402
+from camkit import camset, coverage, definitions, first_open, live, ocr, safety, screen  # noqa: E402
 import numpy as np  # noqa: E402
 from camkit.frames import eyes_from_config  # noqa: E402
 from camkit.link import Link, LinkError  # noqa: E402
 from camkit.live import LiveCamera  # noqa: E402
 from camkit.vlm import check_readers  # noqa: E402
-from camkit.runs import MAIN_RUN, Run, mark_proof_run  # noqa: E402
+from camkit.runs import MAIN_RUN, Run, clear_restore_by_hand, mark_proof_run, mark_restore_by_hand  # noqa: E402
+from camkit.session import in_playback_now, wait_for  # noqa: E402
 from mode_switch import find, open_menu  # noqa: E402
-from runner import (EXIT_UNRESTORED, LATEST_SCAN, CloseGaveUp, add_in_argument, close_screen, end_session, in_mode,  # noqa: E402
-                    load_scan, proofs_file, restore_checked, scan_arg, slow_or_exit)
+from runner import (EXIT_UNRESTORED, LATEST_SCAN, CloseGaveUp, add_in_argument, cards_statement_refused,  # noqa: E402
+                    close_screen, end_session, in_mode, load_scan, proofs_file, restore_checked, scan_arg,
+                    slow_or_exit)
 from prove_run import (Failed, after_download, bar_text, check_box_label, check_state,  # noqa: E402
                        finish_attempt, focused_button, is_box, move_to, option_key, to_shooting, vlm_option)
 from proving.base import wait_lock  # noqa: E402
@@ -110,31 +112,34 @@ def box_column_state(kind: str, focus, row, boxes, slots) -> bool | None:
 
 def to_box(cam, target):
     """The checklist's cursor on `target` (int index into ITEMS or str dynamic row label): to the top first, then Down."""
-    for _ in range(len(ITEMS) + 4):
-        if is_box(box_label(cam), ITEMS, 0):
+    target_label = ITEMS[target] if isinstance(target, int) and 0 <= target < len(ITEMS) else str(target)
+    prev_bar = None
+    for _ in range(len(ITEMS) + 6):
+        cur = box_label(cam)
+        if is_box(cur, ITEMS, 0):
             break
+        s_now = cam.read()
+        if getattr(s_now, "at_start", False) or (prev_bar is not None and s_now.bar == prev_bar):
+            break
+        prev_bar = s_now.bar
         cam.press("up")
         if cam.read().kind != "checklist":
             raise Failed(f"Up left the checklist ({cam.read().kind}, {cam.frame.path.name})")
-    else:
-        raise Failed(f"the top box {ITEMS[0]!r} was not reached ({box_label(cam)!r})")
-    if isinstance(target, int):
-        for _ in range(target):
-            cam.press("down")
-        if cam.read().kind != "checklist" or not is_box(box_label(cam), ITEMS, target):
-            raise Failed(f"the cursor is not on {ITEMS[target]!r} ({box_label(cam)!r}, {cam.frame.path.name})")
-        return
-    want = option_key(str(target))
-    for step in range(len(ITEMS) + 4):
+    want = option_key(target_label)
+    for step in range(len(ITEMS) + 6):
         cur = box_label(cam)
-        if option_key(cur) == want or (want and want in option_key(cur)):
+        cur_k = option_key(cur)
+        if isinstance(target, int) and is_box(cur, ITEMS, target):
             return
+        if cur_k == want or (want and want in cur_k):
+            return
+        prev_bar = cam.read().bar
         cam.press("down")
         if cam.read().kind != "checklist":
             raise Failed(f"Down left the checklist ({cam.read().kind}, {cam.frame.path.name})")
-        if step > 0 and is_box(box_label(cam), ITEMS, 0):
+        if step > 0 and (cam.read().bar == prev_bar or is_box(box_label(cam), ITEMS, 0)):
             break
-    raise Failed(f"the dynamic box {target!r} did not appear ({box_label(cam)!r}, {cam.frame.path.name})")
+    raise Failed(f"the cursor is not on {target_label!r} ({box_label(cam)!r}, {cam.frame.path.name})")
 
 
 def open_row(cam, cycle, model):
@@ -186,9 +191,58 @@ def list_labels(cam) -> list:
     return labels
 
 
+def _ensure_row_first_open(cam, link, run, cycle, model, start: Path, say) -> None:
+    """Enforce Decision 24 first-open checks before entering Playback Filter Condition on an unseen body."""
+    run_root = getattr(run, "root", None)
+    if run_root is None:
+        return
+    seen = first_open.seen_record(run_root.name)
+    if seen.seen([ROW]):
+        return
+    why_cards = cards_statement_refused("filter_run.py")
+    if seen.skips([ROW], why_cards):
+        raise Failed(f"{first_open.UNSEEN} ({why_cards or 'previous first open failed'})")
+    mark_restore_by_hand(
+        run_root,
+        run.dir.name,
+        start,
+        f"the first open of {ROW!r} on this body may drop the link or act",
+    )
+    first_open.failed_look(run_root.name, run.dir.name, [ROW], "not_reached", note=first_open.PENDING)
+    try:
+        open_row(cam, cycle, model)
+    except Exception:
+        first_open.failed_look(run_root.name, run.dir.name, [ROW], "acted")
+        raise
+    opened_kind = cam.read().kind
+    cam.press("menu")
+    if cam.read().kind == "menu":
+        cam.press("menu")
+    view = wait_for(cam.hdmi, ("shooting", "playback"), "a first open's check", link=link)
+    if view == "playback" or in_playback_now(link):
+        first_open.failed_look(run_root.name, run.dir.name, [ROW], "acted")
+        raise Failed(f"{ROW}: first open reached playback view; cannot verify settings")
+    chk = download(link, "first-open", say)
+    done = time.monotonic()
+    changes = camset.diff(camset.read(start), camset.read(chk))
+    if changes:
+        first_open.failed_look(run_root.name, run.dir.name, [ROW], "changed", records=[c.key for c in changes])
+        raise Failed(f"{ROW}: first open changed records: {[c.key for c in changes]}")
+    clear_restore_by_hand(run_root)
+    coverage.append_look(run_root.name, {
+        "t": coverage.now(), "run": run.dir.name, "kit": coverage.kit_commit(),
+        "by": "prove", "path": [ROW], "option": None, "did": "open",
+        "screen": opened_kind, "result": "no_change", "records_changed": [],
+    })
+    after_download(cam, done)
+    if cam.read().kind != "menu":
+        open_menu(cam)
+
+
 def prove_item(cam, link, run, cycle, model, i: int, start: Path, out, say) -> int:
     """Item i's chooser, every option; the number of proofs written."""
     name = f"{ROW} > {ITEMS[i]}"
+    _ensure_row_first_open(cam, link, run, cycle, model, start, say)
     open_row(cam, cycle, model)
     to_box(cam, i)
     open_chooser(cam)
@@ -265,6 +319,7 @@ def prove_conditional_item(cam, link, run, cycle, model, item_name: str, start: 
     """Set prerequisite `Still Images/Movies` first so dynamic `File Format` appears, then prove all options."""
     prereq_item, prereq_opt, dyn_label = CONDITIONAL_ITEMS[item_name]
     prereq_i = ITEMS.index(prereq_item)
+    _ensure_row_first_open(cam, link, run, cycle, model, start, say)
     open_row(cam, cycle, model)
     to_box(cam, prereq_i)
     open_chooser(cam)
@@ -710,6 +765,17 @@ def main():
               f"{MAIN_RUN}'s", flush=True)
     say = lambda m: print(m, flush=True)
     cycle, model = load_scan(in_mode(a.scan, a.in_mode))
+    if model:
+        has_filter = any(
+            option_key(str(r.get("label") or "")) == option_key(ROW)
+            for pg in (model.values() if isinstance(model, dict) else model)
+            if isinstance(pg, dict)
+            for r in (pg.get("rows") or ())
+            if isinstance(r, dict)
+        )
+        if not has_filter:
+            say(f"filter_run: {ROW!r} is not on this body's menu; skipping")
+            return 0
     items = resolve_items(a.items, all_items=a.all)
     defn = {}
     if a.untick:

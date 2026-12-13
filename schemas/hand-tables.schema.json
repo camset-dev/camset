@@ -691,13 +691,47 @@
      "required": [
       "record",
       "name",
-      "values",
       "unlock",
       "unlock_label"
+     ],
+     "oneOf": [
+      {
+       "type": "null"
+      },
+      {
+       "type": "object",
+       "required": [
+        "values"
+       ],
+       "properties": {
+        "values": {
+         "minItems": 1
+        },
+        "except": {
+         "maxItems": 0
+        }
+       }
+      },
+      {
+       "type": "object",
+       "required": [
+        "except"
+       ],
+       "properties": {
+        "except": {
+         "minItems": 1
+        },
+        "values": {
+         "maxItems": 0
+        }
+       }
+      }
      ],
      "properties": {
       "record": {
        "type": "integer",
+       "minimum": 0,
+       "maximum": 65535,
        "description": "The live record whose value decides it, by its id in decimal."
       },
       "index": {
@@ -747,13 +781,42 @@
      "required": [
       "record",
       "name",
-      "values",
       "unlock",
       "unlock_label"
+     ],
+     "oneOf": [
+      {
+       "required": [
+        "values"
+       ],
+       "properties": {
+        "values": {
+         "minItems": 1
+        },
+        "except": {
+         "maxItems": 0
+        }
+       }
+      },
+      {
+       "required": [
+        "except"
+       ],
+       "properties": {
+        "except": {
+         "minItems": 1
+        },
+        "values": {
+         "maxItems": 0
+        }
+       }
+      }
      ],
      "properties": {
       "record": {
        "type": "integer",
+       "minimum": 0,
+       "maximum": 65535,
        "description": "The live record whose value decides it, by its id in decimal."
       },
       "index": {
@@ -1552,13 +1615,42 @@
    "required": [
     "record",
     "name",
-    "values",
     "unlock",
     "unlock_label"
+   ],
+   "oneOf": [
+    {
+     "required": [
+      "values"
+     ],
+     "properties": {
+      "values": {
+       "minItems": 1
+      },
+      "except": {
+       "maxItems": 0
+      }
+     }
+    },
+    {
+     "required": [
+      "except"
+     ],
+     "properties": {
+      "except": {
+       "minItems": 1
+      },
+      "values": {
+       "maxItems": 0
+      }
+     }
+    }
    ],
    "properties": {
     "record": {
      "type": "integer",
+     "minimum": 0,
+     "maximum": 65535,
      "description": "The live record whose value decides it, by its id in decimal."
     },
     "index": {

@@ -969,3 +969,18 @@ def test_sweep_classifies_nav_failure_distinct_from_camera_refusal(tmp_path, mon
     outcomes = {x["option"]: x["outcome"] for x in summary["rows"]["Color Space"]["looks"]}
     assert outcomes["HEIF(4:2:0)"] == "blocker_nav_failed"
     assert outcomes["GreyOpt"] == "blocker_option_refused"
+
+
+def test_blocker_settings_in_doc_filters_children_copies_and_prefers_proved():
+    doc = {
+        "camera": {"live_mode": {"key": "global:0x13bf"}},
+        "settings": [
+            {"key": "global:0x13bf", "row": ["Shoot Mode"]},
+            {"key": "global:0x0053", "row": ["Picture Profile"], "proved": {"values": [0, 1], "evidence_tier": "unverified"}},
+            {"key": "global:0x0e14", "row": ["Picture Profile"], "copy_of": "global:0x0053", "proved": {"values": [0, 1]}},
+            {"key": "global:0x05af", "row": ["Picture Profile"], "under_option": "PP1", "proved": {"values": [0, 1]}},
+            {"key": "global:0x0053_proved", "row": ["Picture Profile"], "proved": {"values": [0, 1]}},
+        ],
+    }
+    found = G._blocker_settings_in_doc(doc, ["Picture Profile"])
+    assert [st["key"] for st in found] == ["global:0x0053_proved", "global:0x0053"]

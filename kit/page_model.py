@@ -321,16 +321,21 @@ LEAD_SLACK, TEXT_SLACK = 14, 4
 
 def page_icons(path: Path, n: int) -> tuple:
     """(picture, {row: (band, boxes, text_x)}): the menu page frame at `path` and the icons drawn before its first `n`
-    rows' labels (camkit.screen.label_icons), each row where page_model reads its label (MENU_ROW_TOP, MENU_ROW_PITCH);
-    (None, {}) for a frame that cannot be loaded (its OCR readings say why)."""
+    rows' labels (camkit.screen.label_icons), each row where page_model reads its label (dynamic screen.rows when its
+    count matches `n`, else MENU_ROW_TOP / MENU_ROW_PITCH); (None, {}) for a frame that cannot be loaded."""
     from camkit import frames, screen
     try:
-        image = frames.load(path).image
+        fr = frames.load(path)
+        image = fr.image
     except Exception:
         return None, {}
+    detected = getattr(screen.read(fr), "rows", None)
+    use_detected = isinstance(detected, list) and len(detected) == n and all(
+        isinstance(b, (tuple, list)) and len(b) == 2 for b in detected)
     rows = {}
     for i in range(n):
-        band = (MENU_ROW_TOP + MENU_ROW_PITCH * i, MENU_ROW_TOP + MENU_ROW_PITCH * i + 52)
+        band = (int(detected[i][0]), int(detected[i][1])) if use_detected else (
+            MENU_ROW_TOP + MENU_ROW_PITCH * i, MENU_ROW_TOP + MENU_ROW_PITCH * i + 52)
         boxes, text_x = screen.label_icons(image, band, MENU_LABEL[0])
         if boxes:
             rows[i] = (band, boxes, text_x)
@@ -581,16 +586,28 @@ def main():
         # the owner's labels for it (user_labels.json, checked_labels.json) still reach the vote
         page_no = (counter["ocr"] if "ocr" in counter else vote(counter, families=families)[0]
                    or next((str(v) for v in counter.values() if v), "") or "").replace(" ", "")
+        row_bands = None
+        img = icons.get(path, (None, {}))[0]
+        if img is not None:
+            try:
+                from camkit import frames as _frames, screen as _screen
+                sr = getattr(_screen.read(_frames.Frame(img, 0, path=path)), "rows", None)
+                if isinstance(sr, list) and len(sr) == n and all(
+                        isinstance(b, (tuple, list)) and len(b) == 2 for b in sr):
+                    row_bands = [(int(b[0]), int(b[1])) for b in sr]
+            except Exception:
+                row_bands = None
         rows = []
         for i in range(n):
-            y0 = MENU_ROW_TOP + MENU_ROW_PITCH * i
+            y0, y1 = row_bands[i] if row_bands is not None else (
+                MENU_ROW_TOP + MENU_ROW_PITCH * i, MENU_ROW_TOP + MENU_ROW_PITCH * i + 52)
             labels, values = {}, {}
             if lines is not None:
-                labels["ocr"] = ocr.text_in(lines, (140, y0, 470, y0 + 52)).strip()
-                values["ocr"] = ocr.text_in(lines, (470, y0, 640, y0 + 52)).strip()
+                labels["ocr"] = ocr.text_in(lines, (140, y0, 470, y1)).strip()
+                values["ocr"] = ocr.text_in(lines, (470, y0, 640, y1)).strip()
             if lines2 is not None:
-                labels["ocr2"] = ocr.text_in(lines2, (140, y0, 470, y0 + 52)).strip()
-                values["ocr2"] = ocr.text_in(lines2, (470, y0, 640, y0 + 52)).strip()
+                labels["ocr2"] = ocr.text_in(lines2, (140, y0, 470, y1)).strip()
+                values["ocr2"] = ocr.text_in(lines2, (470, y0, 640, y1)).strip()
             vgrey = {}
             for name, a in vlm.items():
                 vr = (a.get("rows") or [])

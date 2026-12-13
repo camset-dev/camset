@@ -11,7 +11,7 @@ import json
 import re
 from pathlib import Path
 
-from . import camset
+from . import atomic, camset
 
 CACHE = None                # a cache file in place of the camera's (the tests)
 FORMAT = 1
@@ -75,11 +75,11 @@ class Reader:
         if not self.fresh or self.cache is None:
             return
         try:
-            Path(self.cache).parent.mkdir(parents=True, exist_ok=True)
-            tmp = Path(self.cache).with_suffix(".tmp")
-            tmp.write_text(json.dumps({"format": FORMAT, "key": self.key, "codes": self.codes}, sort_keys=True),
-                           encoding="utf-8")
-            tmp.replace(self.cache)
+            atomic.atomic_write_text(
+                Path(self.cache),
+                json.dumps({"format": FORMAT, "key": self.key, "codes": self.codes}, sort_keys=True),
+                newline=None,
+            )
             self.fresh = False
         except OSError:
             pass

@@ -7,7 +7,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-from camkit import ROOT
+from camkit import ROOT, atomic
 
 FRAMES = "frames"
 RUN_ROOT = None
@@ -84,16 +84,20 @@ def pack_one(src: Path, dst: Path) -> str:
     if dst.exists() and dst.stat().st_mtime >= src.stat().st_mtime:
         return "skipped"
     dst.parent.mkdir(parents=True, exist_ok=True)
-    part = dst.with_name(dst.name + ".part")
-    if dst.suffix.lower() == ".jpg" and src.suffix.lower() not in (".jpg", ".jpeg"):
-        from PIL import Image
-        with Image.open(src) as im:
-            im.convert("RGB").save(part, "JPEG", quality=85, optimize=True)
-        part.replace(dst)
-        return "converted"
-    shutil.copy2(src, part)          # keeps the source's time, so the next pack skips it
-    part.replace(dst)
-    return "copied"
+    part = atomic.unique_part_path(dst)
+    try:
+        if dst.suffix.lower() == ".jpg" and src.suffix.lower() not in (".jpg", ".jpeg"):
+            from PIL import Image
+            with Image.open(src) as im:
+                im.convert("RGB").save(part, "JPEG", quality=85, optimize=True)
+            atomic.atomic_replace(part, dst)
+            return "converted"
+        shutil.copy2(src, part)          # keeps the source's time, so the next pack skips it
+        atomic.atomic_replace(part, dst)
+        return "copied"
+    except BaseException:
+        atomic._remove_part(part)
+        raise
 
 
 def pack_frames(jobs: dict, workers: int | None = None, say=print):

@@ -197,19 +197,32 @@ def af_point(cam, link, hdmi, run, cycle, model, row, k, labels, axes, grip):
     cam.refresh("af-point-start")
     frames = [cam.frame.path.name]
     presses = ["ms_left"] * 4 + ["ms_up"] * 3
-    for key in presses:
-        cam.press(key, on_shooting=key)         # named: on the shooting screen this press moves the AF point
-        frames.append(cam.frame.path.name)
-        if cam.read().kind != "shooting":
-            raise Failed(f"{key} left the shooting screen ({cam.read().kind})")
-    moved = link.download("af-point-moved")         # camlink waits up to 5 s for the camera to allow it
-    wait_lock(time.monotonic(), hdmi, clock=time)   # the menu's lock after it (camkit.session.wait_lock)
-    ch = camset.diff(camset.read(base), camset.read(moved))
-    with open(run.dir / "afpoint.jsonl", "a", encoding="utf-8", newline="\n") as f:
-        f.write(json.dumps({"grip": grip, "focus_area": labels[spot], "presses": presses, "frames": frames,
-                            "base": base.name, "dat": moved.name,
-                            "changes": changes_of(ch)}) + "\n")
-    print(f"AF point, grip {grip}: {len(ch)} records {[(c.key, c.before, c.after) for c in ch]}", flush=True)
+    inverse = {"ms_left": "ms_right", "ms_right": "ms_left", "ms_up": "ms_down", "ms_down": "ms_up"}
+    sent: list[str] = []
+    try:
+        for key in presses:
+            cam.press(key, on_shooting=key)     # named: on the shooting screen this press moves the AF point
+            sent.append(key)
+            frames.append(cam.frame.path.name)
+            if cam.read().kind != "shooting":
+                raise Failed(f"{key} left the shooting screen ({cam.read().kind})")
+        moved = link.download("af-point-moved")     # camlink waits up to 5 s for the camera to allow it
+        wait_lock(time.monotonic(), hdmi, clock=time)   # the menu's lock after it (camkit.session.wait_lock)
+        ch = camset.diff(camset.read(base), camset.read(moved))
+        with open(run.dir / "afpoint.jsonl", "a", encoding="utf-8", newline="\n") as f:
+            f.write(json.dumps({"grip": grip, "focus_area": labels[spot], "presses": presses, "frames": frames,
+                                "base": base.name, "dat": moved.name,
+                                "changes": changes_of(ch)}) + "\n")
+        print(f"AF point, grip {grip}: {len(ch)} records {[(c.key, c.before, c.after) for c in ch]}", flush=True)
+    finally:
+        for key in reversed(sent):
+            undo = inverse.get(key)
+            if undo:
+                try:
+                    if cam.read().kind == "shooting":
+                        cam.press(undo, on_shooting=undo)
+                except Exception:
+                    break
 
 
 def main():

@@ -346,7 +346,7 @@ def test_without_write_nothing_is_written(cam, monkeypatch, capsys, tmp_path):
 def test_write_is_whole_and_owner_only(cam, monkeypatch, capsys):
     p = coverage.leads_file(CAM)
     run_main(monkeypatch, "--write")
-    assert p.exists() and not list(p.parent.glob("*.part"))
+    assert p.exists() and not list(p.parent.glob("*.part")) and not list(p.parent.glob(".*.part.*"))
     assert "written:" in capsys.readouterr().out
     if os.name != "nt":
         assert p.stat().st_mode & 0o777 == 0o600 and p.parent.stat().st_mode & 0o777 == 0o700
@@ -356,13 +356,13 @@ def test_write_is_whole_and_owner_only(cam, monkeypatch, capsys):
     # a write that fails before the file is put in place leaves the one there whole
     p.write_text('{"live": [], "sets": []}\n', encoding="utf-8")
 
-    def fail(self, target):
+    def fail(_src, _dst):
         raise OSError("disk full")
-    monkeypatch.setattr(Path, "replace", fail)
+    monkeypatch.setattr(os, "replace", fail)
     with pytest.raises(SystemExit) as e:
         run_main(monkeypatch, "--write")
     assert "not written" in str(e.value) and "disk full" in str(e.value)
-    assert p.read_text(encoding="utf-8") == '{"live": [], "sets": []}\n' and not list(p.parent.glob("*.part"))
+    assert p.read_text(encoding="utf-8") == '{"live": [], "sets": []}\n' and not list(p.parent.glob("*.part")) and not list(p.parent.glob(".*.part.*"))
 
 
 def test_the_ledger_reads_the_leads_written(cam, monkeypatch, capsys):

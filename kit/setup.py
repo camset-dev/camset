@@ -55,7 +55,6 @@ import argparse
 import codecs
 import contextlib
 import hashlib
-import io
 import locale
 import os
 import platform
@@ -479,10 +478,12 @@ def machine_os(system: str, machine: str) -> str | None:
 
 
 def built(folder: Path, name: str, system: str) -> Path:
-    """A helper the kit builds, as camkit.built finds it: folder/name, or name.exe (in Release/ after a Visual Studio
-    build) on Windows."""
+    """A helper the kit builds, picking the newest existing binary under folder/ on Windows."""
     tries = [f"{name}.exe", f"Release/{name}.exe"] if system == "Windows" else [name]
-    return next((folder / t for t in tries if (folder / t).exists()), folder / tries[0])
+    existing = [folder / t for t in tries if (folder / t).is_file()]
+    if existing:
+        return max(existing, key=lambda p: p.stat().st_mtime_ns)
+    return folder / tries[0]
 
 
 def version_key(text: str) -> tuple:
@@ -608,6 +609,35 @@ class SdkZip:
     problem: str = ""
 
 
+MAX_ZIP_ENTRIES = 10_000
+MAX_ENTRY_BYTES = 768 << 20
+MAX_TOTAL_BYTES = 1536 << 20
+
+
+@contextlib.contextmanager
+def _spool_zip_entry(zf: zipfile.ZipFile, name: str, limit: int = MAX_ENTRY_BYTES):
+    """Stream archive member `name` up to `limit` bytes, spooling to disk only past 8 MiB."""
+    info = zf.getinfo(name)
+    if info.file_size > limit:
+        raise Refused(f"{name}: entry exceeds {limit} bytes")
+    total = 0
+    spool_limit = 8 << 20
+    with tempfile.SpooledTemporaryFile(max_size=spool_limit) as tmp:
+        with zf.open(info) as src:
+            while True:
+                chunk = src.read(1 << 20)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > limit:
+                    raise Refused(f"{name}: decompressed entry exceeds {limit} bytes")
+                if total > spool_limit:
+                    Path(tempfile.gettempdir()).mkdir(parents=True, exist_ok=True)
+                tmp.write(chunk)
+        tmp.seek(0)
+        yield tmp
+
+
 def inspect_zip(path: Path) -> SdkZip:
     """Sony's download, known by its contents: SimpleCli.zip and an API reference zip, and in SimpleCli.zip the
     Cr_Core library that says which OS it is for."""
@@ -615,6 +645,9 @@ def inspect_zip(path: Path) -> SdkZip:
     try:
         with zipfile.ZipFile(path) as outer:
             names = outer.namelist()
+            if len(names) > MAX_ZIP_ENTRIES:
+                z.problem = f"refused: archive has {len(names)} entries (limit {MAX_ZIP_ENTRIES})"
+                return z
             bad = next((n for n in names if unsafe(n)), None)
             if bad:
                 z.problem = f"refused: its entry {bad!r} would land outside kit/sdk/"
@@ -624,16 +657,20 @@ def inspect_zip(path: Path) -> SdkZip:
                 z.problem = "not Sony's Camera Remote SDK download (no SimpleCli.zip and API reference in it)"
                 return z
             z.version = API_RE.match(refs[-1]).group("ver")
-            with zipfile.ZipFile(io.BytesIO(outer.read("SimpleCli.zip"))) as inner:
+            with _spool_zip_entry(outer, "SimpleCli.zip") as fp, zipfile.ZipFile(fp) as inner:
+                inner_names = inner.namelist()
+                if len(inner_names) > MAX_ZIP_ENTRIES:
+                    z.problem = f"refused: SimpleCli.zip has {len(inner_names)} entries (limit {MAX_ZIP_ENTRIES})"
+                    return z
                 lib = "external/crsdk/"
-                files = {n[len(lib):]: n for n in inner.namelist() if n.startswith(lib) and "/" not in n[len(lib):]}
+                files = {n[len(lib):]: n for n in inner_names if n.startswith(lib) and "/" not in n[len(lib):]}
 
                 def head(name):
                     with inner.open(files[name]) as f:
                         return f.read(20)
                 z.os = lib_os(set(files), head)
-    except (zipfile.BadZipFile, OSError, KeyError, EOFError) as e:
-        z.problem = f"not a readable zip ({e})"
+    except (Refused, zipfile.BadZipFile, OSError, KeyError, EOFError) as e:
+        z.problem = f"not a readable zip ({e})" if not isinstance(e, Refused) else f"refused: {e}"
         return z
     if z.os is None:
         z.problem = "its SimpleCli.zip holds no Cr_Core library for a known OS"
@@ -731,16 +768,22 @@ def extract(zf: zipfile.ZipFile, dest: Path, limit: Path, skip_same: bool = Fals
     With skip_same, a file already there with the same size and CRC (a link: the same target) is kept. With dry,
     nothing is written. name is the archive's, for the progress line."""
     infos = zf.infolist()
+    if len(infos) > MAX_ZIP_ENTRIES:
+        raise Refused(f"{name or 'archive'}: too many entries ({len(infos)} > {MAX_ZIP_ENTRIES})")
     links = {}
     for i in infos:
         if unsafe(i.filename) or not inside(dest / i.filename, limit):
             raise Refused(i.filename)
+        if i.file_size > MAX_ENTRY_BYTES:
+            raise Refused(f"{i.filename}: exceeds {MAX_ENTRY_BYTES} bytes")
         if is_link(i):
+            if i.file_size > 4096:
+                raise Refused(f"{i.filename}: symlink target exceeds 4096 bytes")
             target = zf.read(i).decode("utf-8", "replace")
-            if unsafe(target) or "/" in target or "\\" in target:
+            if target in ("", ".") or unsafe(target) or "/" in target or "\\" in target:
                 raise Refused(f"{i.filename} -> {target}")
             links[i.filename] = target
-    written, kept = [], 0
+    written, kept, total_written = [], 0, 0
     for k, i in enumerate(infos, 1):
         if PROGRESS is not None and k % 50 == 0:      # the progress line: how far into this archive
             PROGRESS.detail = f"{name or 'the zip'}: {k} of {len(infos)} files"
@@ -769,11 +812,27 @@ def extract(zf: zipfile.ZipFile, dest: Path, limit: Path, skip_same: bool = Fals
         if i.filename in links and os.name != "nt":
             os.symlink(links[i.filename], out)
             continue
-        with zf.open(i) as src, open(out, "wb") as dst:
-            shutil.copyfileobj(src, dst, 1 << 20)
+        entry_bytes = 0
+        try:
+            with zf.open(i) as src, open(out, "wb") as dst:
+                while True:
+                    chunk = src.read(1 << 20)
+                    if not chunk:
+                        break
+                    entry_bytes += len(chunk)
+                    total_written += len(chunk)
+                    if entry_bytes > MAX_ENTRY_BYTES or total_written > MAX_TOTAL_BYTES:
+                        raise Refused(f"{i.filename}: decompressed size exceeds limit")
+                    dst.write(chunk)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                out.unlink()
+            raise
         mode = (i.external_attr >> 16) & 0o777 if i.create_system == 3 else 0
         if mode:
             os.chmod(out, (mode | 0o600) & 0o755)
+        elif os.name != "nt" and (out.name.endswith((".dylib", ".so")) or ".so." in out.name):
+            os.chmod(out, 0o755)
     return written, kept
 
 
@@ -828,7 +887,8 @@ def step_unpack(env: Env, z: SdkZip | None) -> bool:
                 written, _ = extract(outer, sdk, sdk, skip_same=not env.force, dry=env.check, name=z.path.name)
                 other.extend(written)
                 for name in sorted(n for n in outer.namelist() if n in INNER or API_RE.match(n)):
-                    inner(name, io.BytesIO(outer.read(name)))
+                    with _spool_zip_entry(outer, name) as fp:
+                        inner(name, fp)
         elif sdk.is_dir():                           # no zip: an inner zip already in kit/sdk/, when its folder is not
             names = sorted(n for n in os.listdir(sdk) if (n in INNER or API_RE.match(n))
                            and (env.force or not (sdk / (INNER.get(n) or n[:-len(".zip")])).is_dir()))
@@ -1535,6 +1595,12 @@ def step_tests(env: Env) -> None:
         env.add("tests", "FAIL", "not run: there is no .venv (above)", "the venv line above")
         return
     base, own = tests_folder()
+    if not own:
+        try:
+            base.parent.mkdir(parents=True, exist_ok=True)
+            base.mkdir(mode=0o700, exist_ok=False)
+        except OSError:
+            base, own = Path(tempfile.mkdtemp(prefix=TESTS_TMP + "-")), True
     # -u: pytest's lines of dots, each ending in its percentage, arrive as it prints them (a pipe would hold them back)
     try:
         with long_step(env, "running the kit's tests", "the kit's tests", TESTS_TIME, TESTS_SLOW, pytest_progress):
@@ -1543,6 +1609,9 @@ def step_tests(env: Env) -> None:
     finally:
         if own:
             shutil.rmtree(base, ignore_errors=True)
+        else:
+            with contextlib.suppress(OSError):
+                base.rmdir()
     if code:
         said = summary(out)
         what = (f"{said} (exit {code})" if said != "no summary" else
@@ -1568,11 +1637,17 @@ def tests_folder() -> tuple[Path, bool]:
     junction of that name is removed itself, never followed: what it points at is left alone."""
     base = Path(tempfile.gettempdir()) / TESTS_TMP
     try:
-        # Path.is_junction is from Python 3.12; a junction is never a symlink to is_symlink, and rmtree refuses it
-        if base.is_symlink() or getattr(base, "is_junction", lambda: False)() or base.is_file():
-            base.unlink()
-        elif base.exists():
-            shutil.rmtree(base)
+        if os.path.lexists(base):
+            if os.name != "nt" and hasattr(os, "getuid") and os.lstat(base).st_uid != os.getuid():
+                raise PermissionError(f"{base} is owned by another user")
+            reparse = bool(getattr(os.lstat(base), "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0))
+            if base.is_symlink() or getattr(base, "is_junction", lambda: False)() or reparse or base.is_file():
+                try:
+                    base.unlink()
+                except (IsADirectoryError, PermissionError):
+                    os.rmdir(base)
+            elif base.exists():
+                shutil.rmtree(base)
         return base, False
     except OSError:
         fresh = Path(tempfile.mkdtemp(prefix=TESTS_TMP + "-"))

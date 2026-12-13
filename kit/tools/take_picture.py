@@ -30,7 +30,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from camkit import camset, coverage, definitions, first_open, paths, safety, screen, session, statements  # noqa: E402
+from camkit import camset, coverage, definitions, first_open, paths, safety, screen, session, start, statements  # noqa: E402
 from camkit.frames import eyes_from_config  # noqa: E402
 from camkit.link import Link, LinkError  # noqa: E402
 from camkit.runs import Run, mark_restore_by_hand  # noqa: E402
@@ -186,9 +186,10 @@ def main(argv=None) -> None:
                 stopped = f"{type(e).__name__}: {e}"
             if held:
                 # nothing more is sent: a press, a download or an upload with the shutter held could take more pictures
+                cmd = start.kit_command("kit/tools/upload_check.py", f"{run.dir.name}/dat/{before.name}", unbuffered=True)
                 print(f"take_picture.py: the release was not answered cleanly ({held}): the shutter may be held. "
                       "Switch the camera off now. Once it is on again and reachable, put the start file back with\n"
-                      f"  .venv/bin/python -u kit/tools/upload_check.py {run.dir.name}/dat/{before.name}", flush=True)
+                      f"  {cmd}", flush=True)
                 try:
                     mark_restore_by_hand(run.root, run.dir.name, before, f"the shutter may be held ({held})")
                 except OSError as e:

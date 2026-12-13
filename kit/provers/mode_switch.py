@@ -171,8 +171,9 @@ def dial_by_menu(cam, cycle, model, say):
         raise Failed(f"{DIAL_ROW!r}: no list came ({cam.read().kind}, {cam.frame.path.name})")
     choose_by_menu(cam, DIAL_ROW, say)
     if cam.read().kind == "notice":
+        from camkit.live import leave_notice
         say(f"   notice after OK: {text(cam)[:80]!r}")
-        cam.press("menu")
+        leave_notice(cam)
 
 
 def choose_by_menu(cam, where: str, say):
@@ -268,8 +269,9 @@ def shoot_mode(cam, cycle, model, family: int, mode: str | None, say, auto: bool
     say(f"Shoot Mode: {fams[family]} family, {got!r}: OK")
     cam.press("enter")
     if cam.read().kind == "notice":
+        from camkit.live import leave_notice
         t = text(cam)
-        cam.press("menu")
+        leave_notice(cam)
         raise Failed(f"Shoot Mode refused {got!r}: {t[:90]!r}")
     return got
 
@@ -826,9 +828,14 @@ def set_row(cam, cycle, model, path: list, option: str, say, mode: str = "Stills
                                                                        (0, 0, 640, 52))):
         return                                   # back in the panel (or submenu) the row is in: the choice is made
     if kind == "notice":
-        cam.run.log("set_row_notice", step=" > ".join(path), frame=cam.frame.path.name, notice=" ".join(text(cam).split()))
+        from camkit.live import leave_notice
+        from proving.commit import REFUSED_WORDS
+        n_txt = " ".join(text(cam).split())
+        cam.run.log("set_row_notice", step=" > ".join(path), frame=cam.frame.path.name, notice=n_txt)
         say(f"   notice after OK ({cam.frame.path.name}; its words are in the run's events.jsonl)")
-        cam.press("menu")
+        leave_notice(cam)
+        if REFUSED_WORDS.search(n_txt):
+            raise Failed(f"{' > '.join(path)!r}: refused by notice ({cam.frame.path.name})")
     elif kind in ("table", "unknown"):
         info = info_notice_ok(cam, " > ".join(path), kinds=("table", "unknown"), words=False)
         if info:
@@ -1302,13 +1309,23 @@ def main():
             if why:
                 print(why, flush=True)
                 raise SystemExit(EXIT_REFUSED)          # nothing pressed after the start download; not an Exception
+            has_dial_row = (not model) or any(
+                match.key(str(r.get("label") or "")) == match.key(DIAL_ROW)
+                for pg in (model.values() if isinstance(model, dict) else model)
+                if isinstance(pg, dict)
+                for r in (pg.get("rows") or ())
+                if isinstance(r, dict)
+            )
             cam = LiveCamera(link, hdmi, run, may_open=MAY_OPEN)
             try:
                 open_menu(cam)
-                dial_by_menu(cam, cycle, model, say)
-                close_screen(cam, link)
-                time.sleep(1.0)
-                open_menu(cam)
+                if has_dial_row:
+                    dial_by_menu(cam, cycle, model, say)
+                    close_screen(cam, link)
+                    time.sleep(1.0)
+                    open_menu(cam)
+                else:
+                    say(f"{DIAL_ROW} not in page scan; switching via Shoot Mode directly")
                 opened = next((i for i, f in enumerate(active_families) if scan_mode(f) == scan_mode(a.in_mode or "Stills")), 0)
                 title = shoot_mode(cam, cycle, model, family, mode, say, **({'auto': True} if auto else {}),
                                    opened=opened, **({'families': active_families} if len(active_families) != len(FAMILIES) else {}))
@@ -1329,7 +1346,22 @@ def main():
             for c in ch[:12]:
                 say(f"   {c.key}: {c.before!r} -> {c.after!r}")
             if not ch:
-                raise Failed("the switch changed nothing: the camera is as it was")
+                doc = definition(run)
+                lm = ((doc.get("camera") or {}).get("live_mode") or {}) if isinstance(doc, dict) else {}
+                lm_key, lm_modes = lm.get("key"), lm.get("modes") or {}
+                want_mode = target_mode(doc, a.to)
+                already = False
+                if lm_key and want_mode:
+                    from prove_run import held_value
+                    cur_live = held_value(camset.read(start), lm_key)
+                    if cur_live is not None and lm_modes.get(str(cur_live)) == want_mode and (
+                            a.mode is None or option_key(title) == option_key(a.mode)):
+                        already = True
+                elif want_mode and option_key(title) == option_key(a.to if a.mode is None else a.mode):
+                    already = True
+                if not already:
+                    raise Failed("the switch changed nothing: the camera is as it was")
+                say(f"camera is already in {a.to} ({title}); treating no-delta switch as success")
             if a.keep:
                 write_json(kept, {"start": str(start), "after": str(after), "to": a.to, "title": title,
                                   **({"mode": a.mode} if a.mode else {}),   # a family's exposure mode (runner.is_auto)

@@ -64,7 +64,7 @@ from pathlib import Path
 
 from camkit import KIT
 from camkit import link as camlink
-from camkit import budget, live, safety, screen, session
+from camkit import atomic, budget, live, safety, screen, session
 from camkit.start import kit_command, quoted
 from camkit.frames import eyes_default, load
 from camkit.link import Disconnected, Link, StopRequested
@@ -144,7 +144,7 @@ EYES_SAID = {"hdmi": "HDMI eyes (the capture dongle)", "osd": "OSD eyes (the cam
 def current_eyes() -> str:
     """The eyes this run sees the camera with, by camkit.frames.eyes_from_config's own rule (CAMSET_EYES, else
     private/config.json's "eyes", eyes_default): "osd" or "hdmi"."""
-    return "osd" if (os.environ.get("CAMSET_EYES") or eyes_default()) == "osd" else "hdmi"
+    return "osd" if str(os.environ.get("CAMSET_EYES") or eyes_default()).strip().lower() in ("osd", "osd-all") else "hdmi"
 
 
 def recorded_eyes(scan) -> str | None:
@@ -944,7 +944,7 @@ def scan_screens(scan: Path, cycle: list) -> list:
             with tempfile.NamedTemporaryFile(dir=kept.parent, delete=False, suffix=".tmp") as f:
                 tmp = f.name
                 f.write(signed(secret, pickle.dumps((key, screens), protocol=pickle.HIGHEST_PROTOCOL)))
-            os.replace(tmp, kept)
+            atomic.atomic_replace(Path(tmp), kept)
         except (OSError, pickle.PicklingError):
             if tmp is not None:
                 with contextlib.suppress(OSError):
@@ -992,7 +992,7 @@ def write_text(path, text: str) -> None:
         from camkit import runs
         if os.name != "nt":
             os.chmod(tmp, stat.S_IMODE(os.stat(path).st_mode) if path.exists() else 0o666 & ~(_UMASK | runs.UMASK_FLOOR))
-        os.replace(tmp, path)
+        atomic.atomic_replace(Path(tmp), path)
     except BaseException:
         with contextlib.suppress(OSError):
             os.chmod(tmp, stat.S_IREAD | stat.S_IWRITE)          # Windows will not delete a read-only file
@@ -1503,7 +1503,7 @@ def close_menu_and_wait(link, eyes, why: str, read=None, wait=None) -> None:
 # headings, no rows, and no page scan holds it. The camera reopens its menu where it was last closed, so a run that
 # closed it there (tco_1fps_look's tab-column jump at S&Q 1fps, kit2_greyrow 04498) leaves it to the next
 # (kit2_pp_cd_sq 00004): its breadcrumb, then its page count, lead the screen's text
-MAIN_PAGE = re.compile(r"\s*main\s+\d+\s*/\s*\d+", re.I)
+MAIN_PAGE = re.compile(r"\s*main(?:\s*[12])?(?:\s+\d+\s*/\s*\d+|\s*$|\s+main[12]?\b)", re.I)
 
 
 def on_main(text: str) -> bool:

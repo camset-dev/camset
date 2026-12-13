@@ -351,8 +351,19 @@ def _setting_index(
     return by_key, by_row_leaf, by_row_plain, path_by_plain, options_by_plain
 
 
-def _already_mapped_blockers(settings: list[dict[str, Any]]) -> bool:
-    return any(any(k in st for k in ("inactive_when", "inactive_if", "inactive_rules", "grey_in", "option_inactive")) for st in settings)
+def _is_unverified_setting(st: dict[str, Any], doc_tier: str | None = None) -> bool:
+    p = st.get("proved")
+    return ((p.get("evidence_tier") if isinstance(p, dict) else None) or doc_tier) == "unverified"
+
+
+def _already_mapped_blockers(settings: list[dict[str, Any]], *, doc_tier: str | None = None) -> bool:
+    for st in settings:
+        unverified = _is_unverified_setting(st, doc_tier)
+        if any(k in st for k in ("inactive_if", "inactive_rules", "grey_in", "option_inactive")):
+            return True
+        if not unverified and "inactive_when" in st:
+            return True
+    return False
 
 
 def _norm_words(s: str) -> str:
@@ -423,6 +434,7 @@ def harvest(
     live_mode_def = ((definition or {}).get("camera") or {}).get("live_mode")
     live_mode_key = (live_mode_def or {}).get("key")
     extra_vol = _extra_volatile_keys(definition)
+    doc_tier = definitions.doc_evidence_tier(definition) if definition else "camera_proved"
     by_key, by_row_leaf, by_row_plain, path_by_plain, options_by_plain = _setting_index(definition)
     known_labels = (coverage.known_labels(definition) if definition else set()) | {
         seg for pt in by_path_sides for seg in pt
@@ -564,7 +576,7 @@ def harvest(
         findings.append({
             "mode": mode,
             "path": list(path),
-            "already_mapped": _already_mapped_blockers(matched_settings),
+            "already_mapped": _already_mapped_blockers(matched_settings, doc_tier=doc_tier),
             "grey_states": len(greys),
             "white_states": len(whites),
             "diff_pairs": len(pairs_diffs),
@@ -595,7 +607,7 @@ def harvest(
         grey_only_leads.append({
             "mode": mode,
             "path": list(pt),
-            "already_mapped": _already_mapped_blockers(_matched_settings_for(pt)),
+            "already_mapped": _already_mapped_blockers(_matched_settings_for(pt), doc_tier=doc_tier),
             "grey_observations": info["grey"],
             "notices": notices,
             "notice_blockers": notice_blockers,
@@ -611,7 +623,7 @@ def harvest(
                 "path": list(pt),
                 "grey_modes": grey_modes,
                 "white_modes": white_modes,
-                "already_mapped": _already_mapped_blockers(_matched_settings_for(pt)),
+                "already_mapped": _already_mapped_blockers(_matched_settings_for(pt), doc_tier=doc_tier),
                 "notices": sorted(by_path_notices[pt])[:4],
             })
 

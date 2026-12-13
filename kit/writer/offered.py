@@ -738,10 +738,15 @@ def not_offered_marks(doc: dict, entries: list, report: list, tables: dict, run_
             if entry.get("held"):
                 mark["held"] = True
             marks.setdefault(s["key"], {})[v] = mark
+    from camkit import definitions
+
+    doc_tier = definitions.doc_evidence_tier(doc)
     for s in doc["settings"]:
         got = [m for _, m in sorted((marks.get(s["key"]) or {}).items())]
         if got:
             s["not_offered"] = got
+        elif definitions.is_unverified_setting(s, doc_tier) and "not_offered" in s:
+            pass
         else:
             s.pop("not_offered", None)
     n = sum(len(m) for m in marks.values())
@@ -832,11 +837,16 @@ def with_video_systems(doc: dict, report: list, proofs: list, table: dict, run_r
     offered only when the file's header says that system; one under neither under both) from system_values, right
     after its `not_offered` or its values; a setting none is found for loses an old one. With no proofs (a plain run
     with no report) the definition is left as it is. Returns how many settings carry one."""
+    from camkit import definitions
+
     if not proofs:
         return None
+    doc_tier = definitions.doc_evidence_tier(doc)
     found = system_values(doc, report, row_systems(report, proofs, run_root, run), table)
     for s in doc["settings"]:
         want = found.get(s["key"])
+        if want is None and "video_system_values" in s and definitions.is_unverified_setting(s, doc_tier):
+            continue
         fields = [(k, v) for k, v in s.items() if k != "video_system_values"]
         after = "not_offered" if "not_offered" in s else "values"
         s.clear()                                   # in place: the callers' by-key maps hold these very settings

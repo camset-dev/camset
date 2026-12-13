@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import os
 import re
@@ -321,6 +322,7 @@ def _collect_mode_rows_and_mapped(
     menu_modes = _menu_modes_for(doc)
     mapped_targets: set[tuple[str, ...]] = set()
     settings = (doc or {}).get("settings") or ()
+    doc_tier = definitions.doc_evidence_tier(doc) if doc else "camera_proved"
 
     # Group definition values preserving primary settings (without " / ") first
     primary_vals: dict[tuple[str, ...], list[str]] = {}
@@ -330,9 +332,11 @@ def _collect_mode_rows_and_mapped(
         if not row:
             continue
         rk = _norm_key(row)
+        p = st.get("proved")
+        is_unv = ((p.get("evidence_tier") if isinstance(p, dict) else None) or doc_tier) == "unverified"
         has_mode_rule = any(
-            st.get(f) for f in ("inactive_when", "inactive_rules", "grey_in")
-        )
+            st.get(f) for f in ("inactive_rules", "grey_in")
+        ) or (not is_unv and bool(st.get("inactive_when")))
         if not has_mode_rule and isinstance(st.get("inactive_if"), dict):
             fam = st["inactive_if"].get("family")
             has_mode_rule = not fam or in_mode_name in fam
@@ -544,13 +548,25 @@ def build_sweep_jobs(
             })
             continue
         sub_run = _sub_run_name(run_name, in_mode_name, bpath)
-        if (run_root / sub_run / "sweep_summary.json").is_file() and not force:
-            skipped.append({
-                "blocker": bpath,
-                "targets": targets,
-                "reason": f"already swept ({sub_run}/sweep_summary.json exists); pass --force to re-run",
-            })
-            continue
+        sum_path = run_root / sub_run / "sweep_summary.json"
+        if sum_path.is_file() and not force:
+            rerun_undecoded = False
+            if (doc or {}).get("settings"):
+                try:
+                    prev_sum = json.loads(sum_path.read_text(encoding="utf-8"))
+                    rerun_undecoded = (
+                        prev_sum.get("decoded_rules", 0) == 0
+                        and bool(prev_sum.get("undecoded_blockers"))
+                    )
+                except (OSError, ValueError):
+                    pass
+            if not rerun_undecoded:
+                skipped.append({
+                    "blocker": bpath,
+                    "targets": targets,
+                    "reason": f"already swept ({sub_run}/sweep_summary.json exists); pass --force to re-run",
+                })
+                continue
         scheduled.append({
             "blocker": bpath,
             "targets": targets,
@@ -726,6 +742,41 @@ def build_sweep_jobs(
     }
 
 
+def _dedupe_dicts(items: list[dict]) -> list[dict]:
+    """Return dict entries in first-seen order without structural duplicates."""
+    out: list[dict] = []
+    seen: set[str] = set()
+    for item in items:
+        sig = json.dumps(item, sort_keys=True, ensure_ascii=False)
+        if sig not in seen:
+            seen.add(sig)
+            out.append(copy.deepcopy(item))
+    return out
+
+
+def _merge_grey_fix_entries(dst: dict[str, dict], key: str, entry: dict) -> None:
+    """Merge a per-run `GREY_RULES` entry `entry` into `dst[key]` without dropping prior clauses or modes."""
+    cur = dst.get(key)
+    if not isinstance(cur, dict):
+        dst[key] = copy.deepcopy(entry)
+        return
+    if "name" in entry and not cur.get("name"):
+        cur["name"] = entry["name"]
+    if isinstance(entry.get("grey_in"), list):
+        prev = list(cur.get("grey_in") or ()) if isinstance(cur.get("grey_in"), list) else []
+        for mode in entry["grey_in"]:
+            if mode not in prev:
+                prev.append(mode)
+        cur["grey_in"] = prev
+    for list_field in ("inactive_rules", "option_inactive"):
+        if isinstance(entry.get(list_field), list):
+            prev = list(cur.get(list_field) or ()) if isinstance(cur.get(list_field), list) else []
+            cur[list_field] = _dedupe_dicts([*prev, *entry[list_field]])
+    for scalar_field in ("inactive_when", "inactive_if"):
+        if scalar_field in entry and (scalar_field not in cur or cur[scalar_field] is None):
+            cur[scalar_field] = copy.deepcopy(entry[scalar_field])
+
+
 def aggregate_draft_rules(run_root: Path, run_name: str, mode_name: str, scheduled_or_prefix: str | None = None) -> dict[str, Any]:
     """Combine sub-run `draft_grey_rules.json` files and cross-mode help looks into one summary."""
     prefix = f"{run_name}_"
@@ -746,10 +797,16 @@ def aggregate_draft_rules(run_root: Path, run_name: str, mode_name: str, schedul
                 except (OSError, ValueError):
                     continue
                 for k, v in (sub.get("GREY_RULES") or {}).items():
-                    combined_fixes[k] = v
+                    if isinstance(v, dict):
+                        _merge_grey_fix_entries(combined_fixes, k, v)
                 ev_part = sub.get("evidence") or {}
                 for k, v in (ev_part.get("GREY_RULES") or {}).items():
-                    combined_looks[k] = v
+                    if isinstance(v, dict) and isinstance(v.get("looks"), list):
+                        prev_ev = combined_looks.setdefault(k, {"looks": []})
+                        prev_looks = list(prev_ev.get("looks") or ())
+                        prev_ev["looks"] = _dedupe_dicts([*prev_looks, *v["looks"]])
+                    elif k not in combined_looks:
+                        combined_looks[k] = copy.deepcopy(v)
                 for k, v in (sub.get("unmatched_targets") or {}).items():
                     combined_unmatched[k] = v
                 for k, v in (sub.get("undecoded_blockers") or {}).items():

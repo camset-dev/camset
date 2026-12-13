@@ -147,19 +147,20 @@ def prove(link, prop: str, row: str, plan: list, out, labels: list) -> tuple:
                   f"{[(c.key, c.after) for c in ch][:4]}", flush=True)
     except Exception as e:                              # a STOP, a dropped link: the restore still runs
         print(f"stopped: {told(e, prop)}", flush=True)
-    # the value held at the start goes back last, as a list row's start option is proved last; its line says what it
-    # is only in runs/, and the output says only whether the camera came back to its start
-    try:
-        if original is not None:
-            link.set(prop, original)
-            dat = link.download(f"{prop}-back")
-            ch = camset.diff(camset.read(start), camset.read(dat))
-            label, code = label_of(labels, prop, original)
-            out.write(json.dumps(proof_line(row, code, label, prop, original, dat, start, ch, True, True)) + "\n")
-            out.flush()
-            print(f"  the start's value set back: {len(ch)} records differ from the start file", flush=True)
-    except Exception as e:                              # the camera refused it, a STOP: the command is not printed
-        print(f"the start's value was not set back ({told(e, prop)}); the restore puts the start file back", flush=True)
+    finally:
+        # the value held at the start goes back last, as a list row's start option is proved last
+        try:
+            if original is not None:
+                link.set(prop, original)
+                dat = link.download(f"{prop}-back")
+                ch = camset.diff(camset.read(start), camset.read(dat))
+                label, code = label_of(labels, prop, original)
+                out.write(json.dumps(proof_line(row, code, label, prop, original, dat, start, ch, True, True)) + "\n")
+                out.flush()
+                print(f"  the start's value set back: {len(ch)} records differ from the start file", flush=True)
+        except Exception as e:                          # the camera refused it, a STOP: the command is not printed
+            print(f"the start's value was not set back ({told(e, prop)}); the restore puts the start file back",
+                  flush=True)
     with restoring("sdk_run's restore"):
         return session.finish(link, start, show=0), start
 

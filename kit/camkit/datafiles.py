@@ -37,7 +37,7 @@ import re
 import sys
 from pathlib import Path
 
-from . import ROOT, definitions
+from . import ROOT, atomic, definitions
 
 CLONE_DATA = ROOT / "data"          # the clone's own data/, whose private-whole files the evidence folder keeps
 # words a public data file never holds: what the walk or a test found, which is the state the camera stood in or the
@@ -151,12 +151,7 @@ def read_json(p) -> dict:
 
 
 def _dump(p: Path, doc: dict) -> None:
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(p.name + ".part")              # never a half-written file
-    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(doc, f, indent=1, ensure_ascii=False)
-        f.write("\n")
-    tmp.replace(p)
+    atomic.atomic_write_text(p, json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
 
 
 # ---------------------------------------------------------------- the menu tree

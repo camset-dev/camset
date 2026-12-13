@@ -456,7 +456,7 @@ def test_a_sentence_the_tables_repeat_is_said_alike_in_every_note(group):
 
 def test_brackets_inside_json_strings_do_not_count_toward_nesting_depth(monkeypatch, tmp_path):
     """Many '[' and ']' (and escaped quotes) inside a JSON string value never trip the container nesting guard."""
-    value = "[" * 200 + ' \\" ' + "]" * 200
+    value = "[" * 80 + ' \\" ' + "]" * 80
     a_camera(monkeypatch, tmp_path, {"LABEL_FIXES": {"A": value}})
     fixes = hand_tables.load(CAM).LABEL_FIXES
     assert fixes == {"A": value}

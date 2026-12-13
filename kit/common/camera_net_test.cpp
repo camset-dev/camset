@@ -250,6 +250,42 @@ int main() {
 #endif
     }
 
+    {
+        // Wave 2: wipeString zeroing & nullptr safety, relative/whitespace HOME rejection, zero .part leftovers.
+        std::string secret = "top_secret_cam_pw_123";
+        wipeString(secret);
+        CHECK(secret.empty());
+        wipeString(static_cast<std::string*>(nullptr));
+
+#ifndef _WIN32
+        const std::string savedHome = envText("HOME");
+        setenv("HOME", "relative/path", 1);
+        CHECK(homeDir().empty());
+        setenv("HOME", "   ", 1);
+        CHECK(homeDir().empty());
+        if (!savedHome.empty()) setenv("HOME", savedHome.c_str(), 1);
+        else unsetenv("HOME");
+#endif
+
+        const auto wave2Stamp = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+        const std::filesystem::path partDir =
+            std::filesystem::temp_directory_path() / ("camera_net_wave2_" + wave2Stamp);
+        std::error_code wave2Ec;
+        std::filesystem::remove_all(partDir, wave2Ec);
+        CHECK(writePrivateFile(partDir / "known_cameras.json", "{}"));
+        size_t entryCount = 0;
+        bool sawKnown = false;
+        bool sawPart = false;
+        for (const auto& entry : std::filesystem::directory_iterator(partDir, wave2Ec)) {
+            ++entryCount;
+            const std::string fname = entry.path().filename().string();
+            if (fname == "known_cameras.json") sawKnown = true;
+            if (fname.find(".part") != std::string::npos) sawPart = true;
+        }
+        CHECK(entryCount == 1 && sawKnown && !sawPart);
+        std::filesystem::remove_all(partDir, wave2Ec);
+    }
+
     if (failures) { std::cerr << failures << " check(s) failed\n"; return 1; }
     std::cout << "camera_net: all checks passed\n";
     return 0;

@@ -91,7 +91,8 @@ def missing(camera: str, found, tables: dict) -> str | None:
             "travel) is kept in the mapper's "
             f"private file {paths.shown(path(camera))}, which is not on this computer. Writing without it would drop "
             "those proofs from the definition. Run --write where that file is (the private overlay, private/evidence/), "
-            "or point CAMSET_EVIDENCE_DIR at its folder; --from-data needs no evidence. If you map this camera and "
+            "point CAMSET_EVIDENCE_DIR at its folder, or pass --overlay-out PATH to write a public overlay for "
+            "kit/tools/layer_definition.py; --from-data needs no evidence. If you map this camera and "
             f"proved none of those entries by hand, say so with that file holding no evidence: {empty} "
             "(docs/DATA_CONTRACTS.md, \"The hand evidence file\").")
 
@@ -159,6 +160,34 @@ def check_command(camera: str) -> str:
     return f".venv/bin/python kit/writer/hand_evidence.py --check --camera {camera}"
 
 
+_SCHEMA_REGISTRIES: dict[tuple[str, tuple[tuple[str, int], ...]], object] = {}
+_SCHEMA_VALIDATORS: dict[tuple[str, str, int], object] = {}
+
+
+def _schema_registry(root: Path):
+    """Cached referencing.Registry covering every local JSON Schema file under `<root>/schemas`."""
+    import referencing
+    from referencing import jsonschema as ref_jsonschema
+
+    files = sorted((Path(root) / "schemas").glob("*.schema.json"))
+    stamp = tuple((p.name, p.stat().st_mtime_ns) for p in files)
+    key = (str(Path(root).resolve()), stamp)
+    cached = _SCHEMA_REGISTRIES.get(key)
+    if cached is not None:
+        return cached
+    resources = []
+    for p in files:
+        contents = json.loads(p.read_text(encoding="utf-8"))
+        res = referencing.Resource.from_contents(contents, default_specification=ref_jsonschema.DRAFT202012)
+        resources.append((p.name, res))
+        resources.append((p.as_uri(), res))
+        if "$id" in contents:
+            resources.append((contents["$id"], res))
+    reg = referencing.Registry().with_resources(resources)
+    _SCHEMA_REGISTRIES[key] = reg
+    return reg
+
+
 def schema_problems(doc, schema: str) -> list:
     """Each place `doc` does not fit schemas/<schema>.schema.json, in words that name where (the table, the key, the
     field) and what the schema asks there, never a value the file holds (a key and a field name are where, not what)."""
@@ -166,9 +195,15 @@ def schema_problems(doc, schema: str) -> list:
 
     import jsonschema
     from camkit import ROOT
-    s = json.loads((ROOT / "schemas" / f"{schema}.schema.json").read_text(encoding="utf-8"))
+    schema_path = ROOT / "schemas" / f"{schema}.schema.json"
+    v_key = (str(Path(ROOT).resolve()), schema, schema_path.stat().st_mtime_ns)
+    validator = _SCHEMA_VALIDATORS.get(v_key)
+    if validator is None:
+        s = json.loads(schema_path.read_text(encoding="utf-8"))
+        validator = jsonschema.Draft202012Validator(s, registry=_schema_registry(ROOT))
+        _SCHEMA_VALIDATORS[v_key] = validator
     out = []
-    for e in sorted(jsonschema.Draft202012Validator(s).iter_errors(doc), key=lambda e: [str(x) for x in e.absolute_path]):
+    for e in sorted(validator.iter_errors(doc), key=lambda e: [str(x) for x in e.absolute_path]):
         where = " ".join(repr(x) if isinstance(x, str) else f"[{x}]" for x in e.absolute_path) or "the file"
         if e.validator == "additionalProperties":
             allowed, patterns = set(e.schema.get("properties") or {}), list(e.schema.get("patternProperties") or {})

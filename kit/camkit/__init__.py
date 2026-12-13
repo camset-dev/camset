@@ -1,4 +1,5 @@
 """camkit: the Python side of the camset kit (see docs/KIT_PLAN.md)."""
+import copy
 import json
 import os
 import sys
@@ -32,10 +33,12 @@ if os.name == "nt" and not sys.flags.utf8_mode:
 
 
 def built(folder: Path, name: str) -> Path:
-    """A helper the kit builds: folder/name on macOS and Linux, name.exe on Windows (in Release/ after
-    a Visual Studio build)."""
+    """A helper the kit builds: newest matching binary under folder/ (folder/name, or name.exe / Release/name.exe on Windows)."""
     tries = [f"{name}.exe", f"Release/{name}.exe"] if os.name == "nt" else [name]
-    return next((folder / t for t in tries if (folder / t).exists()), folder / tries[0])
+    existing = [folder / t for t in tries if (folder / t).is_file()]
+    if existing:
+        return max(existing, key=lambda p: p.stat().st_mtime_ns)
+    return folder / tries[0]
 
 
 # CAMSET_LINK_BIN names another camlink and CAMSET_CONFIG another config file: the tests point them at a stub that
@@ -43,6 +46,9 @@ def built(folder: Path, name: str) -> Path:
 # reaches a camera or reads the owner's config
 LINK_BIN = Path(os.environ.get("CAMSET_LINK_BIN") or built(KIT / "link" / "build", "camlink"))
 CONFIG = Path(os.environ.get("CAMSET_CONFIG") or ROOT / "private" / "config.json")
+
+
+_CONFIG_CACHE: tuple[Path, int, int, dict] | None = None
 
 
 class ConfigMissing(SystemExit):
@@ -57,8 +63,17 @@ def config(required: bool = True) -> dict:
     required=False gives {} instead, for settings that have a default. Never holds credentials.
     With more than one camera, "cameras" lists them and "camera" names the one the kit works on: that one's own keys
     are laid over the rest (camkit.paths)."""
+    global _CONFIG_CACHE
     if CONFIG.exists():
-        return paths.overlay(json.loads(CONFIG.read_text(encoding="utf-8")))
+        st = CONFIG.stat()
+        cached = _CONFIG_CACHE
+        if cached is not None and cached[0] == CONFIG and cached[1] == st.st_mtime_ns and cached[2] == st.st_size:
+            raw = copy.deepcopy(cached[3])
+        else:
+            raw = json.loads(CONFIG.read_text(encoding="utf-8"))
+            _CONFIG_CACHE = (CONFIG, st.st_mtime_ns, st.st_size, copy.deepcopy(raw))
+        return paths.overlay(raw)
+    _CONFIG_CACHE = None
     if required:
         raise ConfigMissing("No private/config.json: copy kit/config.example.json to "
                             "private/config.json and set your camera's address, the eyes and the readers in it "

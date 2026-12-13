@@ -42,7 +42,7 @@ import re
 import sys
 from pathlib import Path
 
-from . import ROOT, paths
+from . import ROOT, atomic, paths
 
 DIR = ROOT / Path(os.environ.get("CAMSET_DEFINITIONS_DIR") or Path("editor") / "definitions")
 SHIPPED = ROOT / "editor" / "definitions"   # the clone's own folder, whose definitions' evidence is kept in EVIDENCE_DIR
@@ -125,6 +125,48 @@ def every(evidence: bool = True) -> list:
     """[(path, definition)] of every definition in editor/definitions/, by file name, each whole (load) or, with
     evidence=False, the public file alone."""
     return [(p, load(p, evidence)) for p in sorted(DIR.glob("*.json"), key=lambda p: p.name)]
+
+
+def doc_evidence_tier(doc: dict | None) -> str:
+    """Publication evidence tier of a definition ('camera_proved', 'mixed', or 'unverified')."""
+    if not isinstance(doc, dict):
+        return "camera_proved"
+    prov = doc.get("provenance") or {}
+    tier = prov.get("evidence_tier") if isinstance(prov, dict) else None
+    if tier in ("camera_proved", "mixed", "unverified"):
+        return tier
+    settings = doc.get("settings") or ()
+    proved_tiers = {
+        ((s.get("proved") or {}).get("evidence_tier") or "camera_proved")
+        for s in settings
+        if isinstance(s, dict) and isinstance(s.get("proved"), dict) and s.get("proved")
+    }
+    if not proved_tiers:
+        return "unverified" if (isinstance(prov, dict) and prov.get("draft")) else "camera_proved"
+    if proved_tiers == {"unverified"}:
+        return "unverified"
+    if "unverified" in proved_tiers:
+        return "mixed"
+    return "camera_proved"
+
+
+def is_camera_proved_setting(setting: dict, doc_tier: str | None = None) -> bool:
+    """Whether a setting carries camera proof (as opposed to unproved or draft/unverified metadata)."""
+    if not isinstance(setting, dict):
+        return False
+    p = setting.get("proved")
+    if not isinstance(p, dict) or not p:
+        return False
+    return (p.get("evidence_tier") or doc_tier) != "unverified"
+
+
+def is_unverified_setting(setting: dict, doc_tier: str | None = None) -> bool:
+    """Whether a setting belongs to an unverified Draft tier (as opposed to proved or non-draft settings)."""
+    if not isinstance(setting, dict):
+        return False
+    p = setting.get("proved")
+    tier = (p.get("evidence_tier") if isinstance(p, dict) else None) or doc_tier
+    return tier == "unverified"
 
 
 def inferred(proved: dict) -> set:
@@ -231,7 +273,7 @@ RUN_OR_DAY = re.compile(r"runs[/\\]|kit2_|\b20\d\d-\d\d-\d\d\b")
 # a download's or a frame's file name ("00420_after.DAT", "00145_enter.png"): a proof's, never a public file's; but the
 # camera's own file names, its sample and the suffix of the files it saves, which a camera file and a definition's
 # camera section give (OWN_FILE_NAMES), are what the camera is (file_names)
-FILE_NAME = re.compile(r"[\w.-]*\.(?:DAT|png|jpg)\b")
+FILE_NAME = re.compile(r"[\w.-]*\.(?:DAT|png|jpg)\b", re.IGNORECASE)
 OWN_FILE_NAMES = ("sample", "save_name")
 
 
@@ -500,11 +542,7 @@ def public_text(pub: dict) -> str:
 def _dump(p: Path, doc) -> None:
     """`doc` written to `p` through a temporary file: a file's text as it is (the public definition, public_text), or
     a JSON document with one-space indents (the evidence file)."""
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(p.name + ".part")              # never a half-written contract
-    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-        f.write(doc if isinstance(doc, str) else json.dumps(doc, indent=1))
-    tmp.replace(p)
+    atomic.atomic_write_text(p, doc if isinstance(doc, str) else json.dumps(doc, indent=1))
 
 
 class WouldLoseEvidence(SystemExit):
@@ -619,11 +657,10 @@ def write(p: Path, doc: dict, taken_out=()) -> Path | None:
         _dump(Path(p), pub_text)                     # one file: nothing to cut short between two
         return None
     marker = writing_marker(p)
-    marker.parent.mkdir(parents=True, exist_ok=True)
-    tmp = marker.with_name(marker.name + ".part")
-    tmp.write_text(json.dumps({"public": Path(p).name, "sha256": _sha256(pub_text)}, indent=1) + "\n",
-                   encoding="utf-8", newline="\n")
-    tmp.replace(marker)
+    atomic.atomic_write_text(
+        marker,
+        json.dumps({"public": Path(p).name, "sha256": _sha256(pub_text)}, indent=1) + "\n",
+    )
     _dump(ev, evidence)
     _dump(Path(p), pub_text)
     marker.unlink()

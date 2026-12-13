@@ -104,6 +104,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from camkit import ROOT, camset, datafiles, definitions, grey_rules, help_files, paths, placement  # noqa: E402
+from writer import hand_tables  # noqa: E402
 from make_sample import (PERSONAL, empty_note, missing_words, personal, personal_problems, personal_rules,  # noqa: E402
                          rid_text, shown_why)
 
@@ -965,7 +966,7 @@ def page_counter(label: str) -> bool:
     return bool(m) and (bool(m[1]) or (int(m[3]) >= 10 and int(m[2]) <= int(m[3])))
 
 
-def menu_problems(doc: dict) -> list:
+def menu_problems(doc: dict, *, blob: bool = False) -> list:
     """Each place a definition's camera menus say more than names and places (decision 16): a camera menu or a place in
     a menu holding a field it does not have (a row's state, an option list read off a carousel, a page), a row_menus or
     row_places name no camera menu has, a row, tab or group label that is a page counter ("38/63", "Page 38/63", which
@@ -997,7 +998,8 @@ def menu_problems(doc: dict) -> list:
         return [f"{where}: {f} is no label" for f in ("row_tab", "row_group", "under_option")
                 if place.get(f) is not None and not isinstance(place[f], str)]
 
-    words = icon_words(doc)
+    words = icon_words(doc) if not blob else None
+    icon_pat = re.compile(hand_tables.ICON_WORDS) if blob else None
 
     def icons(where, place):
         got = place.get("row_icons")
@@ -1006,8 +1008,13 @@ def menu_problems(doc: dict) -> list:
         row = place.get("row") or []
         if not isinstance(got, list) or len(got) != len(row) or not row:
             return [f"{where}: row_icons is not one item per label of its row"]
-        return [f"{where}: row_icons holds {w!r}, none of the camera's icon words (ROW_ICONS)" for w in got
-                if w is not None and w not in words] + ([f"{where}: row_icons names no word"] if not any(got) else [])
+        if blob:
+            bad = [f"{where}: row_icons holds {w!r}, not one of the icon words ({hand_tables.ICON_WORDS})"
+                   for w in got if w is not None and (not isinstance(w, str) or not icon_pat.fullmatch(w))]
+        else:
+            bad = [f"{where}: row_icons holds {w!r}, none of the camera's icon words (ROW_ICONS)"
+                   for w in got if w is not None and w not in words]
+        return bad + ([f"{where}: row_icons names no word"] if not any(got) else [])
 
     def on_my_menu(where, tab, group):
         if not isinstance(tab, str) or not isinstance(group, str):
@@ -1070,6 +1077,23 @@ MENU_WORDS = ("its camera menus say more than names and places ({why}): mend the
               "or its menu tree, then write the definition again (kit/definition_update.py --write)")
 
 
+_HELP_SENTENCE_RE = re.compile(r"\b(?:after|when|is pressed|shoots)\b", re.I)
+
+
+def help_sentence_problems(doc: dict) -> list:
+    """Flag leaked Help Guide prose sentences sitting in an option's discrete `values` list."""
+    out = []
+    for s in doc.get("settings") or ():
+        k = s.get("key")
+        for pair in s.get("values") or ():
+            if not (isinstance(pair, list) and len(pair) == 2 and isinstance(pair[1], str)):
+                continue
+            lab = pair[1].strip()
+            if len(lab) > 48 and lab.endswith(".") and _HELP_SENTENCE_RE.search(lab):
+                out.append(f"{k}: value {pair[0]} carries a Help Guide sentence ({lab[:40]}...) instead of an option label")
+    return out
+
+
 def lean_problems() -> list:
     """Each definition that carries the mapping's evidence (definitions.evidence_in_public), place by place (the first
     five of each, and how many in all)."""
@@ -1089,6 +1113,10 @@ def lean_problems() -> list:
         out += [f"{rel}: {why}" for why in refs[:5]]
         if len(refs) > 5:
             out.append(f"{rel}: {len(refs)} broken grey-rule references in all")
+        helps = help_sentence_problems(doc)
+        out += [f"{rel}: {why}" for why in helps[:5]]
+        if len(helps) > 5:
+            out.append(f"{rel}: {len(helps)} leaked Help Guide sentences in option values in all")
     return out
 
 
@@ -1144,7 +1172,12 @@ def blob_problems(path: str, text: str) -> list:
             return []
         if not isinstance(doc, dict):
             return []
-        return (definitions.evidence_in_public(doc, text) + [MENU_WORDS.format(why=why) for why in menu_problems(doc)])[:5]
+        return (
+            definitions.evidence_in_public(doc, text)
+            + [MENU_WORDS.format(why=why) for why in menu_problems(doc, blob=True)]
+            + grey_rules.reference_problems(doc)
+            + help_sentence_problems(doc)
+        )[:5]
     return []
 
 

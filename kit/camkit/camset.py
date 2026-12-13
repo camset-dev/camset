@@ -44,17 +44,141 @@ from camkit import ROOT
 # its definition. They are kept per model: a diff ignores only its own body's (one body's record id can be
 # another's setting). A new body's are written into its camera file before Phase 1 (the playbook's
 # "New model: first day").
+_INITIAL_ROOT = ROOT
 CAMERA_FILES = sorted((ROOT / "data").glob("*/camera_*_fw*.json"), key=lambda p: p.as_posix())
+_INITIAL_CAMERA_FILES = tuple(CAMERA_FILES)
 VOLATILE_BY_MODEL: dict[str, set] = {}
-for _f in CAMERA_FILES:
-    _c = json.loads(_f.read_text(encoding="utf-8"))
-    VOLATILE_BY_MODEL.setdefault(_c["model"], set()).update((0, rid) for rid in _c.get("volatile_records", []))
-VOLATILE = set().union(*VOLATILE_BY_MODEL.values()) if VOLATILE_BY_MODEL else set()     # every body's, for reading
+_VOLATILE_BY_KEY: dict[tuple[str, str], set] = {}
+VOLATILE: set = set()                                   # every body's, for reading
+_VOLATILE_STAMP: tuple | None = None
+_VOLATILE_CACHE: dict | None = None
 
 
-def volatile(model: str) -> set:
-    """The (section, record) pairs that change on every save of this body's files."""
-    return VOLATILE_BY_MODEL.get(model, set())
+def _current_camera_files() -> list[Path]:
+    """Current camera_*.json paths, dynamically discovering new files unless CAMERA_FILES was replaced."""
+    if ROOT == _INITIAL_ROOT and tuple(CAMERA_FILES) != _INITIAL_CAMERA_FILES:
+        return [Path(p) for p in CAMERA_FILES]
+    return sorted((ROOT / "data").glob("*/camera_*_fw*.json"), key=lambda p: p.as_posix())
+
+
+def _files_stamp(paths: list[Path]) -> tuple[tuple[str, int, int], ...]:
+    out = []
+    for p in paths:
+        try:
+            st = p.stat()
+            out.append((p.as_posix(), st.st_mtime_ns, st.st_size))
+        except OSError:
+            out.append((p.as_posix(), -1, -1))
+    return tuple(out)
+
+
+def _camera_doc_identity(doc: dict, path: Path) -> tuple[str | None, str | None]:
+    model = doc.get("model")
+    if not model and path.stem.startswith("camera_") and "_fw" in path.stem:
+        model = path.stem[len("camera_"):path.stem.index("_fw")]
+    fw = doc.get("firmware")
+    if not fw and "_fw" in path.stem:
+        fw = path.stem.split("_fw", 1)[1]
+    return (model if isinstance(model, str) and model else None,
+            fw if isinstance(fw, str) and fw else None)
+
+
+def _read_json_dict(path: Path) -> dict | None:
+    """Read a JSON object from ``path``, returning None on IO/JSON errors or non-object top-level values."""
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return doc if isinstance(doc, dict) else None
+
+
+def _refresh_volatile_cache() -> dict:
+    """Reload cached volatile record maps when camera/definition files or ROOT change."""
+    global _VOLATILE_STAMP, _VOLATILE_CACHE
+    cam_files = _current_camera_files()
+    def_files = sorted((ROOT / "editor" / "definitions").glob("*_fw*.json"), key=lambda p: p.name)
+    stamp = (ROOT.as_posix(), _files_stamp(cam_files), _files_stamp(def_files))
+    if stamp == _VOLATILE_STAMP and _VOLATILE_CACHE is not None:
+        return _VOLATILE_CACHE
+    by_model: dict[str, set] = {}
+    by_key: dict[tuple[str, str], set] = {}
+    for f in cam_files:
+        if not f.exists():
+            continue
+        c = _read_json_dict(f)
+        if c is None:
+            continue
+        model, fw = _camera_doc_identity(c, f)
+        if not model:
+            continue
+        raw_vol = c.get("volatile_records", [])
+        if not isinstance(raw_vol, list):
+            continue
+        try:
+            recs = {(0, int(rid)) for rid in raw_vol if not isinstance(rid, bool)}
+        except (ValueError, TypeError):
+            continue
+        by_model.setdefault(model, set()).update(recs)
+        if fw:
+            by_key[(model, fw)] = recs
+    for f in def_files:
+        d = _read_json_dict(f)
+        if d is None:
+            continue
+        cam = d.get("camera")
+        if not isinstance(cam, dict) or "volatile_records" not in cam:
+            continue
+        raw_vol = cam.get("volatile_records") or ()
+        if not isinstance(raw_vol, (list, tuple)):
+            continue
+        try:
+            recs = {(0, int(rid)) for rid in raw_vol if not isinstance(rid, bool)}
+        except (ValueError, TypeError):
+            continue
+        layouts = d.get("layouts")
+        if not isinstance(layouts, (list, tuple)):
+            continue
+        for lay in layouts:
+            if not isinstance(lay, dict):
+                continue
+            lm, lf = lay.get("model"), lay.get("firmware")
+            if isinstance(lm, str) and isinstance(lf, str) and lm and lf and (lm, lf) not in by_key:
+                by_key[(lm, lf)] = set(recs)
+            if isinstance(lm, str) and lm and lm not in by_model:
+                by_model[lm] = set(recs)
+    _VOLATILE_CACHE = {"by_model": by_model, "by_key": by_key}
+    _VOLATILE_STAMP = stamp
+    if ROOT == _INITIAL_ROOT and tuple(CAMERA_FILES) == _INITIAL_CAMERA_FILES:
+        VOLATILE_BY_MODEL.clear()
+        VOLATILE_BY_MODEL.update(by_model)
+        _VOLATILE_BY_KEY.clear()
+        _VOLATILE_BY_KEY.update(by_key)
+        VOLATILE.clear()
+        for s in by_model.values():
+            VOLATILE.update(s)
+    return _VOLATILE_CACHE
+
+
+_refresh_volatile_cache()
+
+
+def volatile(model_or_cs, firmware: str | None = None) -> set:
+    """The (section, record) pairs that change on every save of this body's files. Resolves (model, firmware) first
+    when firmware (or a Camset) is given, falling back to model-level aggregation."""
+    cache = _refresh_volatile_cache()
+    if not isinstance(model_or_cs, str):
+        model = getattr(model_or_cs, "model", "") or ""
+        if firmware is None:
+            firmware = getattr(model_or_cs, "firmware", None)
+    else:
+        model = model_or_cs
+        if "_fw" in model and firmware is None:
+            model, firmware = model.split("_fw", 1)
+    if not model:
+        return set()
+    if firmware is not None and (model, firmware) in cache["by_key"]:
+        return set(cache["by_key"][(model, firmware)])
+    return set(cache["by_model"].get(model, set()))
 
 
 # ---------------------------------------------------------------- the container block's vocabulary
@@ -277,6 +401,12 @@ class Block:
             raise BlockError("the trailer checksum's site counts back from the end of the file (\"end-4\")")
         if t.at.n < t.width:
             raise BlockError(f"the trailer checksum at {t.at} has no room for its {t.width} byte(s)")
+        if (not t.over[0].from_end and not t.over[1].from_end and t.over[1].n <= t.over[0].n) or (
+            t.over[0].from_end and t.over[1].from_end and t.over[0].n <= t.over[1].n
+        ):
+            raise BlockError(
+                f"trailer_checksum.over runs from {t.over[0]} up to {t.over[1]}: its end must come after its start"
+            )
         if t.over[1].from_end and t.over[1].n < t.at.n:
             raise BlockError(f"the trailer checksum at {t.at} lies inside the bytes it sums ({t.over[0]} to {t.over[1]})")
 
@@ -392,33 +522,41 @@ _BLOCKS = None
 
 def _ensure_blocks() -> None:
     global _CAMERA_BLOCKS_KEY, _CAMERA_BLOCKS, _BLOCKS_BY_KEY, _BLOCKS
-    key = (ROOT, tuple(CAMERA_FILES))
+    cam_files = _current_camera_files()
+    def_files = sorted((ROOT / "editor" / "definitions").glob("*.json"), key=lambda p: p.name)
+    key = (ROOT, _files_stamp(cam_files), _files_stamp(def_files))
     if _CAMERA_BLOCKS is not None and key == _CAMERA_BLOCKS_KEY and _BLOCKS is not None:
         return
     from camkit import paths
     found = {}
     parsed_keys = set()
-    sources = [(f.parent.name, json.loads(f.read_text(encoding="utf-8"))) for f in CAMERA_FILES]
-    for k, cam in sources:
+    for f in cam_files:
+        if not f.exists():
+            continue
+        cam = _read_json_dict(f)
+        if cam is None:
+            continue
+        k = f.parent.name
         try:
             b = Block.parse(cam.get("file"))
-        except (BlockError, TypeError):
+        except (BlockError, TypeError, AttributeError):
             continue
         parsed_keys.add(k)
         found.setdefault(b, [])
         if k not in found[b]:
             found[b].append(k)
-    for p in sorted((ROOT / "editor" / "definitions").glob("*.json"), key=lambda p: p.name):
+    for p in def_files:
         if p.stem in parsed_keys:
             continue
-        try:
-            doc = json.loads(p.read_text(encoding="utf-8"))
-        except ValueError:
+        doc = _read_json_dict(p)
+        if doc is None:
             continue
-        cam = doc.get("camera") or {}
+        cam = doc.get("camera")
+        if not isinstance(cam, dict):
+            continue
         try:
             b = Block.parse(cam.get("file"))
-        except (BlockError, TypeError):
+        except (BlockError, TypeError, AttributeError):
             continue
         found.setdefault(b, [])
         if p.stem not in found[b]:
@@ -620,8 +758,19 @@ def duplicates_note(files: dict) -> str:
             f"file and say so in the report.")
 
 
+MAX_DAT_BYTES = 16 << 20
+
+
 def read(path: str | Path, *, check: bool = True, block: Block = None) -> Camset:
-    return parse(Path(path).read_bytes(), check=check, block=block, name=str(path))
+    p = Path(path)
+    st = p.stat()
+    if st.st_size > MAX_DAT_BYTES:
+        raise ValueError(f"{p}: {st.st_size} bytes exceeds maximum CAMSET file limit ({MAX_DAT_BYTES} bytes)")
+    with open(p, "rb") as f:
+        data = f.read(MAX_DAT_BYTES + 1)
+    if len(data) > MAX_DAT_BYTES:
+        raise ValueError(f"{p}: exceeds maximum CAMSET file limit ({MAX_DAT_BYTES} bytes)")
+    return parse(data, check=check, block=block, name=str(path))
 
 
 @dataclass
@@ -653,7 +802,7 @@ def diff(a: Camset, b: Camset, sections=None, include_volatile=False) -> list[Ch
         if cs.block is not None and cs.data and not cs.trailer_ok:
             raise ValueError(f"the {which} file's records checksum does not hold: its records cannot be trusted, so "
                              f"the files are not compared")
-    noisy = volatile(a.model)
+    noisy = volatile(a)
     out = []
     for s, (ra, rb) in enumerate(zip(a.sections, b.sections, strict=True)):
         if sections is not None and s not in sections:

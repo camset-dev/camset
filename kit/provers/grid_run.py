@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from camkit import camset, ocr, safety, screen  # noqa: E402
+from camkit import camset, ocr, paths, safety, screen  # noqa: E402
 from camkit.frames import eyes_from_config  # noqa: E402
 from camkit.runs import Run  # noqa: E402
 from crawl_run import go_to  # noqa: E402
@@ -28,8 +28,8 @@ from prove_run import PASS1, Failed, enter_any, option_key, to_shooting, vlm_opt
 from proving.base import wait_lock  # noqa: E402
 from proving.commit import after_ok  # noqa: E402
 from proving.screens import later, settled  # noqa: E402
-from runner import (add_scan_argument, changes_of, load_scan, menu_from_shooting, proofs_file,  # noqa: E402
-                    prover_session, read_json, scan_position)
+from runner import (add_in_argument, add_scan_argument, changes_of, in_mode, load_scan,  # noqa: E402
+                    menu_from_shooting, proofs_file, prover_session, read_json, scan_position)
 
 # a notice after the grid's OK that refuses the visit: prove_row's words, and the a1 II's "Item not selected." where
 # the OK would leave a cell it will not (kit2_pass2 80289, 80897)
@@ -52,16 +52,36 @@ def ok_lit(cam) -> bool:
     return float(screen._orange(cam.frame.image)[y0:y1, x0:x1].mean()) > 0.5
 
 
-def tick(cam) -> bool | None:
+def grid_cols(path: list, run_root: Path | None = None) -> int:
+    """Return grid column count from Pass 1 map for `path`, falling back to `COLS`."""
+    try:
+        rr = run_root if run_root is not None else paths.run_root(required=False)
+        base_dir = (rr / "kit2_pass1") if rr is not None else PASS1
+        map_path = base_dir / ("map.json" if (base_dir / "map.json").exists() else "map_all.json")
+        if map_path.is_file():
+            row = next((r for r in read_json(map_path)["rows"] if r["path"] == path), None)
+            if isinstance(row, dict) and row.get("options"):
+                cols = max(int((o.get("index") or [0, 0])[1]) for o in row["options"] if len(o.get("index") or ()) >= 2) + 1
+                if cols > 0:
+                    return cols
+    except Exception:
+        pass
+    return COLS
+
+
+def tick(cam, cols: int = COLS) -> bool | None:
     s = cam.read()
     if s.kind != "checkgrid" or s.focus != "rows" or s.row is None or s.field is None:
         return None
-    i = s.row * COLS + s.field
+    use_cols = getattr(s, "cols", None) or cols
+    i = s.row * use_cols + s.field
     return s.slots[i] == "ticked" if i < len(s.slots) else None
 
 
-def labels_of(path: list) -> list:
-    map_path = PASS1 / ("map.json" if (PASS1 / "map.json").exists() else "map_all.json")
+def labels_of(path: list, run_root: Path | None = None) -> list:
+    rr = run_root if run_root is not None else paths.run_root(required=False)
+    base_dir = (rr / "kit2_pass1") if rr is not None else PASS1
+    map_path = base_dir / ("map.json" if (base_dir / "map.json").exists() else "map_all.json")
     row = next(r for r in read_json(map_path)["rows"] if r["path"] == path)
     if row["kind"] != "checkgrid":
         sys.exit(f"{' > '.join(path)} is a {row['kind']}, not a checkbox grid")
@@ -80,22 +100,24 @@ def open_grid(cam, cycle, model, path):
         raise Failed(f"Right on {path[-1]!r} opened {cam.read().kind} ({title!r}), not its grid")
 
 
-def cell_now(cam, labels: list) -> int | None:
+def cell_now(cam, labels: list, cols: int = COLS) -> int | None:
     keys = [option_key(x) for x in labels]
     sub = option_key(subtitle(cam))
-    return keys.index(sub) if tick(cam) is not None and sub in keys else None
+    cur = tick(cam) if cols == COLS else tick(cam, cols=cols)
+    return keys.index(sub) if cur is not None and sub in keys else None
 
 
-def to_cell(cam, labels: list, k: int):
+def to_cell(cam, labels: list, k: int, cols: int = COLS):
     """To cell k by rows and columns: the subtitle says which cell the cursor is on; Left/Right stay in
     a grid row, Up/Down change rows (Right from a row's last cell does not go on)."""
     for _ in range(12):
-        at = cell_now(cam, labels)
+        at = cell_now(cam, labels) if cols == COLS else cell_now(cam, labels, cols=cols)
         if at is None:
             raise Failed(f"cannot tell which cell the cursor is on (subtitle {subtitle(cam)!r})")
         if at == k:
             return
-        (r, c), (tr, tc) = divmod(at, COLS), divmod(k, COLS)
+        use_cols = getattr(cam.read(), "cols", None) or cols
+        (r, c), (tr, tc) = divmod(at, use_cols), divmod(k, use_cols)
         # along the row first: the last row is short (3 cells), and Down where no cell lies below goes
         # to the buttons
         key, steps = (("right" if tc > c else "left"), abs(tc - c)) if c != tc else (("down" if tr > r else "up"), abs(tr - r))
@@ -116,19 +138,22 @@ def to_ok(cam):
         raise Failed(f"the cursor is not on OK ({word!r}, {cam.frame.path.name})")
 
 
-def visit(cam, link, hdmi, cycle, model, path, labels, cells: list) -> dict:
+def visit(cam, link, hdmi, cycle, model, path, labels, cells: list, cols: int = COLS) -> dict:
     """Flip `cells` in order, OK, download. Returns what the proof record needs."""
     open_grid(cam, cycle, model, path)
     flipped = []
     for k in sorted(cells):
-        to_cell(cam, labels, k)
+        if cols == COLS:
+            to_cell(cam, labels, k)
+        else:
+            to_cell(cam, labels, k, cols=cols)
         from proving.greyed import choice_refused
         why = choice_refused(cam, " > ".join(path), labels[k])     # a grid cell: no reading tells one, so refused
         if why:
             raise Failed(why)
-        before = tick(cam)
+        before = tick(cam) if cols == COLS else tick(cam, cols=cols)
         cam.press("enter")
-        after = tick(cam)
+        after = tick(cam) if cols == COLS else tick(cam, cols=cols)
         if before is None or after is None or after == before:
             raise Failed(f"Enter did not flip {labels[k]!r} ({before} -> {after})")
         flipped.append({"box": k, "label": labels[k], "ticked": after})
@@ -153,25 +178,28 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--row", default="Focus Area Limit", help="the grid row's path, ' > ' between submenus")
     add_scan_argument(ap)
+    add_in_argument(ap)
     ap.add_argument("--context", default=None, help="the state these proofs are made in")
     ap.add_argument("--first", type=int, default=0, help="start at this cell (the cells before it proved already)")
     a = ap.parse_args()
     path = a.row.split(" > ")
     if any(safety.never_open(p) for p in path):
         sys.exit("that row is on the never-open list")
-    labels = labels_of(path)
-    n = len(labels)
-    cycle, model = load_scan(a.scan)
     run = Run("kit2_pass2")
+    scan_dir = in_mode(a.scan, a.in_mode)
+    labels = labels_of(path)
+    cols = grid_cols(path)
+    n = len(labels)
+    cycle, model = load_scan(scan_dir)
     hdmi = eyes_from_config(run)
     with proofs_file(run, a.context) as out, \
             prover_session(run, hdmi, say_start=False, end_why="the settings download after the grid") as s:
         cam, link, start = s.cam, s.link, s.start
         base = camset.read(start)
-        print(f"start file: {start.name}; {n} cells: {labels}", flush=True)
+        print(f"start file: {start.name}; {n} cells ({cols} cols): {labels}", flush=True)
         flipped = []
         for i in range(a.first, n + 1):
-            got = visit(cam, link, hdmi, cycle, model, path, labels, flipped + ([i] if i < n else []))
+            got = visit(cam, link, hdmi, cycle, model, path, labels, flipped + ([i] if i < n else []), cols=cols)
             ch = camset.diff(base, camset.read(got["dat"]))
             label = labels[i] if i < n else "(all back)"
             rec = {"path": path, "kind": "checklist", "index": i, "label": label, "boxes": got["boxes"],

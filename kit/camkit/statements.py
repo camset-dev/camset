@@ -24,15 +24,23 @@ import os
 import sys
 from pathlib import Path
 
-from . import safety
+from . import atomic, safety, start
 
 KINDS = {"cards": ("blank", "withdrawn"), "picture": ("once",)}
 # what a shell an agent started says in its environment (Claude Code's, and the shared AI_AGENT convention): a question
 # asked there is never answered, a pseudo-terminal or not
 AGENT_MARKERS = ("AI_AGENT", "CLAUDECODE")
-CARDS_HOW = ("ask the owner to put in cards that hold nothing they want kept, to leave them in for the whole mapping, "
-             "and to run, in their own terminal, .venv/bin/python kit/tools/owner_statement.py cards (only the owner "
-             "answers its question)")
+
+
+def _cards_how() -> str:
+    return (
+        "ask the owner to put in cards that hold nothing they want kept, to leave them in for the whole mapping, "
+        f"and to run, in their own terminal, {start.kit_command('kit/tools/owner_statement.py', 'cards')} "
+        "(only the owner answers its question)"
+    )
+
+
+CARDS_HOW = _cards_how()
 
 
 def problem(d) -> str:
@@ -71,12 +79,13 @@ def cards_refused(scope) -> str:
     """Why the scope holds no current blank-cards statement (in plain words, with what to do), or "" when its latest
     cards statement says "blank"."""
     got, why = latest(scope, "cards")
+    how = _cards_how()
     if why:
-        return f"{why}: {CARDS_HOW}"
+        return f"{why}: {how}"
     if got is None:
-        return f"the camera's reviewed scope holds no blank-cards statement: {CARDS_HOW}"
+        return f"the camera's reviewed scope holds no blank-cards statement: {how}"
     if got["cards"] != "blank":
-        return f"the owner withdrew the blank-cards statement on {got['date']}: {CARDS_HOW}"
+        return f"the owner withdrew the blank-cards statement on {got['date']}: {how}"
     return ""
 
 
@@ -132,8 +141,5 @@ def add(scope_file: Path, scope: dict, entry: dict) -> Path:
     scope = dict(scope)
     scope["decisions"] = [*(scope.get("decisions") or []), entry]
     scope_file = Path(scope_file)
-    scope_file.parent.mkdir(parents=True, exist_ok=True)
-    part = scope_file.with_name(scope_file.name + ".part")
-    part.write_text(json.dumps(scope, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
-    os.replace(part, scope_file)
+    atomic.atomic_write_text(scope_file, json.dumps(scope, indent=1, ensure_ascii=False) + "\n")
     return scope_file

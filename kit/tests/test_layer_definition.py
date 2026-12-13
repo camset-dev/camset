@@ -623,3 +623,82 @@ def test_cli_refresh_hand_fixes_without_overlay(tmp_path, monkeypatch, capsys):
     assert "grey_rules=1" in out
     written = json.loads(base_p.read_text(encoding="utf-8"))
     assert written["settings"][1]["inactive_when"] == rule
+
+
+def test_layer_applies_all_setting_overrides_and_syncs_atomic_grey_rules_and_refresh_json(tmp_path, monkeypatch, capsys):
+    cam_path = tmp_path / "camera_ILCE-TEST_fw1.00.json"
+    cam_path.write_text(
+        json.dumps({"model": "ILCE-TEST", "section_counts": [100, 50], "tab_colors": {"Shooting": [214, 69, 80]}}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(definitions, "camera_file", lambda _k: cam_path)
+
+    table_data = hand_tables.empty()
+    table_data["SETTING_OVERRIDES"] = {
+        "global:0x0053": {
+            "name": "Picture Profile Fixed",
+            "tab": "Setup",
+            "group": "Color",
+            "range": [0, 10],
+            "unit": "step",
+            "modes": "still image",
+            "note": "Public override note",
+        }
+    }
+    proved_rule = {"record": 0x0053, "name": "Picture Profile Fixed", "values": [1], "unlock": 0, "unlock_label": "Off"}
+    draft_rule = {"record": 0x048f, "name": "Rec. Media", "values": [1], "unlock": 0, "unlock_label": "On"}
+    table_data["GREY_RULES"] = {
+        "global:0x036a": {
+            "name": "Creative Look",
+            "grey_in": ["Movie"],
+            "inactive_rules": [
+                {"all": [proved_rule, draft_rule]},
+            ],
+        },
+        "global:0x0280": {"name": "BlockedByDraft", "inactive_when": proved_rule},
+    }
+    monkeypatch.setattr(hand_tables, "load", lambda _k, evidence=True: hand_tables.Tables(**table_data, HAND_EVIDENCE=None))
+
+    base = _doc(
+        [
+            _setting("global:0x0053", "Picture Profile", [[0, "Off"], [1, "PP1"]], {"values": [0, 1]}),
+            _setting("global:0x036a", "Creative Look", [[0, "ST"]], {"values": [0]}, order=2, grey_in=["Movie"]),
+            _setting("global:0x0280", "BlockedByDraft", [[0, "On"]], {"values": [0]}, order=3, grey_in=["S&Q"]),
+            _setting("global:0x048f", "Rec. Media", [[0, "On"], [1, "Off"]], {"values": [0, 1], "evidence_tier": "unverified"}, order=4),
+        ],
+        provenance={"evidence_tier": "mixed"},
+        tabs=["Shooting", "Setup"],
+    )
+    pub, stats = L.layer(base, base, refresh_only=True)
+    by = {s["key"]: s for s in pub["settings"]}
+    pp = by["global:0x0053"]
+    assert pp["name"] == "Picture Profile Fixed"
+    assert pp["tab"] == "Setup" and pp["group"] == "Color"
+    assert pp["range"] == [0, 10] and pp["unit"] == "step" and pp["modes"] == "still image" and pp["note"] == "Public override note"
+    assert stats["merged"] == 0 and stats["kept_base"] == 4
+    # global:0x036a had mixed proved+draft blockers -> ALL fields of its GREY_RULES fix are skipped atomically, stale grey_in removed
+    assert "inactive_rules" not in by["global:0x036a"] and "grey_in" not in by["global:0x036a"]
+    # global:0x0280 had stale grey_in not in GREY_RULES -> stripped
+    assert "grey_in" not in by["global:0x0280"]
+    assert by["global:0x0280"]["inactive_when"] == proved_rule
+
+    # Missing blocker record in GREY_RULES raises ValueError
+    table_bad = hand_tables.empty()
+    table_bad["GREY_RULES"] = {
+        "global:0x0280": {"name": "GhostBlocker", "inactive_when": {"record": 0x9999, "name": "Ghost", "values": [1], "unlock": 0, "unlock_label": "Off"}},
+    }
+    monkeypatch.setattr(hand_tables, "load", lambda _k, evidence=True: hand_tables.Tables(**table_bad, HAND_EVIDENCE=None))
+    with pytest.raises(ValueError, match="missing blocker record"):
+        L.layer(base, base, refresh_only=True)
+
+    # CLI --refresh-hand-fixes --json outputs clean JSON on stdout with merged == 0
+    monkeypatch.setattr(hand_tables, "load", lambda _k, evidence=True: hand_tables.Tables(**table_data, HAND_EVIDENCE=None))
+    monkeypatch.setattr(L.fromdata, "from_data", lambda d, rebuild=False: (print("noisy fromdata") or d))
+    base_p = tmp_path / "base_json.json"
+    base_p.write_text(json.dumps(base), encoding="utf-8")
+    capsys.readouterr()
+    assert L.main(["--base", str(base_p), "--refresh-hand-fixes", "--json"]) == 0
+    captured = capsys.readouterr()
+    parsed = json.loads(captured.out)
+    assert parsed["merged"] == 0 and parsed["kept_base"] == parsed["total"]
+    assert "noisy fromdata" in captured.err

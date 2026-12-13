@@ -274,13 +274,12 @@ def test_cli_plan_json_write_chain_dry_and_status_file(tmp_path, capsys):
         "filter",
         "focus_last_left",
         "grey_harvest",
-        "grey_sweep",
         "report",
     ]
     assert json.loads(status_plan.read_text(encoding="utf-8"))["mode"] == "plan"
 
-    # Without `crawl` and with no `kit2_pass1/map_all.json`, `pass2`, `axis_walk`, and `grey_sweep` must be skipped
-    # (`grey_harvest` still runs offline because proving stages are scheduled).
+    # Without `crawl` and with no `kit2_pass1/map_all.json`, `pass2` and `axis_walk` skip cleanly (`grey_sweep`
+    # always requires a camera definition; `grey_harvest` still runs offline because proving stages are scheduled).
     plan_no_crawl = unattended.build_plan(cam, run_root, skip=["crawl"])
     assert [s["stage"] for s in plan_no_crawl["selected"]] == [
         "preflight",
@@ -294,7 +293,7 @@ def test_cli_plan_json_write_chain_dry_and_status_file(tmp_path, capsys):
     no_crawl_skipped = {x["stage"]: x["reason"] for x in plan_no_crawl["skipped"]}
     assert "no kit2_pass1/map_all.json" in no_crawl_skipped["pass2"]
     assert "no kit2_pass1/map_all.json" in no_crawl_skipped["axis_walk"]
-    assert "requires camera definition or kit2_pass1/map_all.json" in no_crawl_skipped["grey_sweep"]
+    assert "requires camera definition" in no_crawl_skipped["grey_sweep"]
 
     chain_out = tmp_path / "out" / "unattended.toml"
     status_write = tmp_path / "status_write.json"
@@ -644,7 +643,7 @@ def test_full_allow_toml_validates_and_marks_refused(tmp_path):
                 assert not str(step[field]).startswith("runs/")
 
 
-def test_grey_harvest_and_grey_sweep_stages_flags_and_gating(tmp_path):
+def test_grey_harvest_and_grey_sweep_stages_flags_and_gating(tmp_path, monkeypatch):
     cam = "NEW-CAM_fw1.00"
     run_root = tmp_path / "runs" / cam
     _write_ready_scan(run_root)
@@ -654,11 +653,20 @@ def test_grey_harvest_and_grey_sweep_stages_flags_and_gating(tmp_path):
     assert plan_empty["selected"] == []
     skipped = {s["stage"]: s["reason"] for s in plan_empty["skipped"]}
     assert "no crawl or proof runs yet" in skipped["grey_harvest"]
-    assert "requires camera definition or kit2_pass1/map_all.json" in skipped["grey_sweep"]
+    assert "requires camera definition" in skipped["grey_sweep"]
 
-    # With map_all.json present, no --allow is needed and --eyes osd / --limit forward cleanly
+    # Even with map_all.json present, grey_sweep still skips until a camera definition exists
     (run_root / "kit2_pass1").mkdir(parents=True)
     (run_root / "kit2_pass1" / "map_all.json").write_text('{"rows": []}\n', encoding="utf-8")
+    plan_map_only = unattended.build_plan(cam, run_root, stages=["grey_harvest", "grey_sweep"])
+    skipped_map_only = {s["stage"]: s["reason"] for s in plan_map_only["skipped"]}
+    assert "requires camera definition" in skipped_map_only["grey_sweep"]
+
+    # With a camera definition present, no --allow is needed and --eyes osd / --limit forward cleanly
+    def_dir = tmp_path / "defs"
+    def_dir.mkdir(parents=True)
+    (def_dir / f"{cam}.json").write_text(json.dumps({"settings": []}), encoding="utf-8")
+    monkeypatch.setattr(definitions, "DIR", def_dir)
     plan_osd = unattended.build_plan(
         cam,
         run_root,
@@ -690,12 +698,16 @@ def test_grey_harvest_and_grey_sweep_stages_flags_and_gating(tmp_path):
     assert chain.marks_refused(chain.load(toml_path).get("step", [])) == ""
 
 
-def test_grey_sweep_forwards_safe_allows_and_omits_intelligent_auto(tmp_path):
+def test_grey_sweep_forwards_safe_allows_and_omits_intelligent_auto(tmp_path, monkeypatch):
     cam = "TEST-CAM_fw9.99"
     run_root = tmp_path / "runs" / cam
     _write_ready_scan(run_root)
     (run_root / "kit2_pass1").mkdir(parents=True)
     (run_root / "kit2_pass1" / "map_all.json").write_text('{"rows": []}\n', encoding="utf-8")
+    def_dir = tmp_path / "defs"
+    def_dir.mkdir(parents=True)
+    (def_dir / f"{cam}.json").write_text(json.dumps({"settings": []}), encoding="utf-8")
+    monkeypatch.setattr(definitions, "DIR", def_dir)
 
     plan = unattended.build_plan(
         cam,

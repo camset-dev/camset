@@ -828,7 +828,14 @@ class OsdEyes(OsdSource):
         return super().grab(tag) if save else self.peek()
 
     def settle(self, before, tag="f", expect_change=None, sent_at=None, **kw):
-        return super().settle(before, tag, expect_change)
+        return super().settle(
+            before,
+            tag,
+            expect_change,
+            timeout=kw.get("timeout", 3.0),
+            quiet=kw.get("quiet", 0.2),
+            on=kw.get("on"),
+        )
 
     def close(self):
         pass

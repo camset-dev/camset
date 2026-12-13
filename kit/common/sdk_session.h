@@ -593,7 +593,7 @@ inline bool applyFtpServer(SCRSDK::CrDeviceHandle dev, CallbackWait& wait,
 // pkill.
 inline void releaseFromMacCameraService(std::chrono::milliseconds settle) {
 #ifdef __APPLE__
-    const int ignored = std::system("pkill -KILL ptpcamerad >/dev/null 2>&1");
+    const int ignored = std::system("/usr/bin/pkill -x -KILL ptpcamerad >/dev/null 2>&1");
     (void)ignored;
     std::this_thread::sleep_for(settle);
 #else

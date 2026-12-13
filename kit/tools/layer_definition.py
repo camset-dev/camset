@@ -12,6 +12,7 @@ camera-proved settings from another contributor whose private runs/evidence live
 from __future__ import annotations
 
 import argparse
+import contextlib
 import copy
 import json
 import re
@@ -20,7 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from camkit import ROOT, definitions, grey_rules, standards  # noqa: E402
-from writer import fromdata, hand_tables, labels  # noqa: E402
+from writer import fromdata, hand_evidence, hand_facts, hand_tables, labels  # noqa: E402
 
 DEFINITION_SCHEMA = ROOT / "schemas" / "definition.schema.json"
 _PLACEMENT_FIELDS = ("row", "row_at", "under_option", "row_tab", "row_group", "row_mode", "row_icons")
@@ -91,19 +92,18 @@ def _copy_placement(dst: dict, src: dict) -> bool:
 
 
 def _is_empty_sampled(setting: dict) -> bool:
-    """Return True for a sampled-only stub lacking option values, numeric range, text, or a linear scale."""
+    """Return True for a sampled-only stub lacking option values, numeric range, or text."""
     if setting.get("values") or setting.get("range") or setting.get("text"):
         return False
     p = setting.get("proved")
     if not isinstance(p, dict) or "values" in p:
         return False
-    sampled = p.get("sampled")
-    return isinstance(sampled, dict) and sampled.get("linear") is not True
+    return isinstance(p.get("sampled"), dict)
 
 
 def _is_raw_overlay_name(name: str) -> bool:
     """Return True when `name` looks like an unfixed menu-path or picker-coordinate placeholder."""
-    return " / " in name or bool(_RAW_OVERLAY_COORD.search(name))
+    return " / " in name or " > " in name or bool(_RAW_OVERLAY_COORD.search(name))
 
 
 def _is_clean_base_name(name: str) -> bool:
@@ -149,10 +149,8 @@ def _extract_clause_rules(field: str, val) -> list[dict]:
     return []
 
 
-def _apply_hand_grey_fixes(settings: list[dict], grey_rules_tbl: dict, stats: dict) -> None:
-    """Apply `GREY_RULES` grey rules only when both target setting and all referenced blockers are camera-proved."""
-    if not grey_rules_tbl:
-        return
+def _sync_proved_grey_rules(settings: list[dict], grey_rules_tbl: dict, stats: dict) -> None:
+    """Sync grey rules onto camera-proved settings atomically and prune stale Draft grey rules."""
     by_slot: dict[tuple[int, int | None], list[dict]] = {}
     for s in settings:
         slot = grey_rules._slot_from_setting(s)
@@ -162,12 +160,12 @@ def _apply_hand_grey_fixes(settings: list[dict], grey_rules_tbl: dict, stats: di
     for s in settings:
         key = s.get("key")
         fix = grey_rules_tbl.get(key)
-        if not isinstance(fix, dict):
-            continue
-        grey_keys = [f for f in _GREY_FIX_FIELDS if f in fix]
-        if not grey_keys:
-            continue
+        grey_keys = [f for f in _GREY_FIX_FIELDS if isinstance(fix, dict) and f in fix]
         if not is_camera_proved(s, None):
+            for gf in (*grey_rules.FIELDS, "inactive_when"):
+                if gf in s:
+                    s.pop(gf, None)
+                    stats["grey_rules_applied"] += 1
             for f in grey_keys:
                 stats["skipped_unverified_grey_rules"].append({
                     "key": key,
@@ -175,48 +173,80 @@ def _apply_hand_grey_fixes(settings: list[dict], grey_rules_tbl: dict, stats: di
                     "reason": "target is unverified",
                 })
             continue
-        for f in grey_keys:
-            val = fix[f]
-            if val is None:
-                if f in s:
-                    s.pop(f, None)
-                    stats["grey_rules_applied"] += 1
-                continue
-            if f != "grey_in":
-                unproved_blocker = None
+
+        unproved_blocker = None
+        if isinstance(fix, dict):
+            for f in grey_keys:
+                val = fix[f]
+                if val is None or f == "grey_in":
+                    continue
                 for r in _extract_clause_rules(f, val):
                     rec = r.get("record")
                     idx = r.get("index") if grey_rules._is_int(r.get("index")) else None
                     if not grey_rules._is_int(rec):
-                        unproved_blocker = rec
-                        break
+                        raise ValueError(f"GREY_RULES[{key!r}].{f} has invalid blocker record {rec!r}")
                     hits = by_slot.get((rec, idx), [])
-                    if not hits or not any(is_camera_proved(b, None) for b in hits):
+                    if not hits:
+                        slot_s = f"0x{rec:04x}[{idx}]" if idx is not None else f"0x{rec:04x}"
+                        raise ValueError(f"GREY_RULES[{key!r}].{f} references missing blocker record {slot_s}")
+                    if not any(is_camera_proved(b, None) for b in hits):
                         unproved_blocker = rec
                         break
                 if unproved_blocker is not None:
-                    stats["skipped_unverified_grey_rules"].append({
-                        "key": key,
-                        "field": f,
-                        "blocker_record": unproved_blocker,
-                        "reason": "blocker missing or unverified",
-                    })
-                    continue
-            if s.get(f) != val:
-                s[f] = copy.deepcopy(val)
+                    break
+
+        skip_all = unproved_blocker is not None
+        if skip_all:
+            for f in grey_keys:
+                stats["skipped_unverified_grey_rules"].append({
+                    "key": key,
+                    "field": f,
+                    "blocker_record": unproved_blocker,
+                    "reason": "blocker missing or unverified",
+                })
+        else:
+            for f in grey_keys:
+                val = fix[f]
+                if val is None:
+                    if f in s:
+                        s.pop(f, None)
+                        stats["grey_rules_applied"] += 1
+                elif s.get(f) != val:
+                    s[f] = copy.deepcopy(val)
+                    stats["grey_rules_applied"] += 1
+
+        for f in grey_rules.FIELDS:
+            if (not isinstance(fix, dict) or skip_all or f not in fix) and f in s:
+                s.pop(f, None)
                 stats["grey_rules_applied"] += 1
+
+        if skip_all and isinstance(fix, dict) and "inactive_when" in fix and "inactive_when" in s:
+            s.pop("inactive_when", None)
+            stats["grey_rules_applied"] += 1
+
+        iw = s.get("inactive_when")
+        if isinstance(iw, dict):
+            rec = iw.get("record")
+            idx = iw.get("index") if grey_rules._is_int(iw.get("index")) else None
+            if grey_rules._is_int(rec):
+                hits = by_slot.get((rec, idx), [])
+                if hits and not any(is_camera_proved(b, None) for b in hits):
+                    s.pop("inactive_when", None)
+                    stats["grey_rules_applied"] += 1
 
 
 def _apply_hand_record_fixes(setting: dict, setting_overrides: dict) -> int:
-    """Apply public `SETTING_OVERRIDES` `tab` and `group` overrides to a camera-proved setting in place."""
+    """Apply public `SETTING_OVERRIDES` fields to a camera-proved setting in place."""
     fix = setting_overrides.get(setting.get("key"))
     if not isinstance(fix, dict):
         return 0
     changed = 0
-    for field in ("tab", "group"):
-        val = fix.get(field)
-        if isinstance(val, str) and val and setting.get(field) != val:
-            setting[field] = val
+    for field in ("name", "tab", "group", "range", "unit", "modes", "note"):
+        if field not in fix:
+            continue
+        val = fix[field]
+        if val is not None and setting.get(field) != val:
+            setting[field] = copy.deepcopy(val)
             changed += 1
     return changed
 
@@ -224,6 +254,8 @@ def _apply_hand_record_fixes(setting: dict, setting_overrides: dict) -> int:
 def _promote_setting(base_s: dict, ov_s: dict, base_tabs: list[str], stats: dict) -> dict:
     """Promote unverified `base_s` with camera-proved `ov_s`, keeping base placement, tab/group, and clean names."""
     out = _strip_camera_tier(ov_s)
+    for f in grey_rules.FIELDS:
+        out.pop(f, None)
     if _copy_placement(out, base_s):
         stats["preserved_placement"] += 1
 
@@ -244,6 +276,33 @@ def _promote_setting(base_s: dict, ov_s: dict, base_tabs: list[str], stats: dict
             out["group"] = base_s["group"]
         out["name"] = base_name
         stats["preserved_names"].append({"key": out["key"], "base": base_name, "overlay": ov_s.get("name")})
+
+    for meta_f in (
+        "option_tree", "range", "step", "unit", "shown_as", "frame",
+        "copies", "copy_of", "copy_for", "at_most", "at_least", "screen", "pane", "video_system_values",
+    ):
+        if meta_f not in out and meta_f in base_s:
+            out[meta_f] = copy.deepcopy(base_s[meta_f])
+
+    ov_proved_codes = list((ov_s.get("proved") or {}).get("values") or ())
+    if not out.get("values") and not ov_proved_codes and out.get("range") == [0, 32767] and base_s.get("values"):
+        out["values"] = copy.deepcopy(base_s["values"])
+        out.pop("range", None)
+    elif out.get("values") and base_s.get("values") and len(base_s["values"]) <= 20:
+        ov_vals = list(out["values"])
+        ov_codes = {v for v, _ in ov_vals}
+        ov_labels = {lab.strip().lower() for _, lab in ov_vals if isinstance(lab, str)}
+        merged_vals = list(ov_vals)
+        for v, b_lab in base_s["values"]:
+            if v in ov_codes or not isinstance(b_lab, str):
+                continue
+            cleaned = b_lab.strip()
+            if cleaned and cleaned != "-" and cleaned.lower() not in ov_labels:
+                merged_vals.append([v, b_lab])
+                ov_codes.add(v)
+                ov_labels.add(cleaned.lower())
+        if len(merged_vals) > len(ov_vals):
+            out["values"] = [[v, lab] for v, lab in sorted(merged_vals, key=lambda kv: labels.value_order(kv[0]))]
 
     return out
 
@@ -274,8 +333,13 @@ def _merge_setting(base_s: dict, ov_s: dict, stats: dict) -> dict:
     out = _strip_camera_tier(base_s)
 
     _copy_placement(out, ov_s)
-    if "option_tree" not in out and "option_tree" in ov_s:
-        out["option_tree"] = copy.deepcopy(ov_s["option_tree"])
+    for meta_f in (
+        "option_tree", "range", "step", "unit", "shown_as", "frame",
+        "copies", "copy_of", "copy_for", "keeps_apart",
+        "at_most", "at_least", "screen", "pane",
+    ):
+        if meta_f not in out and meta_f in ov_s:
+            out[meta_f] = copy.deepcopy(ov_s[meta_f])
 
     base_vals = list(out.get("values") or [])
     ov_vals = list(ov_s.get("values") or [])
@@ -309,17 +373,113 @@ def _merge_setting(base_s: dict, ov_s: dict, stats: dict) -> dict:
 
     base_proved_vals = set((base_s.get("proved") or {}).get("values") or ())
     ov_proved_vals = set((ov_s.get("proved") or {}).get("values") or ())
-    newly_proved = ov_proved_vals - base_proved_vals
-    if "not_offered" in out and newly_proved:
-        kept_marks = [copy.deepcopy(m) for m in out["not_offered"] if m.get("value") not in newly_proved]
-        if kept_marks:
-            out["not_offered"] = kept_marks
-        else:
-            out.pop("not_offered", None)
+    all_proved_vals = base_proved_vals | ov_proved_vals
+    newly_by_ov = ov_proved_vals - base_proved_vals
+    newly_by_base = base_proved_vals - ov_proved_vals
+    combined_marks = []
+    seen_mark_vals = set()
+    for m, drop_vals in (
+        *((m, newly_by_ov) for m in (out.get("not_offered") or ())),
+        *((m, newly_by_base) for m in (ov_s.get("not_offered") or ())),
+    ):
+        if not isinstance(m, dict):
+            continue
+        mv = m.get("value")
+        m_key = json.dumps(mv, sort_keys=True)
+        if (mv in drop_vals and not m.get("held")) or m_key in seen_mark_vals:
+            continue
+        seen_mark_vals.add(m_key)
+        m_clean = copy.deepcopy(m)
+        m_clean.pop("evidence", None)
+        combined_marks.append(m_clean)
+    if combined_marks:
+        out["not_offered"] = combined_marks
+    else:
+        out.pop("not_offered", None)
 
+    ur = out.get("unproved_reason") or ov_s.get("unproved_reason")
+    listed_vals = {v for v, _ in out.get("values") or () if not isinstance(v, (list, dict))}
+    has_unproved_vals = bool(listed_vals - all_proved_vals) if listed_vals else (not all_proved_vals)
     out.pop("unproved_reason", None)
+    if isinstance(ur, dict) and ur.get("kind") == "state" and has_unproved_vals:
+        out["unproved_reason"] = {"kind": "state", "why": ur["why"]}
     out.pop("unproved_sets", None)
     return out
+
+
+def _enforce_relational_integrity(doc: dict, *, all_input_keys: set[str] | None = None) -> None:
+    """Repair or prune any dangling `copies`/`copy_of`, `screen`/`pane`, `at_most`/`at_least`, or `keeps_apart`."""
+    settings = doc.get("settings") or []
+    by_key = {s["key"]: s for s in settings if isinstance(s, dict) and "key" in s}
+    real_doc = len(settings) >= 20
+    known_keys = set(by_key) | (all_input_keys or set())
+
+    for s in settings:
+        k = s.get("key")
+        if "copies" in s:
+            kept = [
+                c for c in (s.get("copies") or ())
+                if (c in by_key and by_key[c].get("copy_of") == k)
+                or (not real_doc and c not in known_keys)
+            ]
+            if kept:
+                s["copies"] = kept
+            else:
+                s.pop("copies", None)
+        co = s.get("copy_of")
+        if co is not None:
+            if co in by_key:
+                if k not in (by_key[co].get("copies") or ()):
+                    s.pop("copy_of", None)
+                    s.pop("copy_for", None)
+            elif real_doc or co in known_keys:
+                s.pop("copy_of", None)
+                s.pop("copy_for", None)
+
+    for s in settings:
+        k = s.get("key")
+        am = s.get("at_most")
+        if isinstance(am, dict):
+            up_k = am.get("setting")
+            if up_k in by_key:
+                up = by_key[up_k]
+                if not isinstance(up.get("at_least"), dict) or up["at_least"].get("setting") != k:
+                    s.pop("at_most", None)
+            elif real_doc or up_k in known_keys:
+                s.pop("at_most", None)
+        al = s.get("at_least")
+        if isinstance(al, dict):
+            lo_k = al.get("setting")
+            if lo_k in by_key:
+                lo = by_key[lo_k]
+                if not isinstance(lo.get("at_most"), dict) or lo["at_most"].get("setting") != k:
+                    s.pop("at_least", None)
+            elif real_doc or lo_k in known_keys:
+                s.pop("at_least", None)
+
+    screen_masters = {
+        (tuple(m["row"]), m.get("row_mode"))
+        for m in settings
+        if m.get("screen") is True and m.get("row")
+    }
+    for s in settings:
+        if "pane" in s:
+            r = tuple(s.get("row") or ())
+            rm = s.get("row_mode")
+            if not r or ((r, rm) not in screen_masters and (r, None) not in screen_masters):
+                s.pop("pane", None)
+
+    for s in settings:
+        ka = s.get("keeps_apart")
+        if isinstance(ka, list):
+            kept_ka = [
+                e for e in ka
+                if isinstance(e, dict) and e.get("setting") in by_key and bool(by_key[e["setting"]].get("copies"))
+            ]
+            if kept_ka:
+                s["keeps_apart"] = kept_ka
+            else:
+                s.pop("keeps_apart", None)
 
 
 def _with_provenance(doc: dict, base_prov: dict | None, tier: str | None) -> dict:
@@ -327,6 +487,9 @@ def _with_provenance(doc: dict, base_prov: dict | None, tier: str | None) -> dic
         return {k: v for k, v in doc.items() if k != "provenance"}
     prov = copy.deepcopy(base_prov) if isinstance(base_prov, dict) else {}
     prov["evidence_tier"] = tier
+    if tier != "unverified":
+        prov.pop("bundle_sha256", None)
+        prov.pop("bundle_sri", None)
     out = {}
     placed = False
     for k, v in doc.items():
@@ -341,23 +504,35 @@ def _with_provenance(doc: dict, base_prov: dict | None, tier: str | None) -> dic
     return out
 
 
-def layer(base_doc: dict, overlay_doc: dict, *, apply_hand_fixes: bool = True) -> tuple[dict, dict]:
+def layer(
+    base_doc: dict,
+    overlay_doc: dict,
+    *,
+    apply_hand_fixes: bool = True,
+    refresh_only: bool = False,
+    quiet: bool = False,
+) -> tuple[dict, dict]:
     """Layer camera-proved settings from `overlay_doc` onto `base_doc` and return `(public_doc, stats)`."""
     base_pub, _ = definitions.split(copy.deepcopy(base_doc))
     ov_pub, _ = definitions.split(copy.deepcopy(overlay_doc))
     model, firmware, _sig = _check_compatible(base_pub, ov_pub)
 
     camera_key = f"{model}_fw{firmware}"
+    has_camera_file = definitions.camera_file(camera_key).exists()
     label_fixes: dict = {}
     value_fixes: dict = {}
     setting_overrides: dict = {}
     grey_rules_tbl: dict = {}
-    if apply_hand_fixes and definitions.camera_file(camera_key).exists():
+    unproved_tbl: dict = {}
+    hand_ev_loaded = None
+    if apply_hand_fixes and has_camera_file:
         tables = hand_tables.load(camera_key, evidence=False)
         label_fixes = dict(tables.LABEL_FIXES)
         value_fixes = dict(tables.VALUE_FIXES)
         setting_overrides = dict(tables.SETTING_OVERRIDES)
         grey_rules_tbl = dict(tables.GREY_RULES)
+        unproved_tbl = dict(getattr(tables, "UNPROVED", None) or {})
+        hand_ev_loaded = getattr(tables, "HAND_EVIDENCE", None)
 
     base_tier = _tier(base_pub)
     ov_tier = _tier(ov_pub)
@@ -393,6 +568,15 @@ def layer(base_doc: dict, overlay_doc: dict, *, apply_hand_fixes: bool = True) -
         base_proved = is_camera_proved(base_s, base_tier)
         ov_proved = ov_s is not None and is_camera_proved(ov_s, ov_tier)
 
+        if refresh_only:
+            s_out = _strip_camera_tier(base_s) if base_proved else _tag_unverified(base_s, base_tier)
+            if base_proved:
+                stats["label_fixes_applied"] += len(_apply_hand_label_fixes(s_out, label_fixes, value_fixes))
+                _apply_hand_record_fixes(s_out, setting_overrides)
+            merged_settings.append(s_out)
+            stats["kept_base"] += 1
+            continue
+
         if ov_proved and _is_empty_sampled(ov_s):
             s_out = _strip_camera_tier(base_s) if base_proved else _tag_unverified(base_s, base_tier)
             if base_proved:
@@ -427,18 +611,19 @@ def layer(base_doc: dict, overlay_doc: dict, *, apply_hand_fixes: bool = True) -
             merged_settings.append(s_out)
             stats["merged"] += 1
 
-    for ov_s in ov_pub.get("settings") or ():
-        key = ov_s["key"]
-        if key not in seen_keys and is_camera_proved(ov_s, ov_tier):
-            seen_keys.add(key)
-            if _is_empty_sampled(ov_s):
-                stats["skipped_empty_sampled"].append(key)
-                continue
-            s_out = _strip_camera_tier(ov_s)
-            stats["label_fixes_applied"] += len(_apply_hand_label_fixes(s_out, label_fixes, value_fixes))
-            _apply_hand_record_fixes(s_out, setting_overrides)
-            merged_settings.append(s_out)
-            stats["added"] += 1
+    if not refresh_only:
+        for ov_s in ov_pub.get("settings") or ():
+            key = ov_s["key"]
+            if key not in seen_keys and is_camera_proved(ov_s, ov_tier):
+                seen_keys.add(key)
+                if _is_empty_sampled(ov_s):
+                    stats["skipped_empty_sampled"].append(key)
+                    continue
+                s_out = _strip_camera_tier(ov_s)
+                stats["label_fixes_applied"] += len(_apply_hand_label_fixes(s_out, label_fixes, value_fixes))
+                _apply_hand_record_fixes(s_out, setting_overrides)
+                merged_settings.append(s_out)
+                stats["added"] += 1
 
     has_proved = any(is_camera_proved(s, None) for s in merged_settings)
     has_unverified = any((s.get("proved") or {}).get("evidence_tier") == "unverified" for s in merged_settings)
@@ -458,12 +643,48 @@ def layer(base_doc: dict, overlay_doc: dict, *, apply_hand_fixes: bool = True) -
         merged["tabs"] = merged_tabs
     merged["settings"] = merged_settings
     merged = _with_provenance(merged, base_pub.get("provenance"), final_tier)
-    if apply_hand_fixes and grey_rules_tbl:
-        _apply_hand_grey_fixes(merged["settings"], grey_rules_tbl, stats)
+    if apply_hand_fixes and has_camera_file:
+        if unproved_tbl:
+            for s_out in merged["settings"]:
+                k = s_out.get("key")
+                if not is_camera_proved(s_out, None) or s_out.get("unproved_reason"):
+                    continue
+                entry = unproved_tbl.get(k)
+                if not (isinstance(entry, (tuple, list)) and len(entry) >= 3 and entry[0] == "state"):
+                    continue
+                p_vals = set((s_out.get("proved") or {}).get("values") or ())
+                listed_vals = {v for v, _ in s_out.get("values") or () if not isinstance(v, (list, dict))}
+                if (bool(listed_vals - p_vals) if listed_vals else (not p_vals)):
+                    s_out["unproved_reason"] = {"kind": "state", "why": entry[2]}
+        _sync_proved_grey_rules(merged["settings"], grey_rules_tbl, stats)
+        active_grey_keys = {
+            s["key"]
+            for s in merged["settings"]
+            if is_camera_proved(s, None) and ("grey_in" in s or "inactive_if" in s)
+        }
+        unbacked = hand_facts.unbacked_grey_rules(
+            grey_rules_tbl, base_pub, ov_pub, active_keys=active_grey_keys
+        )
+        if unbacked:
+            if hand_ev_loaded is not None:
+                ev_tables = {"GREY_RULES": grey_rules_tbl}
+            else:
+                ev_doc, _ = hand_evidence.read_doc(camera_key)
+                ev_tables = (ev_doc or {}).get("tables") or {}
+            gaps = hand_facts.grey_look_gaps(unbacked, ev_tables, hand_facts.camera_modes(camera_key))
+            if gaps:
+                raise ValueError(hand_facts.grey_look_stop(camera_key, gaps))
 
+    all_input_keys = {s["key"] for s in base_pub.get("settings") or () if "key" in s} | set(ov_by_key)
+    _enforce_relational_integrity(merged, all_input_keys=all_input_keys)
     camera_key = definitions.key(merged)
     if definitions.camera_file(camera_key).exists():
-        merged = fromdata.from_data(merged, rebuild=False)
+        if quiet:
+            with contextlib.redirect_stdout(sys.stderr):
+                merged = fromdata.from_data(merged, rebuild=False)
+        else:
+            merged = fromdata.from_data(merged, rebuild=False)
+        _enforce_relational_integrity(merged, all_input_keys=all_input_keys)
     pub, _ = definitions.split(merged)
 
     leaks = definitions.evidence_in_public(pub)
@@ -502,11 +723,16 @@ def main(argv: list[str] | None = None) -> int:
 
     base_doc = json.loads(args.base.read_text(encoding="utf-8"))
     ov_doc = json.loads(args.overlay.read_text(encoding="utf-8")) if args.overlay else base_doc
-    pub, stats = layer(base_doc, ov_doc)
+    pub, stats = layer(
+        base_doc,
+        ov_doc,
+        refresh_only=bool(args.refresh_hand_fixes and args.overlay is None),
+        quiet=bool(args.json),
+    )
 
     if args.write:
         out_path = args.out or args.base
-        definitions._dump(out_path, definitions.public_text(pub))
+        definitions.write(out_path, definitions.with_evidence(pub, out_path))
 
     if args.json:
         print(json.dumps(stats, indent=2, ensure_ascii=False))

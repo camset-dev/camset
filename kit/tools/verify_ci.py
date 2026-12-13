@@ -157,11 +157,37 @@ def schema_commands(python_exe: str, root: Path = ROOT) -> list[list[str]]:
 
 
 def cpp_commands(out_dir: Path) -> list[list[str]]:
-    """Build C++ compile+run commands matching kit-ci.yml on POSIX; empty if compiler is unavailable on Windows."""
+    """Build C++ compile+run commands for POSIX (with ASan/UBSan) or Windows (clang++/cl when available)."""
     if os.name == "nt":
+        out_dir.mkdir(parents=True, exist_ok=True)
+        libs = ["iphlpapi", "ws2_32", "shell32", "advapi32"]
+        clang = shutil.which("clang++")
+        if clang:
+            cmds: list[list[str]] = []
+            for target in CPP_TESTS:
+                exe = str(out_dir / f"{target}.exe")
+                cmds.append([
+                    clang, "-std=c++17", "-Wall", "-Wextra", "-Werror",
+                    "-I", "kit/common", f"kit/common/{target}.cpp",
+                    *[f"-l{lib}" for lib in libs], "-o", exe,
+                ])
+                cmds.append([exe])
+            return cmds
+        cl = shutil.which("cl")
+        if cl:
+            cmds = []
+            for target in CPP_TESTS:
+                exe = str(out_dir / f"{target}.exe")
+                cmds.append([
+                    cl, "/nologo", "/std:c++17", "/EHsc", "/W4", "/WX",
+                    "/I", "kit/common", f"kit/common/{target}.cpp",
+                    *[f"{lib}.lib" for lib in libs], f"/Fe:{exe}",
+                ])
+                cmds.append([exe])
+            return cmds
         return []
     compiler = "clang++" if sys.platform == "darwin" else (shutil.which("c++") or "g++")
-    cmds: list[list[str]] = []
+    cmds = []
     for target in CPP_TESTS:
         exe = str(out_dir / target)
         cmds.append([

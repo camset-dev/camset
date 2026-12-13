@@ -91,6 +91,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -295,15 +296,16 @@ def _may_open_matches(text: str, safe_may: list, values=None, labels=None) -> bo
 
 def open_refused(lit: str, may_open=frozenset(), network=frozenset(), screens: bool = False, values=None,
                  readings=None, labels=None, look: bool = False, row=None, *,
-                 usb: bool = False, connection: str | None = None, allow_audio: bool = False) -> str:
+                 usb: bool = False, connection: str | None = None, allow_audio: bool = False,
+                 group: str | None = None) -> str:
     """Why a press may not open the lit row, or "": checks active transport conflicts (`link_refused`), never-open
     words (`safety.never_open`), network decisions (`network_lifted`), opposite-transport lifts (`transport_lifted`),
     audio-output lifts (`allow_audio` via `audio_row`, never Screen Reader), look laps, and explicit `may_open`."""
     judged = safety.row_judged(lit, values, labels)
     mode = safety._conn_mode(usb=usb, connection=connection)
     if mode == "usb" or (mode == "lan" and not look and not network):
-        link_why = next((w for w in (safety.link_refused(j, usb=usb, connection=connection) for j in (lit, *judged))
-                         if w), None)
+        link_why = next((w for w in (safety.link_refused(j, usb=usb, connection=connection, group=group)
+                                     for j in (lit, *judged)) if w), None)
         if link_why:
             return f"the lit row {lit.strip()!r} is never opened ({link_why})"
     seen, first = bar_is_row(judged, row) if look else (False, False)
@@ -904,6 +906,50 @@ def notice_read(image, path) -> tuple:
     return lines, box, (ocr.text_in(lines, box) if box else "")
 
 
+def _stacked_button_above(image, box, lines=None) -> bool:
+    """Whether an unlit rectangular button (pill or border outline) is stacked directly above the lit `box`."""
+    if not isinstance(image, np.ndarray) or image.ndim < 3 or image.shape[:2] != (480, 640):
+        return False
+    if box is None or len(box) != 4:
+        return False
+    x0, y0, x1, y1 = int(box[0]), int(box[1]), int(box[2]), int(box[3])
+    bw, bh = x1 - x0, y1 - y0
+    if bw < 60 or bh < 22 or y0 < bh + 6 or x0 < 0 or x1 > 640:
+        return False
+    lum = image.mean(axis=2).astype(np.float32)
+    outer_cols = list(range(max(0, x0 - 12), max(0, x0 - 2))) + list(range(min(640, x1 + 2), min(640, x1 + 12)))
+    if not outer_cols:
+        return False
+    gap_max = max(24, int(0.8 * bh))
+    for by1 in range(max(bh + 2, y0 - gap_max), y0 - 2, 2):
+        by0 = by1 - bh
+        if by0 < 2:
+            continue
+        if lines:
+            band_text = ocr.text_in(lines, (x0, by0 - 4, x1, by1 + 4))
+            if re.search(r"don.?t\s*show|do\s*not\s*show", band_text, re.I):
+                continue
+        bg = float(np.median(lum[by0:by1, outer_cols]))
+        # 1. Solid filled unlit pill contrasting against outer background and cleanly separated at top/bottom
+        inner_mid = float(np.median(lum[by0 + 5:by1 - 5, x0 + 6:x1 - 6]))
+        if abs(inner_mid - bg) >= 18.0:
+            row_fill = np.mean(np.abs(lum[by0 + 5:by1 - 5, x0 + 6:x1 - 6] - bg) >= 15.0, axis=1)
+            above_gap = abs(float(np.median(lum[max(0, by0 - 4):by0 - 1, x0 + 6:x1 - 6])) - bg) < 12.0
+            below_gap = abs(float(np.median(lum[by1 + 1:min(480, by1 + 4), x0 + 6:x1 - 6])) - bg) < 12.0
+            if float(np.mean(row_fill >= 0.70)) >= 0.65 and above_gap and below_gap:
+                return True
+        # 2. Hollow outlined button matching [x0..x1] x [by0..by1]
+        inner_ref = float(np.median(lum[by0 + 6:by1 - 6, x0 + 6:x1 - 6]))
+        top_cov = float(np.max(np.mean(np.abs(lum[by0 - 1:by0 + 3, x0 + 6:x1 - 6] - inner_ref) >= 20.0, axis=1)))
+        bot_cov = float(np.max(np.mean(np.abs(lum[by1 - 2:by1 + 2, x0 + 6:x1 - 6] - inner_ref) >= 20.0, axis=1)))
+        if top_cov >= 0.70 and bot_cov >= 0.70:
+            left_cov = float(np.max(np.mean(np.abs(lum[by0 + 4:by1 - 4, max(0, x0 - 1):min(640, x0 + 3)] - bg) >= 20.0, axis=0)))
+            right_cov = float(np.max(np.mean(np.abs(lum[by0 + 4:by1 - 4, max(0, x1 - 2):min(640, x1 + 2)] - bg) >= 20.0, axis=0)))
+            if left_cov >= 0.60 and right_cov >= 0.60:
+                return True
+    return False
+
+
 def lone_of(image, path) -> str:
     """safety.lone_ok on the notice at `path` (its picture `image`): why its lit button is not plainly its only one, or
     "" (notice_read); a notice that cannot be read is no lone OK."""
@@ -911,7 +957,12 @@ def lone_of(image, path) -> str:
         lines, box, lit = notice_read(image, path)
     except Exception as e:
         return f"it cannot be read ({type(e).__name__})"
-    return safety.lone_ok(lit, [(ln.text, ln.x, ln.y, ln.w, ln.h) for ln in lines], box)
+    why = safety.lone_ok(lit, [(ln.text, ln.x, ln.y, ln.w, ln.h) for ln in lines], box)
+    if why:
+        return why
+    if _stacked_button_above(image, box, lines):
+        return "an unlit button appears stacked directly above the lit button"
+    return ""
 
 
 def menu_refused_enter(kind, image, path) -> str:
@@ -1250,6 +1301,13 @@ class LiveCamera:
         so the walkers, drive.py and the link see the playback view, never the shooting screen."""
         s = screen.read(f)
         s.kind = kind_seen(getattr(self, "link", None), f, s)
+        if s.kind in ("menu", "submenu", "tiles", "dialog", "list", "sidelist", "checklist", "picker", "fields",
+                      "panel", "table", "notice", "playback"):
+            self._in_live_shooting = False
+        elif s.kind == "shooting":
+            self._in_live_shooting = True
+        elif not hasattr(self, "_in_live_shooting"):
+            self._in_live_shooting = False
         return s
 
     def _fresh(self, key: str):
@@ -1363,8 +1421,9 @@ class LiveCamera:
             lit = lit_text(self.frame.image, self.frame.path)
             if not lit.strip() and lit_box(self.frame.image) is not None:
                 lit = self.lit_by_reader(key, known)    # a bar OCR read nothing in: the reader names it, or no press
+            row_group = row.get("group") if isinstance(row, dict) else None
             why = open_refused(lit, self.may_open, network, screens, values, readings, getattr(self, "labels", None),
-                               look, row, usb=usb_link, connection=conn, allow_audio=allow_audio)
+                               look, row, usb=usb_link, connection=conn, allow_audio=allow_audio, group=row_group)
             if not why and held is not None:
                 # the look before Right judged another frame: the caller's bar is judged too, so a key word a long
                 # label scrolled off one reading never lets a never-open row open on the other alone (the review of
@@ -1373,7 +1432,7 @@ class LiveCamera:
                 if was.strip():
                     why = open_refused(was, self.may_open, network, screens, values, readings,
                                        getattr(self, "labels", None), look, row, usb=usb_link, connection=conn,
-                                       allow_audio=allow_audio)
+                                       allow_audio=allow_audio, group=row_group)
                     if not why and safety.secret_screen_row(was):
                         secret_lit = was
             if not why and safety.secret_screen_row(lit):
@@ -2292,8 +2351,11 @@ class LiveCamera:
         about too), which the camera's own picture of it decides (osd_kind): judged as the shooting screen when that reads as one (decision 21); Refused, for every key but MENU, when that
         picture cannot be read either, since a key pressed unseen may land on the shooting screen. Only ever adds a
         refusal: any other reading of the picture keeps the screen read last."""
-        if safety.canonical_input(key) in safety.SHOOTING_FREE or getattr(self.screen, "kind", None) != "unknown" \
-                or not dark(self.frame):
+        if safety.canonical_input(key) in safety.SHOOTING_FREE or getattr(self.screen, "kind", None) != "unknown":
+            return self.screen
+        if not dark(self.frame):
+            if getattr(self, "_in_live_shooting", False):
+                return SimpleNamespace(kind="unknown", live_shooting=True)
             return self.screen
         kind = self.osd_seen()
         self.run.log("black_frame_osd", key=key, frame=self.frame.path.name, osd=kind or None)

@@ -170,7 +170,7 @@ def closed_row(page: dict, row: dict, network=frozenset(), look: bool = False, s
     label = row.get("label") or ""
     mode = safety._conn_mode(usb=usb, connection=connection)
     if mode == "usb" or (mode == "lan" and not look and not network):
-        link_why = safety.link_refused(label, usb=usb, connection=connection)
+        link_why = safety.link_refused(label, usb=usb, connection=connection, group=_group(page))
         if link_why:
             return link_why, None
     if not look and safety.transport_lifted(label, usb=usb, connection=connection):

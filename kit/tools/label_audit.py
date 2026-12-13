@@ -83,7 +83,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import proof_report as p2  # noqa: E402
 import reader_census as rc  # noqa: E402
-from camkit import definitions, paths, reading, row_names, runs, vlm  # noqa: E402
+from camkit import atomic, definitions, paths, reading, row_names, runs, vlm  # noqa: E402
 from writer.proofs import NAME_SOURCES, mixed, reader_source  # noqa: E402
 
 SOURCES = ("one reader", "vision model")                       # --sources' default
@@ -722,13 +722,8 @@ def write_ledger(root: Path, lines: list, read: set, current: dict) -> tuple:
     f.parent.mkdir(parents=True, exist_ok=True)
     if os.name == "posix":
         os.chmod(f.parent, runs.PRIVATE_DIR)
-    part = f.with_name(f.name + ".part")
-    fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, runs.PRIVATE_FILE)
-    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as out:
-        out.writelines(json.dumps(d, ensure_ascii=False) + "\n" for d in sorted([*kept, *lines], key=order))
-    if os.name == "posix":
-        os.chmod(part, runs.PRIVATE_FILE)
-    part.replace(f)
+    payload = "".join(json.dumps(d, ensure_ascii=False) + "\n" for d in sorted([*kept, *lines], key=order))
+    atomic.atomic_write_text(f, payload, mode=runs.PRIVATE_FILE if os.name == "posix" else None)
     return f, len(kept)
 
 
