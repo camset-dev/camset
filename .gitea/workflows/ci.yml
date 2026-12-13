@@ -53,6 +53,7 @@ jobs:
             -e CARGO_HOME=/cache/cargo \
             -e CARGO_TARGET_DIR=/cache/target \
             -e CAMSET_EDITOR_BIN=/cache/target/release/camset_editor \
+            -e CAMSET_DEFINITIONS_DIR="$PWD/editor/definitions" \
             -e HOME=/tmp/ci-home \
             -e REQ_HASH="$req_hash" \
             camset-ci-ubuntu:24.04 \
@@ -105,16 +106,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Prepare cached Python environment (hash-locked)
         run: |
           base="${CAMSET_CI_DIR:-$HOME/.cache/camset-ci}"
           venv="$base/macos-venv"
-          mkdir -p "$venv"
-          req_hash=$(cat kit/requirements.txt kit/requirements-rapidocr.txt | shasum -a 256 | awk '{print $1}')
+          py=""
+          for cand in python3.14 python3.13 python3.12 python3; do
+            if command -v "$cand" >/dev/null 2>&1; then
+              py="$cand"
+              break
+            fi
+          done
+          req_hash=$({ "$py" --version; cat kit/requirements.txt kit/requirements-rapidocr.txt; } | shasum -a 256 | awk '{print $1}')
           if [ ! -x "$venv/bin/python" ] || [ "$(cat "$venv/.req-hash" 2>/dev/null || true)" != "$req_hash" ]; then
-            rm -rf "$venv"/*
-            python3 -m venv "$venv"
+            rm -rf "$venv"
+            "$py" -m venv "$venv"
             "$venv/bin/python" -m pip install --upgrade pip
             "$venv/bin/python" -m pip install --require-hashes -r kit/requirements.txt
             "$venv/bin/python" -m pip install --no-deps --require-hashes -r kit/requirements-rapidocr.txt
@@ -126,6 +134,7 @@ jobs:
         run: |
           base="${CAMSET_CI_DIR:-$HOME/.cache/camset-ci}"
           venv="$base/macos-venv"
+          export PATH="$venv/bin:$PATH"
           rtmp="${RUNNER_TEMP:-$(mktemp -d)}"
           swiftc -O kit/ocr/ocr.swift -o "$rtmp/ocr"
           out=$("$rtmp/ocr" "$rtmp/no-such-image.png")
@@ -138,8 +147,11 @@ jobs:
 
       - name: Editor Rust clippy, release tests, and macOS DMG smoke test
         run: |
+          base="${CAMSET_CI_DIR:-$HOME/.cache/camset-ci}"
+          venv="$base/macos-venv"
+          export PATH="$venv/bin:$PATH"
           (cd editor && cargo clippy --release --locked --all-targets -- -D warnings && cargo test --release --locked)
-          python3 kit/tools/smoke_packages.py --macos
+          "$venv/bin/python" kit/tools/smoke_packages.py --macos
 
   windows:
     runs-on: windows-kvm
@@ -148,6 +160,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Start Windows KVM guest on demand
         run: |
@@ -198,12 +211,6 @@ jobs:
               if ($LASTEXITCODE) { throw "git fetch bundle failed" }
               git -C $work checkout -q FETCH_HEAD
               if ($LASTEXITCODE) { throw "git checkout bundle failed" }
-              Push-Location (Join-Path $work "editor")
-              cargo clippy --release --locked --all-targets -- -D warnings
-              if ($LASTEXITCODE) { throw "cargo clippy failed" }
-              cargo test --release --locked
-              if ($LASTEXITCODE) { throw "cargo test failed" }
-              Pop-Location
 
               Push-Location $work
               $venv = 'C:\camset-cache\kit-venv'
@@ -217,6 +224,15 @@ jobs:
                   & "$venv\Scripts\python.exe" -m pip install --no-deps --require-hashes -r kit\requirements-rapidocr.txt
                   Set-Content -Path $hashFile -Value $reqHash
               }
+              $env:Path = "$venv\Scripts;$env:Path"
+
+              Push-Location (Join-Path $work "editor")
+              cargo clippy --release --locked --all-targets -- -D warnings
+              if ($LASTEXITCODE) { throw "cargo clippy failed" }
+              cargo test --release --locked
+              if ($LASTEXITCODE) { throw "cargo test failed" }
+              Pop-Location
+
               & "$venv\Scripts\python.exe" -m pytest -n auto -q kit/tests
               if ($LASTEXITCODE) { throw "Windows pytest failed" }
 

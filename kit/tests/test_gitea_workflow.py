@@ -31,6 +31,7 @@ def test_gitea_workflow_triggers_permissions_and_pinned_checkout():
         checkouts = [s for s in job["steps"] if s.get("uses", "").startswith("actions/checkout@")]
         assert checkouts and checkouts[0]["uses"] == gh_checkout, job_name
         assert checkouts[0]["with"]["persist-credentials"] is False, job_name
+        assert checkouts[0]["with"].get("fetch-depth") == 0, job_name
 
 
 def test_gitea_workflow_covers_all_three_os_checks_hash_locks_and_vm_teardown():
@@ -38,12 +39,14 @@ def test_gitea_workflow_covers_all_three_os_checks_hash_locks_and_vm_teardown():
 
     linux_text = "\n".join(s.get("run", "") for s in jobs["linux"]["steps"])
     assert "sys.modules[spec.name] = mod" in linux_text
+    assert "CAMSET_DEFINITIONS_DIR" in linux_text
     assert "verify_ci.py" in linux_text and "--msrv" in linux_text
     assert "--require-hashes -r kit/requirements.txt" in linux_text
     assert "--no-deps --require-hashes -r kit/requirements-rapidocr.txt" in linux_text
     assert "smoke_packages.py --linux-docker" in linux_text
 
     mac_text = "\n".join(s.get("run", "") for s in jobs["macos"]["steps"])
+    assert "python3.14" in mac_text
     assert "--require-hashes -r kit/requirements.txt" in mac_text
     assert "ocr.swift" in mac_text and "smoke_packages.py --macos" in mac_text
 
