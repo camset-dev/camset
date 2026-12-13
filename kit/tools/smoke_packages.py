@@ -117,6 +117,9 @@ def run_macos_smoke(root: Path, cfg: SmokeConfig) -> int:
         print("[FAIL] --macos smoke check requires macOS (darwin).", file=sys.stderr)
         return 2
     editor_dir = root / "editor"
+    if not cfg.dry_run:
+        for rel in ("target/dist", "target/dmg", "target/AppIcon.iconset"):
+            shutil.rmtree(editor_dir / rel, ignore_errors=True)
     _ensure_licenses_placeholder(editor_dir, cfg.dry_run)
 
     for cmd in (
@@ -174,7 +177,7 @@ def linux_container_inner_script(*, with_sdk: bool) -> str:
 echo "==> Verifying Sony CrSDK zip + camset_probe CMake build"
 python3 - <<'PY'
 import pathlib, zipfile
-sdk = pathlib.Path("/work/kit/sdk")
+sdk = pathlib.Path("/tmp/work/kit/sdk")
 sdk.mkdir(parents=True, exist_ok=True)
 with zipfile.ZipFile("/tmp/crsdk.zip") as outer:
     names = outer.namelist()
@@ -186,7 +189,7 @@ with zipfile.ZipFile("/tmp/crsdk.zip") as outer:
             if n.startswith("SimpleCli/"):
                 outer.extract(n, sdk)
 PY
-cmake -S /work/kit/probe -B /tmp/probe-build
+cmake -S /tmp/work/kit/probe -B /tmp/probe-build
 cmake --build /tmp/probe-build -j"$(nproc)"
 ldd_out="$(ldd /tmp/probe-build/camset_probe)"
 echo "$ldd_out"
@@ -205,14 +208,17 @@ if [ "$probe_rc" -ne 2 ] || ! printf '%s\n' "$probe_out" | grep -q "C4 REFUSED:"
 fi
 """
     return f"""set -eu
-mkdir -p /cache/cargo/registry /cache/cargo/git /tmp/work
+mkdir -p /cache/cargo/registry /cache/cargo/git /cache/target /tmp/work
 tar -xzf /tmp/src.tar.gz -C /tmp/work
+rm -rf /tmp/work/editor/target
+ln -s /cache/target /tmp/work/editor/target
+rm -rf /tmp/work/editor/target/dist
+mkdir -p /tmp/work/editor/target/dist
 cd /tmp/work
 export CARGO_HOME=/cache/cargo
 export RUSTUP_HOME=/opt/rust/rustup
 export HOME=/tmp/builder-home
 mkdir -p "$HOME"
-mkdir -p /tmp/work/editor/target/dist
 cat >/tmp/work/editor/target/dist/THIRD_PARTY_LICENSES.html <<'HTML'
 <!doctype html><meta charset=utf-8><title>Third-Party Licenses</title><p>Linux Docker smoke placeholder.</p>
 HTML
@@ -230,6 +236,7 @@ grep -F 'Exec="/tmp/camset home/.local/bin/camset_editor"' "/tmp/camset home/.lo
 ls "/tmp/camset home/.local/share/camset-editor/definitions"/*.json >/dev/null
 node --version
 CAMSET_EDITOR_BIN="/tmp/camset home/.local/bin/camset_editor" node --test web/tests/live_contract.test.mjs
+rm -rf /tmp/work/editor/target/dist
 {sdk_block}
 echo "Linux Docker smoke checks passed."
 """
@@ -242,7 +249,7 @@ def build_linux_docker_plan(cfg: SmokeConfig) -> list[list[str]]:
     sdk_flag = f" -v {shlex.quote(cfg.sdk_zip)}:/tmp/crsdk.zip:ro" if cfg.sdk_zip else ""
     cmds = [
         ["git", "archive", "--format=tar.gz", "HEAD"],
-        [*prefix, "mkdir", "-p", f"{base}/docker", f"{base}/cache/cargo", f"{base}/work"],
+        [*prefix, "mkdir", "-p", f"{base}/docker", f"{base}/cache/cargo", f"{base}/cache/target", f"{base}/work"],
         [*prefix, "docker", "build", "-t", DOCKER_IMAGE, f"{base}/docker"],
         [*prefix, f"docker run --rm ...{sdk_flag} {DOCKER_IMAGE} sh -eu /tmp/smoke.sh"],
         [*prefix, "rm", "-rf", f"{base}/work-*"],
@@ -289,7 +296,7 @@ def run_linux_docker_smoke(root: Path, cfg: SmokeConfig) -> int:
 
     host_script = f"""set -eu
 BASE={base_dir}
-mkdir -p "$BASE/docker" "$BASE/cache/cargo"
+mkdir -p "$BASE/docker" "$BASE/cache/cargo" "$BASE/cache/target"
 WORK=$(mktemp -d "$BASE/work-XXXXXX")
 cleanup() {{ rm -rf "$WORK"; }}
 trap cleanup EXIT
@@ -305,6 +312,7 @@ PY
 docker build -t {shlex.quote(DOCKER_IMAGE)} "$BASE/docker"
 docker run --rm --user "$(id -u):$(id -g)" \\
   -v "$BASE/cache/cargo:/cache/cargo" \\
+  -v "$BASE/cache/target:/cache/target" \\
   -v "$WORK/src.tar.gz:/tmp/src.tar.gz:ro" \\
   -v "$WORK/smoke.sh:/tmp/smoke.sh:ro" \\
   {sdk_mount}{shlex.quote(DOCKER_IMAGE)} sh -eu /tmp/smoke.sh

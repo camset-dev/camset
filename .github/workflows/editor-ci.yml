@@ -146,6 +146,7 @@ jobs:
       - name: The macOS app and disk image build
         if: runner.os == 'macOS'
         run: |
+          rm -f target/dist/*.dmg
           sh packaging/build_macos_app.sh
           dmg=$(ls target/dist/*.dmg | head -n 1)
           test -n "$dmg"
@@ -165,6 +166,7 @@ jobs:
       - name: The Linux tarball builds
         if: runner.os == 'Linux'
         run: |
+          rm -f target/dist/*.tar.gz
           sh packaging/build_linux.sh
           tarball=$(ls target/dist/*.tar.gz | head -n 1)
           test -n "$tarball"
