@@ -260,7 +260,7 @@ jobs:
             node --test web/tests/live_contract.test.mjs
             if ($LASTEXITCODE) { throw "Portable zip live_contract.test.mjs exited $LASTEXITCODE" }
 
-            $p = Start-Process -FilePath $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER',"/DIR=$instDir" -Wait -PassThru
+            $p = Start-Process -FilePath $setup.FullName -ArgumentList ('/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="' + $instDir + '"') -Wait -PassThru
             if ($p.ExitCode -ne 0) { throw "Silent install exited $($p.ExitCode)" }
             $instExe = Join-Path $instDir "camset_editor.exe"
             if (-not (Test-Path $instExe) -or -not (Test-Path (Join-Path $instDir "definitions"))) { throw "Installed files missing under $instDir" }

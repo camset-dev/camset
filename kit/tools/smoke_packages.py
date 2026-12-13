@@ -584,10 +584,14 @@ New-Item -ItemType Directory -Force -Path $work | Out-Null
 try {{
     tar -xzf "C:\\Windows\\Temp\\{src_name}" -C $work
     Push-Location (Join-Path $work "editor")
-    $p = Start-Process -FilePath '{inst_escaped}' -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER',"/DIR=$instDir" -Wait -PassThru
+    $instLog = Join-Path $work "inno-install.log"
+    $p = Start-Process -FilePath '{inst_escaped}' -ArgumentList ('/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="' + $instDir + '" /LOG="' + $instLog + '"') -Wait -PassThru
     if ($p.ExitCode -ne 0) {{ throw "Installer exited $($p.ExitCode)" }}
     $installedExe = Join-Path $instDir "camset_editor.exe"
-    if (-not (Test-Path $installedExe)) {{ throw "Missing installed $installedExe" }}
+    if (-not (Test-Path $installedExe)) {{
+        if (Test-Path $instLog) {{ Get-Content $instLog }}
+        throw "Missing installed $installedExe"
+    }}
     $env:CAMSET_EDITOR_BIN = $installedExe
     node --test web/tests/live_contract.test.mjs
     if ($LASTEXITCODE) {{ throw "live_contract.test.mjs exited $LASTEXITCODE" }}
@@ -698,10 +702,14 @@ try {{
         throw "Installer VersionInfo mismatch: $($sinfo | ConvertTo-Json -Compress)"
     }}
 
-    $p = Start-Process -FilePath $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER',"/DIR=$instDir" -Wait -PassThru
+    $instLog = Join-Path $work "inno-install.log"
+    $p = Start-Process -FilePath $setup.FullName -ArgumentList ('/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="' + $instDir + '" /LOG="' + $instLog + '"') -Wait -PassThru
     if ($p.ExitCode -ne 0) {{ throw "Installer exited $($p.ExitCode)" }}
     $installedExe = Join-Path $instDir "camset_editor.exe"
-    if (-not (Test-Path $installedExe)) {{ throw "Installed $installedExe not found" }}
+    if (-not (Test-Path $installedExe)) {{
+        if (Test-Path $instLog) {{ Get-Content $instLog }}
+        throw "Installed $installedExe not found"
+    }}
     $wantJson = (Get-ChildItem definitions -Filter "*.json").Count
     $wantDat = (Get-ChildItem definitions -Filter "*.DAT").Count
     $gotJson = (Get-ChildItem (Join-Path $instDir "definitions") -Filter "*.json").Count
@@ -718,7 +726,7 @@ try {{
         New-Item -ItemType Directory -Force -Path $userDefsDir | Out-Null
         Set-Content -Path $prefsMarker -Value '{{}}' -Encoding UTF8
     }}
-    $p2 = Start-Process -FilePath $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER',"/DIR=$instDir" -Wait -PassThru
+    $p2 = Start-Process -FilePath $setup.FullName -ArgumentList ('/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="' + $instDir + '"') -Wait -PassThru
     if ($p2.ExitCode -ne 0) {{ throw "Upgrade installer exited $($p2.ExitCode)" }}
     if (Test-Path $staleDef) {{ throw "[InstallDelete] did not remove stale definition $staleDef" }}
     if (-not (Test-Path $userDummy)) {{ throw "Upgrade removed unrelated file $userDummy" }}

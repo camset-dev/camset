@@ -701,7 +701,7 @@ def test_editor_ci_compiles_the_windows_installer_as_the_release_builds_it():
     at = lines.index(INSTALLER_BUILD[0])
     assert lines[at:at + len(INSTALLER_BUILD)] == INSTALLER_BUILD
     smoke_lines = "\n".join(lines[at + len(INSTALLER_BUILD):-1])
-    for token in ("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$instDir", "--help", "unins000.exe"):
+    for token in ("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", '/DIR="', "$instDir", "--help", "unins000.exe"):
         assert token in smoke_lines, token
     staged = lines[1:at]
     release = step(yaml.safe_load(RELEASE.read_text(encoding="utf-8"))["jobs"]["build"], "Windows zip")["run"].splitlines()

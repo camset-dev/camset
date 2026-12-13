@@ -139,7 +139,7 @@ jobs:
           if ($info.ProductName -cne 'Camset Editor' -or $info.ProductVersion -cne $v -or $info.FileVersion -cne $v -or $info.FileDescription -cne 'Camset Editor Setup' -or $info.CompanyName -cne 'Camset contributors' -or $info.LegalCopyright -cne $copyright) { throw "$($setup.Name) lacks its version details (Camset Editor $v and the copyright sentence of camset_editor.exe): the VersionInfo lines of installer.iss say what it carries" }
           $instDir = Join-Path ([System.IO.Path]::GetTempPath()) "camset-inst-$([System.Guid]::NewGuid().ToString('N'))"
           try {
-            $p = Start-Process -FilePath $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER',"/DIR=$instDir" -Wait -PassThru
+            $p = Start-Process -FilePath $setup.FullName -ArgumentList ('/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="' + $instDir + '"') -Wait -PassThru
             if ($p.ExitCode -ne 0) { throw "Silent install exited $($p.ExitCode)" }
             $instExe = Join-Path $instDir "camset_editor.exe"
             if (-not (Test-Path $instExe) -or -not (Test-Path (Join-Path $instDir "definitions"))) { throw "Installed files missing under $instDir" }
