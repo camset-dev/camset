@@ -82,7 +82,7 @@ async function api(name, body = {}, file = null) {
     throw new CodeError(wherePut((j && j.error) || "The access code was not accepted."));
   }
   if (r.status === 429) throw new TooMany(wherePut((j && j.error) || "Too many wrong access codes reached the editor: it takes none for a minute."));
-  if (r.status === 503) throw new Offline(said, true);
+  if (r.status === 503) throw new Offline(said, Boolean(j && j.closed));
   if (!r.ok) throw new Refused(said, r.status, j);
   session.touch();
   return json ? j : r;
@@ -116,18 +116,26 @@ function failed(e) {
   }
 }
 
+let loginRound = 0;
+
 /** The login in place of the page: every window, menu and picker over the page closed, the editor-closed notice
  *  taken down (the login says what went wrong), a Write check still running ended, the toast (and its Undo) gone,
  *  and a poll already on its way dropped when it answers, so it cannot replace the login's message with its own. */
 function showLogin(msg) {
+  loginRound += 1;
   clearTimeout(pollTimer);
+  clearTimeout(retryLogin);
+  clearTimeout(toastTimer);
   polls += 1;
+  loading += 1;
   notAway();
   for (const w of Object.keys(xp.windows)) closeWindow(w);
   hideMyMenu(false);
   closeMore(false);
   cmpHideMenu();
   cmpPickClose();
+  if (typeof closeFuncPicker === "function") closeFuncPicker(false);
+  if (typeof hideCmpPop === "function") hideCmpPop();
   if (askOpen) askOpen(false);
   xp.sendRound += 1;
   xp.dismissedUnlock.clear();
@@ -173,6 +181,7 @@ async function connect() {
     return;
   }
   if (!session.token && code) store.set("code", code);
+  notAway();
   $("login").hidden = true;
   $("app").hidden = false;
   render();
@@ -194,6 +203,8 @@ function goneAway(e, now) {
     away.since = Date.now();
     away.file = state && state.file ? { name: state.file.name, edits: state.edits } : null;
   }
+  if (typeof closeFuncPicker === "function") closeFuncPicker(false);
+  if (typeof hideCmpPop === "function") hideCmpPop();
   setText($("offline-why"), e.message);
   $("offline").hidden = false;
   for (const id of ["top", "side", "central", "windows"]) $(id).inert = true;
@@ -270,16 +281,19 @@ async function refresh() {
  *  the focus, so the page is drawn again with the answer (it is not drawn under a field that has the focus); one
  *  reached with the keyboard keeps it, and the rows drawn again carry it to the same control (`swapNode`). */
 async function act(name, body = {}, file = null, { done = null, undo = null } = {}) {
+  const round = loginRound;
   const a = document.activeElement;
   if (a && $("content").contains(a) && !keyboardFocus()) a.blur();
   try {
     const j = await api(name, body, file);
+    if (round !== loginRound) return null;
     // a change the editor holds back with a question (`ask`: a box whose untick on the camera changes other settings
     // too, as the window asks it): its choices and Cancel, then the same request again with the answer chosen in the
     // field the question names and the file's state the question was asked of (`rev`, sent back as `ask_rev`: the
     // editor refuses an answer to a file since changed); Cancel changes nothing and puts the control back
     if (j && j.ask && Array.isArray(j.ask.choices)) {
       const answer = await choose(j.ask);
+      if (round !== loginRound) return null;
       if (answer === null) {
         if (undo) undo({ body: j });
         await refresh();
@@ -293,6 +307,7 @@ async function act(name, body = {}, file = null, { done = null, undo = null } = 
     await refresh();
     return j;
   } catch (e) {
+    if (round !== loginRound) return null;
     if (e instanceof CodeError) { lostAccess(e); return null; }
     failed(e);
     if (undo) undo(e);
@@ -307,19 +322,24 @@ async function act(name, body = {}, file = null, { done = null, undo = null } = 
  *  ago) refuses (409), and the page asks then. `why(n)` is the question for n unsaved edits; edits the camera holds
  *  but the file does not are said to be so first, in the editor's words (`on_camera`). */
 async function replaceActFor(src, name, body, file, title, why, yes) {
+  const round = loginRound;
   const f = src === "b" ? (state && state.compare && state.compare.b) : (state && state.file);
   const n = f ? f.changes : 0;
   const camera = n && f && f.on_camera ? f.on_camera + " " : "";
   if (n && !(await ask(title, camera + why(n, f), yes))) return null;
+  if (round !== loginRound) return null;
   let discard = n > 0;
   for (;;) {
     try {
       const j = await api(name, discard ? { ...body, discard: true } : body, file);
+      if (round !== loginRound) return null;
       await refresh();
       return j;
     } catch (e) {
+      if (round !== loginRound) return null;
       if (!discard && e instanceof Refused && e.status === 409 && /unsaved edit/i.test(e.message)) {
         if (!(await ask(title, e.message, yes))) return null;
+        if (round !== loginRound) return null;
         discard = true;
         continue;
       }
@@ -362,8 +382,10 @@ const reading = (n) => `Reading the camera replaces the open file and its ${unsa
 /** Ask the editor for a file and hand it to the browser as a download, by the name the editor gives it (the window's
  *  Save and Export dialogs); `said(file)` is the message after it. */
 async function downloadAnswer(name, body, fallback, said = (file) => `Downloaded ${file}`) {
+  const round = loginRound;
   try {
     const r = await api(name, body);
+    if (round !== loginRound) return;
     if (!(r instanceof Response)) throw new Error("The editor sent no file.");
     const file = (/filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") || "") || [])[1] || fallback;
     const url = URL.createObjectURL(await r.blob());
@@ -375,7 +397,7 @@ async function downloadAnswer(name, body, fallback, said = (file) => `Downloaded
     toast(said(file));
     refresh();
   } catch (e) {
-    failed(e);
+    if (round === loginRound) failed(e);
   }
 }
 
@@ -418,6 +440,7 @@ const FOCUSABLE = "button:not(:disabled), [href], input:not(:disabled), select:n
 const dialogs = [];
 function setDialog(box, open, { modal = false, close = null } = {}) {
   const i = dialogs.findIndex((d) => d.box === box);
+  let closed = null;
   if (open) {
     const t = box.querySelector(".title > span") || box.querySelector(".title");
     if (t) {
@@ -435,13 +458,20 @@ function setDialog(box, open, { modal = false, close = null } = {}) {
     const first = box.querySelector(".wbody " + FOCUSABLE.split(", ").join(", .wbody ")) || box;
     first.focus({ preventScroll: true });
   } else if (i >= 0) {
-    const [d] = dialogs.splice(i, 1);
-    if (d.back && d.back !== document.body && document.contains(d.back) && !d.back.closest("[inert], [hidden]")) d.back.focus({ preventScroll: true });
+    [closed] = dialogs.splice(i, 1);
   }
   const top = [...dialogs].reverse().find((d) => d.modal);
   $("backdrop").hidden = !top;
   $("app").inert = !!top;
   for (const d of dialogs) d.box.inert = !!top && d !== top;
+  if (closed) {
+    if (closed.back && closed.back !== document.body && document.contains(closed.back) && !closed.back.closest("[inert], [hidden]")) {
+      closed.back.focus({ preventScroll: true });
+    } else if (top && !top.box.contains(document.activeElement)) {
+      const first = top.box.querySelector(".wbody " + FOCUSABLE.split(", ").join(", .wbody ")) || top.box;
+      first.focus({ preventScroll: true });
+    }
+  }
 }
 
 /** What names the control that has the focus inside `scope`, to find it again once `scope` is drawn anew:

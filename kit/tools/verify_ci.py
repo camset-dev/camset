@@ -11,6 +11,7 @@ Runs the same checks as .github/workflows/kit-ci.yml, editor-ci.yml, and docs.ym
   - editor/web/js/*.js syntax checks (node --check)
   - cargo clippy --release --locked --all-targets -- -D warnings
   - cargo test --release --locked
+  - editor/web/tests/live_contract.test.mjs live headless web contract test
   - zensical build --strict
 """
 from __future__ import annotations
@@ -244,6 +245,10 @@ def build_steps(
         steps.append(("cargo_test", [[
             "cargo", "test", "--manifest-path", "editor/Cargo.toml", "--release", "--locked",
         ]]))
+        steps.append(("web_live_contract", [
+            ["cargo", "build", "--manifest-path", "editor/Cargo.toml", "--release", "--locked"],
+            ["node", "--test", "editor/web/tests/live_contract.test.mjs"],
+        ]))
 
     if not editor_only and not no_docs:
         zensical = sibling_tool(python_exe, "zensical")

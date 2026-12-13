@@ -594,6 +594,7 @@ struct App {
     /// The number of edited values the camera may not take (`acceptance_issues`), for a state of the file and a
     /// definition: the page asks for it every few seconds.
     issues_count: std::cell::Cell<Option<((u64, u64), usize)>>,
+    issues_count_b: std::cell::Cell<Option<((u64, u64), usize)>>,
     /// Compare: the height of a row as last drawn, for the rows off screen, which only keep their place.
     matrix_row_h: std::cell::Cell<f32>,
     /// History window: the lines of each undo step, worked out once per step (index = step).
@@ -837,6 +838,7 @@ impl App {
             key_index: Default::default(),
             fields_cache: Default::default(),
             issues_count: Default::default(),
+            issues_count_b: Default::default(),
             matrix_row_h: std::cell::Cell::new(22.0),
             history_cache: Default::default(),
             helper_seen: std::cell::Cell::new(None),

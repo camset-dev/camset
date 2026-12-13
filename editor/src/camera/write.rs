@@ -1493,7 +1493,7 @@ pub(crate) mod safety_tests {
         assert_eq!(crate::web::tests::answer(&mut app, "file", serde_json::json!({})).status, 200);
         assert!(app.status.ends_with(SAMPLE_NOT_FOR_A_CAMERA), "{}", app.status);
         // a camera's own file says nothing of the kind
-        let app = opened(&dir, "CAMSET03.DAT", &camera_file());
+        let mut app = opened(&dir, "CAMSET03.DAT", &camera_file());
         assert!(!app.is_sample_doc() && app.web_state(0)["file"]["sample_words"].is_null());
         let _ = std::fs::remove_dir_all(&dir);
     }

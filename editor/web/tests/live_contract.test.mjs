@@ -1,0 +1,1098 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import http from "node:http";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import vm from "node:vm";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const EDITOR_DIR = path.resolve(__dirname, "..", "..");
+
+function findEditorBinary() {
+  const fromEnv = process.env.CAMSET_EDITOR_BIN;
+  if (fromEnv) {
+    assert.ok(fs.existsSync(fromEnv), `CAMSET_EDITOR_BIN does not exist: ${fromEnv}`);
+    return fromEnv;
+  }
+  const exe = process.platform === "win32" ? "camset_editor.exe" : "camset_editor";
+  const candidates = [
+    path.join(EDITOR_DIR, "target", "release", exe),
+    path.join(EDITOR_DIR, "target", "debug", exe),
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  assert.fail(
+    `No camset_editor binary found. Build with cargo build --release or set CAMSET_EDITOR_BIN. Checked: ${candidates.join(", ")}`,
+  );
+}
+
+function getFreePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on("error", reject);
+    srv.listen(0, "127.0.0.1", () => {
+      const addr = srv.address();
+      if (!addr || typeof addr === "string") {
+        srv.close(() => reject(new Error("Failed to acquire numeric TCP port")));
+        return;
+      }
+      const { port } = addr;
+      srv.close((err) => (err ? reject(err) : resolve(port)));
+    });
+  });
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function rawHttpRequest({ port, method, reqPath, headers = {}, body = "" }) {
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        host: "127.0.0.1",
+        port,
+        method,
+        path: reqPath,
+        headers,
+      },
+      (res) => {
+        const chunks = [];
+        res.on("data", (c) => chunks.push(c));
+        res.on("end", () => {
+          resolve({
+            status: res.statusCode ?? 0,
+            headers: res.headers,
+            body: Buffer.concat(chunks),
+          });
+        });
+      },
+    );
+    req.on("error", reject);
+    if (body) {
+      req.write(body);
+    }
+    req.end();
+  });
+}
+
+async function startHeadlessServer() {
+  const bin = findEditorBinary();
+  const port = await getFreePort();
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "camset-live-contract-"));
+  const codeFile = path.join(tmpDir, "web-code.txt");
+  const homeDir = path.join(tmpDir, "home");
+  fs.mkdirSync(homeDir, { recursive: true });
+
+  const env = {
+    ...process.env,
+    HOME: homeDir,
+    USERPROFILE: homeDir,
+    XDG_CONFIG_HOME: path.join(tmpDir, "xdg-config"),
+    XDG_CACHE_HOME: path.join(tmpDir, "xdg-cache"),
+    XDG_DATA_HOME: path.join(tmpDir, "xdg-data"),
+    APPDATA: path.join(tmpDir, "appdata"),
+    LOCALAPPDATA: path.join(tmpDir, "localappdata"),
+    CAMSET_WEB_CODE_FILE: codeFile,
+  };
+
+  let logs = "";
+  const child = spawn(bin, ["--headless", "--web-local", `--web-port=${port}`], {
+    env,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  child.stdout?.on("data", (d) => {
+    logs += d.toString("utf8");
+  });
+  child.stderr?.on("data", (d) => {
+    logs += d.toString("utf8");
+  });
+
+  const baseUrl = `http://127.0.0.1:${port}`;
+  let exitInfo = null;
+  const exitPromise = new Promise((resolve) => {
+    child.once("exit", (code, signal) => {
+      exitInfo = { code, signal };
+      resolve(exitInfo);
+    });
+  });
+
+  const deadline = Date.now() + 20_000;
+  let accessCode = "";
+  while (Date.now() < deadline) {
+    if (exitInfo) {
+      throw new Error(
+        `camset_editor exited early (${JSON.stringify(exitInfo)}). Logs:\n${logs}`,
+      );
+    }
+    if (fs.existsSync(codeFile)) {
+      const candidate = fs.readFileSync(codeFile, "utf8").trim();
+      if (candidate) {
+        try {
+          const res = await fetch(`${baseUrl}/`);
+          if (res.status === 200) {
+            accessCode = candidate;
+            break;
+          }
+        } catch {
+          // Server is still binding.
+        }
+      }
+    }
+    await sleep(75);
+  }
+
+  if (!accessCode) {
+    child.kill("SIGKILL");
+    await exitPromise;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    throw new Error(`Timed out waiting for headless web server on ${baseUrl}. Logs:\n${logs}`);
+  }
+
+  async function stop() {
+    try {
+      if (!exitInfo) {
+        child.kill(process.platform === "win32" ? undefined : "SIGTERM");
+        const stopped = await Promise.race([
+          exitPromise.then(() => true),
+          sleep(5_000).then(() => false),
+        ]);
+        if (!stopped && !exitInfo) {
+          child.kill("SIGKILL");
+          await exitPromise;
+        }
+      }
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  }
+
+  return { baseUrl, port, accessCode, stop, getLogs: () => logs };
+}
+
+function createDomSandbox(html, baseUrl, fetchImpl) {
+  const byId = new Map();
+  const pageSpecs = new Map();
+  const timers = new Set();
+
+  class Text {
+    constructor(s) {
+      this.data = String(s);
+      this.parentNode = null;
+      this.nodeType = 3;
+    }
+    get textContent() {
+      return this.data;
+    }
+  }
+
+  function parseSelector(sel) {
+    return sel.split(",").map((one) => {
+      const steps = [];
+      let comb = " ";
+      for (const tok of one.trim().match(/>|[^\s>]+(?:\[[^\]]*\])*/g) || []) {
+        if (tok === ">") {
+          comb = ">";
+          continue;
+        }
+        const c = { comb, tag: null, id: null, cls: [], attrs: [], not: [] };
+        const re =
+          /^[a-zA-Z][\w-]*|#[\w-]+|\.[\w-]+|\[([\w-]+)(?:="([^"]*)"|='([^']*)')?\]|:not\(([^)]*)\)|:[\w-]+/g;
+        let m;
+        while ((m = re.exec(tok))) {
+          const t = m[0];
+          if (t[0] === "#") c.id = t.slice(1);
+          else if (t[0] === ".") c.cls.push(t.slice(1));
+          else if (t[0] === "[") c.attrs.push([m[1], m[2] ?? m[3]]);
+          else if (t.startsWith(":not(")) c.not.push(m[4]);
+          else if (t === ":disabled") c.attrs.push(["disabled", undefined]);
+          else if (t[0] === ":") {
+            // Other pseudo-classes (e.g. :scope, :focus-visible) ignored cleanly.
+          } else c.tag = t.toUpperCase();
+        }
+        steps.push(c);
+        comb = " ";
+      }
+      return steps;
+    });
+  }
+
+  function matchOne(e, c) {
+    if (!(e instanceof Element)) return false;
+    if (c.tag && e.tagName !== c.tag) return false;
+    if (c.id && e.id !== c.id) return false;
+    for (const k of c.cls) if (!e.classList.contains(k)) return false;
+    for (const [a, v] of c.attrs) {
+      if (!e.hasAttribute(a) || (v !== undefined && e.getAttribute(a) !== v)) return false;
+    }
+    for (const n of c.not) if (e.matches(n)) return false;
+    return true;
+  }
+
+  function matchSteps(e, steps, i = steps.length - 1) {
+    if (!matchOne(e, steps[i])) return false;
+    if (i === 0) return true;
+    if (steps[i].comb === ">") return !!e.parentElement && matchSteps(e.parentElement, steps, i - 1);
+    for (let p = e.parentElement; p; p = p.parentElement) {
+      if (matchSteps(p, steps, i - 1)) return true;
+    }
+    return false;
+  }
+
+  class ClassList {
+    constructor(e) {
+      this.e = e;
+    }
+    get set() {
+      return new Set((this.e.getAttribute("class") || "").split(/\s+/).filter(Boolean));
+    }
+    write(s) {
+      this.e.setAttribute("class", [...s].join(" "));
+    }
+    contains(k) {
+      return this.set.has(k);
+    }
+    add(...ks) {
+      const s = this.set;
+      ks.forEach((k) => s.add(k));
+      this.write(s);
+    }
+    remove(...ks) {
+      const s = this.set;
+      ks.forEach((k) => s.delete(k));
+      this.write(s);
+    }
+    toggle(k, on) {
+      const s = this.set;
+      const want = on === undefined ? !s.has(k) : !!on;
+      if (want) s.add(k);
+      else s.delete(k);
+      this.write(s);
+      return want;
+    }
+  }
+
+  let doc;
+  let body;
+
+  class Element {
+    constructor(tag) {
+      this.tagName = String(tag).toUpperCase();
+      this.nodeType = 1;
+      this.childNodes = [];
+      this.parentNode = null;
+      this.attributes = new Map();
+      this.listeners = {};
+      this.style = {
+        setProperty(p, v) {
+          this[p] = v;
+        },
+        removeProperty(p) {
+          delete this[p];
+        },
+      };
+      this.classList = new ClassList(this);
+      this.dataset = new Proxy(
+        {},
+        {
+          get: (_, k) =>
+            typeof k === "string"
+              ? this.getAttribute("data-" + k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())) ?? undefined
+              : undefined,
+          set: (_, k, v) => {
+            this.setAttribute("data-" + String(k).replace(/[A-Z]/g, (c) => "-" + c.toLowerCase()), v);
+            return true;
+          },
+        },
+      );
+      this.checked = false;
+      this.value = "";
+      this.offsetWidth = 0;
+      this.offsetHeight = 24;
+      this.clientWidth = 1200;
+      this.scrollWidth = 1000;
+      this.scrollTop = 0;
+      this.tabIndex = 0;
+      this.spaceDown = false;
+      this._capturedPointers = new Set();
+    }
+    get id() {
+      return this.getAttribute("id") || "";
+    }
+    set id(v) {
+      this.setAttribute("id", v);
+    }
+    get className() {
+      return this.getAttribute("class") || "";
+    }
+    set className(v) {
+      this.setAttribute("class", v);
+    }
+    get title() {
+      return this.getAttribute("title") || "";
+    }
+    set title(v) {
+      this.setAttribute("title", v);
+    }
+    get type() {
+      return this.getAttribute("type") || "";
+    }
+    set type(v) {
+      this.setAttribute("type", v);
+    }
+    get open() {
+      return this.hasAttribute("open");
+    }
+    set open(v) {
+      if (v) this.setAttribute("open", "");
+      else this.removeAttribute("open");
+    }
+    get hidden() {
+      return this.hasAttribute("hidden");
+    }
+    set hidden(v) {
+      this.toggleAttribute("hidden", !!v);
+    }
+    get inert() {
+      return this.hasAttribute("inert");
+    }
+    set inert(v) {
+      this.toggleAttribute("inert", !!v);
+    }
+    get disabled() {
+      return this.hasAttribute("disabled");
+    }
+    set disabled(v) {
+      this.toggleAttribute("disabled", !!v);
+    }
+    setAttribute(k, v) {
+      const key = String(k);
+      const val = String(v);
+      this.attributes.set(key, val);
+      if (key === "id" && val) {
+        byId.set(val, this);
+      }
+    }
+    getAttribute(k) {
+      const key = String(k);
+      return this.attributes.has(key) ? this.attributes.get(key) : null;
+    }
+    hasAttribute(k) {
+      return this.attributes.has(String(k));
+    }
+    removeAttribute(k) {
+      this.attributes.delete(String(k));
+    }
+    toggleAttribute(k, on) {
+      const want = on === undefined ? !this.hasAttribute(k) : !!on;
+      if (want) this.setAttribute(k, "");
+      else this.removeAttribute(k);
+      return want;
+    }
+    get children() {
+      return this.childNodes.filter((n) => n instanceof Element);
+    }
+    get childElementCount() {
+      return this.children.length;
+    }
+    get firstChild() {
+      return this.childNodes[0] || null;
+    }
+    get firstElementChild() {
+      return this.children[0] || null;
+    }
+    get lastElementChild() {
+      const c = this.children;
+      return c[c.length - 1] || null;
+    }
+    get parentElement() {
+      return this.parentNode instanceof Element ? this.parentNode : null;
+    }
+    sibling(d) {
+      if (!this.parentNode) return null;
+      const c = this.parentNode.children;
+      return c[c.indexOf(this) + d] || null;
+    }
+    get previousElementSibling() {
+      return this.sibling(-1);
+    }
+    get nextElementSibling() {
+      return this.sibling(1);
+    }
+    get textContent() {
+      return this.childNodes.map((n) => n.textContent).join("");
+    }
+    set textContent(v) {
+      this.replaceChildren(String(v ?? ""));
+    }
+    get innerText() {
+      return this.textContent;
+    }
+    set innerHTML(_v) {
+      this.replaceChildren();
+    }
+    adopt(k) {
+      if (k instanceof Element && k.tagName === "#FRAGMENT") {
+        return [...k.childNodes];
+      }
+      const n = k instanceof Element || k instanceof Text ? k : new Text(k);
+      if (n.parentNode) {
+        const idx = n.parentNode.childNodes.indexOf(n);
+        if (idx >= 0) n.parentNode.childNodes.splice(idx, 1);
+      }
+      n.parentNode = this;
+      return [n];
+    }
+    append(...ks) {
+      for (const k of ks) {
+        for (const n of this.adopt(k)) {
+          n.parentNode = this;
+          this.childNodes.push(n);
+        }
+      }
+    }
+    appendChild(k) {
+      this.append(k);
+      return k;
+    }
+    prepend(...ks) {
+      const nodes = [];
+      for (const k of ks) {
+        for (const n of this.adopt(k)) {
+          n.parentNode = this;
+          nodes.push(n);
+        }
+      }
+      this.childNodes.unshift(...nodes);
+    }
+    insertBefore(k, ref) {
+      const nodes = this.adopt(k);
+      const i = ref ? this.childNodes.indexOf(ref) : -1;
+      for (let idx = 0; idx < nodes.length; idx++) {
+        const n = nodes[idx];
+        n.parentNode = this;
+        if (i < 0) this.childNodes.push(n);
+        else this.childNodes.splice(i + idx, 0, n);
+      }
+      return k;
+    }
+    removeChild(k) {
+      const idx = this.childNodes.indexOf(k);
+      if (idx >= 0) this.childNodes.splice(idx, 1);
+      k.parentNode = null;
+      return k;
+    }
+    replaceChildren(...ks) {
+      for (const n of this.childNodes) n.parentNode = null;
+      this.childNodes = [];
+      this.append(...ks);
+    }
+    remove() {
+      if (this.parentNode) this.parentNode.removeChild(this);
+    }
+    replaceWith(n) {
+      const p = this.parentNode;
+      if (!p) return;
+      const i = p.childNodes.indexOf(this);
+      this.parentNode = null;
+      p.childNodes.splice(i, 1);
+      const adopted = p.adopt(n);
+      for (let k = 0; k < adopted.length; k++) {
+        adopted[k].parentNode = p;
+        p.childNodes.splice(i + k, 0, adopted[k]);
+      }
+    }
+    before(n) {
+      if (this.parentNode) this.parentNode.insertBefore(n, this);
+    }
+    after(n) {
+      if (this.parentNode) this.parentNode.insertBefore(n, this.nextElementSibling);
+    }
+    contains(n) {
+      for (let x = n; x; x = x.parentNode) if (x === this) return true;
+      return false;
+    }
+    setPointerCapture(id) {
+      this._capturedPointers.add(id);
+    }
+    hasPointerCapture(id) {
+      return this._capturedPointers.has(id);
+    }
+    releasePointerCapture(id) {
+      this._capturedPointers.delete(id);
+    }
+    addEventListener(t, f) {
+      (this.listeners[t] ||= []).push(f);
+    }
+    removeEventListener(t, f) {
+      this.listeners[t] = (this.listeners[t] || []).filter((x) => x !== f);
+    }
+    dispatchEvent(ev) {
+      ev.target ||= this;
+      const e = {
+        currentTarget: this,
+        defaultPrevented: false,
+        preventDefault() {
+          this.defaultPrevented = true;
+        },
+        stopPropagation() {},
+        ...ev,
+      };
+      for (const f of [...(this.listeners[ev.type] || [])]) {
+        f.call(this, e);
+      }
+      if (this.tagName === "BUTTON" && ev.key === " " && (ev.type === "keydown" || ev.type === "keyup")) {
+        const armed = this.spaceDown;
+        this.spaceDown = ev.type === "keydown" && !e.defaultPrevented;
+        if (ev.type === "keyup" && armed && !this.disabled && !e.defaultPrevented) this.click();
+      } else if (
+        this.tagName === "BUTTON" &&
+        !this.disabled &&
+        !e.defaultPrevented &&
+        ev.type === "keydown" &&
+        ev.key === "Enter"
+      ) {
+        this.click();
+      }
+      return true;
+    }
+    click() {
+      if (this.disabled) return;
+      this.dispatchEvent({ type: "click" });
+    }
+    focus() {
+      doc.activeElement = this;
+      this.dispatchEvent({ type: "focus" });
+      for (const f of doc.listeners.focusin || []) f({ type: "focusin", target: this });
+    }
+    blur() {
+      if (doc.activeElement === this) doc.activeElement = body;
+    }
+    select() {}
+    scrollIntoView() {
+      this.scrolledTo = true;
+    }
+    getBoundingClientRect() {
+      return { left: 0, top: 0, right: 120, bottom: 24, width: 120, height: 24 };
+    }
+    getClientRects() {
+      for (let x = this; x instanceof Element; x = x.parentNode) if (x.hidden) return [];
+      return [this.getBoundingClientRect()];
+    }
+    matches(sel) {
+      return parseSelector(sel).some((steps) => matchSteps(this, steps));
+    }
+    closest(sel) {
+      for (let x = this; x instanceof Element; x = x.parentNode) if (x.matches(sel)) return x;
+      return null;
+    }
+    *all() {
+      for (const c of this.children) {
+        yield c;
+        yield* c.all();
+      }
+    }
+    querySelectorAll(sel) {
+      const ss = parseSelector(sel);
+      return [...this.all()].filter((e) => ss.some((steps) => matchSteps(e, steps)));
+    }
+    querySelector(sel) {
+      return this.querySelectorAll(sel)[0] || null;
+    }
+    showModal() {
+      this.open = true;
+    }
+    close() {
+      this.open = false;
+    }
+  }
+
+  for (const m of html.matchAll(/<([a-zA-Z][\w-]*)\b([^>]*?)\sid="([^"]+)"([^>]*)>/g)) {
+    const tag = m[1];
+    const attrs = `${m[2]} ${m[4]}`;
+    const id = m[3];
+    if (!pageSpecs.has(id)) {
+      pageSpecs.set(id, { tag, attrs });
+    }
+  }
+
+  const root = new Element("html");
+  body = new Element("body");
+  root.append(body);
+
+  function buildElementFromSpec(id) {
+    const spec = pageSpecs.get(id);
+    const el = new Element(spec ? spec.tag : "div");
+    el.id = id;
+    if (spec) {
+      if (/\bhidden\b/i.test(spec.attrs)) el.hidden = true;
+      if (/\bdisabled\b/i.test(spec.attrs)) el.disabled = true;
+      if (/\binert\b/i.test(spec.attrs)) el.inert = true;
+      const cls = /\bclass="([^"]*)"/i.exec(spec.attrs);
+      if (cls) el.className = cls[1];
+      const typ = /\btype="([^"]*)"/i.exec(spec.attrs);
+      if (typ) el.type = typ[1];
+      for (const dm of spec.attrs.matchAll(/\bdata-([\w-]+)="([^"]*)"/g)) {
+        el.setAttribute(`data-${dm[1]}`, dm[2]);
+      }
+    }
+    body.append(el);
+    byId.set(id, el);
+    return el;
+  }
+
+  doc = {
+    documentElement: root,
+    body,
+    activeElement: body,
+    title: "Camset Editor",
+    hidden: false,
+    listeners: {},
+    getElementById(id) {
+      return byId.get(id) || buildElementFromSpec(id);
+    },
+    createElement: (t) => new Element(t),
+    createElementNS: (_, t) => new Element(t),
+    createTextNode: (s) => new Text(s),
+    createDocumentFragment: () => new Element("#fragment"),
+    querySelectorAll: (sel) => root.querySelectorAll(sel),
+    querySelector: (sel) => root.querySelector(sel),
+    contains: (n) => root.contains(n),
+    addEventListener(t, f) {
+      (this.listeners[t] ||= []).push(f);
+    },
+    removeEventListener(t, f) {
+      this.listeners[t] = (this.listeners[t] || []).filter((x) => x !== f);
+    },
+  };
+
+  for (const id of pageSpecs.keys()) {
+    doc.getElementById(id);
+  }
+
+  function makeStorage() {
+    const kept = new Map();
+    return {
+      get length() {
+        return kept.size;
+      },
+      key: (i) => Array.from(kept.keys())[i] ?? null,
+      getItem: (k) => (kept.has(k) ? kept.get(k) : null),
+      setItem: (k, v) => {
+        kept.set(String(k), String(v));
+      },
+      removeItem: (k) => {
+        kept.delete(String(k));
+      },
+      clear: () => kept.clear(),
+    };
+  }
+
+  const winListeners = new Map();
+  const sandbox = {
+    console,
+    document: doc,
+    localStorage: makeStorage(),
+    sessionStorage: makeStorage(),
+    location: new URL(baseUrl),
+    history: { replaceState() {}, pushState() {} },
+    navigator: {
+      platform: "MacIntel",
+      userAgent: "node",
+      clipboard: { writeText: async () => {} },
+    },
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    getComputedStyle: () => ({ display: "block", getPropertyValue: () => "" }),
+    ResizeObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+    MutationObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+    IntersectionObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+    CSS: { escape: (s) => String(s).replace(/["\\]/g, "\\$&") },
+    innerWidth: 1280,
+    innerHeight: 800,
+    setTimeout(fn, ms, ...args) {
+      const id = globalThis.setTimeout(fn, ms, ...args);
+      timers.add({ kind: "t", id });
+      return id;
+    },
+    clearTimeout(id) {
+      globalThis.clearTimeout(id);
+    },
+    setInterval(fn, ms, ...args) {
+      const id = globalThis.setInterval(fn, ms, ...args);
+      timers.add({ kind: "i", id });
+      return id;
+    },
+    clearInterval(id) {
+      globalThis.clearInterval(id);
+    },
+    requestAnimationFrame(fn) {
+      return sandbox.setTimeout(() => fn(Date.now()), 0);
+    },
+    cancelAnimationFrame(id) {
+      sandbox.clearTimeout(id);
+    },
+    URL,
+    URLSearchParams,
+    Blob,
+    Headers,
+    AbortController,
+    FormData: class {
+      append() {}
+    },
+    TextEncoder,
+    TextDecoder,
+    DecompressionStream: globalThis.DecompressionStream,
+    CompressionStream: globalThis.CompressionStream,
+    Response,
+    fetch(input, init) {
+      const url = typeof input === "string" && input.startsWith("/") ? `${baseUrl}${input}` : input;
+      return fetchImpl(url, init);
+    },
+    addEventListener(type, fn) {
+      if (!winListeners.has(type)) winListeners.set(type, []);
+      winListeners.get(type).push(fn);
+    },
+    removeEventListener(type, fn) {
+      const list = winListeners.get(type);
+      if (!list) return;
+      const idx = list.indexOf(fn);
+      if (idx !== -1) list.splice(idx, 1);
+    },
+    alert() {},
+    confirm: () => true,
+  };
+  sandbox.window = sandbox;
+  sandbox.self = sandbox;
+  sandbox.globalThis = sandbox;
+
+  function cleanupTimers() {
+    for (const t of timers) {
+      if (t.kind === "t") globalThis.clearTimeout(t.id);
+      else globalThis.clearInterval(t.id);
+    }
+    timers.clear();
+  }
+
+  return { context: vm.createContext(sandbox), sandbox, doc, cleanupTimers };
+}
+
+test("headless binary serves web assets, enforces auth/CSRF, completes API contract, and runs live JS client", async () => {
+  const srv = await startHeadlessServer();
+  try {
+    // 1. Static asset serving and HTTP security headers
+    const rootRes = await fetch(`${srv.baseUrl}/`);
+    assert.equal(rootRes.status, 200);
+    assert.equal(rootRes.headers.get("cross-origin-resource-policy"), "same-origin");
+    assert.ok(rootRes.headers.get("content-security-policy"), "CSP header should be set");
+    const indexHtml = await rootRes.text();
+    assert.ok(indexHtml.includes('id="login"') && indexHtml.includes('id="app"'));
+
+    const cssHrefs = [...indexHtml.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*href="([^"]+)"/g)].map(
+      (m) => m[1],
+    );
+    if (cssHrefs.length > 0) {
+      for (const href of cssHrefs) {
+        const cssRes = await fetch(`${srv.baseUrl}${href}`);
+        assert.equal(cssRes.status, 200, `stylesheet ${href} failed`);
+        assert.ok((await cssRes.text()).length > 100);
+      }
+    } else {
+      assert.ok(indexHtml.includes("<style>"), "expected inline <style> block in index.html");
+    }
+
+    const scriptSrcs = [...indexHtml.matchAll(/<script\s+[^>]*src="([^"]+)"/g)].map((m) => m[1]);
+    assert.ok(scriptSrcs.length >= 8, `expected script tags in index.html, got ${scriptSrcs}`);
+    const scripts = [];
+    for (const src of scriptSrcs) {
+      const jsRes = await fetch(`${srv.baseUrl}${src}`);
+      assert.equal(jsRes.status, 200, `script ${src} failed`);
+      const code = await jsRes.text();
+      assert.ok(code.length > 0, `script ${src} was empty`);
+      scripts.push({ src, code });
+    }
+
+    // 2. Security & auth gates
+    const unauth = await fetch(`${srv.baseUrl}/api/state`, { method: "POST", body: "{}" });
+    assert.equal(unauth.status, 401);
+
+    const badCode = await fetch(`${srv.baseUrl}/api/login`, {
+      method: "POST",
+      headers: { "X-Camset-Code": "wrong-code" },
+      body: "{}",
+    });
+    assert.equal(badCode.status, 401);
+
+    const crossSite = await fetch(`${srv.baseUrl}/api/login`, {
+      method: "POST",
+      headers: {
+        "X-Camset-Code": srv.accessCode,
+        "Sec-Fetch-Site": "cross-site",
+      },
+      body: "{}",
+    });
+    assert.equal(crossSite.status, 403);
+
+    const badHost = await rawHttpRequest({
+      port: srv.port,
+      method: "POST",
+      reqPath: "/api/login",
+      headers: {
+        Host: "evil.example",
+        "X-Camset-Code": srv.accessCode,
+        "Content-Length": "2",
+      },
+      body: "{}",
+    });
+    assert.equal(badHost.status, 403);
+
+    // 3. Authenticated API round-trip against live Rust state
+    const loginRes = await fetch(`${srv.baseUrl}/api/login`, {
+      method: "POST",
+      headers: { "X-Camset-Code": srv.accessCode },
+      body: "{}",
+    });
+    assert.equal(loginRes.status, 200);
+    const loginJson = await loginRes.json();
+    assert.ok(loginJson.session && typeof loginJson.session === "string");
+    assert.ok(loginJson.idle_hours > 0);
+    const authHeaders = {
+      "Content-Type": "application/json",
+      "X-Camset-Session": loginJson.session,
+    };
+
+    const api = async (endpoint, payload = {}) => {
+      const res = await fetch(`${srv.baseUrl}/api/${endpoint}`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify(payload),
+      });
+      return { status: res.status, json: await res.json() };
+    };
+
+    const s0 = await api("state");
+    assert.equal(s0.status, 200);
+    assert.equal(s0.json.file, null);
+    assert.ok(Array.isArray(s0.json.samples) && s0.json.samples.length >= 16);
+
+    const verifiedSample = s0.json.samples.find((s) => !s.draft && !s.partly_verified);
+    const draftSample = s0.json.samples.find((s) => s.draft);
+    assert.ok(verifiedSample, "expected a camera-verified sample");
+    assert.ok(draftSample, "expected a draft sample");
+
+    // Open verified sample camera and find an editable choice row
+    const sampleReply = await api("sample", {
+      model: verifiedSample.model,
+      firmware: verifiedSample.firmware,
+      discard: true,
+    });
+    assert.equal(sampleReply.status, 200);
+    const opened = await api("state");
+    assert.equal(opened.status, 200);
+    assert.ok(opened.json.file, "expected opened file metadata after opening verified sample");
+    assert.equal(opened.json.file.definition.model, verifiedSample.model);
+    assert.equal(opened.json.file.definition.firmware, verifiedSample.firmware);
+    assert.equal(typeof opened.json.file.can_save, "boolean");
+    assert.ok(
+      "send_blocked" in opened.json.file &&
+        (opened.json.file.send_blocked === null || typeof opened.json.file.send_blocked === "string"),
+    );
+    assert.ok(opened.json.targets.length >= 1 && opened.json.tabs.length >= 1);
+
+    const targetId = opened.json.targets[0][0];
+    const menuName = opened.json.menu ?? (Array.isArray(opened.json.menus) && opened.json.menus[0]?.name) ?? "";
+    let chosenRow = null;
+    for (const tabName of opened.json.tabs) {
+      const tabRes = await api("tab", { target: targetId, menu: menuName, tab: tabName });
+      assert.equal(tabRes.status, 200);
+      for (const grp of tabRes.json.groups || []) {
+        for (const r of grp.rows || []) {
+          if (
+            r.kind === "choice" &&
+            r.editable &&
+            !r.locked &&
+            Array.isArray(r.options) &&
+            r.options.length > 1
+          ) {
+            const altOpt = r.options.find((o) => {
+              const v = Array.isArray(o) ? o[0] : o;
+              return String(v) !== String(r.value);
+            });
+            if (altOpt !== undefined) {
+              chosenRow = {
+                key: r.key,
+                before: r.value,
+                after: Array.isArray(altOpt) ? altOpt[0] : altOpt,
+              };
+              break;
+            }
+          }
+        }
+        if (chosenRow) break;
+      }
+      if (chosenRow) break;
+    }
+    assert.ok(chosenRow, "expected at least one editable multi-option choice row in verified sample");
+
+    // Edit -> Undo -> Redo
+    const setReply = await api("set", {
+      target: targetId,
+      menu: menuName,
+      key: chosenRow.key,
+      value: chosenRow.after,
+    });
+    assert.equal(setReply.status, 200);
+    const afterSet = await api("state");
+    assert.equal(afterSet.json.can_undo, true);
+    assert.ok(afterSet.json.edits >= 1);
+
+    const undoReply = await api("undo");
+    assert.equal(undoReply.status, 200);
+    const afterUndo = await api("state");
+    assert.equal(afterUndo.json.can_undo, false);
+    assert.equal(afterUndo.json.can_redo, true);
+
+    const redoReply = await api("redo");
+    assert.equal(redoReply.status, 200);
+    const afterRedo = await api("state");
+    assert.equal(afterRedo.json.can_redo, false);
+    assert.equal(afterRedo.json.can_undo, true);
+
+    // Prefs: desktop-only prefs stay refused over web (400); display prefs toggle cleanly
+    assert.equal((await api("prefs", { name: "expert", value: true })).status, 400);
+    const idsOn = await api("prefs", { name: "show_record_ids", value: true });
+    assert.equal(idsOn.status, 200);
+    assert.equal((await api("state")).json.prefs.show_record_ids, true);
+    assert.equal((await api("prefs", { name: "show_record_ids", value: false })).status, 200);
+
+    // Export DAT -> Open as Compare B -> Compare -> Compare Cell -> Close A -> Close B
+    const fileRes = await fetch(`${srv.baseUrl}/api/file`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ src: "a" }),
+    });
+    assert.equal(fileRes.status, 200);
+    const datBytes = Buffer.from(await fileRes.arrayBuffer());
+    assert.ok(datBytes.length > 1000, "expected non-trivial CAMSET DAT download");
+
+    const openBRes = await fetch(`${srv.baseUrl}/api/open_b`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "X-Camset-Session": loginJson.session,
+        "X-File-Name": "LIVE_B.DAT",
+        "X-Camset-Discard": "1",
+      },
+      body: datBytes,
+    });
+    assert.equal(openBRes.status, 200);
+    const openBState = await api("state");
+    assert.ok(openBState.json.compare.b, "File B should be loaded");
+
+    const cmpRes = await api("compare", { cols: [["a", 0], ["b", 0]], only_diff: false });
+    assert.equal(cmpRes.status, 200);
+    assert.ok(Array.isArray(cmpRes.json.rows) && cmpRes.json.rows.length > 0);
+    assert.ok(openBState.json.file.sample_words, "Compare A state metadata should expose sample_words");
+
+    const cellRes = await api("compare_cell", { src: "a", target: targetId, key: chosenRow.key });
+    assert.equal(cellRes.status, 200);
+    assert.ok(cellRes.json.row && Array.isArray(cellRes.json.row.options), "compare_cell should return row options");
+
+    const closeAReply = await api("close_a", { discard: true });
+    assert.equal(closeAReply.status, 200);
+    const closeAState = await api("state");
+    assert.equal(closeAState.json.file, null, "expected File A closed");
+    assert.ok(closeAState.json.compare.b, "File B stays open when File A closes");
+
+    const closeBReply = await api("close_b", { discard: true });
+    assert.equal(closeBReply.status, 200);
+    assert.equal((await api("state")).json.compare.b, null);
+
+    // Open draft sample and verify edit_draft unlocks it cleanly
+    const draftSampleReply = await api("sample", {
+      model: draftSample.model,
+      firmware: draftSample.firmware,
+      discard: true,
+    });
+    assert.equal(draftSampleReply.status, 200);
+    const draftBefore = await api("state");
+    assert.equal(draftBefore.json.file.edit_draft, true);
+    assert.equal(draftBefore.json.file.draft_editing, false);
+    assert.equal(draftBefore.json.file.view_only, null);
+
+    const unlockReply = await api("edit_draft", { src: "a" });
+    assert.equal(unlockReply.status, 200);
+    const draftAfter = await api("state");
+    assert.equal(draftAfter.json.file.edit_draft, false);
+    assert.equal(draftAfter.json.file.draft_editing, true);
+    assert.equal(draftAfter.json.file.view_only, null);
+
+    assert.equal((await api("close_all", { discard: true })).status, 200);
+
+    // 4. Execute actual fetched JS frontend scripts inside VM DOM sandbox against live backend
+    const vmEnv = createDomSandbox(indexHtml, srv.baseUrl, fetch);
+    try {
+      for (const { src, code } of scripts) {
+        vm.runInContext(code, vmEnv.context, { filename: src });
+      }
+      assert.equal(vmEnv.doc.getElementById("login").hidden, false, "login form visible on boot");
+      assert.equal(vmEnv.doc.getElementById("app").hidden, true, "app shell hidden before login");
+
+      vmEnv.doc.getElementById("code").value = srv.accessCode;
+      vmEnv.doc.getElementById("login-form").dispatchEvent({ type: "submit" });
+
+      const bootDeadline = Date.now() + 8_000;
+      while (Date.now() < bootDeadline) {
+        if (!vmEnv.doc.getElementById("app").hidden && vmEnv.doc.getElementById("login").hidden) {
+          break;
+        }
+        await sleep(50);
+      }
+      assert.equal(vmEnv.doc.getElementById("app").hidden, false, "Live JS boot reveals #app");
+      assert.equal(vmEnv.doc.getElementById("login").hidden, true, "Live JS boot hides #login");
+
+      const modelJson = JSON.stringify(verifiedSample.model);
+      const fwJson = JSON.stringify(verifiedSample.firmware);
+      await vm.runInContext(
+        `act("sample", { model: ${modelJson}, firmware: ${fwJson}, discard: true })`,
+        vmEnv.context,
+      );
+
+      const renderDeadline = Date.now() + 5_000;
+      let contentEl = vmEnv.doc.getElementById("content");
+      while (Date.now() < renderDeadline && (!contentEl || contentEl.children.length === 0)) {
+        await sleep(50);
+        contentEl = vmEnv.doc.getElementById("content");
+      }
+      assert.ok(contentEl && contentEl.children.length > 0, "Live JS should render setting groups in #content");
+      assert.equal(
+        vm.runInContext("state && state.file && state.file.definition && state.file.definition.model", vmEnv.context),
+        verifiedSample.model,
+      );
+      assert.ok(
+        vmEnv.doc.getElementById("side").textContent.length > 0,
+        "Live JS should populate #side navigation for opened sample",
+      );
+    } finally {
+      vmEnv.cleanupTimers();
+    }
+  } finally {
+    await srv.stop();
+  }
+});

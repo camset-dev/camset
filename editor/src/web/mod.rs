@@ -433,15 +433,17 @@ impl App {
     /// (address, serial number, MAC address): those come in `camera_cards`, which Connect to the camera asks for. In the
     /// camera's menu set `target` opens on (`web_state_in`); the page's requests name their menu.
     #[cfg(test)]
-    pub(super) fn web_state(&self, target: usize) -> Value {
-        self.web_state_in(target, self.opening_menu(target).as_deref())
+    pub(super) fn web_state(&mut self, target: usize) -> Value {
+        let om = self.opening_menu(target);
+        self.web_state_in(target, om.as_deref())
     }
 
     /// `web_state` with the Menu as the camera's menu `menu` lists it (None: as before menus): its entries, their counts
     /// and edits (`edit_entries`), the sets the Editing row offers in it (`menu_sets`, each a button of its own outside
     /// Expert mode), and the menus to pick one of (`menus`: each name and hover, `menu_hover`), the one shown, the
     /// selector's words and the opening of the file the choice is kept for (`opened`). Without menus every key as before.
-    pub(super) fn web_state_in(&self, target: usize, menu: Option<&str>) -> Value {
+    pub(super) fn web_state_in(&mut self, target: usize, menu: Option<&str>) -> Value {
+        let compare = self.web_compare_state();
         let menu = menu.filter(|m| self.menu_named(m).is_some());
         let file = self.doc.as_ref().map(|d| {
             // the link as the helper names it ("LAN", "USB"), without the camera's address
@@ -464,6 +466,8 @@ impl App {
                 "saved": saved,
                 "opened": d.opened,
                 "editable": self.editable(),
+                "can_save": self.can_save_as_for(Src::A),
+                "send_blocked": self.send_blocked_for(Src::A),
                 // why it is view only, its real cause in the window's words (`view_only_why`), else null
                 "view_only": (!self.editable()).then(|| self.view_only_why(true)),
                 "changes": d.changes().len(),
@@ -486,8 +490,9 @@ impl App {
         // the live settings and the sets of that menu's shooting modes, each with a button of its own
         let in_menu = menu.is_some() && !self.expert_all_memories();
         let offered = match menu { Some(m) if in_menu => self.editing_sets_in(target, Some(m)), _ => self.shown_sections() };
+        let dial = self.dial_sets();
         let targets: Vec<Value> = offered.into_iter()
-            .map(|s| json!([s, self.schema.camera.target_name(s), s == 0 || self.schema.camera.is_dial(s) || in_menu])).collect();
+            .map(|s| json!([s, self.schema.camera.target_name(s), s == 0 || dial.contains(&s) || in_menu])).collect();
         let menu_tabs = self.menu_tabs();
         // where a jump to a setting of a tab that has no entry of its own goes (`shown_view`): My Menu's page, or Other
         let mut routes = serde_json::Map::new();
@@ -640,7 +645,7 @@ impl App {
             "help_src": if self.schema.help_src.is_empty() { String::new() } else { self.schema.help_file_name() },
             "save_load_path": self.schema.camera.text.save_load_path,
             "works_with": self.defs.works_with(),
-            "compare": self.web_compare_state(),
+            "compare": compare,
         });
         let ftp_edits = self.ftp_doc.as_ref().map_or(0, |f| f.changed_count());
         out["link"]["warn"] = json!(link_warn);

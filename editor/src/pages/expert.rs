@@ -189,6 +189,26 @@ impl App {
         }
     }
 
+    /// Cached issue count for File A or File B without clobbering File A's cache slot.
+    pub(crate) fn issue_count_for(&mut self, src: Src) -> usize {
+        match src {
+            Src::A => self.issue_count(),
+            Src::B => {
+                let Some(doc) = &self.compare else { return 0 };
+                let key = (doc.rev, self.schema_gen);
+                match self.issues_count_b.get() {
+                    Some((k, n)) if k == key => n,
+                    _ => {
+                        let n = self.with_active_src(Src::B, |app| app.acceptance_issues().len());
+                        self.issues_count_b.set(Some((key, n)));
+                        n
+                    }
+                }
+            }
+            Src::Base => 0,
+        }
+    }
+
     pub(crate) fn unmapped_view(&mut self, ui: &mut egui::Ui) -> Vec<Action> {
         let mut actions = Vec::new();
         ui.horizontal(|ui| {

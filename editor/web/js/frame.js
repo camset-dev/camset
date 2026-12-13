@@ -96,7 +96,9 @@ function resetPageDisplayDefaults() {
   allTabsClosed.clear();
   cmp.folded.clear();
   cmp.only = null;
+  cmp.filter = null;
   cmp.raw = null;
+  cmp.three = "all";
   memView.closed.clear();
   memView.all = null;
   memView.only = null;
@@ -112,7 +114,7 @@ function resetPageDisplayDefaults() {
  *  for, and refused, at every poll. */
 function keepViewValid(s) {
   if (view.page === "ftp" && !s.ftp) view.page = "main";
-  if (!s.file && s.ftp) {
+  if (!s.file && !(s.compare && s.compare.b && view.mode === "compare") && s.ftp) {
     view.page = "ftp";
     view.mode = "edit";
   }
@@ -134,7 +136,7 @@ function render() {
   const cmpB = s.compare && s.compare.b;
   const hasAny = !!(f || cmpB || s.ftp);
   const busy = !!s.job;
-  if (!f && cmpB && view.mode !== "compare") view.mode = "compare";
+  if (!f && cmpB && !s.ftp && view.mode !== "compare") view.mode = "compare";
   else if (!f && !cmpB && s.ftp && view.mode !== "edit") view.mode = "edit";
   cmpRender(s, f);
   $("app").classList.toggle("nofile", !hasAny);
@@ -179,7 +181,8 @@ function render() {
   const why = !f ? "Read the camera or open a file first: there is nothing to write yet."
     : f.source === "sample" ? "The sample is not your camera's file, so it cannot be written to a camera."
       : !f.editable ? `${f.view_only || "This file is view only."} It is not written to a camera.`
-        : busy ? "The camera link is busy." : "";
+        : busy ? "The camera link is busy."
+          : f.send_blocked || "";
   greyOut($("b-send"), why);
   $("b-send").title = why || "Write this file to the camera after an acceptance check. The camera's settings are read and kept first; the camera restarts";
   setText($("b-send"), plain(s.edits ? `⬆ Write (${s.edits})…` : "⬆ Write…"));
@@ -677,8 +680,8 @@ function clearSearch() {
 /** What the page's content is drawn for: it is fetched and drawn again when this changes. */
 function contentKey() {
   // a search scoped to "This tab" is fetched again for another entry shown (the scope switch itself changes `state.rev`)
-  const subKey = view.page === "tab" && !view.q && view.sub && view.sub.tab === view.tab ? "|sub:" + JSON.stringify(view.sub) : "";
-  const what = view.q ? "?" + view.q + (state.prefs && state.prefs.search_all_tabs === false && searchTabCtx() ? "@" + searchTabCtx() : "") : view.page === "main" ? "main:" + view.set : view.page === "tab" ? "tab:" + view.tab + subKey : "*" + view.page;
+  const subKey = view.page === "tab" && !(view.mode !== "compare" && view.q) && view.sub && view.sub.tab === view.tab ? "|sub:" + JSON.stringify(view.sub) : "";
+  const what = (view.mode !== "compare" && view.q) ? "?" + view.q + (state.prefs && state.prefs.search_all_tabs === false && searchTabCtx() ? "@" + searchTabCtx() : "") : view.page === "main" ? "main:" + view.set : view.page === "tab" ? "tab:" + view.tab + subKey : "*" + view.page;
   // the camera's menu the page shows, picked or the editor's (a change that moves the set edited into another mode
   // moves its menu too, and the rows are fetched again for it)
   const menu = curMenu();
@@ -770,7 +773,7 @@ const pages = {
 
 /** The page shown: a search's results over any page but the Expert ones, which a search filters, as in the window. */
 function pageName() {
-  if (view.q && view.page !== "unmapped" && view.page !== "records" && view.page !== "ftp") return "search";
+  if (view.mode !== "compare" && view.q && view.page !== "unmapped" && view.page !== "records" && view.page !== "ftp") return "search";
   return pages[view.page] ? view.page : "tab";
 }
 

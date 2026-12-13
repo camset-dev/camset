@@ -4797,6 +4797,76 @@ state.targets = [[0, "Live", true]];
     assert got["refocusedReplacement"] is True
 
 
+@needs_node
+def test_wave4_modal_focus_503_offline_and_compare_b_presets(tmp_path):
+    """Modal close restores opener focus after clearing inertness, 503 respects json.closed,
+    File-B-only Compare presets target 'b' without 'A vs B', and view.q does not hijack Compare mode."""
+    got = run(tmp_path, """
+(async () => {
+  $("login").hidden = true;
+  $("app").hidden = false;
+
+  // 1. setDialog restores focus to opener inside #app after closing modal.
+  const trigger = el("button", { id: "opener-btn" }, "Open Ask");
+  $("content").replaceChildren(trigger);
+  trigger.focus();
+  const p = ask("Confirm", "Proceed?", "Yes");
+  await tick();
+  const appInertDuring = $("app").inert;
+  $("ask").querySelectorAll("button").find((b) => b.textContent === "Cancel").click();
+  await p;
+  const focusedAfterClose = document.activeElement === trigger;
+  const appInertAfter = $("app").inert;
+
+  // 2. 503 with vs without closed:true.
+  const savedFetch = fetch;
+  fetch = async () => ({
+    status: 503, ok: false, statusText: "Service Unavailable",
+    headers: { get: () => "application/json" },
+    json: async () => ({ error: "Busy" }),
+  });
+  let transientClosed = null;
+  try { await api("state", {}); } catch (e) { transientClosed = e.closed; }
+  fetch = async () => ({
+    status: 503, ok: false, statusText: "Service Unavailable",
+    headers: { get: () => "application/json" },
+    json: async () => ({ error: "Closed", closed: true }),
+  });
+  let shutdownClosed = null;
+  try { await api("state", {}); } catch (e) { shutdownClosed = e.closed; }
+  fetch = savedFetch;
+
+  // 3. Compare File-B-only presets and pageName with non-empty view.q.
+  view.mode = "compare";
+  view.page = "compare";
+  view.q = "ISO";
+  const pageInCmp = pageName();
+  const bar = cmpPresetsBar({
+    files: { a: null, b: { name: "B.DAT" }, base: null },
+    dial: [[1, "M1"]],
+    all_sections: [[0, "Live", "Live"], [1, "M1", "M1"], [2, "M2", "M2"]],
+    modes: ["Stills", "Movie"],
+    cols: [{ src: "b", section: 0, name: "B Live" }],
+  });
+  const labels = bar ? bar.querySelectorAll("button").map((b) => b.textContent) : [];
+  bar.querySelectorAll("button").find((b) => b.textContent === "Live vs Dial").click();
+  const chosenCols = cmp.cols;
+
+  console.log(JSON.stringify({
+    appInertDuring, focusedAfterClose, appInertAfter,
+    transientClosed, shutdownClosed, pageInCmp, labels, chosenCols,
+  }));
+})();
+""")
+    assert got["appInertDuring"] is True and got["appInertAfter"] is False
+    assert got["focusedAfterClose"] is True
+    assert got["transientClosed"] is False and got["shutdownClosed"] is True
+    assert got["pageInCmp"] == "compare"
+    assert "A vs B" not in got["labels"] and "Live vs Dial" in got["labels"]
+    assert got["chosenCols"] == [["b", 0], ["b", 1]]
+
+
+
 
 
 

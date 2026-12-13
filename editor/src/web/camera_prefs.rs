@@ -501,7 +501,7 @@ impl App {
                 "mac_why": if d.by_address() { "This computer's network table held no MAC address for the camera's address. Learned when the editor first connects to it" } else { LEARNED_ON_CONNECT } })
         }).collect();
         let known: Vec<Value> = cams.iter().enumerate().map(|(i, k)| json!({ "index": i, "name": k.name, "model": k.model, "serial": k.serial,
-            "mac": k.mac, "link": k.link_text(), "last_seen": when_words(&k.last_seen) })).collect();
+            "mac": k.mac, "ip": k.ip, "link": k.link_text(), "last_seen": when_words(&k.last_seen) })).collect();
         let found_line = self.found_line();
         let (steps, note) = self.setup_steps();
         let checks: Vec<bool> = (0..steps.len()).map(|i| self.connect_checks.get(i).copied().unwrap_or(false)).collect();

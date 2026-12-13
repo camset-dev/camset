@@ -310,7 +310,7 @@ pub(crate) mod dialog_tests {
         assert!(!version_short().contains("(build") && !version_short().contains(' '));
         assert_eq!(build_hash(), (!hash.is_empty()).then_some(hash));
         assert_eq!(window_title(), format!("Camset Editor {}", env!("CARGO_PKG_VERSION")));
-        let app = App::new(vec![], Prefs::default());
+        let mut app = App::new(vec![], Prefs::default());
         let st = app.web_state(0);
         assert_eq!(st["version"], serde_json::Value::String(v));
         assert_eq!(st["version_short"], version_short());

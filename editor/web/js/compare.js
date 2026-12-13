@@ -522,17 +522,18 @@ function cmpPresetsBar(j) {
   const dial = j.dial || [];
   const allSecs = j.all_sections || j.sections || [];
   const files = j.files || {};
+  const primary = files.a ? "a" : (files.b ? "b" : null);
   const presets = [];
-  if (dial.length) {
-    presets.push(["Live vs Dial", "Compare Live settings against the Dial memories", [["a", 0], ...dial.map(([sec]) => ["a", sec])]]);
+  if (primary && dial.length) {
+    presets.push(["Live vs Dial", "Compare Live settings against the Dial memories", [[primary, 0], ...dial.map(([sec]) => [primary, sec])]]);
   }
-  if (menus.length >= 2) {
-    presets.push([`Modes (${menus.join(" · ")})`, "Compare live settings across all shooting modes side by side", menus.map((m) => ["a", 0, m])]);
+  if (primary && menus.length >= 2) {
+    presets.push([`Modes (${menus.join(" · ")})`, "Compare live settings across all shooting modes side by side", menus.map((m) => [primary, 0, m])]);
   }
-  if (allSecs.length > dial.length + 1) {
-    presets.push(["All memories", "Compare Live settings and every memory bank", allSecs.map(([sec]) => ["a", sec])]);
+  if (primary && allSecs.length > dial.length + 1) {
+    presets.push(["All memories", "Compare Live settings and every memory bank", allSecs.map(([sec]) => [primary, sec])]);
   }
-  if (files.b) {
+  if (files.a && files.b) {
     if (files.base) presets.push(["Base vs A vs B", "Compare open files' Live settings side by side", [["base", 0], ["a", 0], ["b", 0]]]);
     else presets.push(["A vs B", "Compare open files' Live settings side by side", [["a", 0], ["b", 0]]]);
   }

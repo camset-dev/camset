@@ -102,6 +102,8 @@ class Element {
   get open() { return this.hasAttribute("open"); }
   get hidden() { return this.hasAttribute("hidden"); }
   set hidden(v) { this.toggleAttribute("hidden", !!v); }
+  get inert() { return this.hasAttribute("inert"); }
+  set inert(v) { this.toggleAttribute("inert", !!v); }
   get disabled() { return this.hasAttribute("disabled"); }
   set disabled(v) { this.toggleAttribute("disabled", !!v); }
   set open(v) { if (v) this.setAttribute("open", ""); else this.removeAttribute("open"); }

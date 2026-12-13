@@ -92,7 +92,8 @@ impl App {
         match action {
             "state" => {
                 let t = if self.shown_sections().contains(&target) { target } else { 0 };
-                WebReply::json(self.web_state_in(t, self.web_menu(body, t).as_deref()))
+                let m = self.web_menu(body, t);
+                WebReply::json(self.web_state_in(t, m.as_deref()))
             }
             "all_settings" => WebReply::json(self.web_all_settings(target, menu)),
             "tab" => WebReply::json(self.web_tab(target, menu, body["tab"].as_str(), body["q"].as_str().unwrap_or(""))),
@@ -205,8 +206,14 @@ impl App {
                     if let Err((status, why)) = col_check {
                         return WebReply::error(status, why);
                     }
+                    let col_mode = body.get("col").and_then(|c| c.get(2)).and_then(Value::as_str).filter(|m| app.menu_named(m).is_some()).map(str::to_string);
+                    let act_menu = col_mode.clone().or_else(|| app.web_menu(body, target));
+                    let act_menu_ref = act_menu.as_deref();
                     let key = body["key"].as_str().unwrap_or("");
-                    let Some(linked) = menu.and_then(|m| app.web_linked_in(target, Some(m), key)).or_else(|| app.web_linked(target, key)) else {
+                    let Some(linked) = (match col_mode.as_deref() {
+                        Some(m) => app.web_mode_linked(target, m, key),
+                        None => act_menu_ref.and_then(|m| app.web_linked_in(target, Some(m), key)),
+                    }).or_else(|| app.web_linked(target, key)) else {
                         return WebReply::error(404, "No such setting here.");
                     };
                     if !app.editable() {
@@ -218,9 +225,9 @@ impl App {
                             let Some(ci) = v.as_u64().and_then(|i| usize::try_from(i).ok()) else {
                                 return WebReply::error(400, "Clause must be a non-negative integer.");
                             };
-                            app.active_grey_rules(&linked[0], target, menu).get(ci).and_then(|l| l.activate.clone())
+                            app.active_grey_rules(&linked[0], target, act_menu_ref).get(ci).and_then(|l| l.activate.clone())
                         }
-                        None => app.activate_rule(&linked[0], target, menu),
+                        None => app.activate_rule(&linked[0], target, act_menu_ref),
                     };
                     let Some((sec, slot, unlock, name, label)) = picked else {
                         app.status = "Nothing to activate here: the camera does not grey this setting out now, or not in this menu's modes.".to_string();
@@ -410,15 +417,16 @@ impl App {
                     return WebReply::error(400, "This file has no such set.");
                 }
                 let explicit_mode = body["mode"].as_str().filter(|m| self.menu_named(m).is_some());
-                let cell_menu = explicit_mode.or(menu);
                 let key = body["key"].as_str().unwrap_or("");
                 self.with_active_src(src, |app| {
-                    let bind = if explicit_mode.is_some() { Bind::Menu } else { app.bind_for(target) };
-                    let Some(linked) = cell_menu
-                        .and_then(|m| app.web_linked_in_bind(target, Some(m), &bind, key))
-                        .or_else(|| app.web_linked(target, key)) else {
-                            return WebReply::error(404, "No such setting here.");
-                        };
+                    let cell_menu_owned = explicit_mode.map(str::to_string).or_else(|| app.web_menu(body, target));
+                    let cell_menu = cell_menu_owned.as_deref();
+                    let Some(linked) = (match explicit_mode {
+                        Some(m) => app.web_mode_linked(target, m, key),
+                        None => cell_menu.and_then(|m| app.web_linked_in(target, Some(m), key)),
+                    }).or_else(|| app.web_linked(target, key)) else {
+                        return WebReply::error(404, "No such setting here.");
+                    };
                     WebReply::json(json!({ "row": app.web_row_in(target, cell_menu, &linked) }))
                 })
             }

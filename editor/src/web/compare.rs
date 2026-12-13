@@ -88,7 +88,9 @@ impl App {
 
     /// The files of the compare as its bar shows them: A, B and the base, each with its name and
     /// firmware badge (plus model, save date, editability, change count and write status for A and B); null when not open.
-    pub(super) fn web_compare_files(&self) -> Value {
+    pub(super) fn web_compare_files(&mut self) -> Value {
+        let issues_a = self.issue_count_for(Src::A);
+        let issues_b = self.issue_count_for(Src::B);
         let side = |src: Src, doc: Option<&Doc>| doc.map(|d| {
             let editable = self.doc_editable(d);
             let changes = d.changes().len();
@@ -118,13 +120,14 @@ impl App {
                 "can_save": self.can_save_as_for(src),
                 "view_only": view_only,
                 "changes": changes,
+                "issues": if src == Src::B { issues_b } else { issues_a },
                 "on_camera": self.edits_on_camera_for(src).then(|| Self::on_camera_words(changes)),
                 "send_blocked": self.send_blocked_for(src),
                 "edit_anyway": self.offers_edit_anyway(d),
                 "edit_draft": self.offers_edit_draft(d),
                 "draft_editing": !self.expert_unlock_edits() && self.draft_unlocked_for_doc(d),
                 "unlock": self.web_unlock_info(d),
-                "sample_words": (d.source == Source::Sample).then_some(SAMPLE_NOT_FOR_A_CAMERA),
+                "sample_words": (d.source == Source::Sample || self.defs.is_sample(&d.edited)).then_some(SAMPLE_NOT_FOR_A_CAMERA),
             })
         });
         let base = self.base.as_ref().map(|(p, c)| json!({
@@ -142,7 +145,7 @@ impl App {
     /// The state's "compare": file B and the base (null when not open), the window's columns as
     /// the page's first ones, the window's "Only rows that differ" and "Show raw values" as the
     /// page's first choices, and the tabs its tab list offers.
-    pub(super) fn web_compare_state(&self) -> Value {
+    pub(super) fn web_compare_state(&mut self) -> Value {
         let files = self.web_compare_files();
         let cols: Vec<Value> = self.web_cols(&Value::Null).unwrap_or_default().iter().map(|c| self.col_to_json(*c)).collect();
         json!({
@@ -160,7 +163,8 @@ impl App {
     /// file's letter and whether it takes values; the page colours a file by its letter), the files,
     /// the sets the column picker offers in the camera's menu `menu` and those of the columns chosen (`picker_sets`, as
     /// the window's picker: [set, short name, name]) and the dial memories for the Whole sets row.
-    pub(super) fn web_compare_frame(&self, cols: &[Col], menu: Option<&str>) -> Value {
+    pub(super) fn web_compare_frame(&mut self, cols: &[Col], menu: Option<&str>) -> Value {
+        let files = self.web_compare_files();
         let sets = self.picker_sets(menu, cols);
         let all_sets = self.all_compare_sections();
         let modes: Vec<&str> = self.menus().iter().map(|m| m.name.as_str()).collect();
@@ -185,9 +189,10 @@ impl App {
             }).collect();
             json!({ "mode": mode_opt, "sections": entries })
         }).collect();
-        let dial: Vec<Value> = self.dial_sets().into_iter().map(|s| json!([s, self.schema.camera.target_name(s)])).collect();
+        let shown_src = if self.doc.is_some() { Src::A } else { Src::B };
+        let dial: Vec<Value> = self.dial_sets_up_to(self.n_sections_for(shown_src)).into_iter().map(|s| json!([s, self.schema.camera.target_name(s)])).collect();
         // in the window's words; the page's own "Only the rows shown" box says when a copy is narrowed
-        json!({ "cols": cols, "files": self.web_compare_files(), "sections": sections, "all_sections": all_sections,
+        json!({ "cols": cols, "files": files, "sections": sections, "all_sections": all_sections,
             "section_groups": section_groups, "modes": modes, "dial": dial,
             "mixed_systems": self.video_systems_note().is_some(),
             "editable": self.editable(), "editable_a": self.editable(), "editable_b": self.editable_src(Src::B),
@@ -227,7 +232,7 @@ impl App {
         }
     }
 
-    pub(super) fn web_compare(&self, cols: &[Col], q: &str, (menu, entry): (Option<&str>, &BarKey), (diff_filter, keep): (DiffFilter, Option<&str>), raw: bool, three_filter: ThreeFilter) -> Value {
+    pub(super) fn web_compare(&mut self, cols: &[Col], q: &str, (menu, entry): (Option<&str>, &BarKey), (diff_filter, keep): (DiffFilter, Option<&str>), raw: bool, three_filter: ThreeFilter) -> Value {
         let any_mode = Self::any_mode_col(cols);
         let menu = (!any_mode).then_some(menu).flatten().filter(|m| self.menu_named(m).is_some());
         let mut out = self.web_compare_frame(cols, menu);
@@ -442,7 +447,7 @@ impl App {
     /// JSON payload for the side-by-side Live Modes compare session (`session: "live_modes"`).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn web_compare_live_modes(
-        &self,
+        &mut self,
         src: Src,
         mode_cols: &[String],
         slot: Option<usize>,
@@ -451,6 +456,7 @@ impl App {
         (only_diff, include_only, keep): (bool, bool, Option<&str>),
         raw: bool,
     ) -> Value {
+        let files = self.web_compare_files();
         let all_modes: Vec<String> = self.menus().iter().map(|m| m.name.clone()).collect();
         let set_options = self.mode_set_options(src);
         let editable = src != Src::Base && self.editable_src(src);
@@ -473,7 +479,7 @@ impl App {
             "slot": slot,
             "set_options": set_options.iter().map(|(o, l)| json!([o, l])).collect::<Vec<_>>(),
             "editable": editable,
-            "files": self.web_compare_files(),
+            "files": files,
             "all_modes": all_modes,
             "cols": [],
             "entries": entries,
@@ -555,6 +561,8 @@ impl App {
                 "key": sw.key,
                 "name": sw.name,
                 "separate": sw.separate,
+                "separate_val": sw.separate_val,
+                "shared_val": sw.shared_val,
                 "now_label": sw.now_label,
                 "next_label": sw.next_label,
                 "next_value": if sw.separate { sw.shared_val } else { sw.separate_val },
@@ -600,7 +608,7 @@ impl App {
     /// baseline column's set in file order, with its offset in the file, shape and setting (null
     /// for one not mapped), and each column's value, marked where it differs from the baseline; a setting's link lands
     /// where Edit shows it in the page's camera menu `menu` (`web_place`).
-    pub(super) fn web_compare_records(&self, cols: &[Col], q: &str, diff_filter: DiffFilter, raw: bool, menu: Option<&str>) -> Value {
+    pub(super) fn web_compare_records(&mut self, cols: &[Col], q: &str, diff_filter: DiffFilter, raw: bool, menu: Option<&str>) -> Value {
         let mut out = self.web_compare_frame(cols, menu);
         out["total"] = json!(0);
         out["rows"] = json!([]);

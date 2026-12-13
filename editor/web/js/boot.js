@@ -125,7 +125,7 @@ const FOLD_ARIA = onMac ? ["Meta+Shift+ArrowUp", "Meta+Shift+ArrowDown"] : ["Con
  *  window leaves them to its own. */
 function popupOpen() {
   const mm = $("mymenu");
-  return !!cmpMenuBox || !!cmp.pick || (!mm.hidden && mm.childElementCount > 0);
+  return !!cmpMenuBox || !!cmp.pick || (!mm.hidden && mm.childElementCount > 0) || (typeof activeFuncPicker !== "undefined" && !!activeFuncPicker);
 }
 
 /** Collapse all and Expand all over what folds in the view in front (`foldAll`), each saying what it does (`fold`,

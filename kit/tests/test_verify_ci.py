@@ -49,7 +49,7 @@ def test_build_steps_respects_scope_and_serial_flags(tmp_path, monkeypatch):
     names = [name for name, _ in full]
     assert names == [
         "ruff", "pytest", "check_public", "build_docs", "json_schemas",
-        "cpp_tests", "web_js", "cargo_clippy", "cargo_test", "docs_site",
+        "cpp_tests", "web_js", "cargo_clippy", "cargo_test", "web_live_contract", "docs_site",
     ]
     assert "-n" in dict(full)["pytest"][0]
 
@@ -59,13 +59,19 @@ def test_build_steps_respects_scope_and_serial_flags(tmp_path, monkeypatch):
     assert "-n" not in dict(kit_only)["pytest"][0]
 
     editor_only = verify_ci.build_steps(root=ROOT, python_exe=py, editor_only=True, cpp_dir=tmp_path)
-    assert [name for name, _ in editor_only] == ["web_js", "cargo_clippy", "cargo_test"]
+    assert [name for name, _ in editor_only] == ["web_js", "cargo_clippy", "cargo_test", "web_live_contract"]
 
 
 def test_list_cli_exits_zero_and_skips_execution(capsys):
     code = verify_ci.main(["--list", "--editor-only"])
     out = capsys.readouterr().out
-    assert code == 0 and "cargo_clippy:" in out and "cargo_test:" in out and "pytest:" not in out
+    assert (
+        code == 0
+        and "cargo_clippy:" in out
+        and "cargo_test:" in out
+        and "web_live_contract:" in out
+        and "pytest:" not in out
+    )
 
 
 def test_release_check_passes_when_clean_and_flags_each_mismatch(tmp_path):

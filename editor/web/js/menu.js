@@ -367,20 +367,21 @@ function groupRows(g, where) {
           if (!pair) return el("td", { class: "weak" }, "—");
           const [regV, unregV] = pair;
           const checked = reg.value === regV;
-          const setHold = (row, body) => act("set", { target: rowTarget(row), key: row.key, ...body });
+          const setHold = (row, body, undo) => act("set", { target: rowTarget(row), key: row.key, ...body }, null, { undo });
           const box = el("input", { type: "checkbox", "aria-label": `${h}: ${param} registered`,
             title: "Include this setting when recalling this Custom Hold",
-            disabled: !reg.editable, onchange: () => setHold(reg, { value: box.checked ? regV : unregV }) });
+            disabled: !reg.editable, onchange: () => setHold(reg, { value: box.checked ? regV : unregV }, () => { box.checked = checked; }) });
           box.checked = checked;
           let ctl = null;
           if (val) {
             if (val.kind === "choice") {
               const sel = el("select", { "aria-label": `${h}: ${param}`, disabled: !val.editable, "data-ctl": "value",
-                onchange: () => setHold(val, { value: Number(sel.value) }) }, ...optionList(val, val.options));
+                onchange: () => setHold(val, { value: Number(sel.value) }, () => { sel.value = String(val.value); }) }, ...optionList(val, val.options));
               sel.value = String(val.value);
               ctl = el("span", { class: "combo narrow" + (val.editable ? "" : " off") }, sel);
             } else if (val.kind === "range") {
-              ctl = el("div", { class: "drag" }, numberInput(val, `${h}: ${param}`, (v) => setHold(val, { value: v })));
+              const numEl = numberInput(val, `${h}: ${param}`, (v) => setHold(val, { value: v }, () => { numEl.value = shownNumber(val, val.value); }));
+              ctl = el("div", { class: "drag" }, numEl);
             } else {
               ctl = el("span", { class: "shown" }, val.label);
             }

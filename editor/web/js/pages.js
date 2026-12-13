@@ -16,13 +16,6 @@ function memOpen() {
 /** "Only the rows shown" beside Recall, Register and Whole sets: off unless ticked, so a whole set copies the whole set. */
 const wholeSets = { onlyShown: false };
 
-/** The box saying whether Recall and Register copy only the rows a search or a tab leaves (`n` of them, when known). */
-function onlyShownBox(n) {
-  const box = el("input", { type: "checkbox", checked: wholeSets.onlyShown, onchange: () => { wholeSets.onlyShown = box.checked; redraw(); } });
-  return el("label", { class: "check", title: "Off: the whole set is copied. On: only the settings the search or the tab leaves" }, box,
-    n === undefined ? " Only the rows shown" : ` Only the ${n} row(s) shown`);
-}
-
 /** A dial memory's Recall and Register buttons (the Whole sets of Compare and of the Memories page), in the window's
  *  words and with its hover texts. */
 function wholeSetButtons(b, filter, disabled = false) {
@@ -97,13 +90,10 @@ function memCellMenu(j, r, cell, section, colName, tab, group, td) {
 }
 
 /** Execute whole-slot recall (`sec -> Live`) or register (`Live -> sec`), supporting both dial and non-dial banks. */
-async function slotWholeAction(sec, name, isRecall, dialList, filter) {
+async function slotWholeAction(sec, name, isRecall, dialList) {
   const isDial = Array.isArray(dialList) && dialList.some(([s]) => s === sec);
   const label = isRecall ? `Recall ${name} → Live` : `Save Live → ${name}`;
   const what = isRecall ? "recall" : "register";
-  if (isDial && wholeSets.onlyShown && filter) {
-    return copySet(what, sec, label, filter);
-  }
   const j = await act(what, { memory: sec, ...(isDial ? {} : { slot_any: true }) });
   if (!j) return;
   const n = typeof j.n === "number" ? `${j.n} value(s) copied` : "copied";

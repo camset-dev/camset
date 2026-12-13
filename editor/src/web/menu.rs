@@ -632,6 +632,15 @@ impl App {
         Some(listed.rows.iter().filter(|o| self.web_kept(target, o) && self.same_row(o, s)).cloned().collect())
     }
 
+    /// Resolve a setting key inside a shooting-mode column of Compare using the same mode-record binding as `col_record`.
+    pub(crate) fn web_mode_linked(&self, target: usize, mode: &str, key: &str) -> Option<Vec<Setting>> {
+        let resolved = self.schema.settings.iter()
+            .find(|s| s.key == key)
+            .map(|s| self.mode_record_in(Src::A, target, self.def_of(s), mode).key.clone());
+        let lookup = resolved.as_deref().unwrap_or(key);
+        self.web_linked_in(target, Some(mode), lookup)
+    }
+
     /// The settings of `s`'s camera group (`menu_rows::camera_group`) on its tab's page (`layout_tab`), for set `target`,
     /// where its row's sub-choices and owner are (`beside_in` lists the same): as the menu that laid `s` out lists them
     /// (`Setting::shown_in`), else as before menus.
@@ -1046,8 +1055,8 @@ impl App {
         let menu = col_mode.or_else(|| self.web_menu(body, target));
         let menu = menu.as_deref();
         let has_col = body.get("col").is_some_and(|c| !c.is_null());
-        let in_menu = if has_col_mode {
-            self.web_linked_in_bind(target, menu, &Bind::Menu, key)
+        let in_menu = if let Some(m) = menu.filter(|_| has_col_mode) {
+            self.web_mode_linked(target, m, key)
         } else if has_col {
             None
         } else {

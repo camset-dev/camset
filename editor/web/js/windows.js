@@ -27,7 +27,7 @@ async function checkSend(src = "a") {
   const gone = () => closed || round !== xp.sendRound || $("app").hidden;
   const title = src === "b" ? "Write File B to camera" : "Write to camera";
   let j;
-  try { j = await api("send_check", { read: true, src }); } catch (e) { failed(e); await refresh(); return; }
+  try { j = await api("send_check", { read: true, src }); } catch (e) { if (!gone()) failed(e); await refresh(); return; }
   if (gone()) return;
   if (j.reading) {
     const close = () => {
@@ -94,6 +94,7 @@ function issueGroups(issues) {
 function drawSend(j) {
   const box = $("send");
   const close = closeSend;
+  const round = xp.sendRound;
   const src = j.src || "a";
   const title = src === "b" ? "Write File B to camera" : "Write to camera";
   // a file that would turn off the link the editor uses: sending it may leave the camera out of reach
@@ -108,7 +109,14 @@ function drawSend(j) {
   const sure = risky ? el("input", { type: "checkbox", onchange: (e) => { go.disabled = !e.target.checked; } }) : null;
   const again = async () => {
     await act("revert_flagged", { src });
-    try { drawSend(await api("send_check", { src })); } catch (e) { failed(e); }
+    if ($("send").hidden || $("app").hidden || round !== xp.sendRound) return;
+    try {
+      const next = await api("send_check", { src });
+      if ($("send").hidden || $("app").hidden || round !== xp.sendRound) return;
+      drawSend(next);
+    } catch (e) {
+      if (!$("send").hidden && !$("app").hidden && round === xp.sendRound) failed(e);
+    }
   };
   box.classList.toggle("alarm", risky);
   showWindow(box, title, close,
@@ -619,13 +627,16 @@ function cameraCards(where) {
   if (net) {
     // the page picks among the addresses the editor has met a camera at; a new one is typed in the desktop app, or
     // found with Search, so the page cannot send the camera's login to an address of its choosing
-    const met = [...new Set([c.ip, ...(c.addresses || []), ...(c.known || []).map((k) => k.ip)].map((x) => String(x || "").trim()).filter(Boolean))];
+    const curIp = String(c.ip || "").trim();
+    const met = [...new Set([curIp, ...(c.addresses || []), ...(c.known || []).map((k) => k.ip)].map((x) => String(x || "").trim()).filter(Boolean))];
     let ip;
-    if (met.length > 1) {
-      ip = el("select", { "aria-label": "Camera IP address", onchange: () => act("camera_link", { link: "network", ip: ip.value }) }, ...met.map((a) => el("option", { value: a }, a)));
-      ip.value = String(c.ip || "").trim();
+    if (met.length > 1 || (met.length === 1 && met[0] !== curIp)) {
+      ip = el("select", { "aria-label": "Camera IP address", onchange: () => act("camera_link", { link: "network", ip: ip.value }) },
+        !curIp ? el("option", { value: "", disabled: true }, "Choose an address…") : null,
+        ...met.map((a) => el("option", { value: a }, a)));
+      ip.value = curIp;
       ip = el("span", { class: "combo narrow" }, ip);
-    } else ip = el("strong", { class: "mono" }, String(c.ip || "").trim() || "none yet");
+    } else ip = el("strong", { class: "mono" }, curIp || "none yet");
     // the user name and password are typed in the desktop app only: the page is plain HTTP and never sends them
     cards.push(setCard("Network address and camera login",
       el("div", { class: "set-row" }, "Camera IP address:", ip, c.address_hint ? el("span", { class: "small weak" }, `(${c.address_hint})`) : null),
@@ -669,14 +680,16 @@ function keepCamera(j) {
 let cameraCardsSeq = 0;
 async function loadCameraCards() {
   const seq = ++cameraCardsSeq;
+  const round = loginRound;
   try {
     const j = await api("camera_cards");
-    if (seq !== cameraCardsSeq) return;
+    if (seq !== cameraCardsSeq || round !== loginRound) return;
     keepCamera(j);
   } catch (e) {
+    if (round !== loginRound) return;
     if (seq === cameraCardsSeq) failed(e);
   }
-  if (seq === cameraCardsSeq) drawWindows();
+  if (seq === cameraCardsSeq && round === loginRound) drawWindows();
 }
 
 /** A serial number or MAC address cell: the value, or a weak "not yet known" that says why on hover. */
@@ -725,9 +738,13 @@ function drawConnect() {
 
 /** Ask the editor for the copies it keeps, for Backups. */
 async function loadBackups() {
+  const round = loginRound;
   try {
-    xp.backups = await api("backups");
+    const j = await api("backups");
+    if (round !== loginRound) return;
+    xp.backups = j;
   } catch (e) {
+    if (round !== loginRound) return;
     failed(e);
   }
   drawWindows();
@@ -802,14 +819,16 @@ function drawSamples() {
  *  request, should it come last, is dropped, so it cannot show the list as it was before the newer edit. */
 async function loadHistory() {
   const n = ++xp.historyAsked;
+  const round = loginRound;
   let h = null;
   const hasAny = !!(state.file || (state.compare && state.compare.b));
   try {
     h = hasAny ? await api("history") : null;
   } catch (e) {
+    if (round !== loginRound) return;
     if (n === xp.historyAsked) failed(e);
   }
-  if (n !== xp.historyAsked) return;
+  if (n !== xp.historyAsked || round !== loginRound) return;
   xp.history = h;
   drawWindows();
 }
@@ -934,11 +953,15 @@ async function copyText(text) {
 /** Ask the editor for the changelog built into it, for Changes, each time the window opens: a request that failed
  *  leaves nothing kept, so opening Changes again asks again. */
 async function loadChangelog() {
+  const round = loginRound;
   xp.changelog = null;
   xp.changelogFailed = false;
   try {
-    xp.changelog = (await api("changelog")).blocks || [];
+    const j = await api("changelog");
+    if (round !== loginRound) return;
+    xp.changelog = j.blocks || [];
   } catch (e) {
+    if (round !== loginRound) return;
     xp.changelogFailed = true;
     failed(e);
   }
@@ -1089,11 +1112,14 @@ async function openMaybeFtpFile(file, fallbackFn) {
     }
   }
   if (isCase) {
+    const round = loginRound;
     try {
       const j = await api("open", {}, file);
+      if (round !== loginRound) return;
       if (j && j.ftp_locked) askFtpUnlock(j.name || file.name);
       else await refresh();
     } catch (e) {
+      if (round !== loginRound) return;
       failed(e);
       await refresh();
     }

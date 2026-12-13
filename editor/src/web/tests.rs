@@ -4538,15 +4538,17 @@ fn web_wave1_compare_mode_cell_set_memories_and_primary_guards() {
     app.prefs.expert = false;
     let (b_bytes, _, _) = changed_sample(&app);
     ask_upload(&mut app, "open_b", &b_bytes, "wave1_B.DAT");
+    let b_mode = app.set_mode_in(Src::B, 0);
     let (copy_key, mode_name) = app.schema.settings.iter().find_map(|s| {
         if !(s.area == "global" && s.scalar && s.text.is_none() && !s.copies.is_empty() && s.offered(false).len() >= 2 && !app.locked(s, 0)) {
             return None;
         }
         let m = app.menus().iter().find(|m| {
-            app.copy_for_menu(s, &m.name).is_some_and(|c| c.key != s.key && !app.locked(c, 0) && c.offered(false).len() >= 2)
+            !b_mode.as_ref().is_some_and(|bm| m.modes.contains(bm))
+                && app.copy_for_menu(s, &m.name).is_some_and(|c| c.key != s.key && !app.locked(c, 0) && c.offered(false).len() >= 2)
         })?;
         Some((s.key.clone(), m.name.clone()))
-    }).expect("setting with unlocked distinct per-menu copy");
+    }).expect("setting with unlocked distinct non-saved per-menu copy");
     let mode_cell = ask(&mut app, "compare_cell", json!({ "target": 0, "key": copy_key, "src": "b", "mode": mode_name }));
     let mode_row_key = mode_cell["row"]["key"].as_str().unwrap().to_string();
     assert_ne!(mode_row_key, copy_key, "compare_cell resolves mode copy");
@@ -4725,4 +4727,104 @@ fn web_wave3_three_tier_samples_describe_support_and_mixed_unlock() {
     let st_f = ask(&mut app, "state", json!({}));
     assert_eq!(st_f["file"]["badge"]["describe_support"], json!(true));
     let _ = std::fs::remove_file(&tmp_f);
+}
+
+#[test]
+fn web_wave4_contract_fixes() {
+    let mut app = App::new(vec![], Prefs::default());
+
+    // 1. `state.file` exposes `can_save` and `send_blocked`; `camera_cards.known` exposes `ip`;
+    //    `compare.b` exposes `issues` and sample-derived `sample_words` even from a saved disk file.
+    app.prefs.cameras.push(crate::KnownCamera {
+        name: "Studio".into(),
+        model: "ILCE-1M2".into(),
+        serial: String::new(),
+        mac: "00:00:5e:00:53:11".into(),
+        macs: Vec::new(),
+        link: "network".into(),
+        ip: "192.0.2.50".into(),
+        last_seen: "20261213_100000".into(),
+    });
+    app.open_sample_by_camera_now("ILCE-1M2", "4.00");
+    let st_a = ask(&mut app, "state", json!({}));
+    assert_eq!(st_a["file"]["can_save"], json!(false));
+    assert!(st_a["file"]["send_blocked"].as_str().is_some_and(|w| !w.is_empty()));
+    let edit_s = app.schema.settings.iter().find(|s| {
+        s.area == "global" && s.scalar && s.text.is_none() && s.copies.is_empty() && !app.locked(s, 0) && s.offered(false).len() >= 2
+            && app.shape_ok_in(s, 0)
+    }).unwrap().clone();
+    let cur_v = app.doc.as_ref().unwrap().value(0, edit_s.slot()).unwrap();
+    let alt_v = edit_s.offered(false).into_iter().map(|(v, _)| v).find(|&v| v != cur_v).unwrap();
+    ask(&mut app, "set", json!({ "target": 0, "key": edit_s.key, "value": alt_v }));
+    let st_a_edited = ask(&mut app, "state", json!({}));
+    assert_eq!(st_a_edited["file"]["can_save"], json!(true));
+    let cards = ask(&mut app, "camera_cards", json!({}));
+    assert_eq!(cards["camera"]["known"][0]["ip"], json!("192.0.2.50"));
+
+    // Open sample bytes via `open_b` as if from disk -> `defs.is_sample` still flags `sample_words`, and `issues` is present.
+    ask_upload(&mut app, "open_b", include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT"), "reopened_sample.DAT");
+    let st_ab = ask(&mut app, "state", json!({}));
+    assert_eq!(st_ab["compare"]["b"]["issues"], json!(0));
+    assert_eq!(st_ab["compare"]["b"]["sample_words"], json!(SAMPLE_NOT_FOR_A_CAMERA));
+
+    // Close A while B stays open -> `web_compare` `dial` reflects B's sections.
+    ask(&mut app, "close_a", json!({ "discard": true }));
+    let cmp_b_only = ask(&mut app, "compare", json!({ "cols": [["b", 0], ["b", 1]], "only_diff": false }));
+    assert!(!cmp_b_only["dial"].as_array().unwrap().is_empty());
+
+    // 2. Dial-less camera with Memory Presets keeps primary targets `true` in flat-list and Expert modes.
+    app.open_sample_by_camera_now("ILME-FX3", "7.02");
+    app.prefs.flat_list = true;
+    app.prefs.expert = true;
+    app.prefs.expert_all_memories = true;
+    let st_fx3 = ask(&mut app, "state", json!({}));
+    let targets = st_fx3["targets"].as_array().unwrap();
+    let mem1 = targets.iter().find(|t| t[0] == json!(1)).expect("Memory 1 target");
+    assert_eq!(mem1[2], json!(true), "dial-less Memory Preset stays primary button: {targets:?}");
+
+    // 3. `compare_live_modes` `share_switch` includes `separate_val` and `shared_val`.
+    app.prefs.flat_list = false;
+    app.open_sample_by_camera_now("ILCE-1M2", "4.00");
+    let modes: Vec<String> = app.menus().iter().map(|m| m.name.clone()).collect();
+    if modes.len() >= 2 {
+        let lm = ask(&mut app, "compare_live_modes", json!({ "src": "a", "modes": modes, "only_diff": false }));
+        let sw_row = lm["rows"].as_array().unwrap().iter().find(|r| !r["share_switch"].is_null());
+        if let Some(r) = sw_row {
+            let sw = &r["share_switch"];
+            assert!(sw.get("separate_val").is_some() && sw.get("shared_val").is_some(), "{sw}");
+        }
+    }
+
+    // 4. `compare_cell` and `set` for a mode-pinned column use `mode_record_in` (`Bind::Set(saved_mode)`),
+    //    so when section 0 is saved in Movie mode, the Movie column resolves to the main record instead of Stills' Movie copy.
+    app.prefs.expert = false;
+    app.prefs.expert_mode_copies = false;
+    let (main_s, movie_copy, movie_menu) = app.schema.settings.iter().find_map(|s| {
+        if !(s.area == "global" && s.scalar && s.text.is_none() && !s.copies.is_empty() && !app.locked(s, 0) && s.offered(false).len() >= 2) {
+            return None;
+        }
+        let m = app.menus().iter().find(|m| {
+            m.modes.iter().any(|x| x == "Movie")
+                && app.copy_for_menu(s, &m.name).is_some_and(|c| c.key != s.key && !app.locked(c, 0))
+        })?;
+        let c = app.copy_for_menu(s, &m.name)?;
+        Some((s.clone(), c.clone(), m.name.clone()))
+    }).expect("main setting with Movie copy");
+    if let Some((rec_s, mv_val)) = app.schema.camera.live_mode.as_ref().and_then(|lm| {
+        let s = app.schema.settings.iter().find(|s| s.key == lm.key)?.clone();
+        let mv = lm.modes.iter().find(|(_, label)| **label == "Movie").and_then(|(v, _)| v.parse::<i64>().ok())?;
+        Some((s, mv))
+    }) {
+        crate::copies_tests::as_opened(&mut app, |c| {
+            c.sections[0].get_mut(rec_s.id).unwrap().put(rec_s.index, mv_val).unwrap();
+        });
+        assert_eq!(app.set_mode_in(Src::A, 0).as_deref(), Some("Movie"));
+        let cell = ask(&mut app, "compare_cell", json!({ "target": 0, "key": main_s.key, "mode": movie_menu }));
+        assert_eq!(cell["row"]["key"], json!(main_s.key), "Movie saved file shows main key in Movie column, not {}", movie_copy.key);
+        let cur = cell["row"]["value"].as_i64().unwrap();
+        let alt = main_s.offered(false).into_iter().map(|(v, _)| v).find(|&v| v != cur).unwrap();
+        let edited = ask(&mut app, "set", json!({ "target": 0, "key": main_s.key, "value": alt, "col": ["a", 0, movie_menu] }));
+        assert_eq!(edited["row"]["key"], json!(main_s.key));
+        assert_eq!(edited["row"]["value"], json!(alt));
+    }
 }
