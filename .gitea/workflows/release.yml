@@ -271,10 +271,10 @@ jobs:
               sh packaging/build_linux.sh
               tarball=$(ls target/dist/*.tar.gz | head -n 1)
               test -n "$tarball"
-              rm -rf /tmp/rel-linux-smoke "/tmp/rel-linux-smoke/home with space"
-              mkdir -p /tmp/rel-linux-smoke "/tmp/rel-linux-smoke/home with space"
-              tar -xzf "$tarball" -C /tmp/rel-linux-smoke
-              pkg=$(find /tmp/rel-linux-smoke -mindepth 1 -maxdepth 1 -type d | head -n 1)
+              rm -rf /tmp/rel-linux-smoke
+              mkdir -p /tmp/rel-linux-smoke/unpack "/tmp/rel-linux-smoke/home with space"
+              tar -xzf "$tarball" -C /tmp/rel-linux-smoke/unpack
+              pkg=$(find /tmp/rel-linux-smoke/unpack -mindepth 1 -maxdepth 1 -type d | head -n 1)
               if ldd "$pkg/camset_editor" | grep -q "not found"; then
                 ldd "$pkg/camset_editor" >&2
                 exit 1

@@ -110,6 +110,9 @@ def test_gitea_release_workflow_triggers_jobs_and_release_contracts():
         assert "cargo about generate --locked" in text, build_name
         assert "live_contract.test.mjs" in text, build_name
 
+    linux_rel_text = "\n".join(s.get("run", "") for s in jobs["build-linux"]["steps"])
+    assert "/tmp/rel-linux-smoke/unpack" in linux_rel_text
+
     win_steps = jobs["build-windows"]["steps"]
     win_text = "\n".join(s.get("run", "") for s in win_steps)
     assert "VersionInfo" in win_text
