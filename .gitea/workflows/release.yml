@@ -1,0 +1,832 @@
+# Tagged 3-OS release pipeline on Gitea Actions (linux-x64, macos-arm64, windows-kvm).
+# Triggered by pushing a v* tag on main (or manually via workflow_dispatch without publishing).
+# Uses only the pinned actions/checkout step and Gitea's REST release API (no Node artifact/release actions).
+name: Camset Gitea Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gitea-release-${{ github.ref || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: linux-x64
+    timeout-minutes: 40
+    outputs:
+      release_id: ${{ steps.draft.outputs.release_id }}
+      version: ${{ steps.build.outputs.version }}
+      viewer_sha256: ${{ steps.build.outputs.viewer_sha256 }}
+      viewer_size: ${{ steps.build.outputs.viewer_size }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify tagged commit is on main and matches version files
+        if: github.event_name == 'push'
+        run: |
+          tag="${GITHUB_REF_NAME:-${GITHUB_REF#refs/tags/}}"
+          if ! git rev-parse --verify --quiet refs/remotes/origin/main >/dev/null; then
+            echo "::error::origin/main was not fetched; cannot verify tag $tag is on main."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
+            echo "::error::Tag $tag is not on main. Push main first, then tag a commit on main."
+            exit 1
+          fi
+          if ! printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Tag $tag does not match vMAJOR.MINOR.PATCH."
+            exit 1
+          fi
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' editor/Cargo.toml | head -1)
+          if [ "$tag" != "v$v" ]; then
+            echo "::error::Tag $tag does not match editor/Cargo.toml version v$v."
+            exit 1
+          fi
+          re_v=$(printf '%s' "$v" | sed 's/\./\\./g')
+          if ! grep -Eq "^## $re_v \(20[0-9]{2}-[0-9]{2}-[0-9]{2}\)" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md is missing a '## $v (YYYY-MM-DD)' heading."
+            exit 1
+          fi
+          if ! grep -Eq "^$re_v \(released " docs/index.md; then
+            echo "::error::docs/index.md does not contain a '$v (released ...)' line."
+            exit 1
+          fi
+          echo "Verified tag $tag (version $v) against main, Cargo.toml, CHANGELOG.md, and docs/index.md."
+
+      - name: Ensure Ubuntu 24.04 CI container image
+        run: |
+          base="${CAMSET_CI_DIR:-/var/tmp/camset-ci}"
+          mkdir -p "$base/docker" "$base/cache/cargo" "$base/cache/target" "$base/cache/linux-venv"
+          python3 - <<'PY' "$base/docker/Dockerfile"
+          import importlib.util, pathlib, sys
+          spec = importlib.util.spec_from_file_location("smoke_packages", "kit/tools/smoke_packages.py")
+          mod = importlib.util.module_from_spec(spec)
+          sys.modules[spec.name] = mod
+          spec.loader.exec_module(mod)
+          df = pathlib.Path(sys.argv[1])
+          want = mod.LINUX_DOCKERFILE.encode("utf-8")
+          if not df.exists() or df.read_bytes() != want:
+              df.write_bytes(want)
+          PY
+          docker build -t camset-ci-ubuntu:24.04 "$base/docker"
+
+      - name: Run CI verification and build public single-file viewer
+        id: build
+        env:
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: |
+          base="${CAMSET_CI_DIR:-/var/tmp/camset-ci}"
+          out_dir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/camset-viewer.XXXXXX")
+          trap 'rm -rf "$out_dir"' EXIT
+          req_hash=$(cat kit/requirements.txt kit/requirements-rapidocr.txt | sha256sum | awk '{print $1}')
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$PWD:$PWD" -w "$PWD" \
+            -v "$base/cache/cargo:/cache/cargo" \
+            -v "$base/cache/target:/cache/target" \
+            -v "$base/cache/linux-venv:/cache/linux-venv" \
+            -v "$out_dir:/out" \
+            -e CARGO_HOME=/cache/cargo \
+            -e CARGO_TARGET_DIR=/cache/target \
+            -e CAMSET_EDITOR_BIN=/cache/target/release/camset_editor \
+            -e CAMSET_DEFINITIONS_DIR="$PWD/editor/definitions" \
+            -e HOME=/tmp/ci-home \
+            -e REQ_HASH="$req_hash" \
+            camset-ci-ubuntu:24.04 \
+            sh -eu -c '
+              mkdir -p "$HOME" /cache/cargo/registry /cache/cargo/git
+              venv=/cache/linux-venv
+              if [ ! -x "$venv/bin/python" ] || [ "$(cat "$venv/.req-hash" 2>/dev/null || true)" != "$REQ_HASH" ]; then
+                rm -rf "$venv"/*
+                python3 -m venv "$venv"
+                "$venv/bin/python" -m pip install --upgrade pip
+                "$venv/bin/python" -m pip install --require-hashes -r kit/requirements.txt
+                "$venv/bin/python" -m pip install --no-deps --require-hashes -r kit/requirements-rapidocr.txt
+                "$venv/bin/python" -m pip install uv==0.11.0
+                printf "%s\n" "$REQ_HASH" > "$venv/.req-hash"
+              fi
+              export PATH="$venv/bin:$PATH"
+              "$venv/bin/python" kit/tools/verify_ci.py --python "$venv/bin/python"
+              "$venv/bin/python" kit/tools/proof_viewer.py --public --single --out /out/camset-viewer.html
+              test -s /out/camset-viewer.html
+            '
+          ver=$(sed -n 's/^version = "\(.*\)"/\1/p' editor/Cargo.toml | head -1)
+          viewer_sha=$(sha256sum "$out_dir/camset-viewer.html" | awk '{print $1}')
+          viewer_size=$(wc -c < "$out_dir/camset-viewer.html" | tr -d ' ')
+          mkdir -p "$PWD/editor/target/release-viewer"
+          cp "$out_dir/camset-viewer.html" "$PWD/editor/target/release-viewer/camset-viewer.html"
+          {
+            echo "version=$ver"
+            echo "viewer_sha256=$viewer_sha"
+            echo "viewer_size=$viewer_size"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Create draft Gitea release and upload camset-viewer.html
+        id: draft
+        if: github.event_name == 'push'
+        env:
+          CAMSET_RELEASE_TOKEN: ${{ secrets.CAMSET_RELEASE_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.build.outputs.version }}
+          VIEWER_SIZE: ${{ steps.build.outputs.viewer_size }}
+        run: |
+          viewer_path="$PWD/editor/target/release-viewer/camset-viewer.html"
+          test -s "$viewer_path"
+          trap 'rm -rf "$PWD/editor/target/release-viewer"' EXIT
+          rel_id=$(python3 - <<'PY' "$VERSION"
+          import json, os, re, sys, urllib.error, urllib.request
+          ver = sys.argv[1]
+          tag = os.environ.get("GITHUB_REF_NAME") or os.environ["GITHUB_REF"].removeprefix("refs/tags/")
+          token = os.environ.get("CAMSET_RELEASE_TOKEN") or os.environ["GITHUB_TOKEN"]
+          api = (os.environ.get("GITHUB_API_URL") or (os.environ["GITHUB_SERVER_URL"].rstrip("/") + "/api/v1")).rstrip("/")
+          repo = os.environ["GITHUB_REPOSITORY"]
+          cl = open("CHANGELOG.md", encoding="utf-8").read()
+          m = re.search(rf"^## {re.escape(ver)} \([^\n]+\)\n(.*?)(?=^## |\Z)", cl, re.M | re.S)
+          notes = m.group(1).strip() if m else f"Release {ver}"
+
+          def api_req(method, path, payload=None):
+              data = None if payload is None else json.dumps(payload).encode("utf-8")
+              headers = {"Authorization": f"token {token}"}
+              if data is not None:
+                  headers["Content-Type"] = "application/json"
+              req = urllib.request.Request(f"{api}{path}", data=data, method=method, headers=headers)
+              with urllib.request.urlopen(req) as resp:
+                  body = resp.read().decode("utf-8")
+                  return json.loads(body) if body else None
+
+          existing = None
+          page = 1
+          while True:
+              batch = api_req("GET", f"/repos/{repo}/releases?limit=50&page={page}")
+              if not batch:
+                  break
+              for rel in batch:
+                  if rel.get("tag_name") == tag:
+                      existing = rel
+                      break
+              if existing or len(batch) < 50:
+                  break
+              page += 1
+
+          payload = {"name": f"Camset Editor {ver}", "body": notes, "draft": True, "prerelease": False}
+          if existing:
+              if not existing.get("draft"):
+                  raise SystemExit(f"Release {tag} is already published; refusing to overwrite")
+              rel = api_req("PATCH", f"/repos/{repo}/releases/{existing['id']}", payload)
+          else:
+              payload["tag_name"] = tag
+              rel = api_req("POST", f"/repos/{repo}/releases", payload)
+          rel_id = int(rel["id"])
+
+          assets = api_req("GET", f"/repos/{repo}/releases/{rel_id}/assets") or []
+          for att in assets:
+              if att.get("name") == "camset-viewer.html":
+                  api_req("DELETE", f"/repos/{repo}/releases/{rel_id}/assets/{att['id']}")
+          print(rel_id)
+          PY
+          )
+          test -n "$rel_id"
+          token="${CAMSET_RELEASE_TOKEN:-$GITHUB_TOKEN}"
+          api="${GITHUB_API_URL:-${GITHUB_SERVER_URL%/}/api/v1}"
+          api="${api%/}"
+          resp=$(curl -fsSL -X POST -H "Authorization: token $token" -F "attachment=@$viewer_path" \
+            "$api/repos/$GITHUB_REPOSITORY/releases/$rel_id/assets?name=camset-viewer.html")
+          python3 - <<'PY' "$resp" "$VIEWER_SIZE"
+          import json, sys
+          att = json.loads(sys.argv[1])
+          want_size = int(sys.argv[2])
+          if att.get("name") != "camset-viewer.html" or int(att.get("size", -1)) != want_size:
+              raise SystemExit(f"Unexpected uploaded camset-viewer.html metadata: {att!r} (expected size {want_size})")
+          PY
+          echo "release_id=$rel_id" >> "$GITHUB_OUTPUT"
+
+      - name: Clean staged viewer temp folder when not pushed
+        if: always() && github.event_name != 'push'
+        run: rm -rf "$PWD/editor/target/release-viewer"
+
+  build-linux:
+    needs: prepare
+    runs-on: linux-x64
+    timeout-minutes: 35
+    outputs:
+      linux_name: ${{ steps.pkg.outputs.linux_name }}
+      linux_sha256: ${{ steps.pkg.outputs.linux_sha256 }}
+      linux_size: ${{ steps.pkg.outputs.linux_size }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Ensure Ubuntu 24.04 CI container image
+        run: |
+          base="${CAMSET_CI_DIR:-/var/tmp/camset-ci}"
+          mkdir -p "$base/docker" "$base/cache/cargo" "$base/cache/target" "$base/cache/linux-venv"
+          python3 - <<'PY' "$base/docker/Dockerfile"
+          import importlib.util, pathlib, sys
+          spec = importlib.util.spec_from_file_location("smoke_packages", "kit/tools/smoke_packages.py")
+          mod = importlib.util.module_from_spec(spec)
+          sys.modules[spec.name] = mod
+          spec.loader.exec_module(mod)
+          df = pathlib.Path(sys.argv[1])
+          want = mod.LINUX_DOCKERFILE.encode("utf-8")
+          if not df.exists() or df.read_bytes() != want:
+              df.write_bytes(want)
+          PY
+          docker build -t camset-ci-ubuntu:24.04 "$base/docker"
+
+      - name: Build, verify licences, and smoke-test Linux release tarball
+        id: pkg
+        env:
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: |
+          base="${CAMSET_CI_DIR:-/var/tmp/camset-ci}"
+          out_dir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/camset-linux-dist.XXXXXX")
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$PWD:$PWD" -w "$PWD/editor" \
+            -v "$base/cache/cargo:/cache/cargo" \
+            -v "$base/cache/target:/cache/target" \
+            -v "$out_dir:/out" \
+            -e CARGO_HOME=/cache/cargo \
+            -e CARGO_TARGET_DIR=/cache/target \
+            -e CI=true \
+            -e HOME=/tmp/rel-linux-home \
+            camset-ci-ubuntu:24.04 \
+            sh -eu -c '
+              mkdir -p "$HOME" /cache/cargo/registry /cache/cargo/git target/dist
+              rm -rf target/dist/*
+              cargo test --release --locked
+              host_triple=$(rustc -vV | sed -n "s/^host: //p")
+              cargo about generate --locked --target "$host_triple" -o target/dist/THIRD_PARTY_LICENSES.html about.hbs
+              test -s target/dist/THIRD_PARTY_LICENSES.html
+              sh packaging/build_linux.sh
+              tarball=$(ls target/dist/*.tar.gz | head -n 1)
+              test -n "$tarball"
+              rm -rf /tmp/rel-linux-smoke "/tmp/rel-linux-smoke/home with space"
+              mkdir -p /tmp/rel-linux-smoke "/tmp/rel-linux-smoke/home with space"
+              tar -xzf "$tarball" -C /tmp/rel-linux-smoke
+              pkg=$(find /tmp/rel-linux-smoke -mindepth 1 -maxdepth 1 -type d | head -n 1)
+              if ldd "$pkg/camset_editor" | grep -q "not found"; then
+                ldd "$pkg/camset_editor" >&2
+                exit 1
+              fi
+              CAMSET_EDITOR_BIN="$pkg/camset_editor" node --test web/tests/live_contract.test.mjs
+              HOME="/tmp/rel-linux-smoke/home with space" sh "$pkg/install.sh"
+              desktop-file-validate "/tmp/rel-linux-smoke/home with space/.local/share/applications/camset-editor.desktop"
+              grep -F "Exec=\"/tmp/rel-linux-smoke/home with space/.local/bin/camset_editor\"" "/tmp/rel-linux-smoke/home with space/.local/share/applications"/*.desktop
+              test -s "/tmp/rel-linux-smoke/home with space/.local/share/camset-editor/LICENSE"
+              test -s "/tmp/rel-linux-smoke/home with space/.local/share/camset-editor/THIRD_PARTY_LICENSES.html"
+              "/tmp/rel-linux-smoke/home with space/.local/bin/camset_editor" --help >/dev/null
+              CAMSET_EDITOR_BIN="/tmp/rel-linux-smoke/home with space/.local/bin/camset_editor" node --test web/tests/live_contract.test.mjs
+              cp "$tarball" /out/
+              rm -rf target/dist /tmp/rel-linux-smoke
+            '
+          tarball=$(ls "$out_dir"/*.tar.gz | head -n 1)
+          test -s "$tarball"
+          linux_name=$(basename "$tarball")
+          linux_sha=$(sha256sum "$tarball" | awk '{print $1}')
+          linux_size=$(wc -c < "$tarball" | tr -d ' ')
+          mkdir -p "$PWD/editor/target/release-linux"
+          cp "$tarball" "$PWD/editor/target/release-linux/$linux_name"
+          rm -rf "$out_dir"
+          {
+            echo "linux_name=$linux_name"
+            echo "linux_sha256=$linux_sha"
+            echo "linux_size=$linux_size"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload Linux release tarball to draft Gitea release
+        if: github.event_name == 'push'
+        env:
+          CAMSET_RELEASE_TOKEN: ${{ secrets.CAMSET_RELEASE_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+          ASSET_NAME: ${{ steps.pkg.outputs.linux_name }}
+          ASSET_SIZE: ${{ steps.pkg.outputs.linux_size }}
+        run: |
+          asset_path="$PWD/editor/target/release-linux/$ASSET_NAME"
+          test -s "$asset_path"
+          token="${CAMSET_RELEASE_TOKEN:-$GITHUB_TOKEN}"
+          api="${GITHUB_API_URL:-${GITHUB_SERVER_URL%/}/api/v1}"
+          api="${api%/}"
+          python3 - <<'PY' "$api" "$GITHUB_REPOSITORY" "$RELEASE_ID" "$ASSET_NAME" "$token"
+          import json, sys, urllib.request
+          api, repo, rel_id, name, token = sys.argv[1:]
+          def req(method, path):
+              r = urllib.request.Request(f"{api}{path}", method=method, headers={"Authorization": f"token {token}"})
+              with urllib.request.urlopen(r) as resp:
+                  b = resp.read().decode("utf-8")
+                  return json.loads(b) if b else None
+          for att in (req("GET", f"/repos/{repo}/releases/{rel_id}/assets") or []):
+              if att.get("name") == name:
+                  req("DELETE", f"/repos/{repo}/releases/{rel_id}/assets/{att['id']}")
+          PY
+          resp=$(curl -fsSL -X POST -H "Authorization: token $token" -F "attachment=@$asset_path" \
+            "$api/repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?name=$ASSET_NAME")
+          python3 - <<'PY' "$resp" "$ASSET_NAME" "$ASSET_SIZE"
+          import json, sys
+          att = json.loads(sys.argv[1])
+          want_name, want_size = sys.argv[2], int(sys.argv[3])
+          if att.get("name") != want_name or int(att.get("size", -1)) != want_size:
+              raise SystemExit(f"Unexpected uploaded {want_name} metadata: {att!r}")
+          PY
+
+      - name: Clean staged Linux package directory
+        if: always()
+        run: rm -rf "$PWD/editor/target/release-linux"
+
+  build-macos:
+    needs: prepare
+    runs-on: macos-arm64
+    timeout-minutes: 35
+    outputs:
+      macos_name: ${{ steps.pkg.outputs.macos_name }}
+      macos_sha256: ${{ steps.pkg.outputs.macos_sha256 }}
+      macos_size: ${{ steps.pkg.outputs.macos_size }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Build, verify licences, and smoke-test macOS disk image
+        id: pkg
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          mnt=$(mktemp -d)
+          stage=$(mktemp -d)
+          cleanup() {
+            hdiutil detach "$mnt" -force >/dev/null 2>&1 || true
+            rm -rf "$mnt" "$stage"
+          }
+          trap cleanup EXIT
+          cd editor
+          rm -rf target/dist target/dmg target/AppIcon.iconset
+          mkdir -p target/dist
+          cargo test --release --locked
+          host_triple=$(rustc -vV | sed -n 's/^host: //p')
+          cargo about generate --locked --target "$host_triple" -o target/dist/THIRD_PARTY_LICENSES.html about.hbs
+          test -s target/dist/THIRD_PARTY_LICENSES.html
+          CI=true sh packaging/build_macos_app.sh
+          dmg=$(ls target/dist/*.dmg | head -n 1)
+          test -s "$dmg"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg" >/dev/null
+          test -s "$mnt/LICENSE.txt"
+          test -s "$mnt/THIRD_PARTY_LICENSES.html"
+          test -s "$mnt/Camset Editor.app/Contents/Resources/LICENSE.txt"
+          test -s "$mnt/Camset Editor.app/Contents/Resources/THIRD_PARTY_LICENSES.html"
+          codesign --verify --deep --strict "$mnt/Camset Editor.app"
+          ditto "$mnt/Camset Editor.app" "$stage/Camset Editor.app"
+          exe="$stage/Camset Editor.app/Contents/MacOS/camset_editor"
+          "$exe" --help >/dev/null
+          CAMSET_EDITOR_BIN="$exe" node --test web/tests/live_contract.test.mjs
+          macos_name=$(basename "$dmg")
+          macos_sha=$(shasum -a 256 "$dmg" | awk '{print $1}')
+          macos_size=$(wc -c < "$dmg" | tr -d ' ')
+          {
+            echo "macos_name=$macos_name"
+            echo "macos_sha256=$macos_sha"
+            echo "macos_size=$macos_size"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload macOS disk image to draft Gitea release
+        if: github.event_name == 'push'
+        env:
+          CAMSET_RELEASE_TOKEN: ${{ secrets.CAMSET_RELEASE_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+          ASSET_NAME: ${{ steps.pkg.outputs.macos_name }}
+          ASSET_SIZE: ${{ steps.pkg.outputs.macos_size }}
+        run: |
+          asset_path="$PWD/editor/target/dist/$ASSET_NAME"
+          test -s "$asset_path"
+          token="${CAMSET_RELEASE_TOKEN:-$GITHUB_TOKEN}"
+          api="${GITHUB_API_URL:-${GITHUB_SERVER_URL%/}/api/v1}"
+          api="${api%/}"
+          python3 - <<'PY' "$api" "$GITHUB_REPOSITORY" "$RELEASE_ID" "$ASSET_NAME" "$token"
+          import json, sys, urllib.request
+          api, repo, rel_id, name, token = sys.argv[1:]
+          def req(method, path):
+              r = urllib.request.Request(f"{api}{path}", method=method, headers={"Authorization": f"token {token}"})
+              with urllib.request.urlopen(r) as resp:
+                  b = resp.read().decode("utf-8")
+                  return json.loads(b) if b else None
+          for att in (req("GET", f"/repos/{repo}/releases/{rel_id}/assets") or []):
+              if att.get("name") == name:
+                  req("DELETE", f"/repos/{repo}/releases/{rel_id}/assets/{att['id']}")
+          PY
+          resp=$(curl -fsSL -X POST -H "Authorization: token $token" -F "attachment=@$asset_path" \
+            "$api/repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?name=$ASSET_NAME")
+          python3 - <<'PY' "$resp" "$ASSET_NAME" "$ASSET_SIZE"
+          import json, sys
+          att = json.loads(sys.argv[1])
+          want_name, want_size = sys.argv[2], int(sys.argv[3])
+          if att.get("name") != want_name or int(att.get("size", -1)) != want_size:
+              raise SystemExit(f"Unexpected uploaded {want_name} metadata: {att!r}")
+          PY
+
+      - name: Clean macOS packaging staging directories
+        if: always()
+        run: rm -rf "$PWD/editor/target/dist" "$PWD/editor/target/dmg" "$PWD/editor/target/AppIcon.iconset"
+
+  build-windows:
+    needs: prepare
+    runs-on: windows-kvm
+    timeout-minutes: 45
+    outputs:
+      win_zip_name: ${{ steps.pkg.outputs.win_zip_name }}
+      win_zip_sha256: ${{ steps.pkg.outputs.win_zip_sha256 }}
+      win_zip_size: ${{ steps.pkg.outputs.win_zip_size }}
+      win_setup_name: ${{ steps.pkg.outputs.win_setup_name }}
+      win_setup_sha256: ${{ steps.pkg.outputs.win_setup_sha256 }}
+      win_setup_size: ${{ steps.pkg.outputs.win_setup_size }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Ensure Ubuntu 24.04 CI container image (for cross-target third-party licences)
+        run: |
+          base="${CAMSET_CI_DIR:-/var/tmp/camset-ci}"
+          mkdir -p "$base/docker" "$base/cache/cargo"
+          python3 - <<'PY' "$base/docker/Dockerfile"
+          import importlib.util, pathlib, sys
+          spec = importlib.util.spec_from_file_location("smoke_packages", "kit/tools/smoke_packages.py")
+          mod = importlib.util.module_from_spec(spec)
+          sys.modules[spec.name] = mod
+          spec.loader.exec_module(mod)
+          df = pathlib.Path(sys.argv[1])
+          want = mod.LINUX_DOCKERFILE.encode("utf-8")
+          if not df.exists() or df.read_bytes() != want:
+              df.write_bytes(want)
+          PY
+          docker build -t camset-ci-ubuntu:24.04 "$base/docker"
+
+      - name: Start Windows KVM guest on demand
+        run: |
+          base="${CAMSET_CI_DIR:-/var/tmp/camset-ci}"
+          compose="$base/windows-kvm/docker-compose.yml"
+          key="$base/keys/win_kvm_ed25519"
+          known="$base/keys/known_hosts"
+          docker compose -f "$compose" up -d
+          for i in $(seq 1 36); do
+            if ssh -i "$key" -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$known" -p 2222 Docker@127.0.0.1 ver >/dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Windows KVM SSH failed to become ready" >&2
+          exit 1
+
+      - name: Build, verify VersionInfo, and smoke-test Windows zip and installer on KVM
+        id: pkg
+        run: |
+          base="${CAMSET_CI_DIR:-/var/tmp/camset-ci}"
+          key="$base/keys/win_kvm_ed25519"
+          known="$base/keys/known_hosts"
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$PWD:$PWD" -w "$PWD/editor" \
+            -v "$base/cache/cargo:/cache/cargo" \
+            -v "$tmp:/out" \
+            -e CARGO_HOME=/cache/cargo \
+            -e HOME=/tmp/ci-home \
+            camset-ci-ubuntu:24.04 \
+            sh -eu -c '
+              mkdir -p "$HOME" /cache/cargo/registry /cache/cargo/git
+              cargo about generate --locked --target x86_64-pc-windows-msvc -o /out/THIRD_PARTY_LICENSES.html about.hbs
+            '
+          test -s "$tmp/THIRD_PARTY_LICENSES.html"
+
+          git bundle create "$tmp/repo.bundle" HEAD
+          cat >"$tmp/camset-win-release.ps1" <<'PS1'
+          $ErrorActionPreference = 'Stop'
+          $rawParts = @(
+              "$env:ProgramFiles\Python312",
+              "$env:ProgramFiles\Python312\Scripts",
+              "$env:USERPROFILE\.cargo\bin",
+              "$env:ProgramFiles\Git\cmd",
+              "$env:ProgramFiles\nodejs",
+              [Environment]::GetEnvironmentVariable('Path', 'Machine'),
+              [Environment]::GetEnvironmentVariable('Path', 'User')
+          ) -join ';' -split ';'
+          $env:Path = ($rawParts | Where-Object { $_ -and ($_ -notmatch 'WindowsApps') }) -join ';'
+          $env:CARGO_HOME = 'C:\camset-cache\cargo'
+          $env:CARGO_TARGET_DIR = 'C:\camset-cache\target'
+          $env:PYTHONUTF8 = '1'
+          $work = Join-Path $env:TEMP ("camset-gitea-rel-" + [guid]::NewGuid().ToString("N"))
+          $outWin = 'C:\Windows\Temp\win-dist'
+          if (Test-Path $outWin) { Remove-Item -Recurse -Force $outWin }
+          New-Item -ItemType Directory -Force -Path $work, $outWin | Out-Null
+          try {
+              git init -q $work
+              if ($LASTEXITCODE) { throw "git init failed" }
+              git -C $work config core.autocrlf false
+              git -C $work fetch -q C:\Windows\Temp\repo.bundle HEAD
+              if ($LASTEXITCODE) { throw "git fetch bundle failed" }
+              git -C $work checkout -q FETCH_HEAD
+              if ($LASTEXITCODE) { throw "git checkout bundle failed" }
+
+              Push-Location (Join-Path $work "editor")
+              cargo test --release --locked
+              if ($LASTEXITCODE) { throw "cargo test failed" }
+              cargo build --release --locked
+              if ($LASTEXITCODE) { throw "cargo build failed" }
+
+              $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+              $builtExe = Join-Path $env:CARGO_TARGET_DIR "release\camset_editor.exe"
+              if (-not (Test-Path $builtExe)) { $builtExe = "target\release\camset_editor.exe" }
+              $info = (Get-Item $builtExe).VersionInfo
+              "ProductName: $($info.ProductName); FileDescription: $($info.FileDescription); ProductVersion: $($info.ProductVersion)"
+              if ($info.ProductName -cne 'Camset Editor' -or $info.FileDescription -cne 'Camset Editor' -or $info.ProductVersion -cne $v) {
+                  throw "camset_editor.exe lacks its icon and version details (Camset Editor $v)"
+              }
+
+              $name = "camset-editor-$v-windows-x64"
+              $dir = "target/dist/$name"
+              if (Test-Path "target/dist") { Remove-Item -Recurse -Force "target/dist" }
+              New-Item -ItemType Directory -Force -Path $dir | Out-Null
+              if (-not (Test-Path definitions/*.json)) { throw "definitions/ holds no camera definition" }
+              Copy-Item $builtExe $dir
+              Copy-Item -Recurse definitions "$dir/definitions"
+              Copy-Item ../LICENSE "$dir/LICENSE.txt"
+              Copy-Item C:\Windows\Temp\THIRD_PARTY_LICENSES.html $dir
+              if ((Get-Item "$dir/THIRD_PARTY_LICENSES.html").Length -lt 1024) {
+                  throw "THIRD_PARTY_LICENSES.html is unexpectedly small"
+              }
+              $zipPath = "target/dist/$name.zip"
+              Compress-Archive -LiteralPath $dir -DestinationPath $zipPath -Force
+
+              $exe = Get-Item "$dir/camset_editor.exe"
+              $copyright = ($exe.VersionInfo.LegalCopyright -split '(?<=\.) ', 2)[0]
+              $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+              if (-not $iscc) { throw "Inno Setup (ISCC.exe) is not on this runner" }
+              "Inno Setup $((Get-Item $iscc).VersionInfo.ProductVersion): $iscc"
+              & $iscc "/DAppVersion=$v" "/DAppCopyright=$copyright" packaging\windows\installer.iss
+              if ($LASTEXITCODE) { throw "ISCC.exe exited $LASTEXITCODE" }
+              $setup = Get-Item "target/dist/$name-setup.exe" -ErrorAction SilentlyContinue
+              if (-not $setup -or $setup.Length -lt 1MB) { throw "Missing or undersized installer at target/dist/$name-setup.exe" }
+              $sinfo = [ordered]@{}
+              foreach ($k in 'ProductName', 'ProductVersion', 'FileVersion', 'FileDescription', 'CompanyName', 'LegalCopyright') {
+                  $sinfo[$k] = "$($setup.VersionInfo.$k)".TrimEnd()
+              }
+              "$($setup.Name): $($setup.Length) bytes; " + (($sinfo.Keys | ForEach-Object { "$($_): $($sinfo[$_])" }) -join '; ')
+              if ($sinfo.ProductName -cne 'Camset Editor' -or $sinfo.ProductVersion -cne $v -or $sinfo.FileVersion -cne $v -or $sinfo.FileDescription -cne 'Camset Editor Setup' -or $sinfo.CompanyName -cne 'Camset contributors' -or $sinfo.LegalCopyright -cne $copyright) {
+                  throw "$($setup.Name) lacks expected VersionInfo"
+              }
+
+              $smoke = Join-Path $env:TEMP ("camset-rel-smoke-" + [guid]::NewGuid().ToString("N"))
+              $zipDir = Join-Path $smoke "zip"
+              $instDir = Join-Path $smoke "Camset Smoke Test"
+              New-Item -ItemType Directory -Force -Path $zipDir | Out-Null
+              try {
+                  Expand-Archive -LiteralPath $zipPath -DestinationPath $zipDir -Force
+                  $zipExe = Join-Path $zipDir "$name\camset_editor.exe"
+                  if (-not (Test-Path $zipExe)) { throw "Missing $zipExe in extracted zip" }
+                  $env:CAMSET_EDITOR_BIN = $zipExe
+                  node --test web/tests/live_contract.test.mjs
+                  if ($LASTEXITCODE) { throw "Portable zip live_contract.test.mjs exited $LASTEXITCODE" }
+
+                  $p = Start-Process -FilePath $setup.FullName -ArgumentList ('/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="' + $instDir + '"') -Wait -PassThru
+                  if ($p.ExitCode -ne 0) { throw "Silent install exited $($p.ExitCode)" }
+                  $instExe = Join-Path $instDir "camset_editor.exe"
+                  if (-not (Test-Path $instExe) -or -not (Test-Path (Join-Path $instDir "definitions")) -or -not (Test-Path (Join-Path $instDir "THIRD_PARTY_LICENSES.html"))) {
+                      throw "Installed files missing under $instDir"
+                  }
+                  $hOut = Join-Path $smoke "help-out.txt"
+                  $hErr = Join-Path $smoke "help-err.txt"
+                  $hp = Start-Process -FilePath $instExe -ArgumentList '--help' -Wait -PassThru -NoNewWindow -RedirectStandardOutput $hOut -RedirectStandardError $hErr
+                  if ($hp.ExitCode -ne 0) { throw "Installed camset_editor.exe --help exited $($hp.ExitCode)" }
+                  $env:CAMSET_EDITOR_BIN = $instExe
+                  node --test web/tests/live_contract.test.mjs
+                  if ($LASTEXITCODE) { throw "Installed camset_editor.exe live_contract.test.mjs exited $LASTEXITCODE" }
+              } finally {
+                  $unins = Join-Path $instDir "unins000.exe"
+                  if (Test-Path $unins) {
+                      $up = Start-Process -FilePath $unins -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+                      if ($up.ExitCode -ne 0) { throw "Silent uninstall exited $($up.ExitCode)" }
+                      for ($i = 0; $i -lt 30; $i++) {
+                          if (-not (Test-Path (Join-Path $instDir "camset_editor.exe"))) { break }
+                          Start-Sleep -Milliseconds 500
+                      }
+                  }
+                  if (Test-Path $smoke) { Remove-Item -Recurse -Force $smoke -ErrorAction SilentlyContinue }
+              }
+
+              Copy-Item $zipPath $outWin
+              Copy-Item $setup.FullName $outWin
+          } finally {
+              Pop-Location -ErrorAction SilentlyContinue
+              Remove-Item -Force C:\Windows\Temp\repo.bundle -ErrorAction SilentlyContinue
+              Remove-Item -Force C:\Windows\Temp\THIRD_PARTY_LICENSES.html -ErrorAction SilentlyContinue
+              cmd.exe /c "if exist `"$work`" rmdir /s /q `"$work`"" | Out-Null
+          }
+          PS1
+          scp -q -i "$key" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$known" -P 2222 \
+            "$tmp/repo.bundle" "$tmp/THIRD_PARTY_LICENSES.html" "$tmp/camset-win-release.ps1" Docker@127.0.0.1:C:/Windows/Temp/
+          ssh -i "$key" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$known" -p 2222 Docker@127.0.0.1 \
+            'powershell -NoProfile -ExecutionPolicy Bypass -File C:\Windows\Temp\camset-win-release.ps1'
+
+          scp -qr -i "$key" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$known" -P 2222 \
+            "Docker@127.0.0.1:C:/Windows/Temp/win-dist" "$tmp/"
+          ssh -i "$key" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$known" -p 2222 Docker@127.0.0.1 \
+            'cmd.exe /c "if exist C:\Windows\Temp\win-dist rmdir /s /q C:\Windows\Temp\win-dist & del /f /q C:\Windows\Temp\camset-win-release.ps1 2>nul"' || true
+
+          win_zip=$(ls "$tmp/win-dist/"*-windows-x64.zip | head -n 1)
+          win_setup=$(ls "$tmp/win-dist/"*-windows-x64-setup.exe | head -n 1)
+          test -s "$win_zip" && test -s "$win_setup"
+          win_zip_name=$(basename "$win_zip")
+          win_zip_sha=$(sha256sum "$win_zip" | awk '{print $1}')
+          win_zip_size=$(wc -c < "$win_zip" | tr -d ' ')
+          win_setup_name=$(basename "$win_setup")
+          win_setup_sha=$(sha256sum "$win_setup" | awk '{print $1}')
+          win_setup_size=$(wc -c < "$win_setup" | tr -d ' ')
+          mkdir -p "$PWD/editor/target/release-windows"
+          cp "$win_zip" "$win_setup" "$PWD/editor/target/release-windows/"
+          {
+            echo "win_zip_name=$win_zip_name"
+            echo "win_zip_sha256=$win_zip_sha"
+            echo "win_zip_size=$win_zip_size"
+            echo "win_setup_name=$win_setup_name"
+            echo "win_setup_sha256=$win_setup_sha"
+            echo "win_setup_size=$win_setup_size"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload Windows zip and installer to draft Gitea release
+        if: github.event_name == 'push'
+        env:
+          CAMSET_RELEASE_TOKEN: ${{ secrets.CAMSET_RELEASE_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+          WIN_ZIP_NAME: ${{ steps.pkg.outputs.win_zip_name }}
+          WIN_ZIP_SIZE: ${{ steps.pkg.outputs.win_zip_size }}
+          WIN_SETUP_NAME: ${{ steps.pkg.outputs.win_setup_name }}
+          WIN_SETUP_SIZE: ${{ steps.pkg.outputs.win_setup_size }}
+        run: |
+          token="${CAMSET_RELEASE_TOKEN:-$GITHUB_TOKEN}"
+          api="${GITHUB_API_URL:-${GITHUB_SERVER_URL%/}/api/v1}"
+          api="${api%/}"
+          for pair in "$WIN_ZIP_NAME:$WIN_ZIP_SIZE" "$WIN_SETUP_NAME:$WIN_SETUP_SIZE"; do
+            name="${pair%%:*}"
+            size="${pair##*:}"
+            asset_path="$PWD/editor/target/release-windows/$name"
+            test -s "$asset_path"
+            python3 - <<'PY' "$api" "$GITHUB_REPOSITORY" "$RELEASE_ID" "$name" "$token"
+            import json, sys, urllib.request
+            api, repo, rel_id, name, token = sys.argv[1:]
+            def req(method, path):
+                r = urllib.request.Request(f"{api}{path}", method=method, headers={"Authorization": f"token {token}"})
+                with urllib.request.urlopen(r) as resp:
+                    b = resp.read().decode("utf-8")
+                    return json.loads(b) if b else None
+            for att in (req("GET", f"/repos/{repo}/releases/{rel_id}/assets") or []):
+                if att.get("name") == name:
+                    req("DELETE", f"/repos/{repo}/releases/{rel_id}/assets/{att['id']}")
+            PY
+            resp=$(curl -fsSL -X POST -H "Authorization: token $token" -F "attachment=@$asset_path" \
+              "$api/repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?name=$name")
+            python3 - <<'PY' "$resp" "$name" "$size"
+            import json, sys
+            att = json.loads(sys.argv[1])
+            want_name, want_size = sys.argv[2], int(sys.argv[3])
+            if att.get("name") != want_name or int(att.get("size", -1)) != want_size:
+                raise SystemExit(f"Unexpected uploaded {want_name} metadata: {att!r}")
+            PY
+          done
+
+      - name: Clean staged Windows package directory
+        if: always()
+        run: rm -rf "$PWD/editor/target/release-windows"
+
+      - name: Stop Windows KVM guest
+        if: always()
+        run: |
+          base="${CAMSET_CI_DIR:-/var/tmp/camset-ci}"
+          compose="$base/windows-kvm/docker-compose.yml"
+          [ -f "$compose" ] && docker compose -f "$compose" stop || true
+
+  publish:
+    needs: [prepare, build-linux, build-macos, build-windows]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: linux-x64
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify draft assets, upload SHA256SUMS, publish release, and verify downloads
+        shell: bash
+        env:
+          CAMSET_RELEASE_TOKEN: ${{ secrets.CAMSET_RELEASE_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+          MACOS_NAME: ${{ needs.build-macos.outputs.macos_name }}
+          MACOS_SHA256: ${{ needs.build-macos.outputs.macos_sha256 }}
+          MACOS_SIZE: ${{ needs.build-macos.outputs.macos_size }}
+          LINUX_NAME: ${{ needs.build-linux.outputs.linux_name }}
+          LINUX_SHA256: ${{ needs.build-linux.outputs.linux_sha256 }}
+          LINUX_SIZE: ${{ needs.build-linux.outputs.linux_size }}
+          WIN_ZIP_NAME: ${{ needs.build-windows.outputs.win_zip_name }}
+          WIN_ZIP_SHA256: ${{ needs.build-windows.outputs.win_zip_sha256 }}
+          WIN_ZIP_SIZE: ${{ needs.build-windows.outputs.win_zip_size }}
+          WIN_SETUP_NAME: ${{ needs.build-windows.outputs.win_setup_name }}
+          WIN_SETUP_SHA256: ${{ needs.build-windows.outputs.win_setup_sha256 }}
+          WIN_SETUP_SIZE: ${{ needs.build-windows.outputs.win_setup_size }}
+          VIEWER_SHA256: ${{ needs.prepare.outputs.viewer_sha256 }}
+          VIEWER_SIZE: ${{ needs.prepare.outputs.viewer_size }}
+        run: |
+          dist=$(mktemp -d)
+          trap 'rm -rf "$dist"' EXIT
+          token="${CAMSET_RELEASE_TOKEN:-$GITHUB_TOKEN}"
+          api="${GITHUB_API_URL:-${GITHUB_SERVER_URL%/}/api/v1}"
+          api="${api%/}"
+          python3 - <<'PY' "$api" "$GITHUB_REPOSITORY" "$RELEASE_ID" "$token" "$dist/SHA256SUMS"
+          import json, os, sys, urllib.request
+          api, repo, rel_id, token, sums_path = sys.argv[1:]
+          expected = [
+              (os.environ["MACOS_NAME"], os.environ["MACOS_SHA256"], int(os.environ["MACOS_SIZE"])),
+              (os.environ["LINUX_NAME"], os.environ["LINUX_SHA256"], int(os.environ["LINUX_SIZE"])),
+              (os.environ["WIN_ZIP_NAME"], os.environ["WIN_ZIP_SHA256"], int(os.environ["WIN_ZIP_SIZE"])),
+              (os.environ["WIN_SETUP_NAME"], os.environ["WIN_SETUP_SHA256"], int(os.environ["WIN_SETUP_SIZE"])),
+              ("camset-viewer.html", os.environ["VIEWER_SHA256"], int(os.environ["VIEWER_SIZE"])),
+          ]
+          def req(method, path, payload=None):
+              data = None if payload is None else json.dumps(payload).encode("utf-8")
+              headers = {"Authorization": f"token {token}"}
+              if data is not None:
+                  headers["Content-Type"] = "application/json"
+              r = urllib.request.Request(f"{api}{path}", data=data, method=method, headers=headers)
+              with urllib.request.urlopen(r) as resp:
+                  b = resp.read().decode("utf-8")
+                  return json.loads(b) if b else None
+
+          assets = req("GET", f"/repos/{repo}/releases/{rel_id}/assets") or []
+          by_name = {a["name"]: a for a in assets}
+          for name, _sha, size in expected:
+              if name not in by_name:
+                  raise SystemExit(f"Missing draft asset {name}: attached={sorted(by_name)}")
+              if int(by_name[name].get("size", -1)) != size:
+                  raise SystemExit(f"Asset {name} size {by_name[name].get('size')} != expected {size}")
+          for att in assets:
+              if att.get("name") == "SHA256SUMS":
+                  req("DELETE", f"/repos/{repo}/releases/{rel_id}/assets/{att['id']}")
+
+          lines = [f"{sha}  {name}" for name, sha, _size in expected]
+          with open(sums_path, "w", encoding="utf-8", newline="\n") as fh:
+              fh.write("\n".join(lines) + "\n")
+          print("Generated SHA256SUMS:\n" + "\n".join(lines))
+          PY
+
+          resp=$(curl -fsSL -X POST -H "Authorization: token $token" -F "attachment=@$dist/SHA256SUMS" \
+            "$api/repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?name=SHA256SUMS")
+          sums_size=$(wc -c < "$dist/SHA256SUMS" | tr -d ' ')
+          python3 - <<'PY' "$resp" "$sums_size" "$api" "$GITHUB_REPOSITORY" "$RELEASE_ID" "$token" "$dist"
+          import json, subprocess, sys, urllib.request
+          att = json.loads(sys.argv[1])
+          want_size = int(sys.argv[2])
+          api, repo, rel_id, token, dist = sys.argv[3:]
+          if att.get("name") != "SHA256SUMS" or int(att.get("size", -1)) != want_size:
+              raise SystemExit(f"Unexpected SHA256SUMS metadata: {att!r}")
+
+          def req(method, path, payload=None):
+              data = None if payload is None else json.dumps(payload).encode("utf-8")
+              headers = {"Authorization": f"token {token}"}
+              if data is not None:
+                  headers["Content-Type"] = "application/json"
+              r = urllib.request.Request(f"{api}{path}", data=data, method=method, headers=headers)
+              with urllib.request.urlopen(r) as resp:
+                  return json.loads(resp.read().decode("utf-8"))
+
+          pub = req("PATCH", f"/repos/{repo}/releases/{rel_id}", {"draft": False})
+          if pub.get("draft"):
+              raise SystemExit("Release remained draft after PATCH")
+          assets = req("GET", f"/repos/{repo}/releases/{rel_id}/assets")
+          if len(assets) != 6:
+              raise SystemExit(f"Expected 6 release assets, got {len(assets)}: {[a['name'] for a in assets]}")
+          for a in assets:
+              out = f"{dist}/{a['name']}"
+              subprocess.run(
+                  ["curl", "-fsSL", "-H", f"Authorization: token {token}", "-o", out, a["browser_download_url"]],
+                  check=True,
+              )
+          PY
+          (
+            cd "$dist"
+            shopt -s failglob
+            sha256sum -- *.dmg *.tar.gz *.zip *.exe camset-viewer.html | cmp - SHA256SUMS
+            sha256sum -c SHA256SUMS
+          )

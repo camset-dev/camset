@@ -49,6 +49,7 @@ def test_linux_docker_plan_supports_local_remote_and_sdk_zip(capsys):
     assert "builder@ci.example.org" in out_remote
     assert "/var/tmp/custom-ci" in out_remote
     assert "/tmp/crsdk.zip:ro" in out_remote
+    assert "--features cli --root /usr/local cargo-about" in smoke_packages.LINUX_DOCKERFILE
 
     inner = smoke_packages.linux_container_inner_script(with_sdk=True)
     assert 'HOME="/tmp/camset home"' in inner

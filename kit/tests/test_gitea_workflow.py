@@ -1,4 +1,4 @@
-"""Offline structural tests for .gitea/workflows/ci.yml."""
+"""Offline structural tests for .gitea/workflows/ci.yml and .gitea/workflows/release.yml."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -6,24 +6,30 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 GITEA_CI = ROOT / ".gitea" / "workflows" / "ci.yml"
+GITEA_RELEASE = ROOT / ".gitea" / "workflows" / "release.yml"
 GITHUB_EDITOR_CI = ROOT / ".github" / "workflows" / "editor-ci.yml"
 
 
-def _gitea_wf() -> dict:
-    return yaml.safe_load(GITEA_CI.read_text(encoding="utf-8"))
+def _gitea_wf(path: Path = GITEA_CI) -> dict:
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def _pinned_gh_checkout() -> str:
+    return next(
+        s["uses"]
+        for s in yaml.safe_load(GITHUB_EDITOR_CI.read_text(encoding="utf-8"))["jobs"]["changes"]["steps"]
+        if s.get("uses", "").startswith("actions/checkout@")
+    )
 
 
 def test_gitea_workflow_triggers_permissions_and_pinned_checkout():
     wf = _gitea_wf()
     on = wf.get("on", wf.get(True))
     assert {"push", "pull_request", "workflow_dispatch"}.issubset(set(on))
+    assert on["push"] == {"tags-ignore": ["v*"]}
     assert wf["permissions"] == {"contents": "read"}
 
-    gh_checkout = next(
-        s["uses"]
-        for s in yaml.safe_load(GITHUB_EDITOR_CI.read_text(encoding="utf-8"))["jobs"]["changes"]["steps"]
-        if s.get("uses", "").startswith("actions/checkout@")
-    )
+    gh_checkout = _pinned_gh_checkout()
     jobs = wf["jobs"]
     assert set(jobs) == {"linux", "macos", "windows"}
     for job_name, job in jobs.items():
@@ -64,3 +70,53 @@ def test_gitea_workflow_covers_all_three_os_checks_hash_locks_and_vm_teardown():
     stop_step = win_steps[-1]
     assert stop_step.get("if") == "always()"
     assert "docker compose" in stop_step.get("run", "") and "stop" in stop_step.get("run", "")
+
+
+def test_gitea_release_workflow_triggers_jobs_and_release_contracts():
+    wf = _gitea_wf(GITEA_RELEASE)
+    on = wf.get("on", wf.get(True))
+    assert on["push"] == {"tags": ["v*"]}
+    assert "workflow_dispatch" in on
+    assert wf["permissions"] == {"contents": "write"}
+
+    gh_checkout = _pinned_gh_checkout()
+    jobs = wf["jobs"]
+    assert set(jobs) == {"prepare", "build-linux", "build-macos", "build-windows", "publish"}
+    for job_name, job in jobs.items():
+        assert 0 < job["timeout-minutes"] <= 45, job_name
+        uses = [s["uses"] for s in job["steps"] if "uses" in s]
+        assert uses == [gh_checkout], f"{job_name}: expected only pinned checkout action, got {uses}"
+        checkout = job["steps"][0]
+        assert checkout["with"]["persist-credentials"] is False, job_name
+        assert checkout["with"].get("fetch-depth") == 0, job_name
+
+    prep_text = "\n".join(s.get("run", "") for s in jobs["prepare"]["steps"])
+    assert "refs/remotes/origin/main" in prep_text
+    assert "editor/Cargo.toml" in prep_text
+    assert "CHANGELOG.md" in prep_text
+    assert "docs/index.md" in prep_text
+    assert "verify_ci.py" in prep_text
+    assert "proof_viewer.py --public --single" in prep_text
+    assert "camset-viewer.html" in prep_text
+
+    for build_name in ("build-linux", "build-macos", "build-windows"):
+        assert jobs[build_name]["needs"] == "prepare"
+        text = "\n".join(s.get("run", "") for s in jobs[build_name]["steps"])
+        assert "cargo test --release --locked" in text, build_name
+        assert "cargo about generate --locked" in text, build_name
+        assert "live_contract.test.mjs" in text, build_name
+
+    win_steps = jobs["build-windows"]["steps"]
+    win_text = "\n".join(s.get("run", "") for s in win_steps)
+    assert "VersionInfo" in win_text
+    assert "installer.iss" in win_text
+    assert "x86_64-pc-windows-msvc" in win_text
+    assert win_steps[-1].get("if") == "always()"
+    assert "docker compose" in win_steps[-1].get("run", "") and "stop" in win_steps[-1].get("run", "")
+
+    pub = jobs["publish"]
+    assert pub["needs"] == ["prepare", "build-linux", "build-macos", "build-windows"]
+    pub_text = "\n".join(s.get("run", "") for s in pub["steps"])
+    assert "SHA256SUMS" in pub_text
+    assert '"draft": False' in pub_text
+    assert "sha256sum -c SHA256SUMS" in pub_text
