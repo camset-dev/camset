@@ -5,6 +5,7 @@ restores need none) are in kit/tests/test_scripts.py beside the other start chec
 import base64
 import io
 import json
+import os
 import threading
 import urllib.error
 import urllib.request
@@ -227,6 +228,19 @@ def test_a_paid_reader_never_stands_in_and_a_third_one_is_asked_only_when_no_loc
     assert "no reader answered; 'openai' is a paid reader listed but not given the second role" in str(stop.value)
     assert not vlm.may_stand_in(hosted("openai", 8006)) and not vlm.may_stand_in({"name": "c", "kind": "anthropic"})
     assert vlm.may_stand_in(local("omlx", 8001))
+
+
+def test_config_cache_invalidates_on_same_size_same_mtime_overwrite(world):
+    """Overwriting config.json in place with identical byte length and identical mtime_ns (as happens within a single
+    Windows filesystem timestamp tick) still reloads the new bytes rather than returning a stale cached dict."""
+    write, _ = world
+    write([local("omlx", 8001)])
+    assert camkit.config()["readers"][0]["url"].endswith(":8001/v1")
+    st = camkit.CONFIG.stat()
+    write([local("omlx", 8002)])
+    os.utime(camkit.CONFIG, ns=(st.st_atime_ns, st.st_mtime_ns))
+    assert camkit.CONFIG.stat().st_mtime_ns == st.st_mtime_ns
+    assert camkit.config()["readers"][0]["url"].endswith(":8002/v1")
 
 
 def test_a_paid_reader_is_never_brought_in_during_the_run(world, monkeypatch):

@@ -48,7 +48,7 @@ LINK_BIN = Path(os.environ.get("CAMSET_LINK_BIN") or built(KIT / "link" / "build
 CONFIG = Path(os.environ.get("CAMSET_CONFIG") or ROOT / "private" / "config.json")
 
 
-_CONFIG_CACHE: tuple[Path, int, int, dict] | None = None
+_CONFIG_CACHE: tuple[Path, bytes, dict] | None = None
 
 
 class ConfigMissing(SystemExit):
@@ -65,13 +65,13 @@ def config(required: bool = True) -> dict:
     are laid over the rest (camkit.paths)."""
     global _CONFIG_CACHE
     if CONFIG.exists():
-        st = CONFIG.stat()
+        raw_bytes = CONFIG.read_bytes()
         cached = _CONFIG_CACHE
-        if cached is not None and cached[0] == CONFIG and cached[1] == st.st_mtime_ns and cached[2] == st.st_size:
-            raw = copy.deepcopy(cached[3])
+        if cached is not None and cached[0] == CONFIG and cached[1] == raw_bytes:
+            raw = copy.deepcopy(cached[2])
         else:
-            raw = json.loads(CONFIG.read_text(encoding="utf-8"))
-            _CONFIG_CACHE = (CONFIG, st.st_mtime_ns, st.st_size, copy.deepcopy(raw))
+            raw = json.loads(raw_bytes.decode("utf-8"))
+            _CONFIG_CACHE = (CONFIG, raw_bytes, copy.deepcopy(raw))
         return paths.overlay(raw)
     _CONFIG_CACHE = None
     if required:
