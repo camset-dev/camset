@@ -1,7 +1,11 @@
 """Offline structural tests for .gitea/workflows/ci.yml and .gitea/workflows/release.yml."""
 from __future__ import annotations
 
+import ast
+import os
 from pathlib import Path
+import re
+import subprocess
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -26,7 +30,7 @@ def test_gitea_workflow_triggers_permissions_and_pinned_checkout():
     wf = _gitea_wf()
     on = wf.get("on", wf.get(True))
     assert {"push", "pull_request", "workflow_dispatch"}.issubset(set(on))
-    assert on["push"] == {"tags-ignore": ["v*"]}
+    assert on["push"] == {"branches": ["*", "**/*"]}
     assert wf["permissions"] == {"contents": "read"}
 
     gh_checkout = _pinned_gh_checkout()
@@ -120,3 +124,24 @@ def test_gitea_release_workflow_triggers_jobs_and_release_contracts():
     assert "SHA256SUMS" in pub_text
     assert '"draft": False' in pub_text
     assert "sha256sum -c SHA256SUMS" in pub_text
+
+
+def test_gitea_workflows_shell_and_heredoc_syntax():
+    for path in (GITEA_CI, GITEA_RELEASE):
+        wf = _gitea_wf(path)
+        for job_name, job in wf["jobs"].items():
+            for idx, step in enumerate(job["steps"]):
+                run = step.get("run", "")
+                if not run:
+                    continue
+                sname = step.get("name", f"step[{idx}]")
+                for m in re.finditer(r"<<'([A-Z0-9_]+)'", run):
+                    tag = m.group(1)
+                    rest = run[m.end():].splitlines()[1:]
+                    assert tag in rest, f"{path.name} {job_name} {sname}: missing {tag}"
+                    if tag == "PY":
+                        ast.parse("\n".join(rest[: rest.index(tag)]))
+                if os.name != "nt":
+                    shell = "bash" if step.get("shell") == "bash" else "sh"
+                    res = subprocess.run([shell, "-n"], input=run, text=True, capture_output=True, check=False)
+                    assert res.returncode == 0, f"{path.name} {job_name} {sname}: {res.stderr}"

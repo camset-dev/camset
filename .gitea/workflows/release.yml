@@ -675,36 +675,39 @@ jobs:
           WIN_SETUP_NAME: ${{ steps.pkg.outputs.win_setup_name }}
           WIN_SETUP_SIZE: ${{ steps.pkg.outputs.win_setup_size }}
         run: |
-          token="${CAMSET_RELEASE_TOKEN:-$GITHUB_TOKEN}"
-          api="${GITHUB_API_URL:-${GITHUB_SERVER_URL%/}/api/v1}"
-          api="${api%/}"
-          for pair in "$WIN_ZIP_NAME:$WIN_ZIP_SIZE" "$WIN_SETUP_NAME:$WIN_SETUP_SIZE"; do
-            name="${pair%%:*}"
-            size="${pair##*:}"
-            asset_path="$PWD/editor/target/release-windows/$name"
-            test -s "$asset_path"
-            python3 - <<'PY' "$api" "$GITHUB_REPOSITORY" "$RELEASE_ID" "$name" "$token"
-            import json, sys, urllib.request
-            api, repo, rel_id, name, token = sys.argv[1:]
-            def req(method, path):
-                r = urllib.request.Request(f"{api}{path}", method=method, headers={"Authorization": f"token {token}"})
-                with urllib.request.urlopen(r) as resp:
-                    b = resp.read().decode("utf-8")
-                    return json.loads(b) if b else None
-            for att in (req("GET", f"/repos/{repo}/releases/{rel_id}/assets") or []):
-                if att.get("name") == name:
-                    req("DELETE", f"/repos/{repo}/releases/{rel_id}/assets/{att['id']}")
-            PY
-            resp=$(curl -fsSL -X POST -H "Authorization: token $token" -F "attachment=@$asset_path" \
-              "$api/repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?name=$name")
-            python3 - <<'PY' "$resp" "$name" "$size"
-            import json, sys
-            att = json.loads(sys.argv[1])
-            want_name, want_size = sys.argv[2], int(sys.argv[3])
-            if att.get("name") != want_name or int(att.get("size", -1)) != want_size:
-                raise SystemExit(f"Unexpected uploaded {want_name} metadata: {att!r}")
-            PY
-          done
+          python3 - <<'PY'
+          import json, os, pathlib, subprocess, urllib.request
+          token = os.environ.get("CAMSET_RELEASE_TOKEN") or os.environ["GITHUB_TOKEN"]
+          api = (os.environ.get("GITHUB_API_URL") or (os.environ["GITHUB_SERVER_URL"].rstrip("/") + "/api/v1")).rstrip("/")
+          repo = os.environ["GITHUB_REPOSITORY"]
+          rel_id = os.environ["RELEASE_ID"]
+          items = [
+              (os.environ["WIN_ZIP_NAME"], int(os.environ["WIN_ZIP_SIZE"])),
+              (os.environ["WIN_SETUP_NAME"], int(os.environ["WIN_SETUP_SIZE"])),
+          ]
+          def req(method, path):
+              r = urllib.request.Request(f"{api}{path}", method=method, headers={"Authorization": f"token {token}"})
+              with urllib.request.urlopen(r) as resp:
+                  b = resp.read().decode("utf-8")
+                  return json.loads(b) if b else None
+          existing = req("GET", f"/repos/{repo}/releases/{rel_id}/assets") or []
+          for name, want_size in items:
+              asset_path = pathlib.Path("editor/target/release-windows") / name
+              if not asset_path.is_file() or asset_path.stat().st_size != want_size:
+                  raise SystemExit(f"Missing or wrong-sized local Windows asset: {asset_path}")
+              for att in existing:
+                  if att.get("name") == name:
+                      req("DELETE", f"/repos/{repo}/releases/{rel_id}/assets/{att['id']}")
+              out = subprocess.check_output([
+                  "curl", "-fsSL", "-X", "POST",
+                  "-H", f"Authorization: token {token}",
+                  "-F", f"attachment=@{asset_path}",
+                  f"{api}/repos/{repo}/releases/{rel_id}/assets?name={name}",
+              ], text=True)
+              att = json.loads(out)
+              if att.get("name") != name or int(att.get("size", -1)) != want_size:
+                  raise SystemExit(f"Unexpected uploaded {name} metadata: {att!r}")
+          PY
 
       - name: Clean staged Windows package directory
         if: always()
