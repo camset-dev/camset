@@ -3134,28 +3134,27 @@ enums:
       doc: 'Focus Mode [Focus > AF/MF]: 0 Single-shot AF, 1 Automatic AF, 2 Continuous AF, 4 DMF, 6 Manual Focus.
         live settings; 1 of 1 settings on it proved on the camera.'
     0x0e70:
-      id: iso_auto_range_limit_min
-      doc: ISO Auto Range Limit Min [Exposure/Color > Exposure]. live settings; 0 of 1 settings on it proved on
-        the camera.
+      id: iso_auto_minimum
+      doc: ISO AUTO Minimum [Exposure/Color > Exposure]. live settings; 0 of 1 settings on it proved on the camera.
     0x0e72:
-      id: iso_auto_min
-      doc: ISO Auto MIN (stills) [Exposure/Color > Exposure]. live settings; 0 of 1 settings on it proved on the
-        camera.
+      id: iso_auto_minimum_0e72
+      doc: ISO AUTO Minimum (stills) [Exposure/Color > Exposure]. live settings; 0 of 1 settings on it proved on
+        the camera.
     0x0e74:
-      id: iso_auto_min_0e74
-      doc: ISO Auto MIN (movie) [Exposure/Color > Exposure]. live settings; 0 of 1 settings on it proved on the
-        camera.
+      id: iso_auto_minimum_0e74
+      doc: ISO AUTO Minimum (movie) [Exposure/Color > Exposure]. live settings; 0 of 1 settings on it proved on
+        the camera.
     0x0e76:
-      id: iso_auto_max
-      doc: ISO AUTO Max [Exposure/Color > Exposure]. live settings; 0 of 1 settings on it proved on the camera.
+      id: iso_auto_maximum
+      doc: ISO AUTO Maximum [Exposure/Color > Exposure]. live settings; 0 of 1 settings on it proved on the camera.
     0x0e78:
-      id: iso_auto_max_0e78
-      doc: ISO Auto MAX (stills) [Exposure/Color > Exposure]. live settings; 0 of 1 settings on it proved on the
-        camera.
+      id: iso_auto_maximum_0e78
+      doc: ISO AUTO Maximum (stills) [Exposure/Color > Exposure]. live settings; 0 of 1 settings on it proved on
+        the camera.
     0x0e7a:
-      id: iso_auto_max_0e7a
-      doc: ISO Auto MAX (movie) [Exposure/Color > Exposure]. live settings; 0 of 1 settings on it proved on the
-        camera.
+      id: iso_auto_maximum_0e7a
+      doc: ISO AUTO Maximum (movie) [Exposure/Color > Exposure]. live settings; 0 of 1 settings on it proved on
+        the camera.
     0x0e7c:
       id: metering_mode_0e7c
       doc: 'Metering Mode [Exposure/Color > Metering]: 0 Multi, 1 Center, 2 Spot: Standard, 3 Entire Screen Avg,
@@ -5398,17 +5397,17 @@ enums:
       doc: 'Video Light Setting [Setup > Other Settings & State]: 0 Off, 1 2 Sec, 2 5 Sec, 3 10 Sec. live settings;
         0 of 1 settings on it proved on the camera.'
     0x14c6:
-      id: separate_magnification_x1_5
-      doc: 'Separate Magnification X1 5 [Setup > Accessibility]: 0 Off, 1 On. live settings; 0 of 1 settings on
-        it proved on the camera.'
+      id: enlarge_screen_magnification_x1_5
+      doc: 'Enlarge Screen: Magnification x1.5 [Setup > Accessibility]: 0 Off, 1 On. live settings; 0 of 1 settings
+        on it proved on the camera.'
     0x14c7:
-      id: separate_magnification_x2_0
-      doc: 'Separate Magnification X2 0 [Setup > Accessibility]: 0 Off, 1 On. live settings; 0 of 1 settings on
-        it proved on the camera.'
+      id: enlarge_screen_magnification_x2_0
+      doc: 'Enlarge Screen: Magnification x2.0 [Setup > Accessibility]: 0 Off, 1 On. live settings; 0 of 1 settings
+        on it proved on the camera.'
     0x14c8:
-      id: separate_magnification_x2_5
-      doc: 'Separate Magnification X2 5 [Setup > Accessibility]: 0 Off, 1 On. live settings; 0 of 1 settings on
-        it proved on the camera.'
+      id: enlarge_screen_magnification_x2_5
+      doc: 'Enlarge Screen: Magnification x2.5 [Setup > Accessibility]: 0 Off, 1 On. live settings; 0 of 1 settings
+        on it proved on the camera.'
     0x14c9:
       id: current_magnification_setting
       doc: Current Magnification Setting [Setup > Other Settings & State]. live settings; 0 of 1 settings on it
@@ -6075,9 +6074,9 @@ enums:
       doc: 'Valid Auto Detection Target Switch [Setup > UI Validity / Availability Flags (VALID_* / IS_VALID_*)]:
         0 Off, 1 On. live settings; 0 of 1 settings on it proved on the camera.'
     0x1877:
-      id: separate_magnification_x3_0
-      doc: 'Separate Magnification X3 0 [Setup > Accessibility]: 0 Off, 1 On. live settings; 0 of 1 settings on
-        it proved on the camera.'
+      id: enlarge_screen_magnification_x3_0
+      doc: 'Enlarge Screen: Magnification x3.0 [Setup > Accessibility]: 0 Off, 1 On. live settings; 0 of 1 settings
+        on it proved on the camera.'
     0x1878:
       id: recog_trgt_select_airplane
       doc: 'Recog Trgt Select: Airplane [Focus > Subject Recognition]: 0 Off, 1 On. live settings; 0 of 1 settings
@@ -6721,6 +6720,12 @@ enums:
   interval_rec_shooting_start_time: 0x0c85
   select_playback_media: 0x0c88
   time_code_preset_hours: 0x0c8a
+  iso_auto_range_limit_min: 0x0e70
+  iso_auto_min: 0x0e72
+  iso_auto_min_0e74: 0x0e74
+  iso_auto_max: 0x0e76
+  iso_auto_max_0e78: 0x0e78
+  iso_auto_max_0e7a: 0x0e7a
   focus_area_custom_1: 0x103c
   focus_area_custom_1_103e: 0x103e
   focus_area_custom_1_1040: 0x1040
@@ -6787,8 +6792,12 @@ enums:
   recognition_target_animal_bird_bird_detailed_settings_recog: 0x1401
   recognition_target_auto_bird_recog_part_sel_settings_eye_hea: 0x1401
   recog_trgt_select_auto_array: 0x1456
+  separate_magnification_x1_5: 0x14c6
+  separate_magnification_x2_0: 0x14c7
+  separate_magnification_x2_5: 0x14c8
   extern_timecode_tc_mode: 0x16ce
   extern_timecode_tc_run: 0x16cf
   extern_ub_mode: 0x16d0
   extern_video_format_procam: 0x16d2
+  separate_magnification_x3_0: 0x1877
   extern_system_frequency: 0x18a5

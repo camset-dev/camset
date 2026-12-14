@@ -981,10 +981,15 @@ def path_refused(path: list, approved: set = frozenset(), allowed=(), network=fr
     network decision naming the row, an opposite-link row lifted by active transport, or an audio-output row lifted
     by allow_audio (never Screen Reader)."""
     name = " > ".join(path)
-    for label in path:
+    for idx, label in enumerate(path):
         link_why = link_refused(label, usb=usb, connection=connection)
         if link_why:
             return link_why
+        # Silent Mode Settings > Target Function Settings > Auto Pixel Mapping only configures target selection
+        # (Not Target / Off); keep top-level Setup Option > Auto Pixel Mapping blocked.
+        if (idx > 0 and _label_form(label) == "auto pixel mapping"
+                and any(_label_form(prev) == "target function settings" for prev in path[:idx])):
+            continue
         why = never_open(label)
         if not why:
             continue

@@ -110,6 +110,15 @@
       "type": "string",
       "description": "The row's label as the camera's menu tree names it: the labels a setting's row begins with, \"#n\" included."
      },
+     "path": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+       "type": "string",
+       "minLength": 1
+      },
+      "description": "Submenu row label path from the top row down to this item (when deeper than a top row)."
+     },
      "order": {
       "type": "integer",
       "description": "The row's place, a counter over the whole menu tree (the camera's order). Not a row_at position, and never compared with one."

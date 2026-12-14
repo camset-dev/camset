@@ -194,6 +194,7 @@ enum ItemsNavStop {
     FnTile { slots: Vec<Option<usize>> },
     CustomKeySurface { fold_id: Vec<String>, count: usize },
     Row(usize),
+    NoRecord { label: String, depth: usize, at: i64 },
     Heading(Vec<String>),
 }
 
@@ -212,7 +213,7 @@ impl App {
             .and_then(|i| self.schema.settings[i].row.first())
             .map(String::as_str);
         let mem_reg_row = self.schema.camera.text.memory_register_menu.as_deref().filter(|t| !t.is_empty());
-        (live_row.is_some_and(|r| s.row[0] == r) && s.in_sets)
+        (live_row.is_some_and(|r| s.row[0] == r) && (s.in_sets || !s.scalar))
             || (mem_reg_row.is_some_and(|r| s.row[0] == r) && !s.in_sets && target == 0)
     }
 
@@ -458,7 +459,7 @@ impl App {
                 }
             }
         }
-        if let Some(ftp) = &self.ftp_doc {
+        if self.doc.is_some() || self.ftp_doc.is_some() {
             if self.doc.is_some() {
                 ui.separator();
             } else {
@@ -475,14 +476,14 @@ impl App {
                 ui.heading("Menu");
                 ui.add_space(4.0);
             }
-            let edits = ftp.changed_count();
+            let edits = self.ftp_doc.as_ref().map_or(0, |f| f.changed_count());
             let lbl = if edits > 0 {
                 format!("📡 FTP Settings ({edits})")
             } else {
                 "📡 FTP Settings".to_string()
             };
             if ui.selectable_label(self.view == View::Ftp, lbl)
-                .on_hover_text("Edit encrypted FTP transfer settings (FTPSET.DAT)")
+                .on_hover_text("Open or edit encrypted Sony FTP transfer settings (FTPSET.DAT)")
                 .clicked()
             {
                 self.item_strip = None;
@@ -691,6 +692,10 @@ impl App {
             out.push(Item::Line(li));
             let Line::Screen { index, depth } = l else { continue };
             let s = &rows[*index][0];
+            let screen_open = self.folded.contains(&Self::fold_key(tab, group, &Self::screen_id(s)));
+            if !screen_open {
+                continue;
+            }
             for pane in menu_rows::screen_panes(s, rows) {
                 if pane.rows.is_empty() {
                     continue;
@@ -1019,11 +1024,32 @@ impl App {
             None => {
                 let hidden = menu_rows::hidden(lines, active_rows, |p| self.folded.contains(&fold_key(p)));
                 let head_shown = self.item_head.as_ref().is_some_and(|p| lines.iter().zip(&hidden).any(|(l, h)| !h && matches!(l, Line::Heading { path, at, .. } if menu_rows::fold_id(path, at) == *p)));
-                if !head_shown && self.item_strip.is_none() {
-                    let first = lines.iter().zip(&hidden).find_map(|(l, h)| match l { Line::Row { index, .. } | Line::Screen { index, .. } if !h => Some(&active_rows[*index][0]), _ => None });
-                    self.select(None, self.group.clone(), first.map(|s| (s.name.as_str(), s.key.as_str())));
-                    if first.is_none() {
-                        self.item_head = lines.iter().zip(&hidden).find_map(|(l, h)| match l { Line::Heading { path, at, .. } if !h => Some(menu_rows::fold_id(path, at)), _ => None });
+                let norec_shown = self.item_no_record.as_ref().is_some_and(|(nl, nd, na)| {
+                    lines.iter().zip(&hidden).any(|(l, h)| !*h && matches!(l, Line::NoRecord { label, depth, at } if label == nl && depth == nd && at == na))
+                });
+                if !head_shown && !norec_shown && self.item_strip.is_none() {
+                    self.item_no_record = None;
+                    let first_line = lines.iter().zip(&hidden).find(|(l, h)| {
+                        !*h && match l {
+                            Line::Heading { .. } | Line::Row { .. } | Line::Screen { .. } => true,
+                            Line::NoRecord { label, .. } => !self.is_memory_register_label(label),
+                            _ => false,
+                        }
+                    });
+                    match first_line {
+                        Some((Line::Heading { path, at, .. }, _)) => {
+                            self.select(None, self.group.clone(), None);
+                            self.item_head = Some(menu_rows::fold_id(path, at));
+                        }
+                        Some((Line::Row { index, .. } | Line::Screen { index, .. }, _)) => {
+                            let s = &active_rows[*index][0];
+                            self.select(None, self.group.clone(), Some((s.name.as_str(), s.key.as_str())));
+                        }
+                        Some((Line::NoRecord { label, depth, at }, _)) => {
+                            self.select(None, self.group.clone(), None);
+                            self.item_no_record = Some((label.clone(), *depth, *at));
+                        }
+                        _ => self.select(None, self.group.clone(), None),
                     }
                 }
             }
@@ -1033,11 +1059,21 @@ impl App {
                     for p in menu_rows::headings_above(lines, active_rows, at) {
                         unfolded |= self.folded.remove(&fold_key(&p));
                     }
+                } else if let Some(at) = lines.iter().position(|l| {
+                    matches!(l, Line::Screen { index, .. } if menu_rows::screen_panes(&active_rows[*index][0], active_rows).iter().any(|p| p.rows.contains(&i)))
+                }) {
+                    for p in menu_rows::headings_above(lines, active_rows, at) {
+                        unfolded |= self.folded.remove(&fold_key(&p));
+                    }
+                    if let Line::Screen { index, .. } = &lines[at] {
+                        unfolded |= self.folded.insert(fold_key(&Self::screen_id(&active_rows[*index][0])));
+                    }
                 } else if let Some(at) = lines.iter().position(|l| matches!(l, Line::Screen { index, .. } if menu_rows::also_kept(&active_rows[*index][0], active_rows).contains(&i))) {
                     for p in menu_rows::headings_above(lines, active_rows, at) {
                         unfolded |= self.folded.remove(&fold_key(&p));
                     }
                     if let Line::Screen { index, .. } = &lines[at] {
+                        unfolded |= self.folded.insert(fold_key(&Self::screen_id(&active_rows[*index][0])));
                         unfolded |= self.folded.insert(fold_key(&Self::also_id(&active_rows[*index][0])));
                     }
                 }
@@ -1074,6 +1110,9 @@ impl App {
                 }
                 Line::Row { index, .. } | Line::Screen { index, .. } => {
                     stops.push(ItemsNavStop::Row(*index));
+                }
+                Line::NoRecord { label, depth, at } if !self.is_memory_register_label(label) => {
+                    stops.push(ItemsNavStop::NoRecord { label: label.clone(), depth: *depth, at: *at });
                 }
                 _ => {}
             }
@@ -1275,6 +1314,9 @@ impl App {
                     Item::Line(li) => match &lines[*li] {
                         Line::Heading { path, at, .. } => stops.push(ItemsNavStop::Heading(menu_rows::fold_id(path, at))),
                         Line::Row { index, .. } | Line::Screen { index, .. } => stops.push(ItemsNavStop::Row(*index)),
+                        Line::NoRecord { label, depth, at } if !self.is_memory_register_label(label) => {
+                            stops.push(ItemsNavStop::NoRecord { label: label.clone(), depth: *depth, at: *at });
+                        }
                         _ => {}
                     },
                     Item::Member(i, _) => stops.push(ItemsNavStop::Row(*i)),
@@ -1298,6 +1340,8 @@ impl App {
             found
         } else if let Some(ref head) = self.item_head {
             stops.iter().position(|st| matches!(st, ItemsNavStop::Heading(id) if id == head))
+        } else if let Some((ref nl, nd, na)) = self.item_no_record {
+            stops.iter().position(|st| matches!(st, ItemsNavStop::NoRecord { label, depth, at } if label == nl && *depth == nd && *at == na))
         } else {
             cur.and_then(|c| {
                 stops.iter().position(|st| match st {
@@ -1461,6 +1505,11 @@ impl App {
                         self.item_strip = None;
                         self.select(None, self.group.clone(), Some((&active_rows[*ri][0].name, &active_rows[*ri][0].key)));
                     }
+                    Some(ItemsNavStop::NoRecord { label, depth, at }) => {
+                        self.item_strip = None;
+                        self.select(None, self.group.clone(), None);
+                        self.item_no_record = Some((label.clone(), *depth, *at));
+                    }
                     _ => self.items_enter_detail(&stops, pos, active_rows),
                 }
                 finish_grid(self, &stops, active_rows);
@@ -1542,6 +1591,11 @@ impl App {
                 ItemsNavStop::Row(ri) => {
                     self.item_strip = None;
                     self.select(None, self.group.clone(), Some((&active_rows[*ri][0].name, &active_rows[*ri][0].key)));
+                }
+                ItemsNavStop::NoRecord { label, depth, at } => {
+                    self.item_strip = None;
+                    self.select(None, self.group.clone(), None);
+                    self.item_no_record = Some((label.clone(), *depth, *at));
                 }
                 ItemsNavStop::FnTile { slots } | ItemsNavStop::CrossRow { row_indices: slots } => {
                     self.item_strip = None;
@@ -1638,38 +1692,130 @@ impl App {
             });
         });
         if !matrix.extra_rows.is_empty() {
-            egui::Grid::new(("custom_hold_extra", self.target)).num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
-                for &(index, row_depth) in &matrix.extra_rows {
-                    let row = &active_rows[index];
-                    let s = &row[0];
-                    let edited = row.iter().any(|l| self.changed(l));
-                    let selected = Some(index) == current;
-                    ui.horizontal(|ui| {
-                        ui.add_space(ROW_INDENT * row_depth as f32);
-                        let label_txt = self.setting_title(s);
-                        let mut txt = RichText::new(if edited { format!("{EDIT_MARK} {label_txt}") } else { label_txt });
-                        if foreign && !selected {
-                            txt = txt.weak();
-                        } else if edited {
-                            txt = txt.color(tone::edit(ui.visuals())).strong();
-                        }
-                        if ui.selectable_label(selected, txt).clicked() {
-                            *pick_item = Some((s.name.clone(), s.key.clone()));
-                            self.focus = Focus::Items;
-                        }
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.add_space(ROW_INDENT * (depth + 1) as f32);
+                egui::CollapsingHeader::new(format!("Additional companion settings ({})", matrix.extra_rows.len()))
+                    .id_salt(("hold_extra", tab, gname, self.target))
+                    .default_open(false)
+                    .show(ui, |ui| {
+                        egui::Grid::new(("custom_hold_extra", self.target)).num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
+                            for &(index, row_depth) in &matrix.extra_rows {
+                                let row = &active_rows[index];
+                                let s = &row[0];
+                                let edited = row.iter().any(|l| self.changed(l));
+                                let selected = Some(index) == current;
+                                ui.horizontal(|ui| {
+                                    ui.add_space(ROW_INDENT * row_depth.saturating_sub(depth + 1) as f32);
+                                    let label_txt = self.setting_title(s);
+                                    let mut txt = RichText::new(if edited { format!("{EDIT_MARK} {label_txt}") } else { label_txt });
+                                    if foreign && !selected {
+                                        txt = txt.weak();
+                                    } else if edited {
+                                        txt = txt.color(tone::edit(ui.visuals())).strong();
+                                    }
+                                    if ui.selectable_label(selected, txt).clicked() {
+                                        *pick_item = Some((s.name.clone(), s.key.clone()));
+                                        self.focus = Focus::Items;
+                                    }
+                                });
+                                let mut vtxt = RichText::new(self.row_value(s));
+                                if foreign && !selected {
+                                    vtxt = vtxt.weak();
+                                } else if edited {
+                                    vtxt = vtxt.color(tone::edit(ui.visuals())).strong();
+                                }
+                                ui.label(vtxt);
+                                ui.end_row();
+                            }
+                        });
                     });
-                    let mut vtxt = RichText::new(self.row_value(s));
-                    if foreign && !selected {
-                        vtxt = vtxt.weak();
-                    } else if edited {
-                        vtxt = vtxt.color(tone::edit(ui.visuals())).strong();
-                    }
-                    ui.label(vtxt);
-                    ui.end_row();
-                }
             });
         }
         ui.add_space(4.0);
+    }
+
+    fn no_record_detail_ui(&self, ui: &mut egui::Ui, tab: &str, gname: &str, label: &str, open_ftp: &mut bool) {
+        ui.heading(label);
+        let chip = egui::Frame::new().corner_radius(8.0).inner_margin(egui::Margin::symmetric(6, 2))
+            .fill(ui.visuals().widgets.inactive.bg_fill);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(format!("{tab} > {gname}")).small().color(tone::weak(ui.visuals())));
+            chip.show(ui, |ui| {
+                ui.label(RichText::new(menu_rows::CAMERA_ONLY).small().color(tone::weak(ui.visuals())));
+            });
+        });
+        ui.separator();
+
+        let n_lbl = menu_rows::norm(label);
+        let n_grp = menu_rows::norm(gname);
+        let n_tab = menu_rows::norm(tab);
+
+        if n_lbl == "version" {
+            let fw = self.doc.as_ref()
+                .map(|d| d.edited.firmware())
+                .filter(|s| !s.is_empty())
+                .or_else(|| self.schema.layouts.first().map(|l| l.firmware.clone()))
+                .unwrap_or_default();
+            let model = self.doc.as_ref().map(|d| d.edited.model()).unwrap_or_else(|| self.schema.model.clone());
+            egui::Grid::new("norec_version").num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
+                if !model.is_empty() {
+                    ui.label(RichText::new("Body").color(tone::weak(ui.visuals())));
+                    ui.label(RichText::new(model).strong());
+                    ui.end_row();
+                }
+                if !fw.is_empty() {
+                    ui.label(RichText::new("Version").color(tone::weak(ui.visuals())));
+                    ui.label(RichText::new(format!("Ver. {fw}")).strong());
+                    ui.end_row();
+                }
+            });
+            ui.add_space(6.0);
+            ui.add(egui::Label::new("Reported from the active camera file / loaded definition. Firmware updates run directly on the camera body.").wrap());
+            return;
+        }
+
+        if n_lbl.contains("ntscpalselector") {
+            let sys = self.doc.as_ref()
+                .and_then(|_| self.system_in_src(Src::A, self.target))
+                .unwrap_or_else(|| "Unknown".to_string());
+            egui::Grid::new("norec_ntsc_pal").num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
+                ui.label(RichText::new("Video system").color(tone::weak(ui.visuals())));
+                ui.label(RichText::new(sys).strong());
+                ui.end_row();
+            });
+            ui.add_space(6.0);
+            ui.add(egui::Label::new("Shown from the open CAMSET file header. Switching between NTSC and PAL reboots the camera and requires compatible cards on the camera body.").wrap());
+            return;
+        }
+
+        if n_grp.contains("ftp") || n_lbl.contains("ftp") || n_lbl.contains("serversetting") {
+            ui.add(egui::Label::new("Sony stores FTP servers, usernames, passwords, and certificates in an encrypted CASE file (FTPSET.DAT) separate from CAMSET*.DAT.").wrap());
+            ui.add_space(8.0);
+            if ui.button("Open FTP Settings ›").clicked() {
+                *open_ftp = true;
+            }
+            return;
+        }
+
+        let why = if n_lbl.contains("copyright") || n_lbl.contains("iptc") || n_lbl.contains("photographer") {
+            "Camera-body metadata entry or display (photographer/copyright text strings are stored on the camera body outside CAMSET settings records, or edited by hand via on-screen keyboard)."
+        } else if n_tab == "shooting" && n_lbl.contains("zoom") {
+            "Live lens/clear-image/digital zoom control operated on the camera during shooting (only the Zoom Range selector is stored as a CAMSET setting)."
+        } else if n_lbl.contains("focusmagnifier") || n_lbl.contains("focusmagnif") {
+            "Live-view Focus Magnifier trigger/zoom action operated on the camera body; Focus Magnif. Time and Initial Focus Mag. are stored separately in CAMSET."
+        } else if n_grp.contains("wifi") || n_grp.contains("wiredlan") || n_grp.contains("networkstreaming") || n_lbl.contains("ipaddress") || n_lbl.contains("ssid") {
+            "Network identity, credentials, pairing, or connection state kept privately on the camera body (never stored in plain CAMSET*.DAT files for security)."
+        } else if n_lbl.contains("serialnumber") || n_lbl.contains("deviceaddress") || n_lbl.contains("certif") {
+            "Read-only hardware identity or regulatory screen displayed on the camera body."
+        } else if n_lbl.contains("sensorclean") || n_lbl.contains("pixelmapping") {
+            "Active hardware sensor action executed immediately on the camera body; blocked remotely for camera safety."
+        } else if n_grp.contains("areadate") || n_lbl.contains("datetime") {
+            "Camera clock and region setup configured directly on the camera body."
+        } else {
+            "The camera's menu displays this row, but CAMSET*.DAT does not hold an editable setting record for it (or it performs an immediate camera action)."
+        };
+        ui.add(egui::Label::new(why).wrap());
     }
 
     /// The camera-menu layout: groups of the tab | items of the group | the selected item.
@@ -1760,7 +1906,7 @@ impl App {
         } else if active_sub_rows.is_some() {
             self.option_page_lines(active_rows)
         } else {
-            self.view_lines(active_rows)
+            self.view_lines(tab, gname, active_rows)
         };
         if !in_table {
             self.menu_sync_selection(active_rows, &lines, tab, gname, active_sub_rows.is_some());
@@ -1807,6 +1953,7 @@ impl App {
             self.items_has_grid_row.set(false);
         }
 
+        let mut open_ftp_view = false;
         if *family {
             self.menu_family_group_ui(ui, gname, rows, editable, &mut actions);
         } else if let Some(fam_title) = active_fam_table {
@@ -1830,7 +1977,9 @@ impl App {
                     } else {
                         self.detail_sub_kind.set(DetailSubKind::None);
                         Self::with_pane_focus(ui, detail_focused, |ui| {
-                            if let Some(label) = self.item_head.as_ref().and_then(|p| lines.iter().find_map(|l| match l { Line::Heading { label, path, at, .. } if menu_rows::fold_id(path, at) == *p => Some(label.clone()), _ => None })) {
+                            if let Some((ref label, _, _)) = self.item_no_record {
+                                self.no_record_detail_ui(ui, tab, gname, label, &mut open_ftp_view);
+                            } else if let Some(label) = self.item_head.as_ref().and_then(|p| lines.iter().find_map(|l| match l { Line::Heading { label, path, at, .. } if menu_rows::fold_id(path, at) == *p => Some(label.clone()), _ => None })) {
                                 ui.heading(label);
                                 ui.label("A row of the camera's menu that holds the settings under it. Enter or Space folds or shows them, Left folds them and Right shows them; Up and Down go on through the rows.");
                             }
@@ -1855,6 +2004,7 @@ impl App {
             }
             // column 3: items and their values
             let mut pick_item = None;
+            let mut pick_norec: Option<(String, usize, i64)> = None;
             let mut fold = None;
             let mut also_toggle = None;
             let mut set_flat = None;
@@ -1868,7 +2018,7 @@ impl App {
                 let has_folds = lines.iter().enumerate().any(|(li, l)| {
                     matches!(l, Line::Heading { .. })
                         || matches!(l, Line::Row { .. } if menu_rows::own_row_fold_id(&lines, active_rows, li).is_some())
-                        || matches!(l, Line::Screen { index, .. } if !menu_rows::also_kept(&active_rows[*index][0], active_rows).is_empty())
+                        || matches!(l, Line::Screen { .. })
                 });
                 let mut drew_switch = false;
                 if let Some((own_key, own_name, chosen_opt, drill_opts, dp_idx)) = &active_sub_opt {
@@ -2139,7 +2289,7 @@ impl App {
                                             ui.end_row();
                                             continue;
                                         }
-                                        Line::NoRecord { label, depth, .. } => {
+                                        Line::NoRecord { label, depth, at } => {
                                             if self.is_memory_register_label(label) {
                                                 ui.horizontal(|ui| {
                                                     ui.add_space(ROW_INDENT * *depth as f32);
@@ -2157,18 +2307,25 @@ impl App {
                                                 ui.end_row();
                                                 continue;
                                             }
-                                            // a row of the camera's menu a settings file does not hold: dimmed static
-                                            // text with its chip — no value cell, nothing to choose, fold or compare
-                                            ui.horizontal(|ui| {
+                                            let selected_norec = self.item_no_record.as_ref().is_some_and(|(nl, nd, na)| nl == label && nd == depth && na == at);
+                                            let r = ui.horizontal(|ui| {
                                                 ui.add_space(ROW_INDENT * *depth as f32);
-                                                ui.label(RichText::new(label).color(tone::weak(ui.visuals())))
+                                                let lbl_resp = ui.selectable_label(selected_norec, RichText::new(label).color(if selected_norec { tone::chosen_text(ui.visuals()) } else { tone::weak(ui.visuals()) }))
                                                     .on_hover_text(menu_rows::NO_RECORD_HOVER);
                                                 let chip = egui::Frame::new().corner_radius(8.0).inner_margin(egui::Margin::symmetric(6, 1))
                                                     .fill(ui.visuals().widgets.inactive.bg_fill)
                                                     .show(ui, |ui| { ui.label(RichText::new(menu_rows::CAMERA_ONLY).small().color(tone::weak(ui.visuals()))); })
                                                     .response;
                                                 chip.on_hover_text(menu_rows::NO_RECORD_HOVER);
-                                            });
+                                                lbl_resp
+                                            }).inner;
+                                            if r.clicked() {
+                                                pick_norec = Some((label.clone(), *depth, *at));
+                                                self.focus = Focus::Items;
+                                            }
+                                            if selected_norec && moved {
+                                                r.scroll_to_me(None);
+                                            }
                                             ui.label("");
                                             ui.end_row();
                                             continue;
@@ -2289,12 +2446,21 @@ impl App {
                                     value = value.weak();
                                 }
                             }
-                            let r1 = if caret.is_none() && depth == 0 && grey.note.is_none() {
+                            let col3_grey_note = grey.note.as_deref().filter(|n| !n.contains("HDMI device"));
+                            let r1 = if caret.is_none() && !is_screen && depth == 0 && col3_grey_note.is_none() {
                                 ui.selectable_label(selected, name)
                             } else {
                                 ui.horizontal(|ui| {
                                     ui.add_space(ROW_INDENT * depth as f32);
-                                    if let Some(id) = &caret {
+                                    if is_screen {
+                                        let sc_key = fold_key(&Self::screen_id(s));
+                                        let open = self.folded.contains(&sc_key);
+                                        let c = ui.add(egui::Label::new(RichText::new(if open { "⏷" } else { "⏵" })).sense(egui::Sense::click()))
+                                            .on_hover_text(if open { "Click to hide the Focus Area panes and saved positions" } else { "Click to show the Focus Area panes and saved positions" });
+                                        if c.clicked() {
+                                            also_toggle = Some(sc_key);
+                                        }
+                                    } else if let Some(id) = &caret {
                                         // an own row of the camera's menu holding the records it stores under it
                                         // (AF Area Registration, Picture Profile): its caret folds them inline, as a
                                         // heading's does, the parent rows still around them
@@ -2306,7 +2472,7 @@ impl App {
                                         }
                                     }
                                     let r = ui.selectable_label(selected, name);
-                                    if let Some(note) = &grey.note {
+                                    if let Some(note) = col3_grey_note {
                                         ui.label(RichText::new(note).small().color(tone::weak(ui.visuals())));
                                     }
                                     r
@@ -2384,6 +2550,16 @@ impl App {
                 });
             if let Some((name, key)) = pick_item {
                 self.select(None, self.group.clone(), Some((&name, &key)));
+            }
+            if let Some(norec) = pick_norec {
+                self.select(None, self.group.clone(), None);
+                self.item_no_record = Some(norec);
+            }
+            if open_ftp_view {
+                self.item_strip = None;
+                self.items_has_grid_row.set(false);
+                self.view = View::Ftp;
+                self.focus = Focus::Tabs;
             }
             if let Some(path) = fold {
                 let key = fold_key(&path);
@@ -2479,7 +2655,7 @@ impl App {
                     None
                 };
                 let active_rows: &[Vec<Setting>] = sub_rows_opt.as_deref().unwrap_or(rows.as_slice());
-                let lines = if sub_rows_opt.is_some() { self.option_page_lines(active_rows) } else { self.view_lines(active_rows) };
+                let lines = if sub_rows_opt.is_some() { self.option_page_lines(active_rows) } else { self.view_lines(&tab, gname, active_rows) };
                 for (li, l) in lines.iter().enumerate() {
                     // a camera row that holds others: a heading over its rows, or an own row over the records it
                     // stores under it (`own_row_fold_id`). A screen's also-kept section folds the other way round
@@ -2494,7 +2670,8 @@ impl App {
                             if collapse { (ids, Vec::new()) } else { (Vec::new(), ids) }
                         }
                         Line::Screen { index, .. } => {
-                            let ids = vec![Self::also_id(&active_rows[*index][0])];
+                            let s = &active_rows[*index][0];
+                            let ids = vec![Self::screen_id(s), Self::also_id(s)];
                             if collapse { (Vec::new(), ids) } else { (ids, Vec::new()) }
                         }
                         _ => (Vec::new(), Vec::new()),

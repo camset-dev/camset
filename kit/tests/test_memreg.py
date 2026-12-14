@@ -1519,3 +1519,94 @@ def test_prove_exposure_and_multi_slot_shutter_restore_and_cli_guards(M, monkeyp
     (run_dir / "proofs.jsonl").unlink()
     active_link[0] = DualExposureLink(fail_ap_back=True)
     assert M.prove_exposure(args_both, doc, "allow") == M.EXIT_UNRESTORED
+
+
+def test_restore_slot_modes_and_verify_restored_slot_modes(M, tmp_path, monkeypatch):
+    """restore_slot_modes re-registers touched Stills slots back to start_cs NVRAM modes and
+    _verify_restored_slot_modes warns if post-upload download still disagrees."""
+    import mode_switch
+    import runner
+    import shootmode_run
+    from camkit.safety import rows as safety_rows
+
+    doc = {
+        "model": "ILCE-1M2",
+        "camera": {"model": "ILCE-1M2"},
+        "settings": [
+            {"key": "global:0x02b2", "name": "Dial", "row": ["Camera Set. Memory"]},
+            {"key": "set:0x149c", "name": "Recalled exposure mode", "row": ["Shoot Mode"]},
+        ],
+    }
+    mode_rid = M._slot_mode_record("ILCE-1M2", "4.00")
+    assert mode_rid == 4525
+    # Set start file: Slot 1 = A (2), Slot 2 = M (4); latest proved Slot 1 = S (3), Slot 2 = M (4)
+    start_cs = Camset(
+        model="ILCE-1M2",
+        saved="",
+        sections=[{}, {mode_rid: rec(mode_rid, 2)}, {mode_rid: rec(mode_rid, 4)}],
+    )
+    latest_s1 = Camset(
+        model="ILCE-1M2",
+        saved="",
+        sections=[{}, {mode_rid: rec(mode_rid, 3)}, {mode_rid: rec(mode_rid, 4)}],
+    )
+    latest_s2 = latest_s1
+    calls = []
+    monkeypatch.setattr(M, "_model_has_dial_row", lambda _m, _row: True)
+    monkeypatch.setattr(shootmode_run, "families_for", lambda _doc: ["Stills", "Movie"])
+    monkeypatch.setattr(mode_switch, "open_menu", lambda _cam: calls.append("open"))
+    monkeypatch.setattr(mode_switch, "dial_by_menu", lambda _cam, _c, _m, _s: calls.append("dial"))
+    monkeypatch.setattr(
+        mode_switch,
+        "shoot_mode",
+        lambda _cam, _c, _m, fam, lbl, _s, **_kw: calls.append(("shoot_mode", fam, lbl)),
+    )
+    monkeypatch.setattr(runner, "close_screen", lambda *_a, **_k: calls.append("close"))
+    monkeypatch.setattr(
+        M,
+        "_call_register",
+        lambda _cam, _c, _m, slot, _s, _a, **_kw: calls.append(("register", slot)),
+    )
+
+    class Link:
+        def gone(self):
+            return False
+
+    logs = []
+    ok = M.restore_slot_modes(
+        object(),
+        Link(),
+        object(),
+        "ILCE-1M2",
+        start_cs,
+        doc,
+        ["1", "2"],
+        frozenset(),
+        logs.append,
+        latest_cs_by_slot={"1": latest_s1, "2": latest_s2},
+        registered_code_by_slot={"1": "S", "2": "M"},
+    )
+    assert ok is True
+    assert ("shoot_mode", 0, "Aperture Priority") in calls
+    assert ("register", "1") in calls
+    assert ("register", "2") not in calls
+
+    # Verify post-restore warning detection
+    bad_after = tmp_path / "bad_after.DAT"
+    bad_after.write_bytes(b"bad")
+    monkeypatch.setattr(M.camset, "read", lambda _p: latest_s1)
+    warn_logs = []
+    assert M._verify_restored_slot_modes(
+        type("E", (), {"after": bad_after})(),
+        start_cs,
+        "ILCE-1M2",
+        ["1", "2"],
+        M.SLOTS,
+        warn_logs.append,
+    ) is False
+    assert any("slot 1" in w and "WARNING" in w for w in warn_logs)
+
+    # Guard Decision 2: Target Function Settings > Auto Pixel Mapping allowed while Setup Option > Auto Pixel Mapping stays refused
+    assert safety_rows.path_refused(["Silent Mode Settings", "Target Function Settings", "Auto Pixel Mapping"]) is None
+    assert safety_rows.path_refused(["Setup Option", "Auto Pixel Mapping"]) is not None
+    assert safety_rows.path_refused(["Auto Pixel Mapping"]) is not None

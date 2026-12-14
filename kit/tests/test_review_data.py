@@ -63,7 +63,7 @@ def test_every_committed_definition_is_written_one_setting_a_line():
         text = p.read_text(encoding="utf-8")
         doc = json.loads(text)
         assert definitions.public_text(doc) == text, p.name
-        assert text.count("\n") < len(doc["settings"]) + 1500, p.name
+        assert text.count("\n") < len(doc["settings"]) + len(doc.get("menu", [])) + 1200, p.name
 
 
 # ---------------------------------------------------------------- 2. the ledger's label folds memoised for one build

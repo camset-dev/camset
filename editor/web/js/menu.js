@@ -242,6 +242,31 @@ function drawGroups(groups, where, allOpen) {
     d.addEventListener("toggle", () => {
       if (d.open) { open.add(g.name); fill(); } else open.delete(g.name);
     });
+    const sum = d.querySelector(":scope > summary");
+    const firstItemFocus = () => {
+      const firstRow = [...body.children].find((n) => !n.hidden && (n.classList.contains("row") || n.classList.contains("screensplit")));
+      if (!firstRow) return null;
+      return firstRow.querySelector(":scope > .name[tabindex], button:not(:disabled), select:not(:disabled), input:not(:disabled), [tabindex]:not([tabindex='-1'])");
+    };
+    if (sum) {
+      sum.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowRight") {
+          e.preventDefault();
+          if (!d.open) { d.open = true; open.add(g.name); }
+          fill();
+          const target = firstItemFocus();
+          if (target) target.focus();
+        }
+      });
+    }
+    body.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft" && sum) {
+        const tag = e.target && e.target.tagName;
+        if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || (e.target && e.target.closest && e.target.closest(".screensplit, .func-picker"))) return;
+        e.preventDefault();
+        sum.focus();
+      }
+    });
     return d;
   });
 }
@@ -394,7 +419,10 @@ function groupRows(g, where) {
           return el("td", {}, el("div", { class: "hold-cell" + (checked ? "" : " off") + (changed ? " changed" : "") },
             box, ctl, revBtn));
         })))));
-    return { endIdx, nodes: [el("div", { class: "hold-matrix-wrap", "data-depth": String(headDepth + 1) }, tbl), ...extraNodes] };
+    const extraBlock = extraNodes.length ? [el("details", { class: "hold-extra", "data-depth": String(headDepth + 1) },
+      el("summary", { class: "small weak" }, `Shared custom-hold settings (${extraNodes.length})`),
+      el("div", { class: "grid" }, ...extraNodes))] : [];
+    return { endIdx, nodes: [el("div", { class: "hold-matrix-wrap", "data-depth": String(headDepth + 1) }, tbl), ...extraBlock] };
   };
 
   // --- Fn Menu 2x6 Grid + Custom Key/Dial Camera Surface Map (Operation Customize Option A) ---
@@ -933,6 +961,52 @@ function groupRows(g, where) {
 
 /** A row of the camera's menu a settings file does not hold (`Line::NoRecord`, the window's dimmed static line):
  *  its camera label with the "Camera only" chip, the window's hover, nothing to open, edit or compare. */
+function noRecordDetailNodes(label) {
+  const low = String(label || "").toLowerCase();
+  const out = [];
+  if (low === "version" && state && state.file) {
+    const f = state.file;
+    const model = f.model_words || f.model || "Camera";
+    const fw = f.firmware || (f.definition && f.definition.firmware) || "";
+    out.push(el("div", {}, fw ? `${model} — firmware version ${fw}` : model));
+    out.push(el("div", { class: "weak" }, "Read from this file's header / active definition; the camera's own Version menu also lists lens and accessory firmware versions."));
+  } else if (low === "ntsc/pal selector") {
+    if (state && state.file && state.file.video_system) {
+      out.push(el("div", { class: "strong" }, `This file's video system: ${state.file.video_system}`));
+    }
+    out.push(el("div", { class: "weak" }, "Switching between NTSC and PAL restarts the camera and prompts on the body because memory card formatting may differ."));
+  } else if (low.includes("ftp") || low === "server setting" || low === "select on cam & send") {
+    out.push(el("div", { class: "weak" }, "Sony cameras store FTP server profiles in an encrypted FTPSET.DAT container or camera memory, separate from CAMSET.DAT."));
+    out.push(el("div", {}, el("button", {
+      class: "small",
+      type: "button",
+      onclick: () => {
+        view.page = "ftp";
+        view.mode = "edit";
+        drawSide();
+        drawContent(contentKey());
+      },
+    }, "Open FTP Settings ›")));
+  } else if (low === "display serial number") {
+    out.push(el("div", { class: "weak" }, "Shows the body's hardware serial number on the camera screen. Not stored inside CAMSET*.DAT settings files (kept private)."));
+  } else if (low === "area/date/time" || low === "date/time setup" || low === "language") {
+    out.push(el("div", { class: "weak" }, "Region, clock, and menu language are set on the camera body itself and are not stored for bulk editing inside CAMSET*.DAT."));
+  } else if (low.includes("wi-fi") || low.includes("access authen") || low.includes("wired lan") || low === "network streaming") {
+    out.push(el("div", { class: "weak" }, "Network credentials, pairing keys, certificates, and live streaming presets live in camera NVRAM or network setup outside CAMSET*.DAT."));
+  } else if (low === "sensor cleaning" || low === "cleaning mode") {
+    out.push(el("div", { class: "weak" }, "Hardware sensor cleaning action triggered directly on the camera body."));
+  } else if (low === "focus magnifier") {
+    out.push(el("div", { class: "weak" }, "Activates live viewfinder/monitor magnification while shooting (initial ratio and AF behavior are in the sub-settings below)."));
+  } else if (low === "zoom") {
+    out.push(el("div", { class: "weak" }, "Live zoom lens drive control. Set Zoom Range (Optical / Clear Image Zoom / Digital) in the sub-row below."));
+  } else {
+    out.push(el("div", { class: "weak" }, "The camera's menu has this row, but CAMSET*.DAT does not store a setting record for it."));
+  }
+  return out;
+}
+
+/** A row of the camera's menu a settings file does not hold (`Line::NoRecord`, the window's clickable static line):
+ *  its camera label with the "Camera only" chip; a click toggles camera-body details or FTP/version info. */
 function noRecordRow(l) {
   if (l.open_memories && state && state.memories) {
     return el("div", { class: "row", "data-depth": l.depth || 0, style: { "--depth": String(l.depth || 0) },
@@ -943,28 +1017,65 @@ function noRecordRow(l) {
         onclick: () => { memView.bank = "dial"; memView.slot = null; memOpen(); },
       }, l.open_label || `Open ${state.memories} ›`)));
   }
-  const title = "The camera's menu has this row, but a settings file does not hold it. Shown so the menu reads as the camera draws it; nothing on it is saved, changed or compared.";
-  return el("div", { class: "row rowmore rownorec", "data-depth": l.depth || 0, style: { "--depth": String(l.depth || 0) }, title },
-    el("div", { class: "name" }, l.no_record, el("span", { class: "norec-chip" }, "Camera only")));
+  const title = "The camera's menu has this row, but a settings file does not hold it. Click for details about this camera-only menu item.";
+  const name = el("div", { class: "name dt", title }, el("span", { class: "norec-name" }, l.no_record), el("span", { class: "norec-chip" }, "Camera only"));
+  const detailBox = el("div", { class: "detail" }, ...noRecordDetailNodes(l.no_record));
+  const row = el("div", { class: "row rowmore rownorec clickable", "data-depth": l.depth || 0, style: { "--depth": String(l.depth || 0) }, title },
+    name, detailBox);
+  const show = (on) => {
+    row.classList.toggle("open", on);
+    detailBox.hidden = !on;
+    name.setAttribute("aria-expanded", String(on));
+  };
+  pressable(name, () => {
+    const on = !xp.noRecOpen.has(l.no_record);
+    if (on) xp.noRecOpen.add(l.no_record); else xp.noRecOpen.delete(l.no_record);
+    show(on);
+  });
+  show(xp.noRecOpen.has(l.no_record));
+  return row;
 }
 
-/** A two-pane screen of the camera, as the window's split view (`Line::Screen`): the master record's row (a click
- *  opens its details, the master's own edit path: the rail's choice is a value of that record), then a left rail of
- *  the panes' labels (role=listbox, Up/Down move it, Right enters the pane) with the chosen pane's records beside it
- *  (role=group, Left goes back to the rail), then the "Also kept on this screen (n)" section, folded until opened,
- *  with the records of the screen's row that no pane claims. `l` is the layout line (`web_screen_line`), `byKey` the
- *  group's rows by key: a record the answer left out (Only edited) draws nowhere here, as a row the layout drops. */
+/** A two-pane screen of the camera, as the window's split view (`Line::Screen`): collapsed by default behind a caret
+ *  on the master record's row; when expanded, draws a left rail of pane labels with the chosen pane beside it, then
+ *  the "Saved AF box & tracking positions (n)" section folded until opened. */
 function screenBlock(l, g, where, byKey) {
   const out = [];
   const master = byKey.get(l.screen);
   if (!master) return out;
-  out.push(drawRow({ ...master, depth: l.depth }));
   const panes = (l.panes || []).map((p) => ({ label: p.label, rows: (p.rows || []).filter((k) => byKey.has(k)) }))
     .filter((p) => p.rows.length);
   const also = (l.also || []).filter((k) => byKey.has(k));
   const d = l.depth + 1;
   const id = JSON.stringify([where, g.name, l.screen]);
+  const revealInside = !!xp.reveal && (panes.some((p) => p.rows.includes(xp.reveal)) || also.includes(xp.reveal));
+  if (revealInside) xp.screenOpen.add(id);
+  const masterRow = drawRow({ ...master, depth: l.depth });
+  out.push(masterRow);
   if (!panes.length && !also.length) return out;
+  const isOpen = xp.screenOpen.has(id);
+  masterRow.classList.add("rowownfold");
+  if (!isOpen) masterRow.classList.add("folded");
+  const mNameEl = masterRow.querySelector(".name");
+  if (mNameEl) {
+    const caret = el("button", {
+      class: "small caret-btn",
+      type: "button",
+      "aria-expanded": String(isOpen),
+      title: "Click to show or hide this screen's panes",
+      onclick: (ev) => {
+        ev.stopPropagation();
+        if (xp.screenOpen.has(id)) xp.screenOpen.delete(id); else xp.screenOpen.add(id);
+        const body = masterRow.parentElement;
+        if (body) {
+          body.replaceChildren(...groupRows(g, where));
+          foldRows(body);
+        }
+      },
+    }, isOpen ? "⏷" : "⏵");
+    mNameEl.prepend(caret, " ");
+  }
+  if (!isOpen) return out;
   if (panes.length) {
     let label = xp.screenRail.get(id);
     if (!panes.some((p) => p.label === label)) label = panes[0].label;
@@ -1030,7 +1141,7 @@ function screenBlock(l, g, where, byKey) {
     };
     const show = () => {
       const open = xp.screenAlso.has(alsoId);
-      name.textContent = `${open ? "⏷" : "⏵"} ${l.also_words} (${also.length})`;
+      head.classList.toggle("folded", !open);
       name.setAttribute("aria-expanded", String(open));
     };
     pressable(name, () => {
@@ -1385,6 +1496,7 @@ function drawRow(r) {
   const set = (body) => setSetting(r, body);
   const ctl = el("div", { class: "ctl" });
   const more = [];
+  const slotNodes = [];
   if (r.kind === "choice" && treeAt(r) >= 0) {
     ctl.append(...treeControls(r, set));
   } else if (r.kind === "choice") {
@@ -1399,6 +1511,42 @@ function drawRow(r) {
         onclick: () => openFuncPicker(r, browse),
       }, "Browse…");
       ctl.append(browse);
+    }
+  } else if (r.kind === "slots") {
+    ctl.append(el("span", { class: "shown" }, r.label || `${(r.slots || []).length} slots`));
+    const slots = r.slots || [];
+    const showAll = xp.slotsAll.has(r.key);
+    const visSlots = slots.length > 12 && !showAll ? slots.slice(0, 12) : slots;
+    const grid = el("div", { class: "slot-list" });
+    for (const sl of visSlots) {
+      grid.append(el("span", { class: sl.changed ? "edit strong" : "weak" }, sl.label));
+      if (Array.isArray(r.options) && r.options.length >= 2) {
+        const sel = el("select", { disabled: !r.editable, "aria-label": `${r.name} ${sl.label}`, onchange: () => set({ index: sl.index, value: Number(sel.value) }) },
+          ...optionList(r, r.options));
+        sel.value = String(sl.value);
+        grid.append(el("span", { class: "combo" + (r.editable ? "" : " off") }, sel));
+      } else if (typeof r.lo === "number" && typeof r.hi === "number") {
+        const num = numberInput({ ...r, value: sl.value }, `${r.name} ${sl.label}`, (v) => set({ index: sl.index, value: v }));
+        grid.append(el("div", { class: "drag" }, num));
+      } else {
+        grid.append(el("span", { class: "shown" }, sl.value_label || "—"));
+      }
+      grid.append(sl.changed && r.editable && sl.original !== null && sl.original !== undefined
+        ? el("span", { class: "small" },
+            el("span", { class: "weak" }, `was ${sl.original_label} `),
+            el("button", { class: "small", type: "button", title: `Revert ${sl.label} to ${sl.original_label}`, onclick: () => set({ index: sl.index, value: sl.original }) }, "↺"))
+        : el("span", {}));
+    }
+    slotNodes.push(grid);
+    if (slots.length > 12) {
+      slotNodes.push(el("div", {}, el("button", {
+        class: "small",
+        type: "button",
+        onclick: () => {
+          if (xp.slotsAll.has(r.key)) xp.slotsAll.delete(r.key); else xp.slotsAll.add(r.key);
+          redraw();
+        },
+      }, showAll ? "Show first 12 slots" : `Show all ${slots.length} slots`)));
     }
   } else if (r.kind === "range") {
     const input = numberInput(r, r.name, (v) => set({ value: v }));
@@ -1442,7 +1590,7 @@ function drawRow(r) {
   if (r.disputed && expert && tech) more.push(el("span", { class: "proof no", title: "The proofs of this setting disagree: what the editor shows is not counted as proved" }, r.disputed));
   else if (r.proof && expert) more.push(el("span", { class: "proof " + (r.proof_kind || "no"), title: r.proof_why || undefined }, r.proof));
   if (r.raw !== undefined && r.raw !== null) more.push(el("span", { class: "weak mono" }, r.kind === "text" ? `raw bytes: ${r.raw}` : `raw value: ${r.raw}`));
-  const under = [];
+  const under = [...slotNodes];
   if (r.warn) under.push(el("div", { class: "warn" }, plain("⚠ " + r.warn)));
   // view only outside Expert mode (a copy the camera keeps of another setting, or a setting no menu writes): why, in
   // the window's words, the definition's own reason on hover
@@ -1512,9 +1660,8 @@ function drawRow(r) {
       // a rule that needs a device on the HDMI socket: the cable is the owner's
       inact.cable ? el("span", { class: "small" }, " " + inact.cable) : null));
   }
-  // greyed on the camera in only some of the modes this menu stands for, or with an HDMI device: as usual, the words
-  // beside it (`grey`, the window's)
-  if (r.grey_note) more.push(el("span", { class: "weak", "data-grey": "" }, r.grey_note));
+  // greyed on the camera in only some of the modes this menu stands for; Column-3 HDMI hints live in detail only
+  if (r.grey_note && !String(r.grey_note).includes("HDMI device")) more.push(el("span", { class: "weak", "data-grey": "" }, r.grey_note));
   // the record id beside the name, as Settings asks (the Main page's rows keep their tile's caption)
   const name = el("div", { class: "name", "data-ctl": "name" }, r.name, expert && r.record_id && !r.caption ? `\u00a0\u00a0${r.record_id}` : null);
   // dimmed where the camera greys it in every mode the menu stands for (`dim`; an older answer: where it is greyed)
@@ -1723,6 +1870,138 @@ function pageLinks(r) {
     ...others.flatMap((p, i) => [i ? " · " : "", link(p, p.option)]));
 }
 
+function formatWbOffset(v, negCh, posCh, hi) {
+  if (!v) return "0";
+  const ch = v < 0 ? negCh : posCh;
+  const mag = Math.abs(v);
+  if (Math.abs(hi) >= 1000) {
+    const whole = Math.floor(mag / 1000);
+    const rem = mag % 1000;
+    if (!rem) return `${ch}${whole}`;
+    const frac = String(rem).padStart(3, "0").replace(/0+$/, "");
+    return `${ch}${whole}.${frac}`;
+  }
+  return `${ch}${mag}`;
+}
+
+function drawWbFineTuneGrid(abSub, gmSub, option) {
+  const abLo = typeof abSub.lo === "number" ? abSub.lo : -7000;
+  const abHi = typeof abSub.hi === "number" ? abSub.hi : 7000;
+  const abStep = Math.max(1, abSub.step || 500);
+  const gmLo = typeof gmSub.lo === "number" ? gmSub.lo : -7000;
+  const gmHi = typeof gmSub.hi === "number" ? gmSub.hi : 7000;
+  const gmStep = Math.max(1, gmSub.step || 250);
+  const abVal = typeof abSub.value === "number" ? abSub.value : 0;
+  const gmVal = typeof gmSub.value === "number" ? gmSub.value : 0;
+  const editable = !!(abSub.editable && gmSub.editable);
+  const badgeTxt = `(${formatWbOffset(abVal, "B", "A", abHi)}, ${formatWbOffset(gmVal, "M", "G", gmHi)})`;
+  const W = 180, H = 180;
+  const canvas = el("canvas", {
+    class: "wb-canvas" + (editable ? "" : " ro"),
+    width: String(W),
+    height: String(H),
+    role: "img",
+    "aria-label": `${option} White Balance Fine-Tune Grid ${badgeTxt}`,
+  });
+  const paintPad = (curAb, curGm) => {
+    const ctx = typeof canvas.getContext === "function" ? canvas.getContext("2d") : null;
+    if (!ctx) return;
+    if (typeof ctx.createImageData === "function") {
+      const img = ctx.createImageData(W, H);
+      const data = img.data;
+      const TL = [0x00, 0xBB, 0x44], TR = [0xCC, 0xBB, 0x00], BL = [0x22, 0x44, 0xBB], BR = [0xCC, 0x00, 0x88], C = [0xC4, 0xCC, 0xCC];
+      for (let py = 0; py < H; py++) {
+        const v = py / (H - 1), dv = v - 0.5;
+        for (let px = 0; px < W; px++) {
+          const u = px / (W - 1), du = u - 0.5;
+          let wc, wA, wB, cA, cB;
+          if (dv <= 0 && -dv >= Math.abs(du)) { wc = 1 + 2 * dv; wA = -dv - du; wB = -dv + du; cA = TL; cB = TR; }
+          else if (du >= 0 && du >= Math.abs(dv)) { wc = 1 - 2 * du; wA = du - dv; wB = du + dv; cA = TR; cB = BR; }
+          else if (dv >= 0 && dv >= Math.abs(du)) { wc = 1 - 2 * dv; wA = dv + du; wB = dv - du; cA = BR; cB = BL; }
+          else { wc = 1 + 2 * du; wA = -du + dv; wB = -du - dv; cA = BL; cB = TL; }
+          const off = (py * W + px) * 4;
+          data[off] = Math.round(wc * C[0] + wA * cA[0] + wB * cB[0]);
+          data[off + 1] = Math.round(wc * C[1] + wA * cA[1] + wB * cB[1]);
+          data[off + 2] = Math.round(wc * C[2] + wA * cA[2] + wB * cB[2]);
+          data[off + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+    }
+    ctx.strokeStyle = "rgba(0,0,0,0.18)";
+    ctx.lineWidth = 1;
+    for (let k = 1; k < 14; k++) {
+      const p = (k / 14) * W;
+      ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, H); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(W, p); ctx.stroke();
+    }
+    ctx.strokeStyle = "rgba(20,20,20,0.55)";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, H / 2); ctx.lineTo(W, H / 2); ctx.stroke();
+    const nx = Math.max(0, Math.min(1, (curAb - abLo) / (abHi - abLo)));
+    const ny = Math.max(0, Math.min(1, 1 - (curGm - gmLo) / (gmHi - gmLo)));
+    const x = nx * W, y = ny * H;
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x - 7, y); ctx.lineTo(x + 7, y); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x, y - 7); ctx.lineTo(x, y + 7); ctx.stroke();
+    ctx.fillStyle = "#dd5533";
+    ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1.5; ctx.stroke();
+  };
+  paintPad(abVal, gmVal);
+
+  const commitPair = async (nextAb, nextGm) => {
+    if (!editable) return;
+    if (nextAb !== abVal) await setSetting(abSub, { value: nextAb });
+    if (nextGm !== gmVal) await setSetting(gmSub, { value: nextGm });
+  };
+  const atEvent = (ev) => {
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const nx = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+    const ny = Math.max(0, Math.min(1, 1 - (ev.clientY - rect.top) / rect.height));
+    const nextAb = snapToStep(Math.round(abLo + nx * (abHi - abLo)), abLo, abHi, abStep);
+    const nextGm = snapToStep(Math.round(gmLo + ny * (gmHi - gmLo)), gmLo, gmHi, gmStep);
+    paintPad(nextAb, nextGm);
+    return [nextAb, nextGm];
+  };
+  if (editable) {
+    let dragging = false;
+    let lastPick = null;
+    canvas.addEventListener("pointerdown", (ev) => {
+      dragging = true;
+      if (typeof canvas.setPointerCapture === "function") canvas.setPointerCapture(ev.pointerId);
+      lastPick = atEvent(ev);
+    });
+    canvas.addEventListener("pointermove", (ev) => { if (dragging) lastPick = atEvent(ev); });
+    const finish = () => {
+      if (!dragging) return;
+      dragging = false;
+      if (lastPick) commitPair(lastPick[0], lastPick[1]);
+      lastPick = null;
+    };
+    canvas.addEventListener("pointerup", finish);
+    canvas.addEventListener("pointercancel", finish);
+  }
+  const resetBtn = el("button", {
+    class: "small",
+    type: "button",
+    disabled: !editable || (abVal === 0 && gmVal === 0),
+    onclick: () => commitPair(0, 0),
+  }, "Pos. Reset");
+  return el("div", { class: "wb-pad-box" },
+    el("div", { class: "wb-pad-head" },
+      el("span", { class: "strong" }, `For ${option}: White Balance Fine-Tune Grid`),
+      el("span", { class: "strong" }, badgeTxt),
+      resetBtn),
+    el("div", { class: "wb-pad-grid" },
+      el("span", {}), el("span", { class: "wb-axis wb-axis-g" }, "G"), el("span", {}),
+      el("span", { class: "wb-axis wb-axis-b" }, "B"), canvas, el("span", { class: "wb-axis wb-axis-a" }, "A"),
+      el("span", {}), el("span", { class: "wb-axis wb-axis-m" }, "M"), el("span", {})));
+}
+
 /** The detail panel's lines the row does not show already. */
 function rowDetail(r) {
   const h = state.row_hovers || {};
@@ -1749,13 +2028,51 @@ function rowDetail(r) {
       tech ? el("div", { class: "weak" }, `These options have a choice of their own on the camera: ${r.subs.options.join(", ")}`) : null);
     // every choice of the option chosen now, in the definition's order, and any other edited or opened from elsewhere
     const flat = !!(state.prefs && state.prefs.flat_list);
-    for (const s of (r.subs.rows || []).filter((x) => x.option === r.subs.now || x.changed || x.key === xp.subFocus)) {
+    const visSubs = (r.subs.rows || []).filter((x) => x.option === r.subs.now || x.changed || x.key === xp.subFocus);
+    const drawnPads = new Set();
+    for (const abSub of visSubs) {
+      if (!String(abSub.name || "").includes("A-B")) continue;
+      const gmName = String(abSub.name).replace("A-B", "G-M");
+      const gmSub = visSubs.find((g) => g.option === abSub.option && g.name === gmName);
+      if (!gmSub) continue;
+      const pid = `${abSub.option}::${abSub.name}`;
+      if (drawnPads.has(pid)) continue;
+      drawnPads.add(pid);
+      box.append(drawWbFineTuneGrid(abSub, gmSub, abSub.option));
+    }
+    for (const s of visSubs) {
       const title = s.option !== r.subs.now ? `The camera shows this choice beside ${s.option} when ${s.option} is chosen; it is shown here as it is edited or was opened.`
         : flat ? "The choice the camera shows beside this option. It is also a row of its own in this group." : "The choice the camera shows beside this option (Right opens it on the camera).";
       const one = el("div", { class: "grid" + (s.key === xp.subFocus ? " focus" : "") }, drawRow(r.col ? { ...s, col: r.col } : s));
       box.append(el("div", { class: "strong", title }, `For ${s.option}:`), one);
     }
     out.push(box);
+  }
+  if (Array.isArray(r.preset_slots) && r.preset_slots.length) {
+    const tbl = el("table", { class: "egrid preset-tbl" },
+      el("thead", {}, el("tr", {}, ...["Slot", "Status", "Lens", "Serial", "Focal length", "Focus pos.", "Zoom pos."].map((h) => el("th", {}, h)))),
+      el("tbody", {}, ...r.preset_slots.map((sl) => el("tr", {},
+        el("td", {}, el("strong", {}, `Preset ${sl.slot}`)),
+        el("td", {}, sl.status),
+        el("td", {}, sl.lens),
+        el("td", {}, sl.serial),
+        el("td", {}, sl.focal_length),
+        el("td", {}, sl.focus_pos),
+        el("td", {}, sl.zoom_pos)))));
+    out.push(el("div", { class: "scrollx" }, tbl));
+  }
+  if (Array.isArray(r.orientations) && r.orientations.length) {
+    const hasCur = r.orientations.some((o) => o.current);
+    const tbl = el("table", { class: "egrid af-orient-table" },
+      el("thead", {}, el("tr", {}, ...["Setting", "Horizontal", "Vertical (Grip Up)", "Vertical (Grip Down)"].map((h) => el("th", {}, h)))),
+      el("tbody", {}, ...r.orientations.map((o) => el("tr", {},
+        el("td", { class: o.current ? "strong" : undefined }, o.name),
+        el("td", {}, o.h || "—"),
+        el("td", {}, o.up || "—"),
+        el("td", {}, o.down || "—")))));
+    out.push(el("details", { class: "af-orient", open: hasCur },
+      el("summary", { class: "strong" }, "Saved values by camera orientation"),
+      el("div", { class: "scrollx" }, tbl)));
   }
   // the pages its options open (Picture Profile's PP1…): the chosen option's link first, the others after it
   if (r.pages && !r.col) out.push(pageLinks(r));

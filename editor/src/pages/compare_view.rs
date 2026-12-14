@@ -1581,15 +1581,22 @@ impl App {
                     }
                 }
                 let mut apply = false;
-                ui.horizontal(|ui| {
-                    if named(ui.add_enabled(v.saturating_sub(step) >= lo, egui::Button::new(" − ")), &format!("{}: one step down", s.name)).clicked() {
-                        v = v.saturating_sub(step);
-                    }
-                    let resp = named(ui.add(number_box(s, &mut v, lo, hi, step)), &s.name);
-                    if named(ui.add_enabled(v.saturating_add(step) <= hi, egui::Button::new(" + ")), &format!("{}: one step up", s.name)).clicked() {
-                        v = v.saturating_add(step);
-                    }
-                    apply = ui.button("OK").clicked() || (resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+                let h = ui.spacing().interact_size.y
+                    .max(ui.text_style_height(&egui::TextStyle::Button) + 2.0 * ui.spacing().button_padding.y);
+                ui.scope(|ui| {
+                    ui.spacing_mut().interact_size.y = h;
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        ui.set_min_height(h);
+                        if named(ui.add_enabled(v.saturating_sub(step) >= lo, egui::Button::new(" − ").min_size(egui::vec2(h, h))), &format!("{}: one step down", s.name)).clicked() {
+                            v = v.saturating_sub(step);
+                        }
+                        let resp = named(ui.add(number_box(s, &mut v, lo, hi, step)), &s.name);
+                        if named(ui.add_enabled(v.saturating_add(step) <= hi, egui::Button::new(" + ").min_size(egui::vec2(h, h))), &format!("{}: one step up", s.name)).clicked() {
+                            v = v.saturating_add(step);
+                        }
+                        apply = ui.button("OK").clicked() || (resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+                    });
                 });
                 if !typing(ui.ctx()) && self.detail_key_activate.replace(false) {
                     apply = true;

@@ -25,7 +25,7 @@
   ]},
   {"entry": "Focus", "groups": [
    {"family":false,"group":"AF/MF","lines":[["row",["global:0x037b","global:0x0df6","global:0x0df8","global:0x13d5"],0],["row",["global:0x037d"],0],["row",["global:0x037f"],0],["row",["global:0x0383"],0,"AF Lvl for Crossing"],["row",["global:0x16b2"],0,"AF Trk for Spd Chng"],["row",["global:0x0385"],0],["row",["global:0x0387"],0,"Aperture Drive in AF"],["heading","Preset Focus/Zoom",0],["row",["global:0x0389"],0,"AF w/ Shutter"],["row",["global:0x1036"],0],["row",["global:0x038a"],0]]},
-   {"family":false,"group":"Focus Area","lines":[["screen",3,0],["heading","Focus Area Limit",0],["row",["global:0x0394"],0],["row",["global:0x0396"],0],["row",["global:0x0398"],0],["no_record","Del. Regist. AF Area",0],["row",["global:0x0399"],0],["row",["global:0x039b"],0],["row",["global:0x039d"],0],["row",["global:0x039f"],0],["row",["global:0x03a1"],0],["row",["global:0x03a3"],0]]},
+   {"family":false,"group":"Focus Area","lines":[["screen",0,0],["heading","Focus Area Limit",0],["row",["global:0x0394"],0],["row",["global:0x0396"],0],["row",["global:0x0398"],0],["no_record","Del. Regist. AF Area",0],["row",["global:0x0399"],0],["row",["global:0x039b"],0],["row",["global:0x039d"],0],["row",["global:0x039f"],0],["row",["global:0x03a1"],0],["row",["global:0x03a3"],0]]},
    {"family":false,"group":"Subject Recognition","lines":[["row",["global:0x03a5"],0],["row",["global:0x03a7"],0],["heading","Recog Trgt Select Set",0],["row",["global:0x03a9"],0],["row",["global:0x117a"],0],["no_record","Face Memory",0],["row",["global:0x1038"],0]]},
    {"family":false,"group":"Focus Assistant","lines":[["row",["global:0x03b1"],0],["no_record","Focus Magnifier",0],["row",["global:0x03b3","global:0x0b61"],0],["row",["global:0x03b5"],0,"Initial Focus Mag."],["row",["global:0x03b7"],0,"AF in Focus Mag."]]},
    {"family":false,"group":"Peaking Display","lines":[["row",["global:0x03bb"],0],["row",["global:0x03bd"],0],["row",["global:0x03bf"],0]]}
@@ -41,13 +41,18 @@
   ]},
   {"entry": "Network", "groups": [
    {"family":false,"group":"Cnct./Remote Sht.","lines":[["no_record","Smartphone Connection",0],["heading","Remote Shoot Function",0],["heading","Select on Cam & Send",0],["no_record","Reset Transfer Status",0],["row",["global:0x03d7"],0],["heading","Remote Shoot Setting",0],["row",["global:0x1722"],0],["more"]]},
+   {"family":false,"group":"FTP Transfer","lines":[["no_record","FTP Transfer Func.",0]]},
    {"family":false,"group":"Streaming","lines":[["no_record","Network Streaming",0],["heading","USB Streaming",0]]},
+   {"family":false,"group":"Creators' Cloud","lines":[["no_record","Cloud Connection",0],["no_record","Cloud Information",0]]},
    {"family":false,"group":"Wi-Fi","lines":[["row",["global:0x122e"],0],["no_record","WPS Push",0],["no_record","Access Point Set.",0],["no_record","Wi-Fi Frequency Band",0],["no_record","Display Wi-Fi Info.",0],["no_record","SSID/PW Reset",0]]},
    {"family":false,"group":"Bluetooth","lines":[["row",["global:0x0076","global:0x0401"],0],["no_record","Pairing",0],["no_record","Manage Paired Device",0],["row",["global:0x03f9"],0],["no_record","Disp Device Address",0]]},
    {"family":false,"group":"Wired LAN","lines":[["row",["global:0x122f"],0],["no_record","IP Address Setting",0],["no_record","Display Wired LAN Info.",0]]},
+   {"family":false,"group":"Tethering Connection","lines":[["no_record","Tethering Connection",0]]},
    {"family":false,"group":"Network Option","lines":[["row",["global:0x0078","global:0x0402"],0],["no_record","Edit Device Name",0],["no_record","Import Root Certificate",0],["no_record","Access Authen. Settings",0],["no_record","Access Authen. Info",0],["row",["global:0x190f"],0],["no_record","Reset Network Set.",0]]}
   ]},
   {"entry": "Setup", "groups": [
+   {"family":false,"group":"Area/Date","lines":[["no_record","Language",0],["no_record","Area/Date/Time Setting",0],["no_record","NTSC/PAL Selector",0]]},
+   {"family":false,"group":"Reset/Save Settings","lines":[["no_record","Setting Reset",0],["no_record","Save/Load Settings",0]]},
    {"family":false,"group":"Operation Customize","lines":[["heading","Custom Key/Dial Set. (Still)",0],["heading","Custom Key/Dial Set. (Movie)",0],["heading","Custom Key Setting",0],["heading","Fn Menu Settings (Still)",0],["heading","Fn Menu Settings (Playback)",0],["heading","Different Set for Still/Mv",0],["heading","DISP (Screen Disp) Set",0],["row",["global:0x045d"],0],["row",["global:0x1721"],0,"with Shutter Button"],["row",["global:0x045e"],0],["more"]]},
    {"family":false,"group":"Dial Customize","lines":[["heading","Custom Key/Dial Set. (Still)",0],["heading","Custom Key/Dial Set. (Movie)",0],["heading","My Dial Settings",0],["row",["global:0x046c"],0],["row",["global:0x046e"],0],["row",["global:0x046f"],0]]},
    {"family":false,"group":"Touch Operation","lines":[["row",["global:0x0470"],0],["row",["global:0x0472"],0],["heading","Touch Panel Settings",0],["heading","Touch Pad Settings",0],["row",["global:0x0471"],0]]},
@@ -89,7 +94,7 @@
   ]},
   {"entry": "Focus", "groups": [
    {"family":false,"group":"AF/MF","lines":[["row",["global:0x037b","global:0x0df6","global:0x0df8","global:0x13d5"],0],["no_record","Priority Set in AF-S",0],["no_record","Priority Set in AF-C",0],["no_record","AF Lvl for Crossing",0],["no_record","AF Trk for Spd Chng",0],["no_record","AF Illuminator",0],["no_record","Aperture Drive in AF",0],["heading","Preset Focus/Zoom",0],["no_record","AF w/ Shutter",0],["no_record","Full Time DMF",0],["no_record","Pre-AF",0],["row",["global:0x038c"],0],["row",["global:0x038e"],0,"AF Subj. Shift Sensitivity"],["row",["global:0x0390"],0]]},
-   {"family":false,"group":"Focus Area","lines":[["screen",3,0],["heading","Focus Area Limit",0],["no_record","Switch V/H AF Area",0],["row",["global:0x0396"],0],["no_record","AF Area Registration",0],["no_record","Del. Regist. AF Area",0],["no_record","AF Area Auto Clear",0],["no_record","Area Disp. dur Tracking",0],["no_record","AF-C Area Display",0],["no_record","Phase Detect. Area",0],["row",["global:0x03a1"],0],["row",["global:0x03a3"],0]]},
+   {"family":false,"group":"Focus Area","lines":[["screen",0,0],["heading","Focus Area Limit",0],["no_record","Switch V/H AF Area",0],["row",["global:0x0396"],0],["no_record","AF Area Registration",0],["no_record","Del. Regist. AF Area",0],["no_record","AF Area Auto Clear",0],["no_record","Area Disp. dur Tracking",0],["no_record","AF-C Area Display",0],["no_record","Phase Detect. Area",0],["row",["global:0x03a1"],0],["row",["global:0x03a3"],0]]},
    {"family":false,"group":"Subject Recognition","lines":[["row",["global:0x03a5"],0],["row",["global:0x03a7"],0],["heading","Recog Trgt Select Set",0],["row",["global:0x03a9"],0],["row",["global:0x117c"],0,"Sbj Recog Frm Disp."],["no_record","Face Memory",0],["row",["global:0x1038"],0]]},
    {"family":false,"group":"Focus Assistant","lines":[["no_record","Auto Magnifier in MF",0],["no_record","Focus Magnifier",0],["row",["global:0x03af"],0],["row",["global:0x03b3","global:0x0b61"],0],["row",["global:0x03b9"],0,"Initial Focus Mag."],["no_record","AF in Focus Mag.",0]]},
    {"family":false,"group":"Peaking Display","lines":[["row",["global:0x03bb"],0],["row",["global:0x03bd"],0],["row",["global:0x03bf"],0]]}
@@ -105,13 +110,18 @@
   ]},
   {"entry": "Network", "groups": [
    {"family":false,"group":"Cnct./Remote Sht.","lines":[["no_record","Smartphone Connection",0],["heading","Remote Shoot Function",0],["heading","Select on Cam & Send",0],["no_record","Reset Transfer Status",0],["row",["global:0x03d7"],0],["heading","Remote Shoot Setting",0],["row",["global:0x1722"],0],["more"]]},
+   {"family":false,"group":"FTP Transfer","lines":[["no_record","FTP Transfer Func.",0]]},
    {"family":false,"group":"Streaming","lines":[["no_record","Network Streaming",0],["heading","USB Streaming",0]]},
+   {"family":false,"group":"Creators' Cloud","lines":[["no_record","Cloud Connection",0],["no_record","Cloud Information",0]]},
    {"family":false,"group":"Wi-Fi","lines":[["row",["global:0x122e"],0],["no_record","WPS Push",0],["no_record","Access Point Set.",0],["no_record","Wi-Fi Frequency Band",0],["no_record","Display Wi-Fi Info.",0],["no_record","SSID/PW Reset",0]]},
    {"family":false,"group":"Bluetooth","lines":[["row",["global:0x0076","global:0x0401"],0],["no_record","Pairing",0],["no_record","Manage Paired Device",0],["row",["global:0x03f9"],0],["no_record","Disp Device Address",0]]},
    {"family":false,"group":"Wired LAN","lines":[["row",["global:0x122f"],0],["no_record","IP Address Setting",0],["no_record","Display Wired LAN Info.",0]]},
+   {"family":false,"group":"Tethering Connection","lines":[["no_record","Tethering Connection",0]]},
    {"family":false,"group":"Network Option","lines":[["row",["global:0x0078","global:0x0402"],0],["no_record","Edit Device Name",0],["no_record","Import Root Certificate",0],["no_record","Access Authen. Settings",0],["no_record","Access Authen. Info",0],["row",["global:0x190f"],0],["no_record","Reset Network Set.",0]]}
   ]},
   {"entry": "Setup", "groups": [
+   {"family":false,"group":"Area/Date","lines":[["no_record","Language",0],["no_record","Area/Date/Time Setting",0],["no_record","NTSC/PAL Selector",0]]},
+   {"family":false,"group":"Reset/Save Settings","lines":[["no_record","Setting Reset",0],["no_record","Save/Load Settings",0]]},
    {"family":false,"group":"Operation Customize","lines":[["heading","Custom Key/Dial Set. (Still)",0],["heading","Custom Key/Dial Set. (Movie)",0],["heading","Custom Key Setting",0],["heading","Fn Menu Settings (Still)",0],["heading","Fn Menu Settings (Playback)",0],["heading","Different Set for Still/Mv",0],["heading","DISP (Screen Disp) Set",0],["row",["global:0x045d"],0],["row",["global:0x1721"],0,"with Shutter Button"],["row",["global:0x045e"],0],["more"]]},
    {"family":false,"group":"Dial Customize","lines":[["heading","Custom Key/Dial Set. (Still)",0],["heading","Custom Key/Dial Set. (Movie)",0],["heading","My Dial Settings",0],["row",["global:0x046c"],0],["row",["global:0x046e"],0],["row",["global:0x046f"],0]]},
    {"family":false,"group":"Touch Operation","lines":[["row",["global:0x0470"],0],["row",["global:0x0472"],0],["heading","Touch Panel Settings",0],["heading","Touch Pad Settings",0],["row",["global:0x0471"],0]]},
@@ -153,7 +163,7 @@
   ]},
   {"entry": "Focus", "groups": [
    {"family":false,"group":"AF/MF","lines":[["row",["global:0x037b","global:0x0df6","global:0x0df8","global:0x13d5"],0],["no_record","Priority Set in AF-S",0],["no_record","Priority Set in AF-C",0],["no_record","AF Lvl for Crossing",0],["no_record","AF Trk for Spd Chng",0],["no_record","AF Illuminator",0],["no_record","Aperture Drive in AF",0],["heading","Preset Focus/Zoom",0],["no_record","AF w/ Shutter",0],["no_record","Full Time DMF",0],["no_record","Pre-AF",0],["row",["global:0x038c"],0],["row",["global:0x038e"],0,"AF Subj. Shift Sensitivity"],["row",["global:0x0390"],0]]},
-   {"family":false,"group":"Focus Area","lines":[["screen",3,0],["heading","Focus Area Limit",0],["no_record","Switch V/H AF Area",0],["row",["global:0x0396"],0],["no_record","AF Area Registration",0],["no_record","Del. Regist. AF Area",0],["no_record","AF Area Auto Clear",0],["no_record","Area Disp. dur Tracking",0],["no_record","AF-C Area Display",0],["no_record","Phase Detect. Area",0],["row",["global:0x03a1"],0],["row",["global:0x03a3"],0]]},
+   {"family":false,"group":"Focus Area","lines":[["screen",0,0],["heading","Focus Area Limit",0],["no_record","Switch V/H AF Area",0],["row",["global:0x0396"],0],["no_record","AF Area Registration",0],["no_record","Del. Regist. AF Area",0],["no_record","AF Area Auto Clear",0],["no_record","Area Disp. dur Tracking",0],["no_record","AF-C Area Display",0],["no_record","Phase Detect. Area",0],["row",["global:0x03a1"],0],["row",["global:0x03a3"],0]]},
    {"family":false,"group":"Subject Recognition","lines":[["row",["global:0x03a5"],0],["row",["global:0x03a7"],0],["heading","Recog Trgt Select Set",0],["row",["global:0x03a9"],0],["row",["global:0x117c"],0,"Sbj Recog Frm Disp."],["no_record","Face Memory",0],["row",["global:0x1038"],0]]},
    {"family":false,"group":"Focus Assistant","lines":[["no_record","Auto Magnifier in MF",0],["no_record","Focus Magnifier",0],["row",["global:0x03af"],0],["row",["global:0x03b3","global:0x0b61"],0],["row",["global:0x03b9"],0,"Initial Focus Mag."],["no_record","AF in Focus Mag.",0]]},
    {"family":false,"group":"Peaking Display","lines":[["row",["global:0x03bb"],0],["row",["global:0x03bd"],0],["row",["global:0x03bf"],0]]}
@@ -169,13 +179,18 @@
   ]},
   {"entry": "Network", "groups": [
    {"family":false,"group":"Cnct./Remote Sht.","lines":[["no_record","Smartphone Connection",0],["heading","Remote Shoot Function",0],["heading","Select on Cam & Send",0],["no_record","Reset Transfer Status",0],["row",["global:0x03d7"],0],["heading","Remote Shoot Setting",0],["row",["global:0x1722"],0],["more"]]},
+   {"family":false,"group":"FTP Transfer","lines":[["no_record","FTP Transfer Func.",0]]},
    {"family":false,"group":"Streaming","lines":[["no_record","Network Streaming",0],["heading","USB Streaming",0]]},
+   {"family":false,"group":"Creators' Cloud","lines":[["no_record","Cloud Connection",0],["no_record","Cloud Information",0]]},
    {"family":false,"group":"Wi-Fi","lines":[["row",["global:0x122e"],0],["no_record","WPS Push",0],["no_record","Access Point Set.",0],["no_record","Wi-Fi Frequency Band",0],["no_record","Display Wi-Fi Info.",0],["no_record","SSID/PW Reset",0]]},
    {"family":false,"group":"Bluetooth","lines":[["row",["global:0x0076","global:0x0401"],0],["no_record","Pairing",0],["no_record","Manage Paired Device",0],["row",["global:0x03f9"],0],["no_record","Disp Device Address",0]]},
    {"family":false,"group":"Wired LAN","lines":[["row",["global:0x122f"],0],["no_record","IP Address Setting",0],["no_record","Display Wired LAN Info.",0]]},
+   {"family":false,"group":"Tethering Connection","lines":[["no_record","Tethering Connection",0]]},
    {"family":false,"group":"Network Option","lines":[["row",["global:0x0078","global:0x0402"],0],["no_record","Edit Device Name",0],["no_record","Import Root Certificate",0],["no_record","Access Authen. Settings",0],["no_record","Access Authen. Info",0],["row",["global:0x190f"],0],["no_record","Reset Network Set.",0]]}
   ]},
   {"entry": "Setup", "groups": [
+   {"family":false,"group":"Area/Date","lines":[["no_record","Language",0],["no_record","Area/Date/Time Setting",0],["no_record","NTSC/PAL Selector",0]]},
+   {"family":false,"group":"Reset/Save Settings","lines":[["no_record","Setting Reset",0],["no_record","Save/Load Settings",0]]},
    {"family":false,"group":"Operation Customize","lines":[["heading","Custom Key/Dial Set. (Still)",0],["heading","Custom Key/Dial Set. (Movie)",0],["heading","Custom Key Setting",0],["heading","Fn Menu Settings (Still)",0],["heading","Fn Menu Settings (Playback)",0],["heading","Different Set for Still/Mv",0],["heading","DISP (Screen Disp) Set",0],["row",["global:0x045d"],0],["row",["global:0x1721"],0,"with Shutter Button"],["row",["global:0x045e"],0],["more"]]},
    {"family":false,"group":"Dial Customize","lines":[["heading","Custom Key/Dial Set. (Still)",0],["heading","Custom Key/Dial Set. (Movie)",0],["heading","My Dial Settings",0],["row",["global:0x046c"],0],["row",["global:0x046e"],0],["row",["global:0x046f"],0]]},
    {"family":false,"group":"Touch Operation","lines":[["row",["global:0x0470"],0],["row",["global:0x0472"],0],["heading","Touch Panel Settings",0],["heading","Touch Pad Settings",0],["row",["global:0x0471"],0]]},

@@ -222,7 +222,10 @@ const xp = {
   ckCrossMode: new Map(),                                     // Custom Key cross-mode matrix toggle per group
   ckCrossDiffOnly: new Map(),                                 // Custom Key cross-mode Only differences toggle per group
   screenRail: new Map(),                                      // a two-pane screen's rail entry chosen, by the screen's id
+  screenOpen: new Set(),                                      // collapsed-by-default two-pane screens opened by click/jump
   screenAlso: new Set(),                                      // the screens' "Also kept" sections opened, by the section's id
+  noRecOpen: new Set(),                                       // camera-only rows whose info/navigation drawer is open
+  slotsAll: new Set(),                                        // multi-slot array rows expanded past the initial 12 slots
   alsoReg: new Map(),                                         // a record an also-kept section holds -> the section's id (a jump opens it)
   subFocus: null,                                             // the sub-choice opened from elsewhere, marked beside its option, by key
   inspectOpt: new Map(),                                      // which drillable option's parameters are inspected per owner setting key

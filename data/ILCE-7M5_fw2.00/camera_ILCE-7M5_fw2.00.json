@@ -2,7 +2,7 @@
   "$schema": "../../schemas/camera.schema.json",
   "_comment": "Camera-specific facts for ILCE-7M5 firmware 2.00 (docs/decisions/0020).",
   "model": "ILCE-7M5",
-  "display_name": "α7 V",
+  "display_name": "\u03b17 V",
   "section_counts": [
     1590,
     1075,
@@ -208,7 +208,7 @@
     {
       "prefix": "Picture Profile PP",
       "kind": "table",
-      "title": "Picture Profiles (PP1–PP11)",
+      "title": "Picture Profiles (PP1\u2013PP11)",
       "column_label": "group_suffix",
       "note": "Each column is one profile."
     },
@@ -225,34 +225,34 @@
   ],
   "tab_colors": {
     "Shooting": [
-      214,
-      69,
-      80
+      202,
+      12,
+      53
     ],
     "Exposure/Color": [
-      155,
-      89,
-      182
+      214,
+      34,
+      158
     ],
     "Focus": [
-      46,
       160,
-      67
+      28,
+      239
     ],
     "Playback": [
-      52,
+      8,
       120,
-      220
+      249
     ],
     "Network": [
-      26,
-      160,
-      160
+      23,
+      165,
+      53
     ],
     "Setup": [
-      220,
-      160,
-      40
+      186,
+      150,
+      8
     ]
   },
   "not_by_file": {

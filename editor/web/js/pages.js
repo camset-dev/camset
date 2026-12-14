@@ -204,7 +204,7 @@ function drawMemories(j) {
             diffTxt ? el("span", { class: "mem-card-diff" }, diffTxt) : null,
             card.edited_count ? el("span", { class: "mem-card-ed" }, plain(`✏ ${card.edited_count}`)) : null)),
         ...bodyRows,
-        !isCompare ? el("div", { class: "mem-card-actions" }, recallBtn, saveBtn) : null);
+        !isCompare ? el("div", { class: "mem-card-actions", onclick: (e) => e.stopPropagation() }, recallBtn, saveBtn) : null);
       cardEls.push(cardEl);
     }
     kids.push(el("details", { open: true, class: "mem-overview" },
@@ -638,7 +638,18 @@ function drawRecords(j) {
 /** Render the encrypted Sony FTP transfer settings (`FTPSET.DAT`) page. */
 function drawFtp(j) {
   if (!j || !j.open) {
-    return [el("p", { class: "weak" }, "No FTP settings file is open. Open an encrypted FTPSET.DAT file or read live internal FTP settings directly from camera memory (no memory card file needed).")];
+    const camLink = state && state.camera && state.camera.link;
+    return [
+      el("div", { class: "head" }, el("h1", {}, "FTP Settings")),
+      el("p", { class: "weak" }, "Sony cameras store FTP server profiles in an encrypted FTPSET.DAT file or camera memory, separate from CAMSET.DAT."),
+      el("div", { class: "buttons" },
+        el("button", { onclick: () => $("f-open").click() }, "Open FTPSET.DAT…"),
+        el("button", {
+          disabled: !!(state && state.job),
+          title: camLink ? "Download live internal FTP transfer settings from the connected camera" : "Connect to the camera first",
+          onclick: () => { if (state && state.camera && !state.camera.link) openWindow("connect"); else act("ftp_read"); },
+        }, "Read FTP from camera")),
+    ];
   }
   const slot = j.slot || 0;
   const enc = new TextEncoder();

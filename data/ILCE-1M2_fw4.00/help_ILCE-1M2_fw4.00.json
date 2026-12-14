@@ -452,7 +452,7 @@
    "help": "The burst speed Continuous Shooting Lo uses with the electronic shutter."
   },
   "global:0x02bd": {
-   "help": "Whether the self-timer takes one picture or several."
+   "help": "Whether the self-timer takes one picture or several. Enabled on the camera only when Drive Mode is on Self-timer (with the physical Drive Mode dial set to Self-timer or *)."
   },
   "global:0x02c1": {
    "help": "A self-timer delay before a bracket series starts."
@@ -6437,6 +6437,9 @@
   },
   "global:0x190f": {
    "help": "Chooses the Wi-Fi Direct connection mode; use Type1 (Standard) unless a device requires Type2."
+  },
+  "set:0x11ad": {
+   "help": "The exposure mode (P/A/S/M) the memory slot was registered in via Camera Set. Memory. Stored in camera body NVRAM and not overwritten when loading a CAMSET file."
   }
  }
 }

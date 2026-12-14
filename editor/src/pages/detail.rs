@@ -417,15 +417,20 @@ impl App {
                 }
                 let mut drag_resp = None;
                 if combo_width < 180.0 {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 4.0;
-                        if named(ui.add_enabled(v.saturating_sub(step) >= lo, egui::Button::new("−").small()), &format!("{}: one step down", s.name)).clicked() {
-                            v = v.saturating_sub(step);
-                        }
-                        drag_resp = Some(named(ui.add(number_box(s, &mut v, lo, hi, step)), &s.name));
-                        if named(ui.add_enabled(v.saturating_add(step) <= hi, egui::Button::new("+").small()), &format!("{}: one step up", s.name)).clicked() {
-                            v = v.saturating_add(step);
-                        }
+                    let h = stepper_height(ui);
+                    ui.scope(|ui| {
+                        ui.spacing_mut().interact_size.y = h;
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            ui.set_min_height(h);
+                            if named(ui.add_enabled(v.saturating_sub(step) >= lo, egui::Button::new("−").min_size(egui::vec2(h, h))), &format!("{}: one step down", s.name)).clicked() {
+                                v = v.saturating_sub(step);
+                            }
+                            drag_resp = Some(named(ui.add(number_box(s, &mut v, lo, hi, step)), &s.name));
+                            if named(ui.add_enabled(v.saturating_add(step) <= hi, egui::Button::new("+").min_size(egui::vec2(h, h))), &format!("{}: one step up", s.name)).clicked() {
+                                v = v.saturating_add(step);
+                            }
+                        });
                     });
                 } else {
                     drag_resp = Some(named(ui.add(number_box(s, &mut v, lo, hi, step)), &s.name));
@@ -1565,13 +1570,17 @@ impl App {
             })
             .unwrap_or_else(|| Self::describe(s, cur));
 
-        let resp = ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            if named(ui.add_enabled(step_down_ok, egui::Button::new(" − ")), &format!("{}: previous value", s.name)).clicked() {
-                if let Some(i) = cur_idx.filter(|&i| i > 0) {
-                    chosen = Some(opts[i - 1].0);
+        let h = stepper_height(ui);
+        let resp = ui.scope(|ui| {
+            ui.spacing_mut().interact_size.y = h;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                ui.set_min_height(h);
+                if named(ui.add_enabled(step_down_ok, egui::Button::new(" − ").min_size(egui::vec2(h, h))), &format!("{}: previous value", s.name)).clicked() {
+                    if let Some(i) = cur_idx.filter(|&i| i > 0) {
+                        chosen = Some(opts[i - 1].0);
+                    }
                 }
-            }
             let cur_frame = ui.ctx().cumulative_pass_nr();
             let pop_key = ui.id().with(("scale_pop_scroll", section, s.key.as_str()));
             let need_scroll = {
@@ -1616,12 +1625,13 @@ impl App {
                         ui.ctx().data_mut(|d| d.insert_temp(pop_key, (cur_frame, true)));
                     });
             });
-            if named(ui.add_enabled(step_up_ok, egui::Button::new(" + ")), &format!("{}: next value", s.name)).clicked() {
-                if let Some(i) = cur_idx.filter(|&i| i + 1 < opts.len()) {
-                    chosen = Some(opts[i + 1].0);
+                if named(ui.add_enabled(step_up_ok, egui::Button::new(" + ").min_size(egui::vec2(h, h))), &format!("{}: next value", s.name)).clicked() {
+                    if let Some(i) = cur_idx.filter(|&i| i + 1 < opts.len()) {
+                        chosen = Some(opts[i + 1].0);
+                    }
                 }
-            }
-        }).response;
+            }).response
+        }).inner;
         if in_focus {
             ui.painter().rect_stroke(resp.rect.expand(2.0), 3.0, ui.visuals().selection.stroke, egui::StrokeKind::Inside);
             if let Some(ci) = cursor_idx {
@@ -1865,14 +1875,20 @@ impl App {
                             self.detail_key_activate.set(false);
                         }
                         ui.add_enabled_ui(can_edit, |ui| {
-                            ui.horizontal(|ui| {
-                                if named(ui.add_enabled(v.saturating_sub(step) >= lo, egui::Button::new(" − ")), &format!("{}: one step down", s.name)).clicked() {
-                                    v = v.saturating_sub(step);
-                                }
-                                named(ui.add(number_box(s, &mut v, lo, hi, step)), &s.name);
-                                if named(ui.add_enabled(v.saturating_add(step) <= hi, egui::Button::new(" + ")), &format!("{}: one step up", s.name)).clicked() {
-                                    v = v.saturating_add(step);
-                                }
+                            let h = stepper_height(ui);
+                            ui.scope(|ui| {
+                                ui.spacing_mut().interact_size.y = h;
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 4.0;
+                                    ui.set_min_height(h);
+                                    if named(ui.add_enabled(v.saturating_sub(step) >= lo, egui::Button::new(" − ").min_size(egui::vec2(h, h))), &format!("{}: one step down", s.name)).clicked() {
+                                        v = v.saturating_sub(step);
+                                    }
+                                    named(ui.add(number_box(s, &mut v, lo, hi, step)), &s.name);
+                                    if named(ui.add_enabled(v.saturating_add(step) <= hi, egui::Button::new(" + ").min_size(egui::vec2(h, h))), &format!("{}: one step up", s.name)).clicked() {
+                                        v = v.saturating_add(step);
+                                    }
+                                });
                             });
                         });
                         ui.label(RichText::new(range_words(s, lo, hi, step)).small().color(tone::weak(ui.visuals())));
@@ -1913,15 +1929,34 @@ impl App {
                             self.detail_scroll_cursor.set(false);
                             self.detail_key_activate.set(false);
                         }
-                        Self::with_muted_selection(ui, top_focused, |ui| {
-                            let cur_shown = if !s.scalar && s.index.is_none() && cur.is_none() {
-                                Self::describe_in_set(&doc.edited, self.target, s)
+                        let arr_rec = (!s.scalar && s.index.is_none() && s.text.is_none())
+                            .then(|| doc.edited.sections.get(self.target).and_then(|sec| sec.get(s.id)))
+                            .flatten()
+                            .filter(|rec| rec.count > 1);
+                        let arr_can_edit = editable && locked.is_none() && linked.iter().all(|l| self.shape_ok(l));
+                        if let Some(rec) = arr_rec {
+                            if s.row.first().map(String::as_str) == Some("Preset Focus/Zoom") {
+                                self.preset_focus_zoom_ui(ui, doc, s, rec, arr_can_edit, actions);
+                            } else if matches!(rec.elem_size, 1 | 2 | 4 | 8) {
+                                self.array_slots_ui(ui, doc, s, rec, arr_can_edit, actions, None);
                             } else {
-                                Self::describe(s, cur)
-                            };
-                            ui.label(RichText::new(cur_shown).strong());
-                            ui.label(RichText::new("Can't be changed here: only one value is known.").small().color(tone::weak(ui.visuals())));
-                        });
+                                Self::with_muted_selection(ui, top_focused, |ui| {
+                                    let cur_shown = Self::describe_in_set(&doc.edited, self.target, s);
+                                    ui.label(RichText::new(cur_shown).strong());
+                                    ui.label(RichText::new("Can't be changed here: only one value is known.").small().color(tone::weak(ui.visuals())));
+                                });
+                            }
+                        } else {
+                            Self::with_muted_selection(ui, top_focused, |ui| {
+                                let cur_shown = if !s.scalar && s.index.is_none() && cur.is_none() {
+                                    Self::describe_in_set(&doc.edited, self.target, s)
+                                } else {
+                                    Self::describe(s, cur)
+                                };
+                                ui.label(RichText::new(cur_shown).strong());
+                                ui.label(RichText::new("Can't be changed here: only one value is known.").small().color(tone::weak(ui.visuals())));
+                            });
+                        }
                     }
                     // its other records follow it (`apply`)
                     if chosen != cur {
@@ -1951,6 +1986,12 @@ impl App {
                             }
                         }
                     });
+                    if s.row.first().map(String::as_str) == Some("Focus Area") {
+                        Self::with_muted_selection(ui, top_focused, |ui| {
+                            ui.add_space(8.0);
+                            self.focus_area_orientations_ui(ui, doc, s);
+                        });
+                    }
                 }
 
                 Self::with_muted_selection(ui, top_focused, |ui| {
@@ -2501,6 +2542,7 @@ impl App {
         let key_act = if bot_focused { self.detail_key_activate.replace(false) } else { false };
         let key_val = if bot_focused { self.detail_key_val_step.replace(0) } else { 0 };
         let do_scroll = bot_focused && self.detail_sub_scroll.replace(false);
+        self.wb_fine_tune_pads_ui(ui, doc, &group, &visible, editable, actions);
         for (idx, (sub, option)) in visible.iter().enumerate() {
             // every record of that setting, as its own row has them
             let linked: Vec<Setting> = group.iter().filter(|o| o.links_with(sub)).cloned().collect();
@@ -2549,6 +2591,470 @@ impl App {
             ui.add_space(4.0);
         }
     }
+
+    fn preset_focus_zoom_ui(&self, ui: &mut egui::Ui, doc: &Doc, s: &Setting, rec: &camset::Record, can_edit: bool, actions: &mut Vec<Action>) {
+        let siblings: Vec<&Setting> = self.schema.settings.iter()
+            .filter(|x| x.row.first().map(String::as_str) == Some("Preset Focus/Zoom") && (self.expert_tech_details() || !x.expert))
+            .collect();
+        let find_sib = |needle: &str| -> Option<&camset::Record> {
+            let sec = doc.edited.sections.get(self.target)?;
+            siblings.iter()
+                .find(|x| x.name.rsplit(": ").next() == Some(needle))
+                .and_then(|x| sec.get(x.id))
+        };
+        let reg_rec = find_sib("slot registered");
+        let name_rec = find_sib("lens name");
+        let ser_rec = find_sib("lens serial number");
+        let fl_mm_rec = find_sib("focal length (mm)");
+        let fl_x10_rec = find_sib("focal length x 10");
+        let fl_div_rec = find_sib("focal length divisor");
+        let focus_rec = find_sib("focus position");
+        let nfocus_rec = find_sib("normalized focus position");
+        let nzoom_rec = find_sib("normalized zoom position");
+        let count = rec.count as usize;
+        ui.label(RichText::new("Preset slots stored in this file (1–6):").small().color(tone::weak(ui.visuals())));
+        egui::ScrollArea::horizontal().id_salt(("preset_fz_scroll", s.key.as_str(), self.target)).show(ui, |ui| {
+            egui::Grid::new(("preset_fz_grid", s.key.as_str(), self.target))
+                .striped(true)
+                .spacing([10.0, 4.0])
+                .show(ui, |ui| {
+                    for h in ["Slot", "Status", "Lens", "Serial", "Focal length", "Focus pos.", "Zoom pos."] {
+                        ui.strong(h);
+                    }
+                    ui.end_row();
+                    for slot in 0..count {
+                        ui.strong(format!("Preset {}", slot + 1));
+                        let reg_txt = match reg_rec.and_then(|r| r.elem(slot)) {
+                            Some(0) => "Empty".to_string(),
+                            Some(1) => "Registered".to_string(),
+                            Some(v) => format!("Registered ({v})"),
+                            None => "—".to_string(),
+                        };
+                        ui.label(reg_txt);
+                        let lens = name_rec.and_then(|r| r.slot_text(slot)).unwrap_or_else(|| "—".into());
+                        ui.label(lens);
+                        let serial = ser_rec.and_then(|r| r.slot_text(slot)).unwrap_or_else(|| "—".into());
+                        ui.label(serial);
+                        let fl = match (fl_x10_rec.and_then(|r| r.elem(slot)), fl_div_rec.and_then(|r| r.elem(slot)), fl_mm_rec.and_then(|r| r.elem(slot))) {
+                            (Some(x10), Some(div), _) if div > 0 && x10 != 0 => format!("{:.1} mm", (x10 as f64) / (div as f64)),
+                            (_, _, Some(mm)) if mm > 0 => format!("{mm} mm"),
+                            _ => "—".into(),
+                        };
+                        ui.label(fl);
+                        let fpos = match (focus_rec.and_then(|r| r.elem(slot)), nfocus_rec.and_then(|r| r.elem(slot))) {
+                            (Some(raw), Some(norm)) => format!("{raw} ({norm})"),
+                            (Some(v), None) | (None, Some(v)) => v.to_string(),
+                            (None, None) => "—".into(),
+                        };
+                        ui.label(fpos);
+                        let zpos = nzoom_rec.and_then(|r| r.elem(slot)).map(|v| v.to_string()).unwrap_or_else(|| "—".into());
+                        ui.label(zpos);
+                        ui.end_row();
+                    }
+                });
+        });
+        ui.add_space(6.0);
+        if matches!(rec.elem_size, 1 | 2 | 4 | 8) {
+            self.array_slots_ui(ui, doc, s, rec, can_edit, actions, Some("Preset"));
+        } else {
+            egui::Grid::new(("preset_fz_str_slots", s.key.as_str(), self.target))
+                .num_columns(2)
+                .spacing([10.0, 4.0])
+                .show(ui, |ui| {
+                    for slot in 0..count {
+                        ui.label(format!("Preset {}", slot + 1));
+                        let txt = rec.slot_text(slot).unwrap_or_else(|| "(empty)".into());
+                        ui.label(RichText::new(txt).strong());
+                        ui.end_row();
+                    }
+                });
+            ui.label(RichText::new("Stored per lens preset slot (1–6); record or clear presets on the camera.").small().color(tone::weak(ui.visuals())));
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn array_slots_ui(&self, ui: &mut egui::Ui, doc: &Doc, s: &Setting, rec: &camset::Record, can_edit: bool, actions: &mut Vec<Action>, prefix: Option<&str>) {
+        let count = rec.count as usize;
+        let is_hold4 = count == 4 && s.name.starts_with("Recall Custom hold");
+        let slot_indices: Vec<usize> = if is_hold4 {
+            if self.expert_tech_details() { (0..4).collect() } else { (0..3).collect() }
+        } else if count > 12 {
+            let exp_id = egui::Id::new(("array_slots_all", s.key.as_str(), self.target));
+            let show_all = ui.ctx().data(|d| d.get_temp::<bool>(exp_id).unwrap_or(false));
+            let n = if show_all { count } else { 12 };
+            (0..n).collect()
+        } else {
+            (0..count).collect()
+        };
+        let offered = if s.values.len() >= 2 { self.offered_values(s, self.target) } else { Vec::new() };
+        let raw_bounds = if offered.len() < 2 && self.prefs.expert && self.allow_raw_edits {
+            match rec.elem_size {
+                1 => Some((i8::MIN as i64, u8::MAX as i64)),
+                2 => Some((i16::MIN as i64, u16::MAX as i64)),
+                4 => Some((i32::MIN as i64, u32::MAX as i64)),
+                8 => Some((i32::MIN as i64, i32::MAX as i64)),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        let range = if s.prefers_named_values() { None } else { s.range.or(raw_bounds).filter(|(lo, hi)| lo <= hi) };
+        let slot_editable = can_edit && (offered.len() >= 2 || range.is_some());
+        let any_changed = slot_indices.iter().any(|&i| doc.value(self.target, (s.id, Some(i as u16))) != doc.original_value(self.target, (s.id, Some(i as u16))));
+        if any_changed && slot_editable && ui.button("Revert all slots").clicked() {
+            for &i in &slot_indices {
+                if let Some(ov) = doc.original_value(self.target, (s.id, Some(i as u16))) {
+                    if doc.value(self.target, (s.id, Some(i as u16))) != Some(ov) {
+                        actions.push(Action::Set(self.target, (s.id, Some(i as u16)), ov));
+                    }
+                }
+            }
+        }
+        let step = s.step.unwrap_or(1).max(1);
+        egui::Grid::new(("array_slots_grid", s.key.as_str(), self.target))
+            .num_columns(3)
+            .spacing([10.0, 4.0])
+            .show(ui, |ui| {
+                for &i in &slot_indices {
+                    let cur_i = doc.value(self.target, (s.id, Some(i as u16)));
+                    let orig_i = doc.original_value(self.target, (s.id, Some(i as u16)));
+                    let slot_changed = cur_i != orig_i;
+                    let slot_label = if is_hold4 {
+                        match i {
+                            0..=2 => format!("Custom hold {}", i + 1),
+                            _ => "Registration working copy".to_string(),
+                        }
+                    } else if let Some(p) = prefix {
+                        format!("{p} {}", i + 1)
+                    } else {
+                        format!("Slot {}", i + 1)
+                    };
+                    let mut lbl = RichText::new(&slot_label);
+                    if slot_changed {
+                        lbl = lbl.strong().color(tone::edit(ui.visuals()));
+                    }
+                    ui.label(lbl);
+                    if offered.len() >= 2 {
+                        let mut opts = offered.clone();
+                        if let Some(cv) = cur_i {
+                            if !opts.iter().any(|(v, _)| *v == cv) {
+                                opts.push((cv, Self::describe(s, Some(cv))));
+                            }
+                        }
+                        let mut chosen = cur_i;
+                        ui.add_enabled_ui(slot_editable, |ui| {
+                            egui::ComboBox::from_id_salt(("arr_slot", s.key.as_str(), self.target, i))
+                                .width(190.0)
+                                .selected_text(Self::describe(s, cur_i))
+                                .show_ui(ui, |ui| {
+                                    for &(v, ref label) in &opts {
+                                        let text = if self.show_raw { format!("{label}  [{v}]") } else { label.clone() };
+                                        ui.selectable_value(&mut chosen, Some(v), text);
+                                    }
+                                });
+                        });
+                        if chosen != cur_i {
+                            if let Some(v) = chosen {
+                                actions.push(Action::Set(self.target, (s.id, Some(i as u16)), v));
+                            }
+                        }
+                    } else if let (Some((lo, hi)), Some(mut v)) = (range, cur_i) {
+                        if slot_editable {
+                            ui.add(number_box(s, &mut v, lo, hi, step));
+                            let snapped = snap_to_step(v, lo, hi, step);
+                            if Some(snapped) != cur_i {
+                                actions.push(Action::Set(self.target, (s.id, Some(i as u16)), snapped));
+                            }
+                        } else {
+                            ui.label(RichText::new(Self::describe(s, cur_i)).strong());
+                        }
+                    } else {
+                        ui.label(RichText::new(Self::describe(s, cur_i)).strong());
+                    }
+                    if slot_changed {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(format!("was {}", Self::describe(s, orig_i))).small().color(tone::weak(ui.visuals())));
+                            if slot_editable {
+                                if let Some(ov) = orig_i {
+                                    if ui.small_button("↺").on_hover_text(format!("Revert to {}", Self::describe(s, orig_i))).clicked() {
+                                        actions.push(Action::Set(self.target, (s.id, Some(i as u16)), ov));
+                                    }
+                                }
+                            }
+                        });
+                    } else {
+                        ui.label("");
+                    }
+                    ui.end_row();
+                }
+            });
+        if count > 12 {
+            let exp_id = egui::Id::new(("array_slots_all", s.key.as_str(), self.target));
+            let show_all = ui.ctx().data(|d| d.get_temp::<bool>(exp_id).unwrap_or(false));
+            let btn_lbl = if show_all { "Show first 12 slots".to_string() } else { format!("Show all {count} slots") };
+            if ui.small_button(btn_lbl).clicked() {
+                ui.ctx().data_mut(|d| d.insert_temp(exp_id, !show_all));
+            }
+        }
+        if !slot_editable {
+            let msg = if range.is_none() && offered.is_empty() {
+                "Read-only multi-slot record (only one value or raw values are present)."
+            } else {
+                "View only: unlock or open an editable file to change slots."
+            };
+            ui.label(RichText::new(msg).small().color(tone::weak(ui.visuals())));
+        }
+    }
+
+    fn focus_area_orientations_ui(&self, ui: &mut egui::Ui, doc: &Doc, s: &Setting) {
+        let mut rows: Vec<(String, [Option<&Setting>; 3])> = Vec::new();
+        for x in &self.schema.settings {
+            if x.row.first().map(String::as_str) != Some("Focus Area") || !kept_in(x, self.target) {
+                continue;
+            }
+            if !self.expert_tech_details() && x.expert {
+                continue;
+            }
+            let Some((base, col)) = focus_orientation_slot(&x.name) else { continue };
+            if let Some(entry) = rows.iter_mut().find(|(b, _)| b == &base) {
+                if entry.1[col].is_none() {
+                    entry.1[col] = Some(x);
+                }
+            } else {
+                let mut cols = [None, None, None];
+                cols[col] = Some(x);
+                rows.push((base, cols));
+            }
+        }
+        rows.retain(|(_, cols)| cols.iter().filter(|c| c.is_some()).count() >= 2);
+        if rows.is_empty() {
+            return;
+        }
+        let default_open = focus_orientation_slot(&s.name).is_some();
+        egui::CollapsingHeader::new(RichText::new("Saved values by camera orientation").strong())
+            .id_salt(("af_orient_hdr", s.key.as_str(), self.target))
+            .default_open(default_open)
+            .show(ui, |ui| {
+                ui.label(RichText::new("What this file keeps for each holding orientation (Horizontal, Vertical grip up, Vertical grip down).").small().color(tone::weak(ui.visuals())));
+                egui::ScrollArea::horizontal().id_salt(("af_orient_scroll", s.key.as_str(), self.target)).show(ui, |ui| {
+                    egui::Grid::new(("af_orient_grid", s.key.as_str(), self.target))
+                        .striped(true)
+                        .spacing([12.0, 4.0])
+                        .show(ui, |ui| {
+                            for h in ["Setting", "Horizontal", "Vertical (Grip Up)", "Vertical (Grip Down)"] {
+                                ui.strong(h);
+                            }
+                            ui.end_row();
+                            for (base, cols) in &rows {
+                                let is_cur_row = cols.iter().flatten().any(|x| x.key == s.key);
+                                ui.label(if is_cur_row { RichText::new(base).strong() } else { RichText::new(base) });
+                                for cell in cols {
+                                    match cell {
+                                        Some(x) => {
+                                            let v = doc.value(self.target, x.slot());
+                                            let txt = Self::describe(x, v);
+                                            let r = if x.key == s.key {
+                                                ui.strong(txt)
+                                            } else {
+                                                ui.label(txt)
+                                            };
+                                            r.on_hover_text(&x.name);
+                                        }
+                                        None => {
+                                            ui.label(RichText::new("—").color(tone::weak(ui.visuals())));
+                                        }
+                                    }
+                                }
+                                ui.end_row();
+                            }
+                        });
+                });
+            });
+    }
+
+    fn wb_fine_tune_pads_ui(&self, ui: &mut egui::Ui, doc: &Doc, group: &[Setting], visible: &[&(Setting, String)], editable: bool, actions: &mut Vec<Action>) {
+        let mut drawn_pairs: std::collections::HashSet<String> = Default::default();
+        for (ab_sub, option) in visible {
+            if !ab_sub.name.contains("A-B") {
+                continue;
+            }
+            let gm_name = ab_sub.name.replacen("A-B", "G-M", 1);
+            let Some((gm_sub, _)) = visible.iter().find(|(g, opt)| opt == option && g.name == gm_name) else {
+                continue;
+            };
+            let pair_id = format!("{option}::{}", ab_sub.name);
+            if !drawn_pairs.insert(pair_id) {
+                continue;
+            }
+            let (ab_lo, ab_hi) = ab_sub.range.unwrap_or((-7000, 7000));
+            let (gm_lo, gm_hi) = gm_sub.range.unwrap_or((-7000, 7000));
+            if ab_hi <= ab_lo || gm_hi <= gm_lo {
+                continue;
+            }
+            let ab_step = ab_sub.step.unwrap_or(500).max(1);
+            let gm_step = gm_sub.step.unwrap_or(250).max(1);
+            let ab_val = doc.value(self.target, ab_sub.slot()).unwrap_or(0);
+            let gm_val = doc.value(self.target, gm_sub.slot()).unwrap_or(0);
+            let ab_linked: Vec<Setting> = group.iter().filter(|o| o.links_with(ab_sub)).cloned().collect();
+            let gm_linked: Vec<Setting> = group.iter().filter(|o| o.links_with(gm_sub)).cloned().collect();
+            let can_edit = editable
+                && self.locked_why(ab_sub, self.target).is_none()
+                && self.locked_why(gm_sub, self.target).is_none()
+                && ab_linked.iter().all(|l| self.shape_ok(l))
+                && gm_linked.iter().all(|l| self.shape_ok(l));
+
+            let frame = egui::Frame::new().fill(tone::boxed(ui.visuals())).inner_margin(8.0).corner_radius(4.0);
+            frame.show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(format!("For {option}: White Balance Fine-Tune Grid")).strong());
+                    ui.label(RichText::new(format!("({}, {})", format_wb_offset(ab_val, 'B', 'A', ab_hi), format_wb_offset(gm_val, 'M', 'G', gm_hi))).strong().color(ui.visuals().selection.stroke.color));
+                    if ui.add_enabled(can_edit && (ab_val != 0 || gm_val != 0), egui::Button::new("Pos. Reset").small()).clicked() {
+                        if ab_val != 0 {
+                            actions.push(Action::Set(self.target, ab_sub.slot(), 0));
+                        }
+                        if gm_val != 0 {
+                            actions.push(Action::Set(self.target, gm_sub.slot(), 0));
+                        }
+                    }
+                });
+                let pad_side = 180.0_f32;
+                ui.vertical(|ui| {
+                    ui.horizontal(|ui| {
+                        ui.add_space(20.0 + pad_side * 0.5 - 5.0);
+                        ui.label(RichText::new("G").small().strong().color(egui::Color32::from_rgb(0x00, 0xBB, 0x44)));
+                    });
+                    ui.horizontal(|ui| {
+                        ui.allocate_ui_with_layout(egui::vec2(16.0, pad_side), egui::Layout::centered_and_justified(egui::Direction::TopDown), |ui| {
+                            ui.label(RichText::new("B").small().strong().color(egui::Color32::from_rgb(0x22, 0x44, 0xBB)));
+                        });
+                        let sense = if can_edit { egui::Sense::click_and_drag() } else { egui::Sense::hover() };
+                        let (rect, resp) = ui.allocate_exact_size(egui::vec2(pad_side, pad_side), sense);
+                        if ui.is_rect_visible(rect) {
+                            let painter = ui.painter_at(rect);
+                            let fade = |c: [u8; 3]| -> egui::Color32 {
+                                if can_edit {
+                                    egui::Color32::from_rgb(c[0], c[1], c[2])
+                                } else {
+                                    egui::Color32::from_rgba_unmultiplied(c[0], c[1], c[2], 140)
+                                }
+                            };
+                            let mut mesh = egui::epaint::Mesh::default();
+                            let tl = rect.left_top();
+                            let tr = rect.right_top();
+                            let bl = rect.left_bottom();
+                            let br = rect.right_bottom();
+                            let ctr = rect.center();
+                            for (pos, rgb) in [
+                                (tl, [0x00, 0xBB, 0x44]),
+                                (tr, [0xCC, 0xBB, 0x00]),
+                                (bl, [0x22, 0x44, 0xBB]),
+                                (br, [0xCC, 0x00, 0x88]),
+                                (ctr, [0xC4, 0xCC, 0xCC]),
+                            ] {
+                                mesh.vertices.push(egui::epaint::Vertex { pos, uv: egui::epaint::WHITE_UV, color: fade(rgb) });
+                            }
+                            mesh.add_triangle(0, 1, 4);
+                            mesh.add_triangle(1, 3, 4);
+                            mesh.add_triangle(3, 2, 4);
+                            mesh.add_triangle(2, 0, 4);
+                            painter.add(egui::Shape::mesh(mesh));
+                            let grid_col = egui::Color32::from_rgba_unmultiplied(0, 0, 0, 48);
+                            for k in 1..14 {
+                                let t = (k as f32) / 14.0;
+                                let x = rect.left() + t * rect.width();
+                                let y = rect.top() + t * rect.height();
+                                painter.line_segment([egui::pos2(x, rect.top()), egui::pos2(x, rect.bottom())], egui::Stroke::new(1.0_f32, grid_col));
+                                painter.line_segment([egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)], egui::Stroke::new(1.0_f32, grid_col));
+                            }
+                            let axis_col = egui::Color32::from_rgba_unmultiplied(20, 20, 20, 140);
+                            painter.line_segment([egui::pos2(ctr.x, rect.top()), egui::pos2(ctr.x, rect.bottom())], egui::Stroke::new(1.2_f32, axis_col));
+                            painter.line_segment([egui::pos2(rect.left(), ctr.y), egui::pos2(rect.right(), ctr.y)], egui::Stroke::new(1.2_f32, axis_col));
+                            painter.rect_stroke(rect, 2.0, egui::Stroke::new(1.0_f32, tone::weak(ui.visuals())), egui::StrokeKind::Inside);
+
+                            let nx = (((ab_val - ab_lo) as f64) / ((ab_hi - ab_lo) as f64)).clamp(0.0, 1.0) as f32;
+                            let ny = (1.0 - ((gm_val - gm_lo) as f64) / ((gm_hi - gm_lo) as f64)).clamp(0.0, 1.0) as f32;
+                            let pt = egui::pos2(rect.left() + nx * rect.width(), rect.top() + ny * rect.height());
+                            let mark_col = egui::Color32::from_rgb(0xDD, 0x55, 0x33);
+                            painter.line_segment([egui::pos2(pt.x - 7.0, pt.y), egui::pos2(pt.x + 7.0, pt.y)], egui::Stroke::new(2.0_f32, egui::Color32::WHITE));
+                            painter.line_segment([egui::pos2(pt.x, pt.y - 7.0), egui::pos2(pt.x, pt.y + 7.0)], egui::Stroke::new(2.0_f32, egui::Color32::WHITE));
+                            painter.circle_filled(pt, 5.0, mark_col);
+                            painter.circle_stroke(pt, 5.5, egui::Stroke::new(1.5_f32, egui::Color32::WHITE));
+                        }
+                        if can_edit && (resp.clicked() || resp.dragged()) {
+                            if let Some(pos) = resp.interact_pointer_pos() {
+                                let nx = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64;
+                                let ny = (1.0 - (pos.y - rect.top()) / rect.height()).clamp(0.0, 1.0) as f64;
+                                let raw_ab = (ab_lo as f64 + nx * ((ab_hi - ab_lo) as f64)).round() as i64;
+                                let raw_gm = (gm_lo as f64 + ny * ((gm_hi - gm_lo) as f64)).round() as i64;
+                                let next_ab = snap_to_step(raw_ab, ab_lo, ab_hi, ab_step);
+                                let next_gm = snap_to_step(raw_gm, gm_lo, gm_hi, gm_step);
+                                if next_ab != ab_val {
+                                    actions.push(Action::Set(self.target, ab_sub.slot(), next_ab));
+                                }
+                                if next_gm != gm_val {
+                                    actions.push(Action::Set(self.target, gm_sub.slot(), next_gm));
+                                }
+                            }
+                        }
+                        ui.allocate_ui_with_layout(egui::vec2(16.0, pad_side), egui::Layout::centered_and_justified(egui::Direction::TopDown), |ui| {
+                            ui.label(RichText::new("A").small().strong().color(egui::Color32::from_rgb(0xCC, 0xBB, 0x00)));
+                        });
+                    });
+                    ui.horizontal(|ui| {
+                        ui.add_space(20.0 + pad_side * 0.5 - 5.0);
+                        ui.label(RichText::new("M").small().strong().color(egui::Color32::from_rgb(0xCC, 0x00, 0x88)));
+                    });
+                });
+            });
+            ui.add_space(4.0);
+        }
+    }
+}
+
+fn stepper_height(ui: &egui::Ui) -> f32 {
+    ui.spacing().interact_size.y
+        .max(ui.text_style_height(&egui::TextStyle::Button) + 2.0 * ui.spacing().button_padding.y)
+}
+
+fn format_wb_offset(v: i64, neg_ch: char, pos_ch: char, hi: i64) -> String {
+    if v == 0 {
+        return "0".to_string();
+    }
+    let ch = if v < 0 { neg_ch } else { pos_ch };
+    let mag = v.unsigned_abs();
+    if hi.abs() >= 1000 {
+        let whole = mag / 1000;
+        let rem = mag % 1000;
+        if rem == 0 {
+            format!("{ch}{whole}")
+        } else {
+            let frac = format!("{rem:03}").trim_end_matches('0').to_string();
+            format!("{ch}{whole}.{frac}")
+        }
+    } else {
+        format!("{ch}{mag}")
+    }
+}
+
+pub(crate) fn focus_orientation_slot(name: &str) -> Option<(String, usize)> {
+    for (pat, rep, col) in [
+        (" (vertical, grip up, grid index)", " (grid index)", 1usize),
+        (" (vertical, grip down, grid index)", " (grid index)", 2usize),
+        (" (horizontal, grid index)", " (grid index)", 0usize),
+        (" (AF Area Reg., vertical, grip up)", " (AF Area Reg.)", 1usize),
+        (" (AF Area Reg., vertical, grip down)", " (AF Area Reg.)", 2usize),
+        (" (AF Area Reg., horizontal)", " (AF Area Reg.)", 0usize),
+        (" (vertical, grip up)", "", 1usize),
+        (" (vertical, grip down)", "", 2usize),
+        (" (vertical, orientation 1)", "", 1usize),
+        (" (vertical, orientation 2)", "", 2usize),
+        (" (horizontal)", "", 0usize),
+    ] {
+        if let Some(stem) = name.strip_suffix(pat) {
+            return Some((format!("{stem}{rep}"), col));
+        }
+    }
+    None
 }
 
 /// What a row of a view of one menu shows of the greys the file does not decide alone (`App::grey`): whether it is
@@ -2998,7 +3504,7 @@ mod family_tests {
         assert!(color.iter().any(|r| r.iter().any(|s| s.key == own.key)), "the row that offers them is one of the group's");
         assert!(params.iter().all(|p| color.iter().any(|r| r.iter().any(|s| s.key == p.key))), "the parameters belong to that group");
         // In camera layout, look parameters do not appear in the resting group lines and drill down uniformly via `drill_pages`.
-        let resting: std::collections::HashSet<usize> = menu_rows::order(&app.view_lines(&color)).into_iter().collect();
+        let resting: std::collections::HashSet<usize> = menu_rows::order(&app.view_lines(&tab, &home, &color)).into_iter().collect();
         assert!(!resting.iter().any(|&i| color[i].iter().any(|s| params.iter().any(|p| p.key == s.key))), "no look param in resting lines");
         let drill = app.drill_pages(&own);
         assert!(drill.len() >= 10 && drill.iter().any(|d| d.option == now && d.count >= 7), "drill_pages covers every look: {drill:?}");
@@ -3045,7 +3551,7 @@ mod family_tests {
         let groups = app.tab_groups(&tab);
         let (_, _, rows) = groups.iter().find(|(n, _, _)| *n == home).unwrap_or_else(|| panic!("no group {home}"));
         // Resting view_lines excludes inline PP1 tree and empty More stub.
-        let resting_lines = app.view_lines(rows);
+        let resting_lines = app.view_lines(&tab, &home, rows);
         assert!(!resting_lines.iter().any(|l| matches!(l, Line::Heading { label, .. } if *label == d.option)), "resting Color/Tone must not inline {}", d.option);
         assert!(!resting_lines.iter().any(|l| matches!(l, Line::More)), "resting Color/Tone must not leave an empty More divider");
         // Group hosts the family tables via `group_families` ("Compare in table").

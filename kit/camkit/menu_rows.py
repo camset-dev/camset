@@ -18,7 +18,7 @@ import re
 
 OTHER_TAB = "Other"          # the editor's entry for the tabs a definition does not list (pages/menu.rs)
 MORE = "More settings in this group"
-ALSO_KEPT = "Also kept on this screen"          # a screen's section for the records no pane claims (also_kept)
+ALSO_KEPT = "Saved AF box & tracking positions"  # a screen's section for the records no pane claims (also_kept)
 CAMERA_ONLY = "Camera only"          # the chip a ("no_record", ...) line carries (menu_rows::CAMERA_ONLY)
 NO_RECORD_HOVER = ("The camera's menu has this row, but a settings file does not hold it. Shown so the menu reads "
                    "as the camera draws it; nothing on it is saved, changed or compared.")
@@ -357,6 +357,13 @@ def lay_out(rows: list, menu=(), show_no_record: bool = True) -> list:
     firsts = [r[0] for r in rows]
     every_placed = [i for i in range(len(rows)) if placed(rows[i][0])]
     if not every_placed:
+        if show_no_record and menu:
+            top_menu = [m for m in sorted(menu, key=lambda m: m["order"]) if len(m.get("path") or ()) < 2]
+            out = [("no_record", m["label"], 0, m["order"]) for m in top_menu]
+            if rows:
+                out.append(("more",))
+                out += [("row", i, 0) for i in range(len(rows))]
+            return out
         return [("row", i, 0) for i in range(len(rows))]
     own_by_row = collections.defaultdict(list)
     for o in firsts:
@@ -433,21 +440,83 @@ def page_lines(lines, rows, page=()):
     return out
 
 
+def _line_depth(line) -> int:
+    return line[2] if line[0] in ("heading", "row", "screen", "no_record") else 0
+
+
+def _child_top_label(block, hpath, rows) -> str:
+    first = block[0]
+    if first[0] == "heading":
+        return (first[3] or [""])[-1]
+    if first[0] in ("row", "screen"):
+        row = rows[first[1]][0].get("row") or []
+        if len(row) > len(hpath):
+            return row[len(hpath)]
+        for i in range(len(row) - 1):
+            if norm(drawn(row[i])) == norm(drawn(hpath[-1])):
+                return row[i + 1]
+        return row[-1] if row else ""
+    return ""
+
+
+def _fill_sub_no_records(seq: list, sub_by_parent: dict, claimed_paths: set, rows) -> list:
+    out, i = [], 0
+    while i < len(seq):
+        l = seq[i]
+        if l[0] != "heading":
+            out.append(l)
+            i += 1
+            continue
+        hdepth, hpath = l[2], l[3]
+        out.append(l)
+        end = i + 1
+        while end < len(seq) and _line_depth(seq[end]) > hdepth:
+            end += 1
+        body = seq[i + 1:end]
+        child_blocks = []
+        for x in body:
+            if _line_depth(x) <= hdepth + 1 or not child_blocks:
+                child_blocks.append([x])
+            else:
+                child_blocks[-1].append(x)
+        child_blocks = [_fill_sub_no_records(b, sub_by_parent, claimed_paths, rows) for b in child_blocks]
+        pkey = tuple(norm(drawn(x)) for x in hpath)
+        subs = sub_by_parent.get(pkey)
+        if not subs:
+            for b in child_blocks:
+                out.extend(b)
+        else:
+            nxt = 0
+            for m in subs:
+                want_full = tuple(norm(drawn(x)) for x in m["path"])
+                want = want_full[-1]
+                if want_full in claimed_paths:
+                    j = next((k for k in range(nxt, len(child_blocks))
+                              if norm(drawn(_child_top_label(child_blocks[k], hpath, rows))) == want), None)
+                    if j is not None:
+                        for b in child_blocks[nxt:j + 1]:
+                            out.extend(b)
+                        nxt = j + 1
+                else:
+                    out.append(("no_record", m["label"], hdepth + 1, m["order"]))
+            for b in child_blocks[nxt:]:
+                out.extend(b)
+        i = end
+    return out
+
+
 def _with_no_record(rows, placed_rows, menu, lines):
     """The camera's menu rows `menu` no row of the group claims interleaved among `lines` as ("no_record", label,
-    depth, at) (menu_rows::with_no_record): the stills part of `lines` cut into its top-level blocks (a depth-0 line
-    with the deeper lines under it), then `menu` walked in the camera's order - a claimed label flushes the blocks up
-    to the one whose top line bears it (a block no menu row names flushes with the next claimed one, so the file's
-    rows keep their order among themselves), and an unclaimed one becomes its ("no_record", ...) line where the walk
-    stands. The blocks none claimed, then the mode and more sections, stay after, as they were. The claims are every
-    placed row's row[0] - a mode's row and one shown beside its owner's options too: the camera has the row, it is
-    only no line of its own here."""
+    depth, at) (menu_rows::with_no_record): depth-0 rows interleave in the stills section, and depth-1+ rows
+    (m["path"]) interleave inside their matching open heading block."""
+    top_menu = [m for m in menu if len(m.get("path") or ()) < 2]
+    sub_menu = [m for m in menu if len(m.get("path") or ()) >= 2]
     claims = {norm(drawn(rows[i][0]["row"][0])) for i in placed_rows}
     split = next((n for n, l in enumerate(lines) if l[0] in ("mode", "more")), len(lines))
     head, tail = lines[:split], lines[split:]
     blocks = []
     for l in head:
-        depth = l[2] if l[0] in ("heading", "row", "screen") else 0
+        depth = _line_depth(l)
         if depth == 0 or not blocks:
             blocks.append([l])
         else:
@@ -464,7 +533,7 @@ def _with_no_record(rows, placed_rows, menu, lines):
         return ""
 
     out, nxt = [], 0
-    for m in sorted(menu, key=lambda m: m["order"]):
+    for m in sorted(top_menu, key=lambda m: m["order"]):
         want = norm(drawn(m["label"]))
         if want in claims:
             j = next((k for k in range(nxt, len(blocks)) if norm(drawn(top(blocks[k]))) == want), None)
@@ -476,6 +545,17 @@ def _with_no_record(rows, placed_rows, menu, lines):
             out.append(("no_record", m["label"], 0, m["order"]))
     for b in blocks[nxt:]:
         out += b
+    if sub_menu:
+        claimed_paths = {
+            tuple(norm(drawn(x)) for x in (rows[i][0].get("row") or ())[:k])
+            for i in placed_rows
+            for k in range(1, len(rows[i][0].get("row") or ()) + 1)
+        }
+        sub_by_parent = collections.defaultdict(list)
+        for m in sorted(sub_menu, key=lambda m: m["order"]):
+            pkey = tuple(norm(drawn(x)) for x in m["path"][:-1])
+            sub_by_parent[pkey].append(m)
+        out = _fill_sub_no_records(out, sub_by_parent, claimed_paths, rows)
     return out + tail
 
 
@@ -604,10 +684,11 @@ class Menu:
     Expert switch builds its tree without it (kit/tools/proof_viewer.py's public_menu asks for no table), so its
     Expert tree holds every record on the camera's rows and none in a table."""
 
-    def __init__(self, doc: dict, expert: bool = False):
+    def __init__(self, doc: dict, expert: bool = False, show_no_record: bool = True):
         cam = doc.get("camera") or {}
         text = cam.get("text") or {}
         self.doc, self.tabs = doc, list(doc.get("tabs") or [])
+        self.show_no_record = show_no_record
         self.families = [f for f in cam.get("families") or [] if f.get("prefix")]
         self.my_menu = text.get("my_menu_name") or "My Menu"
         self.has_my_menu = bool((cam.get("my_menu") or {}).get("records"))
@@ -855,6 +936,32 @@ class Menu:
                 else:
                     match[1].append(s)
             out.append((g, None, rows))
+        raw_menu = self.doc.get("menu") or []
+        if not off and self.camera and self.show_no_record and entry in self.tabs and raw_menu:
+            menu_min = {}
+            for m in raw_menu:
+                if m.get("tab") == entry and m.get("group"):
+                    mg = m["group"]
+                    menu_min[mg] = min(menu_min.get(mg, m["order"]), m["order"])
+            seen_placed = self.placed_groups.get(entry, set())
+            missing = sorted((ord_v, mg) for mg, ord_v in menu_min.items() if mg not in groups and mg not in seen_placed)
+            if missing:
+                def _anchor(item):
+                    g_name, fam, rows = item
+                    if fam is not None:
+                        return None
+                    lead = next((r[0] for r in rows if placed(r[0])), None)
+                    if lead is not None:
+                        ct, cg = camera_tab(lead), camera_group(lead)
+                        if ct == entry and cg in menu_min:
+                            return menu_min[cg]
+                    return menu_min.get(g_name)
+
+                anchors = [_anchor(it) for it in out]
+                for ord_v, mg in missing:
+                    pos = next((k for k, a in enumerate(anchors) if a is not None and a > ord_v), len(out))
+                    out.insert(pos, (mg, None, []))
+                    anchors.insert(pos, ord_v)
         return out
 
     @staticmethod

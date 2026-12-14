@@ -51,7 +51,7 @@ pub const NO_RECORD_HOVER: &str = "The camera's menu has this row, but a setting
 
 /// The words of a screen's also-kept section (`also_kept`), the count of its records after them: the window's and
 /// the page's one section for them.
-pub const ALSO_KEPT: &str = "Also kept on this screen";
+pub const ALSO_KEPT: &str = "Saved AF box & tracking positions";
 
 /// The words of a `Line::Mode` heading: "In Movie mode".
 pub fn mode_words(mode: &str) -> String {
@@ -353,6 +353,17 @@ fn screens_of(rows: &[Vec<Setting>], placed: &[usize]) -> Screens {
 pub fn lay_out(rows: &[Vec<Setting>], menu: &[MenuRow], show_no_record: bool) -> Vec<Line> {
     let every_placed: Vec<usize> = (0..rows.len()).filter(|&i| rows[i][0].placed()).collect();
     if every_placed.is_empty() {
+        if show_no_record && !menu.is_empty() {
+            let mut out: Vec<Line> = menu.iter()
+                .filter(|m| m.path.len() <= 1)
+                .map(|m| Line::NoRecord { label: m.label.clone(), depth: 0, at: m.order })
+                .collect();
+            if !rows.is_empty() {
+                out.push(Line::More);
+                out.extend((0..rows.len()).map(|index| Line::Row { index, depth: 0 }));
+            }
+            return out;
+        }
         return (0..rows.len()).map(|index| Line::Row { index, depth: 0 }).collect();
     }
     // a sub-choice shown beside its owner's option is no row (its owner, placed, stays one)
@@ -412,7 +423,94 @@ pub fn lay_out(rows: &[Vec<Setting>], menu: &[MenuRow], show_no_record: bool) ->
 /// bears it (a block no menu row names flushes with the next claimed one, so the file's rows keep their order among
 /// themselves), and an unclaimed one becomes its `Line::NoRecord` where the walk stands. The blocks none claimed,
 /// then the mode and More sections, stay after, as they were.
+fn line_depth(l: &Line) -> usize {
+    match l {
+        Line::Heading { depth, .. } | Line::Row { depth, .. } | Line::Screen { depth, .. } | Line::NoRecord { depth, .. } => *depth,
+        _ => 0,
+    }
+}
+
+fn child_top_label(block: &[Line], hpath: &[String], rows: &[Vec<Setting>]) -> String {
+    match &block[0] {
+        Line::Heading { path, .. } => path.last().cloned().unwrap_or_default(),
+        Line::Row { index, .. } | Line::Screen { index, .. } => {
+            let row = &rows[*index][0].row;
+            if row.len() > hpath.len() {
+                return row[hpath.len()].clone();
+            }
+            if let Some(last) = hpath.last() {
+                for i in 0..row.len().saturating_sub(1) {
+                    if norm(drawn(&row[i])) == norm(drawn(last)) {
+                        return row[i + 1].clone();
+                    }
+                }
+            }
+            row.last().cloned().unwrap_or_default()
+        }
+        _ => String::new(),
+    }
+}
+
+fn fill_sub_no_records(seq: Vec<Line>, sub_by_parent: &BTreeMap<Vec<String>, Vec<&MenuRow>>, claimed_paths: &HashSet<Vec<String>>, rows: &[Vec<Setting>]) -> Vec<Line> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < seq.len() {
+        let l = &seq[i];
+        let Line::Heading { depth: hdepth, path: hpath, .. } = l else {
+            out.push(l.clone());
+            i += 1;
+            continue;
+        };
+        out.push(l.clone());
+        let mut end = i + 1;
+        while end < seq.len() && line_depth(&seq[end]) > *hdepth {
+            end += 1;
+        }
+        let body = &seq[i + 1..end];
+        let mut child_blocks: Vec<Vec<Line>> = Vec::new();
+        for x in body {
+            if line_depth(x) <= hdepth + 1 || child_blocks.is_empty() {
+                child_blocks.push(vec![x.clone()]);
+            } else if let Some(last) = child_blocks.last_mut() {
+                last.push(x.clone());
+            }
+        }
+        child_blocks = child_blocks.into_iter()
+            .map(|b| fill_sub_no_records(b, sub_by_parent, claimed_paths, rows))
+            .collect();
+        let pkey: Vec<String> = hpath.iter().map(|x| norm(drawn(x))).collect();
+        if let Some(subs) = sub_by_parent.get(&pkey) {
+            let mut nxt = 0;
+            for m in subs {
+                let want_full: Vec<String> = m.path.iter().map(|x| norm(drawn(x))).collect();
+                let want = want_full.last().cloned().unwrap_or_default();
+                if claimed_paths.contains(&want_full) {
+                    if let Some(j) = (nxt..child_blocks.len()).find(|&k| norm(drawn(&child_top_label(&child_blocks[k], hpath, rows))) == want) {
+                        for b in &mut child_blocks[nxt..=j] {
+                            out.extend(std::mem::take(b));
+                        }
+                        nxt = j + 1;
+                    }
+                } else {
+                    out.push(Line::NoRecord { label: m.label.clone(), depth: hdepth + 1, at: m.order });
+                }
+            }
+            for b in &mut child_blocks[nxt..] {
+                out.extend(std::mem::take(b));
+            }
+        } else {
+            for b in child_blocks {
+                out.extend(b);
+            }
+        }
+        i = end;
+    }
+    out
+}
+
 fn with_no_record(rows: &[Vec<Setting>], placed: &[usize], menu: &[MenuRow], lines: Vec<Line>) -> Vec<Line> {
+    let top_menu: Vec<&MenuRow> = menu.iter().filter(|m| m.path.len() < 2).collect();
+    let sub_menu: Vec<&MenuRow> = menu.iter().filter(|m| m.path.len() >= 2).collect();
     // what the group's placed rows claim — every placed row, a mode's and one shown beside its owner's options too:
     // the camera has the row, it is only no line of its own here. Compared as the kit compares menu labels.
     let claims: HashSet<String> = placed.iter().map(|&i| norm(drawn(&rows[i][0].row[0]))).collect();
@@ -420,7 +518,7 @@ fn with_no_record(rows: &[Vec<Setting>], placed: &[usize], menu: &[MenuRow], lin
     let tail = lines[split..].to_vec();
     let mut blocks: Vec<Vec<Line>> = Vec::new();
     for l in lines.into_iter().take(split) {
-        let depth = match l { Line::Heading { depth, .. } | Line::Row { depth, .. } | Line::Screen { depth, .. } => depth, _ => 0 };
+        let depth = line_depth(&l);
         if depth == 0 || blocks.is_empty() {
             blocks.push(vec![l]);
         } else if let Some(last) = blocks.last_mut() {
@@ -435,7 +533,7 @@ fn with_no_record(rows: &[Vec<Setting>], placed: &[usize], menu: &[MenuRow], lin
             _ => String::new(),
         }
     };
-    let mut walk: Vec<&MenuRow> = menu.iter().collect();
+    let mut walk: Vec<&MenuRow> = top_menu;
     walk.sort_by_key(|m| m.order);
     let (mut out, mut next) = (Vec::new(), 0);
     for m in walk {
@@ -453,6 +551,23 @@ fn with_no_record(rows: &[Vec<Setting>], placed: &[usize], menu: &[MenuRow], lin
     }
     for b in &mut blocks[next..] {
         out.extend(std::mem::take(b));
+    }
+    if !sub_menu.is_empty() {
+        let mut claimed_paths: HashSet<Vec<String>> = HashSet::new();
+        for &i in placed {
+            let r = &rows[i][0].row;
+            for k in 1..=r.len() {
+                claimed_paths.insert(r[..k].iter().map(|x| norm(drawn(x))).collect());
+            }
+        }
+        let mut sub_sorted = sub_menu;
+        sub_sorted.sort_by_key(|m| m.order);
+        let mut sub_by_parent: BTreeMap<Vec<String>, Vec<&MenuRow>> = BTreeMap::new();
+        for m in sub_sorted {
+            let pkey: Vec<String> = m.path[..m.path.len() - 1].iter().map(|x| norm(drawn(x))).collect();
+            sub_by_parent.entry(pkey).or_default().push(m);
+        }
+        out = fill_sub_no_records(out, &sub_by_parent, &claimed_paths, rows);
     }
     out.extend(tail);
     out

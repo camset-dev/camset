@@ -532,7 +532,16 @@ def test_the_published_record_names_keep_their_records():
                        "preset_focus_zoom_focus_position": 0x1682,
                        "preset_focus_zoom_zoom_position": 0x1688,
                        "preset_focus_zoom_lens_data_c": 0x168E,
-                       "preset_focus_zoom_lens_data_d": 0x172C}
+                       "preset_focus_zoom_lens_data_d": 0x172C,
+                       "silent_mode_target_auto_pixel_mapping": 0x02D9,
+                       "iso_auto_range_limit_min": 0x0DFA,
+                       "iso_auto_range_limit_min_0dfc": 0x0DFC,
+                       "iso_auto_range_limit_min_0dfe": 0x0DFE,
+                       "iso_auto_max": 0x0E00,
+                       "iso_auto_max_0e02": 0x0E02,
+                       "iso_auto_max_0e04": 0x0E04,
+                       "exposure_mode_movie_alternate_numbering": 0x13E1,
+                       "enlarge_screen_setting": 0x1465}
     assert not set(retired) & set(kept.values())
     assert (kept[0x01EA], kept[0x01EE], kept[0x1126]) == ("jpeg_heif_quality", "jpeg_heif_image_size", "recalled_memory_exposure_mode")
     path = camset_ksy.ids_path(A1).relative_to(ROOT).as_posix()

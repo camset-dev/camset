@@ -3178,28 +3178,29 @@ enums:
       doc: 'Focus Mode (movie) [Focus > AF/MF]: 0 Single-shot AF, 1 Automatic AF, 2 Continuous AF, 3 Pf, 4 Dmf,
         5 Semi Manual, 6 Manual Focus. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0e70:
-      id: iso_auto_range_limit_min
-      doc: ISO Auto Range Limit Min [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved
-        on the camera).
+      id: iso_auto_minimum
+      doc: ISO AUTO Minimum [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved on the
+        camera).
     0x0e72:
-      id: iso_auto_min_0e72
-      doc: ISO Auto MIN (stills) [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved
+      id: iso_auto_minimum_0e72
+      doc: ISO AUTO Minimum (stills) [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved
         on the camera).
     0x0e74:
-      id: iso_auto_min_0e74
-      doc: ISO Auto MIN (movie) [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved on
-        the camera).
+      id: iso_auto_minimum_0e74
+      doc: ISO AUTO Minimum (movie) [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x0e76:
-      id: iso_auto_max
-      doc: ISO AUTO Max [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved on the camera).
+      id: iso_auto_maximum
+      doc: ISO AUTO Maximum [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved on the
+        camera).
     0x0e78:
-      id: iso_auto_max_0e78
-      doc: ISO Auto MAX (stills) [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved
+      id: iso_auto_maximum_0e78
+      doc: ISO AUTO Maximum (stills) [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved
         on the camera).
     0x0e7a:
-      id: iso_auto_max_0e7a
-      doc: ISO Auto MAX (movie) [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved on
-        the camera).
+      id: iso_auto_maximum_0e7a
+      doc: ISO AUTO Maximum (movie) [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x0e7c:
       id: metering_mode_0e7c
       doc: 'Metering Mode (stills) [Exposure/Color > Metering]: 0 Mode Multi, 1 Mode Center, 2 Mode Spot, 3 Mode
@@ -4561,6 +4562,12 @@ enums:
   iso_sensitivity_0e68: 0x0e68
   iso_sensitivity_0e6a: 0x0e6a
   iso_auto_min: 0x0e70
+  iso_auto_range_limit_min: 0x0e70
+  iso_auto_min_0e72: 0x0e72
+  iso_auto_min_0e74: 0x0e74
+  iso_auto_max: 0x0e76
+  iso_auto_max_0e78: 0x0e78
+  iso_auto_max_0e7a: 0x0e7a
   valid_rating_1_selecting: 0x126e
   valid_rating_2_selecting: 0x126f
   valid_rating_3_selecting: 0x1270

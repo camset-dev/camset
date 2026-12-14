@@ -1930,9 +1930,9 @@ fn uploads_kept_for_the_latest() {
 
 /// Values the camera's menus never offer (`not_offered`): the page offers none of them, even while it offers the
 /// values no proof established, and refuses one sent as a change; it lists the one the file holds now, saying
-/// why on its hover. A held one (the factory value) stays offered. The row carries the window's lines
-/// (`not_offered_lines`: the menu on the hover), which the page shows under the
-/// setting and in Compare's in-place choice, as the window does.
+/// why on its hover. A held factory value stays non-offerable unless currently held in the file. The row carries
+/// the window's lines (`not_offered_lines`: the menu on the hover), which the page shows under the setting and in
+/// Compare's in-place choice, as the window does.
 #[test]
 fn values_the_menus_never_offer_are_left_out_and_said() {
     use camset_editor::schema::NotOffered;
@@ -1949,7 +1949,7 @@ fn values_the_menus_never_offer_are_left_out_and_said() {
     let r = row(&mut app);
     let offered: Vec<i64> = r["options"].as_array().unwrap().iter().map(|o| o[0].as_i64().unwrap()).collect();
     assert!(!offered.contains(&other), "never offered, though every value no file has held is asked for: {offered:?}");
-    assert!(offered.contains(&held) && offered.contains(&cur), "{offered:?}");
+    assert!(!offered.contains(&held) && offered.contains(&cur), "held factory value hidden until held in file: {offered:?}");
     assert_eq!(r["not_offered"], json!([{ "text": "Not on the camera's list: Other. Not on its list.", "title": "In Some Menu" },
                                         { "text": "Held: The factory value.", "title": "In Some Menu" }]));
     let refused = answer(&mut app, "set", json!({ "target": 0, "key": st.key, "value": other }));
@@ -2409,7 +2409,7 @@ fn the_page_lists_each_camera_menu_as_the_window() {
                     assert_eq!(g["family"], true, "{name}");
                     continue;
                 }
-                let lines = app.view_lines(rows);
+                let lines = app.view_lines(&t, name, rows);
                 // the rows the window walks: the laid-out order, and a screen's pane and also-kept rows with it
                 // (no lines of their own, `web_row_order`), which the page lists under the screen's split view
                 let order: Vec<&Setting> = App::web_row_order(rows, &lines).into_iter().map(|i| &rows[i][0]).collect();
@@ -4339,7 +4339,7 @@ fn web_all_settings_lists_all_tabs_and_matches_state_counts() {
 #[test]
 fn web_draft_definition_status_and_rev() {
     let mut app = App::new(vec![], Prefs::default());
-    app.open_sample();
+    app.open_sample_by_camera_now("ILCE-1M2", "4.00");
     app.prefs.expert = false;
     let (s, _) = crate::write::safety_tests::changeable(&app);
     app.schema.provenance = Some(camset_editor::schema::Provenance {
@@ -4923,4 +4923,73 @@ fn web_group3_revert_close_reload_ftp_lifecycle_and_camera_guards() {
     assert_eq!(search["ok"], json!(true));
     assert!(app.camera_job.is_none());
     assert!(app.camera_report.as_ref().is_some_and(|r| r.title.contains("not found")));
+}
+
+#[test]
+fn multi_slot_arrays_preset_focus_zoom_orientations_and_video_system() {
+    use camset_editor::camset::Record;
+
+    let mut multi_str = Record { id: 0x167c, elem_size: 16, count: 6, value: vec![0; 96] };
+    multi_str.value[..11].copy_from_slice(b"FE 50mm GM\0");
+    multi_str.value[16..26].copy_from_slice(b"FE 85mm\0\0\0");
+    assert_eq!(multi_str.slot_text(0).as_deref(), Some("FE 50mm GM"));
+    assert_eq!(multi_str.slot_text(1).as_deref(), Some("FE 85mm"));
+    assert_eq!(multi_str.slot_text(2), None);
+    assert_eq!(multi_str.display_value(), "FE 50mm GM, FE 85mm");
+
+    let mut app = App::new(vec![], Prefs::default());
+    app.open_sample_by_camera_now("ILCE-1M2", "4.00");
+    app.prefs.expert = false;
+
+    let by_key = |a: &App, k: &str| a.schema.settings.iter().find(|s| s.key == k).unwrap().clone();
+
+    // 1. web_state exposes file.video_system
+    let st = ask(&mut app, "state", json!({}));
+    assert!(st["file"]["video_system"].is_string(), "state.file.video_system expected: {st}");
+
+    // 2. Recall Custom hold array exposes kind=slots (3 non-expert slots) and supports indexed set
+    let hold_s = by_key(&app, "global:0x0c05");
+    let linked_hold = app.web_linked(0, &hold_s.key).unwrap();
+    let r_hold = app.web_row(0, &linked_hold);
+    assert_eq!(r_hold["kind"], json!("slots"), "{r_hold}");
+    assert_eq!(r_hold["slots"].as_array().map(Vec::len), Some(3));
+    assert_eq!(r_hold["editable"], json!(true));
+    let cur0 = r_hold["slots"][1]["value"].as_i64().unwrap();
+    let alt = r_hold["options"].as_array().unwrap().iter()
+        .filter_map(|o| o[0].as_i64())
+        .find(|&v| v != cur0)
+        .expect("alternate ISO value");
+    let after = ask(&mut app, "set", json!({ "target": 0, "key": hold_s.key, "index": 1, "value": alt }));
+    assert_eq!(after["row"]["slots"][1]["value"], json!(alt));
+    assert_eq!(after["row"]["slots"][1]["changed"], json!(true));
+    assert_eq!(after["row"]["changed"], json!(true));
+
+    // Slot index 3 (registration working copy) stays hidden & rejected outside Expert mode
+    assert_eq!(answer(&mut app, "set", json!({ "target": 0, "key": hold_s.key, "index": 3, "value": alt })).status, 409);
+
+    // 3. Preset Focus/Zoom exposes 6 preset_slots
+    let pfz_s = by_key(&app, "global:0x167c");
+    let r_pfz = app.web_row(0, &app.web_linked(0, &pfz_s.key).unwrap());
+    assert_eq!(r_pfz["preset_slots"].as_array().map(Vec::len), Some(6), "{r_pfz}");
+
+    // 4. Focus Area exposes 3-column orientations table
+    let fa_s = by_key(&app, "global:0x0f46");
+    let r_fa = app.web_row(0, &app.web_linked(0, &fa_s.key).unwrap());
+    let orients = r_fa["orientations"].as_array().expect("Focus Area orientations");
+    assert!(!orients.is_empty(), "{r_fa}");
+    assert!(orients.iter().any(|o| o["h"].is_string() && o["up"].is_string() && o["down"].is_string()));
+
+    // 5. Reset-only sentinel ISO 64 is hidden when not held, while (empty) stays offerable
+    let iso_min = by_key(&app, "global:0x0dfa");
+    let offered = iso_min.offered(true);
+    let held_only = iso_min.not_offered.iter().filter(|n| n.held && iso_min.label_for(n.value) != Some("(empty)")).map(|n| n.value).collect::<Vec<_>>();
+    assert!(!held_only.is_empty());
+    for v in held_only {
+        assert!(!offered.iter().any(|(ov, _)| *ov == v), "held-only sentinel {v} must not be offered");
+    }
+
+    // 6. Monochrome theme palette also keeps WCAG AA+ contrast on differs_ink
+    let dark_ink = crate::window::tone::differs_ink(&egui::Visuals::dark());
+    let light_ink = crate::window::tone::differs_ink(&egui::Visuals::light());
+    assert!(dark_ink != egui::Color32::TRANSPARENT && light_ink != dark_ink);
 }

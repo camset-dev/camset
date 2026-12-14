@@ -510,7 +510,7 @@
       "ok_values": [
         0
       ],
-      "message": "⚠ This file turns Wi-Fi Connect off. After the restart the camera will be off the network, and the read-back will fail until you switch Wi-Fi Connect on at the camera."
+      "message": "\u26a0 This file turns Wi-Fi Connect off. After the restart the camera will be off the network, and the read-back will fail until you switch Wi-Fi Connect on at the camera."
     },
     {
       "record": 1006,
@@ -519,7 +519,7 @@
       "ok_values": [
         0
       ],
-      "message": "⚠ This file turns Remote Shooting off. After the restart the camera will not accept network remote control, and the read-back will fail until you switch Remote Shooting on at the camera."
+      "message": "\u26a0 This file turns Remote Shooting off. After the restart the camera will not accept network remote control, and the read-back will fail until you switch Remote Shooting on at the camera."
     },
     {
       "record": 1164,
@@ -529,7 +529,7 @@
         0,
         5
       ],
-      "message": "⚠ This file sets USB Connection Mode away from Sel. When Connect or PC Remote. After the restart USB control will fail until you change USB Connection Mode on the camera."
+      "message": "\u26a0 This file sets USB Connection Mode away from Sel. When Connect or PC Remote. After the restart USB control will fail until you change USB Connection Mode on the camera."
     }
   ],
   "link_timing": {
@@ -548,41 +548,41 @@
   ],
   "tab_colors": {
     "Shooting": [
-      214,
-      69,
-      80
+      202,
+      12,
+      53
     ],
     "Exposure/Color": [
-      155,
-      89,
-      182
+      214,
+      34,
+      158
     ],
     "Focus": [
-      46,
       160,
-      67
+      28,
+      239
     ],
     "Playback": [
-      52,
+      8,
       120,
-      220
+      249
     ],
     "Network": [
-      26,
-      160,
-      160
+      23,
+      165,
+      53
     ],
     "Setup": [
-      220,
-      160,
-      40
+      186,
+      150,
+      8
     ]
   },
   "families": [
     {
       "prefix": "Picture Profile PP",
       "kind": "table",
-      "title": "Picture Profiles (PP1–PP11)",
+      "title": "Picture Profiles (PP1\u2013PP11)",
       "column_label": "group_suffix",
       "note": "Each column is one profile."
     },

@@ -5,6 +5,20 @@ on GitHub with the editor's packages attached ([RELEASING](docs/RELEASING.md)).
 
 ## Unreleased
 
+Resolved 34 Sony a1 II side-by-side menu, record, and UI parity issues across Desktop, Web, and the Proof Viewer,
+propagated menu-row and placement normalizations across all 16 shipped camera definitions, and added memory-slot
+exposure-mode teardown restoration and permanent UX invariant checks.
+
+### The editor
+
+- Interactive 2D White Balance fine-tune pad, 6-slot Preset Focus/Zoom, and multi-slot arrays: Replaces separate A-B and G-M dropdowns with an interactive 2D Amber-Blue / Green-Magenta fine-tune grid and Pos. Reset button across Desktop and Web UI, adds 6-slot Preset Focus/Zoom lens registration cards, renders multi-slot and paginated array editors (including Recall Custom hold 1–3 with folded extra hold parameters), and displays a 4-column horizontal and vertical grip-orientation table under Focus Area.
+- Menu navigation, camera-only row details, contrast, and layout parity: Makes camera-only (0-record) menu rows clickable with explanatory detail panels, keeps FTP Transfer permanently reachable in the sidebar, expands Memory 1–3 click targets to the full card, focuses index 0 when pressing ArrowRight into Column 3, folds Saved AF box and tracking positions by default, aligns +/- stepper heights across Detail and Compare views, suppresses redundant inline HDMI grey-out notes in Column 3, and raises Compare mode-difference text contrast (--differs-ink) to WCAG thresholds across all themes.
+- Sony a1 II (ILCE-1M2, firmware 4.00) and cross-camera definition sync across 16 bodies: Updates menu tab colors to match Sony's body palette, scopes Shoot Mode records per Still/Movie/S&Q menu, fixes ISO AUTO Range Limit down to ISO 50 and exposes full ISO AUTO Min. SS shutter speeds alongside Slower-to-Faster presets, un-hijacks Silent Mode Target Function Settings, Enlarge Screen (Enlarge Menu Scrn and Magnification), and Reg. Flash Shooting Set submenus, restores missing menu-only rows (Copyright Info, Variable Shutter Set., Sensor Cleaning, Area/Date/Time, Version, Serial Number, and Network/FTP/Wi-Fi/Wired LAN headings), and reorders Remote Shoot Setting and DISP Screen Display Set. to match the camera.
+
+### The mapping kit
+
+- Memory slot NVRAM teardown, safety path scoping, viewer alignment, and UX invariant gates: Restores and verifies Stills memory slot 1–3 exposure modes during memreg_run teardown, exempts Silent Mode Settings > Target Function Settings > Auto Pixel Mapping from the top-level sensor-action safety block, aligns Proof Viewer tree placement with post-normalized definition sub-rows across verified bodies, and enforces permanent cross-definition UX and Web parity invariants in CI.
+
 ## 0.5.5 (2026-12-13)
 
 Cut in-memory definition sizes and single-file viewer downloads, resolved 15 local web UI and API contract

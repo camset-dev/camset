@@ -473,6 +473,15 @@ impl Record {
                 .collect();
             return format!("[{}]", parts.join(","));
         }
+        if self.count > 1 && self.elem_size >= 16 {
+            let parts: Vec<String> = (0..self.count as usize).filter_map(|i| self.slot_text(i)).collect();
+            if !parts.is_empty() {
+                return parts.join(", ");
+            }
+            if self.value.iter().all(|&b| b == 0) {
+                return "—".to_string();
+            }
+        }
         let text: Vec<u8> = self.value.iter().copied().take_while(|&b| b != 0).collect();
         if text.len() > 2 && text.iter().all(|b| (32..127).contains(b)) {
             return format!("\"{}\"", String::from_utf8_lossy(&text));
@@ -511,6 +520,20 @@ impl Record {
         }
         self.value[i * n..(i + 1) * n].copy_from_slice(&v.to_le_bytes()[..n]);
         Ok(())
+    }
+
+    /// Text stored in slot `slot` of a multi-slot string record (`count > 1`, `elem_size >= 16`), NUL padded.
+    pub fn slot_text(&self, slot: usize) -> Option<String> {
+        let n = self.elem_size as usize;
+        if self.count <= 1 || n < 16 || slot >= self.count as usize {
+            return None;
+        }
+        let chunk = self.value.get(slot * n..(slot + 1) * n)?;
+        let raw: Vec<u8> = chunk.iter().copied().take_while(|&b| b != 0).collect();
+        if raw.is_empty() || !raw.iter().all(|b| (32..127).contains(b)) {
+            return None;
+        }
+        Some(String::from_utf8_lossy(&raw).into_owned())
     }
 
     /// Text stored in the record's bytes (NUL padded), if it is printable ASCII.

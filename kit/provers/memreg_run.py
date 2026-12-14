@@ -88,7 +88,7 @@ sys.path.insert(2, str(Path(__file__).resolve().parents[1] / "tools"))
 from camkit import camset, definitions, match, paths, safety  # noqa: E402
 from camkit.memory_profile import (SlotScreen, build_not_by_file_draft, build_screen_draft, load_profile,  # noqa: E402
                                    load_seen_lit, save_seen_lit)
-from camkit.not_by_file import FILLED_MARK, NOT_BY_FILE, is_filled  # noqa: E402
+from camkit.not_by_file import FILLED_MARK, NOT_BY_FILE, is_filled, slot_records  # noqa: E402
 from runner import (EXIT_UNRESTORED, LATEST_SCAN, add_allow_argument, add_in_argument, add_scan_argument,  # noqa: E402
                     allowed_or_exit, in_mode, read_json, scan_dir, write_json)
 import set_twins  # noqa: E402
@@ -812,7 +812,8 @@ def _write_exposure_mirror_summary(run_dir: Path, kind: str, lines: list[dict], 
 
 def _sweep_aperture_slots(a, doc: dict, cam, link, hdmi, cycle, model, start_cs, start_dat_name: str,
                           target_slots: list[str], say, run_dir: Path, *,
-                          profile=None) -> tuple[bool, list[dict], list[dict], bool]:
+                          profile=None, touched_slots: list[str] | None = None,
+                          latest_cs_by_slot: dict[str, object] | None = None) -> tuple[bool, list[dict], list[dict], bool]:
     """Run FNumber sweep across `target_slots`, putting live FNumber back before returning."""
     slot_map = profile.slots if profile is not None else SLOTS
     got = fnumber_settable(link)
@@ -861,10 +862,18 @@ def _sweep_aperture_slots(a, doc: dict, cam, link, hdmi, cycle, model, start_cs,
                     f"{[f_label(v) for v in slot_todo]}")
 
             def register(sl=slot_name):
+                if touched_slots is not None and sl not in touched_slots:
+                    touched_slots.append(sl)
                 return _call_register(cam, cycle, model, sl, say, a.allow, profile=profile)
 
+            def slot_dl(tag, sl=slot_name):
+                name, cs = dl(tag)
+                if latest_cs_by_slot is not None:
+                    latest_cs_by_slot[sl] = cs
+                return name, cs
+
             sl_lines, sl_not_set, sl_stopped = register_apertures(
-                link, slot_todo, slot_name, section, register, dl,
+                link, slot_todo, slot_name, section, register, slot_dl,
                 lambda: (run_dir / "STOP").exists(), say,
                 word=word, doc=doc, ready=ready, include_raw_apex=True, initial_base=prev_base,
             )
@@ -905,7 +914,9 @@ def prove_apertures(a, doc: dict, allowance: str, profile=None) -> int:
     run = Run(a.run)
     hdmi = eyes_from_config(run)
     say = lambda m: print(m, flush=True)     # noqa: E731
-    status, put_back = 1, {"back": True}
+    status, put_back, mode_back = 1, {"back": True}, {"back": True}
+    target_slots: list[str] = []
+    start_cs = None
     with proofs_file(run, None, {"allowance": allowance} if allowance else None) as out, \
             prover_session(run, hdmi, may_open=set(a.allow), show=0, expected=expected_arg,
                            end_why="the settings download after the registrations") as s:
@@ -921,22 +932,35 @@ def prove_apertures(a, doc: dict, allowance: str, profile=None) -> int:
             if not slot_filled(start_cs, model_name, sec):
                 say(f"slot {sl} is empty in the start file and is filled by this run for good ({FILL_EMPTY_WORD}): "
                     f"{NOT_PUT_BACK}")
-        back, lines, not_set, stopped = _sweep_aperture_slots(
-            a, doc, cam, link, hdmi, cycle, model, start_cs, s.start.name, target_slots, say, run.dir,
-            profile=profile,
-        )
-        put_back["back"] = back
-        for line in lines:
-            out.write(json.dumps(line) + "\n")
-        out.flush()
-        if lines:
-            _write_exposure_mirror_summary(run.dir, "aperture", lines, stopped)
-            mark_proof_run(run.dir, "kit/provers/memreg_run.py")
-        applied = sum(1 for x in lines if x["applied"])
-        say(f"{len(lines)} proof lines, {applied} applied; {len(not_set)} F-numbers not set"
-            + ("; stopped by the STOP file between registrations" if stopped else ""))
-        status = status_of(back, applied, len(lines), stopped, a.beyond_lens, len(not_set))
-    return status if put_back["back"] else EXIT_UNRESTORED
+        touched: list[str] = []
+        latest_cs: dict[str, object] = {}
+        try:
+            back, lines, not_set, stopped = _sweep_aperture_slots(
+                a, doc, cam, link, hdmi, cycle, model, start_cs, s.start.name, target_slots, say, run.dir,
+                profile=profile, touched_slots=touched, latest_cs_by_slot=latest_cs,
+            )
+            put_back["back"] = back
+            for line in lines:
+                out.write(json.dumps(line) + "\n")
+            out.flush()
+            if lines:
+                _write_exposure_mirror_summary(run.dir, "aperture", lines, stopped)
+                mark_proof_run(run.dir, "kit/provers/memreg_run.py")
+            applied = sum(1 for x in lines if x["applied"])
+            say(f"{len(lines)} proof lines, {applied} applied; {len(not_set)} F-numbers not set"
+                + ("; stopped by the STOP file between registrations" if stopped else ""))
+            status = status_of(back, applied, len(lines), stopped, a.beyond_lens, len(not_set))
+        finally:
+            if touched:
+                mode_back["back"] = restore_slot_modes(
+                    cam, link, cycle, model, start_cs, doc, touched, a.allow, say,
+                    profile=profile, latest_cs_by_slot=latest_cs, in_mode_name=a.in_mode or "Stills",
+                )
+    if start_cs is not None and not _verify_restored_slot_modes(
+        getattr(s, "ending", None), start_cs, model_name, target_slots, profile.slots, say,
+    ):
+        mode_back["back"] = False
+    return status if (put_back["back"] and mode_back["back"]) else EXIT_UNRESTORED
 
 
 # ---------------------------------------------------------------- --shutter: electronic ShutterSpeed into filled slot
@@ -1094,7 +1118,8 @@ def shutter_mirror_lines(cs, slot: str, section: int, ss_val: int, base_dat: str
 
 def _sweep_shutter_slots(a, doc: dict, cam, link, hdmi, cycle, model, start_dat_name: str,
                          target_slots: list[str], say, out, run_dir: Path, *,
-                         profile=None) -> tuple[bool, list[dict], bool]:
+                         profile=None, touched_slots: list[str] | None = None,
+                         latest_cs_by_slot: dict[str, object] | None = None) -> tuple[bool, list[dict], bool]:
     """Run electronic ShutterSpeed sweep across `target_slots`, putting live ShutterSpeed back before returning."""
     from prove_run import Failed, to_shooting
     from runner import close_screen
@@ -1133,9 +1158,13 @@ def _sweep_shutter_slots(a, doc: dict, cam, link, hdmi, cycle, model, start_dat_
                 got_back = set_shutter(link, ss_val, ready)
                 if got_back != ss_val:
                     raise Failed(f"ShutterSpeed {lbl} ({ss_val}) read back {got_back}")
+                if touched_slots is not None and slot_name not in touched_slots:
+                    touched_slots.append(slot_name)
                 frames = _call_register(cam, cycle, model, slot_name, say, a.allow, profile=profile)
                 p = download(cam, link, hdmi, f"ss-s{section}-{idx}-{ss_val}")
                 cs = camset.read(p)
+                if latest_cs_by_slot is not None:
+                    latest_cs_by_slot[slot_name] = cs
                 mirror_ok, _sf, _lf, slot_lines = shutter_mirror_lines(
                     cs, slot_name, section, ss_val, prev_dat, p.name, frames, doc=doc,
                 )
@@ -1177,8 +1206,11 @@ def prove_shutter(a, doc: dict, allowance: str, profile=None) -> int:
     hdmi = eyes_from_config(run)
     say = lambda m: print(m, flush=True)     # noqa: E731
     back_ok = True
+    mode_back = True
     lines: list[dict] = []
     stopped = False
+    target_slots: list[str] = []
+    start_cs = None
     with proofs_file(run, None, {"allowance": allowance} if allowance else None) as out, \
             prover_session(run, hdmi, may_open=set(a.allow), show=0, expected=expected_arg,
                            end_why="the settings download after the shutter speed registrations") as s:
@@ -1188,13 +1220,27 @@ def prove_shutter(a, doc: dict, allowance: str, profile=None) -> int:
                                             model_name=model_name, doc=doc, camera=profile.camera, slots=profile.slots)
         _validate_target_slots(start_cs, model_name, a.in_mode, target_slots, False, doc, slots=profile.slots)
         expected_sections.update(section_of(sl, profile.slots) for sl in target_slots)
-        back_ok, lines, stopped = _sweep_shutter_slots(
-            a, doc, cam, link, hdmi, cycle, model, s.start.name, target_slots, say, out, run.dir, profile=profile,
-        )
-        if lines:
-            _write_exposure_mirror_summary(run.dir, "shutter", lines, stopped)
-            mark_proof_run(run.dir, "kit/provers/memreg_run.py")
-    if not back_ok:
+        touched: list[str] = []
+        latest_cs: dict[str, object] = {}
+        try:
+            back_ok, lines, stopped = _sweep_shutter_slots(
+                a, doc, cam, link, hdmi, cycle, model, s.start.name, target_slots, say, out, run.dir,
+                profile=profile, touched_slots=touched, latest_cs_by_slot=latest_cs,
+            )
+            if lines:
+                _write_exposure_mirror_summary(run.dir, "shutter", lines, stopped)
+                mark_proof_run(run.dir, "kit/provers/memreg_run.py")
+        finally:
+            if touched:
+                mode_back = restore_slot_modes(
+                    cam, link, cycle, model, start_cs, doc, touched, a.allow, say,
+                    profile=profile, latest_cs_by_slot=latest_cs, in_mode_name=a.in_mode or "Stills",
+                )
+    if start_cs is not None and not _verify_restored_slot_modes(
+        getattr(s, "ending", None), start_cs, model_name, target_slots, profile.slots, say,
+    ):
+        mode_back = False
+    if not back_ok or not mode_back:
         return EXIT_UNRESTORED
     return 0 if lines and not stopped and all(x["applied"] for x in lines) else 1
 
@@ -1220,9 +1266,11 @@ def prove_exposure(a, doc: dict, allowance: str, profile=None) -> int:
     run = Run(a.run)
     hdmi = eyes_from_config(run)
     say = lambda m: print(m, flush=True)     # noqa: E731
-    shutter_back, aperture_back = True, True
+    shutter_back, aperture_back, mode_back = True, True, True
     all_lines: list[dict] = []
     stopped = False
+    target_slots: list[str] = []
+    start_cs = None
     with proofs_file(run, None, {"allowance": allowance} if allowance else None) as out, \
             prover_session(run, hdmi, may_open=set(a.allow), show=0, expected=expected_arg,
                            end_why="the settings download after the exposure registrations") as s:
@@ -1232,30 +1280,44 @@ def prove_exposure(a, doc: dict, allowance: str, profile=None) -> int:
                                             model_name=model_name, doc=doc, camera=profile.camera, slots=profile.slots)
         _validate_target_slots(start_cs, model_name, a.in_mode, target_slots, False, doc, slots=profile.slots)
         expected_sections.update(section_of(sl, profile.slots) for sl in target_slots)
-        shutter_back, ss_lines, stopped = _sweep_shutter_slots(
-            a, doc, cam, link, hdmi, cycle, model, s.start.name, target_slots, say, out, run.dir, profile=profile,
-        )
-        all_lines.extend(ss_lines)
-        if getattr(a, "include_aperture", False) and not stopped:
-            base_after_ss = ss_lines[-1]["dat"] if ss_lines else s.start.name
-            aperture_back, ap_lines, _ap_not_set, ap_stopped = _sweep_aperture_slots(
-                a, doc, cam, link, hdmi, cycle, model, start_cs, base_after_ss, target_slots, say, run.dir,
-                profile=profile,
+        touched: list[str] = []
+        latest_cs: dict[str, object] = {}
+        try:
+            shutter_back, ss_lines, stopped = _sweep_shutter_slots(
+                a, doc, cam, link, hdmi, cycle, model, s.start.name, target_slots, say, out, run.dir,
+                profile=profile, touched_slots=touched, latest_cs_by_slot=latest_cs,
             )
-            for line in ap_lines:
-                out.write(json.dumps(line) + "\n")
-            out.flush()
-            all_lines.extend(ap_lines)
-            stopped = stopped or ap_stopped
-        if all_lines:
-            _write_exposure_mirror_summary(
-                run.dir,
-                "exposure+aperture" if getattr(a, "include_aperture", False) else "exposure",
-                all_lines,
-                stopped,
-            )
-            mark_proof_run(run.dir, "kit/provers/memreg_run.py")
-    if not shutter_back or not aperture_back:
+            all_lines.extend(ss_lines)
+            if getattr(a, "include_aperture", False) and not stopped:
+                base_after_ss = ss_lines[-1]["dat"] if ss_lines else s.start.name
+                aperture_back, ap_lines, _ap_not_set, ap_stopped = _sweep_aperture_slots(
+                    a, doc, cam, link, hdmi, cycle, model, start_cs, base_after_ss, target_slots, say, run.dir,
+                    profile=profile, touched_slots=touched, latest_cs_by_slot=latest_cs,
+                )
+                for line in ap_lines:
+                    out.write(json.dumps(line) + "\n")
+                out.flush()
+                all_lines.extend(ap_lines)
+                stopped = stopped or ap_stopped
+            if all_lines:
+                _write_exposure_mirror_summary(
+                    run.dir,
+                    "exposure+aperture" if getattr(a, "include_aperture", False) else "exposure",
+                    all_lines,
+                    stopped,
+                )
+                mark_proof_run(run.dir, "kit/provers/memreg_run.py")
+        finally:
+            if touched:
+                mode_back = restore_slot_modes(
+                    cam, link, cycle, model, start_cs, doc, touched, a.allow, say,
+                    profile=profile, latest_cs_by_slot=latest_cs, in_mode_name=a.in_mode or "Stills",
+                )
+    if start_cs is not None and not _verify_restored_slot_modes(
+        getattr(s, "ending", None), start_cs, model_name, target_slots, profile.slots, say,
+    ):
+        mode_back = False
+    if not shutter_back or not aperture_back or not mode_back:
         return EXIT_UNRESTORED
     return 0 if all_lines and not stopped and all(x["applied"] for x in all_lines) else 1
 
@@ -1267,6 +1329,149 @@ EXPOSURE_MODE_LABELS = {
     "S": "Shutter Priority",
     "M": "Manual Exposure",
 }
+EXPOSURE_MODE_CODES = {idx: code for idx, code in enumerate(EXPOSURE_MODE_ORDER, 1)}
+
+
+def _slot_mode_record(model_name: str, firmware: str | None = None) -> int | None:
+    """Record ID of a Stills slot's NVRAM exposure mode (slot_records[2], e.g. 0x11ad / 0x125d), or None."""
+    recs = NOT_BY_FILE.get(model_name) or slot_records(model_name, firmware=firmware)
+    if recs and len(recs) >= 3:
+        return int(recs[2])
+    return None
+
+
+def _model_has_dial_row(model, dial_row: str) -> bool:
+    """Whether `model` is empty (cannot check) or includes `dial_row` (Mode Dial Control Set)."""
+    return (not model) or any(
+        match.key(str(r.get("label") or "")) == match.key(dial_row)
+        for pg in (model.values() if isinstance(model, dict) else model)
+        if isinstance(pg, dict)
+        for r in (pg.get("rows") or ())
+        if isinstance(r, dict)
+    )
+
+
+def restore_slot_modes(
+    cam,
+    link,
+    cycle,
+    model,
+    start_cs,
+    doc: dict,
+    touched_slots: list[str],
+    allow,
+    say,
+    *,
+    profile=None,
+    latest_cs_by_slot: dict[str, object] | None = None,
+    registered_code_by_slot: dict[str, str] | None = None,
+    in_mode_name: str = "Stills",
+    dial_set: bool = False,
+) -> bool:
+    """Restore each registered Stills slot's NVRAM exposure mode (`slot_records[2]`) back to `start_cs`."""
+    import mode_switch
+    import runner
+    import shootmode_run
+
+    slot_map = profile.slots if profile is not None else SLOTS
+    model_name = (profile.model if profile is not None else None) or doc.get("model") or definitions.key(doc).split("_fw")[0]
+    mode_rid = _slot_mode_record(model_name, getattr(start_cs, "firmware", None))
+    if mode_rid is None:
+        return True
+
+    by_code: dict[str, list[str]] = {}
+    for slot_name in dict.fromkeys(touched_slots):
+        if slot_name not in slot_map:
+            continue
+        family, _, section = slot_map[slot_name]
+        if family != "Stills":
+            continue
+        orig_mode = _scalar_int(start_cs, section, mode_rid)
+        if orig_mode not in EXPOSURE_MODE_CODES:
+            continue
+        orig_code = EXPOSURE_MODE_CODES[orig_mode]
+        reg_code = (registered_code_by_slot or {}).get(slot_name)
+        last_cs = (latest_cs_by_slot or {}).get(slot_name)
+        got_mode = _scalar_int(last_cs, section, mode_rid) if last_cs is not None else None
+        if reg_code is not None:
+            needs = (reg_code != orig_code) or (got_mode is not None and got_mode != orig_mode)
+        elif last_cs is not None:
+            needs = got_mode is not None and got_mode != orig_mode
+        else:
+            needs = True
+        if needs:
+            by_code.setdefault(orig_code, []).append(slot_name)
+
+    if not by_code:
+        return True
+    if callable(getattr(link, "gone", None)) and link.gone():
+        say("WARNING: camera link disconnected before NVRAM slot exposure mode(s) could be restored")
+        return False
+    if not _model_has_dial_row(model, mode_switch.DIAL_ROW):
+        say(f"WARNING: cannot restore slot exposure mode(s) automatically (no {mode_switch.DIAL_ROW!r} in scan): "
+            "restore the Shooting Mode Dial and re-register")
+        return False
+
+    families = shootmode_run.families_for(doc)
+    family_idx = families.index("Stills") if "Stills" in families else 0
+    opened_idx = next(
+        (i for i, f in enumerate(families) if mode_switch.scan_mode(f) == mode_switch.scan_mode(in_mode_name)),
+        0,
+    )
+    fam_kw = {"families": families} if len(families) != len(shootmode_run.FAMILIES) else {}
+
+    try:
+        if not dial_set:
+            mode_switch.open_menu(cam)
+            mode_switch.dial_by_menu(cam, cycle, model, say)
+            runner.close_screen(cam, link)
+        for code, slots_for_code in by_code.items():
+            mode_label = EXPOSURE_MODE_LABELS[code]
+            say(f"restoring NVRAM exposure mode {mode_label} ({code}) for slot(s) {slots_for_code}")
+            mode_switch.open_menu(cam)
+            mode_switch.shoot_mode(cam, cycle, model, family_idx, mode_label, say, opened=opened_idx, **fam_kw)
+            runner.close_screen(cam, link)
+            for slot_name in slots_for_code:
+                _call_register(cam, cycle, model, slot_name, say, allow, profile=profile)
+        runner.close_screen(cam, link)
+    except Exception as exc:
+        say(f"WARNING: failed to restore NVRAM slot exposure mode(s): {exc}")
+        return False
+    return True
+
+
+def _verify_restored_slot_modes(
+    ending,
+    start_cs,
+    model_name: str,
+    target_slots: list[str],
+    slot_map: dict,
+    say,
+) -> bool:
+    """Confirm post-upload download holds the start file's NVRAM exposure mode for every Stills slot."""
+    after = getattr(ending, "after", None)
+    if after is None:
+        return True
+    mode_rid = _slot_mode_record(model_name, getattr(start_cs, "firmware", None))
+    if mode_rid is None:
+        return True
+    after_cs = camset.read(after)
+    ok = True
+    for slot_name in target_slots:
+        if slot_name not in slot_map:
+            continue
+        family, _, sec = slot_map[slot_name]
+        if family != "Stills":
+            continue
+        orig = _scalar_int(start_cs, sec, mode_rid)
+        got = _scalar_int(after_cs, sec, mode_rid)
+        if orig in EXPOSURE_MODE_CODES and got is not None and got != orig:
+            say(
+                f"WARNING: post-restore NVRAM slot {slot_name} (set{sec}:0x{mode_rid:04x}) is "
+                f"{EXPOSURE_MODE_CODES.get(got, got)}, expected {EXPOSURE_MODE_CODES[orig]}"
+            )
+            ok = False
+    return ok
 
 
 def parse_exposure_modes(raw: str | None) -> list[str]:
@@ -1443,6 +1648,10 @@ def prove_exposure_modes(a, doc: dict, allowance: str, profile=None) -> int:
     summary_by_slot: dict[str, list[dict]] = {}
     per_slot: dict[str, list[dict]] = {}
     stopped = False
+    mode_back = True
+    dial_set = False
+    target_slots: list[str] = []
+    start_cs = None
     with runner.proofs_file(run, None, {"allowance": allowance} if allowance else None) as out, \
             runner.prover_session(run, hdmi, may_open=set(a.allow), show=0, expected=expected_arg,
                                   end_why="the settings download after the exposure-mode registrations") as s:
@@ -1464,68 +1673,85 @@ def prove_exposure_modes(a, doc: dict, allowance: str, profile=None) -> int:
         )
         fam_kw = {"families": families} if len(families) != len(shootmode_run.FAMILIES) else {}
 
-        mode_switch.open_menu(cam)
-        dial_in_model = (not model) or any(
-            match.key(str(r.get("label") or "")) == match.key(mode_switch.DIAL_ROW)
-            for pg in (model.values() if isinstance(model, dict) else model)
-            if isinstance(pg, dict)
-            for r in (pg.get("rows") or ())
-            if isinstance(r, dict)
-        )
-        if dial_in_model:
-            mode_switch.dial_by_menu(cam, cycle, model, say)
-            runner.close_screen(cam, link)
+        touched: list[str] = []
+        reg_code: dict[str, str] = {}
+        latest_cs: dict[str, object] = {}
+        try:
             mode_switch.open_menu(cam)
+            dial_in_model = _model_has_dial_row(model, mode_switch.DIAL_ROW)
+            if dial_in_model:
+                mode_switch.dial_by_menu(cam, cycle, model, say)
+                dial_set = True
+                runner.close_screen(cam, link)
+                mode_switch.open_menu(cam)
 
-        for code in modes:
-            if (run.dir / "STOP").exists():
-                say(f"stopped before exposure mode {code}: restoring start file")
-                stopped = True
-                break
-            mode_label = EXPOSURE_MODE_LABELS[code]
-            mode_switch.open_menu(cam)
-            mode_switch.shoot_mode(cam, cycle, model, family_idx, mode_label, say, opened=opened_idx, **fam_kw)
-            runner.close_screen(cam, link)
-            for slot_name in target_slots:
+            for code in modes:
                 if (run.dir / "STOP").exists():
-                    say(f"stopped before slot {slot_name} ({code}): restoring start file")
+                    say(f"stopped before exposure mode {code}: restoring start file")
                     stopped = True
                     break
-                frames = _call_register(cam, cycle, model, slot_name, say, a.allow, profile=profile)
-                slug = re.sub(r"[^a-z0-9]+", "_", slot_name.lower()).strip("_") or "slot"
-                dl_path = download(cam, link, hdmi, f"mode-{code.lower()}-slot-{slug}")
-                per_slot.setdefault(slot_name, []).append({
-                    "code": code,
-                    "label": mode_label,
-                    "dat": dl_path.name,
-                    "cs": camset.read(dl_path),
-                    "frames": frames,
-                })
-            if stopped:
-                break
+                mode_label = EXPOSURE_MODE_LABELS[code]
+                mode_switch.open_menu(cam)
+                mode_switch.shoot_mode(cam, cycle, model, family_idx, mode_label, say, opened=opened_idx, **fam_kw)
+                runner.close_screen(cam, link)
+                for slot_name in target_slots:
+                    if (run.dir / "STOP").exists():
+                        say(f"stopped before slot {slot_name} ({code}): restoring start file")
+                        stopped = True
+                        break
+                    if slot_name not in touched:
+                        touched.append(slot_name)
+                    reg_code[slot_name] = code
+                    frames = _call_register(cam, cycle, model, slot_name, say, a.allow, profile=profile)
+                    slug = re.sub(r"[^a-z0-9]+", "_", slot_name.lower()).strip("_") or "slot"
+                    dl_path = download(cam, link, hdmi, f"mode-{code.lower()}-slot-{slug}")
+                    dl_cs = camset.read(dl_path)
+                    latest_cs[slot_name] = dl_cs
+                    per_slot.setdefault(slot_name, []).append({
+                        "code": code,
+                        "label": mode_label,
+                        "dat": dl_path.name,
+                        "cs": dl_cs,
+                        "frames": frames,
+                    })
+                if stopped:
+                    break
 
-        for slot_name in target_slots:
-            captures = per_slot.get(slot_name) or []
-            if not captures:
-                continue
-            cand_rows, slot_lines = exposure_mode_lines(
-                slot_name,
-                section_of(slot_name, profile.slots),
-                s.start.name,
-                start_cs,
-                captures,
-                memory_row=profile.memory_row,
-                model_name=model_name,
-            )
-            summary_by_slot[slot_name] = cand_rows
-            for line in slot_lines:
-                out.write(json.dumps(line) + "\n")
-            out.flush()
-            all_lines.extend(slot_lines)
-        if per_slot:
-            _write_exposure_mode_summary(run.dir, target_slots, modes, summary_by_slot, all_lines, stopped)
-        if all_lines:
-            mark_proof_run(run.dir, "kit/provers/memreg_run.py")
+            for slot_name in target_slots:
+                captures = per_slot.get(slot_name) or []
+                if not captures:
+                    continue
+                cand_rows, slot_lines = exposure_mode_lines(
+                    slot_name,
+                    section_of(slot_name, profile.slots),
+                    s.start.name,
+                    start_cs,
+                    captures,
+                    memory_row=profile.memory_row,
+                    model_name=model_name,
+                )
+                summary_by_slot[slot_name] = cand_rows
+                for line in slot_lines:
+                    out.write(json.dumps(line) + "\n")
+                out.flush()
+                all_lines.extend(slot_lines)
+            if per_slot:
+                _write_exposure_mode_summary(run.dir, target_slots, modes, summary_by_slot, all_lines, stopped)
+            if all_lines:
+                mark_proof_run(run.dir, "kit/provers/memreg_run.py")
+        finally:
+            if touched:
+                mode_back = restore_slot_modes(
+                    cam, link, cycle, model, start_cs, doc, touched, a.allow, say,
+                    profile=profile, latest_cs_by_slot=latest_cs, registered_code_by_slot=reg_code,
+                    in_mode_name=a.in_mode or "Stills", dial_set=dial_set,
+                )
+    if start_cs is not None and not _verify_restored_slot_modes(
+        getattr(s, "ending", None), start_cs, model_name, target_slots, profile.slots, say,
+    ):
+        mode_back = False
+    if not mode_back:
+        return EXIT_UNRESTORED
     return 0 if all_lines and not stopped and all(x["applied"] for x in all_lines) else 1
 
 
@@ -1964,6 +2190,8 @@ def prove(a, doc: dict, todo: list, survey: dict, allowance: str, profile=None) 
                 for x in survey.get(g) or []}
     result = {}
     partial = {"rows": []}
+    mode_back = True
+    start_cs = None
     with proofs_file(run, None, {"allowance": allowance} if allowance else None) as out, \
             prover_session(run, hdmi, may_open=set(a.allow), show=0, expected=expected,
                            end_why="the settings download after the registrations") as s:
@@ -1977,37 +2205,55 @@ def prove(a, doc: dict, todo: list, survey: dict, allowance: str, profile=None) 
                          "file empties it); this run registers a filled slot only")
         say(f"slot {a.slot} is filled in the start file; {len(todo)} rows to change")
         frames, dl, rows = {}, {}, []
+        touched: list[str] = []
+        latest_cs: dict[str, object] = {}
         try:
-            frames["a"] = _call_register(cam, cycle, model, a.slot, say, a.allow, profile=profile)
-            dl["A"] = download(cam, link, hdmi, "registered-a")
-            rows = set_rows(cam, link, cycle, model, todo, start_cs, say, partial=partial)
-            dl["B"] = download(cam, link, hdmi, "changed-b")
-            frames["c"] = _call_register(cam, cycle, model, a.slot, say, a.allow, profile=profile)
-            dl["C"] = download(cam, link, hdmi, "registered-c")
-        except BaseException as e:           # a stopped run keeps what it has (the rows set, the skips, the failure)
-            write_json(run.dir / "spotcheck.json",
-                       {"t": time.strftime("%Y-%m-%d %H:%M:%S"), "slot": a.slot, "section": section,
-                        "scan": scan_name, "start": s.start.name, "stopped": scrub(f"{type(e).__name__}: {e}"),
-                        "downloads": {k: p.name for k, p in dl.items()}, "registrations": frames,
-                        "rows": partial["rows"] or rows}, indent=1)
-            say(f"the run stopped before its judgement: spotcheck.json holds the {len(partial['rows'] or rows)} rows "
-                "so far")
-            raise
-        cs = {k: camset.read(p) for k, p in dl.items()}
-        verdict = judge(rows, cs["A"], cs["B"], cs["C"], section, group_of)
-        names = {k: p.name for k, p in dl.items()}
-        lines = proof_lines(verdict, section, a.slot, names, frames, cs["A"], cs["C"])
-        for line in lines:
-            out.write(json.dumps(line) + "\n")
-        out.flush()
-        if lines:
-            from camkit.runs import mark_proof_run
-            mark_proof_run(run.dir, "kit/provers/memreg_run.py")     # the report and the writer read its mirrors
-        result = {"t": time.strftime("%Y-%m-%d %H:%M:%S"), "slot": a.slot, "section": section, "scan": scan_name,
-                  "start": s.start.name, "downloads": names, "registrations": frames,
-                  "restore_leaves_out": sorted(expected), **verdict}
-        write_json(run.dir / "spotcheck.json", result, indent=1)
-        say_verdict(verdict, section, say)
+            try:
+                touched.append(a.slot)
+                frames["a"] = _call_register(cam, cycle, model, a.slot, say, a.allow, profile=profile)
+                dl["A"] = download(cam, link, hdmi, "registered-a")
+                latest_cs[a.slot] = camset.read(dl["A"])
+                rows = set_rows(cam, link, cycle, model, todo, start_cs, say, partial=partial)
+                dl["B"] = download(cam, link, hdmi, "changed-b")
+                frames["c"] = _call_register(cam, cycle, model, a.slot, say, a.allow, profile=profile)
+                dl["C"] = download(cam, link, hdmi, "registered-c")
+                cs = {k: camset.read(p) for k, p in dl.items()}
+                latest_cs[a.slot] = cs["C"]
+            except BaseException as e:           # a stopped run keeps what it has (the rows set, the skips, the failure)
+                write_json(run.dir / "spotcheck.json",
+                           {"t": time.strftime("%Y-%m-%d %H:%M:%S"), "slot": a.slot, "section": section,
+                            "scan": scan_name, "start": s.start.name, "stopped": scrub(f"{type(e).__name__}: {e}"),
+                            "downloads": {k: p.name for k, p in dl.items()}, "registrations": frames,
+                            "rows": partial["rows"] or rows}, indent=1)
+                say(f"the run stopped before its judgement: spotcheck.json holds the {len(partial['rows'] or rows)} rows "
+                    "so far")
+                raise
+            verdict = judge(rows, cs["A"], cs["B"], cs["C"], section, group_of)
+            names = {k: p.name for k, p in dl.items()}
+            lines = proof_lines(verdict, section, a.slot, names, frames, cs["A"], cs["C"])
+            for line in lines:
+                out.write(json.dumps(line) + "\n")
+            out.flush()
+            if lines:
+                from camkit.runs import mark_proof_run
+                mark_proof_run(run.dir, "kit/provers/memreg_run.py")     # the report and the writer read its mirrors
+            result = {"t": time.strftime("%Y-%m-%d %H:%M:%S"), "slot": a.slot, "section": section, "scan": scan_name,
+                      "start": s.start.name, "downloads": names, "registrations": frames,
+                      "restore_leaves_out": sorted(expected), **verdict}
+            write_json(run.dir / "spotcheck.json", result, indent=1)
+            say_verdict(verdict, section, say)
+        finally:
+            if touched:
+                mode_back = restore_slot_modes(
+                    cam, link, cycle, model, start_cs, doc, touched, a.allow, say,
+                    profile=profile, latest_cs_by_slot=latest_cs, in_mode_name=a.in_mode or "Stills",
+                )
+    if start_cs is not None and not _verify_restored_slot_modes(
+        getattr(s, "ending", None), start_cs, model_name, [a.slot], profile.slots, say,
+    ):
+        mode_back = False
+    if not mode_back:
+        return EXIT_UNRESTORED
     if not result:
         print("the run stopped before its judgement: nothing judged", flush=True)
         return 1

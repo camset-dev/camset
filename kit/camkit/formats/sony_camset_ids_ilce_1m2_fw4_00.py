@@ -161,7 +161,7 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         silent_mode = 723
         silent_mode_aperture_drive_in_af = 725
         shutter_when_pwr_off = 727
-        silent_mode_target_auto_pixel_mapping = 729
+        auto_pixel_mapping_02d9 = 729
         shutter_type = 733
         release_w_o_lens = 737
         release_w_o_card = 739
@@ -612,12 +612,12 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         iso_0df4 = 3572
         focus_mode_0df6 = 3574
         focus_mode_0df8 = 3576
-        iso_auto_range_limit_min = 3578
-        iso_auto_range_limit_min_0dfc = 3580
-        iso_auto_range_limit_min_0dfe = 3582
-        iso_auto_max = 3584
-        iso_auto_max_0e02 = 3586
-        iso_auto_max_0e04 = 3588
+        iso_auto_minimum = 3578
+        iso_auto_minimum_0dfc = 3580
+        iso_auto_minimum_0dfe = 3582
+        iso_auto_maximum = 3584
+        iso_auto_maximum_0e02 = 3586
+        iso_auto_maximum_0e04 = 3588
         metering_mode_0e06 = 3590
         metering_mode_0e08 = 3592
         metering_spot_metering_size_remembered_copy_2 = 3594
@@ -1041,7 +1041,7 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         focus_mode_13d5 = 5077
         exposure_comp_13d6 = 5078
         exposure_mode_alternate_numbering = 5088
-        exposure_mode_movie_alternate_numbering = 5089
+        exposure_mode_13e1 = 5089
         exposure_mode_13e2 = 5090
         exposure_mode_13e3 = 5091
         custom_wb_size_setting = 5102
@@ -1064,7 +1064,7 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         drive_mode_limit_wb_bracket = 5137
         drive_mode_limit_dro_bracket = 5139
         preset_focus_zoom_slot_flag_a = 5175
-        enlarge_screen_setting = 5221
+        enlarge_menu_scrn = 5221
         aspect_marker_1472 = 5234
         aspect_marker_type = 5236
         aspect_marker_level = 5238

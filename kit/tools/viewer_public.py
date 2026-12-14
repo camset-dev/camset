@@ -211,15 +211,18 @@ def public_menu(doc, expert: bool = False, cam_menu: dict = None) -> list:
             # the same rows, and kit/tests/test_menu_rows.py's golden_shape regenerates them; decision 28).
             lead = next((r[0] for r in rows if menu_rows.placed(r[0])), None)
             gm = [m for m in doc.get("menu") or []
-                  if lead is not None and m.get("tab") == menu_rows.camera_tab(lead) and m.get("group") == menu_rows.camera_group(lead)]
+                  if m.get("tab") == (menu_rows.camera_tab(lead) if lead is not None else entry)
+                  and m.get("group") == (menu_rows.camera_group(lead) if lead is not None else name)]
             for line in menu_rows.lay_out(rows, menu=gm):
                 if line[0] == "no_record":
                     # a row of the camera's menu a settings file does not hold: a node with no records, so the page
                     # opens nothing on it and edits nothing (its label badged with the words the page already draws
                     # beside a node's, "Camera only"; menu_rows.CAMERA_ONLY, the editor's chip)
-                    x = node(line[1])
+                    x, depth = node(line[1]), line[2]
                     x["icon"] = menu_rows.CAMERA_ONLY
-                    g["rows"].append(x)
+                    target_list = stack[depth - 1].setdefault("kids", []) if 0 < depth <= len(stack) else g["rows"]
+                    target_list.append(x)
+                    del stack[depth:]
                     continue
                 if line[0] == "mode":
                     mode = line[1]

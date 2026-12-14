@@ -419,13 +419,19 @@ impl App {
                         ui.spacing_mut().item_spacing.x = gap;
                         for card in chunk {
                             let is_selected = Some(card.section) == selected_slot;
+                            let upper_id = ui.make_persistent_id(("mem_card_upper", card.section));
+                            let hovered = ui.ctx().read_response(upper_id).is_some_and(|r| r.hovered());
                             let fill = if is_selected {
                                 tone::mix(tone::raised(&v), v.selection.bg_fill, 0.16)
+                            } else if hovered {
+                                tone::mix(tone::raised(&v), v.selection.bg_fill, 0.08)
                             } else {
                                 tone::raised(&v)
                             };
                             let stroke = if is_selected {
                                 egui::Stroke::new(1.5_f32, v.selection.stroke.color)
+                            } else if hovered {
+                                egui::Stroke::new(1.2_f32, tone::mix(v.widgets.hovered.bg_stroke.color, v.selection.stroke.color, 0.5))
                             } else if card.edited_count > 0 {
                                 egui::Stroke::new(1.0_f32, tone::edit(&v).gamma_multiply(0.65))
                             } else {
@@ -440,44 +446,46 @@ impl App {
                                     ui.vertical(|ui| {
                                         ui.set_width(inner_w);
                                         ui.set_max_width(inner_w);
-                                        let head_r = ui.horizontal_wrapped(|ui| {
-                                            let name_r = ui.add(egui::Label::new(RichText::new(&card.name).strong()).selectable(false).sense(egui::Sense::click()))
-                                                .on_hover_text(format!("Click to inspect {} beside Live", self.section_tooltip(card.section)));
-                                            if is_selected {
-                                                ui.label(RichText::new("● Selected").small().color(v.selection.stroke.color).strong());
+                                        let upper_resp = ui.vertical(|ui| {
+                                            ui.set_width(inner_w);
+                                            ui.set_max_width(inner_w);
+                                            ui.horizontal_wrapped(|ui| {
+                                                ui.add(egui::Label::new(RichText::new(&card.name).strong()).selectable(false));
+                                                if is_selected {
+                                                    ui.label(RichText::new("● Selected").small().color(v.selection.stroke.color).strong());
+                                                }
+                                                let diff_lbl = match card.diff_count {
+                                                    0 => "Matches Live".to_string(),
+                                                    1 => "1 change from Live".to_string(),
+                                                    n => format!("{n} changes from Live"),
+                                                };
+                                                ui.label(RichText::new(diff_lbl).small().color(tone::weak(&v)));
+                                                if card.edited_count > 0 {
+                                                    ui.label(RichText::new(format!("{EDIT_MARK} {}", card.edited_count)).small().color(tone::edit(&v)).strong());
+                                                }
+                                            });
+                                            for item in &card.items {
+                                                ui.horizontal(|ui| {
+                                                    ui.set_max_width(inner_w);
+                                                    ui.label(RichText::new(format!("{}:", item.caption)).small().color(tone::weak(&v)));
+                                                    let mut txt = RichText::new(if item.edited { format!("{EDIT_MARK} {}", item.text) } else { item.text.clone() }).small();
+                                                    if item.edited {
+                                                        txt = txt.color(tone::edit(&v)).strong();
+                                                    } else if item.differs {
+                                                        txt = txt.strong().background_color(tone::differs(&v));
+                                                    }
+                                                    ui.add(egui::Label::new(txt).truncate().selectable(false))
+                                                        .on_hover_text(format!("{}: {}", item.caption, item.text));
+                                                });
                                             }
-                                            let diff_lbl = match card.diff_count {
-                                                0 => "Matches Live".to_string(),
-                                                1 => "1 change from Live".to_string(),
-                                                n => format!("{n} changes from Live"),
-                                            };
-                                            ui.label(RichText::new(diff_lbl).small().color(tone::weak(&v)));
-                                            if card.edited_count > 0 {
-                                                ui.label(RichText::new(format!("{EDIT_MARK} {}", card.edited_count)).small().color(tone::edit(&v)).strong());
-                                            }
-                                            name_r
-                                        });
-                                        if head_r.inner.clicked() {
+                                            ui.add_space(3.0);
+                                        }).response;
+                                        let upper_hit = ui.interact(upper_resp.rect, upper_id, egui::Sense::click())
+                                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                            .on_hover_text(format!("Click to inspect {} beside Live", self.section_tooltip(card.section)));
+                                        if upper_hit.clicked() {
                                             clicked_slot = Some(card.section);
                                         }
-                                        for item in &card.items {
-                                            let item_r = ui.horizontal(|ui| {
-                                                ui.set_max_width(inner_w);
-                                                ui.label(RichText::new(format!("{}:", item.caption)).small().color(tone::weak(&v)));
-                                                let mut txt = RichText::new(if item.edited { format!("{EDIT_MARK} {}", item.text) } else { item.text.clone() }).small();
-                                                if item.edited {
-                                                    txt = txt.color(tone::edit(&v)).strong();
-                                                } else if item.differs {
-                                                    txt = txt.strong().background_color(tone::differs(&v));
-                                                }
-                                                ui.add(egui::Label::new(txt).truncate().selectable(false).sense(egui::Sense::click()))
-                                                    .on_hover_text(format!("{}: {}", item.caption, item.text))
-                                            });
-                                            if item_r.inner.clicked() {
-                                                clicked_slot = Some(card.section);
-                                            }
-                                        }
-                                        ui.add_space(3.0);
                                         ui.separator();
                                         ui.horizontal_wrapped(|ui| {
                                             let (_, recall_tip, recall_said) = self.recall_words(card.section, &every, "");

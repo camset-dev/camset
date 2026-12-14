@@ -2148,11 +2148,11 @@ mod tests {
                     // draws them, so the kit's twin (kit/tests/test_menu_rows.py's golden_shape) and the proof
                     // viewer's default tree regenerate the same lines (decision 28)
                     let laid = if app.camera_layout() {
-                        if rows.iter().all(|r| !r[0].placed()) {
+                        if tab == app.schema.camera.text.off_menu_name() || (!rows.is_empty() && rows.iter().all(|r| !r[0].placed())) {
                             // the off-menu entry: its unplaced settings flat
                             (0..rows.len()).map(|index| Line::Row { index, depth: 0 }).collect()
                         } else {
-                            let full = menu_rows::lay_out(&rows, &app.group_menu(&rows), true);
+                            let full = menu_rows::lay_out(&rows, &app.group_menu_for(&tab, &name, &rows), true);
                             // the golden captures the group's resting flush level (every opener folded), as the window
                             // opens it; the window draws the whole tree and folds it inline (`view_lines`)
                             menu_rows::page_lines(&full, &rows, &[])

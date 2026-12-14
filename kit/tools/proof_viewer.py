@@ -660,6 +660,28 @@ def menu(doc, recs, here: Path):
     return split_menus(doc, tabs, menus) if menus else tabs
 
 
+def _follow_placed_row(m, hit, row: list):
+    """Walk `hit` down existing or grown sub-rows named by `row` when writer normalization nested a placed row
+    deeper than its proof paths."""
+    if not hit or hit["id"] not in m.where:
+        return hit
+    _, hit_path, _ = m.where[hit["id"]]
+    if len(row) <= len(hit_path) or [norm(x) for x in row[:len(hit_path)]] != [norm(x) for x in hit_path]:
+        return hit
+    tail = list(row[len(hit_path):])
+    cur = hit
+    while tail:
+        label = tail[0]
+        kid = next((k for k in cur["kids"] if k["l"] == label), None)
+        if kid is None:
+            kid = next((k for k in cur["kids"] if norm(k["l"]) == norm(label)), None)
+        if kid is None:
+            break
+        cur = kid
+        tail.pop(0)
+    return m.grow(cur, tail) if tail else cur
+
+
 def tree_menu(doc, recs, here: Path, tree: dict) -> list:
     """The camera's tabs, groups and rows (the menu tree), every record hung on the row its proof went through
     (placement.grown, as the definition places it: a row in another tab where its own tab has none, the sub-rows its
@@ -691,10 +713,13 @@ def tree_menu(doc, recs, here: Path, tree: dict) -> list:
                 fams[row["id"]].setdefault(r["sub"], (r.get("so", 999), []))[1].append(r["k"])
                 row["fam"] = r["fam"]
                 continue
-        menus = paths_of(by_key[r["k"]]) if r["k"] in by_key else [r["menu"]] if isinstance(r["menu"], str) else r["menu"]
+        s = by_key.get(r["k"])
+        menus = paths_of(s) if s is not None else [r["menu"]] if isinstance(r["menu"], str) else r["menu"]
         # as the definition places it: in another tab where its own has no row, on the sub-rows its paths name where
         # the tree knows none (headings with no walk frames of their own)
-        _, hit = placement.grown(cam_tree, modes, leaves, menus, r["t"], r["cg"], r["n"])
+        m, hit = placement.grown(cam_tree, modes, leaves, menus, r["t"], r["cg"], r["n"])
+        if hit and s is not None and "row" in s and not s.get("under_option") and not option_page(r, hit):
+            hit = _follow_placed_row(m, hit, s["row"])
         g = None if hit else cam_tree.hang(r["t"], menus, r["cg"], r["n"])[1]
         if hit and option_page(r, hit):
             # on the page an option of the row opens, as the definition places it (placement.option_page: Zebra

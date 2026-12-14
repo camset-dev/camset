@@ -217,11 +217,17 @@ function foldAll(collapse) {
       if ("head" in l) {
         const k = rowFoldKey(d._where, d._group.name, l);
         if (collapse) xp.rowFolds.add(k); else xp.rowFolds.delete(k);
-      } else if ("screen" in l && (l.also || []).length) {
-        const alsoId = JSON.stringify([d._where, d._group.name, l.screen, "also"]);
-        const had = xp.screenAlso.has(alsoId);
-        if (collapse) xp.screenAlso.delete(alsoId); else xp.screenAlso.add(alsoId);
-        if (had !== xp.screenAlso.has(alsoId)) alsoChanged = true;
+      } else if ("screen" in l) {
+        const scrId = JSON.stringify([d._where, d._group.name, l.screen]);
+        const hadScr = xp.screenOpen.has(scrId);
+        if (collapse) xp.screenOpen.delete(scrId); else xp.screenOpen.add(scrId);
+        if (hadScr !== xp.screenOpen.has(scrId)) alsoChanged = true;
+        if ((l.also || []).length) {
+          const alsoId = JSON.stringify([d._where, d._group.name, l.screen, "also"]);
+          const had = xp.screenAlso.has(alsoId);
+          if (collapse) xp.screenAlso.delete(alsoId); else xp.screenAlso.add(alsoId);
+          if (had !== xp.screenAlso.has(alsoId)) alsoChanged = true;
+        }
       }
     }
     if (alsoChanged && d._body && d._body.childElementCount) {

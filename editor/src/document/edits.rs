@@ -894,9 +894,14 @@ impl App {
         }
     }
 
+    /// Resolve settings registered for `slot`, falling back to `(id, None)` for per-element edits on un-indexed arrays.
+    fn at_for<'a>(at: &'a std::collections::HashMap<Slot, Vec<usize>>, slot: &Slot) -> Option<&'a Vec<usize>> {
+        at.get(slot).or_else(|| slot.1.and_then(|_| at.get(&(slot.0, None))))
+    }
+
     /// The first lock (`locked_why`) of a setting living in `slot` of set `section`, `at` holding each slot's settings.
     fn lock_at(&self, section: usize, slot: Slot, at: &std::collections::HashMap<Slot, Vec<usize>>) -> Option<String> {
-        let s = at.get(&slot)?.iter().map(|&i| &self.schema.settings[i]).find(|s| kept_in(s, section) && self.locked(s, section))?;
+        let s = Self::at_for(at, &slot)?.iter().map(|&i| &self.schema.settings[i]).find(|s| kept_in(s, section) && self.locked(s, section))?;
         self.locked_why(s, section).map(|(w, _)| w)
     }
 
@@ -1090,7 +1095,7 @@ impl App {
     /// Whether setting `v` in `slot` of set `section` only puts a setting living there back where the camera keeps it
     /// (`put_back_value`).
     fn puts_back(&self, section: usize, slot: Slot, v: i64, at: &std::collections::HashMap<Slot, Vec<usize>>) -> bool {
-        at.get(&slot).into_iter().flatten().map(|&i| &self.schema.settings[i]).any(|s| kept_in(s, section) && self.put_back_value(s, section) == Some(v))
+        Self::at_for(at, &slot).into_iter().flatten().map(|&i| &self.schema.settings[i]).any(|s| kept_in(s, section) && self.put_back_value(s, section) == Some(v))
     }
 
     /// The rule of the setting at index `i` among the definition's settings (`CopyRule`), with the places of the copies
@@ -1433,7 +1438,7 @@ impl App {
         if let Some(d) = &self.doc {
             actions.retain(|a| match a {
                 Action::Set(si, slot, _) => {
-                    let list = at.get(slot);
+                    let list = Self::at_for(&at, slot);
                     let odd_copy = list.into_iter().flatten().map(|&i| &self.schema.settings[i])
                         .any(|s| s.copy_of.is_some() && kept_in(s, *si) && !shape_ok_for(&d.edited, *si, s));
                     if odd_copy {
@@ -1471,7 +1476,7 @@ impl App {
         }
         if !unlock_edits {
             let needs_sys = actions.iter().any(|a| match a {
-                Action::Set(0, slot, _) => at.get(slot).into_iter().flatten().map(|&i| &self.schema.settings[i])
+                Action::Set(0, slot, _) => Self::at_for(&at, slot).into_iter().flatten().map(|&i| &self.schema.settings[i])
                     .any(|s| kept_in(s, 0) && s.video_system_values.is_some()),
                 _ => false,
             });
@@ -1480,7 +1485,7 @@ impl App {
                     let mut sim = d.edited.clone();
                     for a in &actions {
                         if let Action::Set(0, (id, idx), v) = a {
-                            let is_vs = at.get(&(*id, *idx)).into_iter().flatten().map(|&i| &self.schema.settings[i])
+                            let is_vs = Self::at_for(&at, &(*id, *idx)).into_iter().flatten().map(|&i| &self.schema.settings[i])
                                 .any(|s| kept_in(s, 0) && s.video_system_values.is_some());
                             if !is_vs {
                                 if let Some(r) = sim.sections.first_mut().and_then(|s| s.get_mut(*id)) {
@@ -1506,7 +1511,7 @@ impl App {
                         } else {
                             self.lock_at(*si, *slot, &at).or_else(|| {
                                 let sys = if *si == 0 { eff_sys0.as_deref() } else { None };
-                                at.get(slot).into_iter().flatten().map(|&i| &self.schema.settings[i])
+                                Self::at_for(&at, slot).into_iter().flatten().map(|&i| &self.schema.settings[i])
                                     .filter(|s| kept_in(s, *si))
                                     .find_map(|s| s.other_system(*v, sys).map(|other| {
                                         format!("Not changed: {} is offered only with the camera set to {other}, and this file was saved with it set to {}. Choose one of the values offered.", Self::describe(s, Some(*v)), sys.unwrap_or_default())
@@ -1590,7 +1595,7 @@ impl App {
             }
             let blocked = self.doc.as_ref().and_then(|d| actions[asked..].iter().find_map(|a| {
                 let Action::Set(si, slot, _) = a else { return None };
-                let s = at.get(slot)?.iter().map(|&i| &self.schema.settings[i]).find(|s| kept_in(s, *si))?;
+                let s = Self::at_for(&at, slot)?.iter().map(|&i| &self.schema.settings[i]).find(|s| kept_in(s, *si))?;
                 let why = if !shape_ok_for(&d.edited, *si, s) {
                     Some("Its record in this file does not have the shape it was mapped with, so the editor cannot change it.".to_string())
                 } else if !unlock_edits {

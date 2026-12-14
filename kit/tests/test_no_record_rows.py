@@ -169,9 +169,11 @@ def test_the_a1s_definition_holds_rows_the_file_does_not():
         lines = mr.lay_out(rows, menu=gm)
         got = [x[1] for x in no_record(lines)]
         tops = {r[0]["row"][0] for r in rows if mr.placed(r[0])}
-        want = [m["label"] for m in sorted(gm, key=lambda m: m["order"]) if m["label"] not in tops]
+        claimed_paths = {tuple(r[0]["row"]) for r in rows if mr.placed(r[0])}
+        unclaimed = [m for m in sorted(gm, key=lambda m: m["order"])
+                     if (tuple(m["path"]) not in claimed_paths if "path" in m else m["label"] not in tops)]
+        want = [m["label"] for m in unclaimed]
         assert got == want, f"Playback > {gname}: the no-record lines are not the unclaimed menu rows"
-        assert [x[3] for x in no_record(lines)] == [m["order"] for m in sorted(gm, key=lambda m: m["order"])
-                                                    if m["label"] not in tops]
+        assert [x[3] for x in no_record(lines)] == [m["order"] for m in unclaimed]
         total += len(got)
     assert total >= 1, "the shipped definition has menu rows no setting claims (the recon found 14 in Playback)"

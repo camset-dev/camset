@@ -583,6 +583,9 @@ struct App {
     /// `fold_key` takes them): Up and Down stop on it, Enter or Space folds or shows what it holds, Left folds it and
     /// Right shows it. Any setting chosen clears it (`select`).
     item_head: Option<Vec<String>>,
+    /// A camera-only menu row (`Line::NoRecord`) currently chosen in the items column (shown with its context in
+    /// the detail panel): cleared when any setting or heading is chosen (`select`).
+    item_no_record: Option<(String, usize, i64)>,
     /// The camera's rows folded in the "As on the camera" layout, by tab, group and labels (`fold_key`). A definition
     /// starts with every opener folded (`all_fold_keys`), so each group opens as the camera's flush top rows; opening
     /// one shows its rows indented under it, in place, and takes its key out.
@@ -865,6 +868,7 @@ impl App {
             item: None,
             item_key: None,
             item_head: None,
+            item_no_record: None,
             folded: Default::default(),
             sub_focus: None,
             sub_scroll: Default::default(),

@@ -495,14 +495,14 @@ const muted = drawRow(row("k:zr", "Zoom Range", { dim: false, inactive: { text: 
 console.log(JSON.stringify({
   some: [some.classList.contains("inactive"), some.querySelector("[data-grey]").textContent, some.querySelector("[data-grey-in]") && some.querySelector("[data-grey-in]").textContent],
   all: all.classList.contains("inactive"),
-  hdmi: [hdmi.classList.contains("inactive"), hdmi.querySelector("[data-grey]").textContent, hdmi.querySelector(".under").textContent.includes("yours to do"), !!hdmi.querySelector(".under button")],
+  hdmi: [hdmi.classList.contains("inactive"), hdmi.querySelector("[data-grey]"), hdmi.querySelector(".under").textContent.includes("yours to do"), !!hdmi.querySelector(".under button")],
   older: older.classList.contains("inactive"),
   muted: [!!muted.querySelector(".under button"), muted.querySelector("[data-muted]") && muted.querySelector("[data-muted]").textContent.trim()],
 }));
 """)
     assert got["some"] == [False, "grey in S&Q", "The camera greys this out in S&Q."]
     assert got["all"] is True and got["older"] is True
-    assert got["hdmi"] == [False, "greyed with an HDMI device connected", True, True]
+    assert got["hdmi"] == [False, None, True, True]
     assert got["muted"] == [False, "Nothing to activate in this menu: the camera greys it in S&Q only."], "no Activate, and why"
 
 
@@ -2800,7 +2800,7 @@ state.compare = { b: { name: "B.DAT", model: "ILCE-1M2", saved: "today" }, base:
 const pick = cmpPicker({ sections: [[0, "Live", "Live"]], cols: [] });
 const sources = [...pick.querySelectorAll("strong")].map((s) => s.textContent.split(" ")[0]);
 const scrGroup = { name: "Focus Area", color: "#123", rows: [row("fa", "Focus Area"), row("x", "Extra")],
-  layout: [{ screen: "fa", depth: 0, panes: [], also: ["x"], also_words: "Also kept on this screen" }] };
+  layout: [{ screen: "fa", depth: 0, panes: [], also: ["x"], also_words: "Saved AF box & tracking positions" }] };
 const drawn = drawTab([scrGroup], { places: true, flat: false });
 $("content").replaceChildren(...drawn);
 xp.screenAlso.clear();
@@ -4864,6 +4864,95 @@ def test_wave4_modal_focus_503_offline_and_compare_b_presets(tmp_path):
     assert got["pageInCmp"] == "compare"
     assert "A vs B" not in got["labels"] and "Live vs Dial" in got["labels"]
     assert got["chosenCols"] == [["b", 0], ["b", 1]]
+
+
+@needs_node
+def test_ux_parity_no_record_detail_ftp_slots_wb_grid_and_nav(tmp_path):
+    """Web UI parity regressions: clickable noRecordRow (Version/NTSC/FTP), permanent page:ftp sidebar entry,
+    single-caret Saved AF box & tracking positions, ArrowRight focus to index 0, multi-slot rows, and 2D WB pad."""
+    got = run(tmp_path, LAYOUT + """
+state.file = { name: "CAMSET.DAT", model: "ILCE-1M2", model_words: "Alpha 1 II", firmware: "4.00", video_system: "NTSC", edits: 0 };
+state.ftp = null;
+state.tabs = ["Setup", "Exposure/Color"];
+state.tab_info = [{ name: "Setup", count: 1, edited: 0, color: "#909090" }, { name: "Exposure/Color", count: 2, edited: 0, color: "#c09040" }];
+pageDrawSide();
+const ftpNavVisible = !!$("side").querySelector('[data-ctl="page:ftp"]');
+
+// 1. Clickable noRecordRow for Version & FTP -> Open FTP Settings
+const verRow = noRecordRow({ no_record: "Version", depth: 0 });
+const ftpNoRec = noRecordRow({ no_record: "FTP Transfer Func.", depth: 0 });
+verRow.querySelector(".name").click();
+const verDetailShown = !verRow.querySelector(".detail").hidden && verRow.querySelector(".detail").textContent.includes("4.00");
+ftpNoRec.querySelector(".name").click();
+ftpNoRec.querySelector(".detail button").click();
+const ftpPageOpened = view.page === "ftp";
+view.page = "tab";
+
+// 2. screenBlock folded by default & single caret on Saved AF box & tracking positions
+const scrGroup = { name: "Focus Area", color: "#aa55c7",
+  rows: [row("fa", "Focus Area"), row("x", "Extra")],
+  layout: [{ screen: "fa", depth: 0, panes: [], also: ["x"], also_words: "Saved AF box & tracking positions" }] };
+xp.screenOpen.clear();
+xp.screenAlso.clear();
+const scrDom = drawGroups([scrGroup], "tab:Focus", false)[0];
+const scrBodyBefore = scrDom.querySelector(".grid");
+const foldedByDefault = !scrBodyBefore.querySelector("[data-also]");
+scrBodyBefore.querySelector(".caret-btn").click();
+const alsoHeadName = scrDom.querySelector('[data-also] .name').textContent;
+const singleCaretClean = alsoHeadName.startsWith("Saved AF box");
+
+// 3. ArrowRight on group summary focuses index 0 (including .rowhead)
+const headGroup = { name: "Shutter/Silent", color: "#c04040",
+  rows: [row("k:s1", "Auto Pixel Mapping")],
+  layout: [{ head: "Target Function Settings", depth: 0, path: ["Target Function Settings"] }, { key: "k:s1", depth: 1 }] };
+const headDom = drawGroups([headGroup], "tab:Shooting", false)[0];
+headDom.open = false;
+headDom.querySelector(":scope > summary").dispatchEvent({ type: "keydown", key: "ArrowRight", preventDefault() {} });
+const focusIndex0 = document.activeElement && document.activeElement.textContent.trim();
+
+// 4. Multi-slot array row dispatches { index, value } and renders preset_slots / orientations
+const slotRow = row("global:0x0c05", "Recall Custom hold: ISO AUTO Minimum", {
+  kind: "slots", editable: true, label: "3 slots",
+  options: [[5, "ISO 100", true, ""], [8, "ISO 200", true, ""]],
+  slots: [
+    { index: 0, label: "Custom hold 1", value: 5, value_label: "ISO 100", original: 5, original_label: "ISO 100", changed: false },
+    { index: 1, label: "Custom hold 2", value: 8, value_label: "ISO 200", original: 5, original_label: "ISO 100", changed: true },
+  ],
+  preset_slots: [{ slot: 1, status: "Registered", lens: "FE 50mm F1.2 GM", serial: "123", focal_length: "50 mm", focus_pos: "100", zoom_pos: "0" }],
+  orientations: [{ name: "Focus Area memory", h: "Wide", up: "Spot", down: "Zone", current: true }],
+});
+const slotDom = drawRow(slotRow);
+const slotSelects = slotDom.querySelectorAll(".slot-list select");
+const presetTableOk = slotDom.textContent.includes("FE 50mm F1.2 GM") && slotDom.textContent.includes("Vertical (Grip Up)");
+
+// 5. 2D WB Fine-Tune Grid Pad in sub-choices
+const wbRow = row("global:0x0367", "White Balance", {
+  subs: {
+    now: "Daylight",
+    options: ["Daylight"],
+    rows: [
+      row("global:0x0c4f", "WB fine-tune A-B (Daylight)", { kind: "range", lo: -7000, hi: 7000, step: 500, value: 1000, editable: true, option: "Daylight" }),
+      row("global:0x0edf", "WB fine-tune G-M (Daylight)", { kind: "range", lo: -7000, hi: 7000, step: 250, value: -500, editable: true, option: "Daylight" }),
+    ],
+  },
+});
+const wbDom = drawRow(wbRow);
+const hasWbCanvas = !!wbDom.querySelector(".wb-pad-box canvas.wb-canvas");
+const wbBadge = wbDom.querySelector(".wb-pad-head").textContent;
+
+console.log(JSON.stringify({ ftpNavVisible, verDetailShown, ftpPageOpened, foldedByDefault, singleCaretClean, focusIndex0, slotCount: slotSelects.length, presetTableOk, hasWbCanvas, wbBadge }));
+""")
+    assert got["ftpNavVisible"] is True
+    assert got["verDetailShown"] is True
+    assert got["ftpPageOpened"] is True
+    assert got["foldedByDefault"] is True
+    assert got["singleCaretClean"] is True
+    assert got["focusIndex0"] == "Target Function Settings"
+    assert got["slotCount"] == 2
+    assert got["presetTableOk"] is True
+    assert got["hasWbCanvas"] is True
+    assert "(A1, M0.5)" in got["wbBadge"]
+
 
 
 

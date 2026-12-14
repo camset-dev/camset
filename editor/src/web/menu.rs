@@ -229,7 +229,7 @@ impl App {
         let mut layout = None;
         let mut memories_banner = None;
         if camera && with_layout {
-            let lines = self.view_lines(&rows);
+            let lines = self.view_lines(tab, name, &rows);
             let has_memory_opener = lines.iter().any(|l| match l {
                 Line::NoRecord { label, .. } => self.is_memory_register_label(label),
                 Line::Row { index, .. } => rows.get(*index).and_then(|r| r.first()).is_some_and(|s| s.row.len() == 1 && self.is_memory_register_label(&s.row[0])),
@@ -300,7 +300,7 @@ impl App {
                     let pp: Vec<Setting> = rows.into_iter().flatten().collect();
                     self.web_family(target, menu, &name, &pp)
                 } else {
-                    let grp_tab = rows.first().map(|r| self.layout_tab(&r[0]).to_string()).unwrap_or_default();
+                    let grp_tab = rows.first().map(|r| self.layout_tab(&r[0]).to_string()).unwrap_or_else(|| tab.to_string());
                     self.web_normal_group(target, menu, &name, rows, &grp_tab, camera, true)
                 };
                 g["menu_tab"] = json!(tab);
@@ -338,6 +338,7 @@ impl App {
         let groups: Vec<Value> = tabs
             .into_iter()
             .flat_map(|t| self.web_tab_groups_vec(target, menu, &t))
+            .filter(|g| g["family"] == true || g["rows"].as_array().is_some_and(|r| !r.is_empty()))
             .collect();
         json!({ "groups": groups, "editable": self.editable(), "places": self.places(), "flat": self.prefs.flat_list })
     }
@@ -856,6 +857,81 @@ impl App {
                         row["option_grey"] = Value::Object(og);
                     }
                 }
+            } else if non_scalar {
+                let cur_rec = doc.edited.sections.get(target).and_then(|sec| sec.get(s.id));
+                let orig_rec = doc.original.sections.get(target).and_then(|sec| sec.get(s.id));
+                if s.row.first().map(String::as_str) == Some("Preset Focus/Zoom") {
+                    if let Some(rec) = cur_rec.filter(|r| r.count > 1) {
+                        row["preset_slots"] = self.web_preset_focus_zoom_slots(doc, target, rec.count as usize);
+                    }
+                }
+                if let Some(rec) = cur_rec.filter(|r| r.count > 1 && matches!(r.elem_size, 1 | 2 | 4 | 8)) {
+                    let count = rec.count as usize;
+                    let is_hold4 = count == 4 && s.name.starts_with("Recall Custom hold");
+                    let slot_indices: Vec<usize> = if is_hold4 && !self.expert_tech_details() {
+                        (0..3).collect()
+                    } else {
+                        (0..count).collect()
+                    };
+                    let offered = if s.values.len() >= 2 { self.offered_values(s, target) } else { Vec::new() };
+                    let raw_bounds = if offered.len() < 2 && self.prefs.expert && self.allow_raw_edits {
+                        web_elem_bounds(rec.elem_size)
+                    } else {
+                        None
+                    };
+                    let range = if s.prefers_named_values() { None } else { s.range.or(raw_bounds).filter(|(lo, hi)| lo <= hi) };
+                    let can_edit_slots = editable && shapes && (offered.len() >= 2 || range.is_some());
+                    let label = |v: i64, l: String| if self.show_raw { format!("{l}  [{v}]") } else { l };
+                    let seen = |v: i64| if s.never_offered(v).is_some() { Value::Null } else { json!(s.established(v)) };
+                    let slots: Vec<Value> = slot_indices.iter().map(|&i| {
+                        let cur_i = rec.elem(i);
+                        let orig_i = orig_rec.and_then(|r| r.elem(i));
+                        let slot_label = if is_hold4 {
+                            match i {
+                                0..=2 => format!("Custom hold {}", i + 1),
+                                _ => "Registration working copy".to_string(),
+                            }
+                        } else if s.row.first().map(String::as_str) == Some("Preset Focus/Zoom") {
+                            format!("Preset {}", i + 1)
+                        } else {
+                            format!("Slot {}", i + 1)
+                        };
+                        json!({
+                            "index": i,
+                            "label": slot_label,
+                            "value": cur_i,
+                            "value_label": Self::describe(s, cur_i),
+                            "original": orig_i,
+                            "original_label": Self::describe(s, orig_i),
+                            "changed": cur_i != orig_i,
+                        })
+                    }).collect();
+                    row["kind"] = json!("slots");
+                    row["slots"] = json!(slots);
+                    row["editable"] = json!(can_edit_slots);
+                    if offered.len() >= 2 {
+                        let mut options: Vec<Value> = offered.iter().map(|(v, l)| json!([v, label(*v, l.clone()), seen(*v), self.web_option_help(s, *v)])).collect();
+                        for &i in &slot_indices {
+                            if let Some(v) = rec.elem(i).filter(|v| !offered.iter().any(|(o, _)| o == v)) {
+                                if !options.iter().any(|o| o[0] == json!(v)) {
+                                    options.push(json!([v, label(v, Self::describe(s, Some(v))), seen(v), self.web_option_help(s, v)]));
+                                }
+                            }
+                        }
+                        row["options"] = json!(options);
+                    } else if let Some((lo, hi)) = range {
+                        row["lo"] = json!(lo);
+                        row["hi"] = json!(hi);
+                        row["step"] = json!(s.step.unwrap_or(1).max(1));
+                        row["unit"] = json!(s.unit);
+                        if let Some(a) = s.shown_as.filter(|a| a.divide > 0) {
+                            row["shown_as"] = json!({ "divide": a.divide, "decimals": a.decimals });
+                        }
+                    }
+                } else {
+                    row["kind"] = json!("fixed");
+                    row["editable"] = json!(false);
+                }
             } else {
                 row["kind"] = json!("fixed");
                 row["editable"] = json!(false);
@@ -866,6 +942,12 @@ impl App {
             // a value of another video system than the file's, edited or not, as the window's detail panel says it
             if let Some(why) = cur.and_then(|v| self.other_system_words(s, v, target)) {
                 row["warn"] = json!(match row["warn"].as_str() { Some(w) => format!("{w}. {why}"), None => why });
+            }
+        }
+        if s.row.first().map(String::as_str) == Some("Focus Area") {
+            let orients = self.web_focus_area_orientations(doc, target, s);
+            if !orients.as_array().is_some_and(Vec::is_empty) {
+                row["orientations"] = orients;
             }
         }
         let lines = self.active_grey_rules(s, target, now);
@@ -1104,6 +1186,56 @@ impl App {
                 return refuse(self, 409, &why);
             }
             shown = text;
+        } else if let Some(idx_u64) = body["index"].as_u64() {
+            let Some(v) = body["value"].as_i64() else { return refuse(self, 400, "No value given.") };
+            if s.scalar || s.index.is_some() || s.text.is_some() {
+                return refuse(self, 409, "This setting cannot be changed by slot index.");
+            }
+            let Some(rec) = self.doc.as_ref().and_then(|d| d.edited.sections.get(target)).and_then(|sec| sec.get(s.id)) else {
+                return refuse(self, 409, "This setting's record is missing in this file.");
+            };
+            if idx_u64 >= rec.count as u64 || !matches!(rec.elem_size, 1 | 2 | 4 | 8) {
+                return refuse(self, 400, "Invalid slot index.");
+            }
+            let is_hold4 = rec.count == 4 && s.name.starts_with("Recall Custom hold");
+            if is_hold4 && !self.expert_tech_details() && idx_u64 >= 3 {
+                return refuse(self, 409, "That slot is available in Expert mode only.");
+            }
+            let cur_i = rec.elem(idx_u64 as usize);
+            if Some(v) != cur_i {
+                if let Some(why) = self.other_system_words(s, v, target) {
+                    return refuse(self, 400, &format!("Not changed: {why} Choose one of the values offered."));
+                }
+            }
+            let raw_bounds = if s.values.len() < 2 && self.prefs.expert && self.allow_raw_edits {
+                web_elem_bounds(rec.elem_size)
+            } else {
+                None
+            };
+            let range = if s.prefers_named_values() { None } else { s.range.or(raw_bounds).filter(|(lo, hi)| lo <= hi) };
+            let ok = match range {
+                Some((lo, hi)) => (lo..=hi).contains(&v) && (v as i128 - lo as i128).rem_euclid(s.step.unwrap_or(1).max(1) as i128) == 0,
+                None => self.offered_values(s, target).iter().any(|(o, _)| *o == v) || Some(v) == cur_i,
+            };
+            if !ok {
+                return refuse(self, 400, "Not a value this setting offers.");
+            }
+            let acts = vec![Action::Set(target, (s.id, Some(idx_u64 as u16)), v)];
+            let why = match self.web_untick(&acts, body) {
+                Ok(None) => self.apply(acts),
+                Ok(Some((ask, like_camera))) => {
+                    if like_camera {
+                        also = ask.keys.clone();
+                    }
+                    self.apply_untick(acts, &ask, like_camera)
+                }
+                Err(Ok(ask)) => return WebReply::json(json!({ "ask": ask, "row": self.web_row_in(target, menu, &linked), "value": cur_i })),
+                Err(Err(why)) => return refuse(self, 409, &why),
+            };
+            if let Some(why) = why {
+                return refuse(self, 409, &why);
+            }
+            shown = format!("slot {} = {}", idx_u64 + 1, Self::describe(s, Some(v)));
         } else {
             let Some(v) = body["value"].as_i64() else { return refuse(self, 400, "No value given.") };
             if !s.scalar || cur.is_none() || s.text.is_some() {
@@ -1412,5 +1544,99 @@ impl App {
         json!({ "name": title, "family": true, "tab": tab, "color": css_color(tab_color(&self.schema.camera, tab)),
             "note": format!("{}Values the camera never produces are not offered.", self.family_note(pp)),
             "params": params, "profiles": profiles, "cells": cells, "rows": rows })
+    }
+
+    fn web_preset_focus_zoom_slots(&self, doc: &Doc, target: usize, count: usize) -> Value {
+        let siblings: Vec<&Setting> = self.schema.settings.iter()
+            .filter(|x| x.row.first().map(String::as_str) == Some("Preset Focus/Zoom") && (self.expert_tech_details() || !x.expert))
+            .collect();
+        let find_sib = |needle: &str| -> Option<&camset::Record> {
+            let sec = doc.edited.sections.get(target)?;
+            siblings.iter()
+                .find(|x| x.name.rsplit(": ").next() == Some(needle))
+                .and_then(|x| sec.get(x.id))
+        };
+        let reg_rec = find_sib("slot registered");
+        let name_rec = find_sib("lens name");
+        let ser_rec = find_sib("lens serial number");
+        let fl_mm_rec = find_sib("focal length (mm)");
+        let fl_x10_rec = find_sib("focal length x 10");
+        let fl_div_rec = find_sib("focal length divisor");
+        let focus_rec = find_sib("focus position");
+        let nfocus_rec = find_sib("normalized focus position");
+        let nzoom_rec = find_sib("normalized zoom position");
+        json!((0..count).map(|slot| {
+            let status = match reg_rec.and_then(|r| r.elem(slot)) {
+                Some(0) => "Empty".to_string(),
+                Some(1) => "Registered".to_string(),
+                Some(v) => format!("Registered ({v})"),
+                None => "—".to_string(),
+            };
+            let lens = name_rec.and_then(|r| r.slot_text(slot)).unwrap_or_else(|| "—".into());
+            let serial = ser_rec.and_then(|r| r.slot_text(slot)).unwrap_or_else(|| "—".into());
+            let fl = match (fl_x10_rec.and_then(|r| r.elem(slot)), fl_div_rec.and_then(|r| r.elem(slot)), fl_mm_rec.and_then(|r| r.elem(slot))) {
+                (Some(x10), Some(div), _) if div > 0 && x10 != 0 => format!("{:.1} mm", (x10 as f64) / (div as f64)),
+                (_, _, Some(mm)) if mm > 0 => format!("{mm} mm"),
+                _ => "—".into(),
+            };
+            let fpos = match (focus_rec.and_then(|r| r.elem(slot)), nfocus_rec.and_then(|r| r.elem(slot))) {
+                (Some(raw), Some(norm)) => format!("{raw} ({norm})"),
+                (Some(v), None) | (None, Some(v)) => v.to_string(),
+                (None, None) => "—".into(),
+            };
+            let zpos = nzoom_rec.and_then(|r| r.elem(slot)).map(|v| v.to_string()).unwrap_or_else(|| "—".into());
+            json!({
+                "slot": slot + 1,
+                "status": status,
+                "lens": lens,
+                "serial": serial,
+                "focal_length": fl,
+                "focus_pos": fpos,
+                "zoom_pos": zpos,
+            })
+        }).collect::<Vec<_>>())
+    }
+
+    fn web_focus_area_orientations(&self, doc: &Doc, target: usize, s: &Setting) -> Value {
+        let mut rows: Vec<(String, [Option<&Setting>; 3])> = Vec::new();
+        for x in &self.schema.settings {
+            if x.row.first().map(String::as_str) != Some("Focus Area") || !kept_in(x, target) {
+                continue;
+            }
+            if !self.expert_tech_details() && x.expert {
+                continue;
+            }
+            let Some((base, col)) = crate::pages::detail::focus_orientation_slot(&x.name) else { continue };
+            if let Some(entry) = rows.iter_mut().find(|(b, _)| b == &base) {
+                if entry.1[col].is_none() {
+                    entry.1[col] = Some(x);
+                }
+            } else {
+                let mut cols = [None, None, None];
+                cols[col] = Some(x);
+                rows.push((base, cols));
+            }
+        }
+        rows.retain(|(_, cols)| cols.iter().filter(|c| c.is_some()).count() >= 2);
+        json!(rows.into_iter().map(|(base, cols)| {
+            let cell = |opt: Option<&Setting>| opt.map(|x| Self::describe(x, doc.value(target, x.slot())));
+            json!({
+                "name": base,
+                "h": cell(cols[0]),
+                "up": cell(cols[1]),
+                "down": cell(cols[2]),
+                "current": cols.iter().flatten().any(|x| x.key == s.key),
+            })
+        }).collect::<Vec<_>>())
+    }
+}
+
+fn web_elem_bounds(elem_size: u16) -> Option<(i64, i64)> {
+    match elem_size {
+        1 => Some((i8::MIN as i64, u8::MAX as i64)),
+        2 => Some((i16::MIN as i64, u16::MAX as i64)),
+        4 => Some((i32::MIN as i64, u32::MAX as i64)),
+        8 => Some((i32::MIN as i64, i32::MAX as i64)),
+        _ => None,
     }
 }

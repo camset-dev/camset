@@ -459,6 +459,7 @@ impl App {
                 "model": d.edited.model(),
                 "model_words": self.camset_model_words(&d.edited),
                 "firmware": self.schema.layout(&d.signature).map(|l| l.firmware.clone()),
+                "video_system": d.edited.video_system().and_then(|(_, s)| s),
                 "badge": badge,
                 // the definition the file is read with: model, firmware, built-in or yours (and how it was picked)
                 "definition": self.definition_words().map(|(text, tip)| json!({ "text": text, "tip": tip, "model": self.schema.model, "firmware": self.schema.firmware(),

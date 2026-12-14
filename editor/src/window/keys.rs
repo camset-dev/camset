@@ -196,7 +196,7 @@ impl App {
             let can_detail = if is_all {
                 self.all_head.is_none() && self.item.is_some()
             } else {
-                !in_family && self.item_head.is_none() && self.item.is_some()
+                !in_family && self.item_head.is_none() && (self.item.is_some() || self.item_no_record.is_some())
             };
             let kind = self.detail_sub_kind.get();
             let has_sub = can_detail && kind != DetailSubKind::None;
@@ -443,7 +443,7 @@ impl App {
                     self.item_strip = None;
                     self.items_has_grid_row.set(false);
                 }
-                Focus::Items if !in_family && self.item_head.is_none() && self.item.is_some() => {
+                Focus::Items if !in_family && self.item_head.is_none() && (self.item.is_some() || self.item_no_record.is_some()) => {
                     self.focus = Focus::Detail;
                     self.item_strip = None;
                     self.items_has_grid_row.set(false);

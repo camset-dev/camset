@@ -1,0 +1,107 @@
+"""Permanent UX, menu placement, and definition integrity invariants across all shipped definitions."""
+from pathlib import Path
+import sys
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from camkit import ROOT, definitions  # noqa: E402
+
+DEF_DIR = ROOT / "editor" / "definitions"
+ALL_DEFS = sorted(DEF_DIR.glob("*.json"))
+BIONZ_XR_TABS = ["Shooting", "Exposure/Color", "Focus", "Playback", "Network", "Setup"]
+BIONZ_XR_COLORS = {
+    "Shooting": [202, 12, 53],
+    "Exposure/Color": [214, 34, 158],
+    "Focus": [160, 28, 239],
+    "Playback": [8, 120, 249],
+    "Network": [23, 165, 53],
+    "Setup": [186, 150, 8],
+}
+
+
+@pytest.mark.parametrize("def_path", ALL_DEFS, ids=[p.stem for p in ALL_DEFS])
+def test_definition_tab_colors_and_menu_structure(def_path: Path):
+    """Every shipped definition has valid RGB tab colors (including purple Focus on BIONZ XR bodies),
+    valid menu entries with well-formed nested paths, and no unverified internal tile_keys bypass."""
+    doc = definitions.load_public(def_path.stem)
+    cam = doc.get("camera") or {}
+    tab_colors = cam.get("tab_colors") or {}
+    assert tab_colors, f"{def_path.stem}: missing tab_colors"
+    for tab, color in tab_colors.items():
+        assert isinstance(color, list) and len(color) == 3 and all(isinstance(c, int) and 0 <= c <= 255 for c in color), (
+            f"{def_path.stem}: invalid tab_color {color!r} for {tab!r}"
+        )
+    if (doc.get("tabs") or [])[:6] == BIONZ_XR_TABS:
+        for tab, want in BIONZ_XR_COLORS.items():
+            assert tab_colors.get(tab) == want, (
+                f"{def_path.stem}: tab {tab!r} expected {want}, got {tab_colors.get(tab)!r}"
+            )
+
+    for entry in doc.get("menu") or []:
+        assert isinstance(entry.get("tab"), str) and entry["tab"], f"{def_path.stem}: bad menu tab {entry!r}"
+        assert isinstance(entry.get("group"), str) and entry["group"], f"{def_path.stem}: bad menu group {entry!r}"
+        assert isinstance(entry.get("label"), str) and entry["label"], f"{def_path.stem}: bad menu label {entry!r}"
+        if "path" in entry:
+            path = entry["path"]
+            assert isinstance(path, list) and len(path) >= 2, f"{def_path.stem}: bad path {entry!r}"
+
+    is_draft = (doc.get("provenance") or {}).get("evidence_tier") == "unverified"
+    if is_draft:
+        for s in doc.get("settings") or []:
+            name = s.get("name", "")
+            if name.startswith("Recall Custom hold:") or "remembered" in name or "working copy" in name:
+                assert s.get("expert") is True, (
+                    f"{def_path.stem}: unverified internal companion {s['key']} ({name!r}) escaped expert mode"
+                )
+
+
+def test_a1_ii_reported_ux_and_mapping_fixes_hold():
+    """Verify the specific Sony a1 II (ILCE-1M2 fw 4.00) fixes stay intact across regenerations."""
+    doc = definitions.load_public("ILCE-1M2_fw4.00")
+    by_key = {s["key"]: s for s in doc["settings"]}
+
+    # Enlarge Menu Scrn: own toggle under Accessibility, never hijacking Enlarge Screen
+    enlarge = next(s for s in doc["settings"] if s["name"] == "Enlarge Menu Scrn")
+    assert enlarge.get("row") == ["Enlarge Screen", "Enlarge Menu Scrn"]
+
+    # Var. Shutter under Anti-flicker Set. & Target Function Settings submenu children
+    assert any(s.get("row") == ["Anti-flicker Set.", "Var. Shutter"] for s in doc["settings"])
+    tfs_children = [s for s in doc["settings"] if (s.get("row") or [])[:2] == ["Silent Mode Settings", "Target Function Settings"]]
+    assert len(tfs_children) == 3
+    assert any("Auto Pixel Mapping" in s["name"] for s in tfs_children)
+
+    # Zoom Range editable setting under Shooting > Zoom
+    zoom = next(s for s in doc["settings"] if s["name"] == "Zoom Range")
+    assert zoom.get("row") == ["Zoom Range"] and len(zoom.get("values") or []) >= 2
+
+    # ISO AUTO Min canonical naming + ISO 50 in values + ISO 64 marked held=True in not_offered
+    iso_min = by_key["global:0x0dfa"]
+    assert iso_min["name"] == "ISO AUTO Minimum"
+    labels = {v: lbl for v, lbl in iso_min.get("values") or []}
+    assert "ISO 50" in labels.values()
+    assert any(
+        n.get("held") and n.get("label") != "(empty)" and labels.get(n.get("value")) == "ISO 64"
+        for n in iso_min.get("not_offered") or []
+    )
+
+    # ISO AUTO Min. SS offers exact shutter speeds AND automatic speed sub-choice
+    iso_ss = by_key["global:0x0336"]
+    ss_labels = [lbl for _, lbl in iso_ss.get("values") or []]
+    assert "Automatic (Slower to Faster)" in ss_labels and "1/8000" in ss_labels and len(ss_labels) > 15
+    assert by_key["global:0x04d2"].get("under_option") == "Automatic (Slower to Faster)"
+
+    # Preset Focus/Zoom has 6-slot records
+    pfz = [s for s in doc["settings"] if (s.get("row") or [])[:1] == ["Preset Focus/Zoom"]]
+    assert pfz and all(s.get("count") == 6 for s in pfz)
+
+    # 0-record groups / camera-only menu items present
+    menu_entries = {(m["tab"], m["group"], m["label"]): m for m in doc.get("menu") or []}
+    assert ("Shooting", "File", "Copyright Info") in menu_entries
+    assert ("Setup", "Area/Date", "Language") in menu_entries
+    assert ("Setup", "Area/Date", "NTSC/PAL Selector") in menu_entries
+    assert ("Network", "FTP Transfer", "FTP Transfer Func.") in menu_entries
+    sc = menu_entries.get(("Setup", "Setup Option", "Sensor Cleaning"))
+    assert sc and sc.get("path") == ["Anti-dust Function", "Sensor Cleaning"]
+    assert ("Setup", "Setup Option", "Version") in menu_entries
+    assert ("Setup", "Setup Option", "Display Serial Number") in menu_entries

@@ -1070,15 +1070,16 @@ impl Setting {
         None
     }
 
-    /// Why the camera's menus never offer `v`, when the definition says so (`not_offered`) and the camera does not write
-    /// it itself all the same (a `held` value, the factory one, stays offered).
+    /// Why the camera's menus never offer `v`, when the definition says so (`not_offered`) and it is not
+    /// a `held` factory/empty value (`held` values are accepted by the camera in existing files).
     pub fn never_offered(&self, v: i64) -> Option<&NotOffered> {
         self.not_offered.iter().find(|n| n.value == v && !n.held)
     }
 
-    /// Whether `v` is one the editor offers when the person asks for every value: any but one the menus never offer.
+    /// Whether `v` is one the editor offers when the person asks for every value: any but one the menus never offer,
+    /// or a reset-only factory sentinel (`held` with label != `"(empty)"`), which is shown only when currently held.
     pub fn offerable(&self, v: i64) -> bool {
-        self.never_offered(v).is_none()
+        !self.not_offered.iter().any(|n| n.value == v && (!n.held || n.label != "(empty)"))
     }
 
     /// The (value, label) pairs to offer: those a proof established (`established`), or all of them when `all` is set;
@@ -1106,4 +1107,6 @@ pub struct MenuRow {
     pub group: String,
     pub label: String,
     pub order: i64,
+    #[serde(default)]
+    pub path: Vec<String>,
 }

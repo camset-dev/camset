@@ -300,11 +300,12 @@ def golden_shape(doc, expert: bool = False, in_menu: str | None = None, mode: st
             if fam:
                 groups.append({"group": name, "family": True, "keys": [x["key"] for x in rows[0]]})
                 continue
-            # the group's camera menu rows as the editor's golden writer takes them (App::group_menu): the
-            # definition's "menu" by the first placed row's camera tab and group; a group with no placed row has none
+            # the group's camera menu rows as the editor's golden writer takes them (App::group_menu_for): the
+            # definition's "menu" by the first placed row's camera tab and group, or (entry, name) for 0-record groups
             first = next((r[0] for r in rows if mr.placed(r[0])), None)
             gm = [m for m in doc.get("menu") or []
-                  if first is not None and m.get("tab") == mr.camera_tab(first) and m.get("group") == mr.camera_group(first)]
+                  if m.get("tab") == (mr.camera_tab(first) if first is not None else entry)
+                  and m.get("group") == (mr.camera_group(first) if first is not None else name)]
             # the no_record line keeps its label and depth, not the twin's `at` (the menu row's order lives in the
             # definition's array; the editor's golden holds no more, editor/src/pages/menu.rs golden_entries)
             full = mr.lay_out(rows, menu=gm)

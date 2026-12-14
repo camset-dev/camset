@@ -606,7 +606,7 @@ mod menus_window_tests {
         let groups = app.tab_groups("Shooting");
         let (_, family, rows) = groups.iter().find(|(n, _, _)| n == "Shooting Mode").expect("Shooting Mode group");
         assert!(!family);
-        let lines = app.view_lines(rows);
+        let lines = app.view_lines("Shooting", "Shooting Mode", rows);
         let start = lines.iter().position(|l| matches!(l, Line::Heading { label, .. } if label == "Reg. Custom Shoot Set"))
             .expect("Reg. Custom Shoot Set heading");
         let def_names: Vec<String> = rows.iter().map(|r| app.def_of(&r[0]).name.clone()).collect();
@@ -2391,7 +2391,7 @@ mod menus_window_tests {
 
         let (ck_tab, ck_group, ck_fold_id, ck_surf_count) = app.schema.tabs.iter().find_map(|t| {
             app.tab_groups(t).into_iter().filter(|(_, fam, _)| !*fam).find_map(|(g, _, rows)| {
-                let lines = app.view_lines(&rows);
+                let lines = app.view_lines(t, &g, &rows);
                 crate::pages::customize::cross_mode_matrix(&app, &lines, &rows)?;
                 lines.iter().enumerate().find_map(|(li, l)| {
                     let Line::Heading { path, at, .. } = l else { return None };
@@ -2527,7 +2527,7 @@ mod menus_window_tests {
         // Fn Menu: Fn set strip + 2D FnTile grid navigation.
         let (fn_tab, fn_group, fn_fold_id) = app.schema.tabs.iter().find_map(|t| {
             app.tab_groups(t).into_iter().filter(|(_, fam, _)| !*fam).find_map(|(g, _, rows)| {
-                let lines = app.view_lines(&rows);
+                let lines = app.view_lines(t, &g, &rows);
                 lines.iter().enumerate().find_map(|(li, l)| {
                     let Line::Heading { path, at, .. } = l else { return None };
                     let (_, grid) = crate::pages::customize::fn_menu_grid(&lines, &rows, li)?;

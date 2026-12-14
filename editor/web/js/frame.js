@@ -113,7 +113,7 @@ function resetPageDisplayDefaults() {
  *  or its definition does not have (another camera's file opened meanwhile) given up for Main, so it is not asked
  *  for, and refused, at every poll. */
 function keepViewValid(s) {
-  if (view.page === "ftp" && !s.ftp) view.page = "main";
+  if (view.page === "ftp" && !s.ftp && !s.file) view.page = "main";
   if (!s.file && !(s.compare && s.compare.b && view.mode === "compare") && s.ftp) {
     view.page = "ftp";
     view.mode = "edit";
@@ -559,11 +559,11 @@ function drawSide() {
     color: e.color || (e.key === "main" ? "var(--main-mark)" : null), on: cmp.entry === e.key, onclick: pickEntry(e.key),
     edited: e.differ, title: e.title || undefined, badgeTitle: "rows that differ between the columns", ctl: "entry:" + e.key }));
   const hideMenuSel = compare && cmpHasMode() && (s.menus || []).length >= 2;
-  const ftpEntry = s.ftp ? item({
+  const ftpEntry = (s.file || s.ftp) ? item({
     label: plain("📡 FTP Settings"),
     on: showing("ftp"),
     onclick: go("ftp"),
-    edited: s.ftp.edits || 0,
+    edited: (s.ftp && s.ftp.edits) || 0,
     badgeTitle: "edited FTP settings fields",
     title: "Edit encrypted FTP transfer settings (FTPSET.DAT)",
     ctl: "page:ftp",

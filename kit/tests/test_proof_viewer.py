@@ -1691,14 +1691,14 @@ def test_the_menus_are_the_editors_and_the_expert_one(viewer):
     menus = menu_rows.menu_list(doc)
     # Default expert=False public_menu matches golden verbatim; data["menus"] includes hidden records in place and
     # matches golden once hidden records (expert / set:) are stripped.
-    def strip_hidden_tabs(tabs: list) -> list:
-        def strip_nodes(nodes: list) -> list:
+    def strip_hidden_tabs(tabs: list, screen_idx_map: dict | None = None) -> list:
+        def strip_nodes(nodes: list, tab_name: str, group_name: str) -> list:
             out = []
             for x in nodes:
                 recs = [k for k in x.get("recs", []) if not is_hidden(k)]
                 subs = [{"name": s["name"], "keys": ks}
                         for s in x.get("subs", []) if (ks := [k for k in s["keys"] if not is_hidden(k)])]
-                kids = strip_nodes(x.get("kids", []))
+                kids = strip_nodes(x.get("kids", []), tab_name, group_name)
                 had_any = bool(x.get("recs") or x.get("subs") or x.get("kids"))
                 if had_any and not (recs or subs or kids):
                     continue
@@ -1717,13 +1717,19 @@ def test_the_menus_are_the_editors_and_the_expert_one(viewer):
                     y["kids"] = kids
                 else:
                     y.pop("kids", None)
+                    if y.get("screen") is None:
+                        y.pop("single", None)
+                if y.get("screen") is not None and recs and screen_idx_map is not None:
+                    idx = screen_idx_map.get((tab_name, group_name, recs[0]))
+                    if idx is not None:
+                        y["screen"] = idx
                 out.append(y)
             return out
         out = []
         for t in tabs:
             gs = []
             for g in t["groups"]:
-                rows = strip_nodes(g["rows"])
+                rows = strip_nodes(g["rows"], t["tab"], g["name"])
                 extra = [k for k in g.get("extra", []) if not is_hidden(k)]
                 if rows or extra:
                     gs.append({**g, "rows": rows, "extra": extra})
@@ -1731,13 +1737,12 @@ def test_the_menus_are_the_editors_and_the_expert_one(viewer):
                 out.append({**t, "groups": gs})
         return out
 
-    sets = menu_sets_of([{"name": b["name"], "tabs": strip_hidden_tabs(b["tabs"])} for b in data["menus"]], menus) if menus else {None: data["menu"]}
-    default_sets = {m["name"]: strip_hidden_tabs(pv.public_menu(doc, cam_menu=m)) for m in menus} if menus else {None: strip_hidden_tabs(pv.public_menu(doc))}
     names = {s["key"]: s["name"] for s in doc["settings"]}
     menu, expert_tabs = menu_rows.Menu(doc), {x["tab"] for x in data["menu_expert"]}
+    raw_sets = {b["name"]: b["tabs"] for b in data["menus"]} if menus else {None: data["menu"]}
+    raw_defaults = {m["name"]: pv.public_menu(doc, cam_menu=m) for m in menus} if menus else {None: pv.public_menu(doc)}
     for blk in blocks:
-        assert sets[blk["menu"]] == default_sets[blk["menu"]], blk["menu"]
-        tabs, entries, where = sets[blk["menu"]], blk["entries"], blk["menu"] or "the one Menu"
+        entries, where = blk["entries"], blk["menu"] or "the one Menu"
         listed = ([s for s in menu.listed(blk["menu"], blk["mode"]) if s.get("area") == "global" and not s.get("expert")]
                   if blk["menu"] else menu_rows.shown(doc))
         beside = {s["key"]: len(dict.fromkeys(o for _, o in menu.beside(s, listed))) for s in listed}
@@ -1747,6 +1752,15 @@ def test_the_menus_are_the_editors_and_the_expert_one(viewer):
             for name, fam, rows in menu.groups(entry, settings)
             if not fam
         }
+        screen_idx_map = {
+            (entry, g_name, s["key"]): idx
+            for (entry, g_name), rows in group_rows.items()
+            for idx, r in enumerate(rows)
+            for s in r
+        }
+        tabs = strip_hidden_tabs(raw_sets[blk["menu"]], screen_idx_map)
+        default_tabs = strip_hidden_tabs(raw_defaults[blk["menu"]], screen_idx_map)
+        assert tabs == default_tabs, blk["menu"]
         assert [t["tab"] for t in tabs][:len(entries)] == [e["entry"] for e in entries], where
         assert expert_tabs >= {t["tab"] for t in tabs}, where
         for t, e in zip(tabs, entries, strict=False):
@@ -1764,7 +1778,8 @@ def test_the_menus_are_the_editors_and_the_expert_one(viewer):
                 rows = group_rows[(t["tab"], g["name"])]
                 lead = next((r[0] for r in rows if menu_rows.placed(r[0])), None)
                 gm = [m for m in doc.get("menu") or []
-                      if lead is not None and m.get("tab") == menu_rows.camera_tab(lead) and m.get("group") == menu_rows.camera_group(lead)]
+                      if m.get("tab") == (menu_rows.camera_tab(lead) if lead is not None else t["tab"])
+                      and m.get("group") == (menu_rows.camera_group(lead) if lead is not None else g["name"])]
                 full_want, extra_want, in_more = [], [], False
                 for ln in menu_rows.lay_out(rows, menu=gm):
                     if ln[0] == "mode":

@@ -201,6 +201,7 @@ pub struct ThemePalette {
     pub edit: Color32,
     pub differs: Color32,
     pub differs_mark: Color32,
+    pub differs_ink: Color32,
     pub ok: Color32,
     pub bad: Color32,
     pub caution: Color32,
@@ -315,6 +316,7 @@ const fn from_spec(s: PaletteSpec) -> ThemePalette {
         edit: s.edit,
         differs: s.differs,
         differs_mark: s.differs_mark,
+        differs_ink: s.unnamed,
         ok: s.ok,
         bad: s.bad,
         caution: s.caution,
@@ -1377,6 +1379,9 @@ pub fn differs(v: &Visuals) -> Color32 { palette_of(v).differs }
 /// Marker colour on narrow bars (compare map, group header badge) for a value that differs from the baseline.
 pub fn differs_mark(v: &Visuals) -> Color32 { palette_of(v).differs_mark }
 
+/// Accessible foreground text colour for difference highlights (WCAG AA/AAA across every theme).
+pub fn differs_ink(v: &Visuals) -> Color32 { palette_of(v).differs_ink }
+
 /// Text colour inside an edited-count pill: whichever of black or white clears the badge fill cleanly.
 pub fn on_edit(v: &Visuals) -> Color32 { contrast_ink(edit(v)) }
 
@@ -1534,6 +1539,7 @@ pub fn web_themes_css() -> &'static str {
                 ("file-b", hex_color(p.file_b)),
                 ("cmp-base", hex_color(p.file_base)),
                 ("cmp-diff", cmp_diff_c),
+                ("differs-ink", hex_color(p.differs_ink)),
                 ("cmp-edited", cmp_edited_c),
                 ("cmp-cursor", hex_color(p.cmp_cursor)),
                 ("cmp-tag-a", hex_color(p.text)),
@@ -1665,12 +1671,17 @@ mod tests {
                 ("focus_name", p.focus_name),
                 ("proof_na", p.proof_na),
                 ("ex_you", p.ex_you),
+                ("differs_ink", p.differs_ink),
             ];
             for (tok, fg) in semantics {
                 for (bg_name, bg) in [("panel", p.panel), ("stripe", p.stripe), ("card", p.card), ("boxed", boxed_bg)] {
                     let c = contrast(fg, bg);
                     check(c >= text_min, format!("{name}: {tok} on {bg_name} = {c:.2} (< {text_min:.1})"));
                 }
+            }
+            for (bg_name, bg) in [("w_bg", p.w_bg), ("differs", p.differs)] {
+                let c = contrast(p.differs_ink, bg);
+                check(c >= text_min, format!("{name}: differs_ink on {bg_name} = {c:.2} (< {text_min:.1})"));
             }
             check(contrast(on_edit(&v), p.edit) >= 4.5, format!("{name}: on_edit on edit"));
             check(contrast(on_differs(&v), p.differs_mark) >= 4.5, format!("{name}: on_differs on differs_mark"));

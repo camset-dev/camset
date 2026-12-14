@@ -1376,9 +1376,9 @@ enums:
       doc: 'Drive Mode / DRO Bracket [Shooting > Drive Mode]: 0 DRO Bracket: Hi, 1 DRO Bracket: Lo. live settings;
         1 of 1 settings on it proved on the camera.'
     0x04ce:
-      id: iso_auto_min_ss_04ce
-      doc: 'ISO AUTO Min. SS [Exposure/Color > Exposure]: 0 Slower, 1 Slow, 2 Standard, 3 Fast, 4 Faster. live settings;
-        1 of 1 settings on it proved on the camera.'
+      id: iso_auto_min_ss_automatic_speed
+      doc: 'ISO AUTO Min. SS: automatic speed [Exposure/Color > Exposure]: 0 Slower, 1 Slow, 2 Standard, 3 Fast,
+        4 Faster. live settings; 1 of 1 settings on it proved on the camera.'
     0x04d0:
       id: metering_mode_spot
       doc: 'Metering Mode / Spot [Exposure/Color > Metering]: 0 Spot: Standard, 1 Spot: Large. live settings; 1
@@ -4121,6 +4121,7 @@ enums:
   my_dial_settings_r_rear_dial_r_448_248_array: 0x0461
   my_dial_settings_rear_dial_r_448_248_array: 0x0461
   my_dial_settings_control_wheel_448_296_array: 0x0464
+  iso_auto_min_ss_04ce: 0x04ce
   add_item_array: 0x0c87
   add_item_array_0c8e: 0x0c8e
   add_item_array_0c95: 0x0c95

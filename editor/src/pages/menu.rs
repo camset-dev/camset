@@ -89,7 +89,10 @@ pub(crate) const ALL_SETTINGS: &str = "All settings";
 
 /// A tab's colour from the camera definition (camera.tab_colors); grey when not listed.
 pub(crate) fn tab_color(cam: &Camera, tab: &str) -> Color32 {
-    cam.tab_colors.get(tab).map_or(Color32::GRAY, |[r, g, b]| Color32::from_rgb(*r, *g, *b))
+    cam.tab_colors.get(tab).map_or_else(
+        || if tab == "My Menu" { Color32::from_rgb(130, 127, 129) } else { Color32::GRAY },
+        |[r, g, b]| Color32::from_rgb(*r, *g, *b),
+    )
 }
 
 /// A tab's colour for text, darkened on the light theme so it reads on white.
@@ -809,7 +812,7 @@ impl App {
     /// group of the row whose option opens them (`layout_group`: Color/Tone's Picture Profile row), laid out as that
     /// page under it (`menu_rows::lay_out`), so the tab holds the camera's own groups alone.
     pub(crate) fn tab_groups(&self, tab: &str) -> Vec<(String, bool, Vec<Vec<Setting>>)> {
-        self.groups_of(self.visible_settings(Some(tab)), tab)
+        self.groups_of(self.visible_settings(Some(tab)), tab, &self.search, self.only_changed)
     }
 
     /// `tab_groups` for set `target` in menu `menu` (None: no menu shown), with the search `q` and Only edited: the
@@ -817,11 +820,11 @@ impl App {
     /// lays it out (`listed`): its rows in that menu's order, titled as the camera draws them, and a row of a setting
     /// the camera keeps a copy of per shooting mode showing the record for that menu (`row_record`).
     pub(crate) fn tab_groups_in(&self, target: usize, menu: Option<&str>, tab: &str, q: &str, only_changed: bool) -> Vec<(String, bool, Vec<Vec<Setting>>)> {
-        self.groups_of(self.visible_in(target, menu, Some(tab), q, only_changed), tab)
+        self.groups_of(self.visible_in(target, menu, Some(tab), q, only_changed), tab, q, only_changed)
     }
 
     /// The groups of Menu entry `tab` that `list` (its settings, as the layout in use has them) makes: `tab_groups`.
-    fn groups_of(&self, list: Vec<Setting>, tab: &str) -> Vec<(String, bool, Vec<Vec<Setting>>)> {
+    fn groups_of(&self, list: Vec<Setting>, tab: &str, q: &str, only_changed: bool) -> Vec<(String, bool, Vec<Vec<Setting>>)> {
         let camera = self.camera_layout();
         let off = camera && tab == self.schema.camera.text.off_menu_name();
         // a family's table first, where one is shown (`family_table`): its settings by the definition's groups,
@@ -847,6 +850,7 @@ impl App {
             let fam = |g: &str| self.schema.camera.families.iter().any(|f| !f.prefix.is_empty() && g.starts_with(&f.prefix));
             groups.retain(|(_, g), _| !fam(g));
         }
+        let present_groups: std::collections::HashSet<String> = groups.keys().map(|(_, g)| g.clone()).collect();
         // as on the camera, the groups in the camera's order (`menu_rows::group_key`); the flat list keeps the definition's
         let mut groups: Vec<_> = groups.into_iter().collect();
         if off {
@@ -868,6 +872,50 @@ impl App {
                 }
             }
             out.push((group, false, rows));
+        }
+        if !off && camera && self.prefs.show_no_record && q.trim().is_empty() && !only_changed
+            && self.schema.tabs.iter().any(|t| t == tab) && !self.schema.menu.is_empty()
+        {
+            let mut menu_min: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
+            for m in &self.schema.menu {
+                if m.tab == tab && !m.group.is_empty() {
+                    let e = menu_min.entry(m.group.clone()).or_insert(m.order);
+                    *e = (*e).min(m.order);
+                }
+            }
+            // Exclude groups claimed by placed settings in ANY mode so mode-scoped groups (like Flash) don't leak into Movie/S&Q.
+            let mut seen_placed: std::collections::HashSet<String> = std::collections::HashSet::new();
+            for s in &self.schema.settings {
+                if s.placed() && menu_rows::camera_tab(s) == tab {
+                    seen_placed.insert(menu_rows::camera_group(s).to_string());
+                }
+            }
+            let mut missing: Vec<(i64, String)> = menu_min.iter()
+                .filter(|(mg, _)| !present_groups.contains(mg.as_str()) && !seen_placed.contains(mg.as_str()))
+                .map(|(mg, ord)| (*ord, mg.clone()))
+                .collect();
+            missing.sort();
+            if !missing.is_empty() {
+                let mut anchors: Vec<Option<i64>> = out.iter().map(|(g_name, fam, rows)| {
+                    if *fam {
+                        return None;
+                    }
+                    if let Some(lead) = rows.iter().map(|r| &r[0]).find(|s| s.placed()) {
+                        let (ct, cg) = (menu_rows::camera_tab(lead), menu_rows::camera_group(lead));
+                        if ct == tab {
+                            if let Some(&ord) = menu_min.get(cg) {
+                                return Some(ord);
+                            }
+                        }
+                    }
+                    menu_min.get(g_name).copied()
+                }).collect();
+                for (ord, mg) in missing {
+                    let pos = anchors.iter().position(|a| a.is_some_and(|v| v > ord)).unwrap_or(out.len());
+                    out.insert(pos, (mg, false, Vec::new()));
+                    anchors.insert(pos, Some(ord));
+                }
+            }
         }
         out
     }
@@ -892,27 +940,26 @@ impl App {
         }
     }
 
-    /// The definition's camera menu rows of the group `rows` is (`Schema::menu`): the rows of the camera tab and
-    /// camera group its placed settings sit in. A group with no placed row (the entry for what the menus do not hold,
-    /// a family's, or a definition that places nothing or lists no menu rows) has none.
-    pub(crate) fn group_menu(&self, rows: &[Vec<Setting>]) -> Vec<MenuRow> {
-        let Some(s) = rows.iter().map(|r| &r[0]).find(|s| s.placed()) else { return Vec::new() };
-        let (t, g) = (menu_rows::camera_tab(s), menu_rows::camera_group(s));
+    /// The definition's camera menu rows of `(tab, group)` (or the camera tab/group of `rows`' placed settings).
+    /// A 0-record camera group still resolves its menu rows from `(tab, group)`.
+    pub(crate) fn group_menu_for(&self, tab: &str, group: &str, rows: &[Vec<Setting>]) -> Vec<MenuRow> {
+        let (t, g) = if let Some(s) = rows.iter().map(|r| &r[0]).find(|s| s.placed()) {
+            (menu_rows::camera_tab(s), menu_rows::camera_group(s))
+        } else {
+            (tab, group)
+        };
         self.schema.menu.iter().filter(|m| m.tab == t && m.group == g).cloned().collect()
     }
 
-    /// A group's rows as the Menu view and the web page draw them: `group_lines` plus, as on the camera, the camera's
-    /// menu rows no setting's row claims (`Line::NoRecord`, Settings' "Show rows the file does not hold"); the flat
-    /// list has none of them. The golden Menu lays out with the definition's menu rows and the lines on, the
-    /// preference's default (`golden_entries`), so the kit's twin and the proof viewer's default tree hold them too;
-    /// the orders worked out from the file's rows stay `group_lines`: a no-record line holds no setting.
-    pub(crate) fn view_lines(&self, rows: &[Vec<Setting>]) -> Vec<Line> {
+    pub(crate) fn view_lines(&self, tab: &str, group: &str, rows: &[Vec<Setting>]) -> Vec<Line> {
         if self.camera_layout() {
             // the off-menu entry holds only settings the definition places on no row: drawn flat
-            if rows.iter().all(|r| !r[0].placed()) {
+            let off = tab == self.schema.camera.text.off_menu_name()
+                || (!rows.is_empty() && rows.iter().all(|r| !r[0].placed()));
+            if off {
                 return (0..rows.len()).map(|index| Line::Row { index, depth: 0 }).collect();
             }
-            let full = menu_rows::lay_out(rows, &self.group_menu(rows), self.prefs.show_no_record);
+            let full = menu_rows::lay_out(rows, &self.group_menu_for(tab, group, rows), self.prefs.show_no_record);
             // Family parameters (`on_page` or `sub_choices`) whose owner row is present in `rows` drill down
             // from that owner row instead of flooding the resting group list. Unplaced rows (under `Line::More`)
             // also stay out of the resting camera view, and any now-empty headings/`Mode`/`More` stubs are pruned.
@@ -973,7 +1020,7 @@ impl App {
                 if family {
                     continue;
                 }
-                let lines = self.view_lines(&rows);
+                let lines = self.view_lines(&tab, &gname, &rows);
                 for (li, l) in lines.iter().enumerate() {
                     let ids: Vec<Vec<String>> = match l {
                         Line::Heading { path, at, .. } => vec![menu_rows::fold_id(path, at)],
@@ -1352,6 +1399,7 @@ impl App {
         self.group = group;
         (self.item, self.item_key) = row.map_or((None, None), |(n, k)| (Some(n.to_string()), Some(k.to_string())));
         self.item_head = None;
+        self.item_no_record = None;
         self.sub_focus = None;
     }
 
@@ -2006,7 +2054,7 @@ impl App {
                 // (`tile_records`), so Main's rows are All's; none twice
                 let held: std::collections::HashSet<String> = list.iter().map(|s| s.key.clone()).collect();
                 list.extend(self.tile_records(&q).into_iter().filter(|s| self.entry_here(s) == *t && !held.contains(&s.key) && (mem.is_some() || s.area != "set")).map(|s| match menu { Some(m) => s.place_in(m), None => s }));
-                let groups = self.groups_of(list, t);
+                let groups = self.groups_of(list, t, &q, false);
                 // a family's setting on the page an option opens comes with that page's group, not again in the family's
                 let on_pages: std::collections::HashSet<String> = groups.iter().filter(|(_, family, _)| !family).flat_map(|(_, _, rows)| rows.iter().flatten().map(|s| s.key.clone())).collect();
                 let mut out = Vec::new();
@@ -2096,7 +2144,7 @@ impl App {
                     continue;
                 }
                 let display_rows: Vec<Vec<Setting>> = if camera_layout {
-                    let lines = self.view_lines(&rows);
+                    let lines = self.view_lines(&tab, &gname, &rows);
                     let mut seq = Vec::new();
                     let mut seen_idx = std::collections::HashSet::new();
                     let mut push_idx = |i: usize| {

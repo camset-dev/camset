@@ -3189,28 +3189,29 @@ enums:
       doc: 'Focus Mode (movie) [Focus > AF/MF]: 0 Single-shot AF, 1 Automatic AF, 2 Continuous AF, 3 Pf, 4 Dmf,
         5 Semi Manual, 6 Manual Focus. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0e1b:
-      id: iso_auto_range_limit_min
-      doc: ISO Auto Range Limit Min [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved
-        on the camera).
+      id: iso_auto_minimum
+      doc: ISO AUTO Minimum [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved on the
+        camera).
     0x0e1d:
-      id: iso_auto_min
-      doc: ISO Auto MIN (stills) [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved
+      id: iso_auto_minimum_0e1d
+      doc: ISO AUTO Minimum (stills) [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved
         on the camera).
     0x0e1f:
-      id: iso_auto_min_0e1f
-      doc: ISO Auto MIN (movie) [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved on
-        the camera).
+      id: iso_auto_minimum_0e1f
+      doc: ISO AUTO Minimum (movie) [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x0e21:
-      id: iso_auto_max
-      doc: ISO AUTO Max [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved on the camera).
+      id: iso_auto_maximum
+      doc: ISO AUTO Maximum [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved on the
+        camera).
     0x0e23:
-      id: iso_auto_max_0e23
-      doc: ISO Auto MAX (stills) [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved
+      id: iso_auto_maximum_0e23
+      doc: ISO AUTO Maximum (stills) [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved
         on the camera).
     0x0e25:
-      id: iso_auto_max_0e25
-      doc: ISO Auto MAX (movie) [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved on
-        the camera).
+      id: iso_auto_maximum_0e25
+      doc: ISO AUTO Maximum (movie) [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x0e27:
       id: metering_mode_0e27
       doc: 'Metering Mode (stills) [Exposure/Color > Metering]: 0 Mode Multi, 1 Mode Center, 2 Mode Spot, 3 Mode
@@ -5596,16 +5597,16 @@ enums:
       doc: Aspect Marker Level [Playback > Playback Option]. live settings; 1 draft setting(s) (not yet proved on
         the camera).
     0x15c4:
-      id: separate_magnification_x1_5
-      doc: 'Separate Magnification X1 5 [Setup > Accessibility]: 0 Off, 1 On. live settings; 1 draft setting(s)
+      id: enlarge_screen_magnification_x1_5
+      doc: 'Enlarge Screen: Magnification x1.5 [Setup > Accessibility]: 0 Off, 1 On. live settings; 1 draft setting(s)
         (not yet proved on the camera).'
     0x15c5:
-      id: separate_magnification_x2_0
-      doc: 'Separate Magnification X2 0 [Setup > Accessibility]: 0 Off, 1 On. live settings; 1 draft setting(s)
+      id: enlarge_screen_magnification_x2_0
+      doc: 'Enlarge Screen: Magnification x2.0 [Setup > Accessibility]: 0 Off, 1 On. live settings; 1 draft setting(s)
         (not yet proved on the camera).'
     0x15c6:
-      id: separate_magnification_x2_5
-      doc: 'Separate Magnification X2 5 [Setup > Accessibility]: 0 Off, 1 On. live settings; 1 draft setting(s)
+      id: enlarge_screen_magnification_x2_5
+      doc: 'Enlarge Screen: Magnification x2.5 [Setup > Accessibility]: 0 Off, 1 On. live settings; 1 draft setting(s)
         (not yet proved on the camera).'
     0x15c7:
       id: current_magnification_setting
@@ -6163,8 +6164,8 @@ enums:
       doc: 'Valid Auto Detection Target Switch [Setup > UI Validity / Availability Flags (VALID_* / IS_VALID_*)]:
         0 Off, 1 On. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1a09:
-      id: separate_magnification_x3_0
-      doc: 'Separate Magnification X3 0 [Setup > Accessibility]: 0 Off, 1 On. live settings; 1 draft setting(s)
+      id: enlarge_screen_magnification_x3_0
+      doc: 'Enlarge Screen: Magnification x3.0 [Setup > Accessibility]: 0 Off, 1 On. live settings; 1 draft setting(s)
         (not yet proved on the camera).'
     0x1a0e:
       id: recog_trgt_select_airplane
@@ -6652,3 +6653,13 @@ enums:
         (not yet proved on the camera).
 -retired-ids:
   select_playback_media: 0x0c41
+  iso_auto_range_limit_min: 0x0e1b
+  iso_auto_min: 0x0e1d
+  iso_auto_min_0e1f: 0x0e1f
+  iso_auto_max: 0x0e21
+  iso_auto_max_0e23: 0x0e23
+  iso_auto_max_0e25: 0x0e25
+  separate_magnification_x1_5: 0x15c4
+  separate_magnification_x2_0: 0x15c5
+  separate_magnification_x2_5: 0x15c6
+  separate_magnification_x3_0: 0x1a09

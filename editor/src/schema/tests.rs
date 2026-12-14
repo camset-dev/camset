@@ -417,11 +417,11 @@ fn a_value_the_menus_never_offer_is_left_out_unless_held() {
                         { "value": 3, "label": "D", "why": "The factory value.", "held": true }]
     })).unwrap();
     let vals = |all| s.offered(all).into_iter().map(|(v, _)| v).collect::<Vec<_>>();
-    assert_eq!(vals(false), vec![0, 3], "the established ones, the held one among them");
-    assert_eq!(vals(true), vec![0, 2, 3], "B is never offered, Expert mode's \"Offer values…\" or not");
+    assert_eq!(vals(false), vec![0], "only truly offerable proved values");
+    assert_eq!(vals(true), vec![0, 2], "B and held factory D are never offered, Expert mode's \"Offer values…\" or not");
     assert_eq!((s.hidden_unproved(false), s.hidden_unproved(true)), (1, 0), "only C waits for \"Offer values…\"");
     assert_eq!(s.never_offered(1).map(|n| n.why.as_str()), Some("Not on its list."));
-    assert!(s.never_offered(3).is_none() && s.offerable(3), "a held value stays offered");
+    assert!(s.never_offered(3).is_none() && !s.offerable(3), "a held factory value is accepted by the camera, never offered as a choice");
     assert_eq!(s.acceptance(1).as_deref(), Some("the camera's menus never offer this value; the camera may refuse a file holding it"));
     assert!(s.acceptance(3).is_none(), "the factory value, which the camera writes itself");
     let shipped = embedded();
@@ -430,7 +430,7 @@ fn a_value_the_menus_never_offer_is_left_out_unless_held() {
         assert!(!dial.offered(all).iter().any(|(v, _)| [198, 861].contains(v)), "Audio Rec Level and Follow Custom are on no stills dial's list");
     }
     let min = shipped.settings.iter().find(|x| x.key == "global:0x0dfa").expect("ISO AUTO Minimum");
-    assert!(min.not_offered.iter().any(|n| n.value == 3 && n.held) && min.offerable(3));
+    assert!(min.not_offered.iter().any(|n| n.value == 3 && n.held) && !min.offerable(3));
     assert!(min.never_offered(2).is_some() && min.never_offered(4).is_some(), "ISO 50 and 80 are not on its list");
 }
 

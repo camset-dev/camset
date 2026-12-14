@@ -63,6 +63,25 @@ def expert_why(s: dict, slots: frozenset = frozenset(), mirror: dict = None, han
         return "a copy by its name, which the camera writes with its main setting"
     if mirror_place(s["key"], mirror or {})[0] is not None:
         return "a field of the memories' live copy, which each memory set holds on its own"
+    unproved = (s.get("proved") or {}).get("unproved_reason")
+    if isinstance(unproved, dict) and unproved.get("kind") == "state":
+        return "an internal camera state record rather than a menu option"
+    name = s["name"]
+    if name == "Remote-control exposure mode":
+        return "a remote-control protocol exposure mode mirror, not a camera menu row"
+    lower_name = name.lower()
+    if (("when " in lower_name and "was last left" in lower_name)
+            or re.match(r"^(?:focus|custom) area remembered\b", lower_name)
+            or name == "Focus Area (Contrast-detect AF)"):
+        return "a remembered per-orientation or contrast-AF working position rather than a menu row"
+    if name in ("Preset Focus Zoom Enable", "Preset Lens Zoom Support", "Preset Zoom Status") or re.search(r"\bslot flag [AB]\b", name):
+        return "an internal Preset Focus/Zoom status or slot flag"
+    if name == "Recall Custom hold: Exposure step":
+        return "an internal exposure-step companion record"
+    if "(remembered)" in lower_name:
+        return "a remembered companion state record"
+    if name in ("Shooting family (stills / movie / time-lapse)", "S&Q Motion or Time-lapse active"):
+        return "a duplicate 3-way shooting family or S&Q active flag"
     word = MAPPING_WORDS.search(s["name"]) if "row" not in s or s.get("key") in hand else None
     if word:
         return (f"{NO_ROW}{' but one given by hand' if 'row' in s else ''}, and its name holds {word.group(0)!r}, a word "
@@ -73,8 +92,8 @@ def expert_why(s: dict, slots: frozenset = frozenset(), mirror: dict = None, han
             and (s.get("proved") or {}).get("evidence_tier") == "unverified"):
         return "marked Expert-only by an unverified draft definition with no camera row"
     derived = s["source"] == "Derived" if "source" in s else bool(s.get("expert"))
-    name = re.sub(r"^copy:\s*", "", s["name"].lower())
-    if derived and any(w in name for w in EXPERT_WORDS):
+    stripped = re.sub(r"^copy:\s*", "", lower_name)
+    if derived and any(w in stripped for w in EXPERT_WORDS):
         return "a derived working copy, flag or alternate numbering, by its name"
     return None
 
@@ -445,6 +464,26 @@ def menu_list(doc: dict) -> list | None:
     for m in old:
         groups.setdefault(m["tab"], []).append(m["group"])
     out = []
+    def _emit_children(node: dict, anc: list[str], tb_tab: str, group_name: str, cam_key: str) -> None:
+        if node.get("kind") != "submenu" or node.get("options"):
+            return
+        if anc and placement.norm(anc[-1]) == "recognitiontarget":
+            return
+        for ch in node.get("children") or []:
+            ch_label = " ".join(row_names.renamed((ch.get("label") or "",), cam_key)[-1].split())
+            if not ch_label or ch_label.startswith("(") or ch.get("kind") == "panel":
+                continue
+            path = [*anc, ch_label]
+            out.append({
+                "tab": tb_tab,
+                "group": group_name,
+                "label": ch_label,
+                "path": path,
+                "order": start + len(out),
+            })
+            _emit_children(ch, path, tb_tab, group_name, cam_key)
+
+    cam_key = definitions.key(doc)
     for tb in tree.get("tabs") or []:
         if tb["tab"] not in (doc.get("tabs") or []):
             continue
@@ -455,9 +494,10 @@ def menu_list(doc: dict) -> list | None:
             for r in pg.get("rows") or []:
                 # a top row's label as the camera draws it where the tree was written with an older one (camkit.row_names),
                 # as each setting's "row" begins with it
-                label = " ".join(row_names.renamed((r.get("label") or "",), definitions.key(doc))[-1].split())
+                label = " ".join(row_names.renamed((r.get("label") or "",), cam_key)[-1].split())
                 if label:
                     out.append({"tab": tb["tab"], "group": g, "label": label, "order": start + len(out)})
+                    _emit_children(r, [label], tb["tab"], g, cam_key)
     return out or None
 
 
@@ -537,7 +577,27 @@ def camera_order(doc: dict) -> None:
     for i, s in enumerate(settings):
         s["order"] = fam[i] if fam.get(i) is not None else \
             ranks[keys[i]] if keys[i] is not None else tail[s.get("order", 0)]
-    doc["settings"] = sorted(settings, key=lambda s: s["order"])   # stable: a rank's records keep their array order
+    disp_order = {
+        "Display All Info.": 0,
+        "No Disp. Info.": 1,
+        "No Disp. Info. exposure display": 2,
+        "Histogram": 3,
+        "Histogram exposure display": 4,
+        "Level": 5,
+        "Level exposure display": 6,
+        "For viewfinder": 7,
+        "Monitor Off": 8,
+    }
+
+    def _order_key(item):
+        idx, s = item
+        row = s.get("row") or []
+        if row and row[0] == "DISP (Screen Disp) Set":
+            suffix = (s.get("name") or "").split(": ", 1)[-1]
+            return (s["order"], disp_order.get(suffix, 99), idx)
+        return (s["order"], 0, idx)
+
+    doc["settings"] = [s for _, s in sorted(enumerate(settings), key=_order_key)]   # deterministic camera order
 
 
 def linked_refusal(doc: dict) -> str | None:
@@ -740,6 +800,180 @@ def from_data(doc: dict, rebuild: bool | str = None) -> dict:
         return _from_data(doc, rebuild)
 
 
+_MAG_RX = re.compile(r"^Separate Magnification X(\d+) (\d+)$")
+_ISO_AUTO_RENAMES = (
+    (re.compile(r"^ISO Auto Range Limit Min\b"), "ISO AUTO Minimum"),
+    (re.compile(r"^ISO Auto MIN\b"), "ISO AUTO Minimum"),
+    (re.compile(r"^ISO AUTO Max\b"), "ISO AUTO Maximum"),
+    (re.compile(r"^ISO Auto MAX\b"), "ISO AUTO Maximum"),
+)
+
+
+def _set_place_field(s: dict, field: str, value) -> None:
+    """Set `field` in canonical PLACE_KEYS position (right after order / existing place keys) without moving keys after help."""
+    if field in s:
+        s[field] = value
+        return
+    place_set = set(PLACE_KEYS)
+    anchor = None
+    for k in PLACE_KEYS:
+        if k == field:
+            break
+        if k in s:
+            anchor = k
+    if anchor is None and "order" in s:
+        anchor = "order"
+    elif anchor is None and "group" in s:
+        anchor = "group"
+    rebuilt = {}
+    inserted = False
+    for k, v in s.items():
+        if k == field:
+            continue
+        rebuilt[k] = v
+        if k == anchor:
+            rebuilt[field] = value
+            inserted = True
+    if not inserted:
+        # fallback before any trailing non-place metadata if anchor absent
+        out = {}
+        for k, v in s.items():
+            if not inserted and k not in place_set and k not in ("key", "area", "id", "name", "tab", "group", "order"):
+                out[field] = value
+                inserted = True
+            out[k] = v
+        if not inserted:
+            out[field] = value
+        rebuilt = out
+    s.clear()
+    s.update(rebuilt)
+
+
+def _normalize_iso_and_enlarge(settings: list[dict], menus_rebuilt: bool = True) -> None:
+    """Normalize cross-camera ISO AUTO naming/nesting and un-hijack Enlarge Screen submenu folders."""
+    for s in settings:
+        nm = s.get("name") or ""
+        if nm == "Enlarge Screen Setting":
+            s["name"] = "Enlarge Menu Scrn"
+        elif _MAG_RX.match(nm):
+            s["name"] = _MAG_RX.sub(r"Enlarge Screen: Magnification x\1.\2", nm)
+        else:
+            for rx, rep in _ISO_AUTO_RENAMES:
+                if rx.match(nm):
+                    s["name"] = rx.sub(rep, nm, count=1)
+                    break
+
+    # Link ISO AUTO Min. SS: automatic speed under ISO AUTO Min. SS = "Automatic (Slower to Faster)"
+    min_ss_group = [s for s in settings if s.get("row") == ["ISO AUTO Min. SS"]]
+    main_ss = next(
+        (s for s in min_ss_group
+         if any(isinstance(v, list) and len(v) > 1 and v[0] == 0 for v in (s.get("values") or ()))
+         and any(isinstance(v, list) and len(v) > 1 and "1/" in str(v[1]) for v in (s.get("values") or ()))),
+        None,
+    )
+    auto_ss = next(
+        (s for s in min_ss_group
+         if {str(v[1]).lower() for v in (s.get("values") or ()) if isinstance(v, list) and len(v) > 1}
+         >= {"slower", "faster"}),
+        None,
+    )
+    if main_ss is not None and auto_ss is not None:
+        for pair in main_ss.get("values") or ():
+            if isinstance(pair, list) and len(pair) > 1 and pair[0] == 0:
+                pair[1] = "Automatic (Slower to Faster)"
+        auto_ss["name"] = "ISO AUTO Min. SS: automatic speed"
+        _set_place_field(auto_ss, "under_option", "Automatic (Slower to Faster)")
+        if menus_rebuilt:
+            for rp in (auto_ss.get("row_places") or {}).values():
+                if isinstance(rp, dict) and rp.get("row") == ["ISO AUTO Min. SS"]:
+                    rp["under_option"] = "Automatic (Slower to Faster)"
+
+    # Un-hijack Enlarge Screen submenu children
+    enlarge_host = next(
+        (s for s in settings if s.get("row") == ["Enlarge Screen"] and len(s.get("row_at") or ()) == 1),
+        None,
+    )
+    host_at0 = enlarge_host["row_at"][0] if enlarge_host is not None else None
+    for s in settings:
+        if s.get("row") == ["Enlarge Screen"] and len(s.get("row_at") or ()) == 1:
+            at0 = s["row_at"][0]
+            child_label, child_idx = ("Enlarge Menu Scrn", 0) if s.get("name") == "Enlarge Menu Scrn" else ("Magnification", 1)
+            s["row"] = ["Enlarge Screen", child_label]
+            s["row_at"] = [at0, child_idx]
+            if menus_rebuilt:
+                for rp in (s.get("row_places") or {}).values():
+                    if isinstance(rp, dict) and rp.get("row") == ["Enlarge Screen"] and len(rp.get("row_at") or ()) == 1:
+                        rp["row"] = ["Enlarge Screen", child_label]
+                        rp["row_at"] = [rp["row_at"][0], child_idx]
+    if enlarge_host is not None and host_at0 is not None:
+        for s in settings:
+            if s.get("name") == "Enlarge Menu Scrn" and "row" not in s:
+                s["tab"] = enlarge_host.get("row_tab") or enlarge_host.get("tab") or "Setup"
+                s["group"] = enlarge_host.get("row_group") or enlarge_host.get("group") or "Accessibility"
+                _set_place_field(s, "row", ["Enlarge Screen", "Enlarge Menu Scrn"])
+                _set_place_field(s, "row_at", [host_at0, 0])
+                if menus_rebuilt and "row_menus" in enlarge_host:
+                    _set_place_field(s, "row_menus", list(enlarge_host["row_menus"]))
+                s.pop("expert", None)
+
+    # Scope Shoot Mode records to the camera menu(s) they actually govern so Stills doesn't show S&Q/Time-lapse rows.
+    if menus_rebuilt:
+        for s in settings:
+            if s.get("row") != ["Shoot Mode"]:
+                continue
+            rm = s.get("row_menus")
+            if not isinstance(rm, list):
+                continue
+            nm = s.get("name") or ""
+            want_menu = None
+            if nm in ("Exposure mode (P/A/S/M)", "Shoot Mode / Stills"):
+                want_menu = "Still"
+            elif nm == "Exposure mode (Movie)":
+                want_menu = "Movie"
+            elif nm in (
+                "S&Q Shoot Mode: Motion or Time-lapse",
+                "Exposure mode (S&Q Motion)",
+                "Exposure mode (time-lapse)",
+                "Shoot Mode / Time-lapse",
+            ):
+                want_menu = "S&Q"
+            if want_menu and want_menu in rm:
+                s["row_menus"] = [want_menu]
+                if isinstance(s.get("row_places"), dict):
+                    s["row_places"] = {k: v for k, v in s["row_places"].items() if k == want_menu}
+                    if not s["row_places"]:
+                        s.pop("row_places", None)
+
+    # Nest Reg. Flash Shooting Set sub-parameters under Shutter Speed Range and ISO (matching ILCE-7M5).
+    flash_sub = {
+        "Reg. Flash Shooting Set: Flash ISO": ("ISO", None, None),
+        "Reg. Flash Shooting Set: ISO AUTO Min": ("ISO", 0, "ISO AUTO Minimum"),
+        "Reg. Flash Shooting Set: ISO AUTO Max": ("ISO", 0, "ISO AUTO Maximum"),
+        "Reg. Flash Shooting Set: Shutter Speed Min": ("Shutter Speed Range", 1, "Minimum Speed"),
+        "Reg. Flash Shooting Set: Shutter Speed Max": ("Shutter Speed Range", 1, "Maximum Speed"),
+    }
+    for s in settings:
+        spec = flash_sub.get(s.get("name") or "")
+        if spec is None or s.get("row") != ["Reg. Flash Shooting Set"] or len(s.get("row_at") or ()) != 1:
+            continue
+        at0 = s["row_at"][0]
+        head_lbl, head_idx, leaf_lbl = spec
+        if head_idx is None:
+            new_row = ["Reg. Flash Shooting Set", head_lbl]
+            new_at_tail = [0]
+        else:
+            leaf_idx = 0 if "Min" in (s.get("name") or "") else 1
+            new_row = ["Reg. Flash Shooting Set", head_lbl, leaf_lbl]
+            new_at_tail = [head_idx, leaf_idx]
+        s["row"] = new_row
+        s["row_at"] = [at0, *new_at_tail]
+        if menus_rebuilt:
+            for rp in (s.get("row_places") or {}).values():
+                if isinstance(rp, dict) and rp.get("row") == ["Reg. Flash Shooting Set"] and len(rp.get("row_at") or ()) == 1:
+                    rp["row"] = list(new_row)
+                    rp["row_at"] = [rp["row_at"][0], *new_at_tail]
+
+
 def _from_data(doc: dict, rebuild: bool | str = None) -> dict:
     """The parts of a definition the kit takes from data/ alone, whatever the runs hold: the format and the camera
     section, the memory copies named from it, the project's own help, the menu list (with_menu) and each setting's
@@ -810,8 +1044,11 @@ def _from_data(doc: dict, rebuild: bool | str = None) -> dict:
         for tile in page.get("tiles") or []
         for k in list(tile.get("keys") or []) + list(tile.get("memory_keys") or [])
     )
-    doc["settings"] = [with_scalar(with_expert(placed(with_plain_words(with_evidence_apart(with_tidy_note(s)), names)), slots, mirror, by_hand, tile_keys))
-                       for s in doc["settings"]]
+    pre_expert = [placed(with_plain_words(with_evidence_apart(with_tidy_note(s)), names))
+                  for s in doc["settings"]]
+    _normalize_iso_and_enlarge(pre_expert, menus_rebuilt=(found is not None and not menus_deferred))
+    doc["settings"] = [with_scalar(with_expert(s, slots, mirror, by_hand, tile_keys))
+                       for s in pre_expert]
     with_screens(doc, tables.SCREEN_PANES)          # the two-pane screens: "screen" on the master, "pane" on its members
     if getattr(tables, "GROUP_NAMES", None):
         hand_facts.group_names(doc, tables.GROUP_NAMES)

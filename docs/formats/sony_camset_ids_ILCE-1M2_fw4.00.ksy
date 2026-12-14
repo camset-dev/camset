@@ -600,9 +600,9 @@ enums:
       doc: 'Shutter When Pwr OFF [Shooting > Shutter/Silent › Target Function Settings]: 0 Not Target, 1 Off. live
         settings; 1 of 1 settings on it proved on the camera.'
     0x02d9:
-      id: silent_mode_target_auto_pixel_mapping
-      doc: 'Silent Mode target: Auto Pixel Mapping [Shooting > Shutter/Silent › Target Function Settings]: 0 Not
-        Target, 1 Off. live settings; 1 of 1 settings on it proved on the camera.'
+      id: auto_pixel_mapping_02d9
+      doc: 'Auto Pixel Mapping [Shooting > Shutter/Silent › Target Function Settings]: 0 Not Target, 1 Off. live
+        settings; 1 of 1 settings on it proved on the camera.'
     0x02dd:
       id: shutter_type
       doc: 'Shutter Type [Shooting > Shutter/Silent]: 0 Auto, 1 Mechanical Shutter, 2 Electronic Shutter. live settings;
@@ -955,8 +955,8 @@ enums:
         on the camera.'
     0x03b3:
       id: focus_magnification_time
-      doc: 'Focus Magnification Time [Focus > Focus Assistant]: 0 2, 1 5, 2 No limit. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Focus Magnification Time [Focus > Focus Assistant]: 0 2 Sec, 1 5 Sec, 2 No Limit. live settings; 1 of
+        1 settings on it proved on the camera.'
     0x03b5:
       id: initial_focus_magnifier
       doc: 'Initial Focus Magnifier [Focus > Focus Assistant]: 0 x1.0, 1 x4.2. live settings; 1 of 1 settings on
@@ -967,7 +967,7 @@ enums:
         on the camera.'
     0x03b9:
       id: initial_focus_mag
-      doc: 'Initial Focus Mag. (Movie) [Focus > Focus Assistant]: 0 x1.0, 1 X4.0. live settings; 1 of 1 settings
+      doc: 'Initial Focus Mag. (Movie) [Focus > Focus Assistant]: 0 x1.0, 1 x4.0. live settings; 1 of 1 settings
         on it proved on the camera.'
     0x03bb:
       id: peaking_display
@@ -1886,8 +1886,8 @@ enums:
       doc: Title Name [Shooting > File]. live settings; 1 of 1 settings on it proved on the camera.
     0x0b61:
       id: focus_magnification_time_0b61
-      doc: 'Focus Magnification Time [Focus > Focus Assistant]: 0 2, 1 5, 2 No limit. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Focus Magnification Time [Focus > Focus Assistant]: 0 2 Sec, 1 5 Sec, 2 No Limit. live settings; 1 of
+        1 settings on it proved on the camera.'
     0x0b63:
       id: iso_range_limit
       doc: ISO Range Limit (upper) [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved on the
@@ -2342,28 +2342,27 @@ enums:
       doc: 'Focus Mode [Focus > AF/MF]: 0 Single-shot AF, 2 Continuous AF, 4 DMF, 6 Manual Focus. live settings;
         1 of 1 settings on it proved on the camera.'
     0x0dfa:
-      id: iso_auto_range_limit_min
-      doc: ISO Auto Range Limit Min [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved on
-        the camera.
+      id: iso_auto_minimum
+      doc: ISO AUTO Minimum [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved on the camera.
     0x0dfc:
-      id: iso_auto_range_limit_min_0dfc
-      doc: ISO Auto Range Limit Min (stills) [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      id: iso_auto_minimum_0dfc
+      doc: ISO AUTO Minimum (stills) [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved on
+        the camera.
     0x0dfe:
-      id: iso_auto_range_limit_min_0dfe
-      doc: ISO Auto Range Limit Min (movie) [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved
-        on the camera.
+      id: iso_auto_minimum_0dfe
+      doc: ISO AUTO Minimum (movie) [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved on
+        the camera.
     0x0e00:
-      id: iso_auto_max
-      doc: ISO AUTO Max [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved on the camera.
+      id: iso_auto_maximum
+      doc: ISO AUTO Maximum [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved on the camera.
     0x0e02:
-      id: iso_auto_max_0e02
-      doc: ISO AUTO Max (stills) [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved on the
-        camera.
+      id: iso_auto_maximum_0e02
+      doc: ISO AUTO Maximum (stills) [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved on
+        the camera.
     0x0e04:
-      id: iso_auto_max_0e04
-      doc: ISO AUTO Max (movie) [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved on the
-        camera.
+      id: iso_auto_maximum_0e04
+      doc: ISO AUTO Maximum (movie) [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved on
+        the camera.
     0x0e06:
       id: metering_mode_0e06
       doc: 'Metering Mode (stills) [Exposure/Color > Metering]: 0 Multi, 1 Center, 2 Spot, 3 Entire Screen Avg.,
@@ -4052,10 +4051,9 @@ enums:
       doc: 'Exposure mode, alternate numbering [Shooting > Shooting Mode]: 0 Intelligent Auto, 2 P, 3 A, 4 S, 5
         M. live settings; 1 of 1 settings on it proved on the camera.'
     0x13e1:
-      id: exposure_mode_movie_alternate_numbering
-      doc: 'Exposure mode (movie), alternate numbering [Shooting > Shooting Mode]: 0 Intelligent Auto, 2 Program
-        Auto, 3 Aperture Priority, 4 Shutter Priority, 5 Manual Exposure. live settings; 1 of 1 settings on it proved
-        on the camera.'
+      id: exposure_mode_13e1
+      doc: 'Exposure mode (Movie) [Shooting > Shooting Mode]: 0 Intelligent Auto, 2 Program Auto, 3 Aperture Priority,
+        4 Shutter Priority, 5 Manual Exposure. live settings; 1 of 1 settings on it proved on the camera.'
     0x13e2:
       id: exposure_mode_13e2
       doc: 'Exposure mode (S&Q Motion) [Shooting > Shooting Mode]: 0 Intelligent Auto, 2 Program Auto, 3 Aperture
@@ -4146,9 +4144,9 @@ enums:
       doc: 'Preset Focus/Zoom: slot flag A [Setup > Other settings]. live settings; 1 of 1 settings on it proved
         on the camera.'
     0x1465:
-      id: enlarge_screen_setting
-      doc: 'Enlarge Screen Setting [Setup > Accessibility]: 0 Off, 2 On (assigns a custom key; Custom Btn 2 on the
-        camera tried). live settings; 1 of 1 settings on it proved on the camera.'
+      id: enlarge_menu_scrn
+      doc: 'Enlarge Menu Scrn [Setup > Accessibility]: 0 Off, 2 On (assigns a custom key; Custom Btn 2 on the camera
+        tried). live settings; 1 of 1 settings on it proved on the camera.'
     0x1472:
       id: aspect_marker_1472
       doc: 'Aspect Marker [Shooting > Marker Display]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
@@ -4494,6 +4492,7 @@ enums:
   sq_recording_frame_rate_setting: 0x0240
   frame_rate: 0x0248
   sq_frame_rate: 0x0248
+  silent_mode_target_auto_pixel_mapping: 0x02d9
   fixed_speed_sby: 0x0312
   unknown_0392: 0x0392
   operation_in_vertical_orientatir: 0x0473
@@ -4503,11 +4502,19 @@ enums:
   camera_position_state: 0x04e2
   unknown_camera_state_04e2: 0x04e2
   recall_custom_hold_registration_stamp: 0x0c09
+  iso_auto_range_limit_min: 0x0dfa
+  iso_auto_range_limit_min_0dfc: 0x0dfc
+  iso_auto_range_limit_min_0dfe: 0x0dfe
+  iso_auto_max: 0x0e00
+  iso_auto_max_0e02: 0x0e02
+  iso_auto_max_0e04: 0x0e04
   unknown_camera_state: 0x1126
   movie_interval_rec_frame_rate_setting: 0x1137
   movie_interval_rec_recording_setting: 0x1145
   face_eye_frame_display: 0x117a
   unknown_13d1: 0x13d1
+  exposure_mode_movie_alternate_numbering: 0x13e1
+  enlarge_screen_setting: 0x1465
   unknown_1479: 0x1479
   custom_box_in_use_height_x_1000: 0x148c
   custom_box_in_use_width_x_1000: 0x148e

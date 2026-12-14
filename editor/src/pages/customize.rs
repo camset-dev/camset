@@ -1047,7 +1047,7 @@ impl App {
                         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                         let mut rt = RichText::new(&row.short);
                         if row.differs {
-                            rt = rt.color(tone::differs(&v)).strong();
+                            rt = rt.color(tone::differs_ink(&v)).strong();
                         }
                         ui.label(rt).on_hover_text(format!("{} ({})", row.short, row.surface.label()));
                     });
@@ -1067,7 +1067,7 @@ impl App {
                         } else if foreign && !selected {
                             vt = vt.weak();
                         } else if row.differs {
-                            vt = vt.color(tone::differs(&v));
+                            vt = vt.color(tone::differs_ink(&v));
                         }
                         let resp = ui.scope(|ui| {
                             ui.set_max_width(col_w);
