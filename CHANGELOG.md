@@ -5,6 +5,26 @@ on GitHub with the editor's packages attached ([RELEASING](docs/RELEASING.md)).
 
 ## Unreleased
 
+## 0.5.5 (2026-12-13)
+
+Cut in-memory definition sizes and single-file viewer downloads, resolved 15 local web UI and API contract
+bugs backed by live headless browser tests, hardened headless Sony SDK setup and Linux/Windows/macOS package
+installers, and added differential parser parity, fuzzing, invariant gates, and 3-OS self-hosted CI and
+release pipelines.
+
+### The editor
+
+- Definition value-table memory deduplication: Interns identical option maps across loaded camera definitions in memory while preserving every mapped setting, address, and coordinate.
+- Headless Sony SDK setup CLI and Camera Link test hardening: Adds command-line --setup-sdk archive and folder builds for non-GUI verification, broadens Linux multi-arch libxml2 discovery, installs camlink beside camset_probe, and verifies persistent state, journal, and FTP slot upgrades.
+- Web UI and local HTTP API contract fixes: Resolves 15 desktop-vs-web contract issues across sample opening, Compare File A and B state, crash recovery, Memory Presets, My Menu, Custom Keys, Picture Profiles, FTP transfer settings, and custom definition management, backed by a live headless browser and API contract suite.
+- Cross-platform package and Sony SDK installer smoke suite: Verifies packaged macOS disk images, Linux tarballs and desktop integration, and Windows portable archives and silent Inno Setup install, upgrade, and uninstall flows alongside end-to-end Sony SDK helper compilation.
+
+### The mapping kit
+
+- Compressed single-file viewer output: Compresses embedded definition and sample payloads with gzip and browser DecompressionStream decoding, substantially shrinking camset-viewer.html while still opening offline from disk.
+- Differential parser parity, fuzzing, and definition invariant gates: Verifies byte-for-byte Python and Rust settings parser and encoder agreement across all shipped camera definitions, fuzzes malformed binary records, checks cross-body definition invariants and refresh idempotency, and validates CLI entrypoint flags.
+- Unified CI-parity runner and 3-OS self-hosted CI and release workflows: Adds verify_ci.py with MSRV 1.88, release-readiness, commit-range, and pre-push checks, hardens C++ self-tests under Clang sanitizers and Windows MSVC warnings-as-errors, and adds 3-OS Gitea Actions CI and tagged-release pipelines.
+
 ## 0.5.4 (2026-12-13)
 
 Hardened the Sony SDK archive installer, binary/schema parser, local web UI, and crash recovery across Desktop, Web,
