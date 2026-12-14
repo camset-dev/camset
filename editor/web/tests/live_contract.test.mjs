@@ -92,6 +92,89 @@ function rawHttpRequest({ port, method, reqPath, headers = {}, body = "" }) {
   });
 }
 
+async function httpFetch(input, init = {}) {
+  const url = input instanceof URL ? input : new URL(String(input));
+  const method = (init.method || "GET").toUpperCase();
+  const outHeaders = {};
+  if (init.headers) {
+    if (typeof init.headers.forEach === "function") {
+      init.headers.forEach((v, k) => {
+        outHeaders[k] = v;
+      });
+    } else if (Array.isArray(init.headers)) {
+      for (const [k, v] of init.headers) outHeaders[k] = v;
+    } else {
+      Object.assign(outHeaders, init.headers);
+    }
+  }
+  let bodyBuf = null;
+  if (init.body !== undefined && init.body !== null) {
+    if (Buffer.isBuffer(init.body)) {
+      bodyBuf = init.body;
+    } else if (typeof init.body === "string") {
+      bodyBuf = Buffer.from(init.body, "utf8");
+    } else if (init.body instanceof ArrayBuffer) {
+      bodyBuf = Buffer.from(init.body);
+    } else if (ArrayBuffer.isView(init.body)) {
+      bodyBuf = Buffer.from(init.body.buffer, init.body.byteOffset, init.body.byteLength);
+    } else if (typeof init.body.arrayBuffer === "function") {
+      bodyBuf = Buffer.from(await init.body.arrayBuffer());
+    } else {
+      bodyBuf = Buffer.from(String(init.body), "utf8");
+    }
+  }
+  const hasCl = Object.keys(outHeaders).some((k) => k.toLowerCase() === "content-length");
+  if (!hasCl && bodyBuf !== null) {
+    outHeaders["Content-Length"] = String(bodyBuf.length);
+  } else if (!hasCl && (method === "POST" || method === "PUT")) {
+    outHeaders["Content-Length"] = "0";
+  }
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        host: url.hostname,
+        port: Number(url.port) || 80,
+        method,
+        path: `${url.pathname}${url.search}`,
+        headers: outHeaders,
+        agent: false,
+      },
+      (res) => {
+        const chunks = [];
+        res.on("data", (c) => chunks.push(c));
+        res.on("error", reject);
+        res.on("end", () => {
+          const buf = Buffer.concat(chunks);
+          const respHeaders = new Headers();
+          for (const [k, v] of Object.entries(res.headers)) {
+            if (Array.isArray(v)) {
+              for (const item of v) respHeaders.append(k, item);
+            } else if (v !== undefined) {
+              respHeaders.set(k, v);
+            }
+          }
+          const status = res.statusCode ?? 200;
+          const nullBody = status === 101 || status === 204 || status === 205 || status === 304;
+          resolve(
+            new Response(nullBody ? null : buf, {
+              status,
+              statusText: res.statusMessage || "",
+              headers: respHeaders,
+            }),
+          );
+        });
+      },
+    );
+    req.on("error", reject);
+    if (bodyBuf && bodyBuf.length > 0) {
+      req.write(bodyBuf);
+    }
+    req.end();
+  });
+}
+
+const fetch = httpFetch;
+
 async function startHeadlessServer() {
   const bin = findEditorBinary();
   const port = await getFreePort();
