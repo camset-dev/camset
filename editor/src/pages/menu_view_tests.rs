@@ -4628,28 +4628,32 @@ mod menus_window_tests {
             ("Setup", "Setup Option"),
         ];
 
-        let run_case = |tag: &str, font: &str, zoom: f32, density: u8, theme: &str, include_draft: bool| {
+        let welcome_user = crate::definitions::definitions_tests::scratch("mv_z_w_shared");
+        let mut welcome_app = crate::definitions::definitions_tests::app_with(&welcome_user);
+        welcome_app.recovered.clear();
+        welcome_app.prefs.recent = vec!["/tmp/sample_a.DAT".into(), "/tmp/sample_b.DAT".into()];
+        welcome_app.show_samples = true;
+
+        let (mut app, dir, user) = sample_app("mv_z_shared", None);
+        app.recovered.clear();
+        let first_menu = (!app.menus().is_empty()).then(|| app.menus()[0].name.clone());
+
+        let mut run_case = |tag: &str, font: &str, zoom: f32, density: u8, theme: &str| {
             let logical = egui::vec2(DEFAULT_WINDOW_SIZE[0] / zoom, DEFAULT_WINDOW_SIZE[1] / zoom);
             let mut w = Window::new();
             crate::configure_fonts_for(&w.ctx, font);
             w.ctx.set_zoom_factor(zoom);
 
             // Welcome with inline samples + recent files
-            let welcome_user = crate::definitions::definitions_tests::scratch(&format!("mv_z_w_{tag}"));
-            let mut welcome_app = crate::definitions::definitions_tests::app_with(&welcome_user);
-            welcome_app.recovered.clear();
             welcome_app.prefs.font = font.into();
             welcome_app.prefs.zoom = zoom;
             welcome_app.prefs.density = density;
             welcome_app.prefs.set_theme(theme);
-            welcome_app.prefs.recent = vec!["/tmp/sample_a.DAT".into(), "/tmp/sample_b.DAT".into()];
-            welcome_app.show_samples = true;
             assert_clean_frame(&mut w, &mut welcome_app, logical, &format!("{tag} Welcome"));
-            let _ = std::fs::remove_dir_all(&welcome_user);
 
             // Opened verified sample across views + representative unfolded custom panels
-            let (mut app, dir, user) = sample_app(&format!("mv_z_{tag}"), None);
-            app.recovered.clear();
+            app.folded.clear();
+            app.matrix_closed.clear();
             app.prefs.flat_list = false;
             app.prefs.expert = false;
             app.sync_expert_state();
@@ -4657,9 +4661,8 @@ mod menus_window_tests {
             app.prefs.zoom = zoom;
             app.prefs.density = density;
             app.prefs.set_theme(theme);
-            if !app.menus().is_empty() {
-                let first_menu = app.menus()[0].name.clone();
-                app.set_menu(&first_menu);
+            if let Some(m) = &first_menu {
+                app.set_menu(m);
             }
 
             for (vname, view, q) in [
@@ -4711,31 +4714,46 @@ mod menus_window_tests {
                 assert_clean_frame(&mut w, &mut app, logical, &format!("{tag} Settings({st:?})"));
             }
             app.show_settings = false;
-
-            if include_draft {
-                if let Some((draft_model, draft_fw)) = app.defs.samples().into_iter().find_map(|(i, _)| {
-                    let s = &app.defs.list[i];
-                    s.is_unverified_draft().then(|| (s.model.clone(), s.firmware().to_string()))
-                }) {
-                    app.open_sample_by_camera_now(&draft_model, &draft_fw);
-                    app.prefs.expert = true;
-                    app.prefs.expert_tech_details = true;
-                    app.sync_expert_state();
-                    app.search = "ISO".into();
-                    if let Some(t0) = app.menu_tabs().into_iter().next() {
-                        app.select(Some(View::Tab(t0)), None, None);
-                    }
-                    assert_clean_frame(&mut w, &mut app, logical, &format!("{tag} Draft wide topbar"));
-                }
-            }
-
-            done(&dir, &user);
         };
 
-        run_case("z130_inter", "inter", 1.3, 1, "dark", true);
-        run_case("z150_inter", "inter", 1.5, 1, "dark", false);
-        run_case("hack_spacious_light", "hack", 1.0, 2, "github-light", true);
-        run_case("hc_dark", "inter", 1.3, 1, "high-contrast-dark", false);
-        run_case("hc_light", "inter", 1.0, 1, "high-contrast-light", false);
+        run_case("z130_inter", "inter", 1.3, 1, "dark");
+        run_case("z150_inter", "inter", 1.5, 1, "dark");
+        run_case("hack_spacious_light", "hack", 1.0, 2, "github-light");
+        run_case("hc_dark", "inter", 1.3, 1, "high-contrast-dark");
+        run_case("hc_light", "inter", 1.0, 1, "high-contrast-light");
+
+        if let Some((draft_model, draft_fw)) = app.defs.samples().into_iter().find_map(|(i, _)| {
+            let s = &app.defs.list[i];
+            s.is_unverified_draft().then(|| (s.model.clone(), s.firmware().to_string()))
+        }) {
+            app.suppress_toast_once = true;
+            app.open_sample_by_camera_now(&draft_model, &draft_fw);
+            app.toast = None;
+            app.mode = Mode::Edit;
+            app.prefs.expert = true;
+            app.prefs.expert_tech_details = true;
+            app.sync_expert_state();
+            app.search = "ISO".into();
+            if let Some(t0) = app.menu_tabs().into_iter().next() {
+                app.select(Some(View::Tab(t0)), None, None);
+            }
+            for (tag, font, zoom, density, theme) in [
+                ("z130_inter", "inter", 1.3_f32, 1_u8, "dark"),
+                ("hack_spacious_light", "hack", 1.0_f32, 2_u8, "github-light"),
+            ] {
+                let logical = egui::vec2(DEFAULT_WINDOW_SIZE[0] / zoom, DEFAULT_WINDOW_SIZE[1] / zoom);
+                let mut w = Window::new();
+                crate::configure_fonts_for(&w.ctx, font);
+                w.ctx.set_zoom_factor(zoom);
+                app.prefs.font = font.into();
+                app.prefs.zoom = zoom;
+                app.prefs.density = density;
+                app.prefs.set_theme(theme);
+                assert_clean_frame(&mut w, &mut app, logical, &format!("{tag} Draft wide topbar"));
+            }
+        }
+
+        let _ = std::fs::remove_dir_all(&welcome_user);
+        done(&dir, &user);
     }
 }

@@ -19,7 +19,7 @@ concurrency:
 jobs:
   prepare:
     runs-on: linux-x64
-    timeout-minutes: 40
+    timeout-minutes: 60
     outputs:
       release_id: ${{ steps.draft.outputs.release_id }}
       version: ${{ steps.build.outputs.version }}
@@ -216,7 +216,7 @@ jobs:
   build-linux:
     needs: prepare
     runs-on: linux-x64
-    timeout-minutes: 35
+    timeout-minutes: 60
     outputs:
       linux_name: ${{ steps.pkg.outputs.linux_name }}
       linux_sha256: ${{ steps.pkg.outputs.linux_sha256 }}
@@ -441,7 +441,7 @@ jobs:
   build-windows:
     needs: prepare
     runs-on: windows-kvm
-    timeout-minutes: 45
+    timeout-minutes: 90
     outputs:
       win_zip_name: ${{ steps.pkg.outputs.win_zip_name }}
       win_zip_sha256: ${{ steps.pkg.outputs.win_zip_sha256 }}
