@@ -45,7 +45,9 @@ def test_gitea_workflow_triggers_permissions_and_pinned_checkout():
 
 
 def test_gitea_workflow_covers_all_three_os_checks_hash_locks_and_vm_teardown():
-    jobs = _gitea_wf()["jobs"]
+    ci_wf = _gitea_wf()
+    assert ci_wf.get("env", {}).get("CAMSET_REQUIRE_BROWSER") == "1"
+    jobs = ci_wf["jobs"]
 
     linux_text = "\n".join(s.get("run", "") for s in jobs["linux"]["steps"])
     assert "sys.modules[spec.name] = mod" in linux_text
@@ -55,12 +57,14 @@ def test_gitea_workflow_covers_all_three_os_checks_hash_locks_and_vm_teardown():
     assert "--require-hashes -r kit/requirements.txt" in linux_text
     assert "--no-deps --require-hashes -r kit/requirements-rapidocr.txt" in linux_text
     assert "smoke_packages.py --linux-docker" in linux_text
+    assert 'ERROR: CAMSET_CRSDK_LINUX_ZIP is set' in linux_text
 
     mac_text = "\n".join(s.get("run", "") for s in jobs["macos"]["steps"])
     assert "python3.14" in mac_text
     assert "--require-hashes -r kit/requirements.txt" in mac_text
-    assert "ocr.swift" in mac_text and "smoke_packages.py --macos" in mac_text
+    assert "ocr.swift" in mac_text and "kit/ocr/build/ocr" in mac_text and "smoke_packages.py --macos" in mac_text
     assert "CAMSET_CRSDK_MAC_ZIP" in mac_text
+    assert 'ERROR: CAMSET_CRSDK_MAC_ZIP is set' in mac_text
 
     win_steps = jobs["windows"]["steps"]
     win_text = "\n".join(s.get("run", "") for s in win_steps)
@@ -69,6 +73,7 @@ def test_gitea_workflow_covers_all_three_os_checks_hash_locks_and_vm_teardown():
     assert "cargo clippy --release --locked --all-targets -- -D warnings" in win_text
     assert "smoke_packages.py --windows-kvm --keep-win-running" in win_text
     assert "CAMSET_CRSDK_WIN_ZIP" in win_text
+    assert 'ERROR: CAMSET_CRSDK_WIN_ZIP is set' in win_text
     assert "--require-hashes -r kit\\requirements.txt" in win_text
 
     stop_step = win_steps[-1]
@@ -78,6 +83,7 @@ def test_gitea_workflow_covers_all_three_os_checks_hash_locks_and_vm_teardown():
 
 def test_gitea_release_workflow_triggers_jobs_and_release_contracts():
     wf = _gitea_wf(GITEA_RELEASE)
+    assert wf.get("env", {}).get("CAMSET_REQUIRE_BROWSER") == "1"
     on = wf.get("on", wf.get(True))
     assert on["push"] == {"tags": ["v*"]}
     assert "workflow_dispatch" in on

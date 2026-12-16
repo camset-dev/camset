@@ -1508,17 +1508,34 @@ function findChromeBinary() {
     process.env.CHROME_BIN,
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     "/Applications/Chromium.app/Contents/MacOS/Chromium",
+    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
     "/usr/bin/google-chrome",
     "/usr/bin/google-chrome-stable",
     "/usr/bin/chromium",
     "/usr/bin/chromium-browser",
-  ].filter(Boolean);
-  for (const p of candidates) {
+    "/usr/bin/microsoft-edge",
+    "/usr/bin/microsoft-edge-stable",
+  ];
+  if (process.platform === "win32") {
+    const roots = [process.env.ProgramFiles, process.env["ProgramFiles(x86)"], process.env.LOCALAPPDATA].filter(Boolean);
+    for (const root of roots) {
+      candidates.push(
+        path.join(root, "Google", "Chrome", "Application", "chrome.exe"),
+        path.join(root, "Chromium", "Application", "chrome.exe"),
+        path.join(root, "Microsoft", "Edge", "Application", "msedge.exe"),
+      );
+    }
+  }
+  for (const p of candidates.filter(Boolean)) {
     if (fs.existsSync(p)) return p;
   }
   const pathDirs = (process.env.PATH || "").split(path.delimiter).filter(Boolean);
+  const pathBins =
+    process.platform === "win32"
+      ? ["chrome.exe", "chromium.exe", "msedge.exe"]
+      : ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "microsoft-edge-stable"];
   for (const dir of pathDirs) {
-    for (const bin of ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"]) {
+    for (const bin of pathBins) {
       const full = path.join(dir, bin);
       if (fs.existsSync(full)) return full;
     }
@@ -1537,6 +1554,11 @@ async function launchHeadlessChrome(chromeBin) {
       "--no-default-browser-check",
       "--no-sandbox",
       "--disable-dev-shm-usage",
+      "--disable-extensions",
+      "--disable-background-networking",
+      "--disable-sync",
+      "--no-service-autorun",
+      "--password-store=basic",
       "--remote-debugging-port=0",
       `--user-data-dir=${userDataDir}`,
       "about:blank",
@@ -1579,7 +1601,7 @@ async function launchHeadlessChrome(chromeBin) {
     const debugPort = await new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         reject(new Error(`Chrome did not open DevTools port in time; stderr:\n${stderr}`));
-      }, 10_000);
+      }, 25_000);
       proc.stderr.on("data", (chunk) => {
         stderr += chunk.toString("utf8");
         const m = stderr.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//);
@@ -1605,7 +1627,7 @@ async function launchHeadlessChrome(chromeBin) {
 
     ws = new WebSocket(target.webSocketDebuggerUrl);
     await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("Chrome CDP WebSocket open timed out")), 10_000);
+      const timer = setTimeout(() => reject(new Error("Chrome CDP WebSocket open timed out")), 25_000);
       ws.addEventListener("open", () => { clearTimeout(timer); resolve(); }, { once: true });
       ws.addEventListener("error", (ev) => { clearTimeout(timer); reject(ev.error || new Error("WebSocket error")); }, { once: true });
     });
@@ -1661,6 +1683,14 @@ async function launchHeadlessChrome(chromeBin) {
 test("headless Chromium real CSS layout & overflow check across Desktop (1280x860) and Mobile (390x844)", async (t) => {
   const chromeBin = findChromeBinary();
   if (!chromeBin) {
+    const requireBrowser =
+      process.env.CAMSET_ALLOW_NO_BROWSER !== "1" &&
+      (process.env.CAMSET_REQUIRE_BROWSER === "1" || Boolean(process.env.CI));
+    if (requireBrowser) {
+      assert.fail(
+        "Chromium/Chrome/Edge executable not found while running in CI (install Chrome/Chromium/Edge or set CHROME_BIN)",
+      );
+    }
     t.skip("Chromium/Chrome executable not found");
     return;
   }

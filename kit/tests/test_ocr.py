@@ -244,3 +244,36 @@ def test_apple_vision_reads_generated_high_contrast_png_on_macos(tmp_path, monke
     got = ocr.read([png], eng="apple")
     joined = " ".join(ln.text for ln in got[png])
     assert "File" in joined and "Format" in joined, joined
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Apple Vision OCR is macOS-only")
+def test_apple_and_rapidocr_dual_engine_availability_on_macos(tmp_path, monkeypatch):
+    """When Apple Vision binary (`kit/ocr/build/ocr`) and RapidOCR are present on macOS, both engines report available."""
+    import importlib.util
+
+    ocr_bin = ocr.OCR_BIN
+    if not ocr_bin.is_file():
+        swiftc = shutil.which("swiftc")
+        if swiftc is None:
+            pytest.skip("swiftc is not installed")
+        ocr_bin = tmp_path / "ocr"
+        subprocess.run([swiftc, "-O", str(ROOT / "kit" / "ocr" / "ocr.swift"), "-o", str(ocr_bin)], check=True)
+    monkeypatch.setattr(ocr, "OCR_BIN", ocr_bin)
+
+    avail = ocr.available()
+    assert "apple" in avail, avail
+    if importlib.util.find_spec("rapidocr_onnxruntime") is None:
+        return
+    assert "rapidocr" in avail, avail
+    sec = ocr.second()
+    assert sec in ("apple", "rapidocr") and sec != ocr.engine(), (ocr.engine(), sec)
+
+    img = Image.new("RGB", (480, 140), (20, 20, 20))
+    draw = ImageDraw.Draw(img)
+    draw.text((28, 42), "File Format", fill=(245, 245, 245), font=ImageFont.load_default(size=42))
+    png = tmp_path / "dual_ocr_sample.png"
+    img.save(png, format="PNG")
+
+    for eng in ("apple", "rapidocr"):
+        joined = " ".join(ln.text for ln in ocr.read([png], eng=eng)[png])
+        assert "File" in joined and "Format" in joined, (eng, joined)

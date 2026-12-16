@@ -13,6 +13,9 @@ on:
 permissions:
   contents: read
 
+env:
+  CAMSET_REQUIRE_BROWSER: "1"
+
 concurrency:
   group: gitea-ci-${{ github.ref || github.run_id }}
   cancel-in-progress: true
@@ -58,6 +61,7 @@ jobs:
             -e CAMSET_EDITOR_BIN=/cache/target/release/camset_editor \
             -e CAMSET_DEFINITIONS_DIR="$PWD/editor/definitions" \
             -e HOME=/tmp/ci-home \
+            -e CAMSET_REQUIRE_BROWSER=1 \
             -e REQ_HASH="$req_hash" \
             camset-ci-ubuntu:24.04 \
             sh -eu -c '
@@ -113,7 +117,11 @@ jobs:
       - name: Linux package and optional Sony CrSDK smoke test
         run: |
           base="${CAMSET_CI_DIR:-/var/tmp/camset-ci}"
-          if [ -n "${CAMSET_CRSDK_LINUX_ZIP:-}" ] && [ -f "$CAMSET_CRSDK_LINUX_ZIP" ]; then
+          if [ -n "${CAMSET_CRSDK_LINUX_ZIP:-}" ]; then
+            if [ ! -f "$CAMSET_CRSDK_LINUX_ZIP" ]; then
+              echo "ERROR: CAMSET_CRSDK_LINUX_ZIP is set ($CAMSET_CRSDK_LINUX_ZIP) but file does not exist" >&2
+              exit 1
+            fi
             python3 kit/tools/smoke_packages.py --linux-docker --remote-dir "$base" --sdk-zip "$CAMSET_CRSDK_LINUX_ZIP"
           else
             python3 kit/tools/smoke_packages.py --linux-docker --remote-dir "$base"
@@ -159,8 +167,9 @@ jobs:
           venv="$base/macos-venv"
           export PATH="$venv/bin:$PATH"
           rtmp="${RUNNER_TEMP:-$(mktemp -d)}"
-          swiftc -O kit/ocr/ocr.swift -o "$rtmp/ocr"
-          out=$("$rtmp/ocr" "$rtmp/no-such-image.png")
+          mkdir -p kit/ocr/build
+          swiftc -O kit/ocr/ocr.swift -o kit/ocr/build/ocr
+          out=$(kit/ocr/build/ocr "$rtmp/no-such-image.png")
           case "$out" in *'"error":"the image could not be read"'*) ;; *) echo "unexpected ocr output: $out"; exit 1 ;; esac
           "$venv/bin/python" -m pytest -n auto -q kit/tests
           for target in camera_net_test guards_test lut_file_test; do
@@ -174,7 +183,11 @@ jobs:
           venv="$base/macos-venv"
           export PATH="$venv/bin:$PATH"
           (cd editor && cargo clippy --release --locked --all-targets -- -D warnings && cargo test --release --locked)
-          if [ -n "${CAMSET_CRSDK_MAC_ZIP:-}" ] && [ -f "$CAMSET_CRSDK_MAC_ZIP" ]; then
+          if [ -n "${CAMSET_CRSDK_MAC_ZIP:-}" ]; then
+            if [ ! -f "$CAMSET_CRSDK_MAC_ZIP" ]; then
+              echo "ERROR: CAMSET_CRSDK_MAC_ZIP is set ($CAMSET_CRSDK_MAC_ZIP) but file does not exist" >&2
+              exit 1
+            fi
             "$venv/bin/python" kit/tools/smoke_packages.py --macos --sdk-zip "$CAMSET_CRSDK_MAC_ZIP"
           else
             "$venv/bin/python" kit/tools/smoke_packages.py --macos
@@ -290,7 +303,11 @@ jobs:
           scp -q -i "$key" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$known" -P 2222 "$tmp/repo.bundle" "$tmp/camset-win-ci.ps1" Docker@127.0.0.1:C:/Windows/Temp/
           ssh -i "$key" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$known" -p 2222 Docker@127.0.0.1 'powershell -NoProfile -ExecutionPolicy Bypass -File C:\Windows\Temp\camset-win-ci.ps1'
           ssh -i "$key" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$known" -p 2222 Docker@127.0.0.1 'del /f /q C:\Windows\Temp\camset-win-ci.ps1' >/dev/null 2>&1 || true
-          if [ -n "${CAMSET_CRSDK_WIN_ZIP:-}" ] && [ -f "$CAMSET_CRSDK_WIN_ZIP" ]; then
+          if [ -n "${CAMSET_CRSDK_WIN_ZIP:-}" ]; then
+            if [ ! -f "$CAMSET_CRSDK_WIN_ZIP" ]; then
+              echo "ERROR: CAMSET_CRSDK_WIN_ZIP is set ($CAMSET_CRSDK_WIN_ZIP) but file does not exist" >&2
+              exit 1
+            fi
             python3 kit/tools/smoke_packages.py --windows-kvm --keep-win-running --remote-dir "$base" --sdk-zip "$CAMSET_CRSDK_WIN_ZIP"
           else
             python3 kit/tools/smoke_packages.py --windows-kvm --keep-win-running --remote-dir "$base"

@@ -46,6 +46,21 @@ RUN mkdir -p /opt/rust/rustup /opt/rust/cargo \\
     && rustup toolchain install 1.88 --profile minimal --no-self-update \\
     && cargo install --locked --version 0.9.3 --features cli --root /usr/local cargo-about \\
     && chmod -R a+rwX /opt/rust
+RUN apt-get update && apt-get install -y --no-install-recommends gnupg default-jre-headless \\
+    && if [ "$(dpkg --print-architecture)" = "amd64" ]; then \\
+         install -d -m 0755 /usr/share/keyrings /etc/apt/sources.list.d && \\
+         curl -fsSL https://dl.google.com/linux/linux_signing_key.pub | gpg --dearmor -o /usr/share/keyrings/google-chrome.gpg && \\
+         echo "deb [arch=amd64 signed-by=/usr/share/keyrings/google-chrome.gpg] https://dl.google.com/linux/chrome/deb/ stable main" > /etc/apt/sources.list.d/google-chrome.list && \\
+         apt-get update && \\
+         apt-get install -y --no-install-recommends google-chrome-stable; \\
+       fi \\
+    && curl -fsSL -o /tmp/ksc.zip https://github.com/kaitai-io/kaitai_struct_compiler/releases/download/0.11/kaitai-struct-compiler-0.11.zip \\
+    && echo "ff89389d9dc9e770d78a24af328763cb1f8e7b31ce7766c9edf10669a060f2a2  /tmp/ksc.zip" | sha256sum -c - \\
+    && unzip -q /tmp/ksc.zip -d /opt && rm -f /tmp/ksc.zip \\
+    && chmod -R a+rX /opt/kaitai-struct-compiler-0.11 \\
+    && chmod a+rx /opt/kaitai-struct-compiler-0.11/bin/kaitai-struct-compiler \\
+    && ln -sf /opt/kaitai-struct-compiler-0.11/bin/kaitai-struct-compiler /usr/local/bin/kaitai-struct-compiler \\
+    && rm -rf /var/lib/apt/lists/*
 """
 
 
@@ -441,6 +456,10 @@ def run_linux_docker_smoke(root: Path, cfg: SmokeConfig) -> int:
     dockerfile_b64 = base64.b64encode(LINUX_DOCKERFILE.encode("utf-8")).decode("ascii")
     inner_b64 = base64.b64encode(linux_container_inner_script(with_sdk=bool(cfg.sdk_zip)).encode("utf-8")).decode("ascii")
     sdk_mount = f"-v {shlex.quote(cfg.sdk_zip)}:/tmp/crsdk.zip:ro " if cfg.sdk_zip else ""
+    req_browser = (
+        "0" if os.environ.get("CAMSET_ALLOW_NO_BROWSER") == "1"
+        else ("1" if (os.environ.get("CAMSET_REQUIRE_BROWSER") == "1" or os.environ.get("CI")) else "0")
+    )
 
     host_script = f"""set -eu
 BASE={base_dir}
@@ -459,6 +478,7 @@ if not df.exists() or df.read_bytes() != want:
 PY
 docker build -t {shlex.quote(DOCKER_IMAGE)} "$BASE/docker"
 docker run --rm --user "$(id -u):$(id -g)" \\
+  -e CAMSET_REQUIRE_BROWSER={shlex.quote(req_browser)} \\
   -v "$BASE/cache/cargo:/cache/cargo" \\
   -v "$BASE/cache/target:/cache/target" \\
   -v "$WORK/src.tar.gz:/tmp/src.tar.gz:ro" \\
@@ -573,6 +593,10 @@ def run_windows_kvm_smoke(root: Path, cfg: SmokeConfig) -> int:
 
     src_name = "camset-win-src.tar.gz"
     win_sdk_block = _windows_sdk_ps_block() if cfg.sdk_zip else ""
+    req_browser = (
+        "0" if os.environ.get("CAMSET_ALLOW_NO_BROWSER") == "1"
+        else ("1" if (os.environ.get("CAMSET_REQUIRE_BROWSER") == "1" or os.environ.get("CI")) else "0")
+    )
     if cfg.win_installer:
         inst_escaped = cfg.win_installer.replace("'", "''")
         win_ps = f"""
@@ -592,6 +616,7 @@ try {{
         if (Test-Path $instLog) {{ Get-Content $instLog }}
         throw "Missing installed $installedExe"
     }}
+    $env:CAMSET_REQUIRE_BROWSER = '{req_browser}'
     $env:CAMSET_EDITOR_BIN = $installedExe
     node --test web/tests/live_contract.test.mjs
     if ($LASTEXITCODE) {{ throw "live_contract.test.mjs exited $LASTEXITCODE" }}
@@ -681,6 +706,7 @@ try {{
     if (-not (Test-Path $portExe) -or -not (Test-Path (Join-Path $portRoot "LICENSE.txt")) -or -not (Test-Path (Join-Path $portRoot "THIRD_PARTY_LICENSES.html"))) {{
         throw "Portable zip extract missing expected root files"
     }}
+    $env:CAMSET_REQUIRE_BROWSER = '{req_browser}'
     $env:CAMSET_EDITOR_BIN = $portExe
     node --test web/tests/live_contract.test.mjs
     if ($LASTEXITCODE) {{ throw "portable live_contract.test.mjs exited $LASTEXITCODE" }}

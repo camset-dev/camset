@@ -12,6 +12,9 @@ on:
 permissions:
   contents: write
 
+env:
+  CAMSET_REQUIRE_BROWSER: "1"
+
 concurrency:
   group: gitea-release-${{ github.ref || github.run_id }}
   cancel-in-progress: false
@@ -100,6 +103,7 @@ jobs:
             -e CAMSET_EDITOR_BIN=/cache/target/release/camset_editor \
             -e CAMSET_DEFINITIONS_DIR="$PWD/editor/definitions" \
             -e HOME=/tmp/ci-home \
+            -e CAMSET_REQUIRE_BROWSER=1 \
             -e REQ_HASH="$req_hash" \
             camset-ci-ubuntu:24.04 \
             sh -eu -c '
@@ -259,6 +263,7 @@ jobs:
             -e CARGO_HOME=/cache/cargo \
             -e CARGO_TARGET_DIR=/cache/target \
             -e CI=true \
+            -e CAMSET_REQUIRE_BROWSER=1 \
             -e HOME=/tmp/rel-linux-home \
             camset-ci-ubuntu:24.04 \
             sh -eu -c '
@@ -595,6 +600,7 @@ jobs:
                   Expand-Archive -LiteralPath $zipPath -DestinationPath $zipDir -Force
                   $zipExe = Join-Path $zipDir "$name\camset_editor.exe"
                   if (-not (Test-Path $zipExe)) { throw "Missing $zipExe in extracted zip" }
+                  $env:CAMSET_REQUIRE_BROWSER = '1'
                   $env:CAMSET_EDITOR_BIN = $zipExe
                   node --test web/tests/live_contract.test.mjs
                   if ($LASTEXITCODE) { throw "Portable zip live_contract.test.mjs exited $LASTEXITCODE" }
