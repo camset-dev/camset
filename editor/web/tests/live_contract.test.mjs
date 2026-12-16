@@ -1543,85 +1543,119 @@ async function launchHeadlessChrome(chromeBin) {
     ],
     { stdio: ["ignore", "pipe", "pipe"] },
   );
-  let stderr = "";
-  const debugPort = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      reject(new Error(`Chrome did not open DevTools port in time; stderr:\n${stderr}`));
-    }, 10_000);
-    proc.stderr.on("data", (chunk) => {
-      stderr += chunk.toString("utf8");
-      const m = stderr.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//);
-      if (m) {
-        clearTimeout(timer);
-        resolve(Number(m[1]));
-      }
-    });
-    proc.once("exit", (code, sig) => {
-      clearTimeout(timer);
-      reject(new Error(`Chrome exited early (${code ?? sig}); stderr:\n${stderr}`));
-    });
-  });
-
-  const targetsRes = await fetch(`http://127.0.0.1:${debugPort}/json/list`);
-  const targets = await targetsRes.json();
-  let target = targets.find((t) => t.type === "page" && t.webSocketDebuggerUrl);
-  if (!target) {
-    const newRes = await fetch(`http://127.0.0.1:${debugPort}/json/new?about:blank`, { method: "PUT" });
-    target = await newRes.json();
-  }
-  assert.ok(target?.webSocketDebuggerUrl, "Chrome DevTools page target missing webSocketDebuggerUrl");
-
-  const ws = new WebSocket(target.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("Chrome CDP WebSocket open timed out")), 10_000);
-    ws.addEventListener("open", () => { clearTimeout(timer); resolve(); }, { once: true });
-    ws.addEventListener("error", (ev) => { clearTimeout(timer); reject(ev.error || new Error("WebSocket error")); }, { once: true });
-  });
-
-  let nextId = 1;
-  const pending = new Map();
-  ws.addEventListener("message", (ev) => {
-    const msg = JSON.parse(String(ev.data));
-    if (msg.id && pending.has(msg.id)) {
-      const { resolve, reject } = pending.get(msg.id);
-      pending.delete(msg.id);
-      if (msg.error) reject(new Error(`CDP ${msg.error.message || JSON.stringify(msg.error)}`));
-      else resolve(msg.result);
-    }
-  });
-
-  const cdp = (method, params = {}) => new Promise((resolve, reject) => {
-    const id = nextId++;
-    pending.set(id, { resolve, reject });
-    ws.send(JSON.stringify({ id, method, params }));
-  });
-
-  const evalJs = async (expression) => {
-    const res = await cdp("Runtime.evaluate", {
-      expression,
-      awaitPromise: true,
-      returnByValue: true,
-    });
-    if (res.exceptionDetails) {
-      const detail = res.exceptionDetails.exception?.description || res.exceptionDetails.text || "JS exception";
-      throw new Error(`Browser eval failed: ${detail}`);
-    }
-    return res.result?.value;
-  };
+  const exitPromise = new Promise((resolve) => proc.once("exit", resolve));
+  let ws = null;
+  let cdp = null;
 
   const stop = async () => {
-    try { ws.close(); } catch {}
-    if (proc.exitCode === null) {
-      proc.kill("SIGTERM");
-      await Promise.race([
-        new Promise((r) => proc.once("exit", r)),
-        sleep(2_000).then(() => { if (proc.exitCode === null) proc.kill("SIGKILL"); }),
-      ]);
+    if (cdp) {
+      await Promise.race([cdp("Browser.close").catch(() => {}), sleep(1_500)]);
     }
-    fs.rmSync(userDataDir, { recursive: true, force: true });
+    try { ws?.close(); } catch {}
+    if (proc.exitCode === null) {
+      const graceful = await Promise.race([
+        exitPromise.then(() => true),
+        sleep(1_000).then(() => false),
+      ]);
+      if (!graceful && proc.exitCode === null) {
+        proc.kill(process.platform === "win32" ? undefined : "SIGTERM");
+        const stopped = await Promise.race([
+          exitPromise.then(() => true),
+          sleep(2_000).then(() => false),
+        ]);
+        if (!stopped && proc.exitCode === null) {
+          proc.kill("SIGKILL");
+          await Promise.race([exitPromise, sleep(3_000)]);
+        }
+      }
+    }
+    try {
+      fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    } catch {}
   };
 
-  return { cdp, evalJs, stop };
+  try {
+    let stderr = "";
+    const debugPort = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        reject(new Error(`Chrome did not open DevTools port in time; stderr:\n${stderr}`));
+      }, 10_000);
+      proc.stderr.on("data", (chunk) => {
+        stderr += chunk.toString("utf8");
+        const m = stderr.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//);
+        if (m) {
+          clearTimeout(timer);
+          resolve(Number(m[1]));
+        }
+      });
+      proc.once("exit", (code, sig) => {
+        clearTimeout(timer);
+        reject(new Error(`Chrome exited early (${code ?? sig}); stderr:\n${stderr}`));
+      });
+    });
+
+    const targetsRes = await httpFetch(`http://127.0.0.1:${debugPort}/json/list`);
+    const targets = await targetsRes.json();
+    let target = targets.find((t) => t.type === "page" && t.webSocketDebuggerUrl);
+    if (!target) {
+      const newRes = await httpFetch(`http://127.0.0.1:${debugPort}/json/new?about:blank`, { method: "PUT" });
+      target = await newRes.json();
+    }
+    assert.ok(target?.webSocketDebuggerUrl, "Chrome DevTools page target missing webSocketDebuggerUrl");
+
+    ws = new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("Chrome CDP WebSocket open timed out")), 10_000);
+      ws.addEventListener("open", () => { clearTimeout(timer); resolve(); }, { once: true });
+      ws.addEventListener("error", (ev) => { clearTimeout(timer); reject(ev.error || new Error("WebSocket error")); }, { once: true });
+    });
+
+    let nextId = 1;
+    const pending = new Map();
+    ws.addEventListener("message", (ev) => {
+      const msg = JSON.parse(String(ev.data));
+      if (msg.id && pending.has(msg.id)) {
+        const { resolve, reject } = pending.get(msg.id);
+        pending.delete(msg.id);
+        if (msg.error) reject(new Error(`CDP ${msg.error.message || JSON.stringify(msg.error)}`));
+        else resolve(msg.result);
+      }
+    });
+    ws.addEventListener("close", () => {
+      for (const { reject } of pending.values()) {
+        reject(new Error("Chrome CDP WebSocket closed"));
+      }
+      pending.clear();
+    });
+
+    cdp = (method, params = {}) => new Promise((resolve, reject) => {
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        reject(new Error(`CDP socket not open for ${method}`));
+        return;
+      }
+      const id = nextId++;
+      pending.set(id, { resolve, reject });
+      ws.send(JSON.stringify({ id, method, params }));
+    });
+
+    const evalJs = async (expression) => {
+      const res = await cdp("Runtime.evaluate", {
+        expression,
+        awaitPromise: true,
+        returnByValue: true,
+      });
+      if (res.exceptionDetails) {
+        const detail = res.exceptionDetails.exception?.description || res.exceptionDetails.text || "JS exception";
+        throw new Error(`Browser eval failed: ${detail}`);
+      }
+      return res.result?.value;
+    };
+
+    return { cdp, evalJs, stop };
+  } catch (err) {
+    await stop();
+    throw err;
+  }
 }
 
 test("headless Chromium real CSS layout & overflow check across Desktop (1280x860) and Mobile (390x844)", async (t) => {
@@ -1632,8 +1666,9 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
   }
 
   const srv = await startHeadlessServer();
-  const browser = await launchHeadlessChrome(chromeBin);
   try {
+    const browser = await launchHeadlessChrome(chromeBin);
+    try {
     await browser.cdp("Page.enable");
     await browser.cdp("Runtime.enable");
     await browser.cdp("Emulation.setDeviceMetricsOverride", {
@@ -1954,8 +1989,10 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
 
     await auditViewport("desktop", 1280, 860, false);
     await auditViewport("mobile", 390, 844, true);
+    } finally {
+      await browser.stop().catch(() => {});
+    }
   } finally {
-    await browser.stop();
     await srv.stop();
   }
 });
