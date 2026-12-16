@@ -570,17 +570,26 @@ inline bool applyFtpServer(SCRSDK::CrDeviceHandle dev, CallbackWait& wait,
 // ---------- the connection ----------
 
 // macOS's camera service (ptpcamerad) takes a USB camera for itself, and launchd starts it again within seconds, so
-// it is stopped right before each attempt to open the camera, then `settle` waited. Elsewhere nothing is done: on
-// Linux a gvfs or gphoto2 monitor can hold the camera the same way, which is left to the person, and Windows has no
-// pkill.
+// it is stopped right before each attempt to open the camera, then `settle` waited. Note: BSD pkill on macOS requires
+// the `-KILL` signal flag before `-x` (`pkill -x -KILL` fails with exit code 2, "illegal option -- K").
 inline void releaseFromMacCameraService(std::chrono::milliseconds settle) {
 #ifdef __APPLE__
-    const int ignored = std::system("/usr/bin/pkill -x -KILL ptpcamerad >/dev/null 2>&1");
+    const int ignored = std::system("/usr/bin/pkill -KILL -x ptpcamerad >/dev/null 2>&1");
     (void)ignored;
     std::this_thread::sleep_for(settle);
 #else
     (void)settle;
 #endif
+}
+
+// The first enumerated camera object whose connection type is USB, or nullptr.
+inline SCRSDK::ICrCameraObjectInfo* firstUsbCamera(SCRSDK::ICrEnumCameraObjectInfo* list) {
+    if (!list) return nullptr;
+    for (CrInt32u k = 0; k < list->GetCount(); ++k) {
+        auto* o = const_cast<SCRSDK::ICrCameraObjectInfo*>(list->GetCameraObjectInfo(k));
+        if (o && narrow(o->GetConnectionTypeName()).find("USB") != std::string::npos) return o;
+    }
+    return nullptr;
 }
 
 // The camera the SDK's search lists at `ip`, or nullptr (the last one, should two claim it). The search takes up to

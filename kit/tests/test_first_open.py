@@ -1332,6 +1332,8 @@ def test_the_refused_frame_of_exposure_comp_is_tied_to_its_row_by_its_icons_read
         pytest.skip(f"no {ocr.engine()} OCR on this computer")
     refused = [e for e in jsonl.read(run / "events.jsonl", bad="skip") if e.get("kind") == "press_refused"]
     frame = run / "shots" / refused[-1]["frame"]
+    if not frame.is_file():
+        pytest.skip(f"{frame} not in this clone (pruned transit shot)")
     lit = drive.highlighted(load(frame).image, frame)
     model = {p["key"]: p for p in json.loads((scan / "model.json").read_text(encoding="utf-8"))}
     row = next(r for p in model.values() if p.get("breadcrumb") == "Exposure/Color > Exposure Comp."
@@ -1361,7 +1363,10 @@ def test_the_slider_exposure_comps_first_open_met_is_a_screen_a_first_open_reads
     right = [e for e in jsonl.read(run / "events.jsonl", bad="skip") if e.get("kind") == "press"
              and e.get("key") == "right"]
     assert right and right[-1]["screen"] == "slider", right
-    frame = load(run / "shots" / right[-1]["frame"])
+    shot = run / "shots" / right[-1]["frame"]
+    if not shot.is_file():
+        pytest.skip(f"{shot} not in this clone (pruned transit shot)")
+    frame = load(shot)
     kind = screen.read(frame).kind
     assert kind == "slider" and not live.black(frame)
     assert kind in safety.FIRST_OPEN_KINDS and kind not in safety.SHOWN_KINDS

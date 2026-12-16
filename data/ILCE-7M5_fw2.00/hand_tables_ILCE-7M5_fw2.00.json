@@ -1649,6 +1649,177 @@
     }
   ],
   "SETTING_OVERRIDES": {
+    "global:0x0e89": {
+      "name": "Focus Area remembered (horizontal)"
+    },
+    "global:0x0e8b": {
+      "name": "Focus Area remembered (vertical, grip down)"
+    },
+    "global:0x0e8d": {
+      "name": "Focus Area remembered (vertical, grip up)"
+    },
+    "global:0x0f67": {
+      "name": "Focus Area memory (horizontal)"
+    },
+    "global:0x0f69": {
+      "name": "Focus Area memory (horizontal, copy 1)"
+    },
+    "global:0x0f6b": {
+      "name": "Focus Area memory (horizontal, copy 2)"
+    },
+    "global:0x0f6d": {
+      "name": "Focus Area memory (vertical, grip down)"
+    },
+    "global:0x0f6f": {
+      "name": "Focus Area memory (vertical, grip down, copy 1)"
+    },
+    "global:0x0f71": {
+      "name": "Focus Area memory (vertical, grip down, copy 2)"
+    },
+    "global:0x0f73": {
+      "name": "Focus Area memory (vertical, grip up)"
+    },
+    "global:0x0f75": {
+      "name": "Focus Area memory (vertical, grip up, copy 1)"
+    },
+    "global:0x0f77": {
+      "name": "Focus Area memory (vertical, grip up, copy 2)"
+    },
+    "global:0x1014": {
+      "name": "Focus Area memory (horizontal, alt numbering)"
+    },
+    "global:0x1016": {
+      "name": "Focus Area memory (horizontal, alt numbering, copy 1)"
+    },
+    "global:0x1018": {
+      "name": "Focus Area memory (horizontal, alt numbering, copy 2)"
+    },
+    "global:0x101a": {
+      "name": "Focus Area memory (vertical, grip down, alt numbering)"
+    },
+    "global:0x101c": {
+      "name": "Focus Area memory (vertical, grip down, alt numbering, copy 1)"
+    },
+    "global:0x101e": {
+      "name": "Focus Area memory (vertical, grip down, alt numbering, copy 2)"
+    },
+    "global:0x1020": {
+      "name": "Focus Area memory (vertical, grip up, alt numbering)"
+    },
+    "global:0x1022": {
+      "name": "Focus Area memory (vertical, grip up, alt numbering, copy 1)"
+    },
+    "global:0x1024": {
+      "name": "Focus Area memory (vertical, grip up, alt numbering, copy 2)"
+    },
+    "global:0x13d5": {
+      "name": "Custom area remembered (horizontal)"
+    },
+    "global:0x13d7": {
+      "name": "Custom area remembered (horizontal, copy 1)"
+    },
+    "global:0x13d9": {
+      "name": "Custom area remembered (horizontal, copy 2)"
+    },
+    "global:0x13db": {
+      "name": "Custom area remembered (vertical, grip down)"
+    },
+    "global:0x13dd": {
+      "name": "Custom area remembered (vertical, grip down, copy 1)"
+    },
+    "global:0x13df": {
+      "name": "Custom area remembered (vertical, grip down, copy 2)"
+    },
+    "global:0x13e1": {
+      "name": "Custom area remembered (vertical, grip up)"
+    },
+    "global:0x13e3": {
+      "name": "Custom area remembered (vertical, grip up, copy 1)"
+    },
+    "global:0x13e5": {
+      "name": "Custom area remembered (vertical, grip up, copy 2)"
+    },
+    "global:0x1453": {
+      "name": "Custom area remembered (horizontal, copy 3)"
+    },
+    "global:0x1455": {
+      "name": "Custom area remembered (vertical, grip down, copy 3)"
+    },
+    "global:0x1457": {
+      "name": "Custom area remembered (vertical, grip up, copy 3)"
+    },
+    "global:0x0e7d": {
+      "name": "Spot size memory (horizontal)"
+    },
+    "global:0x0e7f": {
+      "name": "Spot size memory (vertical, grip down)"
+    },
+    "global:0x0e81": {
+      "name": "Spot size memory (vertical, grip up)"
+    },
+    "global:0x0f7b": {
+      "name": "Spot size memory (horizontal, alt numbering)"
+    },
+    "global:0x0f7d": {
+      "name": "Spot size memory (horizontal, alt numbering, copy 1)"
+    },
+    "global:0x0f7f": {
+      "name": "Spot size memory (horizontal, alt numbering, copy 2)"
+    },
+    "global:0x0f81": {
+      "name": "Spot size memory (vertical, grip down, alt numbering)"
+    },
+    "global:0x0f83": {
+      "name": "Spot size memory (vertical, grip down, alt numbering, copy 1)"
+    },
+    "global:0x0f85": {
+      "name": "Spot size memory (vertical, grip down, alt numbering, copy 2)"
+    },
+    "global:0x0f87": {
+      "name": "Spot size memory (vertical, grip up, alt numbering)"
+    },
+    "global:0x0f89": {
+      "name": "Spot size memory (vertical, grip up, alt numbering, copy 1)"
+    },
+    "global:0x0f8b": {
+      "name": "Spot size memory (vertical, grip up, alt numbering, copy 2)"
+    },
+    "global:0x0e83": {
+      "name": "Tracking start area memory (horizontal)"
+    },
+    "global:0x0e85": {
+      "name": "Tracking start area memory (vertical, grip down)"
+    },
+    "global:0x0e87": {
+      "name": "Tracking start area memory (vertical, grip up)"
+    },
+    "global:0x0f8f": {
+      "name": "Tracking start area memory (horizontal, alt numbering)"
+    },
+    "global:0x0f91": {
+      "name": "Tracking start area memory (horizontal, alt numbering, copy 1)"
+    },
+    "global:0x0f93": {
+      "name": "Tracking start area memory (horizontal, alt numbering, copy 2)"
+    },
+    "global:0x0f95": {
+      "name": "Tracking start area memory (vertical, grip down, alt numbering)"
+    },
+    "global:0x0f97": {
+      "name": "Tracking start area memory (vertical, grip down, alt numbering, copy 1)"
+    },
+    "global:0x0f99": {
+      "name": "Tracking start area memory (vertical, grip down, alt numbering, copy 2)"
+    },
+    "global:0x0f9b": {
+      "name": "Tracking start area memory (vertical, grip up, alt numbering)"
+    },
+    "global:0x0f9d": {
+      "name": "Tracking start area memory (vertical, grip up, alt numbering, copy 1)"
+    },
+    "global:0x0f9f": {
+      "name": "Tracking start area memory (vertical, grip up, alt numbering, copy 2)"
+    },
     "global:0x01d3": {
       "tab": "My Menu",
       "group": "My Menu Setting",
@@ -19531,6 +19702,42 @@
     },
     "global:0x13a7[11]": {
       "row": "Setup > Operation Customize > Fn Menu Settings#1"
+    },
+    "set:0x0196": {
+      "row": "Focus > Focus Area"
+    },
+    "set:0x0f2c": {
+      "row": "Focus > Focus Area"
+    },
+    "set:0x0f2e": {
+      "row": "Focus > Focus Area"
+    },
+    "set:0x0f4d": {
+      "row": "Focus > Focus Area"
+    },
+    "set:0x0f4f": {
+      "row": "Focus > Focus Area"
+    },
+    "set:0x0f51": {
+      "row": "Focus > Focus Area"
+    },
+    "set:0x0f53": {
+      "row": "Focus > Focus Area"
+    },
+    "set:0x0f55": {
+      "row": "Focus > Focus Area"
+    },
+    "set:0x0f57": {
+      "row": "Focus > Focus Area"
+    },
+    "set:0x0f59": {
+      "row": "Focus > Focus Area"
+    },
+    "set:0x0f5b": {
+      "row": "Focus > Focus Area"
+    },
+    "set:0x0f5d": {
+      "row": "Focus > Focus Area"
     }
   },
   "ROW_ICONS": {
@@ -19542,5 +19749,47 @@
     "Setup > Operation Customize > Fn Menu Settings#1": "Playback",
     "Setup > Operation Customize > DISP (Screen Display)": "Still",
     "Setup > Operation Customize > DISP (Screen Display)#1": "Movie"
+  },
+  "MENUS": [
+    {
+      "name": "Still",
+      "modes": [
+        "Stills"
+      ],
+      "hover": "The menu the camera shows with its Still/Movie/S&Q switch on Still: still image shooting.",
+      "guide": [
+        "still image"
+      ]
+    },
+    {
+      "name": "Movie",
+      "label": "Movie / S&Q",
+      "modes": [
+        "Movie",
+        "S&Q",
+        "Time-lapse"
+      ],
+      "hover": "The menu the camera shows with its Still/Movie/S&Q switch on Movie or S&Q: movie and slow & quick motion shooting.",
+      "guide": [
+        "movie",
+        "slow&quick motion"
+      ]
+    }
+  ],
+  "SCREEN_PANES": {
+    "global:0x0f67": {
+      "set:0x0196": "Zone",
+      "set:0x0f2c": "Zone",
+      "set:0x0f2e": "Zone",
+      "set:0x0f4d": "Zone",
+      "set:0x0f4f": "Zone",
+      "set:0x0f51": "Zone",
+      "set:0x0f53": "Zone",
+      "set:0x0f55": "Zone",
+      "set:0x0f57": "Zone",
+      "set:0x0f59": "Zone",
+      "set:0x0f5b": "Zone",
+      "set:0x0f5d": "Zone"
+    }
   }
 }

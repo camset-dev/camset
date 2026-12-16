@@ -17,7 +17,7 @@ A pull request here is one of two kinds:
   opening a pull request or pushing. The kit's tests that read the owner's frames, evidence and config skip in a
   fresh clone, in CI and in an agent's worktree, so before a kit change lands the whole suite is run once in the clone
   that holds `private/` and `runs/`. A test that needs the owner's config on purpose asks for it with the
-  `owner_config` fixture (`kit/tests/conftest.py`).
+  `owner_config` fixture (`kit/tests/conftest.py`). A bug fix on one camera, view, helper, or platform checks every shipped definition, twin implementation, UI surface, and OS target for the same defect and adds a regression or fleet-wide invariant test ([decision 29](docs/decisions/0029-every-fix-sweeps-all-cameras-and-surfaces-and-locks-in-a-check.md)).
 
 Everyone taking part keeps to the [Code of Conduct](CODE_OF_CONDUCT.md).
 

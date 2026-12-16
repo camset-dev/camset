@@ -2470,8 +2470,18 @@ def test_the_page_carries_a_row_set_per_camera_menu(three_menu_page):
 
 MENU_SWITCH = """
 const WANT = %s;
-const cols = () => { const rows = []; for (const b of $("glist").querySelectorAll("button")) { b.click(); rows.push($("ilist").textContent); }
-  return { title: $("mtitle").textContent, tabs: $("tabs").textContent, groups: $("glist").textContent, rows: rows.join(" | ") }; };
+const cols = () => {
+  const folded = [], rows = [];
+  for (const b of $("glist").querySelectorAll("button")) {
+    b.click();
+    folded.push($("ilist").textContent);
+    const exp = $("expand-all");
+    if (exp && !exp.hidden && exp.textContent === "Expand all") exp.click();
+    rows.push($("ilist").textContent);
+  }
+  return { title: $("mtitle").textContent, tabs: $("tabs").textContent, groups: $("glist").textContent,
+    folded: folded.join(" | "), rows: rows.join(" | ") };
+};
 // the switcher's own controls, wherever the page draws them: the editor's menuSelector names each button with the
 // menu (data-menu) and marks the one shown pressed; the tab, group and row columns' buttons are none of it
 const pickers = () => [...document.body.querySelectorAll("button,option")]
@@ -2492,8 +2502,8 @@ console.log(JSON.stringify(out));
 def test_the_page_switches_menus_as_the_editor_does(three_menu_page):
     """The page whole (node): its Menu column offers each of the camera's menus, in the definition's order, the one
     shown marked as the editor's menuSelector marks it, and picking one draws that menu's rows: Movie's and S&Q's own
-    rows come and go with it, and no row is drawn under an "In Movie mode" (or "In S&Q mode") heading, nor a group
-    under one mode's name baked into the page's words ("Not in the Stills menu")."""
+    rows come and go with it, submenus start folded and expand via #expand-all, and no row is drawn under an "In Movie mode"
+    (or "In S&Q mode") heading, nor a group under one mode's name baked into the page's words ("Not in the Stills menu")."""
     got = page_run(three_menu_page, MENU_SWITCH % json.dumps(MENU_NAMES))
     assert not got.get("failed"), got.get("failed")
     assert got["offered"] == MENU_NAMES, "the camera's menus to pick one of, in the definition's order"
@@ -2505,6 +2515,7 @@ def test_the_page_switches_menus_as_the_editor_does(three_menu_page):
         assert "Not in the Stills menu" not in words, f"{name}: one mode's name baked into the page's words"
     assert "Log Shooting" not in got["still"]["rows"] and "Frame Rate" not in got["still"]["rows"]
     assert "Log Shooting Setting" in got["movie"]["groups"] + got["movie"]["rows"]
+    assert "▸ S&Q Settings" in got["sq"]["folded"] and "Frame Rate" not in got["sq"]["folded"]
     assert "Frame Rate" not in got["movie"]["rows"] and "Frame Rate" in got["sq"]["rows"]
     assert got["back"]["rows"] == got["still"]["rows"], "and back to the menu it started on"
 
@@ -2723,6 +2734,51 @@ def test_keys_at_offset_split_menus_kids_pack_plan_symlink_and_public_menu_featu
     assert [k["id"] for k in still_kids] == ["leaf_shared", "leaf_still"]
     assert [k["id"] for k in movie_kids] == ["leaf_shared", "leaf_movie"]
     assert still_kids[0] is shared_leaf and movie_kids[0] is shared_leaf
+
+    shared_tree_doc = {
+        "tabs": [{"tab": "Setup", "pages": [{"page": "1/1", "group": "Reset/Save Settings", "rows": [
+            {"label": "Format", "state": "never", "why": "test", "options": [], "children": []},
+            {"label": "FTP Transfer Func.", "state": "submenu", "why": "", "options": [], "children": [
+                {"label": "FTP Transfer", "state": "never", "why": "test", "options": [], "children": []},
+            ]},
+        ]}]}],
+        "modes": [{"mode": "Movie", "tabs": [{"tab": "Setup", "pages": [{"page": "1/1", "group": "Reset/Save Settings", "rows": [
+            {"label": "Format", "state": "never", "why": "test", "options": [], "children": []},
+            {"label": "FTP Transfer Func.", "state": "submenu", "why": "", "options": [], "children": [
+                {"label": "FTP Transfer", "state": "never", "why": "test", "options": [], "children": []},
+            ]},
+            {"label": "Time Code Preset", "state": "never", "why": "test", "options": [], "children": []},
+        ]}]}]}],
+    }
+    shared_doc = {
+        **doc,
+        "tabs": ["Setup"],
+        "settings": [],
+        "menu": [{"tab": "Setup", "group": "Reset/Save Settings", "label": "Format", "order": 0}],
+        "camera": {
+            **doc["camera"],
+            "menus": [
+                {"name": "Still", "modes": ["Stills"]},
+                {"name": "Movie", "modes": ["Movie"]},
+            ],
+        },
+    }
+    cam_t = placement.Tree(shared_doc, shared_tree_doc)
+    m_trees = placement.mode_trees(shared_doc, shared_tree_doc)
+    shared_modes = collections.defaultdict(set)
+    pv.mode_rows(cam_t, m_trees, cam_t.tabs, shared_modes=shared_modes)
+    shared_sets = pv.split_menus(shared_doc, cam_t.tabs, shared_doc["camera"]["menus"], shared_modes=shared_modes)
+    still_rows = shared_sets[0]["tabs"][0]["groups"][0]["rows"]
+    movie_rows = shared_sets[1]["tabs"][0]["groups"][0]["rows"]
+    assert [r["l"] for r in still_rows] == ["Format", "FTP Transfer Func."]
+    assert [r["l"] for r in movie_rows] == ["Format", "FTP Transfer Func.", "Time Code Preset"]
+    assert still_rows[0] is movie_rows[0]
+    assert still_rows[1] is movie_rows[1]
+    assert still_rows[1]["kids"][0] is movie_rows[1]["kids"][0]
+    raw_tree_keys = {"kind", "opts", "st", "walk", "why"}
+    for tabs_set in (shared_sets[0]["tabs"], shared_sets[1]["tabs"]):
+        for node, _ in pv.menu_nodes(tabs_set):
+            assert set(node) - raw_tree_keys <= NODE_MAY, node
 
     real_runs = tmp_path / "real_runs"
     frame = real_runs / "kit2_a" / "shots" / "0001.png"
@@ -3117,9 +3173,24 @@ def test_public_viewer_renders_all_16_cameras_and_single_decompression(tmp_path)
     corrupt_res = viewer_look(corrupt_path, {}, data=False)
     assert "failed" in corrupt_res and "could not load" in corrupt_res["body"], corrupt_res
 
-    # 3. Boot and draw every one of the 16 shipped cameras through page_harness.js.
+    # 3. Boot and draw every one of the 16 shipped cameras through page_harness.js, and verify Focus Area / single parity.
     for key in cameras:
-        cam_script = {f"data/{key}.js": (out_dir / "data" / f"{key}.js").read_text(encoding="utf-8")}
+        cam_js = (out_dir / "data" / f"{key}.js").read_text(encoding="utf-8")
+        cam_data = data_scripts(cam_js)[key]
+        assert len(cam_data.get("menus") or []) >= 2, f"{key}: expected >= 2 camera menus"
+        for b in cam_data["menus"]:
+            screens = [x for x, _ in pv.menu_nodes(b["tabs"]) if x.get("screen") is not None]
+            assert any(
+                x["l"] == "Focus Area" and x.get("single") is True and x.get("kids")
+                for x in screens
+            ), (key, b["name"], screens)
+            assert "Focus Area memory (horizontal)" not in {x["l"] for x in screens}, (key, b["name"])
+            for x, _ in pv.menu_nodes(b["tabs"]):
+                if x.get("recs") and x.get("kids"):
+                    assert x.get("single") is True, (key, b["name"], x["l"])
+                if not x.get("recs"):
+                    assert "single" not in x, (key, b["name"], x["l"])
+        cam_script = {f"data/{key}.js": cam_js}
         res = viewer_look(
             out_dir / "index.html",
             {},
@@ -3134,3 +3205,190 @@ def test_public_viewer_renders_all_16_cameras_and_single_decompression(tmp_path)
         assert "failed" not in res, f"{key}: {res}"
         assert res["camera"] == key
         assert res["recs"] > 100 and res["tabs"] >= 3 and res["rows"] >= 1, (key, res)
+
+    # 4. Verify screen row labeling and Memories tab across representative variants (main_tiles, no main_tiles, modes: {}).
+    pub_a1 = data_scripts((out_dir / "data" / f"{A1}.js").read_text(encoding="utf-8"))[A1]
+    a1_screens = [x["l"] for x, _ in pv.menu_nodes(pub_a1["menus"][0]["tabs"]) if x.get("screen") is not None]
+    assert "Focus Area" in a1_screens and "Focus Area memory (horizontal)" not in a1_screens, a1_screens
+
+    mem_look = """
+    const tabTexts = $('tabs').children.map((li) => li.textContent);
+    const memBtn = [...$('tabs').querySelectorAll('button')].find((b) => b.textContent.startsWith('Memories'));
+    if (memBtn) memBtn.click();
+    const groups = [...$('glist').querySelectorAll('button')].map((b) => b.textContent);
+    const rows = [...$('ilist').querySelectorAll('.item')].map((x) => ({ nm: x.querySelector('.nm')?.textContent, vl: x.querySelector('.vl')?.textContent }));
+    const firstRow = $('ilist').querySelector('.item');
+    if (firstRow) firstRow.click();
+    console.log(JSON.stringify({ tabTexts, memTitle: memBtn ? memBtn.textContent : '', groups, rows, detail: $('dbody').textContent }));
+    """
+    for cam_key, want_first_group in (
+        (A1, "Stills"),                  # multi-mode + main_tiles HUD
+        ("ILCE-7M5_fw2.00", "Stills"),   # multi-mode without main_tiles -> representative HUD fallback
+        ("ILME-FX3_fw7.02", "Memories"), # dial-less, modes: {} -> 3 banks fallback
+    ):
+        cam_script = {f"data/{cam_key}.js": (out_dir / "data" / f"{cam_key}.js").read_text(encoding="utf-8")}
+        mres = viewer_look(out_dir / "index.html", {}, camera=cam_key, data_scripts=cam_script, look=mem_look)
+        assert "failed" not in mres, (cam_key, mres)
+        assert mres["memTitle"].startswith("Memories 1, 2, 3"), (cam_key, mres)
+        mm_idx = next((i for i, t in enumerate(mres["tabTexts"]) if t.startswith("My Menu")), None)
+        mem_idx = next(i for i, t in enumerate(mres["tabTexts"]) if t.startswith("Memories 1, 2, 3"))
+        if mm_idx is not None:
+            assert mem_idx == mm_idx + 1, (cam_key, mres["tabTexts"])
+        assert want_first_group in mres["groups"][0], (cam_key, mres["groups"])
+        assert len(mres["rows"]) >= 3 and "differ from Live settings:" in mres["detail"], (cam_key, mres)
+
+
+LOCAL_PARITY_SCRIPT = """
+const tabs0 = $("tabs").children.map((li) => li.textContent);
+const expertBtn0 = { hidden: $("expert").hidden, pressed: $("expert").getAttribute("aria-pressed"), text: $("expert").textContent };
+const hiddenInInit = [...$("ilist").querySelectorAll(".rowbadge")].map((b) => b.textContent);
+
+// 1. Local Show hidden (+N) toggle & Unmapped records visibility + badges.
+$("expert").click();
+const tabsOn = $("tabs").children.map((li) => li.textContent);
+const expertPressedOn = $("expert").getAttribute("aria-pressed");
+const expKey = Object.keys(R).find((k) => R[k].x && (locate(k) || MENU_NAMES.some((m) => locateIn(SETS[m], k)))) || Object.keys(R).find((k) => R[k].x);
+openInMenu(expKey);
+const expBadges = [...$("ilist").querySelectorAll('.item[aria-current="true"] .rowbadge')].map((b) => b.textContent);
+const expDetail = $("dbody").textContent;
+const rawKey = Object.keys(R).find((k) => R[k].raw !== undefined);
+openInMenu(rawKey);
+const rawBadges = [...$("ilist").querySelectorAll('.item[aria-current="true"] .rowbadge')].map((b) => b.textContent);
+const rawDetail = $("dbody").textContent;
+$("expert").click();
+
+// 2. Folded rows by default + ArrowDown/Up without toggling + ArrowRight/Left expand/enter/back/collapse + #expand-all.
+const focusTab = [...$("tabs").querySelectorAll("button")].find((b) => b.textContent.startsWith("Focus"));
+focusTab.click();
+const afGrp = [...$("glist").querySelectorAll("button")].find((b) => /Focus Area/.test(b.textContent));
+if (afGrp) afGrp.click();
+const faCollapsed = [...$("ilist").querySelectorAll(".item")].find((e) => ["▸ Focus Area", "▾ Focus Area", "Focus Area"].includes(e.querySelector(".nm")?.textContent.trim()));
+if (faCollapsed) { state.item = faCollapsed.getAttribute("data-id"); draw(); }
+const faBefore = faCollapsed ? {
+  nm: faCollapsed.querySelector(".nm").textContent,
+  vl: faCollapsed.querySelector(".vl").textContent,
+  expHidden: $("expand-all").hidden,
+  expText: $("expand-all").textContent,
+} : null;
+
+const fireKey = (key) => {
+  for (const f of document.listeners.keydown || []) f({ key, target: document.body, preventDefault() {}, stopPropagation() {} });
+};
+fireKey("ArrowDown");
+const faAfterDown = [...$("ilist").querySelectorAll(".item")].find((e) => e.getAttribute("data-id") === faCollapsed.getAttribute("data-id"))?.querySelector(".nm")?.textContent;
+state.item = faCollapsed.getAttribute("data-id"); draw();
+fireKey("ArrowRight");
+const faExpandedEl = [...$("ilist").querySelectorAll(".item")].find((e) => e.getAttribute("data-id") === faCollapsed.getAttribute("data-id"));
+const faExpandedNm = faExpandedEl ? faExpandedEl.querySelector(".nm").textContent : "";
+fireKey("ArrowRight");
+const enteredChildId = state.item;
+fireKey("ArrowLeft");
+const backToParentId = state.item;
+fireKey("ArrowLeft");
+const faCollapsedAgain = [...$("ilist").querySelectorAll(".item")].find((e) => e.getAttribute("data-id") === faCollapsed.getAttribute("data-id"))?.querySelector(".nm")?.textContent;
+
+// #expand-all -> Expand all -> Collapse all
+$("expand-all").click();
+const expAfterClick = { text: $("expand-all").textContent, hasScreen: !!$("ilist").querySelector(".screenview") };
+$("expand-all").click();
+const expAfterSecondClick = { text: $("expand-all").textContent, hasScreen: !!$("ilist").querySelector(".screenview") };
+
+// 3. Nested search auto-expand + fromHash auto-expand.
+const wbTab = [...$("tabs").querySelectorAll("button")].find((b) => b.textContent.startsWith("Exposure/Color"));
+wbTab.click();
+const wbGrp = [...$("glist").querySelectorAll("button")].find((b) => b.textContent.includes("White Balance"));
+if (wbGrp) wbGrp.click();
+const nestedOpt = (() => {
+  for (const t of DATA.menu) for (const g of t.groups) for (const r of g.rows) {
+    const subGrp = r.l === "White Balance" && (r.kids || []).find((k) => k.kids && k.kids.length);
+    if (subGrp) return { tab: t.tab, group: "g:" + g.name, child: subGrp.kids[0], parent: r };
+  }
+  return null;
+})();
+state.q = nestedOpt ? nestedOpt.child.l : "";
+draw();
+const searchTexts = $("ilist").textContent;
+state.q = "";
+draw();
+const collapsedAfterClear = $("ilist").textContent;
+location.hash = "#" + encodeURIComponent([nestedOpt.tab, nestedOpt.group, nestedOpt.child.id].join("|"));
+fromHash();
+draw();
+const hashCurId = state.item;
+const hashHasChild = !![...$("ilist").querySelectorAll(".item")].find((e) => e.getAttribute("data-id") === nestedOpt.child.id);
+// Collapse everything back cleanly.
+while (state.open.size) { state.open.clear(); }
+
+// 4. Memories 1, 2, 3 sidebar + section switch/compare + shortcut from Camera Set. Memory / Recall Camera Setting.
+const recallKey = "global:0x0b8d";
+openInMenu(recallKey);
+const recallTools = [...$("dbody").querySelectorAll(".tools button")].map((b) => b.textContent);
+const openMemBtn = [...$("dbody").querySelectorAll(".tools button")].find((b) => b.textContent.startsWith("Open Memories"));
+openMemBtn.click();
+const activeAfterShortcut = state.tab;
+const cmpBtn = [...$("dbody").querySelectorAll(".tools button")].find((b) => b.textContent === "Compare with Live settings");
+if (cmpBtn) cmpBtn.click();
+const cmpState = { show: CMP.show, with: CMP.with };
+
+console.log(JSON.stringify({
+  tabs0, expertBtn0, hiddenInInit, tabsOn, expertPressedOn,
+  expBadges, expDetail, rawBadges, rawDetail,
+  faBefore, faAfterDown, faExpandedNm, enteredChildId, backToParentId,
+  faCollapsedAgain, expAfterClick, expAfterSecondClick,
+  searchHasChild: nestedOpt && searchTexts.includes(nestedOpt.child.l),
+  parentStartsFoldedAfterClear: nestedOpt && collapsedAfterClear.includes("▸ " + nestedOpt.parent.l),
+  hashMatchedChild: hashCurId === nestedOpt.child.id && hashHasChild,
+  recallTools, activeAfterShortcut, cmpState,
+}));
+"""
+
+
+@needs_node
+def test_local_viewer_hidden_toggle_folding_keyboard_hash_and_memories(clone, monkeypatch, capsys):
+    """End-to-end check on the rebuilt local Proof Viewer (`clone` + sample `.DAT`):
+    - `records` exports `x` for expert records and local UI hides `x`/`set:`/`Unmapped records` behind `Show hidden (+N)`
+    - `tree_menu` keeps `'Focus Area'` labeled `'Focus Area'` and primary rows `single: True` with folded `kids`
+    - ArrowUp/Down move selection without toggling, ArrowRight/Left expand/step/collapse, #expand-all works
+    - `#q` search, `#hash` restore (`fromHash`), and `openInMenu` auto-expand ancestors
+    - `Memories 1, 2, 3` sits after `My Menu`, shows HUD summary + Live diffs, and links from `Recall Camera Setting`."""
+    mapped_camera(clone / "runs" / A1, a_key(clone))
+    monkeypatch.setenv("CAMSET_CAMERA", A1)
+    out = build(monkeypatch, capsys, "--values", str(SAMPLE))
+    page = Path(out[-1])
+    data = page_data_of(page)
+
+    assert any(r.get("x") for r in data["records"].values()), "local records() must export x for expert records"
+    stills_tabs = data["menus"][0]["tabs"]
+    by_label = {x["l"]: x for x, p in pv.menu_nodes(stills_tabs) if len(p) == 1}
+    assert "Focus Area" in by_label and by_label["Focus Area"].get("screen") is not None
+    assert "Focus Area memory (horizontal)" not in {x["l"] for x, _ in pv.menu_nodes(stills_tabs) if x.get("screen") is not None}
+    for name in ("White Balance", "Drive Mode", "ISO", "Focus Area"):
+        assert by_label[name].get("single") is True and by_label[name].get("kids"), name
+
+    got = viewer_look(page, {}, look=LOCAL_PARITY_SCRIPT)
+    assert "failed" not in got, got.get("failed")
+    assert got["expertBtn0"]["hidden"] is False and got["expertBtn0"]["pressed"] == "false"
+    assert got["expertBtn0"]["text"].startswith("Show hidden (+")
+    assert "Unmapped records" not in " ".join(got["tabs0"]) and not got["hiddenInInit"]
+    assert got["expertPressedOn"] == "true" and "Unmapped records" in " ".join(got["tabsOn"])
+    assert "Internal" in got["expBadges"] and "Internal record (hidden by default)" in got["expDetail"]
+    assert "Unmapped" in got["rawBadges"] and "Unmapped record (hidden by default)" in got["rawDetail"]
+
+    assert got["faBefore"]["nm"].startswith("▸ Focus Area") and got["faBefore"]["vl"]
+    assert got["faAfterDown"].startswith("▸ Focus Area"), "ArrowDown must not expand folded row"
+    assert got["faExpandedNm"].startswith("▾ Focus Area")
+    assert got["enteredChildId"] != "" and got["enteredChildId"] != "Focus Area"
+    assert got["backToParentId"] and got["faCollapsedAgain"].startswith("▸ Focus Area")
+    assert got["expAfterClick"]["text"] == "Collapse all" and got["expAfterClick"]["hasScreen"]
+    assert got["expAfterSecondClick"]["text"] == "Expand all" and not got["expAfterSecondClick"]["hasScreen"]
+
+    assert got["searchHasChild"] and got["parentStartsFoldedAfterClear"]
+    assert got["hashMatchedChild"]
+    setup_idx = next(i for i, t in enumerate(got["tabs0"]) if t.startswith("Setup"))
+    mm_idx = next(i for i, t in enumerate(got["tabs0"]) if t.startswith("My Menu"))
+    mem_idx = next(i for i, t in enumerate(got["tabs0"]) if t.startswith("Memories 1, 2, 3"))
+    assert setup_idx < mm_idx
+    assert mem_idx == mm_idx + 1
+    assert any(t.startswith("Open Memories 1, 2, 3") for t in got["recallTools"])
+    assert got["activeAfterShortcut"].startswith("Memories 1, 2, 3")
+    assert got["cmpState"]["with"] == 0 and got["cmpState"]["show"] >= 1

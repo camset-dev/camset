@@ -1814,6 +1814,9 @@ impl App {
                 // the copy's record at the setting's place, in its tab and group, under its name
                 let mut b = rec.place_in(menu);
                 (b.name, b.tab, b.group, b.row, b.row_at, b.row_icons, b.row_tab, b.row_group, b.under_option) = (p.name, p.tab, p.group, p.row, p.row_at, p.row_icons, p.row_tab, p.row_group, p.under_option);
+                b.screen |= p.screen;
+                if b.pane.is_none() { b.pane = p.pane; }
+                if b.option_tree.is_empty() { b.option_tree = p.option_tree; }
                 if b.grey_in.is_empty() { b.grey_in = p.grey_in; }
                 if b.inactive_when.is_none() { b.inactive_when = p.inactive_when; }
                 if b.inactive_if.is_none() { b.inactive_if = p.inactive_if; }

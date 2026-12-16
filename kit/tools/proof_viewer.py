@@ -479,6 +479,7 @@ def records(doc, ev) -> list:
                     "run": p.get("run"), "date": p.get("date"), "sampled": bool(p.get("sampled")),
                     "proved": bool(p), "why": s.get("unproved_reason"), "us": s.get("unproved_sets"), "is": bool(s.get("in_sets")),
                     "note": s.get("note") or "", "rp": s.get("row") or [], "uo": s.get("under_option"),
+                    **({"x": True} if s.get("expert") else {}),
                     **({"txt": True} if s.get("text") else {}),
                     **({"sa": s["shown_as"]} if s.get("shown_as") else {}),
                     **({"u": s["unit"]} if s.get("unit") else {}),
@@ -563,7 +564,19 @@ def newest_start() -> Path | None:
     return files[-1] if files else None
 
 
-def mode_rows(stills, modes, tabs: list) -> None:
+def _record_shared_mode(existing: dict, other: dict, mode: str, shared_modes: dict) -> None:
+    """Record `mode` on `existing` and its matching child rows when another mode's tree holds the same row."""
+    shared_modes.setdefault(id(existing), set()).add(mode)
+    by_label = collections.defaultdict(list)
+    for ek in existing.get("kids") or []:
+        by_label[norm(ek["l"])].append(ek)
+    for ok in other.get("kids") or []:
+        cand = by_label.get(norm(ok["l"]))
+        if cand:
+            _record_shared_mode(cand.pop(0), ok, mode, shared_modes)
+
+
+def mode_rows(stills, modes, tabs: list, shared_modes: dict | None = None) -> None:
     """Each other shooting mode's rows (`modes`: [(name, placement.Tree)], the menu tree's "modes"), in place: a
     group's rows only that mode's menu has after the group's Stills rows, in the mode's own order, each top row marked
     with its mode ("mode": the tree the row is of, which says the camera menus the row is in, split_menus, and the mode
@@ -585,9 +598,16 @@ def mode_rows(stills, modes, tabs: list) -> None:
     for t in tabs:
         tab = t["tab"]
         shown = {number.get((None, tab, i)) for i in range(len(stills.tops.get(tab, [])))}
+        by_num = collections.defaultdict(list)
         first = {}          # id(group) -> the number of its first row
         for g in t["groups"]:
             first[id(g)] = min((number.get((None, tab, stills.where[x["id"]][2][0]), 0) for x in g["rows"]), default=None)
+            for sx in g["rows"]:
+                pos = stills.where.get(sx["id"])
+                if pos:
+                    n0 = number.get((None, tab, pos[2][0]))
+                    if n0 is not None:
+                        by_num[n0].append(sx)
         for mode, m in modes:
             for mg in (m.by_tab.get(tab) or {}).get("groups") or []:
                 keep = []
@@ -596,6 +616,9 @@ def mode_rows(stills, modes, tabs: list) -> None:
                     if n not in shown or held(x):
                         keep.append((n, x))
                         shown.add(n)
+                    elif shared_modes is not None and by_num.get(n):
+                        sx = next((cand for cand in by_num[n] if norm(cand["l"]) == norm(x["l"])), by_num[n][0])
+                        _record_shared_mode(sx, x, mode, shared_modes)
                 if not keep:
                     continue
                 g = next((g for g in t["groups"] if g["name"] == mg["name"]), None) or \
@@ -604,9 +627,11 @@ def mode_rows(stills, modes, tabs: list) -> None:
                     g = {"name": mg["name"], "num": "", "rows": [], "extra": [], "mode": mode}
                     t["groups"].append(g)
                     first[id(g)] = min(n for n, _ in keep)
-                for _, x in keep:
+                for n, x in keep:
                     mark(x, mode)
                     g["rows"].append(x)
+                    if n is not None:
+                        by_num[n].append(x)
         at = 0
         for g in t["groups"]:          # a group with no row keeps its place after the one before it
             at = first[id(g)] if first[id(g)] is not None else at
@@ -619,6 +644,13 @@ def option_page(r: dict, row: dict) -> bool:
     row through the option ("uo", its under_option) to the page's rows (["Zebra Level", "Custom 1", "Type"])."""
     path, opt = r.get("rp") or [], r.get("uo")
     return bool(opt) and opt in path[1:] and norm(path[path.index(opt, 1) - 1]) == norm(row["l"])
+
+
+def under_row_option(r: dict, row: dict) -> bool:
+    """Whether record `r` sits under an option of `row`, either on an option's sub-page or beside the row's options."""
+    return option_page(r, row) or (
+        bool(r.get("uo")) and bool(r.get("rp")) and norm(r["rp"][-1]) == norm(row["l"])
+    )
 
 
 def page_place(r: dict, pages: dict) -> int:
@@ -656,8 +688,9 @@ def menu(doc, recs, here: Path):
         tree = {"tabs": []}
     if menus and not tree.get("tabs"):
         return definition_menus(doc, recs, menus)
-    tabs = tree_menu(doc, recs, here, tree)
-    return split_menus(doc, tabs, menus) if menus else tabs
+    shared_modes = collections.defaultdict(set)
+    tabs = tree_menu(doc, recs, here, tree, shared_modes=shared_modes)
+    return split_menus(doc, tabs, menus, shared_modes=shared_modes) if menus else tabs
 
 
 def _follow_placed_row(m, hit, row: list):
@@ -682,7 +715,118 @@ def _follow_placed_row(m, hit, row: list):
     return m.grow(cur, tail) if tail else cur
 
 
-def tree_menu(doc, recs, here: Path, tree: dict) -> list:
+def _group_linked_keys(keys: list[str], by_key: dict) -> list[list[str]]:
+    """Group record keys by `menu_rows.links_with` while preserving definition order."""
+    groups: list[list[str]] = []
+    for k in keys:
+        s = by_key.get(k)
+        if s is not None:
+            for grp in groups:
+                s0 = by_key.get(grp[0])
+                if s0 is not None and menu_rows.links_with(s0, s):
+                    grp.append(k)
+                    break
+            else:
+                groups.append([k])
+        else:
+            groups.append([k])
+    return groups
+
+
+def _make_tree_node(nid: str, label: str, recs: list[str], mode=None, kids: list | None = None) -> dict:
+    x = {"id": nid, "l": label, "recs": recs, "kids": kids or [], "subs": [], "st": "", "why": "", "opts": [], "walk": []}
+    if mode is not None:
+        x["mode"] = mode
+    return x
+
+
+def _structure_screen_node(x: dict, by_key: dict) -> bool:
+    """Structure a two-pane screen row (e.g. Focus Area) into its master record plus rail panes and Also Kept children."""
+    recs = x.get("recs") or []
+    if x.get("kids") or x.get("subs") or len(recs) <= 1:
+        return False
+    master = next((by_key[k] for k in recs if k in by_key and by_key[k].get("screen") and menu_rows.option_tree(by_key[k])), None)
+    if master is None:
+        return False
+    tree_opts = menu_rows.option_tree(master) or []
+    groups = _group_linked_keys(recs, by_key)
+    master_grp = next((g for g in groups if master["key"] in g), None)
+    if master_grp is None:
+        return False
+    other_grps = [g for g in groups if g is not master_grp]
+    mode = x.get("mode")
+    kids = []
+    rail_labels = {entry["label"] for entry in tree_opts}
+    for pi, entry in enumerate(tree_opts):
+        label = entry["label"]
+        pane_grps = [g for g in other_grps if (by_key.get(g[0]) or {}).get("pane") == label]
+        if not pane_grps:
+            continue
+        pane_kids = [_make_tree_node(f"{x['id']}:p{pi}k{ki}", (by_key.get(g[0]) or {}).get("name") or g[0], g, mode)
+                     for ki, g in enumerate(pane_grps)]
+        kids.append(_make_tree_node(f"{x['id']}:p{pi}", label, [], mode, pane_kids))
+    kept_grps = [g for g in other_grps if (by_key.get(g[0]) or {}).get("pane") not in rail_labels]
+    if kept_grps:
+        kept_kids = [_make_tree_node(f"{x['id']}:ak{ki}", (by_key.get(g[0]) or {}).get("name") or g[0], g, mode)
+                     for ki, g in enumerate(kept_grps)]
+        kids.append(_make_tree_node(f"{x['id']}:also", f"{menu_rows.ALSO_KEPT} ({len(kept_grps)})", [], mode, kept_kids))
+    x["recs"] = master_grp
+    x["kids"] = kids
+    x["screen"] = 0
+    x["single"] = True
+    return True
+
+
+def _split_companion_recs(x: dict, by_key: dict) -> None:
+    """Keep primary row setting(s) matching the node label on `x['recs']` and move companion rows into `x['kids']`."""
+    recs = x.get("recs") or []
+    if x.get("fam") or x.get("subs") or len(recs) <= 1:
+        return
+    groups = _group_linked_keys(recs, by_key)
+    if len(groups) <= 1:
+        return
+    stars = x["l"].count("★")
+    target = norm(x["l"])
+    own, rest = [], []
+    for g in groups:
+        name = (by_key.get(g[0]) or {}).get("name") or ""
+        if norm(name) == target and name.count("★") == stars:
+            own.extend(g)
+        else:
+            rest.append((name or g[0], g))
+    if not own or not rest:
+        return
+    mode = x.get("mode")
+    extra_kids = [_make_tree_node(f"{x['id']}:c{i}", name, g, mode) for i, (name, g) in enumerate(rest)]
+    x["recs"] = own
+    x["kids"] = extra_kids + list(x.get("kids") or [])
+    x["single"] = True
+
+
+def _attach_option_subs(x: dict, subs_map: dict, by_key: dict) -> None:
+    """Attach family/option subsections to node `x`, converting under-option sub-choices on primary rows to `kids`."""
+    ordered = sorted(
+        subs_map.items(),
+        key=lambda kv: (kv[1][0], [int(c) if c.isdigit() else c for c in re.split(r"(\d+)", kv[0])]),
+    )
+    if not x.get("fam") and x.get("recs"):
+        mode = x.get("mode")
+        kids = list(x.get("kids") or [])
+        for oi, (opt_name, (_, keys)) in enumerate(ordered):
+            opt_kids = [
+                _make_tree_node(f"{x['id']}:uk{oi}_{ki}", (by_key.get(g[0]) or {}).get("name") or g[0], g, mode)
+                for ki, g in enumerate(_group_linked_keys(keys, by_key))
+            ]
+            kids.append(_make_tree_node(f"{x['id']}:u{oi}", opt_name, [], mode, opt_kids))
+        x["kids"] = kids
+        x["single"] = True
+        return
+    if x.get("fam"):
+        x["kids"] = []          # the profiles and looks come from their records
+    x["subs"] = [{"name": s, "keys": keys} for s, (_, keys) in ordered]
+
+
+def tree_menu(doc, recs, here: Path, tree: dict, shared_modes: dict | None = None) -> list:
     """The camera's tabs, groups and rows (the menu tree), every record hung on the row its proof went through
     (placement.grown, as the definition places it: a row in another tab where its own tab has none, the sub-rows its
     paths name under a row the tree knows none under; else by its name, else at the end of its group), Picture
@@ -715,18 +859,22 @@ def tree_menu(doc, recs, here: Path, tree: dict) -> list:
                 continue
         s = by_key.get(r["k"])
         menus = paths_of(s) if s is not None else [r["menu"]] if isinstance(r["menu"], str) else r["menu"]
+        if not menus and s is not None and s.get("row"):
+            rm = s.get("row_mode")
+            row_str = " > ".join(s["row"])
+            menus = [f"{row_str} [{rm} mode]" if rm else row_str]
         # as the definition places it: in another tab where its own has no row, on the sub-rows its paths name where
         # the tree knows none (headings with no walk frames of their own)
         m, hit = placement.grown(cam_tree, modes, leaves, menus, r["t"], r["cg"], r["n"])
         if hit and s is not None and "row" in s and not s.get("under_option") and not option_page(r, hit):
             hit = _follow_placed_row(m, hit, s["row"])
         g = None if hit else cam_tree.hang(r["t"], menus, r["cg"], r["n"])[1]
-        if hit and option_page(r, hit):
-            # on the page an option of the row opens, as the definition places it (placement.option_page: Zebra
-            # Level's Custom 1 boxes): the row's subsection for that option, as a family's profile is, in the order the
-            # definition places the page's rows (page_place, sorted below), not the order it lists the settings in
+        if hit and under_row_option(r, hit):
+            # on the page an option of the row opens (Zebra Level's Custom 1 boxes) or beside the row's options
+            # (White Balance fine-tune, Drive Mode speeds/brackets): group under its under_option label
             fams[hit["id"]].setdefault(r["uo"], (999, []))[1].append(r["k"])
-            placed[r["k"]] = page_place(r, pages)
+            if option_page(r, hit):
+                placed[r["k"]] = page_place(r, pages)
         elif hit:
             hit["recs"].append(r["k"])
         elif g:
@@ -736,7 +884,7 @@ def tree_menu(doc, recs, here: Path, tree: dict) -> list:
     for subs in fams.values():
         for _, keys in subs.values():
             keys.sort(key=lambda k: placed.get(k, -1))          # an option page's rows in their places; a family's as read
-    mode_rows(cam_tree, modes, tabs)
+    mode_rows(cam_tree, modes, tabs, shared_modes=shared_modes)
     # a row the camera tells from a row of its label beside it by its icon alone: the icon's words beside its label, as
     # the definition keeps them (ROW_ICONS, placement.icon_words; the definition's row_icons), its label the camera's
     words = {i: w for m in [cam_tree] + [m for _, m in modes] for i, (_, w) in placement.icon_words(m, tables.ROW_ICONS).items()}
@@ -745,11 +893,18 @@ def tree_menu(doc, recs, here: Path, tree: dict) -> list:
             for x, _ in nodes(g["rows"]):
                 if x["id"] in words:
                     x["icon"] = words[x["id"]]          # the page draws "label (words)"
+                if not _structure_screen_node(x, by_key):
+                    _split_companion_recs(x, by_key)
                 if x["id"] in fams:
-                    if x.get("fam"):
-                        x["kids"] = []          # the profiles and looks come from their records
-                    x["subs"] = [{"name": s, "keys": keys} for s, (_, keys) in
-                                 sorted(fams[x["id"]].items(), key=lambda kv: (kv[1][0], [int(c) if c.isdigit() else c for c in re.split(r"(\d+)", kv[0])]))]
+                    _attach_option_subs(x, fams[x["id"]], by_key)
+                if (
+                    not x.get("fam")
+                    and not x.get("subs")
+                    and x.get("kids")
+                    and x.get("recs")
+                    and len(_group_linked_keys(x["recs"], by_key)) == 1
+                ):
+                    x["single"] = True
         groups = collections.OrderedDict()
         for r in sorted(other.pop(t["tab"], []), key=lambda r: (r["g"], r["o"])):
             groups.setdefault(r["g"] or "(no group)", []).append(r["k"])
@@ -759,6 +914,12 @@ def tree_menu(doc, recs, here: Path, tree: dict) -> list:
         for r in rs:
             groups.setdefault(r["g"] or "(no group)", []).append(r["k"])
         tabs.append({"tab": tab, "groups": [], "others": [{"name": k, "keys": v} for k, v in groups.items()]})
+    my_tab = ((doc.get("camera") or {}).get("my_menu") or {}).get("tab") or "My Menu"
+    doc_order = {name: i for i, name in enumerate(doc.get("tabs") or ()) if name != my_tab}
+    tabs.sort(key=lambda t: (
+        2 if t["tab"] == my_tab else (0 if t["tab"] in doc_order else 1),
+        doc_order.get(t["tab"], 0),
+    ))
     return tabs
 
 
@@ -780,7 +941,7 @@ def node_keys(tabs: list) -> set:
             | {k for t in tabs for g in t.get("groups") or [] for k in g.get("extra") or []})
 
 
-def split_menus(doc, tabs: list, menus: list) -> list:
+def split_menus(doc, tabs: list, menus: list, shared_modes: dict | None = None) -> list:
     """One row set per camera menu, from the one row set the camera's menu tree gave (decision 28): a row is in the
     menus its own tree is (its mode, the main tree being the Stills Menu Map) and in every menu that lists a record
     hung on it (menu_rows.menus_of, the editor's own rule), so a row two of the camera's menus share is in each of them
@@ -803,10 +964,17 @@ def split_menus(doc, tabs: list, menus: list) -> list:
         s = by_key.get(key)
         return set(menu_rows.menus_of(doc, s)) if s is not None else set()
 
+    def own_tree_menus(x):
+        got = tree_menus(x.get("mode"))
+        if shared_modes:
+            for em in shared_modes.get(id(x), ()):
+                got |= tree_menus(em)
+        return got
+
     def node_menus(x):
         """The menus a row is in: its own tree's, and every menu that lists a record hung on it or on a row under it
         (a submenu's rows come with their row, so a menu that lists one of them lists the row that holds it)."""
-        got = tree_menus(x.get("mode"))
+        got = own_tree_menus(x)
         for k in (x.get("recs") or []) + [k for s in x.get("subs") or [] for k in s.get("keys") or []]:
             got |= listed_menus(k)
         for kid in x.get("kids") or []:
@@ -819,7 +987,7 @@ def split_menus(doc, tabs: list, menus: list) -> list:
         return name in (listed_menus(key) or set(names))
 
     def keeps_on_node(key, name, x):
-        return name in (listed_menus(key) or tree_menus(x.get("mode")))
+        return name in (listed_menus(key) or own_tree_menus(x))
 
     def filter_node(x, name):
         """Copy only what differs when stripping another menu's children/settings from `x`, keeping shared nodes identical."""
@@ -1111,6 +1279,7 @@ def attach_row_help(data, guides: list, told: collections.Counter) -> None:
     attach_help matches a setting's row: the last reading, as attach_help keeps it; counted in told as the camera's.
     Every menu's row set is walked, each row once (every_node): a row two of the camera's menus share is one row."""
     rows, by_rec = row_guides(guides), data["records"]
+    counted = set()
     for node, path in every_node(data):
         if any(by_rec.get(k, {}).get("hs") == "camera" for k in node.get("recs") or []):
             continue
@@ -1118,7 +1287,10 @@ def attach_row_help(data, guides: list, told: collections.Counter) -> None:
         if hit:
             last = guides[hit[-1]]["text"]
             node.update(help=last, hg=[i for i in hit if guides[i]["text"] == last], hs="camera")
-            told["camera"] += 1
+            key = (node.get("id"), tuple(path))
+            if key not in counted:
+                counted.add(key)
+                told["camera"] += 1
 
 
 def menu_nodes(tabs: list):

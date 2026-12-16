@@ -132,7 +132,10 @@ def test_the_viewer_shows_an_options_page_in_the_definitions_order(monkeypatch):
     monkeypatch.setattr(pv.datafiles, "load_menu_tree", lambda cam: PAGES)
     monkeypatch.setattr(pv, "RUN_ROOT", None)
     look = next(x for x, _ in pv.menu_nodes(pv.menu(d, pv.records(d, {}), Path("."))) if x["l"] == "Look")
-    assert look["subs"] == [{"name": "A", "keys": ["global:0x0003", "global:0x0004"]}]
+    assert look.get("single") is True and look["subs"] == []
+    assert [(k["l"], [c["recs"] for c in k["kids"]]) for k in look["kids"]] == [
+        ("A", [["global:0x0003"], ["global:0x0004"]]),
+    ]
 
 
 # ---------------------------------------------------------------- 3. framepos: a press that went is no refusal

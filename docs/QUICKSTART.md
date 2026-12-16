@@ -330,16 +330,21 @@ and says why (exit status 3).
 
 On the page:
 
-- **Menu** lays the settings out as the camera's own menu does: tabs, groups, rows, a shooting-mode menu switcher
-  (Stills, Movie, S&Q) when the definition carries per-mode menus, and `Camera only` rows that have no `.DAT` record.
-  Filter buttons show proved, unproved, or pictured rows; toggle **Expert** for raw record metadata, or search by name,
-  group, or value.
+- **Menu** lays the settings out as the camera's own menu does: tabs (including **Memories 1, 2, 3** HUD summary cards),
+  groups, rows, collapsible submenus and two-pane screens (`ArrowRight` / `ArrowLeft`, or **Expand all** / **Collapse
+  all**), a shooting-mode menu switcher (Stills, Movie, S&Q) when the definition carries per-mode menus, and
+  `Camera only` rows that have no `.DAT` record. Filter buttons show proved, unproved, or pictured rows; toggle
+  **Show hidden (+N)** to reveal internal, memory-set, and unmapped records, or search by name, group, or value.
 - Click a proved row to inspect its values (each marked `✓ proved`). Clicking opens on the single confirming `after OK`
   picture showing the active value, with `before OK` and other frames folded underneath; click a picture to enlarge it
   (arrow keys step, `Esc` closes).
 - **File layout** shows the file's bytes, each record named, an ASCII decode column beside hex, and the proved share
   of the file. "Go to" takes an offset or record id, "Find" bytes or a setting's name.
 - **Open settings file…** inspects another `.DAT` file locally in your browser.
+
+To reclaim disk space in `runs/` after mapping, preview unreferenced intermediate navigation screenshots with
+`.venv/bin/python kit/tools/prune_runs.py --all`, then pass `--apply` to remove only those unreferenced transit frames
+while keeping every image needed by proofs, reports, viewers, change steps, and logs.
 
 The page shows the camera's own screens, so it is never part of a submission: keep it, packed or not, out of every
 repository. The notes at the top of `kit/tools/proof_viewer.py` say the rest.

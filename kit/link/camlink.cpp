@@ -436,20 +436,31 @@ static bool connectLan(const std::string& ip, const std::string& modelName, std:
 }
 
 static bool connectUsb(std::string* why) {
-    for (int attempt = 1; attempt <= 5; ++attempt) {
+    constexpr int attempts = 6;
+    bool everFoundUsb = false;
+    for (int attempt = 1; attempt <= attempts; ++attempt) {
         sdk_session::releaseFromMacCameraService(300ms);
         if (g_enum) { g_enum->Release(); g_enum = nullptr; }
-        if (SCRSDK::EnumCameraObjects(&g_enum, 3) != SCRSDK::CrError_None || !g_enum || !g_enum->GetCount()) {
+        const CrInt8u enumSec = (attempt == 1) ? 1 : 2;
+        auto* info = (SCRSDK::EnumCameraObjects(&g_enum, enumSec) == SCRSDK::CrError_None)
+                         ? sdk_session::firstUsbCamera(g_enum)
+                         : nullptr;
+        if (!info) {
             g_cause = "no_usb_camera";
             *why = "no USB camera found";
+            if (!everFoundUsb && attempt >= 2) break;
+            std::this_thread::sleep_for(500ms);
             continue;
         }
-        auto* info = const_cast<SCRSDK::ICrCameraObjectInfo*>(g_enum->GetCameraObjectInfo(0));
+        everFoundUsb = true;
+        sdk_session::releaseFromMacCameraService(300ms);
         g_wait.arm("connect");
         if (sdk_session::connectTo(info, &g_cb, &g_dev, Login{}, sdk_session::Fingerprint{}) != SCRSDK::CrError_None) {
             g_cause = "connect_failed";
             *why = "connect call failed";
             sdk_session::closeDevice(&g_dev, g_wait, false);
+            if (g_enum) { g_enum->Release(); g_enum = nullptr; }
+            if (attempt < attempts) std::this_thread::sleep_for(800ms);
             continue;
         }
         if (waitConnected(why)) {
@@ -461,6 +472,8 @@ static bool connectUsb(std::string* why) {
         }
         g_cause = "no_answer";
         sdk_session::closeDevice(&g_dev, g_wait, g_connected);   // connected but never settled: disconnected first
+        if (g_enum) { g_enum->Release(); g_enum = nullptr; }
+        if (attempt < attempts) std::this_thread::sleep_for(800ms);
     }
     return false;
 }

@@ -699,6 +699,7 @@ pub(crate) mod camera_link_tests {
             ("usb_cable_in", "also on a USB cable"),
             ("no_answer", "did not answer at that address"),
             ("held_by_other_program", "Another program on this computer is holding the camera"),
+            ("usb_connect_timeout", "found on USB, but did not answer"),
             ("no_usb_camera", "No camera was found on USB"),
             ("usb_no_permission", "does not let programs open it yet"),
         ];

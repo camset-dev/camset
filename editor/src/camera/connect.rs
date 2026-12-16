@@ -438,6 +438,13 @@ impl App {
                     .small()
                     .color(tone::weak(ui.visuals())),
                 ).wrap());
+                if !cfg!(test) && self.prefs.probe_path.is_none() && managed_probe_outdated(&camset_editor::schema::config_dir()) {
+                    ui.add(egui::Label::new(
+                        RichText::new("⚠ An updated camera link helper is included with this version of Camset Editor. Click 'Set up / Rebuild from SDK…' → 'Rebuild with installed SDK' to update it.")
+                            .small()
+                            .color(tone::caution(ui.visuals())),
+                    ).wrap());
+                }
                 ui.horizontal_wrapped(|ui| {
                     ui.label("Program:");
                     if ui.button("Set up / Rebuild from SDK…").clicked() {

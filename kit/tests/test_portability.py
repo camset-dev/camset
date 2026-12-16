@@ -196,3 +196,25 @@ def test_normalize_value_argv_handles_negative_and_dash_prefixed_values():
     import provers.sdk_run as sdk_run
     assert sdk_run._normalize_argv(["--values", "-.3,0", "--list"]) == ["--values=-.3,0", "--list"]
 
+
+def test_macos_ptpcamerad_pkill_signal_precedes_options():
+    """BSD pkill on macOS rejects `-x -KILL` with exit 2 (`illegal option -- K`); `-<SIGNAL>` must come first."""
+    import subprocess
+
+    header = (ROOT / "kit" / "common" / "sdk_session.h").read_text(encoding="utf-8")
+    cmds = re.findall(r'std::system\("(/usr/bin/pkill[^"]*)"\)', header)
+    assert cmds, "expected at least one /usr/bin/pkill call in kit/common/sdk_session.h"
+    for cmd in cmds:
+        assert cmd.startswith("/usr/bin/pkill -KILL -x ptpcamerad"), cmd
+        tokens = cmd.split()[1:]
+        flags = [t for t in tokens if t.startswith("-")]
+        assert flags and re.fullmatch(r"-[A-Z0-9]+", flags[0]), flags
+        assert all(not re.fullmatch(r"-[A-Z]+", f) for f in flags[1:]), flags
+    if sys.platform == "darwin":
+        res = subprocess.run(
+            ["/usr/bin/pkill", "-KILL", "-x", "__camset_nonexistent_ptpcamerad_test__"],
+            capture_output=True,
+            text=True,
+        )
+        assert res.returncode == 1, f"unexpected exit {res.returncode}: {res.stderr}"
+

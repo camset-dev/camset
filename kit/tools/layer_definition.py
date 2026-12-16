@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from camkit import ROOT, definitions, grey_rules, standards  # noqa: E402
+from camkit import ROOT, definitions, grey_rules, menu_rows, standards  # noqa: E402
 from writer import fromdata, hand_evidence, hand_facts, hand_tables, labels  # noqa: E402
 
 DEFINITION_SCHEMA = ROOT / "schemas" / "definition.schema.json"
@@ -251,6 +251,33 @@ def _apply_hand_record_fixes(setting: dict, setting_overrides: dict) -> int:
     return changed
 
 
+def _adapt_option_tree(out: dict) -> None:
+    """Prune `option_tree` to match `values` (dropping absent codes); clear invalid trees and `screen`."""
+    if "option_tree" not in out or "values" not in out:
+        return
+    if menu_rows.option_tree(out) is not None:
+        return
+    valid_codes = {v for v, _ in out.get("values") or [] if not isinstance(v, (list, dict))}
+    pruned = []
+    for node in out.get("option_tree") or []:
+        if not isinstance(node, dict) or not node.get("label"):
+            continue
+        if node.get("options"):
+            opts = [list(o) for o in node["options"] if isinstance(o, (list, tuple)) and o and o[0] in valid_codes]
+            if len(opts) >= 2:
+                pruned.append({"label": node["label"], "options": opts})
+            elif len(opts) == 1:
+                pruned.append({"label": node["label"], "value": opts[0][0]})
+        elif node.get("value") is not None and node["value"] in valid_codes:
+            pruned.append({"label": node["label"], "value": node["value"]})
+    candidate = {**out, "option_tree": pruned}
+    if len(pruned) >= 2 and menu_rows.option_tree(candidate) is not None:
+        out["option_tree"] = pruned
+    else:
+        out.pop("option_tree", None)
+        out.pop("screen", None)
+
+
 def _promote_setting(base_s: dict, ov_s: dict, base_tabs: list[str], stats: dict) -> dict:
     """Promote unverified `base_s` with camera-proved `ov_s`, keeping base placement, tab/group, and clean names."""
     out = _strip_camera_tier(ov_s)
@@ -304,6 +331,7 @@ def _promote_setting(base_s: dict, ov_s: dict, base_tabs: list[str], stats: dict
         if len(merged_vals) > len(ov_vals):
             out["values"] = [[v, lab] for v, lab in sorted(merged_vals, key=lambda kv: labels.value_order(kv[0]))]
 
+    _adapt_option_tree(out)
     return out
 
 
@@ -404,6 +432,7 @@ def _merge_setting(base_s: dict, ov_s: dict, stats: dict) -> dict:
     if isinstance(ur, dict) and ur.get("kind") == "state" and has_unproved_vals:
         out["unproved_reason"] = {"kind": "state", "why": ur["why"]}
     out.pop("unproved_sets", None)
+    _adapt_option_tree(out)
     return out
 
 

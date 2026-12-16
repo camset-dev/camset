@@ -96,6 +96,23 @@ pub(crate) fn managed_sdk_ready(config_dir: &Path) -> bool {
     validate_simplecli(&simple).is_ok()
 }
 
+/// True when a managed `camset_probe` binary exists but at least one unpacked helper source file
+/// in `<config_dir>/camera_link/` differs from (or is missing compared to) the sources embedded in
+/// this build of Camset Editor.
+pub(crate) fn managed_probe_outdated(config_dir: &Path) -> bool {
+    if !managed_probe_candidates(config_dir).iter().any(|p| p.is_file()) {
+        return false;
+    }
+    let base = managed_camera_link_dir(config_dir);
+    EMBEDDED_PROBE_SOURCES.iter().any(|(rel, expected)| {
+        let path = rel.split('/').fold(base.clone(), |acc, s| acc.join(s));
+        match std::fs::read_to_string(&path) {
+            Ok(actual) => actual.replace("\r\n", "\n") != expected.replace("\r\n", "\n"),
+            Err(_) => true,
+        }
+    })
+}
+
 /// Locate Visual Studio Installer's `vswhere.exe` on Windows.
 #[cfg(windows)]
 fn windows_vswhere_path() -> PathBuf {
@@ -2056,6 +2073,13 @@ impl App {
 
             Self::settings_card(ui, "3. Build camset_probe", |ui| {
                 ui.label(RichText::new(format!("Builds into: {managed_root}")).small().color(tone::weak(ui.visuals())));
+                if !cfg!(test) && sdk_cached && managed_probe_outdated(&camset_editor::schema::config_dir()) {
+                    ui.add_space(4.0);
+                    ui.add(egui::Label::new(
+                        RichText::new("⚠ This version of Camset Editor includes an updated camera link helper. Click 'Rebuild with installed SDK' to update it.")
+                            .color(tone::caution(ui.visuals())),
+                    ).wrap());
+                }
                 ui.add_space(4.0);
                 let can_build = tools_ready && building_snap.is_none();
                 let why = if building_snap.is_some() {
@@ -2310,6 +2334,39 @@ mod sdk_setup_tests {
         if cfg!(windows) {
             assert_eq!(list[0], base.join("camera_link").join("probe").join("build").join("Release").join(&exe));
         }
+    }
+
+    #[test]
+    fn managed_probe_outdated_detects_changed_embedded_sources() {
+        let dir = std::env::temp_dir().join(format!("camset_probe_outdated_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let base = managed_camera_link_dir(&dir);
+        let probe_bin = base.join("probe").join("build").join(probe_exe_filename());
+
+        // No built managed binary yet -> not flagged as outdated.
+        assert!(!managed_probe_outdated(&dir));
+
+        std::fs::create_dir_all(probe_bin.parent().unwrap()).unwrap();
+        std::fs::write(&probe_bin, b"stub").unwrap();
+        write_embedded_sources(&base).unwrap();
+        assert!(!managed_probe_outdated(&dir));
+
+        // CRLF line endings (e.g. Windows checkouts) match LF embedded content.
+        let probe_cpp = base.join("probe").join("camset_probe.cpp");
+        let orig = std::fs::read_to_string(&probe_cpp).unwrap();
+        std::fs::write(&probe_cpp, orig.replace('\n', "\r\n")).unwrap();
+        assert!(!managed_probe_outdated(&dir));
+
+        // Modified or missing embedded source marks the managed build outdated.
+        std::fs::write(&probe_cpp, format!("{orig}\n// stale change\n")).unwrap();
+        assert!(managed_probe_outdated(&dir));
+
+        write_embedded_sources(&base).unwrap();
+        assert!(!managed_probe_outdated(&dir));
+        std::fs::remove_file(base.join("common").join("sdk_session.h")).unwrap();
+        assert!(managed_probe_outdated(&dir));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -500,7 +500,8 @@ def test_the_viewer_hangs_a_record_where_the_definition_places_it():
     drive = next(g for t in tabs if t["tab"] == "Shooting" for g in t["groups"] if g["name"] == "Drive Mode")
     top = next(x for x in drive["rows"] if x["l"] == "Drive Mode")
     speed = next(s["key"] for s in d["settings"] if s["name"] == "Drive memory - continuous shooting speed")
-    assert speed in top["recs"] and speed not in drive["extra"]
+    cont = next(x for x in top["kids"] if x["l"] == "Continuous Shooting")
+    assert any(speed in c["recs"] for c in cont["kids"]) and speed not in drive["extra"]
     hi = next(s["key"] for s in d["settings"] if s["name"] == "Hi(E-Shutter)")
     speeds = next(x for x in drive["rows"] if x["l"] == "Cont. Shooting Speed")
     assert [x["l"] for x in speeds["kids"] if hi in x["recs"]] == ["Hi (E-Shutter)"]
@@ -546,15 +547,22 @@ def test_the_viewer_and_the_definition_hang_every_record_on_the_same_row():
     tabs = [t for b in answer for t in b["tabs"]] if answer and "tabs" in answer[0] else answer
     where, made = {}, []
 
-    def walk(nodes, path, tab):
+    split_id = re.compile(r":(?:c\d+|u\d+|uk\d+_\d+|p\d+(?:k\d+)?|also|ak\d+)$")
+    opt_id = re.compile(r":u(?:k)?\d+")
+
+    def walk(nodes, path, tab, under_opt=False):
         for n in nodes:
+            nid = str(n.get("id") or "")
+            is_split = bool(split_id.search(nid))
+            is_opt = under_opt or bool(opt_id.search(nid))
+            here = path if is_split else path + [n["l"]]
             for k in n["recs"]:
-                where[k] = (tab, path + [n["l"]])
+                where[k] = (tab, here, "sub") if is_opt else (tab, here)
             for k in [k for sub in n.get("subs") or [] for k in sub["keys"]]:
-                where[k] = (tab, path + [n["l"]], "sub")          # a family's records: the row's subsections
+                where[k] = (tab, here, "sub")          # a family's records: the row's subsections
             if n.get("made"):
                 made.append(n)
-            walk(n["kids"], path + [n["l"]], tab)
+            walk(n["kids"], here, tab, is_opt)
     for t in tabs:
         for g in t["groups"]:
             walk(g["rows"], [], t["tab"])
@@ -702,7 +710,11 @@ def test_the_viewer_hangs_the_page_an_option_opens_in_its_rows_subsection(monkey
     monkeypatch.setattr(pv, "RUN_ROOT", None)
     look = next(x for x, _ in pv.menu_nodes(pv.menu(d, pv.records(d, {}), Path("."))) if x["l"] == "Look")
     assert look["recs"] == ["global:0x0002"]
-    assert look["subs"] == [{"name": "A", "keys": ["global:0x0004"]}, {"name": "B", "keys": ["global:0x0003"]}]
+    assert look.get("single") is True and look["subs"] == []
+    assert [(k["l"], [c["recs"] for c in k["kids"]]) for k in look["kids"]] == [
+        ("A", [["global:0x0004"]]),
+        ("B", [["global:0x0003"]]),
+    ]
 
 
 def test_the_a1s_picture_profiles_sit_on_each_profiles_page():

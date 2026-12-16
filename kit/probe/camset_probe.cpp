@@ -97,6 +97,7 @@
 //                          restarting after an upload, not yet on the network), or Connect started but no connection
 //                          came (timeout, disconnect, other error)
 //   held_by_other_program  USB: the camera was held by another program on every attempt
+//   usb_connect_timeout    USB: the camera was listed on USB, but every attempt to open a session timed out
 //   no_usb_camera          USB: the SDK lists no camera
 //   usb_no_permission      USB, Linux only: a Sony device is on the USB bus but the SDK lists nothing
 //                          (the udev rule kit/setup.py prints is missing)
@@ -492,9 +493,53 @@ static bool connectNetwork(const std::string& ip) {
 }
 
 static bool connectUsb() {
-    sdk_session::releaseFromMacCameraService(300ms);
-    const SCRSDK::CrError enumErr = SCRSDK::EnumCameraObjects(&g_enum, 5);
-    if (enumErr != SCRSDK::CrError_None || !g_enum || g_enum->GetCount() == 0) {
+    constexpr int attempts = 6;
+    SCRSDK::CrError lastEnumErr = SCRSDK::CrError_None;
+    bool everFoundUsb = false;
+    bool printedModel = false;
+    int held = 0;       // attempts refused because another program holds the camera
+    int timedOut = 0;   // attempts that timed out before opening a session
+    for (int attempt = 1; attempt <= attempts; ++attempt) {
+        sdk_session::releaseFromMacCameraService(300ms);
+        if (g_enum) {
+            g_enum->Release();
+            g_enum = nullptr;
+        }
+        const CrInt8u enumSec = (attempt == 1) ? 1 : 2;
+        const SCRSDK::CrError enumErr = SCRSDK::EnumCameraObjects(&g_enum, enumSec);
+        lastEnumErr = enumErr;
+        auto* info = (enumErr == SCRSDK::CrError_None) ? sdk_session::firstUsbCamera(g_enum) : nullptr;
+        if (!info) {
+            if (!everFoundUsb && attempt >= 2) break;
+            std::this_thread::sleep_for(500ms);
+            continue;
+        }
+        everFoundUsb = true;
+        if (!printedModel) {
+            std::cout << "Camera: " << narrow(info->GetModel()) << "\n";
+            printedModel = true;
+        }
+        // launchd relaunches ptpcamerad within seconds, so stop it again right before Connect() after EnumCameraObjects
+        sdk_session::releaseFromMacCameraService(300ms);
+        bool called = false;
+        SCRSDK::CrError err = SCRSDK::CrError_None;
+        if (connectAndWait(info, Login{}, sdk_session::Fingerprint{}, 15s, &called, &err)) {
+            std::this_thread::sleep_for(1s);
+            printIdentity(info, false, "");
+            return true;
+        }
+        if (!called) { printCause("connect_failed"); std::cerr << "Connect call failed\n"; return false; }
+        if (g_lastError == SCRSDK::CrError_Connect_SessionAlreadyOpened) ++held;
+        else if (g_lastError == SCRSDK::CrError_Connect_TimeOut) ++timedOut;
+        std::cout << "note: connect attempt " << attempt << " did not get the camera; retrying\n";
+        sdk_session::closeDevice(&g_dev, g_wait, g_connected);
+        if (g_enum) {
+            g_enum->Release();
+            g_enum = nullptr;
+        }
+        if (attempt < attempts) std::this_thread::sleep_for(800ms);
+    }
+    if (!everFoundUsb) {
         if (sonyOnUsbBus()) {
             printCause("usb_no_permission");
             std::cerr << "A Sony camera is plugged in, but this user may not open it. If a normal user cannot see the camera\n"
@@ -505,34 +550,17 @@ static bool connectUsb() {
         } else {
             printCause("no_usb_camera");
         }
-        std::cerr << "SDK enumeration result: " << (enumErr ? CrErrorString(enumErr) : std::string("no devices")) << "\n";
+        std::cerr << "SDK enumeration result: " << (lastEnumErr ? CrErrorString(lastEnumErr) : std::string("no devices")) << "\n";
         std::cerr << "No camera found. Connect the camera by USB, turn on PC Remote in the\n"
                      "camera's Network menu, and set its connection method to USB.\n";
         return false;
     }
-    auto* info = const_cast<SCRSDK::ICrCameraObjectInfo*>(g_enum->GetCameraObjectInfo(0));
-    std::cout << "Camera: " << narrow(info->GetModel()) << "\n";
-    // launchd relaunches ptpcamerad within seconds and it re-grabs the camera, so it is stopped again right before
-    // each attempt
-    const int attempts = 5;
-    int held = 0;   // attempts refused because another program holds the camera
-    for (int attempt = 1; attempt <= attempts; ++attempt) {
-        sdk_session::releaseFromMacCameraService(200ms);
-        bool called = false;
-        SCRSDK::CrError err = SCRSDK::CrError_None;
-        if (connectAndWait(info, Login{}, sdk_session::Fingerprint{}, 15s, &called, &err)) {
-            std::this_thread::sleep_for(1s);
-            printIdentity(info, false, "");
-            return true;
-        }
-        if (!called) { printCause("connect_failed"); std::cerr << "Connect call failed\n"; return false; }
-        if (g_lastError == SCRSDK::CrError_Connect_SessionAlreadyOpened) ++held;
-        std::cout << "note: connect attempt " << attempt << " did not get the camera; retrying\n";
-        sdk_session::closeDevice(&g_dev, g_wait, g_connected);
-        std::this_thread::sleep_for(1s);
+    if (held > 0 && (timedOut == 0 || held >= timedOut)) {
+        printCause("held_by_other_program");
+    } else if (timedOut > 0) {
+        printCause("usb_connect_timeout");
     }
-    if (held == attempts) printCause("held_by_other_program");
-    std::cerr << "Could not connect. Quit Image Capture, Photos, Lightroom or browser tabs using the camera.\n";
+    std::cerr << "Could not connect over USB. Leave the camera on the shooting screen (not in a menu, playback, or the USB mode prompt), and quit Image Capture, Photos, Lightroom or browser tabs using the camera.\n";
     return false;
 }
 

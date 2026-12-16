@@ -240,7 +240,15 @@ def public_menu(doc, expert: bool = False, cam_menu: dict = None) -> list:
                     # decision 28), so the page tells a screen's row from an ordinary one and draws it master-detail,
                     # and the row set reads as the editor's own layout of the same rows does
                     (s, *_), depth = rows[line[1]], line[2]
-                    x = node(s.get("name") or "", [y["key"] for y in rows[line[1]]], mode)
+                    row_path = s.get("row") or []
+                    icons = s.get("row_icons") or []
+                    icon_word = icons[depth] if depth < len(icons) else None
+                    label = (
+                        menu_rows.with_words(row_path[depth], icon_word)
+                        if len(row_path) > depth and row_path[depth]
+                        else (s.get("name") or "")
+                    )
+                    x = node(label, [y["key"] for y in rows[line[1]]], mode)
                     x["screen"] = line[1]
                     for label, idxs in menu_rows.screen_panes(s, rows):
                         if not idxs:
@@ -282,6 +290,9 @@ def public_menu(doc, expert: bool = False, cam_menu: dict = None) -> list:
                 (stack[depth - 1].setdefault("kids", []) if depth else g["rows"]).append(x)
                 del stack[depth:]
                 stack.append(x)
+            for x, _ in nodes_fn([{"groups": [g]}]):
+                if x.get("recs") and x.get("kids"):
+                    x["single"] = True
             shown = {k for x, _ in nodes_fn([{"groups": [g]}]) for k in x.get("recs", ())} | set(g["extra"])
             g["extra"] += [s["key"] for r in rows for s in r if s["key"] not in shown]          # none, as the editor lays it out
         tabs.append(t)

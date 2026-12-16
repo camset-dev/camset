@@ -40,6 +40,7 @@ pub(crate) fn cause_sentence(token: &str) -> Option<&'static str> {
         "usb_cable_in" => "The camera is also on a USB cable. Unplug the cable from the camera: while it is in, the camera does not answer on the network. Then try again.",
         "no_answer" => "The camera did not answer at that address. If it has just restarted (it does after taking a settings file), wait a few seconds and try again. Otherwise check it is on, on the same network, with network remote control on, and on the shooting screen.",
         "held_by_other_program" => "Another program on this computer is holding the camera. Quit it and try again.",
+        "usb_connect_timeout" => "The camera was found on USB, but did not answer when opening the link. Leave the camera on the shooting screen (not in a menu, playback, or the USB mode prompt), quit Image Capture, Photos, Lightroom, or browser tabs using the camera, and try again.",
         "no_usb_camera" => "No camera was found on USB. Check the cable carries data, the camera is on and set to remote control over USB, and it is on the shooting screen.",
         "usb_no_permission" => "The camera is plugged in, but this computer does not let programs open it yet. Run the one-time line `kit/setup.py` prints under camera access, then unplug and replug the camera.",
         "bad_address" => "The camera address is not a valid address: four numbers from 0 to 255 with dots between them, such as 192.168.1.20. Check it in Connect to the camera.",

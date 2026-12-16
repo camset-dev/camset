@@ -33,6 +33,8 @@ def frames_in(run, first, last, kind=None):
             f = load(p)
             if kind is None or screen.read(f).kind == kind:
                 out.append(f)
+    if not out:
+        pytest.skip(f"{shots} has no saved frames in {first}..{last}")
     return out
 
 
@@ -512,6 +514,9 @@ def test_the_page_scan_over_its_saved_frames_gives_the_same_records_with_fewer_l
     if not (run_dir / "shots").exists():
         pytest.skip(f"{run_dir} not present")
     records = [json.loads(x) for x in (run_dir / "scan.jsonl").read_text(encoding="utf-8").splitlines()]
+    late_pngs = list((run_dir / "shots").glob("*_down-late.png"))
+    if len(late_pngs) < sum(1 for r in records if r.get("new_page")):
+        pytest.skip(f"{run_dir} transit down-late frames not present")
     eyes = ScanReplay(run_dir / "shots", records)
     scan = page_scan.Scan.__new__(page_scan.Scan)
     scan.run, scan.link, scan.hdmi, scan.max = SimpleNamespace(dir=tmp_path, stop_requested=lambda: False), \
@@ -2509,8 +2514,8 @@ def test_a_step_names_the_screen_it_goes_out_on_only_where_its_window_was_measur
     assert live.step_place(page(kind="submenu"), "left") is None and live.step_place(page(kind="list"), "down") is None
     assert live.step_place(page(), "enter") is None and live.step_place(page(), "ms_down") is None
     shots = RUNS / "kit2_probe_osd_presses" / "shots"
-    if not shots.exists():
-        pytest.skip(f"{shots} not present")
+    if not all((shots / n).is_file() for n in ("00003_menu.png", "00004_up.png")):
+        pytest.skip(f"{shots} probe frames not present")
     from camkit.frames import load
     shoot_mode, set_memory = (screen.read(load(shots / n)) for n in ("00003_menu.png", "00004_up.png"))
     assert (shoot_mode.row, set_memory.row, set_memory.slots[0]) == (2, 1, "greyed")
@@ -2601,8 +2606,8 @@ def test_a_step_on_a_pages_rows_whose_state_stayed_is_looked_at_until_the_osd_de
     Shoot Mode's page: Up from row 2 to row 1."""
     from camkit import frames, live
     shots = RUNS / "kit2_probe_osd_presses" / "shots"
-    if not shots.exists():
-        pytest.skip(f"{shots} not present")
+    if not all((shots / n).is_file() for n in ("00003_menu.png", "00004_up.png")):
+        pytest.skip(f"{shots} probe frames not present")
     row2, row1 = (frames.load(shots / n).image for n in ("00003_menu.png", "00004_up.png"))
     cam, sent, read_on, sleeps = fresh_camera(tmp_path, monkeypatch, row2, [row2], settles=row2, name=name)
     assert live.step_place(cam.read(), "up") == frames.MENU_ROWS

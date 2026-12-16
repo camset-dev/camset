@@ -784,6 +784,10 @@ def _live_replay(first, last):
     names = {f"{n:05d}" for n in range(first, last + 1)}
     steps = [e for e in map(json.loads, (crawl / "events.jsonl").read_text(encoding="utf-8").splitlines())
              if "key" in e and e["frame"][:5] in names]
+    if not steps:
+        pytest.skip(f"no replay steps in {first}..{last}")
+    for e in steps:
+        need(crawl / "shots" / e["frame"])
 
     class Replay:
         def __init__(self):

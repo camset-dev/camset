@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "kit"))
 sys.path.insert(0, str(ROOT / "kit" / "tools"))
 
-from camkit import definitions  # noqa: E402
+from camkit import definitions, menu_rows  # noqa: E402
 import layer_definition as L  # noqa: E402
 from writer import hand_tables  # noqa: E402
 
@@ -702,3 +702,86 @@ def test_layer_applies_all_setting_overrides_and_syncs_atomic_grey_rules_and_ref
     parsed = json.loads(captured.out)
     assert parsed["merged"] == 0 and parsed["kept_base"] == parsed["total"]
     assert "noisy fromdata" in captured.err
+
+
+def test_layer_adapts_option_tree_for_subset_values():
+    """Subset overlay values prune absent codes from `option_tree`, collapse 1-item branches, and clear invalid trees."""
+    full_vals = [
+        [0, "Wide"], [1, "Zone"], [2, "Center Fix"],
+        [3, "Spot: S"], [4, "Spot: M"], [5, "Spot: L"], [14, "Spot: XL"], [15, "Spot: XS"],
+        [6, "Expand Spot"], [16, "Custom 1"], [17, "Custom 2"], [18, "Custom 3"],
+        [7, "Tracking: Wide"], [8, "Tracking: Zone"], [9, "Tracking: Center Fix"],
+        [10, "Tracking: Spot S"], [11, "Tracking: Spot M"], [12, "Tracking: Spot L"],
+        [19, "Tracking: Spot XL"], [20, "Tracking: Spot XS"], [13, "Tracking: Expand Spot"],
+        [21, "Tracking: Custom 1"], [22, "Tracking: Custom 2"], [23, "Tracking: Custom 3"],
+    ]
+    full_tree = [
+        {"label": "Wide", "value": 0},
+        {"label": "Zone", "value": 1},
+        {"label": "Center Fix", "value": 2},
+        {"label": "Spot", "options": [[3, "S"], [4, "M"], [5, "L"], [14, "XL"], [15, "XS"]]},
+        {"label": "Expand Spot", "value": 6},
+        {"label": "Custom", "options": [[16, "Custom 1"], [17, "Custom 2"], [18, "Custom 3"]]},
+        {"label": "Tracking", "options": [
+            [7, "Wide"], [8, "Zone"], [9, "Center Fix"],
+            [10, "Spot S"], [11, "Spot M"], [12, "Spot L"], [19, "Spot XL"], [20, "Spot XS"],
+            [13, "Expand Spot"], [21, "Custom 1"], [22, "Custom 2"], [23, "Custom 3"],
+        ]},
+    ]
+    subset_vals = [[v, lab] for v, lab in full_vals if v not in (15, 20)]
+
+    base = _doc(
+        [
+            _setting(
+                "global:0x121e", "Focus Area (0x121e)", full_vals,
+                {"values": [v for v, _ in full_vals], "evidence_tier": "unverified"},
+                row=["Focus Area"], row_at=[1], screen=True, option_tree=full_tree,
+            ),
+            _setting(
+                "global:0x1220", "Collapse Node",
+                [[1, "A"], [2, "B"], [3, "C"], [4, "D"]] + [[i, f"N{i}"] for i in range(5, 22)],
+                {"values": [1, 2, 3, 4, *range(5, 22)], "evidence_tier": "unverified"},
+                order=2,
+                option_tree=[{"label": "Pair", "options": [[1, "A"], [2, "B"]]}, {"label": "Two", "options": [[3, "C"], [4, "D"]]}]
+                + [{"label": f"N{i}", "value": i} for i in range(5, 22)],
+            ),
+            _setting(
+                "global:0x1222", "Invalid After Prune",
+                [[1, "A"], [2, "B"]] + [[i, f"V{i}"] for i in range(3, 22)],
+                {"values": [1, 2, *range(3, 22)], "evidence_tier": "unverified"},
+                order=3, screen=True,
+                option_tree=[{"label": "Only", "options": [[1, "A"], [2, "B"]]}] + [{"label": f"V{i}", "value": i} for i in range(3, 22)],
+            ),
+        ],
+        provenance={"evidence_tier": "unverified"},
+    )
+    overlay = _doc(
+        [
+            _setting("global:0x121e", "Focus Area (0x121e)", subset_vals, {"values": [v for v, _ in subset_vals]}),
+            _setting(
+                "global:0x1220", "Collapse Node",
+                [[1, "A"], [3, "C"], [4, "D"]] + [[i, f"N{i}"] for i in range(5, 22)],
+                {"values": [1, 3, 4, *range(5, 22)]}, order=2,
+            ),
+            _setting(
+                "global:0x1222", "Invalid After Prune",
+                [[1, "A"]] + [[i, f"V{i}"] for i in range(3, 22)],
+                {"values": [1, *range(3, 22)]}, order=3,
+            ),
+        ],
+    )
+    pub, _ = L.layer(base, overlay, apply_hand_fixes=False)
+    by = {s["key"]: s for s in pub["settings"]}
+
+    assert by["global:0x121e"].get("screen") is True
+    tree = menu_rows.option_tree(by["global:0x121e"])
+    assert tree is not None and len(tree) == 7
+    spot_node = next(n for n in tree if n["label"] == "Spot")
+    trk_node = next(n for n in tree if n["label"] == "Tracking")
+    assert len(spot_node["options"]) == 4 and len(trk_node["options"]) == 11
+
+    collapsed = menu_rows.option_tree(by["global:0x1220"])
+    assert collapsed[:2] == [{"label": "Pair", "value": 1}, {"label": "Two", "options": [[3, "C"], [4, "D"]]}]
+
+    assert "option_tree" not in by["global:0x1222"]
+    assert "screen" not in by["global:0x1222"]

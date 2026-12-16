@@ -12,7 +12,7 @@ Standalone editor downloads (the macOS `.dmg`, Linux tarball, and Windows instal
 2. Check **1. Build tools** (macOS: Xcode Command Line Tools + CMake; Linux: C++ compiler/`build-essential` + CMake; Windows: Visual Studio C++ build tools + CMake) and click **Re-check** if you install anything.
 3. Download the Camera Remote SDK zip for your OS from Sony's [Camera Remote SDK page](https://support.d-imaging.sony.co.jp/app/sdk/l/index.php) (free, subject to Sony's terms).
 4. Click **Select Sony SDK zip & build…** and pick your downloaded `CrSDK_v..._<OS>.zip` (on macOS, if Safari already unzipped the download into a folder, click **Select unpacked SDK folder & build…** instead).
-5. Camset Editor unpacks the SDK into your local settings folder (`~/.config/camset_editor/camera_link/` on macOS/Linux, `%APPDATA%\camset_editor\camera_link\` on Windows), builds `camset_probe`, verifies it, and starts using it automatically — even across app upgrades.
+5. Camset Editor unpacks the SDK into your local settings folder (`~/.config/camset_editor/camera_link/` on macOS/Linux, `%APPDATA%\camset_editor\camera_link\` on Windows), builds `camset_probe`, verifies it, and starts using it automatically — even across app upgrades. When a newer Editor release updates the embedded helper source code, **Connect to the camera** displays an outdated-helper notice so you can rebuild `camset_probe` in place.
 
 ### Option 2: Build from a source checkout (`kit/setup.py`)
 
@@ -26,6 +26,8 @@ Open **Connect to the camera** (the **📷** button):
 1. Choose **USB cable** or **Network (wired LAN or Wi-Fi)**.
 2. Leave the camera on its shooting screen. For network connections, **unplug the USB cable**—the camera ignores network remote sessions while USB is attached.
 3. Click **🔍 Search for cameras** (typically 5–15 seconds), check the **Set the camera up like this** steps, then click **Use this one**. Give the camera a custom name if helpful.
+
+On macOS over USB, the helper automatically releases Apple's `ptpcamerad` USB lock when background apps (such as Google Drive, Photos, or Image Capture) grab the camera, and explains in plain words if a background app is still holding the USB session when **Search** finds the camera but **Read** or **Write** times out.
 
 ## Checking Wi-Fi / LAN health
 

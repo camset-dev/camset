@@ -829,6 +829,12 @@ class Menu:
                         b.pop(k, None)
                     else:
                         b[k] = p[k]
+                if p.get("screen"):
+                    b["screen"] = True
+                if not b.get("pane") and p.get("pane") is not None:
+                    b["pane"] = p["pane"]
+                if not b.get("option_tree") and p.get("option_tree"):
+                    b["option_tree"] = p["option_tree"]
                 p = b
             rows.append(p)
         if not expert:

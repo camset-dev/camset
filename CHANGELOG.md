@@ -5,6 +5,25 @@ on GitHub with the editor's packages attached ([RELEASING](docs/RELEASING.md)).
 
 ## Unreleased
 
+## 0.6.1 (2026-12-16)
+
+Fixed macOS USB camera connection timeouts when background apps hold Apple's PTP daemon lock, brought the Proof Viewer
+and Public Definition Viewer to full camera-menu and split-screen parity with the Editor across all 16 camera
+definitions, added safe transit-screenshot pruning for local mapping runs, and codified fleet-wide lateral sweep and
+regression-check rules.
+
+### The editor
+
+- macOS USB camera link lock release, USB re-enumeration, and outdated helper prompt: Fixes macOS ptpcamerad process-release argument ordering so background apps such as Google Drive, Photos, or Image Capture no longer block USB Read or Write after Search finds the camera; re-enumerates USB devices before each connect attempt and selects the active USB camera entry cleanly; reports plain-English guidance when a macOS USB connection still times out; and prompts in Connect to the camera when a locally built Sony SDK helper predates the current Editor release's embedded helper sources.
+- Two-pane Focus Area screens and camera-mode menus across all 16 definitions: Preserves two-pane Focus Area split-screen metadata across Still, Movie, and S&Q mode-copy swaps on all 13 Draft definitions; restores the 22-value Focus Area option tree across all 18 live and mode-copy Focus Area settings on Sony a7R V (ILCE-7RM5, firmware 4.00); and populates Still and Movie / S&Q camera menus, two-pane Focus Area split screens, memory-set Zone records, and 57 disambiguated orientation, Spot, Tracking, and Custom Focus Area labels on Sony a7 V (ILCE-7M5, firmware 2.00).
+
+### The mapping kit
+
+- Editor-parity menu hierarchy and split screens in Proof Viewer and Public Definition Viewer: Upgrades both the local Proof Viewer and offline Public Definition Viewer (camset-viewer.html) to match the Editor's camera menu layout across all 16 definitions, including inline active values on primary rows with sub-settings, keyboard ArrowRight and ArrowLeft submenu and split-screen folding with Expand all and Collapse all controls, a Show hidden (+N) toggle for internal, memory-set, and unmapped records, camera-style Memories 1, 2, 3 HUD summary cards, My Menu ordered after Setup, and shared camera-only rows preserved across Still, Movie, and S&Q menus.
+- Subset option-tree adaptation for layered definitions: Adapts two-pane option trees automatically in layer_definition.py when an overlay model supports a subset of its base camera's Focus Area codes, pruning unsupported entries cleanly instead of dropping split-screen navigation.
+- Safe mapping-run transit screenshot pruner: Adds prune_runs.py (--all dry-run preview and --all --apply deletion) to reclaim disk space from unreferenced intermediate menu-navigation screenshots in local runs folders while preserving every frame referenced by proofs, reports, viewers, change steps, and test fixtures.
+- Decision 29 lateral sweeps and regression gates: Records Architecture Decision 29 requiring every single-camera or single-surface fix to sweep sibling camera definitions and shared UI or helper surfaces and lock in an automated check, backed by new cross-camera Focus Area and viewer parity tests.
+
 ## 0.6.0 (2026-12-15)
 
 Resolved 34 Sony a1 II side-by-side menu, record, and UI parity issues across Desktop, Web, and the Proof Viewer,

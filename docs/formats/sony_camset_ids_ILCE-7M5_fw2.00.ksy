@@ -90,7 +90,7 @@ enums:
         7 of 7 settings on it proved on the camera.'
     0x0196:
       id: zone_position
-      doc: Zone position (current). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Zone position (current) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the camera.
     0x0198:
       id: spot_focus_point_x
       doc: Spot focus point X (current). memory sets; 1 of 1 settings on it proved on the camera.
@@ -2072,38 +2072,41 @@ enums:
       doc: 'Speed [Setup > * Accessibility]: 0 Fast 4, 1 Fast 3, 2 Fast 2, 3 Fast 1, 4 Standard, 5 Slow 1, 6 Slow
         2. live settings; 1 of 1 settings on it proved on the camera.'
     0x0e7d:
-      id: focus_area_spot
-      doc: 'Focus Area / Spot [Focus > Focus Area]: 0 Spot: S, 1 Spot: M, 2 Spot: L, 3 Spot: XL, 4 Spot: XS. live
-        settings; 1 of 1 settings on it proved on the camera.'
+      id: spot_size_memory
+      doc: 'Spot size memory (horizontal) [Focus > Focus Area]: 0 Spot: S, 1 Spot: M, 2 Spot: L, 3 Spot: XL, 4 Spot:
+        XS. live settings; 1 of 1 settings on it proved on the camera.'
     0x0e7f:
-      id: focus_area_spot_0e7f
-      doc: 'Focus Area / Spot [Focus > Focus Area]: 0 Spot: S, 1 Spot: M, 2 Spot: L, 3 Spot: XL, 4 Spot: XS. live
-        settings; 1 of 1 settings on it proved on the camera.'
+      id: spot_size_memory_0e7f
+      doc: 'Spot size memory (vertical, grip down) [Focus > Focus Area]: 0 Spot: S, 1 Spot: M, 2 Spot: L, 3 Spot:
+        XL, 4 Spot: XS. live settings; 1 of 1 settings on it proved on the camera.'
     0x0e81:
-      id: focus_area_spot_0e81
-      doc: 'Focus Area / Spot [Focus > Focus Area]: 0 Spot: S, 1 Spot: M, 2 Spot: L, 3 Spot: XL, 4 Spot: XS. live
-        settings; 1 of 1 settings on it proved on the camera.'
+      id: spot_size_memory_0e81
+      doc: 'Spot size memory (vertical, grip up) [Focus > Focus Area]: 0 Spot: S, 1 Spot: M, 2 Spot: L, 3 Spot:
+        XL, 4 Spot: XS. live settings; 1 of 1 settings on it proved on the camera.'
     0x0e83:
-      id: focus_area_tracking
-      doc: Focus Area / Tracking [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
+      id: tracking_start_area_memory
+      doc: Tracking start area memory (horizontal) [Focus > Focus Area]. live settings; 1 of 1 settings on it proved
+        on the camera.
     0x0e85:
-      id: focus_area_tracking_0e85
-      doc: Focus Area / Tracking [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
+      id: tracking_start_area_memory_0e85
+      doc: Tracking start area memory (vertical, grip down) [Focus > Focus Area]. live settings; 1 of 1 settings
+        on it proved on the camera.
     0x0e87:
-      id: focus_area_tracking_0e87
-      doc: Focus Area / Tracking [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
+      id: tracking_start_area_memory_0e87
+      doc: Tracking start area memory (vertical, grip up) [Focus > Focus Area]. live settings; 1 of 1 settings on
+        it proved on the camera.
     0x0e89:
-      id: focus_area
-      doc: 'Focus Area [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center Fix, 3 Spot: XS, 4 Expand Spot, 5 Custom 1,
-        6 Tracking: Spot S. live settings; 1 of 1 settings on it proved on the camera.'
+      id: focus_area_remembered
+      doc: 'Focus Area remembered (horizontal) [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center Fix, 3 Spot: XS, 4
+        Expand Spot, 5 Custom 1, 6 Tracking: Spot S. live settings; 1 of 1 settings on it proved on the camera.'
     0x0e8b:
-      id: focus_area_0e8b
-      doc: 'Focus Area [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center Fix, 3 Spot: XS, 4 Expand Spot, 5 Custom 1,
-        6 Tracking: Spot S. live settings; 1 of 1 settings on it proved on the camera.'
+      id: focus_area_remembered_0e8b
+      doc: 'Focus Area remembered (vertical, grip down) [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center Fix, 3 Spot:
+        XS, 4 Expand Spot, 5 Custom 1, 6 Tracking: Spot S. live settings; 1 of 1 settings on it proved on the camera.'
     0x0e8d:
-      id: focus_area_0e8d
-      doc: 'Focus Area [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center Fix, 3 Spot: XS, 4 Expand Spot, 5 Custom 1,
-        6 Tracking: Spot S. live settings; 1 of 1 settings on it proved on the camera.'
+      id: focus_area_remembered_0e8d
+      doc: 'Focus Area remembered (vertical, grip up) [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center Fix, 3 Spot:
+        XS, 4 Expand Spot, 5 Custom 1, 6 Tracking: Spot S. live settings; 1 of 1 settings on it proved on the camera.'
     0x0e8f:
       id: spot_size_at_af_area_registration
       doc: 'Spot size at AF Area Registration (horizontal, copy) [Focus > Focus Area]: 0 S, 1 M, 2 L, 3 XL, 4 XS.
@@ -2366,10 +2369,10 @@ enums:
         it proved on the camera.
     0x0f2c:
       id: zone_position_copy_1
-      doc: Zone position copy 1. memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Zone position copy 1 [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the camera.
     0x0f2e:
       id: zone_position_copy_2
-      doc: Zone position copy 2. memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Zone position copy 2 [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the camera.
     0x0f45:
       id: af_point_copy_x
       doc: 'AF point copy: X [Focus > Focus Assistant]. live settings; 1 of 1 settings on it proved on the camera.'
@@ -2384,31 +2387,31 @@ enums:
       doc: 'AF point copy 2: Y [Focus > Focus Assistant]. live settings; 1 of 1 settings on it proved on the camera.'
     0x0f4d:
       id: zone_position_copy_3
-      doc: Zone position copy 3. memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Zone position copy 3 [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the camera.
     0x0f4f:
       id: zone_position_copy_4
-      doc: Zone position copy 4. memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Zone position copy 4 [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the camera.
     0x0f51:
       id: zone_position_copy_5
-      doc: Zone position copy 5. memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Zone position copy 5 [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the camera.
     0x0f53:
       id: zone_position_copy_6
-      doc: Zone position copy 6. memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Zone position copy 6 [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the camera.
     0x0f55:
       id: zone_position_copy_7
-      doc: Zone position copy 7. memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Zone position copy 7 [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the camera.
     0x0f57:
       id: zone_position_copy_8
-      doc: Zone position copy 8. memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Zone position copy 8 [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the camera.
     0x0f59:
       id: zone_position_copy_9
-      doc: Zone position copy 9. memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Zone position copy 9 [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the camera.
     0x0f5b:
       id: zone_position_copy_10
-      doc: Zone position copy 10. memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Zone position copy 10 [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the camera.
     0x0f5d:
       id: zone_position_copy_11
-      doc: Zone position copy 11. memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Zone position copy 11 [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the camera.
     0x0f5f:
       id: registered_af_area_zone_position
       doc: 'Registered AF area: Zone position (horizontal, grid index) [Focus > Focus Area]. memory sets; 1 of 1
@@ -2422,95 +2425,113 @@ enums:
       doc: 'Registered AF area: Zone position (vertical, grip up, grid index) [Focus > Focus Area]. memory sets;
         1 of 1 settings on it proved on the camera.'
     0x0f67:
-      id: focus_area_0f67
-      doc: Focus Area [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
+      id: focus_area_memory
+      doc: Focus Area memory (horizontal) [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the
+        camera.
     0x0f69:
-      id: focus_area_0f69
-      doc: Focus Area [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
+      id: focus_area_memory_0f69
+      doc: Focus Area memory (horizontal, copy 1) [Focus > Focus Area]. live settings; 1 of 1 settings on it proved
+        on the camera.
     0x0f6b:
-      id: focus_area_0f6b
-      doc: Focus Area [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
+      id: focus_area_memory_0f6b
+      doc: Focus Area memory (horizontal, copy 2) [Focus > Focus Area]. live settings; 1 of 1 settings on it proved
+        on the camera.
     0x0f6d:
-      id: focus_area_0f6d
-      doc: Focus Area [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
+      id: focus_area_memory_0f6d
+      doc: Focus Area memory (vertical, grip down) [Focus > Focus Area]. live settings; 1 of 1 settings on it proved
+        on the camera.
     0x0f6f:
-      id: focus_area_0f6f
-      doc: Focus Area [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
+      id: focus_area_memory_0f6f
+      doc: Focus Area memory (vertical, grip down, copy 1) [Focus > Focus Area]. live settings; 1 of 1 settings
+        on it proved on the camera.
     0x0f71:
-      id: focus_area_0f71
-      doc: Focus Area [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
+      id: focus_area_memory_0f71
+      doc: Focus Area memory (vertical, grip down, copy 2) [Focus > Focus Area]. live settings; 1 of 1 settings
+        on it proved on the camera.
     0x0f73:
-      id: focus_area_0f73
-      doc: Focus Area [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
+      id: focus_area_memory_0f73
+      doc: Focus Area memory (vertical, grip up) [Focus > Focus Area]. live settings; 1 of 1 settings on it proved
+        on the camera.
     0x0f75:
-      id: focus_area_0f75
-      doc: Focus Area [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
+      id: focus_area_memory_0f75
+      doc: Focus Area memory (vertical, grip up, copy 1) [Focus > Focus Area]. live settings; 1 of 1 settings on
+        it proved on the camera.
     0x0f77:
-      id: focus_area_0f77
-      doc: Focus Area [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
+      id: focus_area_memory_0f77
+      doc: Focus Area memory (vertical, grip up, copy 2) [Focus > Focus Area]. live settings; 1 of 1 settings on
+        it proved on the camera.
     0x0f7b:
-      id: focus_area_spot_0f7b
-      doc: 'Focus Area / Spot [Focus > Focus Area]: 0 Spot: XL, 1 Spot: L, 2 Spot: M, 3 Spot: S, 4 Spot: XS. live
-        settings; 1 of 1 settings on it proved on the camera.'
+      id: spot_size_memory_0f7b
+      doc: 'Spot size memory (horizontal, alt numbering) [Focus > Focus Area]: 0 Spot: XL, 1 Spot: L, 2 Spot: M,
+        3 Spot: S, 4 Spot: XS. live settings; 1 of 1 settings on it proved on the camera.'
     0x0f7d:
-      id: focus_area_spot_0f7d
-      doc: 'Focus Area / Spot [Focus > Focus Area]: 0 Spot: XL, 1 Spot: L, 2 Spot: M, 3 Spot: S, 4 Spot: XS. live
-        settings; 1 of 1 settings on it proved on the camera.'
+      id: spot_size_memory_0f7d
+      doc: 'Spot size memory (horizontal, alt numbering, copy 1) [Focus > Focus Area]: 0 Spot: XL, 1 Spot: L, 2
+        Spot: M, 3 Spot: S, 4 Spot: XS. live settings; 1 of 1 settings on it proved on the camera.'
     0x0f7f:
-      id: focus_area_spot_0f7f
-      doc: 'Focus Area / Spot [Focus > Focus Area]: 0 Spot: XL, 1 Spot: L, 2 Spot: M, 3 Spot: S, 4 Spot: XS. live
-        settings; 1 of 1 settings on it proved on the camera.'
+      id: spot_size_memory_0f7f
+      doc: 'Spot size memory (horizontal, alt numbering, copy 2) [Focus > Focus Area]: 0 Spot: XL, 1 Spot: L, 2
+        Spot: M, 3 Spot: S, 4 Spot: XS. live settings; 1 of 1 settings on it proved on the camera.'
     0x0f81:
-      id: focus_area_spot_0f81
-      doc: 'Focus Area / Spot [Focus > Focus Area]: 0 Spot: XL, 1 Spot: L, 2 Spot: M, 3 Spot: S, 4 Spot: XS. live
-        settings; 1 of 1 settings on it proved on the camera.'
+      id: spot_size_memory_0f81
+      doc: 'Spot size memory (vertical, grip down, alt numbering) [Focus > Focus Area]: 0 Spot: XL, 1 Spot: L, 2
+        Spot: M, 3 Spot: S, 4 Spot: XS. live settings; 1 of 1 settings on it proved on the camera.'
     0x0f83:
-      id: focus_area_spot_0f83
-      doc: 'Focus Area / Spot [Focus > Focus Area]: 0 Spot: XL, 1 Spot: L, 2 Spot: M, 3 Spot: S, 4 Spot: XS. live
-        settings; 1 of 1 settings on it proved on the camera.'
+      id: spot_size_memory_0f83
+      doc: 'Spot size memory (vertical, grip down, alt numbering, copy 1) [Focus > Focus Area]: 0 Spot: XL, 1 Spot:
+        L, 2 Spot: M, 3 Spot: S, 4 Spot: XS. live settings; 1 of 1 settings on it proved on the camera.'
     0x0f85:
-      id: focus_area_spot_0f85
-      doc: 'Focus Area / Spot [Focus > Focus Area]: 0 Spot: XL, 1 Spot: L, 2 Spot: M, 3 Spot: S, 4 Spot: XS. live
-        settings; 1 of 1 settings on it proved on the camera.'
+      id: spot_size_memory_0f85
+      doc: 'Spot size memory (vertical, grip down, alt numbering, copy 2) [Focus > Focus Area]: 0 Spot: XL, 1 Spot:
+        L, 2 Spot: M, 3 Spot: S, 4 Spot: XS. live settings; 1 of 1 settings on it proved on the camera.'
     0x0f87:
-      id: focus_area_spot_0f87
-      doc: 'Focus Area / Spot [Focus > Focus Area]: 0 Spot: XL, 1 Spot: L, 2 Spot: M, 3 Spot: S, 4 Spot: XS. live
-        settings; 1 of 1 settings on it proved on the camera.'
+      id: spot_size_memory_0f87
+      doc: 'Spot size memory (vertical, grip up, alt numbering) [Focus > Focus Area]: 0 Spot: XL, 1 Spot: L, 2 Spot:
+        M, 3 Spot: S, 4 Spot: XS. live settings; 1 of 1 settings on it proved on the camera.'
     0x0f89:
-      id: focus_area_spot_0f89
-      doc: 'Focus Area / Spot [Focus > Focus Area]: 0 Spot: XL, 1 Spot: L, 2 Spot: M, 3 Spot: S, 4 Spot: XS. live
-        settings; 1 of 1 settings on it proved on the camera.'
+      id: spot_size_memory_0f89
+      doc: 'Spot size memory (vertical, grip up, alt numbering, copy 1) [Focus > Focus Area]: 0 Spot: XL, 1 Spot:
+        L, 2 Spot: M, 3 Spot: S, 4 Spot: XS. live settings; 1 of 1 settings on it proved on the camera.'
     0x0f8b:
-      id: focus_area_spot_0f8b
-      doc: 'Focus Area / Spot [Focus > Focus Area]: 0 Spot: XL, 1 Spot: L, 2 Spot: M, 3 Spot: S, 4 Spot: XS. live
-        settings; 1 of 1 settings on it proved on the camera.'
+      id: spot_size_memory_0f8b
+      doc: 'Spot size memory (vertical, grip up, alt numbering, copy 2) [Focus > Focus Area]: 0 Spot: XL, 1 Spot:
+        L, 2 Spot: M, 3 Spot: S, 4 Spot: XS. live settings; 1 of 1 settings on it proved on the camera.'
     0x0f8f:
-      id: focus_area_tracking_0f8f
-      doc: Focus Area / Tracking [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
+      id: tracking_start_area_memory_0f8f
+      doc: Tracking start area memory (horizontal, alt numbering) [Focus > Focus Area]. live settings; 1 of 1 settings
+        on it proved on the camera.
     0x0f91:
-      id: focus_area_tracking_0f91
-      doc: Focus Area / Tracking [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
+      id: tracking_start_area_memory_0f91
+      doc: Tracking start area memory (horizontal, alt numbering, copy 1) [Focus > Focus Area]. live settings; 1
+        of 1 settings on it proved on the camera.
     0x0f93:
-      id: focus_area_tracking_0f93
-      doc: Focus Area / Tracking [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
+      id: tracking_start_area_memory_0f93
+      doc: Tracking start area memory (horizontal, alt numbering, copy 2) [Focus > Focus Area]. live settings; 1
+        of 1 settings on it proved on the camera.
     0x0f95:
-      id: focus_area_tracking_0f95
-      doc: Focus Area / Tracking [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
+      id: tracking_start_area_memory_0f95
+      doc: Tracking start area memory (vertical, grip down, alt numbering) [Focus > Focus Area]. live settings;
+        1 of 1 settings on it proved on the camera.
     0x0f97:
-      id: focus_area_tracking_0f97
-      doc: Focus Area / Tracking [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
+      id: tracking_start_area_memory_0f97
+      doc: Tracking start area memory (vertical, grip down, alt numbering, copy 1) [Focus > Focus Area]. live settings;
+        1 of 1 settings on it proved on the camera.
     0x0f99:
-      id: focus_area_tracking_0f99
-      doc: Focus Area / Tracking [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
+      id: tracking_start_area_memory_0f99
+      doc: Tracking start area memory (vertical, grip down, alt numbering, copy 2) [Focus > Focus Area]. live settings;
+        1 of 1 settings on it proved on the camera.
     0x0f9b:
-      id: focus_area_tracking_0f9b
-      doc: Focus Area / Tracking [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
+      id: tracking_start_area_memory_0f9b
+      doc: Tracking start area memory (vertical, grip up, alt numbering) [Focus > Focus Area]. live settings; 1
+        of 1 settings on it proved on the camera.
     0x0f9d:
-      id: focus_area_tracking_0f9d
-      doc: Focus Area / Tracking [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
+      id: tracking_start_area_memory_0f9d
+      doc: Tracking start area memory (vertical, grip up, alt numbering, copy 1) [Focus > Focus Area]. live settings;
+        1 of 1 settings on it proved on the camera.
     0x0f9f:
-      id: focus_area_tracking_0f9f
-      doc: Focus Area / Tracking [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
+      id: tracking_start_area_memory_0f9f
+      doc: Tracking start area memory (vertical, grip up, alt numbering, copy 2) [Focus > Focus Area]. live settings;
+        1 of 1 settings on it proved on the camera.
     0x0fa1:
       id: af_area_registration_on_fn_held_on_the_shooting_screen_0fa1
       doc: AF Area Registration On, Fn held on the shooting screen. live settings; 1 of 1 settings on it proved
@@ -2586,32 +2607,41 @@ enums:
       doc: 'Registered AF Area status (vertical, orientation 2) [Focus > Focus Area]: 0 Registered, 1 Not registered.
         memory sets; 1 of 1 settings on it proved on the camera.'
     0x1014:
-      id: focus_area_1014
-      doc: Focus Area [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
+      id: focus_area_memory_1014
+      doc: Focus Area memory (horizontal, alt numbering) [Focus > Focus Area]. live settings; 1 of 1 settings on
+        it proved on the camera.
     0x1016:
-      id: focus_area_1016
-      doc: Focus Area [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
+      id: focus_area_memory_1016
+      doc: Focus Area memory (horizontal, alt numbering, copy 1) [Focus > Focus Area]. live settings; 1 of 1 settings
+        on it proved on the camera.
     0x1018:
-      id: focus_area_1018
-      doc: Focus Area [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
+      id: focus_area_memory_1018
+      doc: Focus Area memory (horizontal, alt numbering, copy 2) [Focus > Focus Area]. live settings; 1 of 1 settings
+        on it proved on the camera.
     0x101a:
-      id: focus_area_101a
-      doc: Focus Area [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
+      id: focus_area_memory_101a
+      doc: Focus Area memory (vertical, grip down, alt numbering) [Focus > Focus Area]. live settings; 1 of 1 settings
+        on it proved on the camera.
     0x101c:
-      id: focus_area_101c
-      doc: Focus Area [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
+      id: focus_area_memory_101c
+      doc: Focus Area memory (vertical, grip down, alt numbering, copy 1) [Focus > Focus Area]. live settings; 1
+        of 1 settings on it proved on the camera.
     0x101e:
-      id: focus_area_101e
-      doc: Focus Area [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
+      id: focus_area_memory_101e
+      doc: Focus Area memory (vertical, grip down, alt numbering, copy 2) [Focus > Focus Area]. live settings; 1
+        of 1 settings on it proved on the camera.
     0x1020:
-      id: focus_area_1020
-      doc: Focus Area [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
+      id: focus_area_memory_1020
+      doc: Focus Area memory (vertical, grip up, alt numbering) [Focus > Focus Area]. live settings; 1 of 1 settings
+        on it proved on the camera.
     0x1022:
-      id: focus_area_1022
-      doc: Focus Area [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
+      id: focus_area_memory_1022
+      doc: Focus Area memory (vertical, grip up, alt numbering, copy 1) [Focus > Focus Area]. live settings; 1 of
+        1 settings on it proved on the camera.
     0x1024:
-      id: focus_area_1024
-      doc: Focus Area [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the camera.
+      id: focus_area_memory_1024
+      doc: Focus Area memory (vertical, grip up, alt numbering, copy 2) [Focus > Focus Area]. live settings; 1 of
+        1 settings on it proved on the camera.
     0x1026:
       id: wb_fine_tune_a_b_1026
       doc: 'WB fine-tune A-B (Flash, stills) [Exposure/Color > White Balance]: -7000 B7, 0 0, 7000 A7. live settings;
@@ -3240,41 +3270,41 @@ enums:
       doc: 'Focus Area Limit [Stills mode, Focus Area Limit]: Tracking: Custom 3 [Focus > Focus Area]: 0 Ticked,
         1 Not ticked. live settings; 1 of 1 settings on it proved on the camera.'
     0x13d5:
-      id: focus_area_13d5
-      doc: 'Focus Area [Focus > Focus Area]: 0 Custom 1, 1 Custom 2, 2 Custom 3. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      id: custom_area_remembered
+      doc: 'Custom area remembered (horizontal) [Focus > Focus Area]: 0 Custom 1, 1 Custom 2, 2 Custom 3. live settings;
+        1 of 1 settings on it proved on the camera.'
     0x13d7:
-      id: focus_area_13d7
-      doc: 'Focus Area [Focus > Focus Area]: 0 Custom 1, 1 Custom 2, 2 Custom 3. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      id: custom_area_remembered_13d7
+      doc: 'Custom area remembered (horizontal, copy 1) [Focus > Focus Area]: 0 Custom 1, 1 Custom 2, 2 Custom 3.
+        live settings; 1 of 1 settings on it proved on the camera.'
     0x13d9:
-      id: focus_area_13d9
-      doc: 'Focus Area [Focus > Focus Area]: 0 Custom 1, 1 Custom 2, 2 Custom 3. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      id: custom_area_remembered_13d9
+      doc: 'Custom area remembered (horizontal, copy 2) [Focus > Focus Area]: 0 Custom 1, 1 Custom 2, 2 Custom 3.
+        live settings; 1 of 1 settings on it proved on the camera.'
     0x13db:
-      id: focus_area_13db
-      doc: 'Focus Area [Focus > Focus Area]: 0 Custom 1, 1 Custom 2, 2 Custom 3. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      id: custom_area_remembered_13db
+      doc: 'Custom area remembered (vertical, grip down) [Focus > Focus Area]: 0 Custom 1, 1 Custom 2, 2 Custom
+        3. live settings; 1 of 1 settings on it proved on the camera.'
     0x13dd:
-      id: focus_area_13dd
-      doc: 'Focus Area [Focus > Focus Area]: 0 Custom 1, 1 Custom 2, 2 Custom 3. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      id: custom_area_remembered_13dd
+      doc: 'Custom area remembered (vertical, grip down, copy 1) [Focus > Focus Area]: 0 Custom 1, 1 Custom 2, 2
+        Custom 3. live settings; 1 of 1 settings on it proved on the camera.'
     0x13df:
-      id: focus_area_13df
-      doc: 'Focus Area [Focus > Focus Area]: 0 Custom 1, 1 Custom 2, 2 Custom 3. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      id: custom_area_remembered_13df
+      doc: 'Custom area remembered (vertical, grip down, copy 2) [Focus > Focus Area]: 0 Custom 1, 1 Custom 2, 2
+        Custom 3. live settings; 1 of 1 settings on it proved on the camera.'
     0x13e1:
-      id: focus_area_13e1
-      doc: 'Focus Area [Focus > Focus Area]: 0 Custom 1, 1 Custom 2, 2 Custom 3. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      id: custom_area_remembered_13e1
+      doc: 'Custom area remembered (vertical, grip up) [Focus > Focus Area]: 0 Custom 1, 1 Custom 2, 2 Custom 3.
+        live settings; 1 of 1 settings on it proved on the camera.'
     0x13e3:
-      id: focus_area_13e3
-      doc: 'Focus Area [Focus > Focus Area]: 0 Custom 1, 1 Custom 2, 2 Custom 3. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      id: custom_area_remembered_13e3
+      doc: 'Custom area remembered (vertical, grip up, copy 1) [Focus > Focus Area]: 0 Custom 1, 1 Custom 2, 2 Custom
+        3. live settings; 1 of 1 settings on it proved on the camera.'
     0x13e5:
-      id: focus_area_13e5
-      doc: 'Focus Area [Focus > Focus Area]: 0 Custom 1, 1 Custom 2, 2 Custom 3. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      id: custom_area_remembered_13e5
+      doc: 'Custom area remembered (vertical, grip up, copy 2) [Focus > Focus Area]: 0 Custom 1, 1 Custom 2, 2 Custom
+        3. live settings; 1 of 1 settings on it proved on the camera.'
     0x13e7:
       id: custom_focus_box_x
       doc: Custom focus box X (current). memory sets; 1 of 1 settings on it proved on the camera.
@@ -3420,17 +3450,17 @@ enums:
       doc: 'Custom 3 box (AF Area Reg.): Y (vertical, grip up) [Focus > Focus Area]. memory sets; 1 of 1 settings
         on it proved on the camera.'
     0x1453:
-      id: focus_area_1453
-      doc: 'Focus Area [Focus > Focus Area]: 0 Custom 1, 1 Custom 2, 2 Custom 3. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      id: custom_area_remembered_1453
+      doc: 'Custom area remembered (horizontal, copy 3) [Focus > Focus Area]: 0 Custom 1, 1 Custom 2, 2 Custom 3.
+        live settings; 1 of 1 settings on it proved on the camera.'
     0x1455:
-      id: focus_area_1455
-      doc: 'Focus Area [Focus > Focus Area]: 0 Custom 1, 1 Custom 2, 2 Custom 3. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      id: custom_area_remembered_1455
+      doc: 'Custom area remembered (vertical, grip down, copy 3) [Focus > Focus Area]: 0 Custom 1, 1 Custom 2, 2
+        Custom 3. live settings; 1 of 1 settings on it proved on the camera.'
     0x1457:
-      id: focus_area_1457
-      doc: 'Focus Area [Focus > Focus Area]: 0 Custom 1, 1 Custom 2, 2 Custom 3. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      id: custom_area_remembered_1457
+      doc: 'Custom area remembered (vertical, grip up, copy 3) [Focus > Focus Area]: 0 Custom 1, 1 Custom 2, 2 Custom
+        3. live settings; 1 of 1 settings on it proved on the camera.'
     0x1459:
       id: custom_area_at_af_area_registration_1459
       doc: 'Custom area at AF Area Registration (horizontal, copy 2) [Focus > Focus Area]: 0 Custom 1, 1 Custom
@@ -4136,7 +4166,64 @@ enums:
   user_bit_preset_0e10: 0x0e10
   user_bit_preset_0e11: 0x0e11
   user_bit_preset_0e12: 0x0e12
+  focus_area_spot: 0x0e7d
+  focus_area_spot_0e7f: 0x0e7f
+  focus_area_spot_0e81: 0x0e81
+  focus_area_tracking: 0x0e83
+  focus_area_tracking_0e85: 0x0e85
+  focus_area_tracking_0e87: 0x0e87
+  focus_area: 0x0e89
+  focus_area_0e8b: 0x0e8b
+  focus_area_0e8d: 0x0e8d
+  focus_area_0f67: 0x0f67
+  focus_area_0f69: 0x0f69
+  focus_area_0f6b: 0x0f6b
+  focus_area_0f6d: 0x0f6d
+  focus_area_0f6f: 0x0f6f
+  focus_area_0f71: 0x0f71
+  focus_area_0f73: 0x0f73
+  focus_area_0f75: 0x0f75
+  focus_area_0f77: 0x0f77
+  focus_area_spot_0f7b: 0x0f7b
+  focus_area_spot_0f7d: 0x0f7d
+  focus_area_spot_0f7f: 0x0f7f
+  focus_area_spot_0f81: 0x0f81
+  focus_area_spot_0f83: 0x0f83
+  focus_area_spot_0f85: 0x0f85
+  focus_area_spot_0f87: 0x0f87
+  focus_area_spot_0f89: 0x0f89
+  focus_area_spot_0f8b: 0x0f8b
+  focus_area_tracking_0f8f: 0x0f8f
+  focus_area_tracking_0f91: 0x0f91
+  focus_area_tracking_0f93: 0x0f93
+  focus_area_tracking_0f95: 0x0f95
+  focus_area_tracking_0f97: 0x0f97
+  focus_area_tracking_0f99: 0x0f99
+  focus_area_tracking_0f9b: 0x0f9b
+  focus_area_tracking_0f9d: 0x0f9d
+  focus_area_tracking_0f9f: 0x0f9f
+  focus_area_1014: 0x1014
+  focus_area_1016: 0x1016
+  focus_area_1018: 0x1018
+  focus_area_101a: 0x101a
+  focus_area_101c: 0x101c
+  focus_area_101e: 0x101e
+  focus_area_1020: 0x1020
+  focus_area_1022: 0x1022
+  focus_area_1024: 0x1024
   custom_key_setting_af_on_button_0_key_1: 0x1304
+  focus_area_13d5: 0x13d5
+  focus_area_13d7: 0x13d7
+  focus_area_13d9: 0x13d9
+  focus_area_13db: 0x13db
+  focus_area_13dd: 0x13dd
+  focus_area_13df: 0x13df
+  focus_area_13e1: 0x13e1
+  focus_area_13e3: 0x13e3
+  focus_area_13e5: 0x13e5
+  focus_area_1453: 0x1453
+  focus_area_1455: 0x1455
+  focus_area_1457: 0x1457
   file_format_1816: 0x1816
   file_format_1a52: 0x1a52
   monitor_display_all_info: 0x1b63
