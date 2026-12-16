@@ -1419,7 +1419,20 @@ function detail(it, tab, group) {
   const body = $("dbody");
   if (!it) { body.replaceChildren(el("p", { class: "empty" }, "Choose a row.")); return; }
   if (it.special) { body.replaceChildren(...specialDetail(it, tab, group).flat().filter(Boolean)); return; }
-  const out = [el("div", { class: "crumb", style: `color:${color(tab)}` }, [tab, group && group.name, it.under && it.under.l].filter(Boolean).join(" > "))];
+  const ancestors = [];
+  const byLineId = new Map(currentLines.filter((l) => l.id).map((l) => [l.id, l]));
+  const seenParents = new Set();
+  for (let pid = it.parentId; pid && !seenParents.has(pid); ) {
+    seenParents.add(pid);
+    const anc = byLineId.get(pid);
+    if (!anc) break;
+    ancestors.unshift(anc);
+    pid = anc.parentId;
+  }
+  const ancestorLabels = ancestors.length
+    ? ancestors.map((a) => (a.sub ? a.sub.name : a.node && drawnLabel(a.node))).filter(Boolean)
+    : (it.under ? [drawnLabel(it.under)] : []);
+  const out = [el("div", { class: "crumb", style: `color:${color(tab)}` }, [tab, group && group.name, ...ancestorLabels].filter(Boolean).join(" > "))];
   if (it.sub || (it.node && !it.rec)) {
     const node = it.node;
     out.push(el("div", { class: "title" }, it.sub ? `${drawnLabel(node)}: ${it.sub.name}` : drawnLabel(node)));
@@ -1450,7 +1463,11 @@ function detail(it, tab, group) {
   }
   const memTab = DATA.menu.find((t) => t.kind === "memories");
   const memRowNames = new Set(["Recall Camera Setting", "Camera Set. Memory"]);
-  if (memTab && (memRowNames.has((it.node && it.node.l) || "") || memRowNames.has((it.under && it.under.l) || "") || memRowNames.has((it.rec && it.rec.n) || ""))) {
+  if (memTab && (memRowNames.has((it.node && it.node.l) || "")
+    || memRowNames.has((it.under && it.under.l) || "")
+    || memRowNames.has((it.rec && it.rec.n) || "")
+    || ancestors.some((a) => a.node && memRowNames.has(a.node.l))
+    || Boolean(it.rec && Array.isArray(it.rec.rp) && it.rec.rp.some((p) => memRowNames.has(p))))) {
     out.splice(2, 0, el("div", { class: "tools" }, el("button", {
       onclick: () => { state.tab = memTab.tab; state.group = state.item = null; show("groups"); draw(); },
     }, `Open ${memTab.tab} →`)));

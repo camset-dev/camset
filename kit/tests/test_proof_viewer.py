@@ -534,7 +534,9 @@ def clone(tmp_path, monkeypatch):
     monkeypatch.setattr(pv, "SCHEMA", tmp_path / "schema.json")
     monkeypatch.setattr(pv, "RUN_ROOT", None)
     monkeypatch.setenv("CAMSET_RUNS", str(tmp_path / "runs"))
+    monkeypatch.setenv("CAMSET_EVIDENCE_DIR", str(tmp_path / "private" / "evidence"))
     monkeypatch.delenv("CAMSET_CAMERA", raising=False)
+    monkeypatch.setattr(definitions, "EVIDENCE_DIR", tmp_path / "private" / "evidence")
     monkeypatch.setattr(sys.modules["camkit"], "CONFIG", tmp_path / "private" / "config.json")
     monkeypatch.setattr(pv.help_files, "OWN", tmp_path / "data")
     monkeypatch.setattr(pv.help_files, "PRIVATE", tmp_path / "private" / "help")
@@ -3212,6 +3214,24 @@ def test_public_viewer_renders_all_16_cameras_and_single_decompression(tmp_path)
     assert "Focus Area" in a1_screens and "Focus Area memory (horizontal)" not in a1_screens, a1_screens
 
     mem_look = """
+    const memChildKey = (() => {
+      const seek = (nodes, underMem) => {
+        for (const n of nodes) {
+          const hitMem = underMem || n.l === 'Camera Set. Memory' || n.l === 'Recall Camera Setting';
+          if (hitMem && n.recs && n.recs.length) return n.recs[0];
+          const k = seek(n.kids || [], hitMem);
+          if (k) return k;
+        }
+        return null;
+      };
+      for (const t of DATA.menu) for (const g of t.groups || []) {
+        const k = seek(g.rows || [], false);
+        if (k) return k;
+      }
+      return null;
+    })();
+    if (memChildKey) openInMenu(memChildKey);
+    const shortcutTools = [...$('dbody').querySelectorAll('.tools button')].map((b) => b.textContent);
     const tabTexts = $('tabs').children.map((li) => li.textContent);
     const memBtn = [...$('tabs').querySelectorAll('button')].find((b) => b.textContent.startsWith('Memories'));
     if (memBtn) memBtn.click();
@@ -3219,7 +3239,7 @@ def test_public_viewer_renders_all_16_cameras_and_single_decompression(tmp_path)
     const rows = [...$('ilist').querySelectorAll('.item')].map((x) => ({ nm: x.querySelector('.nm')?.textContent, vl: x.querySelector('.vl')?.textContent }));
     const firstRow = $('ilist').querySelector('.item');
     if (firstRow) firstRow.click();
-    console.log(JSON.stringify({ tabTexts, memTitle: memBtn ? memBtn.textContent : '', groups, rows, detail: $('dbody').textContent }));
+    console.log(JSON.stringify({ memChildKey, shortcutTools, tabTexts, memTitle: memBtn ? memBtn.textContent : '', groups, rows, detail: $('dbody').textContent }));
     """
     for cam_key, want_first_group in (
         (A1, "Stills"),                  # multi-mode + main_tiles HUD
@@ -3229,6 +3249,8 @@ def test_public_viewer_renders_all_16_cameras_and_single_decompression(tmp_path)
         cam_script = {f"data/{cam_key}.js": (out_dir / "data" / f"{cam_key}.js").read_text(encoding="utf-8")}
         mres = viewer_look(out_dir / "index.html", {}, camera=cam_key, data_scripts=cam_script, look=mem_look)
         assert "failed" not in mres, (cam_key, mres)
+        assert mres["memChildKey"], cam_key
+        assert any(t.startswith("Open Memories 1, 2, 3") for t in mres["shortcutTools"]), (cam_key, mres)
         assert mres["memTitle"].startswith("Memories 1, 2, 3"), (cam_key, mres)
         mm_idx = next((i for i, t in enumerate(mres["tabTexts"]) if t.startswith("My Menu")), None)
         mem_idx = next(i for i, t in enumerate(mres["tabTexts"]) if t.startswith("Memories 1, 2, 3"))
