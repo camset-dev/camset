@@ -282,7 +282,7 @@ jobs:
               cmd.exe /c $cmdFile
               if ($LASTEXITCODE) { throw "Windows C++ self-tests failed" }
           } finally {
-              Pop-Location -ErrorAction SilentlyContinue
+              Set-Location $env:TEMP
               Remove-Item -Force C:\Windows\Temp\repo.bundle -ErrorAction SilentlyContinue
               cmd.exe /c "if exist `"$work`" rmdir /s /q `"$work`"" | Out-Null
           }

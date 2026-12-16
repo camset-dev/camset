@@ -519,6 +519,7 @@ pub(crate) mod backup_tests {
     /// itself gives as local, and with the zone's offset taken off it is the moment it was made from.
     #[test]
     fn the_stamp_is_local_time() {
+        let stamp_secs = |s: &str| -> i64 { stamp_minutes(s).unwrap() * 60 + s[13..15].parse::<i64>().unwrap() };
         #[cfg(windows)]
         {
             #[repr(C)]
@@ -529,13 +530,20 @@ pub(crate) mod backup_tests {
                 fn GetLocalTime(local: *mut Fields);
             }
             let mut f = Fields::default();
-            // the stamp between two readings of Windows' local clock, so a second that turns over is no failure
+            // `GetLocalTime` reads Windows' coarse (~15.6 ms) tick while `SystemTime::now()` uses precise time, so near
+            // a whole-second boundary `local_stamp()` may lead `GetLocalTime` by 1 second (any timezone/DST mismatch is >= 900 s).
             // SAFETY: the pointer is to the eight 16-bit fields the call fills
             let read = |f: &mut Fields| { unsafe { GetLocalTime(f) }; format!("{:04}{:02}{:02}_{:02}{:02}{:02}", f.year, f.month, f.day, f.hour, f.minute, f.second) };
             let (before, stamp, after) = (read(&mut f), local_stamp(), read(&mut f));
-            assert!(before <= stamp && stamp <= after || before > after, "{before} <= {stamp} <= {after}");
+            let (b_sec, s_sec, a_sec) = (stamp_secs(&before), stamp_secs(&stamp), stamp_secs(&after));
+            assert!(
+                ((b_sec.min(a_sec) - 2)..=(b_sec.max(a_sec) + 2)).contains(&s_sec),
+                "{before} <= {stamp} <= {after} (civil secs {b_sec}..={a_sec}, got {s_sec})"
+            );
             let _ = (f.day_of_week, f.milliseconds);
         }
+        assert_eq!(stamp_secs("20261216_092557") - stamp_secs("20261216_092556"), 1);
+        assert_eq!(stamp_secs("20270101_000000") - stamp_secs("20261231_235959"), 1);
         // everywhere: a local stamp is a whole number of quarter hours from UTC, at most 14 hours
         let secs = 1_800_000_000u64;
         let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs);

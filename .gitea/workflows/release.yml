@@ -628,7 +628,7 @@ jobs:
               Copy-Item $zipPath $outWin
               Copy-Item $setup.FullName $outWin
           } finally {
-              Pop-Location -ErrorAction SilentlyContinue
+              Set-Location $env:TEMP
               Remove-Item -Force C:\Windows\Temp\repo.bundle -ErrorAction SilentlyContinue
               Remove-Item -Force C:\Windows\Temp\THIRD_PARTY_LICENSES.html -ErrorAction SilentlyContinue
               cmd.exe /c "if exist `"$work`" rmdir /s /q `"$work`"" | Out-Null
