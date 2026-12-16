@@ -394,6 +394,8 @@ class Link:
         if self.picture:
             self.args += ["--picture"]
         self.proc = None
+        self._stdout_pump = None
+        self._stderr_pump = None
         self._out = queue.Queue()
         self._seq = 0             # the last request id sent ("@N"; camlink's reply echoes it)
         self.model = None
@@ -472,7 +474,8 @@ class Link:
                 self._out = queue.Queue()
                 self.proc = subprocess.Popen(self.args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                              stderr=subprocess.PIPE, **own_group)
-                threading.Thread(target=self._pump, args=(self.proc.stdout, self._stdout_line), daemon=True).start()
+                self._stdout_pump = threading.Thread(target=self._pump, args=(self.proc.stdout, self._stdout_line), daemon=True)
+                self._stdout_pump.start()
                 self._stderr_pump = threading.Thread(target=self._pump, args=(self.proc.stderr, self._event), daemon=True)
                 self._stderr_pump.start()
                 try:
@@ -584,9 +587,12 @@ class Link:
                         self.proc.wait(5)
         with contextlib.suppress(OSError):
             self.proc.stdin.close()     # its stdout and stderr close as the pumps reach their end
+        for pump in (getattr(self, "_stdout_pump", None), getattr(self, "_stderr_pump", None)):
+            if pump is not None and pump.is_alive() and pump is not threading.current_thread():
+                pump.join(5.0)
+        self._stdout_pump = self._stderr_pump = None
         self.proc = None
         self.run.log("link_close")
-        self.proc = None
 
     def __enter__(self):
         return self.open()

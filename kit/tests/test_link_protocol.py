@@ -15,7 +15,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from camkit import ROOT, provenance  # noqa: E402
+from camkit import ROOT, jsonl, provenance  # noqa: E402
 from camkit.link import Link, quoted  # noqa: E402
 from camkit.runs import Run  # noqa: E402
 import fake_camlink  # noqa: E402
@@ -377,7 +377,7 @@ def test_stderr_lines_of_any_shape_never_stop_the_link(spaced, monkeypatch, tmp_
         assert link.events[:3] == [{"event": "text", "text": t} for t in ("0", "null", "[1, 2]")]
 
     def logged():
-        events = [json.loads(x) for x in (run.dir / "events.jsonl").read_text(encoding="utf-8").splitlines()]
+        events = jsonl.read(run.dir / "events.jsonl")
         return [e for e in events if e["kind"] == "sdk_event"]
     end = time.monotonic() + 10                              # the draining thread logs the rest as it goes
     while len(logged()) < len(lines) and time.monotonic() < end:
@@ -385,6 +385,7 @@ def test_stderr_lines_of_any_shape_never_stop_the_link(spaced, monkeypatch, tmp_
     sdk = logged()
     assert len(sdk) == len(lines)
     assert {"event": "note", "event_kind": "theirs", "event_t": 5}.items() <= sdk[3].items()
+    assert jsonl.read(run.dir / "events.jsonl")[-1]["kind"] == "link_close"
 
 
 def test_a_config_without_the_cameras_address_says_what_to_set(spaced, monkeypatch):
