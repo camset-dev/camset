@@ -1543,6 +1543,233 @@ function findChromeBinary() {
   return null;
 }
 
+const CdpWebSocket =
+  process.env.CAMSET_FORCE_FALLBACK_WS !== "1" && typeof globalThis.WebSocket === "function"
+    ? globalThis.WebSocket
+    : class MinimalCdpWebSocket extends EventTarget {
+        static CONNECTING = 0;
+        static OPEN = 1;
+        static CLOSING = 2;
+        static CLOSED = 3;
+
+        constructor(url) {
+          super();
+          const parsed = new URL(url);
+          if (parsed.protocol !== "ws:") {
+            throw new Error(`MinimalCdpWebSocket only supports ws:// URLs (got ${parsed.protocol})`);
+          }
+          this.readyState = MinimalCdpWebSocket.CONNECTING;
+          this._socket = null;
+          this._req = null;
+          this._buf = Buffer.alloc(0);
+          this._fragments = [];
+          this._fragOpcode = 0;
+          this._closeFired = false;
+
+          const key = crypto.randomBytes(16).toString("base64");
+          const expectedAccept = crypto
+            .createHash("sha1")
+            .update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+            .digest("base64");
+
+          const req = http.request({
+            hostname: parsed.hostname,
+            port: Number(parsed.port) || 80,
+            path: `${parsed.pathname}${parsed.search}`,
+            method: "GET",
+            headers: {
+              Connection: "Upgrade",
+              Upgrade: "websocket",
+              "Sec-WebSocket-Key": key,
+              "Sec-WebSocket-Version": "13",
+            },
+          });
+          this._req = req;
+
+          req.on("response", (res) => {
+            res.resume();
+            req.destroy();
+            if (!this._closeFired) {
+              this._fail(new Error(`WebSocket handshake failed: HTTP ${res.statusCode}`));
+            }
+          });
+          req.on("error", (err) => {
+            if (!this._closeFired) this._fail(err);
+          });
+          req.on("upgrade", (res, socket, head) => {
+            this._req = null;
+            const accept = String(res.headers["sec-websocket-accept"] || "");
+            if (accept !== expectedAccept) {
+              socket.destroy();
+              this._fail(new Error("WebSocket handshake rejected: bad Sec-WebSocket-Accept"));
+              return;
+            }
+            if (this.readyState !== MinimalCdpWebSocket.CONNECTING) {
+              socket.destroy();
+              this._finishClose();
+              return;
+            }
+            this._socket = socket;
+            socket.on("data", (chunk) => this._onData(chunk));
+            socket.on("error", (err) => {
+              if (!this._closeFired) this._fail(err);
+            });
+            socket.on("close", () => this._finishClose());
+
+            this.readyState = MinimalCdpWebSocket.OPEN;
+            this.dispatchEvent(new Event("open"));
+            if (head && head.length) {
+              setImmediate(() => {
+                if (this._socket && !this._closeFired) this._onData(head);
+              });
+            }
+          });
+          req.end();
+        }
+
+        send(data) {
+          if (this.readyState !== MinimalCdpWebSocket.OPEN) {
+            throw new Error("WebSocket is not open");
+          }
+          const payload = Buffer.isBuffer(data) ? data : Buffer.from(String(data), "utf8");
+          this._sendFrame(0x1, payload);
+        }
+
+        close() {
+          if (
+            this.readyState === MinimalCdpWebSocket.CLOSING ||
+            this.readyState === MinimalCdpWebSocket.CLOSED
+          ) {
+            return;
+          }
+          this.readyState = MinimalCdpWebSocket.CLOSING;
+          if (this._socket && !this._socket.destroyed) {
+            try {
+              this._sendFrame(0x8, Buffer.alloc(0));
+              this._socket.end();
+            } catch {}
+            setTimeout(() => {
+              if (!this._closeFired) this._socket?.destroy();
+            }, 200).unref();
+          } else {
+            this._req?.destroy();
+            this._finishClose();
+          }
+        }
+
+        _sendFrame(opcode, payload) {
+          if (!this._socket || !this._socket.writable) return;
+          const len = payload.length;
+          let header;
+          if (len < 126) {
+            header = Buffer.from([0x80 | opcode, 0x80 | len]);
+          } else if (len <= 0xffff) {
+            header = Buffer.allocUnsafe(4);
+            header[0] = 0x80 | opcode;
+            header[1] = 0x80 | 126;
+            header.writeUInt16BE(len, 2);
+          } else {
+            header = Buffer.allocUnsafe(10);
+            header[0] = 0x80 | opcode;
+            header[1] = 0x80 | 127;
+            header.writeBigUInt64BE(BigInt(len), 2);
+          }
+          const mask = crypto.randomBytes(4);
+          const masked = Buffer.allocUnsafe(len);
+          for (let i = 0; i < len; i++) {
+            masked[i] = payload[i] ^ mask[i & 3];
+          }
+          this._socket.write(Buffer.concat([header, mask, masked]));
+        }
+
+        _onData(chunk) {
+          this._buf = this._buf.length ? Buffer.concat([this._buf, chunk]) : chunk;
+          while (this._buf.length >= 2) {
+            const b0 = this._buf[0];
+            const b1 = this._buf[1];
+            const fin = (b0 & 0x80) !== 0;
+            const opcode = b0 & 0x0f;
+            const masked = (b1 & 0x80) !== 0;
+            let payloadLen = b1 & 0x7f;
+            let offset = 2;
+            if (payloadLen === 126) {
+              if (this._buf.length < 4) break;
+              payloadLen = this._buf.readUInt16BE(2);
+              offset = 4;
+            } else if (payloadLen === 127) {
+              if (this._buf.length < 10) break;
+              payloadLen = Number(this._buf.readBigUInt64BE(2));
+              offset = 10;
+            }
+            const maskLen = masked ? 4 : 0;
+            if (this._buf.length < offset + maskLen + payloadLen) break;
+
+            let payload = this._buf.subarray(offset + maskLen, offset + maskLen + payloadLen);
+            if (masked) {
+              const maskKey = this._buf.subarray(offset, offset + 4);
+              const unmasked = Buffer.allocUnsafe(payloadLen);
+              for (let i = 0; i < payloadLen; i++) {
+                unmasked[i] = payload[i] ^ maskKey[i & 3];
+              }
+              payload = unmasked;
+            }
+            this._buf = this._buf.subarray(offset + maskLen + payloadLen);
+
+            if (opcode === 0x8) {
+              if (this.readyState === MinimalCdpWebSocket.OPEN) {
+                this.readyState = MinimalCdpWebSocket.CLOSING;
+                try {
+                  this._sendFrame(0x8, Buffer.alloc(0));
+                  this._socket?.end();
+                } catch {}
+              }
+              this._finishClose();
+              break;
+            }
+            if (opcode === 0x9) {
+              if (this.readyState === MinimalCdpWebSocket.OPEN) {
+                this._sendFrame(0xa, payload);
+              }
+              continue;
+            }
+            if (opcode === 0xa) {
+              continue;
+            }
+
+            if (opcode !== 0x0) {
+              this._fragOpcode = opcode;
+              this._fragments = [Buffer.from(payload)];
+            } else {
+              this._fragments.push(Buffer.from(payload));
+            }
+            if (fin) {
+              const full =
+                this._fragments.length === 1 ? this._fragments[0] : Buffer.concat(this._fragments);
+              const msgOpcode = this._fragOpcode;
+              this._fragments = [];
+              this._fragOpcode = 0;
+              const ev = new Event("message");
+              ev.data = msgOpcode === 0x1 ? full.toString("utf8") : full;
+              this.dispatchEvent(ev);
+            }
+          }
+        }
+
+        _fail(err) {
+          const ev = new Event("error");
+          ev.error = err;
+          this.dispatchEvent(ev);
+          this._finishClose();
+        }
+
+        _finishClose() {
+          if (this._closeFired) return;
+          this._closeFired = true;
+          this.readyState = MinimalCdpWebSocket.CLOSED;
+          this.dispatchEvent(new Event("close"));
+        }
+      };
+
 async function launchHeadlessChrome(chromeBin) {
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "camset-chrome-cdp-"));
   const proc = spawn(
@@ -1625,7 +1852,7 @@ async function launchHeadlessChrome(chromeBin) {
     }
     assert.ok(target?.webSocketDebuggerUrl, "Chrome DevTools page target missing webSocketDebuggerUrl");
 
-    ws = new WebSocket(target.webSocketDebuggerUrl);
+    ws = new CdpWebSocket(target.webSocketDebuggerUrl);
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error("Chrome CDP WebSocket open timed out")), 25_000);
       ws.addEventListener("open", () => { clearTimeout(timer); resolve(); }, { once: true });
@@ -1651,7 +1878,7 @@ async function launchHeadlessChrome(chromeBin) {
     });
 
     cdp = (method, params = {}) => new Promise((resolve, reject) => {
-      if (!ws || ws.readyState !== WebSocket.OPEN) {
+      if (!ws || ws.readyState !== CdpWebSocket.OPEN) {
         reject(new Error(`CDP socket not open for ${method}`));
         return;
       }
