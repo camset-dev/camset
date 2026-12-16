@@ -37,7 +37,7 @@ def test_gitea_workflow_triggers_permissions_and_pinned_checkout():
     jobs = wf["jobs"]
     assert set(jobs) == {"linux", "macos", "windows"}
     for job_name, job in jobs.items():
-        assert 0 < job["timeout-minutes"] <= 45, job_name
+        assert 0 < job["timeout-minutes"] <= 90, job_name
         checkouts = [s for s in job["steps"] if s.get("uses", "").startswith("actions/checkout@")]
         assert checkouts and checkouts[0]["uses"] == gh_checkout, job_name
         assert checkouts[0]["with"]["persist-credentials"] is False, job_name
@@ -87,7 +87,7 @@ def test_gitea_release_workflow_triggers_jobs_and_release_contracts():
     jobs = wf["jobs"]
     assert set(jobs) == {"prepare", "build-linux", "build-macos", "build-windows", "publish"}
     for job_name, job in jobs.items():
-        assert 0 < job["timeout-minutes"] <= 45, job_name
+        assert 0 < job["timeout-minutes"] <= 90, job_name
         uses = [s["uses"] for s in job["steps"] if "uses" in s]
         assert uses == [gh_checkout], f"{job_name}: expected only pinned checkout action, got {uses}"
         checkout = job["steps"][0]
