@@ -339,38 +339,40 @@ impl App {
         let mut chosen = None;
         let filter_id = egui::Id::new("mymenu_filter");
         let mut filter: String = ui.data(|d| d.get_temp(filter_id)).unwrap_or_default();
-        ui.add_enabled_ui(enabled, |ui| {
-            let label = if held.is_some() { "Change…" } else { "Add here…" };
-            let r = egui::ComboBox::from_id_salt(("mymenu_pick", p, i)).width(110.0).height(320.0)
-                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-                .selected_text(label)
-                .show_ui(ui, |ui| {
-                    ui.set_min_width(300.0);
-                    named(ui.add(egui::TextEdit::singleline(&mut filter).hint_text("Type to filter the items")), "Filter the items");
-                    if let Some(why) = &excluded { ui.label(RichText::new(why).small().color(weak)); }
-                    let q = filter.trim().to_lowercase();
-                    let mut shown = 0;
-                    for x in items.iter().filter(|x| q.is_empty() || x.name.to_lowercase().contains(&q) || x.tab.as_ref().is_some_and(|t| t.to_lowercase().contains(&q))) {
-                        shown += 1;
-                        let there = where_in(x.code);
-                        let text = match (&x.tab, there) {
-                            (_, Some((a, b))) => format!("{}   (in {name} {}, item {})", x.name, a + 1, b + 1),
-                            (Some(t), None) => format!("{}   ({t})", x.name),
-                            (None, None) => x.name.clone(),
-                        };
-                        let r = ui.add_enabled(there.is_none(), egui::Button::new(text).frame(false));
-                        if r.clicked() {
-                            chosen = Some(x.code);
-                            ui.memory_mut(|m| m.close_popup());
+        ui.horizontal(|ui| {
+            ui.add_enabled_ui(enabled, |ui| {
+                let label = if held.is_some() { "Change…" } else { "Add here…" };
+                let r = egui::ComboBox::from_id_salt(("mymenu_pick", p, i)).width(110.0).height(320.0)
+                    .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                    .selected_text(label)
+                    .show_ui(ui, |ui| {
+                        ui.set_min_width(300.0);
+                        named(ui.add(egui::TextEdit::singleline(&mut filter).hint_text("Type to filter the items")), "Filter the items");
+                        if let Some(why) = &excluded { ui.label(RichText::new(why).small().color(weak)); }
+                        let q = filter.trim().to_lowercase();
+                        let mut shown = 0;
+                        for x in items.iter().filter(|x| q.is_empty() || x.name.to_lowercase().contains(&q) || x.tab.as_ref().is_some_and(|t| t.to_lowercase().contains(&q))) {
+                            shown += 1;
+                            let there = where_in(x.code);
+                            let text = match (&x.tab, there) {
+                                (_, Some((a, b))) => format!("{}   (in {name} {}, item {})", x.name, a + 1, b + 1),
+                                (Some(t), None) => format!("{}   ({t})", x.name),
+                                (None, None) => x.name.clone(),
+                            };
+                            let r = ui.add_enabled(there.is_none(), egui::Button::new(text).frame(false));
+                            if r.clicked() {
+                                chosen = Some(x.code);
+                                ui.memory_mut(|m| m.close_popup());
+                            }
                         }
-                    }
-                    if shown == 0 { ui.label(RichText::new("No item matches.").color(weak)); }
-                });
-            let hover = match held {
-                Some(h) => format!("Put another item in place of {h}: any item {name} can hold, not only the settings shown in the menus"),
-                None => format!("Add an item to this page of {name}: it goes after the page's items, as on the camera"),
-            };
-            r.response.on_hover_text(hover);
+                        if shown == 0 { ui.label(RichText::new("No item matches.").color(weak)); }
+                    });
+                let hover = match held {
+                    Some(h) => format!("Put another item in place of {h}: any item {name} can hold, not only the settings shown in the menus"),
+                    None => format!("Add an item to this page of {name}: it goes after the page's items, as on the camera"),
+                };
+                r.response.on_hover_text(hover);
+            });
         });
         if chosen.is_some() { filter.clear(); }
         ui.data_mut(|d| d.insert_temp(filter_id, filter));

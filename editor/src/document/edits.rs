@@ -943,7 +943,7 @@ impl App {
             }
         }
         let ok = cur.is_some() && at_slot.iter().any(|s| {
-            s.text.is_none() && s.scalar && match self.edit_range(s) {
+            s.text.is_none() && s.scalar && match self.edit_range_in(section, s) {
                 Some((lo, hi)) => (lo..=hi).contains(&unlock) && (unlock as i128 - lo as i128).rem_euclid(s.step.unwrap_or(1).max(1) as i128) == 0,
                 None => self.offered_values(s, section).iter().any(|(o, _)| *o == unlock) || cur == Some(unlock),
             }

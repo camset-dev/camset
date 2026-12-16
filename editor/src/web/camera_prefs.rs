@@ -208,11 +208,11 @@ impl App {
             "matrix_only_diff": p.matrix_only_diff, "all_memory_cols": p.all_memory_cols, "backup_on_save": p.backup_on_save,
             "reopen_last": p.reopen_last, "definitions_dir": shown_path(&self.defs.user_dir),
             "prefs_path": "the editor's settings folder",
-            "theme": p.theme(), "light": p.light, "zoom": p.clean_zoom(), "density": p.density,
+            "theme": p.theme(), "light": p.light, "font": p.font(), "zoom": p.clean_zoom(), "density": p.density,
             "web_at_start": p.web_at_start, "web_local_only": p.web_local_only, "web_port": p.web_port.unwrap_or(DEFAULT_PORT),
             "page_sets": WEB_DISPLAY_PREFS,
             "desktop": ["expert", "expert_mode_copies", "expert_tech_details", "expert_unlock_edits", "allow_unobserved", "allow_raw_edits", "backup_on_save", "reopen_last", "definitions_dir", "probe_path",
-                        "theme", "light", "zoom", "density", "web_at_start", "web_local_only", "web_port"],
+                        "theme", "light", "font", "zoom", "density", "web_at_start", "web_local_only", "web_port"],
         });
         out["expert_mode_copies"] = json!(p.expert_mode_copies);
         out["expert_all_memories"] = json!(p.expert_all_memories);

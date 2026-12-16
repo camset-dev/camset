@@ -48,6 +48,31 @@ function setPageTheme(t) {
   }
 }
 
+const PAGE_FONTS = [
+  ["inter", "Inter", "Crisp cross-platform UI sans-serif (default)"],
+  ["system", "System UI", "This browser or computer's native UI font"],
+  ["ubuntu", "Ubuntu", "Classic egui humanist sans-serif"],
+  ["hack", "Hack", "Fixed-width monospace typeface"],
+];
+function validPageFont(f) {
+  return PAGE_FONTS.some(([id]) => id === f);
+}
+function fontLabel(f) {
+  const hit = PAGE_FONTS.find(([id]) => id === f);
+  return hit ? hit[1] : "Inter";
+}
+function pageFont() {
+  const f = store.get("font");
+  return validPageFont(f) ? f : "inter";
+}
+function setPageFont(f) {
+  const next = validPageFont(f) ? f : "inter";
+  store.set("font", next);
+  const root = document.documentElement;
+  if (next === "inter") root.removeAttribute("data-font");
+  else root.dataset.font = next;
+}
+
 /** The page's own row spacing, as the window's: 0 compact, 1 comfortable, 2 spacious. */
 function pageDensity() {
   const d = store.get("density");
@@ -58,10 +83,11 @@ function setPageDensity(d) {
   for (const i of [0, 1, 2]) document.body.classList.toggle("density-" + i, i === d);
 }
 
-/** Reset browser-local theme, text size, row spacing, split heights, dragged column widths, and ephemeral page folds/filters
+/** Reset browser-local theme, font, text size, row spacing, split heights, dragged column widths, and ephemeral page folds/filters
  *  while preserving the active sign-in session (`camset_session*` / `camset_code`). */
 function resetPageDisplayDefaults() {
   setPageTheme("system");
+  setPageFont("inter");
   setFontScale(1.0);
   setPageDensity(1);
   store.remove("drill_split");
@@ -711,13 +737,34 @@ function typing() {
   return !!a && $("content").contains(a) && ((a.tagName === "SELECT" && !undoKeys) || (a.tagName === "INPUT" && a.type !== "checkbox" && a.type !== "radio"));
 }
 
+function onWelcomePage() {
+  return !(state && (state.file || state.ftp || (view.mode === "compare" && state.compare && state.compare.b)));
+}
+
+function welcomeKey() {
+  const s = state || {};
+  return "welcome|" + JSON.stringify([
+    !!xp.welcomeSamples,
+    s.read_sub || "",
+    s.open_sub || "",
+    !!(s.camera && s.camera.link),
+    !!s.sample,
+    s.samples || [],
+    s.recent || [],
+    s.not_sony || "",
+  ]);
+}
+
 function maybeDraw() {
-  const hasAny = !!(state.file || state.ftp || (view.mode === "compare" && state.compare && state.compare.b));
-  if (!hasAny) {
-    if (drawn !== "welcome") $("content").replaceChildren(welcome());
-    drawn = "welcome";
+  if (onWelcomePage()) {
+    const wKey = welcomeKey();
+    if (drawn !== wKey) {
+      $("content").replaceChildren(welcome());
+      drawn = wKey;
+    }
     return;
   }
+  if (xp.welcomeSamples) xp.welcomeSamples = false;
   const key = contentKey();
   if (key !== drawn && !typing()) drawContent(key);
 }
@@ -936,7 +983,7 @@ function setSetting(r, body) {
       // new `rev`, so a tab or a search is left as it is now drawn: it is not fetched again for this change (each
       // group's head is drawn again for its count of edits)
       const skipFastForward = r.sub_kind || rows.some((x) => x.sub_kind)
-        || $("content").querySelector(".page-drill-wrap, .ck-panel, .ck-matrix, .fn-grid-wrap, .ck-mode-wrap, .hold-matrix-wrap");
+        || $("content").querySelector(".page-drill-wrap, .ck-panel, .ck-matrix, .fn-grid-wrap, .ck-mode-wrap, .hold-matrix-wrap, .iq-wrap, .codec-wrap, .tcub-wrap, .iv-wrap, .rflash-wrap, .zebra-band-wrap, .fileprev-wrap, .af-canvas-wrap, .tpad-wrap, .brk-grid-wrap");
       if (!skipFastForward && typeof j.rev === "string" && Array.isArray(j.rows) && drawn && shownPage && (shownPage.name === "tab" || shownPage.name === "search") && !view.only) {
         drawn = [j.rev, ...drawn.split("|").slice(1)].join("|");
         for (const d of $("content").querySelectorAll("details.grp[data-group]")) if (d._group) d.querySelector(":scope > summary").replaceChildren(...groupHead(d._group));
@@ -997,12 +1044,84 @@ function noteRows(rows, asKey) {
 const slashBreaks = (t) => t.split("/").flatMap((part, i) => (i ? ["/", el("wbr"), part] : [part]));
 
 /** What the window shows before a file is open: the ways in (Read names the camera it reads, or opens Connect to the
- *  camera while no link is chosen; a file; the sample), then the recent files. */
+ *  camera while no link is chosen; a file; the sample), then Recent files on the left and, when expanded, Sample
+ *  cameras beside it. */
 function welcome() {
   const s = state;
   const recent = s.recent || [];
+  const multiSamples = (s.samples || []).length > 1;
   const card = (title, sub, onclick) => el("button", { class: "card", onclick }, el("span", { class: "ct" }, plain(title)), el("span", { class: "weak" }, sub));
-  return el("div", { class: "welcome" },
+  const lowerBox = el("div", { class: "welcome-lower" });
+  let exploreBtn = null;
+  const syncLower = () => {
+    const showSamples = !!(xp.welcomeSamples && s.sample && multiSamples);
+    if (exploreBtn) {
+      exploreBtn.classList.toggle("on", showSamples);
+      exploreBtn.setAttribute("aria-expanded", showSamples ? "true" : "false");
+    }
+    const recentEl = recent.length
+      ? el("div", { class: "welcome-recent" },
+        el("div", { class: "strong", style: { "margin-bottom": "4px" } }, "Recent files"),
+        ...recent.map((r, i) => el("div", { class: "welcome-recent-item" },
+          el("a", { href: "#", title: r.path || r.name, style: { color: "var(--link)" }, onclick: (e) => { e.preventDefault(); xp.welcomeSamples = false; openRecent(i); } }, r.name))))
+      : null;
+    const sampleGroups = () => {
+      const list = s.samples || [];
+      if (!list.length) return [el("div", { class: "small weak" }, "No bundled sample cameras found.")];
+      const verified = list.filter((x) => !x.draft && !x.partly_verified);
+      const mixed = list.filter((x) => x.partly_verified);
+      const draft = list.filter((x) => x.draft);
+      const tiers = [
+        ["Verified", verified, null],
+        ["Partly verified", mixed, "Partly verified sample — proved settings are editable; unverified settings open view-only until unlocked. Never load a sample file onto a real camera."],
+        ["Draft — view-only", draft, "Draft sample — opens view-only by default (use \"Edit draft anyway…\" to try editing). Never load a sample file onto a real camera."],
+      ].filter(([, items]) => items.length);
+      return tiers.map(([heading, items, fixedTitle], idx) => el("div", idx ? { style: { "margin-top": "8px" } } : {},
+        el("div", { class: "small weak", style: { "margin-bottom": "2px" } }, heading),
+        ...items.map((x) => el("div", { class: "welcome-recent-item" },
+          el("a", {
+            href: "#",
+            style: { color: "var(--link)" },
+            title: fixedTitle || `Open scrubbed sample for ${x.model_words} firmware ${x.firmware} (never load a sample file onto a real camera)`,
+            onclick: (e) => {
+              e.preventDefault();
+              xp.welcomeSamples = false;
+              syncLower();
+              replaceAct(
+                "sample",
+                { model: x.model, firmware: x.firmware },
+                null,
+                "Explore a sample",
+                opening(`${x.model_words} sample`),
+                "Open the sample",
+              );
+            },
+          }, `${x.model_words} (fw ${x.firmware})`)) )));
+    };
+    const samplesEl = showSamples
+      ? el("div", { class: "welcome-samples" },
+        el("div", { class: "strong", style: { "margin-bottom": "4px" } }, "Sample cameras"),
+        ...sampleGroups())
+      : null;
+    lowerBox.replaceChildren(...[recentEl, samplesEl].filter(Boolean));
+    lowerBox.hidden = !lowerBox.childElementCount;
+    const content = $("content");
+    if (content && content.contains(root)) drawn = welcomeKey();
+  };
+  if (s.sample) {
+    exploreBtn = card("✨ Explore a sample", "Look around with a sample camera, no setup needed.",
+      () => {
+        if (multiSamples) {
+          closeWindow("samples");
+          xp.welcomeSamples = !xp.welcomeSamples;
+          syncLower();
+        } else {
+          xp.welcomeSamples = false;
+          replaceAct("sample", {}, null, "Explore a sample", opening("the sample"), "Open the sample");
+        }
+      });
+  }
+  const root = el("div", { class: "welcome" },
     el("h1", {}, "Camset Editor"),
     el("p", { class: "lead" }, "See and change your Sony camera's settings in plain words, compare setups, and write them back to the camera."),
     el("div", { class: "cards" },
@@ -1011,15 +1130,11 @@ function welcome() {
       card("📡 Read FTP from camera", "Download live internal FTP transfer settings from camera memory (no memory card file needed).",
         () => { if (s.camera && !s.camera.link) openWindow("connect"); else act("ftp_read"); }),
       card("📂 Open a settings file", slashBreaks(s.open_sub || "A settings file the camera saved."), () => $("f-open").click()),
-      s.sample ? card("✨ Explore a sample", "Look around with a sample camera, no setup needed.",
-        () => {
-          if ((s.samples || []).length > 1) openWindow("samples");
-          else replaceAct("sample", {}, null, "Explore a sample", opening("the sample"), "Open the sample");
-        }) : null),
+      exploreBtn),
     el("p", { class: "small weak" }, s.not_sony),
     // which editor this is: the status bar's version (a tap opens Settings > About), alone
-    recent.length ? el("div", { class: "strong", style: { "margin-top": "24px" } }, "Recent files") : null,
-    ...recent.map((r, i) => el("div", { style: { margin: "4px 0" } },
-      el("a", { href: "#", title: r.path || r.name, style: { color: "var(--link)" }, onclick: (e) => { e.preventDefault(); openRecent(i); } }, r.name))));
+    lowerBox);
+  syncLower();
+  return root;
 }
 

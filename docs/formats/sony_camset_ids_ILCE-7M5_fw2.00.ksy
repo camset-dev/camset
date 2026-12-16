@@ -1768,17 +1768,17 @@ enums:
       id: shooting_start_time
       doc: Shooting Start Time [Shooting > Drive Mode]. live settings; 1 of 1 settings on it proved on the camera.
     0x0c45:
-      id: time_code_preset
-      doc: Time Code Preset [Shooting > TC/UB]. live settings; 1 of 1 settings on it proved on the camera.
+      id: time_code_preset_hours
+      doc: 'Time Code Preset: hours [Shooting > TC/UB]. live settings; 1 of 1 settings on it proved on the camera.'
     0x0c46:
-      id: time_code_preset_0c46
-      doc: Time Code Preset [Shooting > TC/UB]. live settings; 1 of 1 settings on it proved on the camera.
+      id: time_code_preset_minutes
+      doc: 'Time Code Preset: minutes [Shooting > TC/UB]. live settings; 1 of 1 settings on it proved on the camera.'
     0x0c47:
-      id: time_code_preset_0c47
-      doc: Time Code Preset [Shooting > TC/UB]. live settings; 1 of 1 settings on it proved on the camera.
+      id: time_code_preset_seconds
+      doc: 'Time Code Preset: seconds [Shooting > TC/UB]. live settings; 1 of 1 settings on it proved on the camera.'
     0x0c48:
-      id: time_code_preset_0c48
-      doc: Time Code Preset [Shooting > TC/UB]. live settings; 1 of 1 settings on it proved on the camera.
+      id: time_code_preset_frames
+      doc: 'Time Code Preset: frames [Shooting > TC/UB]. live settings; 1 of 1 settings on it proved on the camera.'
     0x0c4a:
       id: wb_fine_tune_a_b
       doc: 'WB fine-tune A-B (AWB) [Exposure/Color > White Balance]: -7000 B7, 0 0, 7000 A7. live settings; 1 of
@@ -1988,17 +1988,17 @@ enums:
       doc: Zebra Level > Custom 2 > Range [Exposure/Color > Zebra Display]. live settings; 1 of 1 settings on it
         proved on the camera.
     0x0e0f:
-      id: user_bit_preset
-      doc: User Bit Preset [Shooting > TC/UB]. live settings; 1 of 1 settings on it proved on the camera.
+      id: user_bit_preset_byte_1
+      doc: 'User Bit Preset: byte 1 [Shooting > TC/UB]. live settings; 1 of 1 settings on it proved on the camera.'
     0x0e10:
-      id: user_bit_preset_0e10
-      doc: User Bit Preset [Shooting > TC/UB]. live settings; 1 of 1 settings on it proved on the camera.
+      id: user_bit_preset_byte_2
+      doc: 'User Bit Preset: byte 2 [Shooting > TC/UB]. live settings; 1 of 1 settings on it proved on the camera.'
     0x0e11:
-      id: user_bit_preset_0e11
-      doc: User Bit Preset [Shooting > TC/UB]. live settings; 1 of 1 settings on it proved on the camera.
+      id: user_bit_preset_byte_3
+      doc: 'User Bit Preset: byte 3 [Shooting > TC/UB]. live settings; 1 of 1 settings on it proved on the camera.'
     0x0e12:
-      id: user_bit_preset_0e12
-      doc: User Bit Preset [Shooting > TC/UB]. live settings; 1 of 1 settings on it proved on the camera.
+      id: user_bit_preset_byte_4
+      doc: 'User Bit Preset: byte 4 [Shooting > TC/UB]. live settings; 1 of 1 settings on it proved on the camera.'
     0x0e13:
       id: iso_0e13
       doc: ISO [Exposure/Color > Exposure]. live settings; 1 of 1 settings on it proved on the camera.
@@ -4122,12 +4122,20 @@ enums:
   my_dial_settings_rear_dial_r_448_248_array: 0x0461
   my_dial_settings_control_wheel_448_296_array: 0x0464
   iso_auto_min_ss_04ce: 0x04ce
+  time_code_preset: 0x0c45
+  time_code_preset_0c46: 0x0c46
+  time_code_preset_0c47: 0x0c47
+  time_code_preset_0c48: 0x0c48
   add_item_array: 0x0c87
   add_item_array_0c8e: 0x0c8e
   add_item_array_0c95: 0x0c95
   add_item_array_0c9c: 0x0c9c
   add_item_array_0ca3: 0x0ca3
   add_item_array_0caa: 0x0caa
+  user_bit_preset: 0x0e0f
+  user_bit_preset_0e10: 0x0e10
+  user_bit_preset_0e11: 0x0e11
+  user_bit_preset_0e12: 0x0e12
   custom_key_setting_af_on_button_0_key_1: 0x1304
   file_format_1816: 0x1816
   file_format_1a52: 0x1a52

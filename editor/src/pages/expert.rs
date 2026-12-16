@@ -291,7 +291,7 @@ impl App {
             ui.checkbox(&mut i, "Only edited").on_hover_text("Records whose value differs from the file as it was opened");
             // every multi-byte record's bytes folded, or those listed shown (`fold_all`), with their keys
             let ctx = ui.ctx().clone();
-            let keys = |s: &egui::KeyboardShortcut| ctx.format_shortcut(s);
+            let keys = |s: &egui::KeyboardShortcut| format_shortcut(&ctx, s);
             if ui.small_button("Collapse all").on_hover_text(format!("Fold every record's bytes ({})", keys(&KEY_COLLAPSE_ALL))).clicked() { fold_every = Some(true); }
             if ui.small_button("Expand all").on_hover_text(format!("Show the bytes of every multi-byte record listed ({})", keys(&KEY_EXPAND_ALL))).clicked() { fold_every = Some(false); }
             ui.label(RichText::new("Search matches record ids (0x1234), setting names and values. Click a setting to open it; click the shape of a multi-byte record for its bytes.").small().color(tone::weak(ui.visuals())));

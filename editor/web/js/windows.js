@@ -402,7 +402,7 @@ function drawSettings() {
 
 function settingsAppearance() {
   const p = state.prefs;
-  const [theme, density, scale] = [pageTheme(), pageDensity(), getFontScale()];
+  const [theme, font, density, scale] = [pageTheme(), pageFont(), pageDensity(), getFontScale()];
   const again = () => drawSettings();
   const spacing = ["Compact", "Comfortable", "Spacious"];
   const themeGroups = [];
@@ -421,15 +421,19 @@ function settingsAppearance() {
     setCard("Theme and text size",
       el("div", { class: "set-row" }, "Theme:",
         el("span", { class: "combo" }, themeSel)),
+      el("div", { class: "set-row" }, "Font:",
+        ...PAGE_FONTS.map(([id, label, tip]) => selButton(font === id, label, () => { setPageFont(id); again(); }, tip))),
       el("div", { class: "set-row" }, "Text size:",
         ...[[0.9, "90%"], [1.0, "100%"], [1.15, "115%"], [1.3, "130%"]].map(([v, label]) =>
           selButton(Math.abs(scale - v) < 0.02, label, () => { setFontScale(v); again(); })),
-        el("button", { title: "Smaller text (Cmd/Ctrl −)", "aria-label": "Smaller text", onclick: () => { setFontScale(getFontScale() - 0.1); again(); } }, "−"),
-        el("button", { title: "Larger text (Cmd/Ctrl +)", "aria-label": "Larger text", onclick: () => { setFontScale(getFontScale() + 0.1); again(); } }, "+")),
-      el("div", { class: "small weak" }, "Shortcut: Cmd/Ctrl + and −, or Cmd/Ctrl 0 for 100%."),
+        el("button", { title: (typeof onMac !== "undefined" && onMac) ? "Smaller text (⌘ −)" : "Smaller text (Ctrl −)", "aria-label": "Smaller text", onclick: () => { setFontScale(getFontScale() - 0.1); again(); } }, "−"),
+        el("button", { title: (typeof onMac !== "undefined" && onMac) ? "Larger text (⌘ +)" : "Larger text (Ctrl +)", "aria-label": "Larger text", onclick: () => { setFontScale(getFontScale() + 0.1); again(); } }, "+")),
+      el("div", { class: "small weak" }, (typeof onMac !== "undefined" && onMac)
+        ? "Shortcut: ⌘ + and ⌘ −, or ⌘ 0 for 100%."
+        : "Shortcut: Ctrl + and Ctrl −, or Ctrl 0 for 100%."),
       el("div", { class: "set-row" }, "Row spacing:", ...spacing.map((label, i) => selButton(density === i, label, () => { setPageDensity(i); again(); }))),
-      el("div", { class: "small weak" }, `These three are this page's own, kept in this browser (its text goes from 90% to 140%). The editor's window: `
-        + `${themeLabel(p.theme) || (p.light ? "Light" : "Dark")}, ${Math.round(p.zoom * 100)}% text, ${spacing[p.density] || spacing[1]} rows, set in the desktop app.`)),
+      el("div", { class: "small weak" }, `These four are this page's own, kept in this browser (its text goes from 90% to 140%). The editor's window: `
+        + `${themeLabel(p.theme) || (p.light ? "Light" : "Dark")}, ${fontLabel(p.font)} font, ${Math.round(p.zoom * 100)}% text, ${spacing[p.density] || spacing[1]} rows, set in the desktop app.`)),
     setCard("Menu",
       state.places ? el("div", { class: "set-row" }, "Layout:", layoutSwitch(!!p.flat_list)) : null,
       prefBox("show_raw", "Show raw values (number stored beside each value's name)",
@@ -437,7 +441,7 @@ function settingsAppearance() {
       prefBox("show_no_record", "Show rows the file does not hold",
         { title: "The camera's menu has this row, but a settings file does not hold it. Shown so the menu reads as the camera draws it; nothing on it is saved, changed or compared." })),
     setCard("Reset to defaults",
-      el("div", { class: "small weak" }, "Resets this browser's theme, text size, row spacing, column/split widths, folded sections, and shared menu/compare display switches. Keeps your sign-in session, open files, recent files, saved cameras, backups, and desktop-only settings."),
+      el("div", { class: "small weak" }, "Resets this browser's theme, font, text size, row spacing, column/split widths, folded sections, and shared menu/compare display switches. Keeps your sign-in session, open files, recent files, saved cameras, backups, and desktop-only settings."),
       xp.settingsResetAsk
         ? el("div", { class: "set-row" },
             el("span", { class: "strong" }, "Reset display & layout defaults?"),
@@ -770,24 +774,12 @@ function drawBackups() {
       el("td", {}, el("button", { class: "small", onclick: open(x), title: "Open this copy; edits go to a new file with Save As, so the copy stays as it is" }, "Open"))))))) : null);
 }
 
-/** Sample cameras: bundled scrubbed camera files grouped into Verified, Partly verified, and Draft (view-only). */
-function drawSamples() {
-  const list = state.samples || [];
-  if (drawnFor("samples", JSON.stringify(list))) return;
+/** Shared Verified / Partly verified / Draft sample-camera tier tables used by the welcome inline panel and #samples modal. */
+function sampleTierNodes(list, onPick) {
+  if (!list.length) return [el("p", {}, "No bundled sample cameras found.")];
   const verified = list.filter((x) => !x.draft && !x.partly_verified);
   const mixed = list.filter((x) => x.partly_verified);
   const draft = list.filter((x) => x.draft);
-  const openSample = (x) => () => {
-    closeWindow("samples");
-    replaceAct(
-      "sample",
-      { model: x.model, firmware: x.firmware },
-      null,
-      "Explore a sample",
-      opening(`${x.model_words} sample`),
-      "Open the sample",
-    );
-  };
   const group = (heading, note, items, topMargin) => (items.length
     ? el("div", topMargin ? { style: { "margin-top": "10px" } } : {},
       el("div", { class: "strong", style: { "margin-bottom": "4px" } }, heading),
@@ -804,15 +796,34 @@ function drawSamples() {
               : x.partly_verified
                 ? "Partly verified definition — proved settings are editable; unverified settings open view-only until unlocked."
                 : `Open scrubbed sample for ${x.model_words} firmware ${x.firmware}`,
-            onclick: openSample(x),
+            onclick: () => onPick(x),
           }, "Open"))))))))
     : null);
-  fillWindow("samples", "Sample cameras",
-    el("p", { class: "small weak" }, "Open a bundled scrubbed camera file to explore the editor without connecting a camera. Never load a sample file onto a real camera."),
-    !list.length ? el("p", {}, "No bundled sample cameras found.") : null,
+  return [
     group(`Verified (${verified.length})`, null, verified, false),
     group(`Partly verified (${mixed.length})`, "Camera-proved core settings editable right away; remaining unverified settings open view-only until unlocked.", mixed, verified.length > 0),
-    group(`Draft — view-only (${draft.length})`, "Preliminary definitions not yet verified option-by-option on hardware; open view-only by default (use \"Edit draft anyway…\" to try editing).", draft, verified.length > 0 || mixed.length > 0));
+    group(`Draft — view-only (${draft.length})`, "Preliminary definitions not yet verified option-by-option on hardware; open view-only by default (use \"Edit draft anyway…\" to try editing).", draft, verified.length > 0 || mixed.length > 0),
+  ];
+}
+
+/** Sample cameras: bundled scrubbed camera files grouped into Verified, Partly verified, and Draft (view-only). */
+function drawSamples() {
+  const list = state.samples || [];
+  if (drawnFor("samples", JSON.stringify(list))) return;
+  const openSample = (x) => {
+    closeWindow("samples");
+    replaceAct(
+      "sample",
+      { model: x.model, firmware: x.firmware },
+      null,
+      "Explore a sample",
+      opening(`${x.model_words} sample`),
+      "Open the sample",
+    );
+  };
+  fillWindow("samples", "Sample cameras",
+    el("p", { class: "small weak" }, "Open a bundled scrubbed camera file to explore the editor without connecting a camera. Never load a sample file onto a real camera."),
+    ...sampleTierNodes(list, openSample));
 }
 
 /** Ask the editor for the session's edits, for Edit history. Two edits in a row ask twice: the answer to the older

@@ -2875,16 +2875,16 @@ enums:
         the camera).
     0x0c3a:
       id: interval_rec_shooting_interval
-      doc: Interval Rec Shooting Interval [Setup > Still Shooting / Exposure / Media]. live settings; 1 draft setting(s)
-        (not yet proved on the camera).
+      doc: Interval Rec Shooting Interval [Shooting > Drive Mode]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x0c3c:
       id: interval_rec_number_of_shots
-      doc: Interval Rec Number OF Shots [Setup > Other Settings & State]. live settings; 1 draft setting(s) (not
-        yet proved on the camera).
+      doc: Interval Rec Number OF Shots [Shooting > Drive Mode]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x0c3e:
       id: interval_rec_shooting_start_time
-      doc: Interval Rec Shooting Start Time [Setup > Still Shooting / Exposure / Media]. live settings; 1 draft
-        setting(s) (not yet proved on the camera).
+      doc: Interval Rec Shooting Start Time [Shooting > Drive Mode]. live settings; 1 draft setting(s) (not yet
+        proved on the camera).
     0x0c41:
       id: load_toggle_flag
       doc: load toggle flag (flips 0/1 on every settings load) [Setup > Other settings]. live settings; 1 draft
@@ -4113,44 +4113,44 @@ enums:
         (not yet proved on the camera).'
     0x1062:
       id: tracking_shift_range
-      doc: 'Tracking Shift Range (Human) [Setup > Setup Option]: 0 1(Narrow), 1 2, 2 3(Standard), 3 4, 4 5(Wide).
-        live settings; 1 draft setting(s) (not yet proved on the camera).'
+      doc: 'Tracking Shift Range (Human) [Focus > Subject Recognition]: 0 1(Narrow), 1 2, 2 3(Standard), 3 4, 4
+        5(Wide). live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1064:
       id: recognition_priority_set
-      doc: 'Recognition Priority Set. [Setup > Setup Option]: 0 Auto, 1 Priority on Animals, 2 Priority on Birds.
-        live settings; 1 draft setting(s) (not yet proved on the camera).'
+      doc: 'Recognition Priority Set. [Focus > Subject Recognition]: 0 Auto, 1 Priority on Animals, 2 Priority on
+        Birds. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1066:
       id: tracking_shift_range_1066
-      doc: 'Tracking Shift Range (Animal) [Setup > Setup Option]: 0 1(Narrow), 1 2, 2 3(Standard), 3 4, 4 5(Wide).
-        live settings; 1 draft setting(s) (not yet proved on the camera).'
+      doc: 'Tracking Shift Range (Animal) [Focus > Subject Recognition]: 0 1(Narrow), 1 2, 2 3(Standard), 3 4, 4
+        5(Wide). live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1068:
       id: tracking_persistence_lvl
-      doc: 'Tracking Persistence Lvl (Animal) [Setup > Setup Option]: 0 1(Not Locked On), 1 2, 2 3(Standard), 3
-        4, 4 5(Locked On). live settings; 1 draft setting(s) (not yet proved on the camera).'
+      doc: 'Tracking Persistence Lvl (Animal) [Focus > Subject Recognition]: 0 1(Not Locked On), 1 2, 2 3(Standard),
+        3 4, 4 5(Locked On). live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x106a:
       id: recognition_sensitivity
-      doc: 'Recognition Sensitivity (Animal) [Setup > Setup Option]: 0 1(Low), 1 2, 2 3(Standard), 3 4, 4 5(High).
-        live settings; 1 draft setting(s) (not yet proved on the camera).'
+      doc: 'Recognition Sensitivity (Animal) [Focus > Subject Recognition]: 0 1(Low), 1 2, 2 3(Standard), 3 4, 4
+        5(High). live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x106c:
       id: recognition_part
-      doc: 'Recognition Part (Individual Animal) [Setup > Setup Option]: 0 Eye/Head/Body, 1 Eye/Head, 2 Eye. live
-        settings; 1 draft setting(s) (not yet proved on the camera).'
+      doc: 'Recognition Part (Individual Animal) [Focus > Subject Recognition]: 0 Eye/Head/Body, 1 Eye/Head, 2 Eye.
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x106e:
       id: tracking_shift_range_106e
-      doc: 'Tracking Shift Range (Bird) [Setup > Setup Option]: 0 1(Narrow), 1 2, 2 3(Standard), 3 4, 4 5(Wide).
+      doc: 'Tracking Shift Range (Bird) [Focus > Subject Recognition]: 0 1(Narrow), 1 2, 2 3(Standard), 3 4, 4 5(Wide).
         live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1070:
       id: tracking_persistence_lvl_1070
-      doc: 'Tracking Persistence Lvl (Bird) [Setup > Setup Option]: 0 1(Not Locked On), 1 2, 2 3(Standard), 3 4,
-        4 5(Locked On). live settings; 1 draft setting(s) (not yet proved on the camera).'
+      doc: 'Tracking Persistence Lvl (Bird) [Focus > Subject Recognition]: 0 1(Not Locked On), 1 2, 2 3(Standard),
+        3 4, 4 5(Locked On). live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1072:
       id: recognition_sensitivity_1072
-      doc: 'Recognition Sensitivity (Bird) [Setup > Setup Option]: 0 1(Low), 1 2, 2 3(Standard), 3 4, 4 5(High).
+      doc: 'Recognition Sensitivity (Bird) [Focus > Subject Recognition]: 0 1(Low), 1 2, 2 3(Standard), 3 4, 4 5(High).
         live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1074:
       id: recognition_part_1074
-      doc: 'Recognition Part (Individual Bird) [Setup > Setup Option]: 0 Eye/Head/Body, 1 Eye/Head, 2 Eye. live
-        settings; 1 draft setting(s) (not yet proved on the camera).'
+      doc: 'Recognition Part (Individual Bird) [Focus > Subject Recognition]: 0 Eye/Head/Body, 1 Eye/Head, 2 Eye.
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x113f:
       id: pplut1_link_uset_lut
       doc: Pplut1 Link Uset LUT [Setup > Other Settings & State]. live settings; 1 draft setting(s) (not yet proved
@@ -4241,8 +4241,8 @@ enums:
         (not yet proved on the camera).'
     0x117c:
       id: bulb_exposure_time
-      doc: Bulb Exposure Time [Setup > Still Shooting / Exposure / Media]. live settings; 1 draft setting(s) (not
-        yet proved on the camera).
+      doc: Bulb Exposure Time [Exposure/Color > Exposure]. live settings; 1 draft setting(s) (not yet proved on
+        the camera).
     0x117f:
       id: recognition_target_auto_animal_recog_part_sel_settings_eye_h
       doc: 'Recognition Target > Auto > Animal > Recog. Part Sel. Settings: Eye/Head/Body [Focus > Recognition Target].
@@ -4257,44 +4257,44 @@ enums:
         live settings; 3 draft setting(s) (not yet proved on the camera).'
     0x1193:
       id: recognition_part_1193
-      doc: 'Recognition Part (Animal Bird) [Setup > Setup Option]: 0 Eye/Head/Body, 1 Eye/Head, 2 Eye, 3 Follow
-        Individ. Set.. live settings; 1 draft setting(s) (not yet proved on the camera).'
+      doc: 'Recognition Part (Animal Bird) [Focus > Subject Recognition]: 0 Eye/Head/Body, 1 Eye/Head, 2 Eye, 3
+        Follow Individ. Set.. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1195:
       id: tracking_shift_range_1195
-      doc: 'Tracking Shift Range (Insect) [Setup > Setup Option]: 0 1(Narrow), 1 2, 2 3(Standard), 3 4, 4 5(Wide).
-        live settings; 1 draft setting(s) (not yet proved on the camera).'
+      doc: 'Tracking Shift Range (Insect) [Focus > Subject Recognition]: 0 1(Narrow), 1 2, 2 3(Standard), 3 4, 4
+        5(Wide). live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1197:
       id: tracking_persistence_lvl_1197
-      doc: 'Tracking Persistence Lvl (Insect) [Setup > Setup Option]: 0 1(Not Locked On), 1 2, 2 3(Standard), 3
-        4, 4 5(Locked On). live settings; 1 draft setting(s) (not yet proved on the camera).'
+      doc: 'Tracking Persistence Lvl (Insect) [Focus > Subject Recognition]: 0 1(Not Locked On), 1 2, 2 3(Standard),
+        3 4, 4 5(Locked On). live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1199:
       id: recognition_sensitivity_1199
-      doc: 'Recognition Sensitivity (Insect) [Setup > Setup Option]: 0 1(Low), 1 2, 2 3(Standard), 3 4, 4 5(High).
-        live settings; 1 draft setting(s) (not yet proved on the camera).'
+      doc: 'Recognition Sensitivity (Insect) [Focus > Subject Recognition]: 0 1(Low), 1 2, 2 3(Standard), 3 4, 4
+        5(High). live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x119b:
       id: tracking_shift_range_119b
-      doc: 'Tracking Shift Range (CAR Train) [Setup > Setup Option]: 0 1(Narrow), 1 2, 2 3(Standard), 3 4, 4 5(Wide).
-        live settings; 1 draft setting(s) (not yet proved on the camera).'
+      doc: 'Tracking Shift Range (CAR Train) [Focus > Subject Recognition]: 0 1(Narrow), 1 2, 2 3(Standard), 3 4,
+        4 5(Wide). live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x119d:
       id: tracking_persistence_lvl_119d
-      doc: 'Tracking Persistence Lvl (CAR Train) [Setup > Setup Option]: 0 1(Not Locked On), 1 2, 2 3(Standard),
+      doc: 'Tracking Persistence Lvl (CAR Train) [Focus > Subject Recognition]: 0 1(Not Locked On), 1 2, 2 3(Standard),
         3 4, 4 5(Locked On). live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x119f:
       id: recognition_sensitivity_119f
-      doc: 'Recognition Sensitivity (CAR Train) [Setup > Setup Option]: 0 1(Low), 1 2, 2 3(Standard), 3 4, 4 5(High).
-        live settings; 1 draft setting(s) (not yet proved on the camera).'
+      doc: 'Recognition Sensitivity (CAR Train) [Focus > Subject Recognition]: 0 1(Low), 1 2, 2 3(Standard), 3 4,
+        4 5(High). live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x11a1:
       id: tracking_shift_range_11a1
-      doc: 'Tracking Shift Range (Plane) [Setup > Setup Option]: 0 1(Narrow), 1 2, 2 3(Standard), 3 4, 4 5(Wide).
-        live settings; 1 draft setting(s) (not yet proved on the camera).'
+      doc: 'Tracking Shift Range (Plane) [Focus > Subject Recognition]: 0 1(Narrow), 1 2, 2 3(Standard), 3 4, 4
+        5(Wide). live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x11a3:
       id: tracking_persistence_lvl_11a3
-      doc: 'Tracking Persistence Lvl (Plane) [Setup > Setup Option]: 0 1(Not Locked On), 1 2, 2 3(Standard), 3 4,
-        4 5(Locked On). live settings; 1 draft setting(s) (not yet proved on the camera).'
+      doc: 'Tracking Persistence Lvl (Plane) [Focus > Subject Recognition]: 0 1(Not Locked On), 1 2, 2 3(Standard),
+        3 4, 4 5(Locked On). live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x11a5:
       id: recognition_sensitivity_11a5
-      doc: 'Recognition Sensitivity (Plane) [Setup > Setup Option]: 0 1(Low), 1 2, 2 3(Standard), 3 4, 4 5(High).
-        live settings; 1 draft setting(s) (not yet proved on the camera).'
+      doc: 'Recognition Sensitivity (Plane) [Focus > Subject Recognition]: 0 1(Low), 1 2, 2 3(Standard), 3 4, 4
+        5(High). live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x11a8:
       id: exposure_index_11a8
       doc: Exposure Index [Setup > Still Shooting / Exposure / Media]. live settings; 1 draft setting(s) (not yet
@@ -6230,9 +6230,8 @@ enums:
       doc: 'Step Crop Shooting [Setup > Still Shooting / Exposure / Media]: 0 35mm(Off), 1 50mm, 2 70mm. live settings;
         1 draft setting(s) (not yet proved on the camera).'
     0x1a34:
-      id: xavcs_file_name_reel_number
-      doc: Xavcs File Name Reel Number [Setup > Still Shooting / Exposure / Media]. live settings; 1 draft setting(s)
-        (not yet proved on the camera).
+      id: reel_number
+      doc: Reel Number [Shooting > File]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x1a41:
       id: shooting_for_hdr
       doc: 'Shooting for HDR [Setup > Still Shooting / Exposure / Media]: 0 On, 1 Off. live settings; 1 draft setting(s)
@@ -6663,3 +6662,4 @@ enums:
   separate_magnification_x2_0: 0x15c5
   separate_magnification_x2_5: 0x15c6
   separate_magnification_x3_0: 0x1a09
+  xavcs_file_name_reel_number: 0x1a34

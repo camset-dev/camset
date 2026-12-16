@@ -2184,9 +2184,11 @@ def test_the_status_bar_version_opens_settings_on_about_and_its_changes(tmp_path
 
 
 @needs_node
-def test_welcome_opens_samples_window_instead_of_inline_wall(tmp_path):
-    """The welcome screen omits the inline multi-camera chip wall; clicking Explore a sample opens the Sample cameras
-    modal grouped into Verified and Draft, and opening one closes the modal and requests that sample."""
+def test_welcome_toggles_inline_samples_beside_recent_files(tmp_path):
+    """The welcome screen omits the sample list initially; clicking Explore a sample toggles the inline Sample
+    cameras link column below the cards (to the right of Recent files inside .welcome-lower, styled like Recent files
+    without modal tables/buttons) instead of opening #samples, supports Escape and repeated-click collapsing, and
+    requests the chosen sample."""
     got = run(tmp_path, """
 (async () => {
   const calls = [];
@@ -2194,44 +2196,106 @@ def test_welcome_opens_samples_window_instead_of_inline_wall(tmp_path):
   refresh = async () => {};
   state = {
     ...state,
+    file: null,
+    ftp: null,
+    compare: null,
     sample: true,
+    recent: [{ name: "CAMSET01.DAT", path: "/cards/CAMSET01.DAT" }],
     samples: [
       { model: "ILCE-1M2", model_words: "ILCE-1M2 · α1 II", firmware: "4.00", draft: false },
       { model: "ILCE-7M4", model_words: "ILCE-7M4 · α7 IV", firmware: "6.02", draft: true },
     ],
   };
-  const w = welcome();
-  const welcomeText = w.textContent;
+  $("login").hidden = true;
+  $("app").hidden = false;
+  $("code").blur();
+  xp.welcomeSamples = false;
+  maybeDraw();
+  const w = $("content").children[0];
+  const initialText = w.textContent;
   const exploreBtn = w.querySelectorAll("button.card").find((b) => b.textContent.includes("Explore a sample"));
+  const initialExpanded = exploreBtn.getAttribute("aria-expanded");
+
   exploreBtn.click();
-  const box = $("samples");
-  const modal = {
-    open: xp.windows.samples,
-    hidden: box.hidden,
-    title: box.querySelector(".title > span").textContent,
-    text: box.textContent,
-    buttons: box.querySelectorAll(".wbody button.small").map((b) => b.getAttribute("aria-label")),
+  const lower = w.querySelector(".welcome-lower");
+  const panel = w.querySelector(".welcome-samples");
+  const opened = {
+    modalOpen: xp.windows.samples,
+    modalHidden: $("samples").hidden,
+    flag: xp.welcomeSamples,
+    expanded: exploreBtn.getAttribute("aria-expanded"),
+    cardOn: exploreBtn.classList.contains("on"),
+    lowerHidden: lower.hidden,
+    lowerCols: lower.children.map((c) => c.className),
+    title: panel.querySelector(".strong").textContent,
+    tiers: panel.querySelectorAll(".small.weak").map((n) => n.textContent),
+    links: panel.querySelectorAll("a").map((a) => a.textContent),
+    tables: panel.querySelectorAll("table").length,
+    buttons: panel.querySelectorAll("button").length,
   };
-  const draftBtn = box.querySelectorAll("button.small").find((b) => b.getAttribute("aria-label") === "Open ILCE-7M4 · α7 IV (fw 6.02)");
-  draftBtn.click();
+
+  exploreBtn.click();
+  const afterSecondClick = {
+    flag: xp.welcomeSamples,
+    expanded: exploreBtn.getAttribute("aria-expanded"),
+    hasPanel: !!w.querySelector(".welcome-samples"),
+    lowerCols: lower.children.map((c) => c.className),
+  };
+
+  exploreBtn.click();
+  exploreBtn.focus();
+  const esc = { key: "Escape", shiftKey: false, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+  for (const f of document.listeners.keydown) f(esc);
+  const afterEsc = {
+    flag: xp.welcomeSamples,
+    hasPanel: !!$("content").querySelector(".welcome-samples"),
+  };
+
+  $("b-samples").click();
+  const afterToolbarOpen = {
+    flag: xp.welcomeSamples,
+    modalOpen: xp.windows.samples,
+    hasPanel: !!$("content").querySelector(".welcome-samples"),
+  };
+
+  const draftLink = $("content").querySelectorAll(".welcome-samples a")
+    .find((a) => a.textContent === "ILCE-7M4 · α7 IV (fw 6.02)");
+  draftLink.click();
   await tick();
   console.log(JSON.stringify({
-    welcomeText,
-    modal,
-    afterOpen: xp.windows.samples,
+    initialText,
+    initialExpanded,
+    opened,
+    afterSecondClick,
+    afterEsc,
+    afterToolbarOpen,
+    afterOpen: { flag: xp.welcomeSamples, modalOpen: xp.windows.samples },
     calls,
   }));
 })();
 """)
-    assert "Explore a sample camera" not in got["welcomeText"] and "Draft (view-only):" not in got["welcomeText"], got["welcomeText"]
-    assert got["modal"]["open"] is True and got["modal"]["hidden"] is False
-    assert got["modal"]["title"] == "Sample cameras"
-    assert "Verified (1)" in got["modal"]["text"] and "Draft — view-only (1)" in got["modal"]["text"]
-    assert got["modal"]["buttons"] == [
-        "Open ILCE-1M2 · α1 II (fw 4.00)",
-        "Open ILCE-7M4 · α7 IV (fw 6.02)",
-    ]
-    assert got["afterOpen"] is False
+    assert "Recent files" in got["initialText"] and "CAMSET01.DAT" in got["initialText"], got["initialText"]
+    assert "Sample cameras" not in got["initialText"] and "Draft — view-only" not in got["initialText"], got["initialText"]
+    assert got["initialExpanded"] == "false"
+
+    assert got["opened"]["modalOpen"] is False and got["opened"]["modalHidden"] is True
+    assert got["opened"]["flag"] is True and got["opened"]["expanded"] == "true" and got["opened"]["cardOn"] is True
+    assert got["opened"]["lowerHidden"] is False
+    assert got["opened"]["lowerCols"] == ["welcome-recent", "welcome-samples"]
+    assert got["opened"]["title"] == "Sample cameras"
+    assert got["opened"]["tiers"] == ["Verified", "Draft — view-only"]
+    assert got["opened"]["links"] == ["ILCE-1M2 · α1 II (fw 4.00)", "ILCE-7M4 · α7 IV (fw 6.02)"]
+    assert got["opened"]["tables"] == 0 and got["opened"]["buttons"] == 0
+
+    assert got["afterSecondClick"] == {
+        "flag": False,
+        "expanded": "false",
+        "hasPanel": False,
+        "lowerCols": ["welcome-recent"],
+    }
+    assert got["afterEsc"] == {"flag": False, "hasPanel": False}
+    assert got["afterToolbarOpen"] == {"flag": True, "modalOpen": False, "hasPanel": True}
+    assert got["afterOpen"] == {"flag": False, "modalOpen": False}
     assert got["calls"] == [["sample", {"model": "ILCE-7M4", "firmware": "6.02"}]]
 
 
@@ -3582,8 +3646,11 @@ const fnTabBtns = $("content").querySelectorAll(".fn-tabs button.sel").map((b) =
 fnTabBtns.length && $("content").querySelectorAll(".fn-tabs button.sel")[1].click();
 const movieTileText = $("content").querySelector(".fn-grid .fn-tile")?.textContent || "";
 
-const ckZones = $("content").querySelectorAll(".ck-zone-title").map((z) => z.textContent);
+const ckDiagrams = $("content").querySelectorAll(".ck-diagram").length;
+const ckSurfs = $("content").querySelectorAll(".ck-surfaces button.sel").map((b) => b.textContent);
 const hasExtraSep = !!$("content").querySelector('[data-key="k:sep_m"]');
+const ckListBefore = $("content").querySelectorAll(".ck-list .ck-list-row").length;
+const ckTags = $("content").querySelectorAll(".ck-list .ck-surf-tag").map((s) => s.textContent);
 const surfBtn = $("content").querySelectorAll(".ck-surfaces button.sel").find((b) => b.textContent.startsWith("Lens"));
 surfBtn.click();
 const filteredListCount = $("content").querySelectorAll(".ck-list .ck-list-row").length;
@@ -3605,7 +3672,7 @@ sent.length = 0;
   const setCall = sent.find(([u]) => u === "set");
   const pickerClosedAfterClick = !document.querySelector(".func-picker");
   console.log(JSON.stringify({
-    fnTileCount, fnTabBtns, movieTileText, ckZones, hasExtraSep, filteredListCount,
+    fnTileCount, fnTabBtns, movieTileText, ckDiagrams, ckSurfs, ckListBefore, ckTags, hasExtraSep, filteredListCount,
     pickerCatsCount: pickerCats.length, expCount, searchMatched,
     setKey: setCall && setCall[1] && setCall[1].key,
     setVal: setCall && setCall[1] && setCall[1].value,
@@ -3616,7 +3683,10 @@ sent.length = 0;
     assert got["fnTileCount"] == 12
     assert got["fnTabBtns"] == ["Still", "Movie"]
     assert "Focus Option 1" in got["movieTileText"]
-    assert got["ckZones"] == ["Top Plate", "Rear Body", "Multi-Selector / D-Pad", "Lens Controls"]
+    assert got["ckDiagrams"] == 0
+    assert got["ckSurfs"] == ["All (6)", "Rear (3)", "D-Pad (2)", "Lens (1)"]
+    assert got["ckListBefore"] == 6
+    assert got["ckTags"] == ["Rear", "Rear", "Rear", "D-Pad", "D-Pad", "Lens"]
     assert got["hasExtraSep"] is True
     assert got["filteredListCount"] == 1
     assert got["pickerCatsCount"] == 4
@@ -4954,13 +5024,942 @@ console.log(JSON.stringify({ ftpNavVisible, verDetailShown, ftpPageOpened, folde
     assert "(A1, M0.5)" in got["wbBadge"]
 
 
+@needs_node
+def test_custom_hold_companion_and_bracket_rows_attach_inline(tmp_path):
+    """Reg. Custom Shoot Set attaches ISO AUTO Min/Max, Spot size, and Cont./Single/WB/DRO Bracket sub-rows
+    inline under ISO, Metering Mode, and Drive Mode instead of rendering .hold-extra or bracket sub-headings."""
+    got = run(tmp_path, """
+state.targets = [[0, "Live settings"]];
+state.prefs = { ...state.prefs, expert: false, expert_hidden_settings: false };
+view.mode = "edit"; view.page = "tab"; view.tab = "Shooting"; view.target = 0; view.only = false;
+xp.rowFolds.clear();
+xp.holdSubOpen.clear();
+
+sent.length = 0;
+let currentDom = null;
+const drawIt = () => { currentDom = drawGroups([grp], "tab:Shooting", false)[0]; };
+redraw = () => drawIt();
+
+const mkReg = (key, name, val = 0) => row(key, name, {
+  kind: "choice", editable: true, value: val, label: val === 0 ? "Registered" : "Not registered",
+  options: [[0, "Registered"], [1, "Not registered"]],
+});
+const grp = {
+  name: "Shooting Mode", tab: "Shooting", color: "#ca0c35", clean_mode: true,
+  rows: [
+    mkReg("k:h1_iso_reg", "ISO: registered", 0),
+    row("k:h1_iso", "ISO", { kind: "choice", editable: true, value: 0, label: "AUTO", options: [[0, "AUTO"], [5, "ISO 100"]] }),
+    mkReg("k:h1_met_reg", "Metering Mode: registered", 0),
+    row("k:h1_met", "Metering Mode", { kind: "choice", editable: true, value: 0, label: "Multi", options: [[0, "Multi"], [2, "Spot"]] }),
+    mkReg("k:h1_drv_reg", "Drive Mode: registered", 0),
+    row("k:h1_drv", "Drive Mode", { kind: "choice", editable: true, value: 5, label: "Cont. Bracket", options: [[0, "Single Shooting"], [5, "Cont. Bracket"]] }),
+    mkReg("k:h2_iso_reg", "ISO: registered", 1),
+    row("k:h2_iso", "ISO", { kind: "choice", editable: true, value: 5, label: "ISO 100", options: [[0, "AUTO"], [5, "ISO 100"]] }),
+    mkReg("k:h2_met_reg", "Metering Mode: registered", 1),
+    row("k:h2_met", "Metering Mode", { kind: "choice", editable: true, value: 0, label: "Multi", options: [[0, "Multi"], [2, "Spot"]] }),
+    mkReg("k:h2_drv_reg", "Drive Mode: registered", 1),
+    row("k:h2_drv", "Drive Mode", { kind: "choice", editable: true, value: 0, label: "Single Shooting", options: [[0, "Single Shooting"], [5, "Cont. Bracket"]] }),
+    row("global:0x0c05", "Recall Custom hold: ISO AUTO Minimum", {
+      kind: "slots", editable: true, options: [[4, "ISO 100", true, ""], [7, "ISO 200", true, ""]],
+      slots: [
+        { index: 0, label: "Custom hold 1", value: 4, value_label: "ISO 100", original: 4, original_label: "ISO 100", changed: false },
+        { index: 1, label: "Custom hold 2", value: 7, value_label: "ISO 200", original: 7, original_label: "ISO 200", changed: false },
+      ],
+    }),
+    row("global:0x0c15", "Recall Custom hold: Spot size", {
+      kind: "slots", editable: true, options: [[0, "Standard", true, ""], [1, "Large", true, ""]],
+      slots: [
+        { index: 0, label: "Custom hold 1", value: 0, value_label: "Standard", original: 0, original_label: "Standard", changed: false },
+        { index: 1, label: "Custom hold 2", value: 1, value_label: "Large", original: 1, original_label: "Large", changed: false },
+      ],
+    }),
+    row("global:0x0e80", "Recall Custom hold: Cont. Bracket setting", {
+      kind: "slots", editable: true, options: [[2, "0.3 EV 3 Img.", true, ""], [3, "0.3 EV 5 Img.", true, ""]],
+      slots: [
+        { index: 0, label: "Custom hold 1", value: 2, value_label: "0.3 EV 3 Img.", original: 2, original_label: "0.3 EV 3 Img.", changed: false },
+        { index: 1, label: "Custom hold 2", value: 3, value_label: "0.3 EV 5 Img.", original: 3, original_label: "0.3 EV 5 Img.", changed: false },
+      ],
+    }),
+    row("global:0x0e90", "Recall Custom hold: Bracket Order", {
+      kind: "slots", editable: true, options: [[0, "0→-→+", true, ""], [1, "-→0→+", true, ""]],
+      slots: [
+        { index: 0, label: "Custom hold 1", value: 0, value_label: "0→-→+", original: 0, original_label: "0→-→+", changed: false },
+        { index: 1, label: "Custom hold 2", value: 1, value_label: "-→0→+", original: 1, original_label: "-→0→+", changed: false },
+      ],
+    }),
+  ],
+  layout: [
+    { head: "Reg. Custom Shoot Set", depth: 0, path: ["Reg. Custom Shoot Set"], at: [32] },
+    { head: "Recall Custom hold 1", depth: 1, path: ["Reg. Custom Shoot Set", "Recall Custom hold 1"] },
+    { key: "k:h1_iso_reg", depth: 2 }, { key: "k:h1_iso", depth: 2 },
+    { key: "global:0x0c05", depth: 2 }, { key: "global:0x0c15", depth: 2 },
+    { key: "k:h1_met_reg", depth: 2 }, { key: "k:h1_met", depth: 2 },
+    { key: "k:h1_drv_reg", depth: 2 }, { key: "k:h1_drv", depth: 2 },
+    { head: "Recall Custom hold 2", depth: 1, path: ["Reg. Custom Shoot Set", "Recall Custom hold 2"] },
+    { key: "k:h2_iso_reg", depth: 2 }, { key: "k:h2_iso", depth: 2 },
+    { key: "k:h2_met_reg", depth: 2 }, { key: "k:h2_met", depth: 2 },
+    { key: "k:h2_drv_reg", depth: 2 }, { key: "k:h2_drv", depth: 2 },
+    { head: "Recall Custom hold (Drive Mode: Cont./Single Bracket)", depth: 1, path: ["Reg. Custom Shoot Set", "Recall Custom hold (Drive Mode: Cont./Single Bracket)"] },
+    { key: "global:0x0e80", depth: 2 },
+    { head: "Recall Custom hold (Drive Mode: Bracket)", depth: 1, path: ["Reg. Custom Shoot Set", "Recall Custom hold (Drive Mode: Bracket)"] },
+    { key: "global:0x0e90", depth: 2 },
+  ],
+};
+
+drawIt();
+const hasExtraBefore = !!currentDom.querySelector(".hold-extra");
+const hasBracketHeadBefore = currentDom.querySelectorAll(".rowhead").some((h) => h.textContent.includes("Drive Mode:"));
+const subNamesInitial = currentDom.querySelectorAll("tr.hold-sub-row td.hold-sub-name").map((td) => td.textContent);
+
+// Toggle Metering Mode sub-row open to reveal Spot size
+const metBtn = currentDom.querySelectorAll("button.hold-parent-btn").find((b) => b.textContent.includes("Metering Mode"));
+metBtn.click();
+const subNamesAfterToggle = currentDom.querySelectorAll("tr.hold-sub-row td.hold-sub-name").map((td) => td.textContent);
+
+// Edit Cont. Bracket inline in Hold 1 -> dispatches indexed set for global:0x0e80 index 0
+const brkSelect = currentDom.querySelectorAll("select").find((s) => s.getAttribute("aria-label") === "Recall Custom hold 1: Cont. Bracket");
+brkSelect.value = "3";
+brkSelect.dispatchEvent({ type: "change" });
+
+console.log(JSON.stringify({ hasExtraBefore, hasBracketHeadBefore, subNamesInitial, subNamesAfterToggle, sent }));
+""")
+    assert got["hasExtraBefore"] is False
+    assert got["hasBracketHeadBefore"] is False
+    assert got["subNamesInitial"] == ["↳ ISO AUTO Min", "↳ Cont. Bracket", "↳ Bracket Order"]
+    assert "↳ Spot size" in got["subNamesAfterToggle"]
+    assert got["sent"] == [["set", {"target": 0, "key": "global:0x0e80", "index": 0, "value": 3}]]
 
 
+@needs_node
+def test_keyboard_fold_varshutter_wb_pfz_focus_and_dial_wheel_panels(tmp_path) -> None:
+    got = run(tmp_path, r"""
+state.prefs = { ...state.prefs, expert: false, expert_hidden_settings: false };
+view.mode = "edit";
+view.page = "tab";
+view.tab = "Focus";
+view.only = false;
+xp.rowFolds.clear();
+xp.screenOpen.clear();
+sent.length = 0;
+
+const bigOpts = Array.from({ length: 12 }, (_, i) => [i, `Dial Fn ${i}`, true, null]);
+
+// 1. Var. Shutter Set. camera-only drawer
+const noRec = noRecordRow({ no_record: "Var. Shutter Set.", depth: 1 });
+noRec.querySelector(".name").click();
+const varShutterText = noRec.querySelector(".detail").textContent;
+
+// 2. Fixed-card WB Fine-Tune Grid
+const wbMain = row("k:wb", "White Balance", {
+  kind: "choice", editable: true, value: 0, label: "Auto",
+  options: [[0, "Auto"]],
+  subs: {
+    now: "Auto",
+    edited: 0,
+    options: ["Auto"],
+    rows: [
+      row("k:wb_ab", "White Balance: Auto A-B", { option: "Auto", kind: "range", editable: true, lo: -7000, hi: 7000, step: 500, value: 1000, label: "A1" }),
+      row("k:wb_gm", "White Balance: Auto G-M", { option: "Auto", kind: "range", editable: true, lo: -7000, hi: 7000, step: 250, value: -500, label: "M2" }),
+    ],
+  },
+});
+xp.detail.add("k:wb");
+const wbDom = drawRow(wbMain);
+const wbTitle = wbDom.querySelector(".wb-pad-title")?.textContent || "";
+const wbCoords = wbDom.querySelector(".wb-pad-coords")?.textContent || "";
+
+// 3. Own-row ArrowRight/ArrowLeft folding + Preset Focus/Zoom + Focus Area Limit + Focus Area orientation grid
+const drvFid = JSON.stringify(["Focus", "Focus Area", "own:Drive Mode"]);
+xp.rowFolds.add(drvFid);
+const faId = JSON.stringify(["Focus", "Focus Area", "k:fa"]);
+xp.screenOpen.add(faId);
+const orientMeta = [
+  { name: "Focus Area", h: "Wide", up: "Spot: M", down: "Spot: L", h_key: "k:fa_h", up_key: "k:fa_u", down_key: "k:fa_d", current: true },
+];
+const focusGrp = {
+  name: "Focus Area", color: "#a56", clean_mode: true,
+  rows: [
+    row("k:drv", "Drive Mode", { kind: "choice", editable: true, value: 1, label: "Single", options: [[1, "Single"], [2, "Cont."]] }),
+    row("k:drv_sub", "Self-timer Type", { kind: "choice", editable: true, value: 1, label: "Off", options: [[1, "Off"], [2, "On"]] }),
+    row("k:fa", "Focus Area", { kind: "choice", editable: true, value: 1, label: "Wide", options: [[1, "Wide"], [2, "Spot"]], orientations: orientMeta, switch_vh_note: "Switch V/H AF Area is Area + AF Pt" }),
+    row("k:fa_h", "Focus Area (horizontal)", { kind: "choice", editable: true, value: 1, label: "Wide", options: [[1, "Wide"], [2, "Spot: M"]] }),
+    row("k:fa_u", "Focus Area (vertical, grip up)", { kind: "choice", editable: true, value: 2, label: "Spot: M", options: [[1, "Wide"], [2, "Spot: M"]] }),
+    row("k:fa_d", "Focus Area (vertical, grip down)", { kind: "choice", editable: true, value: 1, label: "Wide", options: [[1, "Wide"], [2, "Spot: L"]] }),
+    row("k:fal_1", "Focus Area Limit: Wide", { kind: "choice", editable: true, value: 1, label: "Allow", options: [[1, "Allow", true, null], [0, "Restrict", true, null]] }),
+    row("k:fal_2", "Focus Area Limit: Zone", { kind: "choice", editable: true, value: 1, label: "Allow", options: [[1, "Allow", true, null], [0, "Restrict", true, null]] }),
+    row("k:fal_3", "Focus Area Limit: Spot", { kind: "choice", editable: true, value: 1, label: "Allow", options: [[1, "Allow", true, null], [0, "Restrict", true, null]] }),
+    row("k:fal_4", "Focus Area Limit: Tracking: Wide", { kind: "choice", editable: true, value: 0, label: "Restrict", options: [[0, "Restrict", true, null], [1, "Allow", true, null]] }),
+    row("k:pfz", "Preset Focus/Zoom", {
+      kind: "fixed", editable: false, label: "Preset 1",
+      preset_slots: Array.from({ length: 6 }, (_, i) => ({
+        slot: i + 1, registered: i === 0, status: i === 0 ? "Registered" : "Empty",
+        lens: i === 0 ? "FE 50mm" : "—", serial: "—", focal_length: i === 0 ? "50mm" : "—", focus_pos: "—", zoom_pos: "—",
+      })),
+    }),
+  ],
+  layout: [
+    { key: "k:drv", depth: 0, fold_id: "own:Drive Mode" },
+    { key: "k:drv_sub", depth: 1 },
+    { screen: "k:fa", depth: 0, panes: [{ label: "Standard", rows: ["k:fa_h", "k:fa_u", "k:fa_d"] }], also: [], also_words: "Saved" },
+    { head: "Focus Area Limit", depth: 0, path: ["Focus Area Limit"], at: [1] },
+    { key: "k:fal_1", depth: 1 }, { key: "k:fal_2", depth: 1 }, { key: "k:fal_3", depth: 1 }, { key: "k:fal_4", depth: 1 },
+    { head: "Preset Focus/Zoom", depth: 0, path: ["Preset Focus/Zoom"], at: [2] },
+    { key: "k:pfz", depth: 1 },
+  ],
+};
+$("content").replaceChildren(...drawGroups([focusGrp], "Focus", true));
+const grpBody = $("content").querySelector("details.grp > .grid");
+const drvRow = grpBody.querySelector('[data-key="k:drv"]');
+const drvName = drvRow.querySelector(".name");
+const foldedBeforeRight = drvRow.classList.contains("folded");
+grpBody.dispatchEvent({ type: "keydown", key: "ArrowRight", target: drvName });
+const foldedAfterRight = grpBody.querySelector('[data-key="k:drv"]').classList.contains("folded");
+grpBody.dispatchEvent({ type: "keydown", key: "ArrowLeft", target: drvName });
+const foldedAfterLeft = grpBody.querySelector('[data-key="k:drv"]').classList.contains("folded");
+
+const orientSelects = $("content").querySelectorAll(".af-orient-inline select").length;
+const pfzRows = $("content").querySelectorAll(".pfz-wrap tbody tr").length;
+const falCols = $("content").querySelectorAll(".fal-col .strong").map((e) => e.textContent);
+const falSummary = $("content").querySelectorAll(".head-summary").map((e) => e.textContent);
+
+// 4. Dial Customize: Dial/Wheel + My Dial grid + Cross-Mode comparison normalizing ", movie)"
+const mkDial = (k, n, v = 0) => row(k, n, { kind: "choice", editable: true, value: v, options: bigOpts, label: bigOpts[v][1] });
+const dialGrp = {
+  name: "Dial Customize", color: "#58a", clean_mode: true,
+  rows: [
+    row("k:sep_s", "Separate M mode and other modes", { kind: "choice", editable: true, value: 1, label: "On", options: [[0, "Off", true, null], [1, "On", true, null]] }),
+    mkDial("k:s_fd_m", "Dial/Wheel (Still): Front Dial (M mode)", 1),
+    mkDial("k:s_fd_o", "Dial/Wheel (Still): Front Dial (other modes)", 2),
+    mkDial("k:s_rl_m", "Dial/Wheel (Still): Rear Dial L (M mode)", 3),
+    mkDial("k:s_rl_o", "Dial/Wheel (Still): Rear Dial L (other modes)", 4),
+    row("k:sep_m", "Separate M mode and other modes", { kind: "choice", editable: true, value: 0, label: "Off", options: [[0, "Off", true, null], [1, "On", true, null]] }),
+    mkDial("k:m_fd_m", "Dial/Wheel (Movie): Front Dial (M mode, movie)", 1),
+    mkDial("k:m_fd_o", "Dial/Wheel (Movie): Front Dial (other modes, movie)", 2),
+    mkDial("k:m_rl_m", "Dial/Wheel (Movie): Rear Dial L (M mode, movie)", 5),
+    mkDial("k:m_rl_o", "Dial/Wheel (Movie): Rear Dial L (other modes, movie)", 4),
+    mkDial("k:md1_f", "My Dial 1: Front Dial", 1),
+    mkDial("k:md2_f", "My Dial 2: Front Dial", 2),
+    mkDial("k:md3_f", "My Dial 3: Front Dial", 3),
+    mkDial("k:md1_r", "My Dial 1: Rear Dial L", 4),
+    mkDial("k:md2_r", "My Dial 2: Rear Dial L", 5),
+    mkDial("k:md3_r", "My Dial 3: Rear Dial L", 6),
+  ],
+  layout: [
+    { head: "Custom Key/Dial Set. (Still)", depth: 0, path: ["Custom Key/Dial Set. (Still)"], at: [0] },
+    { key: "k:sep_s", depth: 1 },
+    { key: "k:s_fd_m", depth: 1 }, { key: "k:s_fd_o", depth: 1 },
+    { key: "k:s_rl_m", depth: 1 }, { key: "k:s_rl_o", depth: 1 },
+    { head: "Custom Key/Dial Set. (Movie)", depth: 0, path: ["Custom Key/Dial Set. (Movie)"], at: [1] },
+    { key: "k:sep_m", depth: 1 },
+    { key: "k:m_fd_m", depth: 1 }, { key: "k:m_fd_o", depth: 1 },
+    { key: "k:m_rl_m", depth: 1 }, { key: "k:m_rl_o", depth: 1 },
+    { head: "My Dial Settings", depth: 0, path: ["My Dial Settings"], at: [2] },
+    { key: "k:md1_f", depth: 1 }, { key: "k:md2_f", depth: 1 }, { key: "k:md3_f", depth: 1 },
+    { key: "k:md1_r", depth: 1 }, { key: "k:md2_r", depth: 1 }, { key: "k:md3_r", depth: 1 },
+  ],
+};
+$("content").replaceChildren(...drawGroups([dialGrp], "Setup", true));
+const dialTblRows = $("content").querySelectorAll(".dial-wheel-tbl tbody tr").length;
+const myDialRows = $("content").querySelectorAll(".mydial-tbl tbody tr").length;
+const crossCompareText = $("content").querySelectorAll(".ck-mode-bar button.sel")[1]?.textContent || "";
+
+console.log(JSON.stringify({
+  varShutterText, wbTitle, wbCoords,
+  foldedBeforeRight, foldedAfterRight, foldedAfterLeft,
+  orientSelects, pfzRows, falCols, falSummary,
+  dialTblRows, myDialRows, crossCompareText,
+}));
+""")
+    assert "not saved in CAMSET*.DAT" in got["varShutterText"]
+    assert got["wbTitle"] == "For Auto: White Balance Fine-Tune Grid"
+    assert got["wbCoords"] == "(A1, M0.5)"
+    assert got["foldedBeforeRight"] is True
+    assert got["foldedAfterRight"] is False
+    assert got["foldedAfterLeft"] is True
+    assert got["orientSelects"] == 3
+    assert got["pfzRows"] == 6
+    assert got["falCols"] == ["Standard AF Areas", "Tracking AF Areas"]
+    assert "3 of 4 allowed" in got["falSummary"]
+    assert "1 of 6 registered" in got["falSummary"]
+    assert got["dialTblRows"] == 4
+    assert got["myDialRows"] == 2
+    assert got["crossCompareText"] == "Compare across modes (1 differ)"
 
 
+@needs_node
+def test_white_balance_custom_1_3_fine_tune_grid_js(tmp_path) -> None:
+    got = run(tmp_path, r"""
+(async () => {
+  state.prefs = { ...state.prefs, expert: false, expert_hidden_settings: false };
+  view.mode = "edit";
+  view.page = "tab";
+  view.tab = "Shoot";
+  view.only = false;
+
+  // 1. Live settings (target 0): Custom 1 has only G-M in Section 0
+  view.target = 0;
+  sent.length = 0;
+  xp.detail.clear();
+  xp.detail.add("k:wb_c1");
+  const wbLive = row("k:wb_c1", "White Balance", {
+    kind: "choice", editable: true, value: 13, label: "Custom 1",
+    options: [[13, "Custom 1"]],
+    subs: {
+      now: "Custom 1",
+      edited: 0,
+      options: ["Custom 1"],
+      rows: [
+        row("global:0x1006", "WB fine-tune G-M (Custom 1)", {
+          option: "Custom 1", kind: "choice", editable: true,
+          lo: -7000, hi: 7000, step: 250, value: 500, label: "G0.5",
+          options: [[-7000, "M7"], [500, "G0.5"], [7000, "G7"]],
+        }),
+      ],
+    },
+  });
+  const liveDom = drawRow(wbLive);
+  const liveTitle = liveDom.querySelector(".wb-pad-title")?.textContent || "";
+  const liveCoords = liveDom.querySelector(".wb-pad-coords")?.textContent || "";
+  const liveNote = liveDom.querySelector(".wb-pad-note")?.textContent || "";
+  const liveReset = liveDom.querySelectorAll(".wb-pad-toolbar button").find((b) => b.textContent === "Pos. Reset");
+  liveReset.click();
+  await tick();
+  const liveSent = sent.slice();
+
+  // 2. Memory slot (target 3): full 2D A-B + G-M grid with mirror_gm_key sync to global G-M
+  view.target = 3;
+  sent.length = 0;
+  const wbMem = row("k:wb_c1", "White Balance", {
+    kind: "choice", editable: true, value: 13, label: "Custom 1",
+    options: [[13, "Custom 1"]],
+    subs: {
+      now: "Custom 1",
+      edited: 0,
+      options: ["Custom 1"],
+      rows: [
+        row("set:0x0c65", "WB fine-tune A-B (Custom 1)", {
+          option: "Custom 1", kind: "range", editable: true,
+          lo: -7000, hi: 7000, step: 500, value: 1000, label: "A1",
+        }),
+        row("set:0x0c83", "WB fine-tune G-M (Custom 1)", {
+          option: "Custom 1", kind: "choice", editable: true,
+          lo: -7000, hi: 7000, step: 250, value: -500, label: "M0.5",
+          mirror_gm_key: "global:0x1006",
+          options: [[-7000, "M7"], [-500, "M0.5"], [7000, "G7"]],
+        }),
+      ],
+    },
+  });
+  const memDom = drawRow(wbMem);
+  const memTitle = memDom.querySelector(".wb-pad-title")?.textContent || "";
+  const memCoords = memDom.querySelector(".wb-pad-coords")?.textContent || "";
+  const memNote = memDom.querySelector(".wb-pad-note")?.textContent || "";
+  const memReset = memDom.querySelectorAll(".wb-pad-toolbar button").find((b) => b.textContent === "Pos. Reset");
+  memReset.click();
+  await tick();
+  await tick();
+  const memSent = sent.slice();
+
+  console.log(JSON.stringify({ liveTitle, liveCoords, liveNote, liveSent, memTitle, memCoords, memNote, memSent }));
+})();
+""")
+    assert got["liveTitle"] == "For Custom 1: White Balance Fine-Tune Grid"
+    assert got["liveCoords"] == "(A-B: body, G0.5)"
+    assert "Live CAMSET files save only G-M for Custom 1–3" in got["liveNote"]
+    assert got["liveSent"] == [["set", {"target": 0, "key": "global:0x1006", "value": 0}]]
+    assert got["memTitle"] == "For Custom 1: White Balance Fine-Tune Grid"
+    assert got["memCoords"] == "(A1, M0.5)"
+    assert got["memNote"] == ""
+    assert got["memSent"] == [
+        ["set", {"target": 3, "key": "set:0x0c65", "value": 0}],
+        ["set", {"target": 3, "key": "set:0x0c83", "value": 0}],
+        ["set", {"target": 3, "key": "global:0x1006", "value": 0}],
+    ]
 
 
+@needs_node
+def test_wave_a_checklists_disp_playback_filter_and_ctemp_js(tmp_path) -> None:
+    got = run(tmp_path, r"""
+state.prefs = { ...state.prefs, expert: false, expert_hidden_settings: false };
+view.mode = "edit";
+view.page = "tab";
+view.tab = "Setup";
+view.only = false;
+xp.rowFolds.clear();
+sent.length = 0;
 
+// 1. Focus Area Limit across all 3 definition label encodings (+ raw value suffix)
+const falCases = [
+  ["Allowed (ticked)", "Excluded"],
+  ["Ticked  [0]", "Not ticked  [1]"],
+  ["Not limited", "Limited"],
+];
+const falCounts = falCases.map(([onLbl, offLbl], idx) => {
+  const grp = {
+    name: `FAL ${idx}`, color: "#a56", clean_mode: true,
+    rows: [
+      row("k:f1", "Focus Area Limit: Wide", { kind: "choice", editable: true, value: 0, label: onLbl, options: [[0, onLbl, true, null], [1, offLbl, true, null]] }),
+      row("k:f2", "Focus Area Limit: Zone", { kind: "choice", editable: true, value: 0, label: onLbl, options: [[0, onLbl, true, null], [1, offLbl, true, null]] }),
+      row("k:f3", "Focus Area Limit: Spot", { kind: "choice", editable: true, value: 1, label: offLbl, options: [[0, onLbl, true, null], [1, offLbl, true, null]] }),
+      row("k:f4", "Focus Area Limit: Tracking: Wide", { kind: "choice", editable: true, value: 0, label: onLbl, options: [[0, onLbl, true, null], [1, offLbl, true, null]] }),
+    ],
+    layout: [
+      { head: "Focus Area Limit", depth: 0, path: ["Focus Area Limit"], at: [0] },
+      { key: "k:f1", depth: 1 }, { key: "k:f2", depth: 1 }, { key: "k:f3", depth: 1 }, { key: "k:f4", depth: 1 },
+    ],
+  };
+  $("content").replaceChildren(...drawGroups([grp], "Focus", true));
+  return $("content").querySelectorAll(".fal-grid input").length;
+});
+
+// 2. Drive Mode Limit + Different Set + DISP (Monitor with last-checked guard & inline TimeOut) + Rating Set + Playback Filter Condition
+const chk = (k, n, onV, onL, offV, offL, v) => row(k, n, { kind: "choice", editable: true, value: v, label: v === onV ? onL : offL, options: [[onV, onL, true, null], [offV, offL, true, null]] });
+const waveGrp = {
+  name: "Wave A", color: "#58a", clean_mode: true,
+  rows: [
+    chk("k:dml1", "Drive Mode Limit: Single Shooting", 0, "Allowed (ticked)", 1, "Excluded", 0),
+    chk("k:dml2", "Drive Mode Limit: Cont. Hi", 0, "Allowed (ticked)", 1, "Excluded", 0),
+    chk("k:dml3", "Drive Mode Limit: Self-timer", 0, "Allowed (ticked)", 1, "Excluded", 1),
+    chk("k:dml4", "Drive Mode Limit: Cont. Bracket", 0, "Allowed (ticked)", 1, "Excluded", 0),
+    chk("k:diff1", "Different Set for Still/Mv: Aperture", 1, "Ticked", 0, "Not ticked", 1),
+    chk("k:diff2", "Different Set for Still/Mv: Shutter Speed", 1, "Ticked", 0, "Not ticked", 0),
+    chk("k:diff3", "Different Set for Still/Mv: ISO", 1, "Ticked", 0, "Not ticked", 1),
+    chk("k:diff4", "Different Set for Still/Mv: White Balance", 1, "Ticked", 0, "Not ticked", 0),
+    chk("k:dm1", "Monitor: Display All Info.", 0, "Included in DISP cycle", 1, "Not included", 0),
+    chk("k:dm2", "Monitor: No Disp. Info.", 0, "Included in DISP cycle", 1, "Not included", 1),
+    row("k:dm2_to", "Monitor: No Disp. Info. exposure display", { kind: "choice", editable: true, value: 0, label: "On", options: [[0, "On", true, null], [1, "TimeOut", true, null]] }),
+    chk("k:dm3", "Monitor: Histogram", 0, "Included in DISP cycle", 1, "Not included", 1),
+    chk("k:rat1", "Rating Set(Custom Key): ★", 1, "Ticked", 0, "Not ticked", 1),
+    chk("k:rat2", "Rating Set(Custom Key): ★★", 1, "Ticked", 0, "Not ticked", 0),
+    chk("k:rat3", "Rating Set(Custom Key): ★★★", 1, "Ticked", 0, "Not ticked", 1),
+    chk("k:rat4", "Rating Set(Custom Key): ★★★★", 1, "Ticked", 0, "Not ticked", 0),
+    chk("k:rat5", "Rating Set(Custom Key): ★★★★★", 1, "Ticked", 0, "Not ticked", 0),
+  ],
+  layout: [
+    { head: "Drive Mode Limit", depth: 0, path: ["Drive Mode Limit"], at: [0] },
+    { key: "k:dml1", depth: 1 }, { key: "k:dml2", depth: 1 }, { key: "k:dml3", depth: 1 }, { key: "k:dml4", depth: 1 },
+    { head: "Different Set for Still/Mv", depth: 0, path: ["Different Set for Still/Mv"], at: [1] },
+    { key: "k:diff1", depth: 1 }, { key: "k:diff2", depth: 1 }, { key: "k:diff3", depth: 1 }, { key: "k:diff4", depth: 1 },
+    { head: "DISP (Screen Disp) Set", depth: 0, path: ["DISP (Screen Disp) Set"], at: [2] },
+    { head: "Monitor", depth: 1, path: ["DISP (Screen Disp) Set", "Monitor"], at: [2, 0] },
+    { key: "k:dm1", depth: 2 }, { key: "k:dm2", depth: 2 }, { key: "k:dm2_to", depth: 2 }, { key: "k:dm3", depth: 2 },
+    { head: "Rating Set(Custom Key)", depth: 0, path: ["Rating Set(Custom Key)"], at: [3] },
+    { key: "k:rat1", depth: 1 }, { key: "k:rat2", depth: 1 }, { key: "k:rat3", depth: 1 }, { key: "k:rat4", depth: 1 }, { key: "k:rat5", depth: 1 },
+  ],
+};
+$("content").replaceChildren(...drawGroups([waveGrp], "Setup", true));
+const summaries = $("content").querySelectorAll(".head-summary").map((e) => e.textContent);
+const dispInputs = $("content").querySelectorAll(".disp-wrap input");
+const dispGuardDisabled = !!(dispInputs[0] && dispInputs[0].checked && dispInputs[0].disabled && dispInputs[1] && !dispInputs[1].disabled);
+const dispInlineSelects = $("content").querySelectorAll(".disp-wrap select").length;
+const starPills = $("content").querySelectorAll(".star-wrap button.star-pill").length;
+
+// 3. Playback Filter Condition card (hides never-set & 4x100 raw array slots)
+const pfcGrp = {
+  name: "Playback Target", color: "#58a", clean_mode: true,
+  rows: [
+    chk("k:pf_db", "Playback Filter Condition: Date (box)", 1, "Ticked", 0, "Not ticked", 0),
+    row("k:pf_dn", "Playback Filter Condition: Date never set", { kind: "choice", editable: true, value: 1, label: "Never set", options: [[0, "Set once", true, null], [1, "Never set", true, null]] }),
+    row("k:pf_da", "Playback Filter Condition: Date", { kind: "slots", editable: true, label: "100 slots", slots: Array.from({ length: 100 }, (_, i) => ({ index: i, label: String(i), value: 0 })) }),
+    chk("k:pf_rb", "Playback Filter Condition: Rating (box)", 1, "Ticked", 0, "Not ticked", 1),
+    chk("k:pf_r1", "Playback Filter Condition: Rating ★ (box)", 1, "Ticked", 0, "Not ticked", 1),
+    chk("k:pf_r2", "Playback Filter Condition: Rating ★★ (box)", 1, "Ticked", 0, "Not ticked", 0),
+    chk("k:pf_pb", "Playback Filter Condition: Protect (box)", 1, "Ticked", 0, "Not ticked", 0),
+    row("k:pf_pv", "Playback Filter Condition: Protect", { kind: "choice", editable: true, value: 0, label: "Yes", options: [[0, "Yes", true, null], [1, "No", true, null]] }),
+  ],
+  layout: [
+    { head: "Playback Filter Condition", depth: 0, path: ["Playback Filter Condition"], at: [0] },
+    { key: "k:pf_db", depth: 1 }, { key: "k:pf_dn", depth: 1 }, { key: "k:pf_da", depth: 1 },
+    { key: "k:pf_rb", depth: 1 }, { key: "k:pf_r1", depth: 1 }, { key: "k:pf_r2", depth: 1 },
+    { key: "k:pf_pb", depth: 1 }, { key: "k:pf_pv", depth: 1 },
+  ],
+};
+$("content").replaceChildren(...drawGroups([pfcGrp], "Playback", true));
+const pfcSummary = $("content").querySelector(".head-summary")?.textContent || "";
+const pfcRowsCount = $("content").querySelectorAll("table.pfc-tbl tbody tr").length;
+const pfcStarPills = $("content").querySelectorAll("table.pfc-tbl button.star-pill").length;
+const pfcHasNeverSet = $("content").textContent.includes("never set");
+const pfcSlotInputs = $("content").querySelectorAll(".slot-list").length;
+
+// 4. C.Temp./Filter inline pill + Kelvin bar inside WB pad
+xp.detail.clear();
+xp.detail.add("k:wb_ct");
+const kelvinOpts = Array.from({ length: 75 }, (_, i) => [i, `${2500 + i * 100} K`, true, null]);
+const wbCt = row("k:wb_ct", "White Balance", {
+  kind: "choice", editable: true, value: 11, label: "C.Temp./Filter",
+  wb_ctemp_summary: "5500 K · A1, G0.5",
+  options: [[11, "C.Temp./Filter"]],
+  subs: {
+    now: "C.Temp./Filter",
+    edited: 0,
+    options: ["C.Temp./Filter"],
+    rows: [
+      row("global:0x0b91", "WB Color Temp. (C.Temp./Filter)", { option: "C.Temp./Filter", kind: "choice", editable: true, value: 30, label: "5500 K", options: kelvinOpts }),
+      row("global:0x0c63", "WB fine-tune A-B (C.Temp./Filter)", { option: "C.Temp./Filter", kind: "range", editable: true, lo: -7000, hi: 7000, step: 500, value: 1000, label: "A1" }),
+      row("global:0x0c81", "WB fine-tune G-M (C.Temp./Filter)", { option: "C.Temp./Filter", kind: "range", editable: true, lo: -7000, hi: 7000, step: 250, value: 500, label: "G0.5" }),
+    ],
+  },
+});
+const wbCtDom = drawRow(wbCt);
+const wbCtPill = wbCtDom.querySelector(".wb-ctemp-pill")?.textContent || "";
+const wbCtTitle = wbCtDom.querySelector(".wb-pad-coords")?.textContent || "";
+const hasKelvinSlider = !!wbCtDom.querySelector(".wb-kelvin-box input.wb-kelvin-range");
+
+console.log(JSON.stringify({
+  falCounts, summaries, dispGuardDisabled, dispInlineSelects, starPills,
+  pfcSummary, pfcRowsCount, pfcStarPills, pfcHasNeverSet, pfcSlotInputs,
+  wbCtPill, wbCtTitle, hasKelvinSlider,
+}));
+""")
+    assert got["falCounts"] == [4, 4, 4]
+    assert got["summaries"] == ["3 of 4 allowed", "2 of 4 separate", "1 of 3 screens", "2 of 5 active"]
+    assert got["dispGuardDisabled"] is True
+    assert got["dispInlineSelects"] == 1
+    assert got["starPills"] == 5
+    assert got["pfcSummary"] == "1 active"
+    assert got["pfcRowsCount"] == 3
+    assert got["pfcStarPills"] == 2
+    assert got["pfcHasNeverSet"] is False
+    assert got["pfcSlotInputs"] == 0
+    assert got["wbCtPill"] == "(5500 K · A1, G0.5)"
+    assert got["wbCtTitle"] == "5500 K · (A1, G0.5)"
+    assert got["hasKelvinSlider"] is True
+
+
+@needs_node
+def test_wave_b_memories_hud_gauges_image_quality_and_sq_speed_js(tmp_path) -> None:
+    got = run(tmp_path, r"""
+state.prefs = { ...state.prefs, expert: false, expert_hidden_settings: false };
+view.mode = "edit";
+view.page = "tab";
+view.tab = "Shoot";
+view.only = false;
+xp.rowFolds.clear();
+xp.iqAll.clear();
+xp.codecAll.clear();
+sent.length = 0;
+
+// 1. Memories HUD cards (mode box, 4-cell exposure strip, 2-col HUD grid)
+const memLive = {
+  section: 0, name: "Live", diff_count: 0, edited_count: 0,
+  items: [["Shoot Mode", "Aperture Priority", false, false]],
+  shoot_mode: { caption: "A", text: "Aperture Priority", differs: false, edited: false },
+  exposure: [
+    { caption: "Shutter", text: "1/500", differs: false, edited: false },
+    { caption: "Aperture", text: "F4.0", differs: false, edited: false },
+    { caption: "ISO", text: "Auto", differs: false, edited: false },
+    { caption: "EV", text: "0.0", differs: false, edited: false },
+  ],
+  hud: [
+    { caption: "Drive", text: "Single", differs: false, edited: false },
+    { caption: "WB", text: "Auto", differs: false, edited: false },
+  ],
+};
+const memSlot1 = {
+  section: 1, name: "M1", diff_count: 2, edited_count: 0,
+  items: [["Shoot Mode", "Manual Exposure", true, false]],
+  shoot_mode: { caption: "M", text: "Manual Exposure", differs: true, edited: false },
+  exposure: [
+    { caption: "Shutter", text: "1/250", differs: false, edited: false },
+    { caption: "Aperture", text: "F2.8", differs: false, edited: false },
+    { caption: "ISO", text: "100", differs: false, edited: false },
+    { caption: "EV", text: "0.0", differs: false, edited: false },
+  ],
+  hud: [
+    { caption: "Drive", text: "Cont. Hi+", differs: true, edited: false },
+    { caption: "WB", text: "Auto", differs: false, edited: false },
+  ],
+};
+$("content").replaceChildren(...drawMemories({
+  mode: "edit",
+  title: "Memories",
+  intro: "Memories",
+  editable: true,
+  dial: [[1, "M1"]],
+  others: [],
+  cols: [[1, "M1"]],
+  banks: [{ id: "dial", label: "M1-M3", active: true, sections: [1] }],
+  selected: 1,
+  live_summary: memLive,
+  summary: [memSlot1],
+  buttons: [],
+  groups: [],
+}));
+const memSlotCard = $("content").querySelector(".mem-card.slot");
+const memModeBox = memSlotCard?.querySelector(".mem-hud-hero .mem-mode-box")?.textContent || "";
+const memExpCells = memSlotCard?.querySelectorAll(".mem-exp-strip .mem-exp-cell").length || 0;
+const memHudCells = memSlotCard?.querySelectorAll(".mem-hud-grid .mem-hud-cell").length || 0;
+
+// 2. Bounded range gauge + % unit badge with single number input
+const kneeDom = drawRow(row("k:knee", "Knee Manual Set Point", {
+  kind: "range", editable: true, lo: 7500, hi: 10500, step: 250, value: 9500,
+  label: "95%", unit: "%", shown_as: { divide: 100, decimals: 0 },
+}));
+const kneeUnit = kneeDom.querySelector(".drag-unit")?.textContent || "";
+const hasKneeGauge = !!kneeDom.querySelector(".range-gauge .range-gauge-fill");
+const kneeInputs = kneeDom.querySelectorAll("input");
+const kneeInputCount = kneeInputs.length;
+const kneeInputType = kneeInputs[0]?.getAttribute("type") || "";
+
+// 3. Dual-card Image Quality Settings: Slot 1 -> Standard, Sort Recording -> Slot 1 / Slot 2
+const rmRow = (val, lbl) => row("k:rm", "Recording Media", {
+  kind: "choice", editable: true, value: val, label: lbl,
+  options: [[0, "Slot 1", true, null], [2, "Sort Recording", true, null]],
+});
+const makeIqGrp = (rmVal, rmLbl) => ({
+  name: "Image Quality/Rec", color: "#58a", clean_mode: true,
+  recording_media: rmRow(rmVal, rmLbl),
+  rows: [
+    row("k:ff0", "File Format (one slot)", { kind: "choice", editable: true, value: 0, label: "RAW & JPEG", options: [[0, "RAW & JPEG", true, null]] }),
+    row("k:ff1", "File Format (Slot 1)", { kind: "choice", editable: true, value: 0, label: "RAW", options: [[0, "RAW", true, null]] }),
+    row("k:ff2", "File Format (Slot 2)", { kind: "choice", editable: true, value: 0, label: "JPEG", options: [[0, "JPEG", true, null]] }),
+    row("k:rt0", "RAW File Type (one slot)", { kind: "choice", editable: true, value: 0, label: "Lossless Comp (L)", options: [[0, "Lossless Comp (L)", true, null]] }),
+    row("k:rt1", "RAW File Type (Slot 1)", { kind: "choice", editable: true, value: 0, label: "Uncompressed", options: [[0, "Uncompressed", true, null]] }),
+    row("k:rt2", "RAW File Type (Slot 2)", { kind: "choice", editable: true, value: 0, label: "Compressed", options: [[0, "Compressed", true, null]] }),
+  ],
+  layout: [
+    { head: "Image Quality Settings", depth: 0, path: ["Image Quality Settings"], at: [0] },
+    { key: "k:ff0", depth: 1 }, { key: "k:ff1", depth: 1 }, { key: "k:ff2", depth: 1 },
+    { key: "k:rt0", depth: 1 }, { key: "k:rt1", depth: 1 }, { key: "k:rt2", depth: 1 },
+  ],
+});
+$("content").replaceChildren(...drawGroups([makeIqGrp(0, "Slot 1")], "Shoot", true));
+const iqStdHeaders = $("content").querySelectorAll("table.iq-tbl thead th").map((n) => n.textContent);
+$("content").replaceChildren(...drawGroups([makeIqGrp(2, "Sort Recording")], "Shoot", true));
+const iqSortHeaders = $("content").querySelectorAll("table.iq-tbl thead th").map((n) => n.textContent);
+
+// 4. Active-codec S&Q Settings + speed pill
+const sqGrp = {
+  name: "Image Quality/Rec", color: "#58a", clean_mode: true,
+  rows: [
+    row("k:ff", "File Format", { kind: "choice", editable: true, value: 1, label: "XAVC S 4K", options: [[0, "XAVC HS 4K", true, null], [1, "XAVC S 4K", true, null]] }),
+    row("k:rec_hs", "Rec Frame Rate (XAVC HS 4K)", { kind: "choice", editable: true, value: 0, label: "23.98p", options: [[0, "23.98p", true, null]] }),
+    row("k:rec_s4", "Rec Frame Rate (XAVC S 4K)", { kind: "choice", editable: true, value: 0, label: "23.98p", options: [[0, "23.98p", true, null]] }),
+    row("k:cap", "S&Q Frame Rate", { kind: "choice", editable: true, value: 0, label: "120fps", options: [[0, "120fps", true, null]] }),
+    row("k:rs_hs", "Record Setting (XAVC HS 4K, 24p)", { kind: "choice", editable: true, value: 0, label: "100M 4:2:2 10bit", options: [[0, "100M 4:2:2 10bit", true, null]] }),
+    row("k:rs_s4", "Record Setting (XAVC S 4K, 24p)", { kind: "choice", editable: true, value: 0, label: "100M 4:2:2 10bit", options: [[0, "100M 4:2:2 10bit", true, null]] }),
+  ],
+  layout: [
+    { key: "k:ff", depth: 0 },
+    { head: "S&Q Settings", depth: 0, path: ["S&Q Settings"], at: [1] },
+    { key: "k:rec_hs", depth: 1 }, { key: "k:rec_s4", depth: 1 },
+    { key: "k:cap", depth: 1 }, { key: "k:rs_hs", depth: 1 }, { key: "k:rs_s4", depth: 1 },
+  ],
+};
+$("content").replaceChildren(...drawGroups([sqGrp], "Shoot", true));
+const sqSpeedPill = $("content").querySelector(".sq-speed-pill")?.textContent || "";
+const sqRowKeys = $("content").querySelectorAll("table.codec-tbl tbody tr").map((n) => n.dataset.key);
+
+console.log(JSON.stringify({
+  memModeBox, memExpCells, memHudCells,
+  kneeUnit, hasKneeGauge, kneeInputCount, kneeInputType,
+  iqStdHeaders, iqSortHeaders,
+  sqSpeedPill, sqRowKeys,
+}));
+""")
+    assert got["memModeBox"] == "M"
+    assert got["memExpCells"] == 4
+    assert got["memHudCells"] == 2
+    assert got["kneeUnit"] == "%"
+    assert got["hasKneeGauge"] is True
+    assert got["kneeInputCount"] == 1
+    assert got["kneeInputType"] == "number"
+    assert got["iqStdHeaders"] == ["Parameter", "Standard"]
+    assert got["iqSortHeaders"] == ["Parameter", "Slot 1", "Slot 2"]
+    assert got["sqSpeedPill"] == "120fps → 23.98p · 5× slower (0.20×)"
+    assert got["sqRowKeys"] == ["k:rec_s4", "k:cap", "k:rs_s4"]
+
+
+@needs_node
+def test_wave_c_tcub_interval_flash_zebra_touchpad_bracket_af_and_file_preview_js(tmp_path) -> None:
+    got = run(tmp_path, r"""
+state.prefs = { ...state.prefs, expert: false, expert_hidden_settings: false };
+view.mode = "edit";
+view.page = "tab";
+view.tab = "Setup";
+view.only = false;
+xp.rowFolds.clear();
+sent.length = 0;
+
+// 1. Time Code Preset (DF ';') & User Bit Preset (hex bytes)
+const tcubGrp = {
+  name: "TC/UB", color: "#58a", clean_mode: true,
+  rows: [
+    row("k:tcf", "Time Code Format", { kind: "choice", editable: true, value: 0, label: "DF", options: [[0, "DF", true, null], [1, "NDF", true, null]] }),
+    row("k:tch", "Time Code Preset: hours", { kind: "range", editable: true, lo: 0, hi: 23, step: 1, value: 1, label: "1" }),
+    row("k:tcm", "Time Code Preset: minutes", { kind: "range", editable: true, lo: 0, hi: 59, step: 1, value: 2, label: "2" }),
+    row("k:tcs", "Time Code Preset: seconds", { kind: "range", editable: true, lo: 0, hi: 59, step: 1, value: 3, label: "3" }),
+    row("k:tcfr", "Time Code Preset: frames", { kind: "range", editable: true, lo: 0, hi: 29, step: 1, value: 4, label: "4" }),
+    row("k:ub1", "User Bit Preset: byte 1", { kind: "range", editable: true, lo: 0, hi: 255, step: 1, value: 10, label: "10" }),
+    row("k:ub2", "User Bit Preset: byte 2", { kind: "range", editable: true, lo: 0, hi: 255, step: 1, value: 27, label: "27" }),
+    row("k:ub3", "User Bit Preset: byte 3", { kind: "range", editable: true, lo: 0, hi: 255, step: 1, value: 44, label: "44" }),
+    row("k:ub4", "User Bit Preset: byte 4", { kind: "range", editable: true, lo: 0, hi: 255, step: 1, value: 61, label: "61" }),
+  ],
+  layout: [
+    { key: "k:tcf", depth: 0 },
+    { head: "Time Code Preset", depth: 0, path: ["Time Code Preset"], at: [0] },
+    { key: "k:tch", depth: 1 }, { key: "k:tcm", depth: 1 }, { key: "k:tcs", depth: 1 }, { key: "k:tcfr", depth: 1 },
+    { head: "User Bit Preset", depth: 0, path: ["User Bit Preset"], at: [1] },
+    { key: "k:ub1", depth: 1 }, { key: "k:ub2", depth: 1 }, { key: "k:ub3", depth: 1 }, { key: "k:ub4", depth: 1 },
+  ],
+};
+$("content").replaceChildren(...drawGroups([tcubGrp], "Setup", true));
+const tcubDisplays = $("content").querySelectorAll(".tcub-display").map((n) => n.textContent);
+
+// 2. Interval Shoot Func. & Reg. Flash Shooting Set
+const ivFlashGrp = {
+  name: "Drive & Flash", color: "#c44", clean_mode: true,
+  rows: [
+    row("k:iv_on", "Interval Shooting", { kind: "choice", editable: true, value: 1, label: "On", options: [[0, "Off", true, null], [1, "On", true, null]] }),
+    row("k:iv_st", "Interval Rec Shooting Start Time", { kind: "range", editable: true, lo: 0, hi: 3600, step: 1, value: 1, label: "1" }),
+    row("k:iv_int", "Interval Rec Shooting Interval", { kind: "range", editable: true, lo: 1, hi: 60, step: 1, value: 3, label: "3" }),
+    row("k:iv_num", "Interval Rec Number Of Shots", { kind: "range", editable: true, lo: 1, hi: 9999, step: 1, value: 30, label: "30" }),
+    row("k:rf_sst", "Reg. Flash Shooting Set: Shutter Speed Range", { kind: "choice", editable: true, value: 1, label: "On", options: [[0, "Off", true, null], [1, "On", true, null]] }),
+    row("k:rf_ssmin", "Reg. Flash Shooting Set: Shutter Speed Min", { kind: "choice", editable: true, value: 0, label: "1/60", options: [[0, "1/60", true, null], [1, "1/125", true, null], [2, "1/250", true, null]] }),
+    row("k:rf_ssmax", "Reg. Flash Shooting Set: Shutter Speed Max", { kind: "choice", editable: true, value: 0, label: "1/250", options: [[0, "1/250", true, null], [1, "1/500", true, null], [2, "1/1000", true, null]] }),
+    row("k:rf_isot", "Reg. Flash Shooting Set: ISO", { kind: "choice", editable: true, value: 1, label: "On", options: [[0, "Off", true, null], [1, "On", true, null]] }),
+  ],
+  layout: [
+    { head: "Interval Shoot Func.", depth: 0, path: ["Interval Shoot Func."], at: [0] },
+    { key: "k:iv_on", depth: 1 }, { key: "k:iv_st", depth: 1 }, { key: "k:iv_int", depth: 1 }, { key: "k:iv_num", depth: 1 },
+    { head: "Reg. Flash Shooting Set", depth: 0, path: ["Reg. Flash Shooting Set"], at: [1] },
+    { key: "k:rf_sst", depth: 1 }, { key: "k:rf_ssmin", depth: 1 }, { key: "k:rf_ssmax", depth: 1 }, { key: "k:rf_isot", depth: 1 },
+  ],
+};
+$("content").replaceChildren(...drawGroups([ivFlashGrp], "Shoot", true));
+const ivWrap = $("content").querySelector(".iv-wrap");
+const ivFooterLast = !!ivWrap && ivWrap.lastElementChild?.classList.contains("iv-span-pill");
+const ivSpanText = $("content").querySelector(".iv-span-pill")?.textContent || "";
+const ivStartNumCount = $("content").querySelector('[data-key="k:iv_st"]')?.querySelectorAll("input.iv-num").length || 0;
+const ivIntNumCount = $("content").querySelector('[data-key="k:iv_int"]')?.querySelectorAll("input.iv-num").length || 0;
+const rflashRows = $("content").querySelectorAll(".rflash-card .rflash-row").length;
+
+// 3. Zebra Level > Custom 1 inline path + heading path
+const zbRows = [
+  row("k:zbt", "Zebra Level > Custom 1 > Type", { kind: "choice", editable: true, value: 0, label: "Standard + Range", options: [[0, "Standard + Range", true, null], [1, "Lower Limit", true, null]] }),
+  row("k:zbs", "Zebra Level > Custom 1 > Standard", { kind: "range", editable: true, lo: 0, hi: 100, step: 1, value: 70, label: "70%" }),
+  row("k:zbr", "Zebra Level > Custom 1 > Range", { kind: "range", editable: true, lo: 1, hi: 10, step: 1, value: 5, label: "5%" }),
+  row("k:zbl", "Zebra Level > Custom 1 > Lower Limit", { kind: "range", editable: true, lo: 0, hi: 109, step: 1, value: 100, label: "100+" }),
+];
+const zbInlineNodes = groupRows({ name: "Zebra Display", clean_mode: true, rows: zbRows, layout: zbRows.map((x) => ({ key: x.key, depth: 0 })) }, "inline:Exposure/Color:Zebra Display:Custom 1");
+$("content").replaceChildren(...zbInlineNodes);
+const zebraInlineSummary = $("content").querySelector(".zebra-band-head strong")?.textContent || "";
+const zebraInlineKeys = $("content").querySelectorAll(".row[data-key]").map((n) => n.dataset.key);
+
+// 4. File/Folder Settings (Stills) & Cinema Line File Settings
+const fileGrp = {
+  name: "File", color: "#58a", clean_mode: true,
+  rows: [
+    row("k:fnum", "File Number", { kind: "choice", editable: true, value: 0, label: "Series", options: [[0, "Series", true, null], [1, "Reset", true, null]] }),
+    row("k:fpfx", "File Name (prefix)", { kind: "text", editable: true, label: "DSC", max_len: 3, uppercase: true }),
+    row("k:ffld", "Folder Name", { kind: "choice", editable: true, value: 0, label: "Standard Form", options: [[0, "Standard Form", true, null], [1, "Date Form", true, null]] }),
+    row("k:mfmt", "File Name Format", { kind: "choice", editable: true, value: 0, label: "Cam ID+Reel#+...", options: [[0, "Cam ID+Reel#+...", true, null], [1, "Standard", true, null]] }),
+    row("k:mcid", "Camera ID", { kind: "choice", editable: true, value: 0, label: "A", options: [[0, "A", true, null], [1, "B", true, null]] }),
+    row("k:mreel", "Reel Number", { kind: "range", editable: true, lo: 1, hi: 999, step: 1, value: 1, label: "1" }),
+    row("k:mpos", "Camera Position", { kind: "choice", editable: true, value: 0, label: "C", options: [[0, "C", true, null], [1, "L", true, null]] }),
+  ],
+  layout: [
+    { head: "File/Folder Settings", depth: 0, path: ["File/Folder Settings"], at: [0] },
+    { key: "k:fnum", depth: 1 }, { key: "k:fpfx", depth: 1 }, { key: "k:ffld", depth: 1 },
+    { head: "File Settings", depth: 0, path: ["File Settings"], at: [1] },
+    { key: "k:mfmt", depth: 1 }, { key: "k:mcid", depth: 1 }, { key: "k:mreel", depth: 1 }, { key: "k:mpos", depth: 1 },
+  ],
+};
+$("content").replaceChildren(...drawGroups([fileGrp], "Setup", true));
+const filePreviews = $("content").querySelectorAll(".fileprev-pill .strong").map((n) => n.textContent);
+
+// 5. Touch Pad Operation Area 9-zone picker, Cont. Bracket 2D matrix, and 640x480 AF canvas
+const tpadDom = drawRow(row("k:op", "Operation Area", {
+  kind: "choice", editable: true, value: 0, label: "Whole Screen",
+  options: [
+    [0, "Whole Screen", true, null], [1, "Right 1/2", true, null], [2, "Right 1/4", true, null],
+    [3, "Upper Right", true, null], [4, "Lower Right", true, null], [5, "Left 1/2", true, null],
+    [6, "Left 1/4", true, null], [7, "Upper Left", true, null], [8, "Lower Left", true, null],
+  ],
+}));
+const tpadBtns = tpadDom.querySelectorAll(".tpad-btn").length;
+
+const brkOpts = [];
+let bvi = 0;
+for (const ev of ["0.3EV", "0.5EV", "0.7EV", "1.0EV"]) {
+  for (const col of ["3", "5", "7"]) {
+    brkOpts.push([bvi++, `${ev} ${col}`, true, null]);
+  }
+}
+const brkDom = drawRow(row("k:brk", "Cont. Bracket", {
+  kind: "choice", editable: true, value: 0, label: "0.3EV 3", options: brkOpts,
+}));
+const brkCells = brkDom.querySelectorAll("table.brk-tbl button.brk-cell").length;
+
+const afDom = drawRow(row("k:afx", "AF point position X (current)", {
+  kind: "range", editable: true, lo: 0, hi: 639, step: 1, value: 160, label: "160",
+  af_frame: {
+    focus_is_x: true, x_key: "k:afx", y_key: "k:afy",
+    x: 160, y: 120, x_lo: 0, x_hi: 639, y_lo: 0, y_hi: 479,
+    box_w: 120, box_h: 90, editable: true,
+  },
+}));
+const afCenterTxt = afDom.querySelector(".af-center-btn")?.textContent || "";
+const afInputs = afDom.querySelectorAll("input");
+const afInputCount = afInputs.length;
+const afInputType = afInputs[0]?.getAttribute("type") || "";
+
+console.log(JSON.stringify({
+  tcubDisplays, ivFooterLast, ivSpanText, ivStartNumCount, ivIntNumCount, rflashRows,
+  zebraInlineSummary, zebraInlineKeys,
+  filePreviews, tpadBtns, brkCells,
+  afCenterTxt, afInputCount, afInputType,
+}));
+""")
+    assert got["tcubDisplays"] == ["01:02:03;04", "0A 1B 2C 3D"]
+    assert got["ivFooterLast"] is True
+    assert got["ivSpanText"] == "Shooting Time: 0h 01min 27sec  (30 shots × 00:03, + 00:01 start)"
+    assert got["ivStartNumCount"] == 2
+    assert got["ivIntNumCount"] == 1
+    assert got["rflashRows"] == 2
+    assert got["zebraInlineSummary"] == "65% – 75% IRE (70% ± 5%)"
+    assert got["zebraInlineKeys"] == ["k:zbt", "k:zbs", "k:zbr"]
+    assert got["filePreviews"] == ["DCIM/100MSDCF/DSC00001.ARW  (Series)", "A001C0001_YYMMDD_0000.MP4"]
+    assert got["tpadBtns"] == 9
+    assert got["brkCells"] == 12
+    assert got["afCenterTxt"] == "Center (320, 240)"
+    assert got["afInputCount"] == 1
+    assert got["afInputType"] == "number"
+
+
+@needs_node
+def test_appearance_font_selector_switches_and_resets_js(tmp_path) -> None:
+    """Web Settings > Appearance renders the 4-option Font selector defaulting to Inter and resets cleanly."""
+    got = run(tmp_path, """
+state.settings_tabs = [["🎨 Appearance", "Theme, font, text size..."]];
+state.dirs = {}; state.recent = []; state.schemas = [];
+state.prefs = { ...state.prefs, theme: "dark", font: "inter", zoom: 1.0, density: 1, prefs_path: "prefs.json",
+  page_sets: ["show_raw", "flat_list", "show_no_record"], desktop: [] };
+xp.settingsTab = 0;
+
+const initFont = pageFont();
+drawSettings();
+const pickFont = (lbl) => $("settings").querySelectorAll(".set-row button").find((b) => b.textContent === lbl);
+const chosen = {};
+for (const lbl of ["System UI", "Ubuntu", "Hack"]) {
+  pickFont(lbl).click();
+  chosen[lbl] = {
+    stored: localStorage.getItem("camset_font"),
+    attr: document.documentElement.dataset.font || null,
+  };
+}
+const resetBtn = $("settings").querySelectorAll("button").find((b) => b.textContent === "Reset display & layout defaults…");
+resetBtn.click();
+$("settings").querySelectorAll("button").find((b) => b.textContent === "Confirm reset").click();
+console.log(JSON.stringify({
+  initFont,
+  chosen,
+  afterResetStored: localStorage.getItem("camset_font"),
+  afterResetAttr: document.documentElement.dataset.font || null,
+}));
+""")
+    assert got["initFont"] == "inter"
+    assert got["chosen"] == {
+        "System UI": {"stored": "system", "attr": "system"},
+        "Ubuntu": {"stored": "ubuntu", "attr": "ubuntu"},
+        "Hack": {"stored": "hack", "attr": "hack"},
+    }
+    assert got["afterResetStored"] == "inter"
+    assert got["afterResetAttr"] is None
+
+
+@needs_node
+def test_all_shipped_definitions_interval_and_bulb_panels_web_dom_invariants(tmp_path) -> None:
+    """Across every shipped camera definition that includes Interval Shoot Func. or BULB Timer Settings,
+    verify Web panel DOM keeps the Shooting Time pill footer last after the table and renders <=60s bounds as seconds-only."""
+    defs_dir = ROOT / "editor" / "definitions"
+    cases = []
+    for p in sorted(defs_dir.glob("*.json")):
+        data = json.loads(p.read_text(encoding="utf-8"))
+        for head in ("Interval Shoot Func.", "BULB Timer Settings"):
+            raw = [
+                s for s in data.get("settings", [])
+                if not s.get("copy_of")
+                and (s.get("row") or [])[:1] == [head]
+                and isinstance(s.get("range"), list) and len(s["range"]) == 2
+                or (not s.get("copy_of") and (s.get("row") or [])[:1] == [head] and any(x in s.get("name", "").lower() for x in ("interval shooting", "bulb timer")))
+            ]
+            if not raw:
+                continue
+            rows_js = []
+            layout_js = [{"head": head, "depth": 0, "path": [head], "at": [0]}]
+            seen_keys = set()
+            expected = []
+            for s in raw:
+                k = s["key"]
+                if k in seen_keys:
+                    continue
+                seen_keys.add(k)
+                name = s["name"]
+                low = name.lower()
+                rng = s.get("range")
+                if isinstance(rng, list) and len(rng) == 2:
+                    lo, hi = int(rng[0]), int(rng[1])
+                    step = int(s.get("step") or 1)
+                    val = max(lo, min(hi, lo + step))
+                    rows_js.append({
+                        "key": k, "name": name, "kind": "range", "editable": True,
+                        "lo": lo, "hi": hi, "step": step, "value": val, "label": str(val),
+                    })
+                    is_dur = any(tok in low for tok in ("start time", "shooting interval", "exposure time"))
+                    if is_dur:
+                        expected.append({"key": k, "name": name, "expectNums": 1 if hi <= 60 else 2})
+                else:
+                    vals = s.get("values") or []
+                    pairs = vals.items() if isinstance(vals, dict) else vals
+                    opts = [[int(vk), str(vl), True, None] for vk, vl in list(pairs)[:2]]
+                    if not opts:
+                        continue
+                    rows_js.append({
+                        "key": k, "name": name, "kind": "choice", "editable": True,
+                        "value": opts[-1][0], "label": opts[-1][1], "options": opts,
+                    })
+                layout_js.append({"key": k, "depth": 1})
+            if any("interval" in e["name"].lower() or "start time" in e["name"].lower() or "exposure time" in e["name"].lower() for e in expected):
+                cases.append({"model": p.stem, "head": head, "rows": rows_js, "layout": layout_js, "expected": expected})
+
+    assert len(cases) >= 1, "expected at least 1 shipped definition with Interval/BULB timer rows"
+    payload = json.dumps(cases)
+    got = run(tmp_path, f"""
+const cases = {payload};
+const results = [];
+for (const c of cases) {{
+  const grp = {{ name: c.head, color: "#c44", clean_mode: true, rows: c.rows, layout: c.layout }};
+  $("content").replaceChildren(...drawGroups([grp], "Shooting", true));
+  const wrap = $("content").querySelector(".iv-wrap");
+  const tbl = wrap?.querySelector("table.iv-tbl");
+  const pill = wrap?.querySelector(".iv-span-pill");
+  const counts = c.expected.map((e) => {{
+    const rowEl = $("content").querySelector(`.iv-row[data-key="${{e.key}}"]`);
+    return {{
+      key: e.key,
+      name: e.name,
+      gotNums: rowEl ? rowEl.querySelectorAll("input.iv-num").length : -1,
+      expectNums: e.expectNums,
+    }};
+  }});
+  results.push({{
+    model: c.model,
+    head: c.head,
+    hasWrap: !!wrap,
+    tblFirst: !!wrap && wrap.firstElementChild === tbl,
+    footerLastIfPill: !pill || wrap.lastElementChild === pill,
+    counts,
+  }});
+}}
+console.log(JSON.stringify(results));
+""")
+    for res in got:
+        assert res["hasWrap"], f"{res['model']} ({res['head']}): missing .iv-wrap"
+        assert res["tblFirst"], f"{res['model']} ({res['head']}): table.iv-tbl must precede footer inside .iv-wrap"
+        assert res["footerLastIfPill"], f"{res['model']} ({res['head']}): .iv-span-pill must be last child inside .iv-wrap"
+        for c in res["counts"]:
+            assert c["gotNums"] == c["expectNums"], f"{res['model']} ({res['head']}) {c['name']}: expected {c['expectNums']} iv-num inputs, got {c['gotNums']}"
 
 
 

@@ -269,6 +269,24 @@ impl App {
         if let Some(layout) = layout {
             g["layout"] = json!(layout);
         }
+        if camera && with_layout
+            && rows.iter().any(|r| r[0].row.first().is_some_and(|h| h == "Image Quality Settings"))
+        {
+            let among: Vec<Setting> = match menu.filter(|m| self.menu_named(m).is_some()) {
+                Some(m) => self.settings_in_menu(target, m, Some("Shooting")),
+                None => self.settings_in(target, Some("Shooting")).cloned().collect(),
+            };
+            if let Some(lead) = among.iter().find(|o| {
+                o.placed()
+                    && !Self::expert_only(o)
+                    && o.values.iter().any(|(_, l)| l == "Sort Recording")
+            }) {
+                let rm_linked: Vec<Setting> = among.iter().filter(|x| x.links_with(lead)).cloned().collect();
+                if !rm_linked.is_empty() {
+                    g["recording_media"] = self.web_row_in(target, menu, &rm_linked);
+                }
+            }
+        }
         if camera && with_layout {
             g["clean_mode"] = json!(!self.expert_hidden_settings() && !self.prefs.flat_list);
             if let Some(banner) = memories_banner {
@@ -782,7 +800,7 @@ impl App {
             let can_edit = editable && s.scalar && cur.is_some() && shapes;
             row["editable"] = json!(can_edit);
             row["value"] = json!(cur);
-            if let (Some((lo, hi)), Some(_)) = (self.edit_range(s), cur) {
+            if let (Some((lo, hi)), Some(_)) = (self.edit_range_in(target, s), cur) {
                 row["kind"] = json!("range");
                 row["lo"] = json!(lo);
                 row["hi"] = json!(hi);
@@ -806,6 +824,11 @@ impl App {
                 }
                 row["kind"] = json!("choice");
                 row["options"] = json!(options);
+                if let Some((lo, hi)) = s.range {
+                    row["lo"] = json!(lo);
+                    row["hi"] = json!(hi);
+                    row["step"] = json!(s.step.unwrap_or(1).max(1));
+                }
                 if Self::is_categorized_picker(s, offered.len()) {
                     let cats = self.option_categories(&offered);
                     if cats.len() >= 2 {
@@ -860,12 +883,8 @@ impl App {
             } else if non_scalar {
                 let cur_rec = doc.edited.sections.get(target).and_then(|sec| sec.get(s.id));
                 let orig_rec = doc.original.sections.get(target).and_then(|sec| sec.get(s.id));
-                if s.row.first().map(String::as_str) == Some("Preset Focus/Zoom") {
-                    if let Some(rec) = cur_rec.filter(|r| r.count > 1) {
-                        row["preset_slots"] = self.web_preset_focus_zoom_slots(doc, target, rec.count as usize);
-                    }
-                }
-                if let Some(rec) = cur_rec.filter(|r| r.count > 1 && matches!(r.elem_size, 1 | 2 | 4 | 8)) {
+                let hide_raw_pfz = s.row.first().map(String::as_str) == Some("Preset Focus/Zoom") && !self.expert_tech_details();
+                if let Some(rec) = cur_rec.filter(|r| !hide_raw_pfz && r.count > 1 && matches!(r.elem_size, 1 | 2 | 4 | 8)) {
                     let count = rec.count as usize;
                     let is_hold4 = count == 4 && s.name.starts_with("Recall Custom hold");
                     let slot_indices: Vec<usize> = if is_hold4 && !self.expert_tech_details() {
@@ -944,11 +963,57 @@ impl App {
                 row["warn"] = json!(match row["warn"].as_str() { Some(w) => format!("{w}. {why}"), None => why });
             }
         }
-        if s.row.first().map(String::as_str) == Some("Focus Area") {
+        if s.text.is_none() {
+            if let Some(af) = self.resolve_af_frame_pair(doc, target, s) {
+                row["af_frame"] = json!({
+                    "focus_is_x": af.focus_is_x,
+                    "x_key": af.x_key,
+                    "y_key": af.y_key,
+                    "x": af.x,
+                    "y": af.y,
+                    "x_lo": af.x_lo,
+                    "x_hi": af.x_hi,
+                    "y_lo": af.y_lo,
+                    "y_hi": af.y_hi,
+                    "box_w": af.box_w,
+                    "box_h": af.box_h,
+                    "editable": editable && shapes && af.x_editable && af.y_editable,
+                });
+            }
+        }
+        if s.row.first().map(String::as_str) == Some("Preset Focus/Zoom") {
+            let pslots = self.web_preset_focus_zoom_slots(doc, target);
+            if !pslots.as_array().is_some_and(Vec::is_empty) {
+                row["preset_slots"] = pslots;
+            }
+        }
+        if matches!(s.row.first().map(String::as_str), Some("Focus Area" | "AF Area Registration")) {
             let orients = self.web_focus_area_orientations(doc, target, s);
             if !orients.as_array().is_some_and(Vec::is_empty) {
                 row["orientations"] = orients;
             }
+            if s.row.first().map(String::as_str) == Some("Focus Area") {
+                if let Some((sw_label, is_off)) = self.switch_vh_af_status(doc, target) {
+                    row["switch_vh_note"] = json!(if is_off {
+                        format!("Switch V/H AF Area is {sw_label} — camera uses Horizontal for all orientations.")
+                    } else {
+                        format!("Switch V/H AF Area is {sw_label} — switches column on vertical grip.")
+                    });
+                }
+            }
+        }
+        let companions = self.web_hold_companions(doc, target, now, s);
+        if !companions.is_empty() {
+            row["hold_companions"] = json!(companions);
+        }
+        let cam_grp = menu_rows::camera_group(s);
+        if (cam_grp == "Dial Customize" || s.name.starts_with("My Dial"))
+            && s.copy_of.is_none()
+            && s.copies.is_empty()
+            && s.row_icons.iter().flatten().next().is_none()
+            && s.row_menus.len() >= 2
+        {
+            row["camera_wide"] = json!(true);
         }
         let lines = self.active_grey_rules(s, target, now);
         let to_json = |clause: usize, l: &crate::pages::detail::GreyLine| {
@@ -989,16 +1054,48 @@ impl App {
             // every choice beside its options (`menu_rows::sub_choices`), each a row of its own to change it with; in
             // the camera layout, family choices drill down cleanly via `pages` instead of stacked inline boxes
             let group = self.web_camera_group(target, s);
-            let subs: Vec<_> = menu_rows::sub_choices(s, group.iter())
+            let show_expert = self.expert_tech_details();
+            let mut subs: Vec<_> = menu_rows::sub_choices(s, group.iter())
                 .into_iter()
                 .filter(|(sub, _)| !self.camera_layout() || !self.is_family(sub))
                 .collect();
+            let mut mirror_gm_by_sub_key: std::collections::HashMap<String, String> = Default::default();
+            if target > 0 {
+                let mut drop_global = std::collections::HashSet::new();
+                for (sub, opt) in &subs {
+                    if sub.area == "set" && crate::pages::detail::wb_fine_tune_axis(&sub.name) == Some("G-M") {
+                        if let Some((g_sub, _)) = subs.iter().find(|(g, opt2)| {
+                            opt2 == opt
+                                && g.area == "global"
+                                && g.in_sets
+                                && crate::pages::detail::wb_fine_tune_axis(&g.name) == Some("G-M")
+                        }) {
+                            if g_sub.key != sub.key {
+                                mirror_gm_by_sub_key.insert(sub.key.clone(), g_sub.key.clone());
+                            }
+                            if !show_expert
+                                && doc.value(target, g_sub.slot()) == doc.value(target, sub.slot())
+                                && (doc.value(target, g_sub.slot()) != doc.original_value(target, g_sub.slot()))
+                                    == (doc.value(target, sub.slot()) != doc.original_value(target, sub.slot()))
+                            {
+                                drop_global.insert(g_sub.key.clone());
+                            }
+                        }
+                    }
+                }
+                if !drop_global.is_empty() {
+                    subs.retain(|(sub, _)| !drop_global.contains(&sub.key));
+                }
+            }
             if !subs.is_empty() {
                 let mut options: Vec<&str> = subs.iter().map(|(_, o)| o.as_str()).collect();
                 options.dedup();
                 let rows: Vec<Value> = subs.iter().filter_map(|(sub, o)| {
                     let mut r = self.web_row_in(target, now, &self.web_linked_in(target, in_menu, &sub.key)?);
                     r["option"] = json!(o);
+                    if let Some(mkey) = mirror_gm_by_sub_key.get(&sub.key) {
+                        r["mirror_gm_key"] = json!(mkey);
+                    }
                     // a family's setting (a look's parameter) is counted in its family's table, not again beside
                     // its row, in the flat list alone
                     if !self.camera_layout() && self.is_family(sub) {
@@ -1011,6 +1108,9 @@ impl App {
                 }).collect();
                 let edited = rows.iter().filter(|r| r["changed"] == json!(true)).count();
                 row["subs"] = json!({ "options": options, "now": cur.and_then(|v| s.label_for(v)), "rows": rows, "edited": edited });
+            }
+            if let Some(summary) = self.wb_ctemp_inline_summary(target, s) {
+                row["wb_ctemp_summary"] = json!(summary);
             }
             // In camera layout, family options (both `on_page` profiles and `beside` looks) drill down uniformly.
             let drill = if self.camera_layout() { self.drill_pages_in(target, in_menu, s) } else { Vec::new() };
@@ -1247,7 +1347,7 @@ impl App {
                     return refuse(self, 400, &format!("Not changed: {why} Choose one of the values offered."));
                 }
             }
-            let ok = match self.edit_range(s) {
+            let ok = match self.edit_range_in(target, s) {
                 Some((lo, hi)) => (lo..=hi).contains(&v) && (v as i128 - lo as i128).rem_euclid(s.step.unwrap_or(1).max(1) as i128) == 0,
                 None => self.offered_values(s, target).iter().any(|(o, _)| *o == v) || Some(v) == cur,
             };
@@ -1546,78 +1646,24 @@ impl App {
             "params": params, "profiles": profiles, "cells": cells, "rows": rows })
     }
 
-    fn web_preset_focus_zoom_slots(&self, doc: &Doc, target: usize, count: usize) -> Value {
-        let siblings: Vec<&Setting> = self.schema.settings.iter()
-            .filter(|x| x.row.first().map(String::as_str) == Some("Preset Focus/Zoom") && (self.expert_tech_details() || !x.expert))
-            .collect();
-        let find_sib = |needle: &str| -> Option<&camset::Record> {
-            let sec = doc.edited.sections.get(target)?;
-            siblings.iter()
-                .find(|x| x.name.rsplit(": ").next() == Some(needle))
-                .and_then(|x| sec.get(x.id))
-        };
-        let reg_rec = find_sib("slot registered");
-        let name_rec = find_sib("lens name");
-        let ser_rec = find_sib("lens serial number");
-        let fl_mm_rec = find_sib("focal length (mm)");
-        let fl_x10_rec = find_sib("focal length x 10");
-        let fl_div_rec = find_sib("focal length divisor");
-        let focus_rec = find_sib("focus position");
-        let nfocus_rec = find_sib("normalized focus position");
-        let nzoom_rec = find_sib("normalized zoom position");
-        json!((0..count).map(|slot| {
-            let status = match reg_rec.and_then(|r| r.elem(slot)) {
-                Some(0) => "Empty".to_string(),
-                Some(1) => "Registered".to_string(),
-                Some(v) => format!("Registered ({v})"),
-                None => "—".to_string(),
-            };
-            let lens = name_rec.and_then(|r| r.slot_text(slot)).unwrap_or_else(|| "—".into());
-            let serial = ser_rec.and_then(|r| r.slot_text(slot)).unwrap_or_else(|| "—".into());
-            let fl = match (fl_x10_rec.and_then(|r| r.elem(slot)), fl_div_rec.and_then(|r| r.elem(slot)), fl_mm_rec.and_then(|r| r.elem(slot))) {
-                (Some(x10), Some(div), _) if div > 0 && x10 != 0 => format!("{:.1} mm", (x10 as f64) / (div as f64)),
-                (_, _, Some(mm)) if mm > 0 => format!("{mm} mm"),
-                _ => "—".into(),
-            };
-            let fpos = match (focus_rec.and_then(|r| r.elem(slot)), nfocus_rec.and_then(|r| r.elem(slot))) {
-                (Some(raw), Some(norm)) => format!("{raw} ({norm})"),
-                (Some(v), None) | (None, Some(v)) => v.to_string(),
-                (None, None) => "—".into(),
-            };
-            let zpos = nzoom_rec.and_then(|r| r.elem(slot)).map(|v| v.to_string()).unwrap_or_else(|| "—".into());
-            json!({
-                "slot": slot + 1,
-                "status": status,
-                "lens": lens,
-                "serial": serial,
-                "focal_length": fl,
-                "focus_pos": fpos,
-                "zoom_pos": zpos,
-            })
-        }).collect::<Vec<_>>())
+    fn web_preset_focus_zoom_slots(&self, doc: &Doc, target: usize) -> Value {
+        json!(self.preset_focus_zoom_slots(doc, target).into_iter().map(|sl| json!({
+            "slot": sl.slot + 1,
+            "registered": sl.registered,
+            "status": sl.status,
+            "lens": sl.lens,
+            "serial": sl.serial,
+            "focal_length": sl.focal_length,
+            "focus_pos": sl.focus_pos,
+            "zoom_pos": sl.zoom_pos,
+        })).collect::<Vec<_>>())
     }
 
     fn web_focus_area_orientations(&self, doc: &Doc, target: usize, s: &Setting) -> Value {
-        let mut rows: Vec<(String, [Option<&Setting>; 3])> = Vec::new();
-        for x in &self.schema.settings {
-            if x.row.first().map(String::as_str) != Some("Focus Area") || !kept_in(x, target) {
-                continue;
-            }
-            if !self.expert_tech_details() && x.expert {
-                continue;
-            }
-            let Some((base, col)) = crate::pages::detail::focus_orientation_slot(&x.name) else { continue };
-            if let Some(entry) = rows.iter_mut().find(|(b, _)| b == &base) {
-                if entry.1[col].is_none() {
-                    entry.1[col] = Some(x);
-                }
-            } else {
-                let mut cols = [None, None, None];
-                cols[col] = Some(x);
-                rows.push((base, cols));
-            }
-        }
-        rows.retain(|(_, cols)| cols.iter().filter(|c| c.is_some()).count() >= 2);
+        let Some(row_lbl) = s.row.first().map(String::as_str) else {
+            return json!([]);
+        };
+        let rows = self.collect_orientation_rows(row_lbl, target, self.expert_tech_details());
         json!(rows.into_iter().map(|(base, cols)| {
             let cell = |opt: Option<&Setting>| opt.map(|x| Self::describe(x, doc.value(target, x.slot())));
             json!({
@@ -1625,9 +1671,74 @@ impl App {
                 "h": cell(cols[0]),
                 "up": cell(cols[1]),
                 "down": cell(cols[2]),
+                "h_key": cols[0].map(|x| x.key.as_str()),
+                "up_key": cols[1].map(|x| x.key.as_str()),
+                "down_key": cols[2].map(|x| x.key.as_str()),
                 "current": cols.iter().flatten().any(|x| x.key == s.key),
             })
         }).collect::<Vec<_>>())
+    }
+
+    fn web_hold_companions(&self, doc: &Doc, target: usize, now: Option<&str>, s: &Setting) -> Vec<Value> {
+        if s.row.len() < 2 {
+            return Vec::new();
+        }
+        let def_name = self.def_of(s).name.as_str();
+        if crate::pages::menu_view::classify_hold_companion(def_name).is_some() {
+            return Vec::new();
+        }
+        let parent_param = def_name.strip_suffix(": registered").unwrap_or(def_name);
+        if !matches!(parent_param, "ISO" | "Metering Mode" | "Drive Mode" | "Exposure Comp.") {
+            return Vec::new();
+        }
+        let Some(top_row) = s.row.first() else {
+            return Vec::new();
+        };
+        let has_reg_siblings = self.schema.settings.iter().any(|x| {
+            x.row.first() == Some(top_row) && x.name.ends_with(": registered")
+        });
+        if !has_reg_siblings {
+            return Vec::new();
+        }
+        let show_expert = self.expert_tech_details();
+        let in_menu = s.shown_in.as_deref().filter(|m| self.menu_named(m).is_some()).or(now);
+        let mut out = Vec::new();
+        let mut seen_keys = std::collections::HashSet::new();
+        for x in &self.schema.settings {
+            if x.row.first() != Some(top_row) || !kept_in(x, target) {
+                continue;
+            }
+            let Some((p, sub_label, _)) = crate::pages::menu_view::classify_hold_companion(&x.name) else {
+                continue;
+            };
+            if p != parent_param {
+                continue;
+            }
+            let is_array = !x.scalar && x.index.is_none();
+            let edited = if is_array {
+                doc.edited.sections.get(target).and_then(|sec| sec.get(x.id)).is_some_and(|rec| {
+                    (0..rec.count as usize).any(|i| {
+                        doc.value(target, (x.id, Some(i as u16))) != doc.original_value(target, (x.id, Some(i as u16)))
+                    })
+                })
+            } else {
+                doc.value(target, x.slot()) != doc.original_value(target, x.slot())
+            };
+            if x.expert && !show_expert && !edited {
+                continue;
+            }
+            if !is_array && !show_expert && (x.index == Some(3) || x.row.get(1).is_some_and(|h| h.ends_with('4'))) && !edited {
+                continue;
+            }
+            if !seen_keys.insert(x.key.clone()) {
+                continue;
+            }
+            let linked = self.web_linked_in(target, in_menu, &x.key).unwrap_or_else(|| vec![x.clone()]);
+            let mut row = self.web_row_in(target, now, &linked);
+            row["sub_label"] = json!(sub_label);
+            out.push(row);
+        }
+        out
     }
 }
 

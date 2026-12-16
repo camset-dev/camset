@@ -917,7 +917,7 @@ impl App {
             }
             // the same as Cmd/Ctrl+Shift+↑ / ↓ (`fold_all`)
             let ctx = ui.ctx().clone();
-            let keys = |s: &egui::KeyboardShortcut| ctx.format_shortcut(s);
+            let keys = |s: &egui::KeyboardShortcut| format_shortcut(&ctx, s);
             if ui.button("Collapse all").on_hover_text(format!("Fold every tab and group; click a tab or group heading to open it ({})", keys(&KEY_COLLAPSE_ALL))).clicked() {
                 self.fold_all(true);
             }
@@ -1567,7 +1567,7 @@ impl App {
                 return;
             }
             changed = cur != orig;
-            if let (Some((lo, hi)), Some(now)) = (self.edit_range(s), cur) {
+            if let (Some((lo, hi)), Some(now)) = (self.edit_range_for(c.src, section, s), cur) {
                 let step = s.step.unwrap_or(1).max(1);
                 let key = id.with("num");
                 let mut v = ui.data(|d| d.get_temp::<(Option<i64>, i64)>(key)).filter(|(over, _)| *over == cur).map_or(now, |(_, v)| v);
@@ -1705,9 +1705,11 @@ pub(crate) mod screen_reader_tests {
     }
 
     #[test]
-    fn welcome_samples_window_opens_and_closes_cleanly() {
+    fn welcome_samples_panel_toggles_inline_beside_recent_files() {
         use egui::accesskit::{Action as Ak, ActionRequest, NodeId};
-        let mut app = App::new(vec![], Prefs::default());
+        let mut prefs = Prefs::default();
+        prefs.recent.push("/tmp/CAMSET01.DAT".into());
+        let mut app = App::new(vec![], prefs);
         let (verified, mixed, draft) = app.sample_groups_by_tier();
         assert!(!verified.is_empty() && !mixed.is_empty() && !draft.is_empty(), "shipped verified, partly verified, and draft samples present");
         let ctx = egui::Context::default();
@@ -1724,32 +1726,46 @@ pub(crate) mod screen_reader_tests {
 
         let _ = run(&mut app, vec![]);
         let said = run(&mut app, vec![]);
-        assert!(!said.iter().any(|(_, _, l)| l == "Explore a sample camera" || l == "Draft (view-only):"),
-            "welcome page omits inline sample chip wall: {said:?}");
+        assert!(said.iter().any(|(_, _, l)| l == "Recent files"), "Recent files shown on welcome page: {said:?}");
+        assert!(!said.iter().any(|(_, _, l)| l == "Explore a sample camera" || l == "Sample cameras" || l == "Draft — view-only"),
+            "welcome page omits sample list until toggled: {said:?}");
         let sample_card = said.iter().find(|(_, r, l)| *r == Role::Button && l == "Explore a sample")
             .expect("Explore a sample welcome card").0;
 
         let _ = run(&mut app, click(sample_card));
-        assert!(app.show_samples && app.doc.is_none(), "clicking card opens Sample cameras picker");
+        assert!(app.show_samples && app.doc.is_none() && app.on_welcome() && !app.modal_open(),
+            "clicking card expands inline Sample cameras links without opening a modal");
         let said = run(&mut app, vec![]);
+        assert!(said.iter().any(|(_, _, l)| l == "Recent files"), "Recent files remains beside Sample cameras");
+        assert!(said.iter().any(|(_, _, l)| l == "Sample cameras"), "inline Sample cameras heading shown");
+        assert!(!said.iter().any(|(_, r, l)| *r == Role::Window && l == "Sample cameras"),
+            "no floating Sample cameras popup window opens on welcome page: {said:?}");
+        assert!(!said.iter().any(|(_, r, l)| *r == Role::Button && l == "Open"),
+            "inline Sample cameras renders links like Recent files, not Open buttons: {said:?}");
         let v = &verified[0];
         let m = &mixed[0];
         let d = &draft[0];
-        let vlabel = format!("Open {} (fw {})", v.words, v.firmware);
-        let mlabel = format!("Open {} (fw {})", m.words, m.firmware);
-        let dlabel = format!("Open {} (fw {})", d.words, d.firmware);
-        assert!(said.iter().any(|(_, r, l)| *r == Role::Button && *l == vlabel), "missing verified sample {}: {said:?}", v.model);
-        assert!(said.iter().any(|(_, r, l)| *r == Role::Button && *l == mlabel), "missing partly verified sample {}: {said:?}", m.model);
-        assert!(said.iter().any(|(_, r, l)| *r == Role::Button && *l == dlabel), "missing draft sample {}: {said:?}", d.model);
+        let vlabel = format!("{} (fw {})", v.words, v.firmware);
+        let mlabel = format!("{} (fw {})", m.words, m.firmware);
+        let dlabel = format!("{} (fw {})", d.words, d.firmware);
+        assert!(said.iter().any(|(_, r, l)| *r == Role::Link && *l == vlabel), "missing verified sample link {}: {said:?}", v.model);
+        assert!(said.iter().any(|(_, r, l)| *r == Role::Link && *l == mlabel), "missing partly verified sample link {}: {said:?}", m.model);
+        assert!(said.iter().any(|(_, r, l)| *r == Role::Link && *l == dlabel), "missing draft sample link {}: {said:?}", d.model);
 
+        let sample_card = said.iter().find(|(_, r, l)| *r == Role::Button && l == "Explore a sample").unwrap().0;
+        let _ = run(&mut app, click(sample_card));
+        assert!(!app.show_samples, "clicking Explore a sample again collapses inline links");
+
+        app.show_samples = true;
+        let _ = run(&mut app, vec![]);
         let _ = run(&mut app, esc());
-        assert!(!app.show_samples, "Escape closes Sample cameras picker");
+        assert!(!app.show_samples, "Escape closes inline Sample cameras links");
 
         app.show_samples = true;
         let said = run(&mut app, vec![]);
-        let open_verified = said.iter().find(|(_, r, l)| *r == Role::Button && *l == vlabel).unwrap().0;
+        let open_verified = said.iter().find(|(_, r, l)| *r == Role::Link && *l == vlabel).unwrap().0;
         let _ = run(&mut app, click(open_verified));
-        assert!(!app.show_samples, "opening a sample closes Sample cameras picker");
+        assert!(!app.show_samples, "opening a sample closes Sample cameras links");
         let doc = app.doc.as_ref().expect("sample opened");
         assert_eq!(doc.original.model(), v.model.as_str());
     }

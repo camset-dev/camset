@@ -2850,8 +2850,8 @@ enums:
       doc: load toggle flag (flips 0/1 on every settings load) [Setup > Other settings]. live settings; 0 of 1 settings
         on it proved on the camera.
     0x0c8a:
-      id: time_code_preset
-      doc: Time Code Preset [Shooting > TC/UB]. live settings; 1 of 1 settings on it proved on the camera.
+      id: time_code_preset_hours
+      doc: 'Time Code Preset: hours [Shooting > TC/UB]. live settings; 1 of 1 settings on it proved on the camera.'
     0x0c8b:
       id: time_code_preset_minutes
       doc: 'Time Code Preset: minutes [Shooting > TC/UB]. live settings; 0 of 1 settings on it proved on the camera.'
@@ -6719,7 +6719,7 @@ enums:
   interval_rec_number_of_shots: 0x0c83
   interval_rec_shooting_start_time: 0x0c85
   select_playback_media: 0x0c88
-  time_code_preset_hours: 0x0c8a
+  time_code_preset: 0x0c8a
   iso_auto_range_limit_min: 0x0e70
   iso_auto_min: 0x0e72
   iso_auto_min_0e74: 0x0e74

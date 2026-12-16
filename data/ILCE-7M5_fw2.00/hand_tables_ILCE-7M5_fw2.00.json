@@ -19432,6 +19432,115 @@
     },
     "global:0x1a52": {
       "row": "Shooting > Movie Settings > Rec Frame Rate"
+    },
+    "global:0x0403": {
+      "row": "Setup > Dial Customize > Custom Key/Dial Set.#2"
+    },
+    "global:0x0405": {
+      "row": "Setup > Dial Customize > Custom Key/Dial Set.#2"
+    },
+    "global:0x0407": {
+      "row": "Setup > Dial Customize > Custom Key/Dial Set.#2"
+    },
+    "global:0x0409": {
+      "row": "Setup > Dial Customize > Custom Key/Dial Set.#2"
+    },
+    "global:0x0425": {
+      "row": "Setup > Operation Customize > Custom Key/Dial Set.#1"
+    },
+    "global:0x0426": {
+      "row": "Setup > Operation Customize > Custom Key/Dial Set.#1"
+    },
+    "global:0x0427": {
+      "row": "Setup > Operation Customize > Custom Key/Dial Set.#1"
+    },
+    "global:0x0428": {
+      "row": "Setup > Operation Customize > Custom Key/Dial Set.#1"
+    },
+    "global:0x042d": {
+      "row": "Setup > Operation Customize > Custom Key/Dial Set.#1"
+    },
+    "global:0x042e": {
+      "row": "Setup > Operation Customize > Custom Key/Dial Set.#1"
+    },
+    "global:0x042f": {
+      "row": "Setup > Operation Customize > Custom Key/Dial Set.#1"
+    },
+    "global:0x0430": {
+      "row": "Setup > Operation Customize > Custom Key/Dial Set.#1"
+    },
+    "global:0x0431": {
+      "row": "Setup > Operation Customize > Custom Key/Dial Set.#1"
+    },
+    "global:0x0432": {
+      "row": "Setup > Operation Customize > Custom Key/Dial Set.#1"
+    },
+    "global:0x0433": {
+      "row": "Setup > Operation Customize > Custom Key/Dial Set.#1"
+    },
+    "global:0x0434": {
+      "row": "Setup > Operation Customize > Custom Key/Dial Set.#1"
+    },
+    "global:0x0435": {
+      "row": "Setup > Operation Customize > Custom Key/Dial Set.#1"
+    },
+    "global:0x041d": {
+      "row": "Setup > Dial Customize > Custom Key/Dial Set.#3"
+    },
+    "global:0x041f": {
+      "row": "Setup > Dial Customize > Custom Key/Dial Set.#3"
+    },
+    "global:0x0421": {
+      "row": "Setup > Dial Customize > Custom Key/Dial Set.#3"
+    },
+    "global:0x0423": {
+      "row": "Setup > Dial Customize > Custom Key/Dial Set.#3"
+    },
+    "global:0x13a7[0]": {
+      "row": "Setup > Operation Customize > Fn Menu Settings#1"
+    },
+    "global:0x13a7[1]": {
+      "row": "Setup > Operation Customize > Fn Menu Settings#1"
+    },
+    "global:0x13a7[2]": {
+      "row": "Setup > Operation Customize > Fn Menu Settings#1"
+    },
+    "global:0x13a7[3]": {
+      "row": "Setup > Operation Customize > Fn Menu Settings#1"
+    },
+    "global:0x13a7[4]": {
+      "row": "Setup > Operation Customize > Fn Menu Settings#1"
+    },
+    "global:0x13a7[5]": {
+      "row": "Setup > Operation Customize > Fn Menu Settings#1"
+    },
+    "global:0x13a7[6]": {
+      "row": "Setup > Operation Customize > Fn Menu Settings#1"
+    },
+    "global:0x13a7[7]": {
+      "row": "Setup > Operation Customize > Fn Menu Settings#1"
+    },
+    "global:0x13a7[8]": {
+      "row": "Setup > Operation Customize > Fn Menu Settings#1"
+    },
+    "global:0x13a7[9]": {
+      "row": "Setup > Operation Customize > Fn Menu Settings#1"
+    },
+    "global:0x13a7[10]": {
+      "row": "Setup > Operation Customize > Fn Menu Settings#1"
+    },
+    "global:0x13a7[11]": {
+      "row": "Setup > Operation Customize > Fn Menu Settings#1"
     }
+  },
+  "ROW_ICONS": {
+    "Setup > Operation Customize > Custom Key/Dial Set.": "Still",
+    "Setup > Operation Customize > Custom Key/Dial Set.#1": "Movie",
+    "Setup > Dial Customize > Custom Key/Dial Set.#2": "Still",
+    "Setup > Dial Customize > Custom Key/Dial Set.#3": "Movie",
+    "Setup > Operation Customize > Fn Menu Settings": "Still",
+    "Setup > Operation Customize > Fn Menu Settings#1": "Playback",
+    "Setup > Operation Customize > DISP (Screen Display)": "Still",
+    "Setup > Operation Customize > DISP (Screen Display)#1": "Movie"
   }
 }

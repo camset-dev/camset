@@ -268,7 +268,7 @@ impl SettingsTab {
 
     pub(crate) fn subtitle(&self) -> &'static str {
         match self {
-            SettingsTab::Appearance => "Theme, text size, row spacing, keyboard shortcuts, and how setting names and values are shown.",
+            SettingsTab::Appearance => "Theme, font, text size, row spacing, keyboard shortcuts, and how setting names and values are shown.",
             SettingsTab::Camera => "USB or network connection, camera search and setup steps, known cameras, the camera login, and the camera link program.",
             SettingsTab::Editing => "How Compare and Memories start, and Expert mode for mapping work.",
             SettingsTab::Files => "The copies kept before saving or writing, what opens at start, and recent files.",
@@ -487,6 +487,17 @@ impl App {
                                     }
                                     ui.add_space(6.0);
                                     ui.horizontal_wrapped(|ui| {
+                                        ui.label("Font:");
+                                        let cur_font = self.prefs.font();
+                                        for (slug, label, tip) in Prefs::FONT_CHOICES {
+                                            if ui.selectable_label(cur_font == slug, label).on_hover_text(tip).clicked() && cur_font != slug {
+                                                self.prefs.font = slug.into();
+                                                changed = true;
+                                            }
+                                        }
+                                    });
+                                    ui.add_space(6.0);
+                                    ui.horizontal_wrapped(|ui| {
                                         ui.label("Text size:");
                                         let presets = [(0.9, "90%"), (1.0, "100%"), (1.15, "115%"), (1.3, "130%"), (1.5, "150%")];
                                         for (val, label) in presets {
@@ -497,18 +508,24 @@ impl App {
                                                 changed = true;
                                             }
                                         }
-                                        if named(ui.button("−"), "Smaller text").on_hover_text("Smaller text (Cmd/Ctrl −)").clicked() {
+                                        let is_mac = is_mac_os(ctx);
+                                        if named(ui.button("−"), "Smaller text").on_hover_text(if is_mac { "Smaller text (⌘ −)" } else { "Smaller text (Ctrl −)" }).clicked() {
                                             self.prefs.step_zoom(-0.1);
                                             ctx.set_zoom_factor(self.prefs.clean_zoom());
                                             changed = true;
                                         }
-                                        if named(ui.button("+"), "Larger text").on_hover_text("Larger text (Cmd/Ctrl +)").clicked() {
+                                        if named(ui.button("+"), "Larger text").on_hover_text(if is_mac { "Larger text (⌘ +)" } else { "Larger text (Ctrl +)" }).clicked() {
                                             self.prefs.step_zoom(0.1);
                                             ctx.set_zoom_factor(self.prefs.clean_zoom());
                                             changed = true;
                                         }
                                     });
-                                    ui.label(RichText::new("Shortcut: Cmd/Ctrl + and −, or Cmd/Ctrl 0 for 100%.").small().color(tone::weak(ui.visuals())));
+                                    let zoom_hint = if is_mac_os(ctx) {
+                                        "Shortcut: ⌘ + and ⌘ −, or ⌘ 0 for 100%."
+                                    } else {
+                                        "Shortcut: Ctrl + and Ctrl −, or Ctrl 0 for 100%."
+                                    };
+                                    ui.label(RichText::new(zoom_hint).small().color(tone::weak(ui.visuals())));
                                     ui.add_space(4.0);
                                     ui.horizontal_wrapped(|ui| {
                                         ui.label("Row spacing:");
@@ -528,9 +545,8 @@ impl App {
                                 });
 
                                 Self::settings_card(ui, "Keyboard shortcuts", |ui| {
-                                    let f = |s: &egui::KeyboardShortcut| ctx.format_shortcut(s);
-                                    let undo = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Z);
-                                    let redo = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::Z);
+                                    let is_mac = is_mac_os(ctx);
+                                    let f = |s: &egui::KeyboardShortcut| format_shortcut(ctx, s);
                                     let rows: Vec<(String, &str)> = vec![
                                         (f(&KEY_OPEN), "Open a settings file"),
                                         (f(&KEY_SAVE), "Save (prompts Save As on first save to protect the original file)"),
@@ -541,17 +557,24 @@ impl App {
                                         (f(&KEY_CLOSE), "Close the file (with unsaved edits it asks first)"),
                                         (f(&KEY_READ), "Read the camera (with the camera link program)"),
                                         (f(&KEY_SETTINGS), "Settings"),
-                                        (format!("{} / {}", f(&undo), f(&redo)), "Undo / Redo"),
-                                        ("F3 / Shift+F3".into(), "Edit: the next / previous edit. Compare: the next / previous difference (also Alt+Down / Alt+Up)"),
+                                        (format!("{} / {}", f(&KEY_UNDO), f(&KEY_REDO)), if is_mac { "Undo / Redo" } else { "Undo / Redo (also Ctrl+Y)" }),
+                                        (
+                                            if is_mac { "F3 / ⇧ F3".into() } else { "F3 / Shift+F3".into() },
+                                            if is_mac {
+                                                "Edit: the next / previous edit. Compare: the next / previous difference (also ⌥ ↓ / ⌥ ↑)"
+                                            } else {
+                                                "Edit: the next / previous edit. Compare: the next / previous difference (also Alt+↓ / Alt+↑)"
+                                            },
+                                        ),
                                         ("← → ↑ ↓".into(), "Edit: move through menu panes, horizontal option/filter strips, option boxes and Detail split panes"),
-                                        ("Tab / Shift+Tab".into(), "Edit: cycle forward / backward through panes and Detail sub-panes (or move through focused toolbar controls)"),
+                                        (if is_mac { "Tab / ⇧ Tab".into() } else { "Tab / Shift+Tab".into() }, "Edit: cycle forward / backward through panes and Detail sub-panes (or move through focused toolbar controls)"),
                                         (format!("{} / {}", f(&KEY_COLLAPSE_ALL), f(&KEY_EXPAND_ALL)), "Collapse all / expand all, where the view in front has groups that fold (elsewhere they do nothing)"),
                                         ("Esc".into(), "Close the window on top, step back from a drilled-in menu page, or clear the search"),
-                                        ("Cmd/Ctrl + / − / 0".into(), "Larger / smaller text / 100%"),
+                                        (if is_mac { "⌘ + / ⌘ − / ⌘ 0".into() } else { "Ctrl + / Ctrl − / Ctrl 0".into() }, "Larger / smaller text / 100%"),
                                     ];
                                     egui::Grid::new("shortcuts").num_columns(2).spacing([16.0, 3.0]).show(ui, |ui| {
                                         for (keys, what) in rows {
-                                            ui.label(RichText::new(keys).monospace());
+                                            ui.label(RichText::new(keys).strong());
                                             ui.add(egui::Label::new(what).wrap());
                                             ui.end_row();
                                         }

@@ -9,7 +9,7 @@ Pick a **Shooting Mode:** bank at the top of the page:
 - **Mode-dial memories (`Stills`, `1`–`3`):** Shown for Stills (or the dial's mapped memories).
 - **Other shooting-mode banks:** Switch between **Movie**, **S&Q**, and **Time-lapse** banks when supported by the definition.
 - **Multi-slot view:** Click **`Compare all slots in Compare ↗`** to open **Live** and every slot in the active bank side by side in the unified **Compare** matrix.
-- **Slot summary cards (`Mode-Dial Presets`):** Click a slot card (`Live (Reference)` + bank slots) to inspect its headline exposure/shooting settings (diff and edit badges highlighted) and compare that slot beside **Live** in the two-column inspector below.
+- **Camera-style HUD summary cards (`Mode-Dial Presets`):** Click a slot card (**Live (Reference)** + bank slots) to inspect its boxed **Shoot Mode** badge, 4-cell **Shutter / Aperture / ISO / EV** exposure strip, and 2-column shooting HUD grid across both dial and dial-less bodies, and compare that slot beside **Live** below.
 
 ## Editing and copying settings
 

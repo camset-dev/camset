@@ -1563,11 +1563,11 @@ pub(crate) mod facts_tests {
             w.key_with(&mut app, egui::Key::ArrowDown, cs);
             assert!(heads.iter().all(|k| !app.folded.contains(k)), "Edit, {pane:?}: Expand all");
         }
-        // a control with egui's focus that is no text field: the first button, focused as a screen reader focuses it
+        // a control with egui's focus that is no text field: a persistent toolbar button, focused as a screen reader focuses it
         let tab_to_control = |w: &mut Win, app: &mut App| {
             let _ = w.run(app, vec![]);
             let said = w.run(app, vec![]);
-            let (id, ..) = *said.iter().find(|(_, r, _)| *r == egui::accesskit::Role::Button).expect("a button");
+            let (id, ..) = *said.iter().find(|(_, r, l)| *r == egui::accesskit::Role::Button && l == "Collapse all").expect("Collapse all button");
             let focus = egui::accesskit::ActionRequest { action: egui::accesskit::Action::Focus, target: id, data: None };
             let _ = w.run(app, vec![egui::Event::AccessKitActionRequest(focus)]);
             let _ = w.run(app, vec![]);

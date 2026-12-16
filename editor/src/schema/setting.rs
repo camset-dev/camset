@@ -448,6 +448,60 @@ pub struct FrameLimit {
     pub pictures: Vec<FramePicture>,
 }
 
+fn nearest_toward_centre_rat(num: i128, den: i128, c_num: i128, c_den: i128) -> i64 {
+    let q = num.div_euclid(den);
+    let r = num.rem_euclid(den);
+    let two_r = r * 2;
+    let rounded = if two_r > den || (two_r == den && num * c_den < c_num * den) {
+        q + 1
+    } else {
+        q
+    };
+    rounded as i64
+}
+
+impl FrameLimit {
+    /// Compute exact `(lowest, highest)` centre coordinates on this axis for a box of `size` and optional `by_value`.
+    pub fn box_limits(&self, size: i64, by_value: Option<i64>) -> Option<(i64, i64)> {
+        const SCALE: i128 = 1_000_000;
+        let (lo_in, hi_in) = self.inside?;
+        if size < 0 {
+            return None;
+        }
+        let lo_n = (lo_in * SCALE as f64).round() as i128;
+        let hi_n = (hi_in * SCALE as f64).round() as i128;
+        let half = (size as i128) * (SCALE / 2);
+        if self.pictures.is_empty() {
+            let c_num = lo_n + hi_n;
+            let c_den = 2 * SCALE;
+            let lo = nearest_toward_centre_rat(lo_n + half, SCALE, c_num, c_den);
+            let hi = nearest_toward_centre_rat(hi_n - half, SCALE, c_num, c_den);
+            return (lo <= hi).then_some((lo, hi));
+        }
+        let v = by_value?;
+        let pic = self.pictures.iter().find(|p| p.when.contains(&v))?;
+        let grid = self.grid? as i128;
+        let pn = pic.fraction.0 as i128;
+        let pd = pic.fraction.1 as i128;
+        if pn <= 0 || pd <= 0 {
+            return None;
+        }
+        let c = grid * (SCALE / 2);
+        let lo_in_d = lo_n * pd;
+        let hi_in_d = hi_n * pd;
+        let c_d = c * pd;
+        let edge_lo_d = c * (pd - pn);
+        let edge_hi_d = c * (pd + pn);
+        let half_d = half * pd;
+        let lo_s_d = lo_in_d.max(edge_lo_d) + half_d;
+        let hi_s_d = hi_in_d.min(edge_hi_d) - half_d;
+        let out_den = SCALE * pn;
+        let lo_out = nearest_toward_centre_rat(c * pn + (lo_s_d - c_d), out_den, c, SCALE);
+        let hi_out = nearest_toward_centre_rat(c * pn + (hi_s_d - c_d), out_den, c, SCALE);
+        (lo_out <= hi_out).then_some((lo_out, hi_out))
+    }
+}
+
 /// The picture a box's rule uses for some values of the frame's `by` (`when`): the part of the grid's span it covers on
 /// the limit's axis, centred (`fraction`, [numerator, denominator]), the grid stretched over it, and the sizes the rule
 /// was proved at for those values (`sizes_tried`, empty: not said), or the range of sizes it was proved across

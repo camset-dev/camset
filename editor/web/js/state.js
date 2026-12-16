@@ -209,6 +209,7 @@ const xp = {
   expert: null,                                               // the Expert switch as the Menu column was drawn for
   rm: { unmapped: false, edited: false, open: new Set() },    // the record map's filters and unfolded records
   windows: { backups: false, samples: false, history: false, settings: false, connect: false, changelog: false },   // the windows open, by their element's id
+  welcomeSamples: false,                                      // whether the welcome screen's inline Sample cameras list is open
   keys: {},                                                   // what each window was last drawn for
   backups: null, history: null, historyRev: null,             // the lists Backups and Edit history show
   changelog: null, changelogFailed: false,                    // the changelog the Changes window shows, and whether asking failed
@@ -225,6 +226,9 @@ const xp = {
   screenOpen: new Set(),                                      // collapsed-by-default two-pane screens opened by click/jump
   screenAlso: new Set(),                                      // the screens' "Also kept" sections opened, by the section's id
   noRecOpen: new Set(),                                       // camera-only rows whose info/navigation drawer is open
+  holdSubOpen: new Map(),                                     // Custom Hold matrix sub-rows manually toggled open/closed
+  iqAll: new Set(),                                           // Image Quality Settings "All columns" toggles by fold key
+  codecAll: new Set(),                                        // Movie/S&Q/Time-lapse "All codecs" toggles by fold key
   slotsAll: new Set(),                                        // multi-slot array rows expanded past the initial 12 slots
   alsoReg: new Map(),                                         // a record an also-kept section holds -> the section's id (a jump opens it)
   subFocus: null,                                             // the sub-choice opened from elsewhere, marked beside its option, by key

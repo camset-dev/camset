@@ -1355,3 +1355,24 @@ def test_wave2c_check_public_guide_parity_utf16_and_properties(tmp_path, monkeyp
         bhits = C.blob_judged(rel, "100644", b"sony guide prose phrase eight words long here\n",
                               {}, set(), set(), theirs, set(), tmp_path)
         assert any(rel in h for h in bhits), rel
+
+
+def test_check_public_allows_verified_fonts_in_editor_assets_fonts(tmp_path, monkeypatch):
+    """editor/assets/fonts/* accepts genuine TTF/OTF binaries while rejecting executables and spoofed extensions."""
+    monkeypatch.setattr(C, "ROOT", tmp_path)
+    fonts_dir = tmp_path / "editor" / "assets" / "fonts"
+    fonts_dir.mkdir(parents=True)
+    ok_ttf = b"\x00\x01\x00\x00" + b"\x00" * 64
+    assert C.file_problems("editor/assets/fonts/Inter-Regular.ttf", ok_ttf, set(), set(), {}) == []
+
+    bad_exe = C.file_problems("editor/assets/fonts/bad.exe", b"MZ\x00\x01", set(), set(), {})
+    assert any("TrueType/OpenType font files alone" in msg for msg in bad_exe), bad_exe
+
+    bad_fake = C.file_problems("editor/assets/fonts/fake.ttf", b"NOTTTF\x00", set(), set(), {})
+    assert any("TrueType/OpenType font files alone" in msg for msg in bad_fake), bad_fake
+
+    img_dir = tmp_path / "docs" / "images"
+    img_dir.mkdir(parents=True)
+    bad_img = C.file_problems("docs/images/foo.exe", b"MZ\x00\x01", set(), set(), {})
+    assert any("image files alone" in msg for msg in bad_img), bad_img
+

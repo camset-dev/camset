@@ -33,7 +33,7 @@
   {"entry": "Playback", "groups": [
    {"family":false,"group":"Playback Target","lines":[["row",["global:0x1672"],0],["row",["global:0x1710"],0],["heading","Playback Filter Condition",0],["row",["global:0x12b7"],0]]},
    {"family":false,"group":"Magnification","lines":[["no_record","Enlarge Image",0],["row",["global:0x03c2"],0],["row",["global:0x03c3"],0]]},
-   {"family":false,"group":"Selection/Memo","lines":[["no_record","Protect",0],["no_record","Rating",0],["row",["global:0x0f96"],0],["no_record","Clip Flag",0],["no_record","Voice Memo",0],["row",["global:0x03c4"],0]]},
+   {"family":false,"group":"Selection/Memo","lines":[["no_record","Protect",0],["no_record","Rating",0],["heading","Rating Set(Custom Key)",0],["no_record","Clip Flag",0],["no_record","Voice Memo",0],["row",["global:0x03c4"],0]]},
    {"family":false,"group":"Delete","lines":[["no_record","Delete",0],["row",["global:0x03c5"],0],["row",["global:0x03c6"],0],["row",["global:0x13ba"],0],["row",["global:0x13bb"],0]]},
    {"family":false,"group":"Edit","lines":[["no_record","Crop",0],["no_record","Rotate",0],["heading","Copy",0],["no_record","Photo Capture",0],["no_record","Create Still Image",0],["row",["global:0x1720"],0,"after still img crt"],["row",["global:0x03c7"],0,"JPEG/HEIF Switch"]]},
    {"family":false,"group":"Viewing","lines":[["no_record","Cont. Play for Interval",0],["row",["global:0x03c8"],0,"Play Speed for Interval"],["heading","Slide Show",0]]},
@@ -102,7 +102,7 @@
   {"entry": "Playback", "groups": [
    {"family":false,"group":"Playback Target","lines":[["row",["global:0x1672"],0],["row",["global:0x1710"],0],["heading","Playback Filter Condition",0],["row",["global:0x12b7"],0]]},
    {"family":false,"group":"Magnification","lines":[["no_record","Enlarge Image",0],["row",["global:0x03c2"],0],["row",["global:0x03c3"],0]]},
-   {"family":false,"group":"Selection/Memo","lines":[["no_record","Protect",0],["no_record","Rating",0],["row",["global:0x0f96"],0],["no_record","Clip Flag",0],["no_record","Voice Memo",0],["row",["global:0x03c4"],0]]},
+   {"family":false,"group":"Selection/Memo","lines":[["no_record","Protect",0],["no_record","Rating",0],["heading","Rating Set(Custom Key)",0],["no_record","Clip Flag",0],["no_record","Voice Memo",0],["row",["global:0x03c4"],0]]},
    {"family":false,"group":"Delete","lines":[["no_record","Delete",0],["row",["global:0x03c5"],0],["row",["global:0x03c6"],0],["row",["global:0x13ba"],0],["row",["global:0x13bb"],0]]},
    {"family":false,"group":"Edit","lines":[["no_record","Crop",0],["no_record","Rotate",0],["heading","Copy",0],["no_record","Photo Capture",0],["no_record","Create Still Image",0],["row",["global:0x1720"],0,"after still img crt"],["row",["global:0x03c7"],0,"JPEG/HEIF Switch"]]},
    {"family":false,"group":"Viewing","lines":[["no_record","Cont. Play for Interval",0],["row",["global:0x03c8"],0,"Play Speed for Interval"],["heading","Slide Show",0]]},
@@ -171,7 +171,7 @@
   {"entry": "Playback", "groups": [
    {"family":false,"group":"Playback Target","lines":[["row",["global:0x1672"],0],["row",["global:0x1710"],0],["heading","Playback Filter Condition",0],["row",["global:0x12b7"],0]]},
    {"family":false,"group":"Magnification","lines":[["no_record","Enlarge Image",0],["row",["global:0x03c2"],0],["row",["global:0x03c3"],0]]},
-   {"family":false,"group":"Selection/Memo","lines":[["no_record","Protect",0],["no_record","Rating",0],["row",["global:0x0f96"],0],["no_record","Clip Flag",0],["no_record","Voice Memo",0],["row",["global:0x03c4"],0]]},
+   {"family":false,"group":"Selection/Memo","lines":[["no_record","Protect",0],["no_record","Rating",0],["heading","Rating Set(Custom Key)",0],["no_record","Clip Flag",0],["no_record","Voice Memo",0],["row",["global:0x03c4"],0]]},
    {"family":false,"group":"Delete","lines":[["no_record","Delete",0],["row",["global:0x03c5"],0],["row",["global:0x03c6"],0],["row",["global:0x13ba"],0],["row",["global:0x13bb"],0]]},
    {"family":false,"group":"Edit","lines":[["no_record","Crop",0],["no_record","Rotate",0],["heading","Copy",0],["no_record","Photo Capture",0],["no_record","Create Still Image",0],["row",["global:0x1720"],0,"after still img crt"],["row",["global:0x03c7"],0,"JPEG/HEIF Switch"]]},
    {"family":false,"group":"Viewing","lines":[["no_record","Cont. Play for Interval",0],["row",["global:0x03c8"],0,"Play Speed for Interval"],["heading","Slide Show",0]]},

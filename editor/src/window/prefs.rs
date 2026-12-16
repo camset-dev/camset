@@ -13,6 +13,10 @@ fn default_density() -> u8 {
     1
 }
 
+fn default_font() -> String {
+    "inter".into()
+}
+
 fn default_true() -> bool {
     true
 }
@@ -34,6 +38,9 @@ pub(crate) struct Prefs {
     pub(crate) zoom: f32,
     #[serde(default = "default_density")]
     pub(crate) density: u8,
+    /// The window's UI font: `"inter"` (default), `"system"`, `"ubuntu"`, or `"hack"`.
+    #[serde(default = "default_font")]
+    pub(crate) font: String,
     #[serde(default)]
     pub(crate) show_record_ids: bool,
     /// The line under a setting's name saying whether it was proved on the camera ("Proved on the camera (3/3)"):
@@ -166,6 +173,7 @@ impl Default for Prefs {
             light: false,
             zoom: 1.0,
             density: 1,
+            font: "inter".into(),
             show_record_ids: false,
             show_proof: false,
             show_raw: false,
@@ -302,6 +310,23 @@ impl Prefs {
 
     fn normalize_zoom(&mut self) {
         self.zoom = self.clean_zoom();
+    }
+
+    pub(crate) const FONT_CHOICES: [(&'static str, &'static str, &'static str); 4] = [
+        ("inter", "Inter", "Crisp cross-platform UI sans-serif (default)"),
+        ("system", "System UI", "This computer's native UI font (falls back to Inter if unavailable)"),
+        ("ubuntu", "Ubuntu", "Classic egui humanist sans-serif"),
+        ("hack", "Hack", "Fixed-width monospace typeface"),
+    ];
+
+    /// The window's UI font slug: `"inter"` (default), `"system"`, `"ubuntu"`, or `"hack"`.
+    pub(crate) fn font(&self) -> &'static str {
+        match self.font.as_str() {
+            "system" => "system",
+            "ubuntu" => "ubuntu",
+            "hack" => "hack",
+            _ => "inter",
+        }
     }
 
     /// The known camera the next camera action goes to, when the editor knows it: over the network the chosen one
@@ -876,12 +901,25 @@ pub(crate) mod prefs_tests {
     }
 
     #[test]
+    fn prefs_font_defaults_to_inter_and_normalizes_unknown() {
+        let legacy: Prefs = serde_json::from_str("{}").unwrap();
+        assert_eq!(legacy.font(), "inter");
+        let unknown: Prefs = serde_json::from_str(r#"{"font":"comic-sans"}"#).unwrap();
+        assert_eq!(unknown.font(), "inter");
+        for slug in ["inter", "system", "ubuntu", "hack"] {
+            let valid = Prefs { font: slug.into(), ..Default::default() };
+            assert_eq!(valid.font(), slug);
+        }
+    }
+
+    #[test]
     fn reset_display_and_layout_preserves_files_cameras_and_web() {
         let mut p = Prefs {
             theme: "dracula".into(),
             light: true,
             zoom: 1.3,
             density: 2,
+            font: "hack".into(),
             show_record_ids: true,
             show_proof: true,
             show_raw: true,
@@ -942,6 +980,7 @@ pub(crate) mod prefs_tests {
         assert_eq!(p.light, d.light);
         assert_eq!(p.zoom, d.zoom);
         assert_eq!(p.density, d.density);
+        assert_eq!(p.font(), "inter");
         assert!((p.show_record_ids, p.show_proof, p.show_raw, p.allow_unobserved, p.allow_raw_edits) == (false, false, false, false, false));
         assert!((p.matrix_only_diff, p.memories_only_diff, p.flat_list, p.show_no_record, p.search_all_tabs) == (true, true, false, true, true));
         assert_eq!(p.search_tab, None);

@@ -4363,3 +4363,105 @@ def test_generic_populates_new_body_sampled_scales_without_leaking_owner_values(
     assert signed["proved"]["sampled"] == {"proofs": 4, "linear": True}
     assert "values" not in signed["proved"]
     assert set(signed["proved"]["names"].values()) == {"sampled"}
+
+
+def test_all_definitions_wb_fine_tune_steps_and_options():
+    """Every WB fine-tune setting in every shipped definition has under_option linked and 500/250 steps."""
+    defs = sorted((ROOT / "editor" / "definitions").glob("*.json"))
+    assert len(defs) == 16
+    for path in defs:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        wb_rows = [
+            s for s in doc["settings"]
+            if ("wb fine-tune" in s["name"].lower() or "white balance adjustment" in s["name"].lower())
+            and s.get("range") in ([-7000, 7000], [-14000, 14000])
+        ]
+        assert wb_rows, f"{path.name}: expected WB fine-tune rows"
+        for s in wb_rows:
+            assert s.get("under_option"), f"{path.name} {s['key']} ({s['name']}) missing under_option"
+            want_step = 500 if "A-B" in s["name"] else 250 if "G-M" in s["name"] else None
+            if want_step is not None:
+                assert s.get("step") == want_step, f"{path.name} {s['key']} ({s['name']}): expected step {want_step}, got {s.get('step')}"
+
+
+def test_wave_a_ctemp_kelvin_wb_under_option_and_subject_recog_across_all_definitions():
+    """All 16 definitions have clean C.Temp./Filter Kelvin labels, fixed a7 V Movie WB links, and no Subject Recog rows under Manage Licenses."""
+    defs = sorted((ROOT / "editor" / "definitions").glob("*.json"))
+    assert len(defs) == 16
+    bad_ml_rows = {"Recognition Priority Set.", "Recognition Part", "Tracking Shift Range", "Tracking Persistence Lvl", "Recognition Sensitivity"}
+    for path in defs:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        by = {s["key"]: s for s in doc["settings"]}
+        for s in doc["settings"]:
+            if (s.get("row") or [""])[0] == "Manage Licenses" and len(s.get("row") or ()) >= 2:
+                assert s["row"][1] not in bad_ml_rows, f"{path.name} {s['key']} still placed under Manage Licenses: {s['row']}"
+            if "color temp" in s["name"].lower() and len(s.get("values") or []) >= 50:
+                labels = [str(v[1]) for v in s["values"]]
+                assert len(set(labels)) >= 70, f"{path.name} {s['key']} has collapsed Kelvin labels: {labels[:5]}"
+                assert all(re.match(r"^\d{4} K$", lbl) for lbl in labels), f"{path.name} {s['key']} has non-'NNNN K' label: {labels[:5]}"
+        if path.name == "ILCE-7M5_fw2.00.json":
+            assert by["global:0x0ee4"].get("under_option") == "C.Temp./Filter"
+            assert by["global:0x0f1c"].get("under_option") == "C.Temp./Filter"
+            assert by["global:0x0ee0"].get("under_option") == "Underwater Auto"
+            assert by["global:0x0f18"].get("under_option") == "Underwater Auto"
+
+
+def test_wave_b_picture_profile_knee_units_and_steps_across_all_definitions():
+    """Picture Profile Knee Slope (-5..5) has no bogus % scaling, and Knee Points use 2.5% steps (step 250, divide 100) across all 16 definitions."""
+    defs = sorted((ROOT / "editor" / "definitions").glob("*.json"))
+    assert len(defs) == 16
+    for path in defs:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        for s in doc["settings"]:
+            if not (s.get("family") or "").startswith("Picture Profile "):
+                continue
+            name = s.get("name", "")
+            rng = s.get("range")
+            if name.startswith("Knee Manual Set Slope") and rng == [-5, 5]:
+                assert s.get("shown_as") is None, f"{path.name} {s['key']} kept bogus shown_as: {s}"
+                assert s.get("unit") != "%", f"{path.name} {s['key']} kept bogus % unit: {s}"
+            elif (name.startswith("Knee Manual Set Point") and rng == [7500, 10500]) or (
+                name.startswith("Knee Auto Set Max Point") and rng == [9000, 10000]
+            ):
+                assert s.get("step") == 250, f"{path.name} {s['key']} wrong step: {s}"
+                assert s.get("unit") == "%", f"{path.name} {s['key']} missing % unit: {s}"
+                assert s.get("shown_as") == {"divide": 100, "decimals": 0}, f"{path.name} {s['key']} wrong shown_as: {s}"
+
+
+def test_wave_c_tcub_interval_bulb_and_reel_across_definitions():
+    """Wave C definition normalizations: distinct 4-part TC/UB names, placed Interval & BULB timers, and Cinema Line Reel Number."""
+    defs = sorted((ROOT / "editor" / "definitions").glob("*.json"))
+    assert len(defs) == 16
+    cinema_stems = {"ILME-FX2_fw1.00.json", "ILME-FX3_fw5.00.json", "ILME-FX30_fw4.00.json", "ILME-FX3A_fw1.00.json"}
+    for path in defs:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        settings = doc["settings"]
+
+        tc_rows = [s for s in settings if (s.get("row") or []) == ["Time Code Preset"]]
+        if tc_rows:
+            assert len(tc_rows) == 4, f"{path.name}: expected 4 Time Code Preset parts, got {len(tc_rows)}"
+            assert len({s["name"] for s in tc_rows}) == 4, f"{path.name}: duplicate TC part names"
+            assert {s["name"].split(": ")[-1] for s in tc_rows} == {"hours", "minutes", "seconds", "frames"}, f"{path.name}: {tc_rows}"
+
+        ub_rows = [s for s in settings if (s.get("row") or []) == ["User Bit Preset"]]
+        if ub_rows:
+            assert len(ub_rows) == 4, f"{path.name}: expected 4 User Bit Preset parts, got {len(ub_rows)}"
+            assert len({s["name"] for s in ub_rows}) == 4, f"{path.name}: duplicate UB part names"
+            assert {s["name"].split(": ")[-1] for s in ub_rows} == {"byte 1", "byte 2", "byte 3", "byte 4"}, f"{path.name}: {ub_rows}"
+
+        iv_leaves = {(s.get("row") or [None, None])[1]: s for s in settings if (s.get("row") or [""])[0] == "Interval Shoot Func."}
+        for leaf in ("Shooting Start Time", "Shooting Interval", "Number of Shots"):
+            assert leaf in iv_leaves, f"{path.name}: missing placed Interval Shoot Func. > {leaf}"
+            assert "expert" not in (iv_leaves[leaf].get("tags") or []), f"{path.name}: {leaf} still tagged expert"
+
+        if any((s.get("row") or [""])[0] == "BULB Timer Settings" for s in settings):
+            exp_rows = [s for s in settings if s.get("row") == ["BULB Timer Settings", "Exposure Time"]]
+            assert exp_rows, f"{path.name}: missing placed BULB Timer Settings > Exposure Time"
+            assert exp_rows[0].get("range") is not None
+
+        if path.name in cinema_stems:
+            reel_rows = [s for s in settings if s.get("row") == ["File Settings", "Reel Number"]]
+            assert reel_rows, f"{path.name}: missing placed File Settings > Reel Number"
+            assert reel_rows[0].get("range") == [1, 999]
+
+

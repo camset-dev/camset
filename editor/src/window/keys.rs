@@ -56,6 +56,10 @@ pub(crate) const KEY_SWAP: egui::KeyboardShortcut = egui::KeyboardShortcut::new(
 
 pub(crate) const KEY_SETTINGS: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Comma);
 
+pub(crate) const KEY_UNDO: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Z);
+
+pub(crate) const KEY_REDO: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND.plus(egui::Modifiers::SHIFT), egui::Key::Z);
+
 /// Collapse all, in Edit and Compare (`App::fold_all`): Cmd/Ctrl+Shift+↑, the page's too. Arrows sit in the same place
 /// on every keyboard layout; the editor has no other use for them with these modifiers, and outside a text field (which
 /// keeps them for selecting) no browser or desktop it runs on is known to take them.
@@ -63,6 +67,57 @@ pub(crate) const KEY_COLLAPSE_ALL: egui::KeyboardShortcut = egui::KeyboardShortc
 
 /// Expand all, in Edit and Compare (`App::fold_all`): Cmd/Ctrl+Shift+↓, the page's too.
 pub(crate) const KEY_EXPAND_ALL: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND.plus(egui::Modifiers::SHIFT), egui::Key::ArrowDown);
+
+/// Whether `ctx` targets an Apple OS (`Mac` or `IOS`) for keyboard shortcut presentation.
+pub(crate) fn is_mac_os(ctx: &egui::Context) -> bool {
+    matches!(ctx.os(), egui::os::OperatingSystem::Mac | egui::os::OperatingSystem::IOS)
+}
+
+fn shortcut_key_label(key: egui::Key) -> &'static str {
+    match key {
+        egui::Key::ArrowUp => "↑",
+        egui::Key::ArrowDown => "↓",
+        egui::Key::ArrowLeft => "←",
+        egui::Key::ArrowRight => "→",
+        egui::Key::Comma => ",",
+        egui::Key::Period => ".",
+        egui::Key::Minus => "−",
+        egui::Key::Plus => "+",
+        egui::Key::Equals => "=",
+        egui::Key::Slash => "/",
+        egui::Key::Semicolon => ";",
+        egui::Key::Colon => ":",
+        egui::Key::OpenBracket => "[",
+        egui::Key::CloseBracket => "]",
+        _ => key.name(),
+    }
+}
+
+/// Format `shortcut` for display using spaced Apple symbols on macOS (`⌘ O`, `⇧ ⌘ S`, `⌥ ⌘ S`, `⇧ ⌘ ↑`)
+/// and standard `Ctrl+...` names on Windows and Linux (`Ctrl+O`, `Ctrl+Shift+S`, `Ctrl+Alt+S`, `Ctrl+Shift+↑`).
+pub(crate) fn format_shortcut_for_os(shortcut: &egui::KeyboardShortcut, is_mac: bool) -> String {
+    let m = shortcut.modifiers;
+    let mut parts: Vec<&str> = Vec::with_capacity(5);
+    if is_mac {
+        if m.ctrl { parts.push("⌃"); }
+        if m.alt { parts.push("⌥"); }
+        if m.shift { parts.push("⇧"); }
+        if m.mac_cmd || m.command { parts.push("⌘"); }
+        parts.push(shortcut_key_label(shortcut.logical_key));
+        parts.join(" ")
+    } else {
+        if m.ctrl || m.command { parts.push("Ctrl"); }
+        if m.alt { parts.push("Alt"); }
+        if m.shift { parts.push("Shift"); }
+        parts.push(shortcut_key_label(shortcut.logical_key));
+        parts.join("+")
+    }
+}
+
+/// Format `shortcut` using the OS reported by `ctx`.
+pub(crate) fn format_shortcut(ctx: &egui::Context, shortcut: &egui::KeyboardShortcut) -> String {
+    format_shortcut_for_os(shortcut, is_mac_os(ctx))
+}
 
 /// A text field has the caret: the one focus that keeps the fold keys for itself. egui's `wants_keyboard_input` is true
 /// for any control with the focus, a button reached by Tab or by a screen reader too.
@@ -105,7 +160,7 @@ fn consume_pane_tab(ctx: &egui::Context) -> (bool, bool) {
 
 impl App {
     pub(crate) fn modal_open(&self) -> bool {
-        self.show_settings || self.show_connect || self.show_sdk_setup || self.show_history || self.show_backups || self.show_samples
+        self.show_settings || self.show_connect || self.show_sdk_setup || self.show_history || self.show_backups || (self.show_samples && !self.on_welcome())
             || self.show_log || self.show_changes || self.show_unchecked || self.show_draft_unlock
             || self.pending.is_some() || self.camera_report.is_some() || self.def_replace.is_some()
             || self.untick_pending.is_some() || self.unsaved_ask.is_some()
@@ -391,6 +446,53 @@ impl App {
                 if self.items_has_grid_row.get() && (left || right) {
                     self.items_horiz_step = if right { 1 } else { -1 };
                     return;
+                }
+                let want_toggle = free && ctx.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space));
+                if self.sub_view.is_none() && self.camera_layout() && self.item_head.is_none() && (left || right || want_toggle) {
+                    let group = self.group.clone().or_else(|| self.tab_groups(tab_name).first().map(|(g, _, _)| g.clone()));
+                    if let Some(g) = group {
+                        if let Some((_, false, rows)) = self.tab_groups(tab_name).into_iter().find(|(n, _, _)| n == &g) {
+                            let lines = self.view_lines(tab_name, &g, &rows);
+                            if let Some(cur) = Self::pick_row(&rows, self.item.as_ref(), self.item_key.as_ref()) {
+                                if let Some((li, line)) = lines.iter().enumerate().find(|(_, l)| {
+                                    matches!(l, Line::Row { index, .. } | Line::Screen { index, .. } if *index == cur)
+                                }) {
+                                    match line {
+                                        Line::Row { .. } => {
+                                            if let Some(fid) = menu_rows::own_row_fold_id(&lines, &rows, li) {
+                                                let key = Self::fold_key(tab_name, &g, &fid);
+                                                let folded = self.folded.contains(&key);
+                                                let toggle = want_toggle && ctx.input_mut(|i| {
+                                                    i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
+                                                        || i.consume_key(egui::Modifiers::NONE, egui::Key::Space)
+                                                });
+                                                if toggle || (left && !folded) || (right && folded) {
+                                                    if folded { self.folded.remove(&key); } else { self.folded.insert(key); }
+                                                    self.remember_folds();
+                                                    return;
+                                                }
+                                            }
+                                        }
+                                        Line::Screen { index, .. } => {
+                                            let sc_key = Self::fold_key(tab_name, &g, &Self::screen_id(&rows[*index][0]));
+                                            let is_open = self.folded.contains(&sc_key);
+                                            let folded = !is_open;
+                                            let toggle = want_toggle && ctx.input_mut(|i| {
+                                                i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
+                                                    || i.consume_key(egui::Modifiers::NONE, egui::Key::Space)
+                                            });
+                                            if toggle || (left && !folded) || (right && folded) {
+                                                if is_open { self.folded.remove(&sc_key); } else { self.folded.insert(sc_key); }
+                                                self.remember_folds();
+                                                return;
+                                            }
+                                        }
+                                        _ => {}
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

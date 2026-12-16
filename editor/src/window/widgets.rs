@@ -38,3 +38,9 @@ pub(crate) fn as_button(resp: egui::Response, name: &str) -> egui::Response {
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, resp.enabled(), name));
     resp
 }
+
+/// Restore `WidgetType::Link` (`Role::Link`) on an `egui::Link` after `label_text_selection` overwrites its role.
+pub(crate) fn as_link(resp: egui::Response, name: &str) -> egui::Response {
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Link, resp.enabled(), name));
+    resp
+}

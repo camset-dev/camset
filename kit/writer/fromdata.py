@@ -588,14 +588,75 @@ def camera_order(doc: dict) -> None:
         "For viewfinder": 7,
         "Monitor Off": 8,
     }
+    has_c6 = any((s.get("name") or "").endswith(": Custom Button 6") for s in settings)
+    top_c1_c2 = doc.get("model") in ("ILCE-1M2", "ILCE-9M3", "ILCE-1")
+    if has_c6:
+        ck_order = {
+            "Custom Button 1": 1, "Custom Button 2": 2, "Custom Button 3": 3,
+            "Custom Button 4": 4, "Custom Button 5": 5, "Custom Button 6": 6,
+            "Custom Button 7": 7,
+            "Multi-Slc Center Btn": 10, "Center Button": 11, "Left Button": 12,
+            "Right Button": 13, "Down Button": 14,
+            "AEL Button": 20, "AF-ON Button": 21, "MOVIE Button": 22, "Fn Button": 23,
+            "Focus Hold Button": 30,
+        }
+        dial_order = [
+            "Front dial", "Rear Dial L", "Rear dial", "Rear Dial R",
+            "Control Dial", "Control Wheel",
+        ]
+    elif top_c1_c2:
+        ck_order = {
+            "AEL Button": 1, "AF-ON Button": 2, "MOVIE Button": 3,
+            "Custom Button 3": 4, "Fn Button": 5, "Custom Button 4": 6,
+            "Multi-Slc Center Btn": 10, "Center Button": 11, "Left Button": 12,
+            "Right Button": 13, "Down Button": 14,
+            "Custom Button 1": 20, "Custom Button 2": 21,
+            "Custom Button 5": 30,
+            "Focus Hold Button": 40,
+        }
+        dial_order = [
+            "Front dial", "Rear Dial L", "Rear dial", "Rear Dial R",
+            "Control Dial", "Control Wheel",
+        ]
+    else:
+        ck_order = {
+            "AEL Button": 1, "AF-ON Button": 2, "Custom Button 1": 3,
+            "Custom Button 3": 4, "Fn Button": 5, "Custom Button 4": 6,
+            "Multi-Slc Center Btn": 10, "Center Button": 11, "Left Button": 12,
+            "Right Button": 13, "Down Button": 14,
+            "MOVIE Button": 20, "Custom Button 2": 21, "Button": 22,
+            "Custom Button 5": 30,
+            "Focus Hold Button": 40,
+        }
+        dial_order = [
+            "Control Dial", "Front dial", "Rear Dial L", "Rear dial",
+            "Rear Dial R", "Control Wheel",
+        ]
+
+    def _custom_key_sub_rank(s: dict) -> tuple[int, int]:
+        name = s.get("name") or ""
+        head, _, tail = name.partition(": ")
+        suffix = tail if tail else name
+        mode_rank = 1 if ("(Movie)" in head or ", movie)" in suffix) else 0
+        if suffix in ck_order:
+            return (mode_rank, ck_order[suffix])
+        if suffix == "Separate M mode and other modes":
+            return (mode_rank, 50)
+        for di, dname in enumerate(dial_order):
+            if suffix == dname or suffix.startswith(dname + " ("):
+                sub = 1 if "other modes" in suffix else 0
+                return (mode_rank, 51 + di * 2 + sub)
+        return (mode_rank, 999)
 
     def _order_key(item):
         idx, s = item
         row = s.get("row") or []
         if row and row[0] == "DISP (Screen Disp) Set":
             suffix = (s.get("name") or "").split(": ", 1)[-1]
-            return (s["order"], disp_order.get(suffix, 99), idx)
-        return (s["order"], 0, idx)
+            return (s["order"], (0, disp_order.get(suffix, 99)), idx)
+        if row and row[0] in ("Custom Key Setting", "Custom Key/Dial Set."):
+            return (s["order"], _custom_key_sub_rank(s), idx)
+        return (s["order"], (0, 0), idx)
 
     doc["settings"] = [s for _, s in sorted(enumerate(settings), key=_order_key)]   # deterministic camera order
 
@@ -972,6 +1033,293 @@ def _normalize_iso_and_enlarge(settings: list[dict], menus_rebuilt: bool = True)
                 if isinstance(rp, dict) and rp.get("row") == ["Reg. Flash Shooting Set"] and len(rp.get("row_at") or ()) == 1:
                     rp["row"] = list(new_row)
                     rp["row_at"] = [rp["row_at"][0], *new_at_tail]
+
+    # Normalize White Balance fine-tune steps (A-B: 500, G-M: 250) and attach any missing under_option preset links.
+    wb_master = next(
+        (s for s in settings if s.get("row") == ["White Balance"] and not s.get("under_option") and s.get("values")),
+        None,
+    )
+    wb_opt_labels = {}
+    if wb_master is not None:
+        for pair in wb_master.get("values") or ():
+            if isinstance(pair, list) and len(pair) > 1:
+                lab = str(pair[1])
+                wb_opt_labels[lab.strip().lower()] = lab
+        if "auto" in wb_opt_labels:
+            wb_opt_labels.setdefault("awb", wb_opt_labels["auto"])
+    wb_re = re.compile(r"^(?:WB fine-tune|(?:Preserved )?White Balance Adjustment)\s+(A-B|G-M)\b", re.I)
+    for s in settings:
+        nm = s.get("name") or ""
+        mw = wb_re.match(nm)
+        if not mw:
+            continue
+        axis = mw.group(1).upper()
+        if s.get("range") in ([-7000, 7000], [-14000, 14000]) and s.get("step") in (None, 1):
+            want_step = 500 if axis == "A-B" else 250
+            if "step" in s:
+                s["step"] = want_step
+            else:
+                rebuilt = {}
+                for k, v in s.items():
+                    rebuilt[k] = v
+                    if k == "range":
+                        rebuilt["step"] = want_step
+                s.clear()
+                s.update(rebuilt)
+        if wb_opt_labels and s.get("row") == ["White Balance"]:
+            tail = nm[mw.end():].strip()
+            if tail.startswith("(") and tail.endswith(")"):
+                inner = tail[1:-1].strip()
+                cand = re.sub(r",\s*(?:stills|movie)$", "", inner, flags=re.I).strip()
+            else:
+                cand = re.sub(r"(?:\s+\((?:stills|movie)\)|\s+(?:Still|Movie)\s+Ver\d+)$", "", tail, flags=re.I).strip()
+            matched_opt = wb_opt_labels.get(cand.lower())
+            if matched_opt and s.get("under_option") != matched_opt:
+                _set_place_field(s, "under_option", matched_opt)
+            if matched_opt and isinstance(s.get("row_places"), dict):
+                for rp in s["row_places"].values():
+                    if isinstance(rp, dict) and rp.get("row") == ["White Balance"] and rp.get("under_option") != matched_opt:
+                        rp["under_option"] = matched_opt
+
+    # Repair corrupted C.Temp./Filter primary Kelvin labels (14 definitions) and normalize '2500K' -> '2500 K'.
+    copies_by_primary: dict[str, list[dict]] = {}
+    for s in settings:
+        pri = s.get("copy_of")
+        if isinstance(pri, str):
+            copies_by_primary.setdefault(pri, []).append(s)
+    kelvin_rx = re.compile(r"^\d{4}\s*K$", re.I)
+    def norm_k(lbl: object) -> str:
+        return re.sub(r"^(\d{4})\s*K$", r"\1 K", str(lbl).strip(), flags=re.I)
+
+    for s in settings:
+        nm_low = (s.get("name") or "").lower()
+        if s.get("under_option") != "C.Temp./Filter" and "color temp" not in nm_low:
+            continue
+        vals = s.get("values") or []
+        if len(vals) < 50:
+            continue
+        uniq = {str(p[1]) for p in vals if isinstance(p, list) and len(p) > 1}
+        if len(uniq) == 1:
+            for c in copies_by_primary.get(s["key"], ()):
+                c_vals = c.get("values") or []
+                if len(c_vals) != len(vals):
+                    continue
+                c_uniq = {str(p[1]).strip() for p in c_vals if isinstance(p, list) and len(p) > 1}
+                if len(c_uniq) >= 50 and all(kelvin_rx.match(u) for u in c_uniq):
+                    s["values"] = [[p[0], norm_k(p[1])] for p in c_vals]
+                    c["values"] = [[p[0], norm_k(p[1])] for p in c_vals]
+                    break
+        elif len(uniq) >= 50 and all(kelvin_rx.match(u.strip()) for u in uniq):
+            s["values"] = [[p[0], norm_k(p[1])] if isinstance(p, list) and len(p) > 1 else p for p in vals]
+
+    # Re-home Draft Subject Recognition rows mis-placed under Setup > Manage Licenses.
+    recog_host = next(
+        (s for s in settings if s.get("row") == ["Recognition Target"] and len(s.get("row_at") or ()) == 1),
+        None,
+    )
+    if recog_host is not None:
+        recog_at0 = recog_host["row_at"][0]
+        subj_map = {
+            "human": ("Human", 11),
+            "animal bird": ("Animal/Bird", 12),
+            "animal/bird": ("Animal/Bird", 12),
+            "animal": ("Animal", 13),
+            "individual animal": ("Animal", 13),
+            "individual": ("Animal/Bird", 12),
+            "bird": ("Bird", 14),
+            "individual bird": ("Bird", 14),
+            "insect": ("Insect", 15),
+            "car train": ("Car/Train", 16),
+            "car/train": ("Car/Train", 16),
+            "plane": ("Airplane", 17),
+            "airplane": ("Airplane", 17),
+        }
+        param_idx_map = {
+            "Recognition Priority Set.": 0,
+            "Recognition Part": 1,
+            "Tracking Shift Range": 2,
+            "Tracking Persistence Lvl": 3,
+            "Recognition Sensitivity": 4,
+        }
+        for s in settings:
+            row = s.get("row") or []
+            if len(row) < 2 or row[0] != "Manage Licenses" or row[1] not in param_idx_map:
+                continue
+            p_lbl = row[1]
+            if p_lbl == "Recognition Priority Set.":
+                subj_label, subj_idx = ("Animal/Bird", 12)
+            else:
+                mq = re.search(r"\(([^)]+)\)\s*$", s.get("name") or "")
+                qual = re.sub(r"\s+", " ", mq.group(1).strip().lower()) if mq else ""
+                subj_label, subj_idx = subj_map.get(qual, ("Auto", 10))
+            new_row = ["Recognition Target", subj_label, p_lbl]
+            new_at = [recog_at0, subj_idx, param_idx_map[p_lbl]]
+            s["tab"] = recog_host.get("tab") or "Focus"
+            s["group"] = recog_host.get("group") or "Subject Recognition"
+            s.pop("row_tab", None)
+            s.pop("row_group", None)
+            s["row"] = new_row
+            s["row_at"] = new_at
+            if isinstance(s.get("row_places"), dict):
+                for rp in s["row_places"].values():
+                    if isinstance(rp, dict) and (rp.get("row") or [""])[0] == "Manage Licenses":
+                        rp["row"] = list(new_row)
+                        rp["row_at"] = list(new_at)
+                        rp.pop("row_tab", None)
+                        rp.pop("row_group", None)
+
+    # Normalize Picture Profile Knee Point % steps (2.5% = 250) and strip bogus % scale/unit from Knee Slope [-5, 5].
+    for s in settings:
+        if not (s.get("group") or "").startswith("Picture Profile "):
+            continue
+        nm = s.get("name") or ""
+        rng = s.get("range")
+        if nm.startswith("Knee Manual Set Slope") and rng == [-5, 5]:
+            s.pop("shown_as", None)
+            if s.get("unit") == "%":
+                s.pop("unit", None)
+        elif (nm.startswith("Knee Manual Set Point") and rng == [7500, 10500]) or (
+            nm.startswith("Knee Auto Set Max Point") and rng == [9000, 10000]
+        ):
+            if "step" in s:
+                s["step"] = 250
+            elif "range" in s:
+                rebuilt = {}
+                for k, v in s.items():
+                    rebuilt[k] = v
+                    if k == "range":
+                        rebuilt["step"] = 250
+                s.clear()
+                s.update(rebuilt)
+
+    # Disambiguate bare Time Code Preset / User Bit Preset part names (ascending record ID: H/M/S/F and byte 1..4).
+    tc_parts = sorted(
+        (s for s in settings if s.get("area") == "global" and s.get("row") == ["Time Code Preset"]),
+        key=lambda x: x.get("id", 0),
+    )
+    if len(tc_parts) == 4:
+        for s, part in zip(tc_parts, ("hours", "minutes", "seconds", "frames"), strict=True):
+            if s.get("name") == "Time Code Preset":
+                s["name"] = f"Time Code Preset: {part}"
+    ub_parts = sorted(
+        (s for s in settings if s.get("area") == "global" and s.get("row") == ["User Bit Preset"]),
+        key=lambda x: x.get("id", 0),
+    )
+    if len(ub_parts) == 4:
+        for s, idx in zip(ub_parts, (1, 2, 3, 4), strict=True):
+            if s.get("name") == "User Bit Preset":
+                s["name"] = f"User Bit Preset: byte {idx}"
+
+    # Place unverified Draft Interval Shoot Func. numeric rows (Start Time, Interval, Number of Shots).
+    iv_host = next(
+        (s for s in settings if s.get("row") == ["Interval Shoot Func.", "Interval Shooting"] and len(s.get("row_at") or ()) == 2),
+        None,
+    )
+    if iv_host is not None:
+        iv_targets = (
+            (("Interval Rec Shooting Start Time",), "Shooting Start Time", 1, "sec"),
+            (("Interval Rec Shooting Interval",), "Shooting Interval", 2, "sec"),
+            (("Interval Rec Number OF Shots", "Interval Rec Number Of Shots"), "Number of Shots", 3, "shots"),
+        )
+        found_iv = []
+        for names, leaf, pos, unit in iv_targets:
+            cand = next(
+                (
+                    s for s in settings
+                    if "row" not in s
+                    and s.get("name") in names
+                    and (s.get("proved") or {}).get("evidence_tier") == "unverified"
+                ),
+                None,
+            )
+            if cand is not None:
+                found_iv.append((cand, leaf, pos, unit))
+        if len(found_iv) == 3:
+            at0 = iv_host["row_at"][0]
+            for s in settings:
+                r = s.get("row") or []
+                ra = s.get("row_at")
+                if r and r[0] == "Interval Shoot Func." and isinstance(ra, list) and len(ra) >= 2 and ra[1] >= 1:
+                    ra[1] += 3
+                if menus_rebuilt and isinstance(s.get("row_places"), dict):
+                    for rp in s["row_places"].values():
+                        rr = rp.get("row") or [] if isinstance(rp, dict) else []
+                        rpa = rp.get("row_at") if isinstance(rp, dict) else None
+                        if rr and rr[0] == "Interval Shoot Func." and isinstance(rpa, list) and len(rpa) >= 2 and rpa[1] >= 1:
+                            rpa[1] += 3
+            for s, leaf, pos, unit in found_iv:
+                s["tab"] = iv_host.get("row_tab") or iv_host.get("tab") or "Shooting"
+                s["group"] = iv_host.get("row_group") or iv_host.get("group") or "Drive Mode"
+                _set_place_field(s, "row", ["Interval Shoot Func.", leaf])
+                _set_place_field(s, "row_at", [at0, pos])
+                if menus_rebuilt and "row_menus" in iv_host:
+                    _set_place_field(s, "row_menus", list(iv_host["row_menus"]))
+                if "unit" not in s:
+                    s["unit"] = unit
+                s.pop("expert", None)
+
+    # Place unverified Draft BULB Timer Settings > Exposure Time beside BULB Timer where the body has the menu.
+    bulb_host = next(
+        (s for s in settings if s.get("row") == ["BULB Timer Settings", "BULB Timer"] and len(s.get("row_at") or ()) == 2),
+        None,
+    )
+    if bulb_host is not None and not any(s.get("row") == ["BULB Timer Settings", "Exposure Time"] for s in settings):
+        bulb_cand = next(
+            (
+                s for s in settings
+                if "row" not in s
+                and s.get("name") in ("Bulb Exposure Time", "Bulb Exposure Time Setting")
+                and (s.get("proved") or {}).get("evidence_tier") == "unverified"
+            ),
+            None,
+        )
+        if bulb_cand is not None:
+            bulb_cand["tab"] = bulb_host.get("row_tab") or bulb_host.get("tab") or "Exposure/Color"
+            bulb_cand["group"] = bulb_host.get("row_group") or bulb_host.get("group") or "Exposure"
+            _set_place_field(bulb_cand, "row", ["BULB Timer Settings", "Exposure Time"])
+            _set_place_field(bulb_cand, "row_at", [bulb_host["row_at"][0], 1])
+            if menus_rebuilt and "row_menus" in bulb_host:
+                _set_place_field(bulb_cand, "row_menus", list(bulb_host["row_menus"]))
+            if "unit" not in bulb_cand:
+                bulb_cand["unit"] = "sec"
+            bulb_cand.pop("expert", None)
+
+    # Place unverified Draft Cinema Line File Settings > Reel Number right after Camera ID.
+    cam_id_host = next(
+        (s for s in settings if s.get("row") == ["File Settings", "Camera ID"] and len(s.get("row_at") or ()) == 2),
+        None,
+    )
+    if cam_id_host is not None and not any(s.get("row") == ["File Settings", "Reel Number"] for s in settings):
+        reel_cand = next(
+            (
+                s for s in settings
+                if "row" not in s
+                and s.get("name") == "Xavcs File Name Reel Number"
+                and (s.get("proved") or {}).get("evidence_tier") == "unverified"
+            ),
+            None,
+        )
+        if reel_cand is not None:
+            at0, at1 = cam_id_host["row_at"][0], cam_id_host["row_at"][1]
+            for s in settings:
+                r = s.get("row") or []
+                ra = s.get("row_at")
+                if r and r[0] == "File Settings" and isinstance(ra, list) and len(ra) >= 2 and ra[1] > at1:
+                    ra[1] += 1
+                if menus_rebuilt and isinstance(s.get("row_places"), dict):
+                    for rp in s["row_places"].values():
+                        rr = rp.get("row") or [] if isinstance(rp, dict) else []
+                        rpa = rp.get("row_at") if isinstance(rp, dict) else None
+                        if rr and rr[0] == "File Settings" and isinstance(rpa, list) and len(rpa) >= 2 and rpa[1] > at1:
+                            rpa[1] += 1
+            reel_cand["name"] = "Reel Number"
+            reel_cand["tab"] = cam_id_host.get("row_tab") or cam_id_host.get("tab") or "Shooting"
+            reel_cand["group"] = cam_id_host.get("row_group") or cam_id_host.get("group") or "File"
+            _set_place_field(reel_cand, "row", ["File Settings", "Reel Number"])
+            _set_place_field(reel_cand, "row_at", [at0, at1 + 1])
+            if menus_rebuilt and "row_menus" in cam_id_host:
+                _set_place_field(reel_cand, "row_menus", list(cam_id_host["row_menus"]))
+            reel_cand.pop("expert", None)
 
 
 def _from_data(doc: dict, rebuild: bool | str = None) -> dict:

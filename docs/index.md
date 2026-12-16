@@ -48,4 +48,4 @@ To map your own camera, clone the repository, open an AI coding agent, and ask i
 
 ## Version
 
-0.5.5 (released 2026-12-13; 0.1.0 is withdrawn). See the [changelog](https://github.com/camset-dev/camset/blob/main/CHANGELOG.md).
+0.6.0 (released 2026-12-15; 0.1.0 is withdrawn). See the [changelog](https://github.com/camset-dev/camset/blob/main/CHANGELOG.md).

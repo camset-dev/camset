@@ -146,10 +146,51 @@ function drawMemories(j) {
   }
 
   // 2. Top Preset Slot Cards Strip (`Live (Reference)` + selectable bank slot cards; empty overview omitted)
-  const hasCardItems = Array.isArray(j.summary) && j.summary.some((card) => (card.items || []).length > 0);
+  const renderCardBody = (card) => {
+    const hasHud = !!(card.shoot_mode || (card.exposure && card.exposure.length) || (card.hud && card.hud.length));
+    if (!hasHud) {
+      return (card.items || []).map((it) => el("div", { class: "mem-card-row" },
+        el("span", { class: "mem-card-cap" }, it.caption),
+        el("span", { class: "mem-card-val" + (it.edited ? " edited" : it.differs ? " diff" : ""), title: it.text }, it.edited ? plain("✏ " + it.text) : it.text)));
+    }
+    const out = [];
+    if (card.shoot_mode || (card.exposure && card.exposure.length)) {
+      const hero = el("div", { class: "mem-hud-hero" });
+      if (card.shoot_mode) {
+        const sm = card.shoot_mode;
+        hero.append(el("span", {
+          class: "mem-mode-box" + (sm.edited ? " edited" : sm.differs ? " diff" : ""),
+          title: `Shoot Mode: ${sm.text}`,
+        }, sm.caption));
+      }
+      if (card.exposure && card.exposure.length) {
+        const expStrip = el("div", { class: "mem-exp-strip" });
+        for (const it of card.exposure) {
+          expStrip.append(el("span", {
+            class: "mem-exp-cell" + (it.edited ? " edited" : it.differs ? " diff" : "") + (it.text === "—" ? " weak" : ""),
+            title: `${it.caption}: ${it.text}`,
+          }, it.edited ? plain("✏ " + it.text) : it.text));
+        }
+        hero.append(expStrip);
+      }
+      out.push(hero);
+    }
+    if (card.hud && card.hud.length) {
+      const grid = el("div", { class: "mem-hud-grid" });
+      for (const it of card.hud) {
+        grid.append(el("div", { class: "mem-hud-cell", title: `${it.caption}: ${it.text}` },
+          el("span", { class: "mem-card-cap" }, it.caption),
+          el("span", { class: "mem-card-val" + (it.edited ? " edited" : it.differs ? " diff" : "") }, it.edited ? plain("✏ " + it.text) : it.text)));
+      }
+      out.push(grid);
+    }
+    return out;
+  };
+  const hasCardItems = Array.isArray(j.summary) && j.summary.some((card) =>
+    (card.items && card.items.length > 0) || !!card.shoot_mode || (card.hud && card.hud.length > 0) || (card.exposure && card.exposure.length > 0));
   if (hasCardItems) {
     const cardEls = [];
-    if (!isCompare && j.live_summary && (j.live_summary.items || []).length > 0) {
+    if (!isCompare && j.live_summary && ((j.live_summary.items || []).length > 0 || j.live_summary.shoot_mode || (j.live_summary.hud || []).length > 0)) {
       const live = j.live_summary;
       cardEls.push(el("div", { class: "mem-card live-ref" + (live.edited_count ? " edited" : "") },
         el("div", { class: "mem-card-head" },
@@ -157,9 +198,7 @@ function drawMemories(j) {
           el("span", { class: "mem-card-badges" },
             el("span", { class: "mem-card-ref" }, "Reference"),
             live.edited_count ? el("span", { class: "mem-card-ed" }, plain(`✏ ${live.edited_count}`)) : null)),
-        ...live.items.map((it) => el("div", { class: "mem-card-row" },
-          el("span", { class: "mem-card-cap" }, it.caption),
-          el("span", { class: "mem-card-val" + (it.edited ? " edited" : ""), title: it.text }, it.edited ? plain("✏ " + it.text) : it.text)))));
+        ...renderCardBody(live)));
     }
     for (const card of j.summary) {
       const isSel = card.section === selectedSec;
@@ -170,9 +209,7 @@ function drawMemories(j) {
         redraw();
       };
       const diffTxt = card.diff_count > 0 ? `${card.diff_count} differ` : (card.diff_count === 0 ? "Same" : "");
-      const bodyRows = (card.items || []).map((it) => el("div", { class: "mem-card-row" },
-        el("span", { class: "mem-card-cap" }, it.caption),
-        el("span", { class: "mem-card-val" + (it.edited ? " edited" : it.differs ? " diff" : ""), title: it.text }, it.edited ? plain("✏ " + it.text) : it.text)));
+      const bodyRows = renderCardBody(card);
       const recallBtn = el("button", {
         class: "small",
         disabled: !j.editable,

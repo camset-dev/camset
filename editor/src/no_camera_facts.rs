@@ -157,7 +157,7 @@ fn raw_start(c: &[char], i: usize) -> Option<(usize, usize)> {
 
 /// The lines of a Rust source outside its test items: each `#[cfg(test)]` item (a module, a function, a use) left out,
 /// to the end of its braces or its `;`.
-fn outside_tests(lines: Vec<Line>) -> Vec<Line> {
+pub(crate) fn outside_tests(lines: Vec<Line>) -> Vec<Line> {
     let mut out = Vec::new();
     let mut it = lines.into_iter().peekable();
     while let Some(l) = it.next() {
@@ -389,7 +389,7 @@ pub(crate) fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 /// The files that are test modules as a whole: those a `#[cfg(test)]` declares (`#[cfg(test)] mod name;`).
-fn test_module_files(files: &[PathBuf]) -> Vec<PathBuf> {
+pub(crate) fn test_module_files(files: &[PathBuf]) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for f in files {
         let text = std::fs::read_to_string(f).unwrap();

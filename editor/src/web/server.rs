@@ -731,6 +731,7 @@ fn check_head(req: &Request, peer: SocketAddr, gate: &Gate, body_len: usize) -> 
             Ready::Reply(WebReply::fixed("text/javascript; charset=utf-8", body.as_bytes()))
         }
         ("GET", "/icon.png") => Ready::Reply(WebReply::fixed("image/png", ICON)),
+        ("GET", "/font-inter.ttf") => Ready::Reply(WebReply { keep: true, ..WebReply::fixed("font/ttf", crate::INTER_REGULAR_TTF) }),
         ("GET", "/font-ubuntu.ttf") => Ready::Reply(WebReply::font("Ubuntu-Light")),
         ("GET", "/font-hack.ttf") => Ready::Reply(WebReply::font("Hack")),
         ("GET", _) => Ready::Reply(WebReply::error(404, "not found")),
@@ -1108,6 +1109,13 @@ mod tests {
     /// The window's fonts are served from the program for the page, and kept by the browser.
     #[test]
     fn fonts_from_the_program() {
+        assert!(crate::INTER_REGULAR_TTF.len() > 10_000, "Inter is not in the program");
+        assert_eq!(&crate::INTER_REGULAR_TTF[..4], &[0, 1, 0, 0], "Inter is not a TrueType font");
+        let r_inter = get("/font-inter.ttf");
+        assert_eq!(
+            (r_inter.status, r_inter.content_type, r_inter.keep, r_inter.body.len()),
+            (200, "font/ttf", true, crate::INTER_REGULAR_TTF.len())
+        );
         for (path, name) in [("/font-ubuntu.ttf", "Ubuntu-Light"), ("/font-hack.ttf", "Hack")] {
             let font = egui_font(name);
             assert!(font.len() > 10_000, "{name} is not in the program");

@@ -235,17 +235,17 @@ impl App {
                     self.file_menu(ui, can_save, has_edits);
                     let ctx = ui.ctx().clone();
                     if ftp_active {
-                        let tip = format!("Choose an encryption password and save as an encrypted FTPSET.DAT file ({})", ctx.format_shortcut(&KEY_SAVE));
+                        let tip = format!("Choose an encryption password and save as an encrypted FTPSET.DAT file ({})", format_shortcut(&ctx, &KEY_SAVE));
                         if ui.button("Save").on_hover_text(tip).clicked() {
                             self.open_ftp_save_prompt();
                         }
                     } else if has_doc {
                         let save_tip = if self.can_quick_save_for(Src::A) {
-                            format!("Save edits to {} ({})", self.display_name_for(Src::A), ctx.format_shortcut(&KEY_SAVE))
+                            format!("Save edits to {} ({})", self.display_name_for(Src::A), format_shortcut(&ctx, &KEY_SAVE))
                         } else if self.doc.as_ref().is_some_and(|d| d.unsaved() == 0 && matches!(d.source, Source::Camera { .. })) {
-                            format!("Save the camera's settings to a .DAT file ({})", ctx.format_shortcut(&KEY_SAVE))
+                            format!("Save the camera's settings to a .DAT file ({})", format_shortcut(&ctx, &KEY_SAVE))
                         } else {
-                            format!("Save edited file (opens Save As on first save to protect the original file; {})", ctx.format_shortcut(&KEY_SAVE))
+                            format!("Save edited file (opens Save As on first save to protect the original file; {})", format_shortcut(&ctx, &KEY_SAVE))
                         };
                         if ui.add_enabled(can_save, egui::Button::new("Save")).on_hover_text(save_tip).clicked() {
                             self.save_for(Src::A, ui.ctx());
@@ -255,10 +255,10 @@ impl App {
                     // Undo and Redo: always shown when a file is open, so the row does not jump
                     if has_doc {
                         ui.separator();
-                        if ui.add_enabled(!self.undo.is_empty(), egui::Button::new("↺ Undo")).on_hover_text("Undo the last edit (Cmd/Ctrl+Z)").clicked() {
+                        if ui.add_enabled(!self.undo.is_empty(), egui::Button::new("↺ Undo")).on_hover_text(format!("Undo the last edit ({})", format_shortcut(&ctx, &KEY_UNDO))).clicked() {
                             self.undo();
                         }
-                        if ui.add_enabled(!self.redo.is_empty(), egui::Button::new("↻ Redo")).on_hover_text("Redo (Shift+Cmd/Ctrl+Z)").clicked() {
+                        if ui.add_enabled(!self.redo.is_empty(), egui::Button::new("↻ Redo")).on_hover_text(format!("Redo ({})", format_shortcut(&ctx, &KEY_REDO))).clicked() {
                             self.redo();
                         }
                     }
@@ -292,7 +292,7 @@ impl App {
                     if ui.add(egui::Button::new(RichText::new(cam_btn_text).color(dot_color))).on_hover_text(cam_tooltip).clicked() {
                         self.show_connect = true;
                     }
-                    if helper && ui.add_enabled(!busy, egui::Button::new("⬇ Read")).on_hover_text(self.read_tip("; Cmd/Ctrl+R")).clicked() {
+                    if helper && ui.add_enabled(!busy, egui::Button::new("⬇ Read")).on_hover_text(self.read_tip(&format!("; {}", format_shortcut(&ctx, &KEY_READ)))).clicked() {
                         self.start_camera_job(None);
                     }
                     let write_label = if n_changes > 0 { format!("⬆ Write ({n_changes})…") } else { "⬆ Write…".to_string() };
@@ -312,10 +312,11 @@ impl App {
                     self.compare_menu_bar(ui);
                     if has_any {
                         ui.separator();
-                        if ui.add_enabled(!self.undo.is_empty(), egui::Button::new("↺ Undo")).on_hover_text("Undo the last edit across A or B (Cmd/Ctrl+Z)").clicked() {
+                        let ctx = ui.ctx().clone();
+                        if ui.add_enabled(!self.undo.is_empty(), egui::Button::new("↺ Undo")).on_hover_text(format!("Undo the last edit across A or B ({})", format_shortcut(&ctx, &KEY_UNDO))).clicked() {
                             self.undo();
                         }
-                        if ui.add_enabled(!self.redo.is_empty(), egui::Button::new("↻ Redo")).on_hover_text("Redo (Shift+Cmd/Ctrl+Z)").clicked() {
+                        if ui.add_enabled(!self.redo.is_empty(), egui::Button::new("↻ Redo")).on_hover_text(format!("Redo ({})", format_shortcut(&ctx, &KEY_REDO))).clicked() {
                             self.redo();
                         }
                     }
@@ -335,7 +336,7 @@ impl App {
 
             // Right-aligned on Row 1: Settings button
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("⚙ Settings").on_hover_text(format!("Theme, text size, camera connection, backups, keyboard shortcuts and more ({})", ui.ctx().format_shortcut(&KEY_SETTINGS))).clicked() {
+                if ui.button("⚙ Settings").on_hover_text(format!("Theme, text size, camera connection, backups, keyboard shortcuts and more ({})", format_shortcut(ui.ctx(), &KEY_SETTINGS))).clicked() {
                     self.show_settings = !self.show_settings;
                 }
             });
@@ -346,6 +347,7 @@ impl App {
         }
 
         ui.add_space(4.0);
+        let mut defer_file_badge = false;
         ui.horizontal(|ui| match self.mode {
             Mode::Edit => {
                 self.back_to_compare_ui(ui);
@@ -389,7 +391,8 @@ impl App {
                     named(r.response, "Other memories to edit").on_hover_text(combo_tip);
                 }
                 ui.separator();
-                let resp = named(ui.add(egui::TextEdit::singleline(&mut self.search).id(egui::Id::new(SEARCH_ID)).hint_text(RichText::new("🔍 Search settings, groups or values").color(tone::weak(ui.visuals()))).desired_width(220.0)), "Search settings, groups or values");
+                let search_w = (ui.available_width() - 480.0).clamp(150.0, 220.0);
+                let resp = named(ui.add(egui::TextEdit::singleline(&mut self.search).id(egui::Id::new(SEARCH_ID)).hint_text(RichText::new("🔍 Search settings, groups or values").color(tone::weak(ui.visuals()))).desired_width(search_w)), "Search settings, groups or values");
                 // the pages that filter their own rows keep the search on them
                 if resp.changed() && !self.search.trim().is_empty() && !matches!(self.view, View::Records | View::Unmapped | View::Memories) {
                     self.view = View::Search;
@@ -402,17 +405,24 @@ impl App {
                 }
                 ui.checkbox(&mut self.only_changed, "Only edited");
 
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if let Some(layout) = self.file_badge(ui) {
-                        self.export_layout(ui.ctx(), layout);
-                    }
-                });
+                let badge_min_w = 435.0
+                    + if self.doc.as_ref().is_some_and(|d| self.offers_edit_draft(d) || self.offers_edit_anyway(d)) { 115.0 } else { 0.0 }
+                    + if self.expert_tech_details() { 95.0 } else { 0.0 };
+                if ui.available_width() >= badge_min_w {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if let Some(layout) = self.file_badge(ui) {
+                            self.export_layout(ui.ctx(), layout);
+                        }
+                    });
+                } else {
+                    defer_file_badge = true;
+                }
             }
             Mode::Compare => {
                 let ctx = ui.ctx().clone();
                 if self.doc.is_some() && self.compare.is_some() {
                     if ui.button("⇄ Swap A ↔ B")
-                        .on_hover_text(format!("Swap File A and File B in place ({}; keeps unsaved edits on both files)", ctx.format_shortcut(&KEY_SWAP)))
+                        .on_hover_text(format!("Swap File A and File B in place ({}; keeps unsaved edits on both files)", format_shortcut(&ctx, &KEY_SWAP)))
                         .clicked()
                     {
                         self.swap_a_b();
@@ -429,7 +439,7 @@ impl App {
                 }
                 if self.can_save_as_for(Src::A) && self.can_save_as_for(Src::B) {
                     if ui.button("Save All")
-                        .on_hover_text(format!("Save both File A and File B ({})", ctx.format_shortcut(&KEY_SAVE_ALL)))
+                        .on_hover_text(format!("Save both File A and File B ({})", format_shortcut(&ctx, &KEY_SAVE_ALL)))
                         .clicked()
                     {
                         self.save_all(&ctx);
@@ -470,6 +480,13 @@ impl App {
                 }
             }
         });
+        if defer_file_badge {
+            ui.horizontal_wrapped(|ui| {
+                if let Some(layout) = self.file_badge(ui) {
+                    self.export_layout(ui.ctx(), layout);
+                }
+            });
+        }
         // Dedicated active-file identity banner in Edit mode whenever Compare files (B or Base) are also open
         if self.mode == Mode::Edit && self.doc.is_some() && self.letters_in_use() {
             let a_name = self.display_name_for(Src::A);
@@ -559,7 +576,7 @@ impl App {
         let mut pick_sample: Option<(String, String)> = None;
         ui.menu_button("File ⏷", |ui| {
             ui.set_min_width(220.0);
-            if ui.add(egui::Button::new("Open…").shortcut_text(ctx.format_shortcut(&KEY_OPEN))).clicked() {
+            if ui.add(egui::Button::new("Open…").shortcut_text(format_shortcut(&ctx, &KEY_OPEN))).clicked() {
                 self.ask(ui.ctx(), DialogKind::OpenA, None);
                 ui.close_menu();
             }
@@ -649,7 +666,7 @@ impl App {
             } else {
                 "Save edits in place, or open Save As… on first save to protect the original file"
             };
-            if ui.add_enabled(save_enabled, egui::Button::new("Save").shortcut_text(ctx.format_shortcut(&KEY_SAVE)))
+            if ui.add_enabled(save_enabled, egui::Button::new("Save").shortcut_text(format_shortcut(&ctx, &KEY_SAVE)))
                 .on_hover_text(save_hover)
                 .clicked()
             {
@@ -660,7 +677,7 @@ impl App {
                 }
                 ui.close_menu();
             }
-            if ui.add_enabled(save_enabled, egui::Button::new("Save As…").shortcut_text(ctx.format_shortcut(&KEY_SAVE_AS))).clicked() {
+            if ui.add_enabled(save_enabled, egui::Button::new("Save As…").shortcut_text(format_shortcut(&ctx, &KEY_SAVE_AS))).clicked() {
                 if ftp_active {
                     self.open_ftp_save_prompt();
                 } else {
@@ -685,7 +702,7 @@ impl App {
                 ui.close_menu();
             }
             ui.separator();
-            if ui.add_enabled(has_doc, egui::Button::new("Close file").shortcut_text(ctx.format_shortcut(&KEY_CLOSE))).on_hover_text("Close the open files; with edits not saved yet, it asks first: Save As…, Discard edits or Cancel").clicked() {
+            if ui.add_enabled(has_doc, egui::Button::new("Close file").shortcut_text(format_shortcut(&ctx, &KEY_CLOSE))).on_hover_text("Close the open files; with edits not saved yet, it asks first: Save As…, Discard edits or Cancel").clicked() {
                 self.close_file();
                 ui.close_menu();
             }
@@ -725,7 +742,7 @@ impl App {
             let can_save_a = self.can_save_as_for(Src::A);
             let can_save_b = self.can_save_as_for(Src::B);
             if can_save_a && can_save_b {
-                if ui.add(egui::Button::new("Save All").shortcut_text(ctx.format_shortcut(&KEY_SAVE_ALL)))
+                if ui.add(egui::Button::new("Save All").shortcut_text(format_shortcut(&ctx, &KEY_SAVE_ALL)))
                     .on_hover_text("Save both File A and File B")
                     .clicked()
                 {
@@ -736,7 +753,7 @@ impl App {
             } else if can_save_a || can_save_b {
                 let src = if can_save_a { Src::A } else { Src::B };
                 let label = format!("Save {}", src.letter());
-                if ui.add(egui::Button::new(label).shortcut_text(ctx.format_shortcut(&KEY_SAVE)))
+                if ui.add(egui::Button::new(label).shortcut_text(format_shortcut(&ctx, &KEY_SAVE)))
                     .on_hover_text("Save edits (opens Save As… on first save to protect the original)")
                     .clicked()
                 {
@@ -746,7 +763,7 @@ impl App {
                 ui.separator();
             }
             if self.doc.is_some() && self.compare.is_some() {
-                if ui.add(egui::Button::new("⇄ Swap A ↔ B").shortcut_text(ctx.format_shortcut(&KEY_SWAP)))
+                if ui.add(egui::Button::new("⇄ Swap A ↔ B").shortcut_text(format_shortcut(&ctx, &KEY_SWAP)))
                     .on_hover_text("Swap File A and File B in place (keeps unsaved edits on both files)")
                     .clicked()
                 {
@@ -777,7 +794,7 @@ impl App {
                 ui.close_menu();
             }
             ui.separator();
-            if ui.add_enabled(has_any, egui::Button::new("Close all files").shortcut_text(ctx.format_shortcut(&KEY_CLOSE))).on_hover_text("Close all open files; with unsaved edits, asks first").clicked() {
+            if ui.add_enabled(has_any, egui::Button::new("Close all files").shortcut_text(format_shortcut(&ctx, &KEY_CLOSE))).on_hover_text("Close all open files; with unsaved edits, asks first").clicked() {
                 self.close_file();
                 ui.close_menu();
             }

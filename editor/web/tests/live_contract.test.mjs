@@ -1035,6 +1035,21 @@ test("headless binary serves web assets, enforces auth/CSRF, completes API contr
       assert.ok(indexHtml.includes("<style>"), "expected inline <style> block in index.html");
     }
 
+    for (const fontPath of ["/font-inter.ttf", "/font-ubuntu.ttf", "/font-hack.ttf"]) {
+      const fontRes = await fetch(`${srv.baseUrl}${fontPath}`);
+      assert.equal(fontRes.status, 200, `font ${fontPath} failed`);
+      const ct = (fontRes.headers.get("content-type") || "").toLowerCase();
+      assert.ok(ct.startsWith("font/ttf"), `font ${fontPath} unexpected content-type ${ct}`);
+      const fontBytes = Buffer.from(await fontRes.arrayBuffer());
+      assert.ok(fontBytes.length > 50_000, `font ${fontPath} unexpectedly small: ${fontBytes.length}`);
+      const magic = fontBytes.subarray(0, 4);
+      const validSfnt =
+        (magic[0] === 0x00 && magic[1] === 0x01 && magic[2] === 0x00 && magic[3] === 0x00) ||
+        magic.toString("ascii") === "OTTO" ||
+        magic.toString("ascii") === "ttcf";
+      assert.ok(validSfnt, `font ${fontPath} missing valid TTF/OTF header`);
+    }
+
     const scriptSrcs = [...indexHtml.matchAll(/<script\s+[^>]*src="([^"]+)"/g)].map((m) => m[1]);
     assert.ok(scriptSrcs.length >= 8, `expected script tags in index.html, got ${scriptSrcs}`);
     const scripts = [];
@@ -1484,6 +1499,463 @@ test("headless binary serves web assets, enforces auth/CSRF, completes API contr
       vmEnv.cleanupTimers();
     }
   } finally {
+    await srv.stop();
+  }
+});
+
+function findChromeBinary() {
+  const candidates = [
+    process.env.CHROME_BIN,
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Chromium.app/Contents/MacOS/Chromium",
+    "/usr/bin/google-chrome",
+    "/usr/bin/google-chrome-stable",
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+  ].filter(Boolean);
+  for (const p of candidates) {
+    if (fs.existsSync(p)) return p;
+  }
+  const pathDirs = (process.env.PATH || "").split(path.delimiter).filter(Boolean);
+  for (const dir of pathDirs) {
+    for (const bin of ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"]) {
+      const full = path.join(dir, bin);
+      if (fs.existsSync(full)) return full;
+    }
+  }
+  return null;
+}
+
+async function launchHeadlessChrome(chromeBin) {
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "camset-chrome-cdp-"));
+  const proc = spawn(
+    chromeBin,
+    [
+      "--headless=new",
+      "--disable-gpu",
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--no-sandbox",
+      "--disable-dev-shm-usage",
+      "--remote-debugging-port=0",
+      `--user-data-dir=${userDataDir}`,
+      "about:blank",
+    ],
+    { stdio: ["ignore", "pipe", "pipe"] },
+  );
+  let stderr = "";
+  const debugPort = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`Chrome did not open DevTools port in time; stderr:\n${stderr}`));
+    }, 10_000);
+    proc.stderr.on("data", (chunk) => {
+      stderr += chunk.toString("utf8");
+      const m = stderr.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//);
+      if (m) {
+        clearTimeout(timer);
+        resolve(Number(m[1]));
+      }
+    });
+    proc.once("exit", (code, sig) => {
+      clearTimeout(timer);
+      reject(new Error(`Chrome exited early (${code ?? sig}); stderr:\n${stderr}`));
+    });
+  });
+
+  const targetsRes = await fetch(`http://127.0.0.1:${debugPort}/json/list`);
+  const targets = await targetsRes.json();
+  let target = targets.find((t) => t.type === "page" && t.webSocketDebuggerUrl);
+  if (!target) {
+    const newRes = await fetch(`http://127.0.0.1:${debugPort}/json/new?about:blank`, { method: "PUT" });
+    target = await newRes.json();
+  }
+  assert.ok(target?.webSocketDebuggerUrl, "Chrome DevTools page target missing webSocketDebuggerUrl");
+
+  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("Chrome CDP WebSocket open timed out")), 10_000);
+    ws.addEventListener("open", () => { clearTimeout(timer); resolve(); }, { once: true });
+    ws.addEventListener("error", (ev) => { clearTimeout(timer); reject(ev.error || new Error("WebSocket error")); }, { once: true });
+  });
+
+  let nextId = 1;
+  const pending = new Map();
+  ws.addEventListener("message", (ev) => {
+    const msg = JSON.parse(String(ev.data));
+    if (msg.id && pending.has(msg.id)) {
+      const { resolve, reject } = pending.get(msg.id);
+      pending.delete(msg.id);
+      if (msg.error) reject(new Error(`CDP ${msg.error.message || JSON.stringify(msg.error)}`));
+      else resolve(msg.result);
+    }
+  });
+
+  const cdp = (method, params = {}) => new Promise((resolve, reject) => {
+    const id = nextId++;
+    pending.set(id, { resolve, reject });
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+
+  const evalJs = async (expression) => {
+    const res = await cdp("Runtime.evaluate", {
+      expression,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    if (res.exceptionDetails) {
+      const detail = res.exceptionDetails.exception?.description || res.exceptionDetails.text || "JS exception";
+      throw new Error(`Browser eval failed: ${detail}`);
+    }
+    return res.result?.value;
+  };
+
+  const stop = async () => {
+    try { ws.close(); } catch {}
+    if (proc.exitCode === null) {
+      proc.kill("SIGTERM");
+      await Promise.race([
+        new Promise((r) => proc.once("exit", r)),
+        sleep(2_000).then(() => { if (proc.exitCode === null) proc.kill("SIGKILL"); }),
+      ]);
+    }
+    fs.rmSync(userDataDir, { recursive: true, force: true });
+  };
+
+  return { cdp, evalJs, stop };
+}
+
+test("headless Chromium real CSS layout & overflow check across Desktop (1280x860) and Mobile (390x844)", async (t) => {
+  const chromeBin = findChromeBinary();
+  if (!chromeBin) {
+    t.skip("Chromium/Chrome executable not found");
+    return;
+  }
+
+  const srv = await startHeadlessServer();
+  const browser = await launchHeadlessChrome(chromeBin);
+  try {
+    await browser.cdp("Page.enable");
+    await browser.cdp("Runtime.enable");
+    await browser.cdp("Emulation.setDeviceMetricsOverride", {
+      width: 1280,
+      height: 860,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await browser.cdp("Page.navigate", { url: srv.baseUrl });
+
+    // Wait for #login to become ready
+    const loginReady = await browser.evalJs(`(async () => {
+      for (let i = 0; i < 80; i++) {
+        const login = document.getElementById("login");
+        const code = document.getElementById("code");
+        if (login && !login.hidden && code) return true;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      return false;
+    })()`);
+    assert.equal(loginReady, true, "Login screen failed to become ready in Chrome");
+
+    const fontCheck = await browser.evalJs(`(async () => {
+      await document.fonts.load("14px 'Camset Inter'");
+      return {
+        interLoaded: document.fonts.check("14px 'Camset Inter'"),
+        families: [...document.fonts].map((f) => [f.family, f.status]),
+      };
+    })()`);
+    assert.equal(fontCheck.interLoaded, true, `Expected 'Camset Inter' font to load, got ${JSON.stringify(fontCheck)}`);
+
+    // Sign in with accessCode
+    const signedIn = await browser.evalJs(`(async () => {
+      const input = document.getElementById("code");
+      const form = document.getElementById("login-form");
+      input.value = ${JSON.stringify(srv.accessCode)};
+      form.requestSubmit();
+      for (let i = 0; i < 120; i++) {
+        const app = document.getElementById("app");
+        const welcome = document.querySelector(".welcome");
+        if (app && !app.hidden && welcome) return true;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      return false;
+    })()`);
+    assert.equal(signedIn, true, "Failed to log in to Camset web UI in Chrome");
+
+    const auditViewport = async (vpName, width, height, mobile) => {
+      await browser.cdp("Emulation.setDeviceMetricsOverride", {
+        width,
+        height,
+        deviceScaleFactor: 1,
+        mobile,
+      });
+
+      const audit = async (label) => {
+        const res = await browser.evalJs(`(async () => {
+          const waitSettled = async () => {
+            for (let i = 0; i < 120; i++) {
+              const busy = document.getElementById("busy");
+              if (!busy || busy.hidden) break;
+              await new Promise((r) => setTimeout(r, 40));
+            }
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+            await new Promise((r) => setTimeout(r, 80));
+          };
+          await waitSettled();
+
+          const vw = window.innerWidth;
+          const docW = document.documentElement.scrollWidth;
+          const isVisible = (el) => {
+            if (!el) return false;
+            for (let cur = el; cur && cur.nodeType === 1; cur = cur.parentElement) {
+              if (cur.hidden) return false;
+              const st = getComputedStyle(cur);
+              if (st.display === "none" || st.visibility === "hidden" || st.opacity === "0") return false;
+            }
+            const r = el.getBoundingClientRect();
+            return r.width > 1 && r.height > 1;
+          };
+          const clippedRect = (el) => {
+            let r = el.getBoundingClientRect();
+            let left = r.left, top = r.top, right = r.right, bottom = r.bottom;
+            for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+              const st = getComputedStyle(p);
+              if (st.overflowX !== "visible" || st.overflowY !== "visible") {
+                const pr = p.getBoundingClientRect();
+                left = Math.max(left, pr.left);
+                top = Math.max(top, pr.top);
+                right = Math.min(right, pr.right);
+                bottom = Math.min(bottom, pr.bottom);
+              }
+            }
+            return (right > left + 1 && bottom > top + 1) ? { left, top, right, bottom } : null;
+          };
+          const scopeKey = (el) => {
+            const modal = el.closest("#windows > section:not([hidden]), #moremenu:not([hidden])");
+            if (modal) return modal.id;
+            if (el.closest("#top")) return "top";
+            if (el.closest("#side")) return "side";
+            if (el.closest("#statusbar")) return "statusbar";
+            if (el.closest("#central")) return "central";
+            return "root";
+          };
+
+          const ctls = [];
+          for (const el of document.querySelectorAll('button, input:not([type="hidden"]), select, a[href]')) {
+            if (!isVisible(el)) continue;
+            const cr = clippedRect(el);
+            if (!cr) continue;
+            ctls.push({
+              el,
+              cr,
+              scope: scopeKey(el),
+              desc: (el.id ? "#" + el.id : el.tagName.toLowerCase()) + " " + JSON.stringify((el.textContent || el.getAttribute("aria-label") || el.value || "").trim().slice(0, 32)),
+            });
+          }
+          const overlaps = [];
+          for (let i = 0; i < ctls.length; i++) {
+            for (let j = i + 1; j < ctls.length; j++) {
+              const a = ctls[i], b = ctls[j];
+              if (a.scope !== b.scope) continue;
+              if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
+              const ox = Math.min(a.cr.right, b.cr.right) - Math.max(a.cr.left, b.cr.left);
+              const oy = Math.min(a.cr.bottom, b.cr.bottom) - Math.max(a.cr.top, b.cr.top);
+              if (ox > 2 && oy > 2) {
+                overlaps.push({ a: a.desc, b: b.desc, aRect: a.cr, bRect: b.cr, scope: a.scope });
+                if (overlaps.length >= 6) break;
+              }
+            }
+            if (overlaps.length >= 6) break;
+          }
+          const pageRightOverflows = [];
+          if (docW > vw + 2) {
+            for (const el of document.querySelectorAll("*")) {
+              if (!isVisible(el)) continue;
+              if (el.closest(".scrollx")) continue;
+              const r = el.getBoundingClientRect();
+              if (r.right > vw + 2 && r.width < vw * 2) {
+                pageRightOverflows.push({
+                  tag: el.tagName.toLowerCase(),
+                  id: el.id || null,
+                  cls: typeof el.className === "string" ? el.className : null,
+                  right: Math.round(r.right),
+                  vw,
+                });
+                if (pageRightOverflows.length >= 8) break;
+              }
+            }
+          }
+          return { vw, docW, overlaps, pageRightOverflows };
+        })()`);
+        assert.ok(
+          res.docW <= res.vw + 2,
+          `${label}: horizontal page overflow scrollWidth=${res.docW} > innerWidth=${res.vw}; offenders=${JSON.stringify(res.pageRightOverflows)}`,
+        );
+        assert.equal(
+          res.overlaps.length,
+          0,
+          `${label}: overlapping visible controls: ${JSON.stringify(res.overlaps)}`,
+        );
+      };
+
+      // Reset to Welcome when switching viewports if a file was open
+      const resetOk = await browser.evalJs(`(async () => {
+        if (typeof state !== "undefined" && state.compare && state.compare.b) {
+          await api("close_b", { discard: true });
+        }
+        if (typeof state !== "undefined" && state.file) {
+          await api("close_a", { discard: true });
+        }
+        if (typeof refresh === "function") await refresh();
+        if (typeof xp !== "undefined") xp.welcomeSamples = false;
+        window.dispatchEvent(new Event("resize"));
+        for (let i = 0; i < 80; i++) {
+          if (document.querySelector(".welcome")) return true;
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        return false;
+      })()`);
+      assert.equal(resetOk, true, `${vpName}: did not reset to Welcome screen`);
+
+      // Expand inline Explore a sample card on Welcome
+      const expandedSamples = await browser.evalJs(`(async () => {
+        const btn = [...document.querySelectorAll(".welcome .card")].find((b) => (b.textContent || "").includes("Explore a sample"));
+        if (!btn) return false;
+        btn.click();
+        for (let i = 0; i < 60; i++) {
+          if (document.querySelector(".welcome-samples a")) return true;
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        return false;
+      })()`);
+      assert.equal(expandedSamples, true, `${vpName}: Welcome inline samples did not expand`);
+      await audit(`${vpName} Welcome+Samples`);
+
+      // Open the first Verified bundled sample
+      const openedSample = await browser.evalJs(`(async () => {
+        const pick = document.querySelector(".welcome-samples a");
+        if (!pick) return false;
+        pick.click();
+        for (let i = 0; i < 120; i++) {
+          if (document.querySelector('#side [data-ctl^="tab:"]')) return true;
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        return false;
+      })()`);
+      assert.equal(openedSample, true, `${vpName}: opening sample did not populate sidebar tabs`);
+
+      // Check Main and Memories
+      await browser.evalJs(`(async () => {
+        const mainBtn = [...document.querySelectorAll('#side button')].find((b) => (b.textContent || "").trim() === "Main");
+        if (mainBtn) mainBtn.click();
+        await new Promise((r) => setTimeout(r, 120));
+        if (typeof foldAll === "function") foldAll(false);
+      })()`);
+      await audit(`${vpName} Main`);
+
+      await browser.evalJs(`(async () => {
+        const memBtn = [...document.querySelectorAll('#side button')].find((b) => (b.textContent || "").includes("Memories"));
+        if (memBtn) memBtn.click();
+        for (let i = 0; i < 60; i++) {
+          if (document.querySelector('#content h1')?.textContent?.includes("Memories") || document.querySelector('#content .mem-hud, #content .mem-card')) break;
+          await new Promise((r) => setTimeout(r, 40));
+        }
+      })()`);
+      await audit(`${vpName} Memories`);
+
+      // Sweep tabs and check Exposure/Color White Balance grid width
+      for (const tabName of ["Shooting", "Exposure/Color", "Focus", "Playback", "Setup"]) {
+        const tabReady = await browser.evalJs(`(async () => {
+          const btn = document.querySelector('#side [data-ctl=' + JSON.stringify("tab:" + ${JSON.stringify(tabName)}) + ']');
+          if (!btn) return false;
+          btn.click();
+          for (let i = 0; i < 80; i++) {
+            const busy = document.getElementById("busy");
+            const h1 = document.querySelector("#content h1");
+            if ((!busy || busy.hidden) && h1 && h1.textContent.includes(${JSON.stringify(tabName)})) break;
+            await new Promise((r) => setTimeout(r, 40));
+          }
+          if (typeof foldAll === "function") foldAll(false);
+          await new Promise((r) => setTimeout(r, 100));
+          return true;
+        })()`);
+        assert.equal(tabReady, true, `${vpName}: missing tab ${tabName}`);
+        await audit(`${vpName} ${tabName}`);
+
+        if (tabName === "Exposure/Color") {
+          const wbInfo = await browser.evalJs(`(() => {
+            const c = document.querySelector(".wb-canvas");
+            if (!c) return { present: false };
+            const r = c.getBoundingClientRect();
+            return { present: true, right: r.right, width: r.width, vw: window.innerWidth };
+          })()`);
+          if (wbInfo.present) {
+            assert.ok(wbInfo.right <= wbInfo.vw + 2, `${vpName} WB canvas right=${wbInfo.right} > vw=${wbInfo.vw}`);
+          }
+        }
+      }
+
+      // Open Compare B using active browser session and audit Compare view
+      const cmpReady = await browser.evalJs(`(async () => {
+        const dl = await fetch("/api/file", {
+          method: "POST",
+          headers: { ...session.headers(), "Content-Type": "application/json" },
+          body: JSON.stringify({ src: "a" }),
+        });
+        if (!dl.ok) throw new Error("download failed: " + dl.status);
+        const bytes = await dl.arrayBuffer();
+        const file = new File([bytes], "CHROME_B.DAT", { type: "application/octet-stream" });
+        await api("open_b", { discard: true }, file);
+        await refresh();
+        document.getElementById("b-compare").click();
+        for (let i = 0; i < 80; i++) {
+          const bar = document.getElementById("bar-compare");
+          if (bar && !bar.hidden && document.querySelector("#content table")) break;
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        if (typeof foldAll === "function") foldAll(false);
+        return !document.getElementById("bar-compare").hidden;
+      })()`);
+      assert.equal(cmpReady, true, `${vpName}: Compare mode did not become active`);
+      await audit(`${vpName} Compare`);
+
+      // Switch back to Edit and open Settings -> Hack font + 130% text size
+      await browser.evalJs(`(async () => {
+        document.getElementById("b-edit").click();
+        await new Promise((r) => setTimeout(r, 80));
+        const sb = document.getElementById("b-settings");
+        if (sb && getComputedStyle(sb).display !== "none" && !sb.hidden) sb.click();
+        else openWindow("settings");
+        for (let i = 0; i < 60; i++) {
+          const s = document.getElementById("settings");
+          if (s && !s.hidden) break;
+          await new Promise((r) => setTimeout(r, 40));
+        }
+      })()`);
+      await audit(`${vpName} Settings (Inter 100%)`);
+
+      await browser.evalJs(`(async () => {
+        const s = document.getElementById("settings");
+        const pickBtn = (label) => [...s.querySelectorAll("button")].find((b) => (b.textContent || "").trim() === label);
+        pickBtn("Hack")?.click();
+        pickBtn("130%")?.click();
+        await document.fonts.load("14px 'egui Hack'").catch(() => {});
+        await new Promise((r) => setTimeout(r, 80));
+      })()`);
+      await audit(`${vpName} Settings (Hack 130%)`);
+
+      await browser.evalJs(`(() => {
+        const s = document.getElementById("settings");
+        const pickBtn = (label) => [...s.querySelectorAll("button")].find((b) => (b.textContent || "").trim() === label);
+        pickBtn("Inter")?.click();
+        pickBtn("100%")?.click();
+        closeWindow("settings");
+      })()`);
+    };
+
+    await auditViewport("desktop", 1280, 860, false);
+    await auditViewport("mobile", 390, 844, true);
+  } finally {
+    await browser.stop();
     await srv.stop();
   }
 });

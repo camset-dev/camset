@@ -25,13 +25,20 @@ impl App {
 
     /// The camera's Main page: a grid of tiles with the key settings (stills or movie), and the
     /// same settings below as rows to edit and compare. Values follow the set being edited.
+    /// Whether the editor is currently on the welcome screen (no file or comparison open).
+    pub(crate) fn on_welcome(&self) -> bool {
+        (self.mode == Mode::Edit && self.doc.is_none() && self.ftp_doc.is_none())
+            || (self.mode == Mode::Compare && self.doc.is_none() && self.compare.is_none() && self.base.is_none())
+    }
+
     /// One large clickable card of the welcome screen; true when clicked.
-    fn welcome_card(ui: &mut egui::Ui, title: &str, sub: &str) -> bool {
+    fn welcome_card(ui: &mut egui::Ui, title: &str, sub: &str, active: bool) -> bool {
         let id = ui.id().with(("welcome_card", title));
         let hovered = ui.ctx().data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
-        // a little darker under the pointer, and its quiet line still readable on it
-        let fill = if hovered { tone::boxed(ui.visuals()) } else { tone::raised(ui.visuals()) };
-        let resp = egui::Frame::new().fill(fill).corner_radius(6).inner_margin(egui::Margin::same(16)).show(ui, |ui| {
+        // a little darker under the pointer or when expanded, and its quiet line still readable on it
+        let fill = if active || hovered { tone::boxed(ui.visuals()) } else { tone::raised(ui.visuals()) };
+        let stroke = if active { egui::Stroke::new(1.5_f32, ui.visuals().selection.stroke.color) } else { egui::Stroke::NONE };
+        let resp = egui::Frame::new().fill(fill).stroke(stroke).corner_radius(6).inner_margin(egui::Margin::same(16)).show(ui, |ui| {
             ui.set_min_size(egui::vec2(260.0, 120.0));
             ui.set_max_width(260.0);
             ui.vertical(|ui| {
@@ -47,6 +54,123 @@ impl App {
         resp.clicked()
     }
 
+    /// The Recent files column rendered below the welcome cards.
+    fn draw_welcome_recent_ui(&self, ui: &mut egui::Ui, pick_recent: &mut Option<String>) {
+        ui.label(RichText::new("Recent files").strong());
+        ui.add_space(4.0);
+        for r in &self.prefs.recent {
+            let name = Path::new(r).file_name().unwrap_or_default().to_string_lossy().to_string();
+            if as_link(ui.link(&name).on_hover_text(r), &name).clicked() { *pick_recent = Some(r.clone()); }
+        }
+    }
+
+    /// Bundled sample camera tables grouped into Verified, Partly verified, and Draft (view-only).
+    fn draw_sample_tiers_ui(&self, ui: &mut egui::Ui, id_salt: &str, pick: &mut Option<(String, String)>) {
+        let (verified, mixed, draft) = self.sample_groups_by_tier();
+        if verified.is_empty() && mixed.is_empty() && draft.is_empty() {
+            ui.label("No bundled sample cameras found.");
+            return;
+        }
+        struct SampleTier<'a> {
+            key: &'static str,
+            heading: String,
+            note: Option<&'static str>,
+            entries: &'a [SampleEntry],
+            fixed_hover: Option<&'static str>,
+        }
+        let tiers = [
+            SampleTier {
+                key: "verified",
+                heading: format!("Verified ({})", verified.len()),
+                note: None,
+                entries: &verified,
+                fixed_hover: None,
+            },
+            SampleTier {
+                key: "mixed",
+                heading: format!("Partly verified ({})", mixed.len()),
+                note: Some("Camera-proved core settings editable right away; remaining unverified settings open view-only until unlocked."),
+                entries: &mixed,
+                fixed_hover: Some("Partly verified definition — proved settings are editable; unverified settings open view-only until unlocked."),
+            },
+            SampleTier {
+                key: "draft",
+                heading: format!("Draft — view-only ({})", draft.len()),
+                note: Some("Preliminary definitions not yet verified option-by-option on hardware; open view-only by default (use \"Edit draft anyway…\" to try editing)."),
+                entries: &draft,
+                fixed_hover: Some("Draft definition — opens view-only by default; use \"Edit draft anyway…\" to try editing."),
+            },
+        ];
+        let mut drawn_any = false;
+        for tier in tiers {
+            if tier.entries.is_empty() { continue; }
+            if drawn_any { ui.add_space(10.0); }
+            drawn_any = true;
+            ui.label(RichText::new(tier.heading).strong());
+            if let Some(n) = tier.note {
+                ui.add(egui::Label::new(RichText::new(n).small().color(tone::weak(ui.visuals()))).wrap());
+            }
+            ui.add_space(4.0);
+            egui::Grid::new(format!("{id_salt}_{}", tier.key)).striped(true).num_columns(3).spacing([14.0, 4.0]).show(ui, |ui| {
+                for entry in tier.entries {
+                    ui.label(&entry.words);
+                    ui.label(RichText::new(format!("fw {}", entry.firmware)).small().color(tone::weak(ui.visuals())));
+                    let hover = tier.fixed_hover.map(str::to_string)
+                        .unwrap_or_else(|| format!("Open scrubbed sample for {} firmware {}", entry.words, entry.firmware));
+                    let btn = as_button(
+                        ui.small_button("Open").on_hover_text(hover),
+                        &format!("Open {} (fw {})", entry.words, entry.firmware),
+                    );
+                    if btn.clicked() {
+                        *pick = Some((entry.model.clone(), entry.firmware.clone()));
+                    }
+                    ui.end_row();
+                }
+            });
+        }
+    }
+
+    /// Inline Sample cameras column rendered below the welcome cards (and to the right of Recent files when present),
+    /// styled like Recent files as a clean borderless list of clickable links.
+    fn draw_welcome_samples_ui(&self, ui: &mut egui::Ui, pick: &mut Option<(String, String)>) {
+        ui.label(RichText::new("Sample cameras").strong());
+        ui.add_space(4.0);
+        let (verified, mixed, draft) = self.sample_groups_by_tier();
+        if verified.is_empty() && mixed.is_empty() && draft.is_empty() {
+            ui.label(RichText::new("No bundled sample cameras found.").small().color(tone::weak(ui.visuals())));
+            return;
+        }
+        let tiers: [(&str, &[SampleEntry], Option<&str>); 3] = [
+            ("Verified", &verified, None),
+            (
+                "Partly verified",
+                &mixed,
+                Some("Partly verified sample — proved settings are editable; unverified settings open view-only until unlocked. Never load a sample file onto a real camera."),
+            ),
+            (
+                "Draft — view-only",
+                &draft,
+                Some("Draft sample — opens view-only by default (use \"Edit draft anyway…\" to try editing). Never load a sample file onto a real camera."),
+            ),
+        ];
+        let mut drawn_any = false;
+        for (heading, entries, fixed_hover) in tiers {
+            if entries.is_empty() { continue; }
+            if drawn_any { ui.add_space(8.0); }
+            drawn_any = true;
+            ui.label(RichText::new(heading).small().color(tone::weak(ui.visuals())));
+            for entry in entries {
+                let label = format!("{} (fw {})", entry.words, entry.firmware);
+                let hover = fixed_hover.map(str::to_string).unwrap_or_else(|| {
+                    format!("Open scrubbed sample for {} firmware {} (never load a sample file onto a real camera)", entry.words, entry.firmware)
+                });
+                if as_link(ui.link(&label).on_hover_text(hover), &label).clicked() {
+                    *pick = Some((entry.model.clone(), entry.firmware.clone()));
+                }
+            }
+        }
+    }
+
     /// What the window shows before any file is open: the three ways in, the supported models, recent files.
     pub(crate) fn welcome_view(&mut self, ui: &mut egui::Ui) {
         ui.add_space(40.0);
@@ -57,6 +181,7 @@ impl App {
             ui.add_space(24.0);
             let (mut read, mut open, mut sample) = (false, false, false);
             let helper = self.have_helper();
+            let multi_samples = self.defs.samples().len() > 1;
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 16.0;
                 ui.spacing_mut().item_spacing.y = 16.0;
@@ -64,23 +189,25 @@ impl App {
                 let read_sub = if helper { self.read_sub() } else { "Reading the camera needs an extra program you set up once. Click to see how.".to_string() };
                 let open_sub = self.open_hint();
                 // without the camera link program, files come first: that is what works
-                if helper { read = Self::welcome_card(ui, "⬇ Read from camera", &read_sub); }
-                open = Self::welcome_card(ui, "📂 Open a settings file", &open_sub);
-                if !helper { read = Self::welcome_card(ui, "⬇ Read from camera", &read_sub); }
+                if helper { read = Self::welcome_card(ui, "⬇ Read from camera", &read_sub, false); }
+                open = Self::welcome_card(ui, "📂 Open a settings file", &open_sub, false);
+                if !helper { read = Self::welcome_card(ui, "⬇ Read from camera", &read_sub, false); }
                 // offered when a definition names a sample that is there (`camera.sample`)
                 if !self.defs.samples().is_empty() {
-                    sample = Self::welcome_card(ui, "✨ Explore a sample", "Look around with a sample camera, no setup needed.");
+                    sample = Self::welcome_card(ui, "✨ Explore a sample", "Look around with a sample camera, no setup needed.", self.show_samples && multi_samples);
                 }
             });
             if read {
+                self.show_samples = false;
                 if !helper || self.prefs.link.is_empty() { self.show_connect = true; } else { self.start_camera_job(None); }
             }
             if open {
+                self.show_samples = false;
                 self.ask(ui.ctx(), DialogKind::OpenA, None);
             }
             if sample {
-                if self.defs.samples().len() > 1 {
-                    self.show_samples = true;
+                if multi_samples {
+                    self.show_samples = !self.show_samples;
                 } else {
                     self.open_sample();
                 }
@@ -93,16 +220,44 @@ impl App {
                 ui.label(RichText::new("The camera definitions that come with the editor were not found, so no settings file can be read yet. Reinstall the editor, or add a definition in ⚙ Settings > Camera support & web page.").color(tone::bad(ui.visuals())))
                     .on_hover_text(format!("Looked in:\n{}", looked.join("\n")));
             }
-            if !self.prefs.recent.is_empty() {
+            let has_recent = !self.prefs.recent.is_empty();
+            let show_samples = self.show_samples && !self.defs.samples().is_empty();
+            let mut pick_recent: Option<String> = None;
+            let mut pick_sample: Option<(String, String)> = None;
+            if has_recent && show_samples {
                 ui.add_space(24.0);
-                ui.label(RichText::new("Recent files").strong());
-                ui.add_space(4.0);
-                let mut pick: Option<String> = None;
-                for r in &self.prefs.recent {
-                    let name = Path::new(r).file_name().unwrap_or_default().to_string_lossy().to_string();
-                    if ui.link(name).on_hover_text(r).clicked() { pick = Some(r.clone()); }
+                if ui.available_width() >= 480.0 {
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = 48.0;
+                        ui.vertical(|ui| {
+                            ui.set_min_width(180.0);
+                            ui.set_max_width(280.0);
+                            self.draw_welcome_recent_ui(ui, &mut pick_recent);
+                        });
+                        ui.vertical(|ui| {
+                            self.draw_welcome_samples_ui(ui, &mut pick_sample);
+                        });
+                    });
+                } else {
+                    self.draw_welcome_recent_ui(ui, &mut pick_recent);
+                    ui.add_space(20.0);
+                    self.draw_welcome_samples_ui(ui, &mut pick_sample);
                 }
-                if let Some(r) = pick { self.open(PathBuf::from(r)); }
+            } else if has_recent {
+                ui.add_space(24.0);
+                self.draw_welcome_recent_ui(ui, &mut pick_recent);
+            } else if show_samples {
+                ui.add_space(24.0);
+                self.draw_welcome_samples_ui(ui, &mut pick_sample);
+            }
+            ui.add_space(32.0);
+            if let Some(r) = pick_recent {
+                self.show_samples = false;
+                self.open(PathBuf::from(r));
+            }
+            if let Some((m, fw)) = pick_sample {
+                self.show_samples = false;
+                self.open_sample_camera(&m, &fw);
             }
         });
     }
@@ -130,9 +285,10 @@ impl App {
         (verified, mixed, draft)
     }
 
-    /// The Sample cameras picker window: bundled scrubbed samples grouped into Verified, Partly verified, and Draft (view-only).
+    /// The Sample cameras picker window when shown over an open file (e.g. screenshot hook); on the welcome screen,
+    /// `welcome_view` renders the list inline instead.
     pub(crate) fn samples_window(&mut self, ctx: &egui::Context) {
-        if !self.show_samples { return; }
+        if !self.show_samples || self.on_welcome() { return; }
         let mut shown = true;
         let mut pick: Option<(String, String)> = None;
         egui::Window::new("Sample cameras").open(&mut shown).resizable(true).default_width(520.0).show(ctx, |ui| {
@@ -142,82 +298,8 @@ impl App {
                     .color(tone::weak(ui.visuals())),
             ).wrap());
             ui.add_space(8.0);
-            let (verified, mixed, draft) = self.sample_groups_by_tier();
-            if verified.is_empty() && mixed.is_empty() && draft.is_empty() {
-                ui.label("No bundled sample cameras found.");
-                return;
-            }
             egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
-                if !verified.is_empty() {
-                    ui.label(RichText::new(format!("Verified ({})", verified.len())).strong());
-                    ui.add_space(4.0);
-                    egui::Grid::new("samples_verified").striped(true).num_columns(3).spacing([14.0, 4.0]).show(ui, |ui| {
-                        for entry in &verified {
-                            ui.label(&entry.words);
-                            ui.label(RichText::new(format!("fw {}", entry.firmware)).small().color(tone::weak(ui.visuals())));
-                            let btn = as_button(
-                                ui.small_button("Open").on_hover_text(format!("Open scrubbed sample for {} firmware {}", entry.words, entry.firmware)),
-                                &format!("Open {} (fw {})", entry.words, entry.firmware),
-                            );
-                            if btn.clicked() {
-                                pick = Some((entry.model.clone(), entry.firmware.clone()));
-                            }
-                            ui.end_row();
-                        }
-                    });
-                }
-                if !mixed.is_empty() {
-                    if !verified.is_empty() {
-                        ui.add_space(10.0);
-                    }
-                    ui.label(RichText::new(format!("Partly verified ({})", mixed.len())).strong());
-                    ui.add(egui::Label::new(
-                        RichText::new("Camera-proved core settings editable right away; remaining unverified settings open view-only until unlocked.")
-                            .small()
-                            .color(tone::weak(ui.visuals())),
-                    ).wrap());
-                    ui.add_space(4.0);
-                    egui::Grid::new("samples_mixed").striped(true).num_columns(3).spacing([14.0, 4.0]).show(ui, |ui| {
-                        for entry in &mixed {
-                            ui.label(&entry.words);
-                            ui.label(RichText::new(format!("fw {}", entry.firmware)).small().color(tone::weak(ui.visuals())));
-                            let btn = as_button(
-                                ui.small_button("Open").on_hover_text("Partly verified definition — proved settings are editable; unverified settings open view-only until unlocked."),
-                                &format!("Open {} (fw {})", entry.words, entry.firmware),
-                            );
-                            if btn.clicked() {
-                                pick = Some((entry.model.clone(), entry.firmware.clone()));
-                            }
-                            ui.end_row();
-                        }
-                    });
-                }
-                if !draft.is_empty() {
-                    if !verified.is_empty() || !mixed.is_empty() {
-                        ui.add_space(10.0);
-                    }
-                    ui.label(RichText::new(format!("Draft — view-only ({})", draft.len())).strong());
-                    ui.add(egui::Label::new(
-                        RichText::new("Preliminary definitions not yet verified option-by-option on hardware; open view-only by default (use \"Edit draft anyway…\" to try editing).")
-                            .small()
-                            .color(tone::weak(ui.visuals())),
-                    ).wrap());
-                    ui.add_space(4.0);
-                    egui::Grid::new("samples_draft").striped(true).num_columns(3).spacing([14.0, 4.0]).show(ui, |ui| {
-                        for entry in &draft {
-                            ui.label(&entry.words);
-                            ui.label(RichText::new(format!("fw {}", entry.firmware)).small().color(tone::weak(ui.visuals())));
-                            let btn = as_button(
-                                ui.small_button("Open").on_hover_text("Draft definition — opens view-only by default; use \"Edit draft anyway…\" to try editing."),
-                                &format!("Open {} (fw {})", entry.words, entry.firmware),
-                            );
-                            if btn.clicked() {
-                                pick = Some((entry.model.clone(), entry.firmware.clone()));
-                            }
-                            ui.end_row();
-                        }
-                    });
-                }
+                self.draw_sample_tiers_ui(ui, "samples", &mut pick);
             });
         });
         if !shown { self.show_samples = false; }

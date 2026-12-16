@@ -189,7 +189,12 @@ def _row_bucket(s) -> tuple:
 
 def is_own(s) -> bool:
     """Its row's own setting: placed, named as the row, and not the sub-choice of an option."""
-    return placed(s) and s.get("under_option") is None and norm(s["row"][-1]) == norm(s.get("name"))
+    return (
+        placed(s)
+        and s.get("under_option") is None
+        and norm(s["row"][-1]) == norm(s.get("name"))
+        and s["row"][-1].count("★") == (s.get("name") or "").count("★")
+    )
 
 
 def _owner_indexed(own_by_row: dict, s):

@@ -610,11 +610,31 @@ mod menus_window_tests {
         let start = lines.iter().position(|l| matches!(l, Line::Heading { label, .. } if label == "Reg. Custom Shoot Set"))
             .expect("Reg. Custom Shoot Set heading");
         let def_names: Vec<String> = rows.iter().map(|r| app.def_of(&r[0]).name.clone()).collect();
-        let (_, matrix) = custom_hold_matrix(&lines, rows, &def_names, start).expect("3-hold custom matrix");
+        let (end_li, matrix) = custom_hold_matrix(&lines, rows, &def_names, start).expect("3-hold custom matrix");
         assert_eq!(matrix.holds, vec!["Recall Custom hold 1", "Recall Custom hold 2", "Recall Custom hold 3"]);
         assert_eq!(matrix.rows.len(), 13, "all 13 custom hold parameters paired across 3 holds");
         assert!(matrix.rows.iter().all(|r| r.name != "Continuous speed (remembered)"),
             "auxiliary Continuous speed (remembered) is omitted from clean matrix");
+        assert!(matrix.extra_rows.is_empty(), "all companion and bracket rows attach to parent parameters (got {:?})", matrix.extra_rows.len());
+        assert!(!lines[end_li..].iter().any(|l| matches!(l, Line::Heading { label, .. } if label.contains("Recall Custom hold"))),
+            "no bracket or hold sub-headings leak below Reg. Custom Shoot Set");
+
+        let sub_labels = |param: &str| -> Vec<String> {
+            matrix.rows.iter().find(|r| r.name == param).map(|r| r.subs.iter().map(|s| s.label.clone()).collect()).unwrap_or_default()
+        };
+        let iso_subs = sub_labels("ISO");
+        assert!(iso_subs.contains(&"ISO AUTO Min".to_string()) && iso_subs.contains(&"ISO AUTO Max".to_string()), "{iso_subs:?}");
+        assert_eq!(sub_labels("Metering Mode"), vec!["Spot size"]);
+        let drive_subs = sub_labels("Drive Mode");
+        for want in ["Cont. Bracket", "Single Bracket", "WB Bracket", "DRO Bracket", "Bracket Order"] {
+            assert!(drive_subs.contains(&want.to_string()), "missing {want} in {drive_subs:?}");
+        }
+        assert!(crate::pages::menu_view::HoldSubTrigger::IsoAuto.matches_parent_label("AUTO"));
+        assert!(crate::pages::menu_view::HoldSubTrigger::IsoAuto.matches_parent_label("ISO AUTO"));
+        assert!(crate::pages::menu_view::HoldSubTrigger::SpotMetering.matches_parent_label("Spot"));
+        assert!(crate::pages::menu_view::HoldSubTrigger::ContBracket.matches_parent_label("Cont. Bracket"));
+        assert!(crate::pages::menu_view::HoldSubTrigger::AnyBracket.matches_parent_label("DRO Bracket"));
+
         assert_eq!(hold_short_titles(&matrix.holds), vec!["Hold 1", "Hold 2", "Hold 3"]);
         for mr in &matrix.rows {
             for cell in &mr.cells {
@@ -867,17 +887,19 @@ mod menus_window_tests {
                 chars.insert(ch);
             }
         }
-        let ctx = egui::Context::default();
-        configure_fonts(&ctx);
-        let _ = ctx.run(egui::RawInput::default(), |_| {});
         let font_id = egui::FontId::proportional(14.0);
-        let missing: Vec<String> = ctx.fonts(|f| {
-            chars.iter()
-                .filter(|&&c| !f.has_glyph(&font_id, c))
-                .map(|&c| format!("{c:?} (U+{:04X})", c as u32))
-                .collect()
-        });
-        assert!(missing.is_empty(), "Proportional font stack is missing glyphs: {missing:?}");
+        for slug in ["inter", "system", "ubuntu", "hack"] {
+            let ctx = egui::Context::default();
+            crate::configure_fonts_for(&ctx, slug);
+            let _ = ctx.run(egui::RawInput::default(), |_| {});
+            let missing: Vec<String> = ctx.fonts(|f| {
+                chars.iter()
+                    .filter(|&&c| !f.has_glyph(&font_id, c))
+                    .map(|&c| format!("{c:?} (U+{:04X})", c as u32))
+                    .collect()
+            });
+            assert!(missing.is_empty(), "Proportional font stack '{slug}' is missing glyphs: {missing:?}");
+        }
     }
 
     #[test]
@@ -2333,7 +2355,10 @@ mod menus_window_tests {
 
         let mut w = Window::new();
         let _ = sized_settle(&mut w, &mut app);
-        let out_top = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        let mut out_top = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        if app.focus == Focus::Items {
+            out_top = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        }
         assert_eq!(app.focus, Focus::Detail);
         assert_eq!(app.detail_sub_kind.get(), DetailSubKind::SubChoices);
         assert!(!app.detail_pane_sub.get());
@@ -2561,6 +2586,395 @@ mod menus_window_tests {
         let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
         assert_eq!(app.focus, Focus::Items);
         assert_ne!(app.item_key, t1, "Down inside FnTile moves vertically in grid");
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn keyboard_folding_and_improved_panels_work_cleanly() {
+        let (mut app, dir, user) = sample_app("mv_ui_improvements", None);
+        app.recovered.clear();
+        app.prefs.flat_list = false;
+        app.prefs.expert = false;
+
+        let mut w = Window::new();
+        let _ = sized_settle(&mut w, &mut app);
+
+        // 1. Own-row (Drive Mode): first ArrowRight unfolds in place; second enters Detail; ArrowLeft steps back and folds.
+        let (own_tab, own_group, own_s, own_fid) = app.schema.tabs.iter().find_map(|t| {
+            app.tab_groups(t).into_iter().filter(|(_, fam, _)| !*fam).find_map(|(g, _, rows)| {
+                let lines = app.view_lines(t, &g, &rows);
+                lines.iter().enumerate().find_map(|(li, l)| {
+                    let Line::Row { index, .. } = l else { return None };
+                    let fid = menu_rows::own_row_fold_id(&lines, &rows, li)?;
+                    Some((t.clone(), g.clone(), rows[*index][0].clone(), fid))
+                })
+            })
+        }).expect("own row with fold_id");
+        let own_fk = App::fold_key(&own_tab, &own_group, &own_fid);
+        app.select(Some(View::Tab(own_tab)), Some(own_group), Some((&own_s.name, &own_s.key)));
+        app.folded.insert(own_fk.clone());
+        app.focus = Focus::Items;
+        let _ = sized_settle(&mut w, &mut app);
+
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        assert_eq!(app.focus, Focus::Items, "Right on folded own-row unfolds it in place");
+        assert!(!app.folded.contains(&own_fk), "own-row fold key cleared after Right");
+
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        assert_eq!(app.focus, Focus::Detail, "second Right enters Detail");
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
+        assert_eq!(app.focus, Focus::Items, "Left returns from Detail to Items");
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
+        assert_eq!(app.focus, Focus::Items, "Left on unfolded own-row folds it");
+        assert!(app.folded.contains(&own_fk), "own-row fold key re-added after Left");
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
+        assert_eq!(app.focus, Focus::Groups, "Left on folded own-row steps back to Groups");
+
+        // 2. Focus Area Line::Screen: ArrowRight opens screen (with 3-orientation table); ArrowRight -> Detail; ArrowLeft -> closes screen.
+        let (scr_tab, scr_group, scr_s) = app.schema.tabs.iter().find_map(|t| {
+            app.tab_groups(t).into_iter().filter(|(_, fam, _)| !*fam).find_map(|(g, _, rows)| {
+                let lines = app.view_lines(t, &g, &rows);
+                lines.iter().find_map(|l| {
+                    let Line::Screen { index, .. } = l else { return None };
+                    Some((t.clone(), g.clone(), rows[*index][0].clone()))
+                })
+            })
+        }).expect("Focus Area screen row");
+        let scr_fk = App::fold_key(&scr_tab, &scr_group, &App::screen_id(&scr_s));
+        app.select(Some(View::Tab(scr_tab)), Some(scr_group), Some((&scr_s.name, &scr_s.key)));
+        app.folded.remove(&scr_fk);
+        app.focus = Focus::Items;
+        let _ = sized_settle(&mut w, &mut app);
+
+        let out_open = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        assert_eq!(app.focus, Focus::Items, "Right on closed screen opens it in Items");
+        assert!(app.folded.contains(&scr_fk), "screen opened in self.folded");
+        let scr_txt = texts(&out_open.shapes);
+        assert!(scr_txt.iter().any(|t| t == "Horizontal") && scr_txt.iter().any(|t| t == "Vertical (Grip Up)"), "shows 3-orientation grid: {scr_txt:?}");
+
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        assert_eq!(app.focus, Focus::Detail, "second Right opens Detail for screen row");
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
+        assert_eq!(app.focus, Focus::Items);
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
+        assert_eq!(app.focus, Focus::Items);
+        assert!(!app.folded.contains(&scr_fk), "Left on open screen closes it");
+
+        // 3. Preset Focus/Zoom shows decoded Preset 1..6 table in Normal mode (no raw array slots).
+        if let Some((pfz_tab, pfz_grp)) = app.schema.tabs.iter().find_map(|t| {
+            app.tab_groups(t).into_iter().filter(|(_, fam, _)| !*fam).find_map(|(g, _, rows)| {
+                let lines = app.view_lines(t, &g, &rows);
+                lines.iter().any(|l| matches!(l, Line::Heading { label, .. } if label == "Preset Focus/Zoom"))
+                    .then(|| (t.clone(), g))
+            })
+        }) {
+            app.select(Some(View::Tab(pfz_tab)), Some(pfz_grp), None);
+            app.fold_all(false);
+            let (pfz_txt, _) = w.settle(&mut app);
+            assert!(pfz_txt.iter().any(|t| t == "Preset 1") && pfz_txt.iter().any(|t| t == "Preset 6"), "decoded Preset 1..6 shown: {pfz_txt:?}");
+            assert!(!pfz_txt.iter().any(|t| t.starts_with('[') && t.contains(", 0,")), "no raw array string in Normal mode");
+        }
+
+        // 4. Dial Customize shows Separate M mode, M Mode / Other Modes table, and My Dial 1..3 grid.
+        if let Some((dial_tab, dial_grp)) = app.schema.tabs.iter().find_map(|t| {
+            app.tab_groups(t).into_iter().filter(|(_, fam, _)| !*fam).find_map(|(g, _, rows)| {
+                let lines = app.view_lines(t, &g, &rows);
+                lines.iter().enumerate().any(|(li, _)| crate::pages::customize::dial_wheel_panel(&lines, &rows, li).is_some())
+                    .then(|| (t.clone(), g))
+            })
+        }) {
+            app.select(Some(View::Tab(dial_tab)), Some(dial_grp), None);
+            app.fold_all(false);
+            let (dial_txt, _) = w.settle(&mut app);
+            assert!(dial_txt.iter().any(|t| t.contains("Separate M mode")), "Separate checkbox shown: {dial_txt:?}");
+            assert!(dial_txt.iter().any(|t| t == "My Dial 1") && dial_txt.iter().any(|t| t == "My Dial 3"), "My Dial grid shown: {dial_txt:?}");
+        }
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn white_balance_custom_1_3_fine_tune_grid_live_and_memory() {
+        let (mut app, dir, user) = sample_app("mv_wb_custom_grid", None);
+        app.recovered.clear();
+        app.prefs.flat_list = false;
+        app.prefs.expert = false;
+
+        let (wb_tab, wb_group, wb_s) = app.schema.tabs.iter().find_map(|t| {
+            app.tab_groups(t).into_iter().filter(|(_, fam, _)| !*fam).find_map(|(g, _, rows)| {
+                let lines = app.view_lines(t, &g, &rows);
+                lines.iter().find_map(|l| {
+                    let Line::Row { index, .. } = l else { return None };
+                    let s = &rows[*index][0];
+                    (s.row.as_slice() == ["White Balance"]
+                        && s.under_option.is_none()
+                        && s.values.iter().any(|(_, l)| l == "Custom 1"))
+                        .then(|| (t.clone(), g.clone(), s.clone()))
+                })
+            })
+        }).expect("White Balance row");
+        let c1_val = wb_s.values.iter().find_map(|(v, l)| (l == "Custom 1").then_some(*v)).expect("Custom 1 option");
+        let g_gm = app.schema.settings.iter().find(|s| {
+            s.area == "global"
+                && s.under_option.as_deref() == Some("Custom 1")
+                && crate::pages::detail::wb_fine_tune_axis(&s.name) == Some("G-M")
+        }).expect("global Custom 1 G-M").clone();
+        let s_gm = app.schema.settings.iter().find(|s| {
+            s.area == "set"
+                && s.copy_of.is_none()
+                && s.under_option.as_deref() == Some("Custom 1")
+                && crate::pages::detail::wb_fine_tune_axis(&s.name) == Some("G-M")
+        }).expect("set Custom 1 G-M").clone();
+        let test_gm = [250, 500, 750, 1000]
+            .into_iter()
+            .find(|&v| {
+                let d = app.doc.as_ref().unwrap();
+                d.original_value(0, g_gm.slot()) != Some(v)
+                    && d.original_value(1, g_gm.slot()) != Some(v)
+                    && d.original_value(1, s_gm.slot()) != Some(v)
+            })
+            .unwrap();
+        assert_eq!(
+            crate::pages::detail::companion_global_wb_gm(1, &s_gm, "Custom 1", &app.schema.settings).map(|c| c.key.as_str()),
+            Some(g_gm.key.as_str())
+        );
+        app.apply(vec![
+            Action::Set(0, wb_s.slot(), c1_val),
+            Action::Set(1, wb_s.slot(), c1_val),
+            Action::Set(0, g_gm.slot(), test_gm),
+            Action::Set(1, g_gm.slot(), test_gm),
+            Action::Set(1, s_gm.slot(), test_gm),
+        ]);
+
+        let tall_settle = |w: &mut Window, app: &mut App| -> Vec<String> {
+            let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 1600.0));
+            let frame = &mut w.frame;
+            let _ = w.ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, frame));
+            let out = w.ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, frame));
+            texts(&out.shapes)
+        };
+
+        app.target = 0;
+        app.select(Some(View::Tab(wb_tab.clone())), Some(wb_group.clone()), Some((&wb_s.name, &wb_s.key)));
+        app.focus = Focus::Detail;
+        let mut w = Window::new();
+        let live_txt = tall_settle(&mut w, &mut app);
+        assert!(live_txt.iter().any(|t| t == "For Custom 1: White Balance Fine-Tune Grid"), "Live Custom 1 WB pad missing: {live_txt:?}");
+        assert!(live_txt.iter().any(|t| t.starts_with("(A-B: body, ") && t.ends_with(')')), "Live Custom 1 body A-B badge missing: {live_txt:?}");
+        assert!(live_txt.iter().any(|t| t.contains("Live CAMSET files save only G-M for Custom 1-3")), "Live Custom 1 caption missing: {live_txt:?}");
+
+        app.target = 1;
+        let mem_txt = tall_settle(&mut w, &mut app);
+        assert!(mem_txt.iter().any(|t| t == "For Custom 1: White Balance Fine-Tune Grid"), "Memory Custom 1 WB pad missing: {mem_txt:?}");
+        assert!(!mem_txt.iter().any(|t| t.starts_with("(A-B: body, ")), "Memory Custom 1 should show 2D A-B/G-M coords: {mem_txt:?}");
+        let gm_titles = mem_txt.iter().filter(|t| t.starts_with("For Custom 1: ") && t.contains("G-M")).count();
+        assert_eq!(gm_titles, 1, "Memory slot should deduplicate matching G-M sub-choice card: {mem_txt:?}");
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn wave_a_checklists_disp_playback_filter_and_ctemp_ui() {
+        let (mut app, dir, user) = sample_app("mv_wave_a", None);
+        app.recovered.clear();
+        app.prefs.flat_list = false;
+        app.prefs.expert = false;
+
+        let tall_settle = |w: &mut Window, app: &mut App| -> Vec<String> {
+            let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 1600.0));
+            let frame = &mut w.frame;
+            let _ = w.ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, frame));
+            let out = w.ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, frame));
+            texts(&out.shapes)
+        };
+        let mut w = Window::new();
+
+        // 1. C.Temp./Filter combined Kelvin + 2D grid + Column 3 inline summary.
+        let (wb_tab, wb_group, wb_s) = app.schema.tabs.iter().find_map(|t| {
+            app.tab_groups(t).into_iter().filter(|(_, fam, _)| !*fam).find_map(|(g, _, rows)| {
+                rows.iter().find_map(|r| {
+                    let s = &r[0];
+                    (s.row.as_slice() == ["White Balance"]
+                        && s.under_option.is_none()
+                        && s.values.iter().any(|(_, l)| l == "C.Temp./Filter"))
+                        .then(|| (t.clone(), g.clone(), s.clone()))
+                })
+            })
+        }).expect("White Balance row");
+        let ctemp_val = wb_s.values.iter().find_map(|(v, l)| (l == "C.Temp./Filter").then_some(*v)).unwrap();
+        app.apply(vec![Action::Set(0, wb_s.slot(), ctemp_val)]);
+        app.target = 0;
+        app.select(Some(View::Tab(wb_tab)), Some(wb_group), Some((&wb_s.name, &wb_s.key)));
+        app.focus = Focus::Detail;
+        let wb_txt = tall_settle(&mut w, &mut app);
+        assert!(wb_txt.iter().any(|t| t == "For C.Temp./Filter: White Balance Fine-Tune Grid"), "C.Temp. grid title missing: {wb_txt:?}");
+        assert!(wb_txt.iter().any(|t| t == "Color Temp."), "Color Temp. bar label missing: {wb_txt:?}");
+        assert!(wb_txt.iter().any(|t| t.contains("C.Temp./Filter  (") && t.contains('K')), "Column 3 inline Kelvin summary missing: {wb_txt:?}");
+
+        // 2. Drive Mode Limit, Different Set for Still/Mv, DISP Monitor/Finder, Rating Set, & Playback Filter Condition.
+        let select_heading = |app: &mut App, want: &str| -> (String, String, Vec<Vec<String>>) {
+            app.schema.tabs.iter().find_map(|t| {
+                app.tab_groups(t).into_iter().filter(|(_, fam, _)| !*fam).find_map(|(g, _, rows)| {
+                    let lines = app.view_lines(t, &g, &rows);
+                    let fids: Vec<Vec<String>> = lines.iter().filter_map(|l| {
+                        let Line::Heading { label, path, at, .. } = l else { return None };
+                        (label == want || path.first().is_some_and(|p| p == want))
+                            .then(|| menu_rows::fold_id(path, at))
+                    }).collect();
+                    (!fids.is_empty()).then(|| (t.clone(), g, fids))
+                })
+            }).unwrap_or_else(|| panic!("missing heading {want}"))
+        };
+
+        for (want, needle) in [
+            ("Drive Mode Limit", " allowed"),
+            ("Different Set for Still/Mv", " separate"),
+            ("DISP (Screen Disp) Set", " screens"),
+            ("Rating Set(Custom Key)", " active"),
+            ("Copy", " active"),
+        ] {
+            let (t, g, fids) = select_heading(&mut app, want);
+            app.select(Some(View::Tab(t.clone())), Some(g.clone()), None);
+            app.fold_all(true);
+            for fid in &fids {
+                app.folded.remove(&App::fold_key(&t, &g, fid));
+            }
+            let txt = tall_settle(&mut w, &mut app);
+            assert!(txt.iter().any(|x| x.contains(needle)), "{want}: expected summary containing {needle:?} in {txt:?}");
+            if want == "Rating Set(Custom Key)" {
+                assert!(
+                    txt.iter().any(|x| x == "★" || x == "✔ ★") && txt.iter().any(|x| x.contains("★★★★★")),
+                    "star buttons missing: {txt:?}"
+                );
+            }
+        }
+
+        let (pfc_t, pfc_g, pfc_fids) = select_heading(&mut app, "Playback Filter Condition");
+        app.select(Some(View::Tab(pfc_t.clone())), Some(pfc_g.clone()), None);
+        app.fold_all(true);
+        for fid in &pfc_fids {
+            app.folded.remove(&App::fold_key(&pfc_t, &pfc_g, fid));
+        }
+        let pfc_txt = tall_settle(&mut w, &mut app);
+        assert!(pfc_txt.iter().any(|x| x == "No filters active" || x.ends_with(" active")), "Playback Filter summary missing: {pfc_txt:?}");
+        assert!(pfc_txt.iter().any(|x| x == "Selected on camera card"), "Date/Folder card summary missing: {pfc_txt:?}");
+        assert!(!pfc_txt.iter().any(|x| x.contains("never set")), "Internal never set flags should stay hidden in Normal mode: {pfc_txt:?}");
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn wave_b_memories_hud_gauges_image_quality_and_sq_speed_ui() {
+        assert_eq!(
+            crate::pages::image_quality::sq_speed_summary("120fps", "24p").as_deref(),
+            Some("120fps → 24p · 5× slower (0.20×)")
+        );
+        assert_eq!(
+            crate::pages::image_quality::sq_speed_summary("120fps", "23.98p").as_deref(),
+            Some("120fps → 23.98p · 5× slower (0.20×)")
+        );
+        assert_eq!(
+            crate::pages::image_quality::sq_speed_summary("1fps", "60p").as_deref(),
+            Some("1fps → 60p · 60× faster")
+        );
+        assert_eq!(
+            crate::pages::image_quality::timelapse_speed_summary("2s", "30p").as_deref(),
+            Some("2s interval · 30p · 60× faster")
+        );
+        assert_eq!(crate::pages::detail::gauge_geometry(-9, 9, 1), Some(true));
+        assert_eq!(crate::pages::detail::gauge_geometry(7500, 10500, 250), Some(false));
+
+        let (mut app, dir, user) = sample_app("mv_wave_b", None);
+        app.recovered.clear();
+        app.prefs.flat_list = false;
+        app.prefs.expert = false;
+
+        // 1. Memories HUD cards populate shoot mode badge, 4-cell exposure strip, and 2-col HUD grid.
+        let cards = app.memory_summary_cards(&[1, 2, 3], &[0, 0, 0], Some("Stills"), &[]);
+        assert_eq!(cards.len(), 3);
+        for c in &cards {
+            assert!(c.shoot_mode.is_some(), "{} missing shoot_mode badge", c.name);
+            assert_eq!(c.exposure.len(), 4, "{} missing 4-cell exposure strip", c.name);
+            assert!(!c.hud.is_empty(), "{} missing HUD parameters", c.name);
+        }
+
+        // 2. Dual-card Image Quality Settings & active-codec S&Q Settings panels.
+        let mut w = Window::new();
+        let tall_settle = |w: &mut Window, app: &mut App| -> Vec<String> {
+            let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 1600.0));
+            let frame = &mut w.frame;
+            let _ = w.ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, frame));
+            let out = w.ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, frame));
+            texts(&out.shapes)
+        };
+        let select_heading = |app: &mut App, want: &str| -> (String, String, Vec<Vec<String>>) {
+            app.schema.tabs.iter().find_map(|t| {
+                app.tab_groups(t).into_iter().filter(|(_, fam, _)| !*fam).find_map(|(g, _, rows)| {
+                    let lines = app.view_lines(t, &g, &rows);
+                    let fids: Vec<Vec<String>> = lines.iter().filter_map(|l| {
+                        let Line::Heading { label, path, at, .. } = l else { return None };
+                        (label == want || path.first().is_some_and(|p| p == want))
+                            .then(|| menu_rows::fold_id(path, at))
+                    }).collect();
+                    (!fids.is_empty()).then(|| (t.clone(), g, fids))
+                })
+            }).unwrap_or_else(|| panic!("missing heading {want}"))
+        };
+
+        let rm_s = app.schema.settings.iter().find(|s| {
+            !App::expert_only(s)
+                && s.values.iter().any(|(_, l)| l == "Sort Recording")
+                && s.values.iter().any(|(_, l)| l == "Slot 1")
+        }).expect("Recording Media setting").clone();
+        let slot1_v = rm_s.values.iter().find_map(|(v, l)| (l == "Slot 1").then_some(*v)).unwrap();
+        let sort_v = rm_s.values.iter().find_map(|(v, l)| (l == "Sort Recording").then_some(*v)).unwrap();
+
+        let (iq_t, iq_g, iq_fids) = select_heading(&mut app, "Image Quality Settings");
+        app.select(Some(View::Tab(iq_t.clone())), Some(iq_g.clone()), None);
+        app.fold_all(true);
+        for fid in &iq_fids {
+            app.folded.remove(&App::fold_key(&iq_t, &iq_g, fid));
+        }
+
+        app.apply(vec![Action::Set(0, rm_s.slot(), slot1_v)]);
+        let std_txt = tall_settle(&mut w, &mut app);
+        assert!(std_txt.iter().any(|x| x == "Standard"), "Standard column missing for Slot 1: {std_txt:?}");
+
+        app.apply(vec![Action::Set(0, rm_s.slot(), sort_v)]);
+        let sort_txt = tall_settle(&mut w, &mut app);
+        assert!(
+            sort_txt.iter().any(|x| x == "Slot 1") && sort_txt.iter().any(|x| x == "Slot 2"),
+            "Sort Recording Slot 1 / Slot 2 headers missing: {sort_txt:?}"
+        );
+
+        app.set_menu("Movie");
+        let (sq_t, sq_g, sq_fids) = select_heading(&mut app, "S&Q Settings");
+        app.select(Some(View::Tab(sq_t.clone())), Some(sq_g.clone()), None);
+        app.fold_all(true);
+        for fid in &sq_fids {
+            app.folded.remove(&App::fold_key(&sq_t, &sq_g, fid));
+        }
+        let sq_txt = tall_settle(&mut w, &mut app);
+        assert!(
+            sq_txt.iter().any(|x| x.starts_with("Active format: ")),
+            "Active format badge missing in S&Q Settings: {sq_txt:?}"
+        );
+        assert!(
+            !sq_txt.iter().any(|x| x.contains("Record Setting (XAVC ")),
+            "Inactive codec suffix should stay hidden by default: {sq_txt:?}"
+        );
+
+        // 3. Dial-less body (ILCE-7M5, main_tiles == None) still populates HUD cards via exposure + in_sets fallback.
+        app.open_sample_by_camera_now("ILCE-7M5", "2.00");
+        assert!(!app.has_main_page(), "ILCE-7M5 must keep main_tiles == None");
+        let m5_cards = app.memory_summary_cards(&[1, 2, 3], &[0, 0, 0], Some("Stills"), &[]);
+        assert_eq!(m5_cards.len(), 3);
+        for c in &m5_cards {
+            assert!(c.shoot_mode.is_some(), "ILCE-7M5 {} missing shoot_mode badge", c.name);
+            assert_eq!(c.exposure.len(), 4, "ILCE-7M5 {} missing 4-cell exposure strip", c.name);
+            assert!(!c.hud.is_empty(), "ILCE-7M5 {} missing HUD parameters", c.name);
+        }
 
         done(&dir, &user);
     }
@@ -3162,5 +3576,1166 @@ mod menus_window_tests {
         assert!(!app.about_details().contains("SN-AAA-111") && !app.about_details().contains("SN-BBB-222"));
 
         done(&dir, &user);
+    }
+
+    #[test]
+    fn wave_c_tcub_interval_flash_zebra_touchpad_af_canvas_and_file_preview_ui() {
+        use crate::pages::camera_panels::{
+            interval_duration_summary, movie_file_preview, parse_bracket_label, stills_file_preview,
+            zebra_band_summary,
+        };
+
+        assert_eq!(
+            interval_duration_summary(Some(1), Some(3), Some(30)).as_deref(),
+            Some("Shooting Time: 0h 01min 27sec  (30 shots × 00:03, + 00:01 start)")
+        );
+        assert_eq!(zebra_band_summary(false, 70, 5, 100).0, "65% – 75% IRE (70% ± 5%)");
+        assert_eq!(zebra_band_summary(true, 70, 5, 100).0, "100+ IRE (100% – 109%+)");
+        assert_eq!(stills_file_preview("DSC", "Standard Form", "Series"), "DCIM/100MSDCF/DSC00001.ARW  (Series)");
+        assert_eq!(
+            movie_file_preview("Cam ID+Reel#+... ", "TITLE", Some("A"), Some(12), Some("L")),
+            "A012L0001_YYMMDD_0000.MP4"
+        );
+        assert_eq!(parse_bracket_label("0.3EV 5"), Some(("0.3 EV".into(), "5".into())));
+        assert_eq!(parse_bracket_label("1.0EV 2+"), Some(("1.0 EV".into(), "2+".into())));
+
+        let (mut app, dir, user) = sample_app("mv_wave_c", None);
+        app.recovered.clear();
+        app.prefs.flat_list = false;
+        app.prefs.expert = false;
+
+        // 1. Dynamic `Setting::frame` range resolution for Custom 1 box X coordinate in Memory 1.
+        let custom1_x = app.schema.settings.iter()
+            .find(|s| s.name == "Custom 1 box position: X (horizontal)")
+            .expect("Custom 1 box position X")
+            .clone();
+        assert_eq!(custom1_x.range, None);
+        let (cx_lo, cx_hi) = app.edit_range_in(1, &custom1_x).expect("resolved Custom 1 box X frame bounds");
+        assert!(cx_lo > 0 && cx_hi < 639 && (cx_lo..=cx_hi).contains(&320), "unexpected bounds ({cx_lo}, {cx_hi})");
+
+        let mut w = Window::new();
+        let tall_settle = |w: &mut Window, app: &mut App| -> Vec<String> {
+            let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 1600.0));
+            let frame = &mut w.frame;
+            let _ = w.ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, frame));
+            let out = w.ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, frame));
+            texts(&out.shapes)
+        };
+        let select_heading = |app: &mut App, want: &str| -> (String, String, Vec<Vec<String>>) {
+            app.schema.tabs.iter().find_map(|t| {
+                app.tab_groups(t).into_iter().filter(|(_, fam, _)| !*fam).find_map(|(g, _, rows)| {
+                    let lines = app.view_lines(t, &g, &rows);
+                    let fids: Vec<Vec<String>> = lines.iter().filter_map(|l| {
+                        let Line::Heading { label, path, at, .. } = l else { return None };
+                        (label == want || path.first().is_some_and(|p| p == want))
+                            .then(|| menu_rows::fold_id(path, at))
+                    }).collect();
+                    (!fids.is_empty()).then(|| (t.clone(), g, fids))
+                })
+            }).unwrap_or_else(|| panic!("missing heading {want}"))
+        };
+
+        // 2. Time Code Preset & User Bit Preset panel (lives in Movie / S&Q menus).
+        app.set_menu("Movie");
+        let tc_hr = app.schema.settings.iter().find(|s| s.name == "Time Code Preset: hours").expect("TC hours").clone();
+        app.apply(vec![Action::Set(0, tc_hr.slot(), 1)]);
+        let (tc_t, tc_g, tc_fids) = select_heading(&mut app, "Time Code Preset");
+        let (_, _, ub_fids) = select_heading(&mut app, "User Bit Preset");
+        app.select(Some(View::Tab(tc_t.clone())), Some(tc_g.clone()), None);
+        app.fold_all(true);
+        for fid in tc_fids.iter().chain(ub_fids.iter()) {
+            app.folded.remove(&App::fold_key(&tc_t, &tc_g, fid));
+        }
+        let tc_txt = tall_settle(&mut w, &mut app);
+        assert!(tc_txt.iter().any(|t| t.starts_with("01:00:00")), "TC readout missing: {tc_txt:?}");
+        assert!(tc_txt.iter().any(|t| t == "Reset"), "TC Reset button missing: {tc_txt:?}");
+        assert!(tc_txt.iter().any(|t| t == "00 00 00 00"), "UB hex readout missing: {tc_txt:?}");
+
+        // 3. Interval Shoot Func. MM:SS + shooting span & Cont. Bracket 2D matrix.
+        app.set_menu("Still");
+        let (iv_t, iv_g, iv_fids) = select_heading(&mut app, "Interval Shoot Func.");
+        app.select(Some(View::Tab(iv_t.clone())), Some(iv_g.clone()), None);
+        app.fold_all(true);
+        for fid in &iv_fids {
+            app.folded.remove(&App::fold_key(&iv_t, &iv_g, fid));
+        }
+        let iv_txt = tall_settle(&mut w, &mut app);
+        assert!(iv_txt.iter().any(|t| t.contains("Shooting Time:")), "Interval Shooting Time footer missing: {iv_txt:?}");
+
+        let dm = app.schema.settings.iter()
+            .find(|s| s.row.as_slice() == ["Drive Mode"] && s.values.iter().any(|(_, l)| l == "Cont. Bracket"))
+            .expect("Drive Mode")
+            .clone();
+        let cb_v = dm.values.iter().find_map(|(v, l)| (l == "Cont. Bracket").then_some(*v)).unwrap();
+        app.apply(vec![Action::Set(0, dm.slot(), cb_v)]);
+        app.select(Some(View::Tab(iv_t)), Some(iv_g), Some((&dm.name, &dm.key)));
+        app.focus = Focus::Detail;
+        let brk_txt = tall_settle(&mut w, &mut app);
+        assert!(brk_txt.iter().any(|t| t == "EV step × frames grid"), "Cont. Bracket 2D matrix missing: {brk_txt:?}");
+
+        // 4. Reg. Flash Shooting Set 2-row camera panel.
+        let (rf_t, rf_g, rf_fids) = select_heading(&mut app, "Reg. Flash Shooting Set");
+        app.select(Some(View::Tab(rf_t.clone())), Some(rf_g.clone()), None);
+        app.fold_all(true);
+        for fid in &rf_fids {
+            app.folded.remove(&App::fold_key(&rf_t, &rf_g, fid));
+        }
+        let rf_txt = tall_settle(&mut w, &mut app);
+        assert!(
+            rf_txt.iter().any(|t| t.contains("Shutter Speed Range")) && rf_txt.iter().any(|t| t == "AUTO Min:"),
+            "Reg. Flash panel labels missing: {rf_txt:?}"
+        );
+
+        // 5. Zebra Level Custom 1 inline IRE band card.
+        let zl = app.schema.settings.iter()
+            .find(|s| s.row.as_slice() == ["Zebra Level"] && s.under_option.is_none() && s.values.iter().any(|(_, l)| l == "Custom 1"))
+            .expect("Zebra Level")
+            .clone();
+        let zl_c1 = zl.values.iter().find_map(|(v, l)| (l == "Custom 1").then_some(*v)).unwrap();
+        app.apply(vec![Action::Set(0, zl.slot(), zl_c1)]);
+        app.fold_all(false);
+        let c1_type = app.schema.settings.iter()
+            .find(|s| s.name == "Zebra Level > Custom 1 > Type")
+            .expect("Zebra Custom 1 Type")
+            .clone();
+        app.open_page_of(&c1_type.key);
+        let zl_txt = tall_settle(&mut w, &mut app);
+        assert!(
+            zl_txt.iter().any(|t| t.contains("IRE")) && zl_txt.iter().any(|t| t == "109%+"),
+            "Zebra IRE band card missing: {zl_txt:?}"
+        );
+
+        // 6. Touch Pad Operation Area 9-zone picker.
+        let op = app.schema.settings.iter()
+            .find(|s| s.row.as_slice() == ["Touch Pad Settings", "Operation Area"] && s.values.len() >= 9)
+            .expect("Touch Pad Operation Area")
+            .clone();
+        let (op_t, op_g) = (app.layout_tab(&op).to_string(), app.shown_group_of(&op));
+        app.select(Some(View::Tab(op_t)), Some(op_g), Some((&op.name, &op.key)));
+        app.focus = Focus::Detail;
+        let op_txt = tall_settle(&mut w, &mut app);
+        assert!(
+            op_txt.iter().any(|t| t == "Whole Screen") && op_txt.iter().any(|t| t == "Left:") && op_txt.iter().any(|t| t == "Right:"),
+            "Touch Pad Operation Area picker missing: {op_txt:?}"
+        );
+
+        // 7. File/Folder Settings live preview.
+        let (fp_t, fp_g, fp_fids) = select_heading(&mut app, "File/Folder Settings");
+        app.select(Some(View::Tab(fp_t.clone())), Some(fp_g.clone()), None);
+        app.fold_all(true);
+        for fid in &fp_fids {
+            app.folded.remove(&App::fold_key(&fp_t, &fp_g, fid));
+        }
+        let fp_txt = tall_settle(&mut w, &mut app);
+        assert!(fp_txt.iter().any(|t| t.contains("DCIM/") && t.contains(".ARW")), "File/Folder preview missing: {fp_txt:?}");
+
+        // 8. 640x480 AF frame canvas in Memory 1 Detail pane.
+        app.target = 1;
+        let af_x = app.schema.settings.iter()
+            .find(|s| s.name == "AF point position X (current)")
+            .expect("AF point position X")
+            .clone();
+        let (af_t, af_g) = (app.layout_tab(&af_x).to_string(), app.shown_group_of(&af_x));
+        app.select(Some(View::Tab(af_t)), Some(af_g), Some((&af_x.name, &af_x.key)));
+        app.focus = Focus::Detail;
+        let af_txt = tall_settle(&mut w, &mut app);
+        assert!(af_txt.iter().any(|t| t == "Center (320, 240)"), "AF frame canvas missing: {af_txt:?}");
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn appearance_font_selector_switches_and_resets_to_inter() {
+        let (mut app, dir, user) = sample_app("mv_font_selector", Some(stub_menus));
+        app.recovered.clear();
+        assert_eq!(app.prefs.font(), "inter");
+
+        app.show_settings = true;
+        app.settings_tab = SettingsTab::Appearance;
+        let mut w = Window::new();
+        let out = sized_settle(&mut w, &mut app);
+        let drawn = texts(&out.shapes);
+        for lbl in ["Font:", "Inter", "System UI", "Ubuntu", "Hack"] {
+            assert!(drawn.iter().any(|t| t == lbl), "Settings > Appearance missing {lbl:?}: {drawn:?}");
+        }
+        assert_eq!(app.applied_font, "inter");
+
+        for slug in ["ubuntu", "system", "hack"] {
+            app.prefs.font = slug.into();
+            let _ = sized_settle(&mut w, &mut app);
+            assert_eq!(app.applied_font, slug);
+        }
+
+        app.prefs.reset_display_and_layout();
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.prefs.font(), "inter");
+        assert_eq!(app.applied_font, "inter");
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn shortcut_formatter_and_monospace_fallback_cover_mac_windows_and_linux() {
+        let cases = [
+            (&KEY_OPEN, "⌘ O", "Ctrl+O"),
+            (&KEY_SAVE, "⌘ S", "Ctrl+S"),
+            (&KEY_SAVE_AS, "⇧ ⌘ S", "Ctrl+Shift+S"),
+            (&KEY_SAVE_ALL, "⌥ ⌘ S", "Ctrl+Alt+S"),
+            (&KEY_SWAP, "⌘ U", "Ctrl+U"),
+            (&KEY_FIND, "⌘ F", "Ctrl+F"),
+            (&KEY_CLOSE, "⌘ W", "Ctrl+W"),
+            (&KEY_READ, "⌘ R", "Ctrl+R"),
+            (&KEY_SETTINGS, "⌘ ,", "Ctrl+,"),
+            (&KEY_UNDO, "⌘ Z", "Ctrl+Z"),
+            (&KEY_REDO, "⇧ ⌘ Z", "Ctrl+Shift+Z"),
+            (&KEY_COLLAPSE_ALL, "⇧ ⌘ ↑", "Ctrl+Shift+↑"),
+            (&KEY_EXPAND_ALL, "⇧ ⌘ ↓", "Ctrl+Shift+↓"),
+        ];
+        for (shortcut, mac_expected, non_mac_expected) in cases {
+            assert_eq!(format_shortcut_for_os(shortcut, true), mac_expected);
+            assert_eq!(format_shortcut_for_os(shortcut, false), non_mac_expected);
+        }
+
+        let ctx = egui::Context::default();
+        for (os, expect_mac) in [
+            (egui::os::OperatingSystem::Mac, true),
+            (egui::os::OperatingSystem::Windows, false),
+            (egui::os::OperatingSystem::Nix, false),
+        ] {
+            ctx.set_os(os);
+            assert_eq!(is_mac_os(&ctx), expect_mac, "{os:?}");
+            for (shortcut, mac_expected, non_mac_expected) in cases {
+                let want = if expect_mac { mac_expected } else { non_mac_expected };
+                assert_eq!(format_shortcut(&ctx, shortcut), want, "{os:?}");
+            }
+        }
+
+        let shortcut_glyphs = ['⌘', '⇧', '⌥', '⌃', '↑', '↓', '←', '→', '−'];
+        for slug in ["inter", "system", "ubuntu", "hack"] {
+            let ctx = egui::Context::default();
+            crate::configure_fonts_for(&ctx, slug);
+            let _ = ctx.run(egui::RawInput::default(), |_| {});
+            for fam_id in [egui::FontId::proportional(14.0), egui::FontId::monospace(14.0)] {
+                let missing: Vec<char> = ctx.fonts(|f| {
+                    shortcut_glyphs
+                        .iter()
+                        .copied()
+                        .filter(|&c| !f.has_glyph(&fam_id, c))
+                        .collect()
+                });
+                assert!(missing.is_empty(), "font stack '{slug}' ({:?}) missing shortcut glyphs: {missing:?}", fam_id.family);
+            }
+        }
+    }
+
+    #[test]
+    fn interval_shoot_and_focus_area_row_boxes_align_without_overlap() {
+        let (mut app, dir, user) = sample_app("mv_layout_align", None);
+        app.recovered.clear();
+        app.prefs.flat_list = false;
+        app.prefs.expert = false;
+
+        let mut w = Window::new();
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 1200.0));
+        let settle_shapes = |w: &mut Window, app: &mut App| -> (Vec<(egui::Pos2, String)>, Vec<egui::Rect>) {
+            let sel_bg = w.ctx.style().visuals.selection.bg_fill;
+            let frame = &mut w.frame;
+            let _ = w.ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, frame));
+            let out = w.ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, frame));
+            fn walk(s: &egui::Shape, sel_bg: Color32, txts: &mut Vec<(egui::Pos2, String)>, rects: &mut Vec<egui::Rect>) {
+                match s {
+                    egui::Shape::Text(t) => txts.push((t.pos, t.galley.text().to_string())),
+                    egui::Shape::Rect(r) if r.fill == sel_bg && r.rect.height() >= 14.0 => rects.push(r.rect),
+                    egui::Shape::Vec(v) => v.iter().for_each(|c| walk(c, sel_bg, txts, rects)),
+                    _ => {}
+                }
+            }
+            let (mut txts, mut rects) = (Vec::new(), Vec::new());
+            out.shapes.iter().for_each(|c| walk(&c.shape, sel_bg, &mut txts, &mut rects));
+            (txts, rects)
+        };
+
+        // 1. Interval Shoot Func.: footer sits below rows cleanly, and Shooting Interval (1..=60s) uses seconds only.
+        app.set_menu("Still");
+        let (iv_t, iv_g, iv_fids) = app.schema.tabs.iter().find_map(|t| {
+            app.tab_groups(t).into_iter().filter(|(_, fam, _)| !*fam).find_map(|(g, _, rows)| {
+                let lines = app.view_lines(t, &g, &rows);
+                let fids: Vec<Vec<String>> = lines.iter().filter_map(|l| {
+                    let Line::Heading { label, path, at, .. } = l else { return None };
+                    (label == "Interval Shoot Func.").then(|| menu_rows::fold_id(path, at))
+                }).collect();
+                (!fids.is_empty()).then(|| (t.clone(), g, fids))
+            })
+        }).expect("Interval Shoot Func. heading");
+        app.select(Some(View::Tab(iv_t.clone())), Some(iv_g.clone()), None);
+        app.fold_all(true);
+        for fid in &iv_fids {
+            app.folded.remove(&App::fold_key(&iv_t, &iv_g, fid));
+        }
+        let (iv_txts, _) = settle_shapes(&mut w, &mut app);
+        let y_of = |needle: &str| -> f32 {
+            iv_txts.iter()
+                .find(|(_, t)| t == needle || t.starts_with(needle))
+                .unwrap_or_else(|| panic!("missing {needle:?} in {iv_txts:?}"))
+                .0.y
+        };
+        let y_start = y_of("Shooting Start Time");
+        let y_iv = y_of("Shooting Interval");
+        let y_shots = y_of("Number of Shots");
+        let y_footer = y_of("Shooting Time:");
+        assert!(y_start + 14.0 <= y_iv, "Start Time ({y_start}) must sit above Interval ({y_iv})");
+        assert!(y_iv + 14.0 <= y_shots, "Interval ({y_iv}) must sit cleanly above Shots ({y_shots}) without overlap");
+        assert!(y_shots + 14.0 <= y_footer, "Shooting Time footer ({y_footer}) must sit below Shots ({y_shots})");
+        assert!(
+            iv_txts.iter().any(|(p, t)| (p.y - y_start).abs() <= 6.0 && t.ends_with(" m")),
+            "Shooting Start Time (multi-minute) must keep minutes field: {iv_txts:?}"
+        );
+        assert!(
+            !iv_txts.iter().any(|(p, t)| (p.y - y_iv).abs() <= 6.0 && t.ends_with(" m")),
+            "Shooting Interval (1..=60s) must render seconds only without minutes field: {iv_txts:?}"
+        );
+
+        // 2. Focus > Focus Area: selection boxes align vertically and share Column 2 alignment across split grids.
+        let (_, _, focus_rows) = app.tab_groups("Focus").into_iter().find(|(g, _, _)| g == "Focus Area").expect("Focus Area group");
+        let lines = app.view_lines("Focus", "Focus Area", &focus_rows);
+        let fa_idx = lines.iter().find_map(|l| match l {
+            Line::Screen { index, .. } => Some(*index),
+            Line::Row { index, .. } if focus_rows[*index][0].row.first().map(String::as_str) == Some("Focus Area") => Some(*index),
+            _ => None,
+        }).expect("Focus Area row");
+        let af_reg_idx = focus_rows.iter().position(|r| r[0].row.as_slice() == ["AF Area Registration"]).expect("AF Area Registration row");
+        let fa_s = focus_rows[fa_idx][0].clone();
+        let af_reg_s = focus_rows[af_reg_idx][0].clone();
+        app.fold_all(false);
+
+        let assert_row_aligned = |w: &mut Window, app: &mut App, s: &Setting, label_prefix: &str, val_str: &str| -> egui::Rect {
+            app.select(Some(View::Tab("Focus".into())), Some("Focus Area".into()), Some((&s.name, &s.key)));
+            app.focus = Focus::Items;
+            let (txts, rects) = settle_shapes(w, app);
+            let r1 = rects.iter().copied().find(|r| {
+                txts.iter().any(|(p, t)| t.starts_with(label_prefix) && r.contains(*p))
+            }).unwrap_or_else(|| panic!("missing selection box for {label_prefix:?}"));
+            let mut r2_cands: Vec<egui::Rect> = rects.iter().copied().filter(|r| {
+                r.left() > r1.right() && txts.iter().any(|(p, t)| t == val_str && r.contains(*p))
+            }).collect();
+            r2_cands.sort_by(|a, b| a.left().total_cmp(&b.left()));
+            let r2 = r2_cands.first().copied().unwrap_or_else(|| panic!("missing value selection box for {label_prefix:?} ({val_str:?})"));
+            assert!((r1.top() - r2.top()).abs() <= 0.5, "{label_prefix}: top mismatch r1={r1:?} r2={r2:?}");
+            assert!((r1.height() - r2.height()).abs() <= 0.5, "{label_prefix}: height mismatch r1={r1:?} r2={r2:?}");
+            assert!((r1.center().y - r2.center().y).abs() <= 0.5, "{label_prefix}: center.y mismatch r1={r1:?} r2={r2:?}");
+            r2
+        };
+
+        let fa_val_str = app.row_value(&fa_s);
+        let fa_r2 = assert_row_aligned(&mut w, &mut app, &fa_s, "Focus Area", &fa_val_str);
+        let reg_val_str = app.row_value(&af_reg_s);
+        let reg_r2 = assert_row_aligned(&mut w, &mut app, &af_reg_s, "AF Area Registration", &reg_val_str);
+        assert!(
+            (fa_r2.left() - reg_r2.left()).abs() <= 1.0,
+            "value column must align horizontally across split Focus Area grids: Focus Area={fa_r2:?}, AF Area Reg={reg_r2:?}"
+        );
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn egui_grid_cells_never_use_bare_scope_or_add_enabled_ui() {
+        use crate::no_camera_facts::{outside_tests, rust_files, rust_lines, test_module_files};
+
+        const SAFE_WRAPPERS: &[&str] = &[
+            "horizontal",
+            "horizontal_wrapped",
+            "horizontal_top",
+            "vertical",
+            "vertical_centered",
+            "allocate_ui_with_layout",
+            "show_ui",
+            "popup_below_widget",
+            "context_menu",
+        ];
+        const UNSAFE_WRAPPERS: &[&str] = &[
+            "ui.scope(",
+            "ui.scope_builder(",
+            "ui.add_enabled_ui(",
+            "ui.push_id(",
+        ];
+        const GRID_HELPERS: &[&str] = &[
+            "fn draw_panel_choice_cell(",
+            "fn draw_checkbox_cell(",
+            "fn draw_compact_iq_cell(",
+            "fn compact_editor_nav(",
+            "fn inline_param_row(",
+            "fn mymenu_pick(",
+        ];
+
+        fn prev_ident_before_paren(bytes: &[u8], open_paren: usize) -> Option<&str> {
+            let mut end = open_paren;
+            while end > 0 && bytes[end - 1].is_ascii_whitespace() {
+                end -= 1;
+            }
+            let mut start = end;
+            while start > 0 && (bytes[start - 1].is_ascii_alphanumeric() || bytes[start - 1] == b'_') {
+                start -= 1;
+            }
+            (start < end).then(|| std::str::from_utf8(&bytes[start..end]).unwrap_or(""))
+        }
+
+        fn find_matching_paren(bytes: &[u8], open_paren: usize) -> Option<usize> {
+            let mut depth = 0usize;
+            for (idx, &b) in bytes.iter().enumerate().skip(open_paren) {
+                if b == b'(' {
+                    depth += 1;
+                } else if b == b')' {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some(idx);
+                    }
+                }
+            }
+            None
+        }
+
+        fn find_grid_show_body(bytes: &[u8], grid_start: usize) -> Option<usize> {
+            let new_open = grid_start + "egui::Grid::new(".len() - 1;
+            let mut pos = find_matching_paren(bytes, new_open)? + 1;
+            let text = std::str::from_utf8(bytes).ok()?;
+            while pos < bytes.len() {
+                while pos < bytes.len() && bytes[pos].is_ascii_whitespace() {
+                    pos += 1;
+                }
+                if bytes.get(pos) == Some(&b'.') {
+                    pos += 1;
+                    while pos < bytes.len() && bytes[pos].is_ascii_whitespace() {
+                        pos += 1;
+                    }
+                    if text[pos..].starts_with("show(") {
+                        let show_open = pos + "show".len();
+                        let show_close = find_matching_paren(bytes, show_open)?;
+                        let inner = &text[show_open + 1..show_close];
+                        let bar1 = inner.find('|')?;
+                        let bar2 = inner[bar1 + 1..].find('|')? + bar1 + 1;
+                        let brace_rel = inner[bar2 + 1..].find('{')?;
+                        return Some(show_open + 1 + bar2 + 1 + brace_rel);
+                    }
+                    while pos < bytes.len() && (bytes[pos].is_ascii_alphanumeric() || bytes[pos] == b'_') {
+                        pos += 1;
+                    }
+                    while pos < bytes.len() && bytes[pos].is_ascii_whitespace() {
+                        pos += 1;
+                    }
+                    if bytes.get(pos) == Some(&b'(') {
+                        pos = find_matching_paren(bytes, pos)? + 1;
+                    }
+                    continue;
+                }
+                break;
+            }
+            None
+        }
+
+        fn find_fn_body(bytes: &[u8], fn_start: usize) -> Option<usize> {
+            let text = std::str::from_utf8(bytes).ok()?;
+            let open_paren = text[fn_start..].find('(')? + fn_start;
+            let close_paren = find_matching_paren(bytes, open_paren)?;
+            let mut brace_rel = None;
+            let mut i = close_paren + 1;
+            while i < bytes.len() {
+                if bytes[i] == b'{' {
+                    brace_rel = Some(i);
+                    break;
+                }
+                if bytes[i] == b';' {
+                    break;
+                }
+                i += 1;
+            }
+            brace_rel
+        }
+
+        fn audit_body(
+            rel: &str,
+            kind: &str,
+            code: &str,
+            byte_lines: &[usize],
+            body_open: usize,
+            violations: &mut Vec<String>,
+        ) {
+            let bytes = code.as_bytes();
+            let mut brace_safe = vec![false];
+            let mut paren_safe: Vec<bool> = Vec::new();
+            let mut i = body_open + 1;
+            while i < bytes.len() && !brace_safe.is_empty() {
+                let in_safe = *brace_safe.last().unwrap_or(&false) || paren_safe.iter().any(|&s| s);
+                if !in_safe {
+                    if let Some(pat) = UNSAFE_WRAPPERS.iter().find(|p| code[i..].starts_with(**p)) {
+                        let line_no = byte_lines[i];
+                        violations.push(format!(
+                            "{rel}:{line_no} ({kind}): bare `{pat}` without an enclosing `ui.horizontal(|ui| ...)` breaks egui::Grid LEFT_CENTER vertical alignment"
+                        ));
+                    }
+                }
+                match bytes[i] {
+                    b'(' => {
+                        let safe_call = prev_ident_before_paren(bytes, i)
+                            .is_some_and(|id| SAFE_WRAPPERS.contains(&id));
+                        paren_safe.push(safe_call);
+                    }
+                    b')' => {
+                        let _ = paren_safe.pop();
+                    }
+                    b'{' => {
+                        brace_safe.push(in_safe);
+                    }
+                    b'}' => {
+                        let _ = brace_safe.pop();
+                    }
+                    _ => {}
+                }
+                i += 1;
+            }
+        }
+
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut sources = Vec::new();
+        rust_files(&root.join("src"), &mut sources);
+        sources.sort();
+        let tests = test_module_files(&sources);
+        let mut audited_roots = 0usize;
+        let mut violations = Vec::new();
+
+        for f in sources.iter().filter(|f| f.file_name().is_some_and(|n| n != "test_support.rs") && !tests.contains(f)) {
+            let raw = std::fs::read_to_string(f).unwrap();
+            let lines = outside_tests(rust_lines(&raw));
+            let mut code = String::new();
+            let mut byte_lines = Vec::new();
+            for l in &lines {
+                code.push_str(&l.code);
+                code.push('\n');
+                byte_lines.resize(code.len(), l.no);
+            }
+            let rel = f.strip_prefix(root).unwrap_or(f).display().to_string();
+            let bytes = code.as_bytes();
+
+            for (at, _) in code.match_indices("egui::Grid::new(") {
+                if let Some(body_open) = find_grid_show_body(bytes, at) {
+                    audited_roots += 1;
+                    audit_body(&rel, "egui::Grid", &code, &byte_lines, body_open, &mut violations);
+                }
+            }
+            for helper in GRID_HELPERS {
+                for (at, _) in code.match_indices(helper) {
+                    if let Some(body_open) = find_fn_body(bytes, at) {
+                        audited_roots += 1;
+                        let name = helper.trim_start_matches("fn ").trim_end_matches('(');
+                        audit_body(&rel, name, &code, &byte_lines, body_open, &mut violations);
+                    }
+                }
+            }
+        }
+
+        assert!(audited_roots >= 40, "expected >= 40 audited egui::Grid and cell helper roots, got {audited_roots}");
+        assert!(
+            violations.is_empty(),
+            "found bare ui.scope / ui.add_enabled_ui / ui.push_id inside egui::Grid or grid cell helpers:\n{}",
+            violations.join("\n")
+        );
+    }
+
+    struct ClippedTextRow {
+        seq: usize,
+        text_id: usize,
+        vis: egui::Rect,
+        text: String,
+    }
+
+    struct ClippedShapes {
+        txts: Vec<ClippedTextRow>,
+        clashes: Vec<String>,
+        rects: Vec<(usize, egui::Rect, egui::Color32)>,
+        occluders: Vec<(usize, egui::Rect)>,
+    }
+
+    fn walk_clipped_shapes(shapes: &[egui::epaint::ClippedShape]) -> ClippedShapes {
+        #[allow(clippy::too_many_arguments)]
+        fn walk_one(
+            seq: &mut usize,
+            clip: egui::Rect,
+            s: &egui::Shape,
+            next_tid: &mut usize,
+            txts: &mut Vec<ClippedTextRow>,
+            clashes: &mut Vec<String>,
+            rects: &mut Vec<(usize, egui::Rect, egui::Color32)>,
+            occluders: &mut Vec<(usize, egui::Rect)>,
+        ) {
+            match s {
+                egui::Shape::Text(t) => {
+                    let cur_seq = *seq;
+                    *seq += 1;
+                    let full = t.galley.text();
+                    if full.contains('🔥') {
+                        clashes.push(full.to_string());
+                    }
+                    let text_id = *next_tid;
+                    *next_tid += 1;
+                    if t.angle == 0.0 && !t.galley.rows.is_empty() {
+                        for row in &t.galley.rows {
+                            let row_txt: String = row.glyphs.iter().map(|g| g.chr).collect();
+                            if row_txt.trim().is_empty() {
+                                continue;
+                            }
+                            let vis = row.visuals.mesh_bounds.translate(t.pos.to_vec2()).intersect(clip);
+                            if vis.width() > 1.0 && vis.height() > 1.0 {
+                                txts.push(ClippedTextRow { seq: cur_seq, text_id, vis, text: row_txt });
+                            }
+                        }
+                    } else if !full.trim().is_empty() {
+                        let vis = t.visual_bounding_rect().intersect(clip);
+                        if vis.width() > 1.0 && vis.height() > 1.0 {
+                            txts.push(ClippedTextRow { seq: cur_seq, text_id, vis, text: full.to_string() });
+                        }
+                    }
+                }
+                egui::Shape::Rect(r) => {
+                    let cur_seq = *seq;
+                    *seq += 1;
+                    let vis = r.rect.intersect(clip);
+                    if r.fill.a() >= 200 && vis.width() >= 300.0 && vis.height() >= 200.0 {
+                        occluders.push((cur_seq, vis));
+                    }
+                    if r.rect.height() >= 14.0 && r.fill != Color32::TRANSPARENT {
+                        rects.push((cur_seq, r.rect, r.fill));
+                    }
+                }
+                egui::Shape::Vec(v) => {
+                    for c in v {
+                        walk_one(seq, clip, c, next_tid, txts, clashes, rects, occluders);
+                    }
+                }
+                _ => {
+                    *seq += 1;
+                }
+            }
+        }
+
+        let mut seq = 0usize;
+        let mut next_tid = 0usize;
+        let mut txts = Vec::new();
+        let mut clashes = Vec::new();
+        let mut rects = Vec::new();
+        let mut occluders = Vec::new();
+        for cs in shapes {
+            walk_one(&mut seq, cs.clip_rect, &cs.shape, &mut next_tid, &mut txts, &mut clashes, &mut rects, &mut occluders);
+        }
+        ClippedShapes { txts, clashes, rects, occluders }
+    }
+
+    fn settle_check_clashes(w: &mut Window, app: &mut App, size: egui::Vec2, label: &str) -> egui::FullOutput {
+        app.toast = None;
+        w.ctx.options_mut(|o| o.warn_on_id_clash = true);
+        w.ctx.all_styles_mut(|s| s.animation_time = 0.0);
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+        let mut out = w.ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
+            app.update(ctx, &mut w.frame);
+        });
+        for _ in 0..4 {
+            let needs_more = out
+                .viewport_output
+                .get(&egui::ViewportId::ROOT)
+                .is_some_and(|v| v.repaint_delay.is_zero());
+            out = w.ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| {
+                app.update(ctx, &mut w.frame);
+            });
+            if !needs_more {
+                break;
+            }
+        }
+        let clipped = walk_clipped_shapes(&out.shapes);
+        assert!(clipped.clashes.is_empty(), "{label}: egui ID clash detected: {:?}", clipped.clashes);
+        out
+    }
+
+    fn assert_clean_frame(w: &mut Window, app: &mut App, size: egui::Vec2, label: &str) -> egui::FullOutput {
+        let out = settle_check_clashes(w, app, size, label);
+        let ClippedShapes { txts, occluders, .. } = walk_clipped_shapes(&out.shapes);
+
+        for i in 0..txts.len() {
+            let a = &txts[i];
+            let a_s = a.vis.shrink2(egui::vec2(1.5, 2.0));
+            if !a_s.is_positive() {
+                continue;
+            }
+            for b in &txts[(i + 1)..] {
+                if a.text_id == b.text_id {
+                    continue;
+                }
+                let b_s = b.vis.shrink2(egui::vec2(1.5, 2.0));
+                if !b_s.is_positive() {
+                    continue;
+                }
+                let inter = a_s.intersect(b_s);
+                if !inter.is_positive() {
+                    continue;
+                }
+                let occluded = occluders.iter().any(|(seq_r, occ)| {
+                    *seq_r > a.seq && *seq_r < b.seq && occ.intersects(inter)
+                });
+                assert!(
+                    occluded,
+                    "{label}: overlapping visible text in frame:\n  A: {:?} @ {:?}\n  B: {:?} @ {:?}\n  intersection: {inter:?}",
+                    a.text, a.vis, b.text, b.vis
+                );
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn all_views_and_unfolded_menus_have_no_id_clashes_or_text_overlaps() {
+        let default_size = egui::vec2(DEFAULT_WINDOW_SIZE[0], DEFAULT_WINDOW_SIZE[1]);
+        let mut w = Window::new();
+        crate::configure_fonts_for(&w.ctx, "inter");
+
+        // 1. Welcome screen with recent files AND inline Sample cameras side-by-side at 1280x860
+        let welcome_user = crate::definitions::definitions_tests::scratch("mv_clean_welcome");
+        let mut welcome_app = crate::definitions::definitions_tests::app_with(&welcome_user);
+        welcome_app.prefs.recent = vec![
+            "/tmp/sample_a.DAT".into(),
+            "/tmp/sample_b.DAT".into(),
+        ];
+        welcome_app.show_samples = true;
+        assert_clean_frame(&mut w, &mut welcome_app, default_size, "Welcome inline samples");
+        let _ = std::fs::remove_dir_all(&welcome_user);
+
+        // 2. Open sample camera: sweep Main, All (with/without search clear button), Memories, MyMenu, every (menu, tab, group) unfolded, Compare, Settings tabs
+        let (mut app, dir, user) = sample_app("mv_clean_all", None);
+        app.recovered.clear();
+        app.prefs.flat_list = false;
+        app.prefs.expert = false;
+        app.sync_expert_state();
+
+        for (vname, view, q) in [
+            ("Main", View::Main, ""),
+            ("All (no search)", View::All, ""),
+            ("All (search clear btn)", View::All, "ISO"),
+            ("Memories", View::Memories, ""),
+        ] {
+            app.mode = Mode::Edit;
+            app.search = q.to_string();
+            app.select(Some(view), None, None);
+            assert_clean_frame(&mut w, &mut app, default_size, vname);
+        }
+        app.search.clear();
+
+        if app.schema.camera.my_menu.is_some() {
+            app.mode = Mode::Edit;
+            app.select(Some(View::MyMenu), None, None);
+            assert_clean_frame(&mut w, &mut app, default_size, "MyMenu");
+        }
+
+        let menu_names: Vec<String> = if app.menus().is_empty() {
+            vec![String::new()]
+        } else {
+            app.menus().iter().map(|m| m.name.clone()).collect()
+        };
+        for m in &menu_names {
+            if !m.is_empty() {
+                app.set_menu(m);
+            }
+            let tabs = app.menu_tabs();
+            for tab in &tabs {
+                let groups = app.tab_groups(tab);
+                for (gname, is_fam, _) in groups {
+                    if is_fam {
+                        continue;
+                    }
+                    app.mode = Mode::Edit;
+                    app.select(Some(View::Tab(tab.clone())), Some(gname.clone()), None);
+                    app.fold_all(false);
+                    let where_lbl = format!("Menu({m}) > {tab} > {gname}");
+                    assert_clean_frame(&mut w, &mut app, default_size, &where_lbl);
+                }
+            }
+        }
+
+        app.mode = Mode::Compare;
+        assert_clean_frame(&mut w, &mut app, default_size, "Compare");
+
+        app.mode = Mode::Edit;
+        app.show_settings = true;
+        for st in SettingsTab::ALL {
+            app.settings_tab = st;
+            assert_clean_frame(&mut w, &mut app, default_size, &format!("Settings({st:?})"));
+        }
+        app.show_settings = false;
+
+        // 3. Draft banner + Expert Open with... + active search clear button (widest top bar combination at 1280x860)
+        if let Some((draft_model, draft_fw)) = app.defs.samples().into_iter().find_map(|(i, _)| {
+            let s = &app.defs.list[i];
+            s.is_unverified_draft().then(|| (s.model.clone(), s.firmware().to_string()))
+        }) {
+            app.open_sample_by_camera_now(&draft_model, &draft_fw);
+            app.prefs.expert = true;
+            app.prefs.expert_tech_details = true;
+            app.sync_expert_state();
+            app.search = "ISO".into();
+            if let Some(first_tab) = app.menu_tabs().into_iter().next() {
+                app.select(Some(View::Tab(first_tab)), None, None);
+            }
+            assert_clean_frame(&mut w, &mut app, default_size, &format!("Draft wide topbar ({draft_model} {draft_fw})"));
+        }
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn all_menu_groups_align_selection_boxes_and_split_grid_columns() {
+        let (mut app, dir, user) = sample_app("mv_all_grid_align", None);
+        app.recovered.clear();
+        app.prefs.flat_list = false;
+        app.prefs.expert = false;
+        app.sync_expert_state();
+
+        let mut w = Window::new();
+        crate::configure_fonts_for(&w.ctx, "inter");
+        let sweep_size = egui::vec2(1280.0, 2400.0);
+        let sel_bg = w.ctx.style().visuals.selection.bg_fill;
+
+        let menu_names: Vec<String> = if app.menus().is_empty() {
+            vec![String::new()]
+        } else {
+            app.menus().iter().map(|m| m.name.clone()).collect()
+        };
+
+        let mut tested_rows = 0usize;
+        let mut tested_split_groups = 0usize;
+        let mut seen_group_sigs: std::collections::HashSet<(String, String, Vec<String>)> = Default::default();
+
+        for m in &menu_names {
+            if !m.is_empty() {
+                app.set_menu(m);
+            }
+            for tab in app.menu_tabs() {
+                for (gname, is_fam, rows) in app.tab_groups(&tab) {
+                    if is_fam {
+                        continue;
+                    }
+                    let lines = app.view_lines(&tab, &gname, &rows);
+                    let row_sig: Vec<String> = rows.iter().map(|r| r[0].key.clone()).collect();
+                    if !seen_group_sigs.insert((tab.clone(), gname.clone(), row_sig)) {
+                        continue;
+                    }
+                    app.fold_all(false);
+                    let hidden_lines = menu_rows::hidden(&lines, &rows, |p| {
+                        app.folded.contains(&App::fold_key(&tab, &gname, p))
+                    });
+                    let def_names: Vec<String> = rows.iter().map(|r| app.def_of(&r[0]).name.clone()).collect();
+                    let mut hold_matrix_ranges: Vec<(usize, usize)> = Vec::new();
+                    for (li, l) in lines.iter().enumerate() {
+                        if matches!(l, Line::Heading { .. }) {
+                            if let Some((end_li, _)) = custom_hold_matrix(&lines, &rows, &def_names, li) {
+                                hold_matrix_ranges.push((li, end_li));
+                            }
+                        }
+                    }
+
+                    let mut sample_indices: Vec<(usize, bool, String)> = Vec::new();
+                    let mut after_break = true;
+                    let mut saw_sub = false;
+                    let mut saw_screen = false;
+                    for (li, l) in lines.iter().enumerate() {
+                        if hidden_lines[li] {
+                            continue;
+                        }
+                        let in_hold_matrix = hold_matrix_ranges.iter().any(|&(s, e)| li >= s && li < e);
+                        match l {
+                            Line::Heading { .. } | Line::More | Line::Mode(_) => {
+                                after_break = true;
+                            }
+                            Line::Screen { index, depth } | Line::Row { index, depth } => {
+                                let is_scr = matches!(l, Line::Screen { .. });
+                                let is_caret = menu_rows::own_row_fold_id(&lines, &rows, li).is_some();
+                                let s = &rows[*index][0];
+                                if app.is_internal_mode_row(s, app.target) {
+                                    continue;
+                                }
+                                let title = if is_scr {
+                                    menu_rows::with_words(
+                                        s.row.last().map(String::as_str).unwrap_or(s.name.as_str()),
+                                        s.row_words(s.row.len().saturating_sub(1)),
+                                    )
+                                } else {
+                                    app.setting_title(s)
+                                };
+                                let want_variant = !in_hold_matrix
+                                    && (after_break
+                                        || (is_scr && !saw_screen)
+                                        || (*depth > 0 && !saw_sub)
+                                        || is_caret);
+                                if want_variant && !sample_indices.iter().any(|(idx, ..)| *idx == *index) {
+                                    sample_indices.push((*index, *depth == 0 && !is_scr, title));
+                                    after_break = false;
+                                    if is_scr { saw_screen = true; }
+                                    if *depth > 0 { saw_sub = true; }
+                                }
+                            }
+                            Line::NoRecord { .. } => {}
+                        }
+                    }
+
+                    let base_folded = app.folded.clone();
+                    let mut items_r2_lefts: Vec<(String, f32)> = Vec::new();
+                    for (idx, _top_plain, title) in &sample_indices {
+                        let s = &rows[*idx][0];
+                        app.select(Some(View::Tab(tab.clone())), Some(gname.clone()), Some((&s.name, &s.key)));
+                        app.focus = Focus::Items;
+                        let out = settle_check_clashes(
+                            &mut w,
+                            &mut app,
+                            sweep_size,
+                            &format!("Align({m} > {tab} > {gname} > {})", s.name),
+                        );
+                        let folded_stayed_same = app.folded == base_folded;
+                        if !folded_stayed_same {
+                            app.folded = base_folded.clone();
+                        }
+                        let ClippedShapes { txts, rects, .. } = walk_clipped_shapes(&out.shapes);
+                        let Some(r1) = rects.iter().copied().find(|(_, r, f)| {
+                            *f == sel_bg
+                                && r.left() < 780.0
+                                && txts.iter().any(|tr| {
+                                    let clean = tr.text.trim_start_matches("● ").trim_start();
+                                    r.intersects(tr.vis) && (clean == title || clean.starts_with(title))
+                                })
+                        }).map(|(_, r, _)| r) else {
+                            continue;
+                        };
+                        let mut same_band: Vec<egui::Rect> = rects.iter().copied().filter_map(|(_, r, f)| {
+                            (f == sel_bg
+                                && r.left() > r1.right()
+                                && r.left() < 860.0
+                                && (r.center().y - r1.center().y).abs() <= 10.0)
+                                .then_some(r)
+                        }).collect();
+                        same_band.sort_by(|a, b| a.left().total_cmp(&b.left()));
+                        if let Some(r2) = same_band.first().copied() {
+                            tested_rows += 1;
+                            assert!(
+                                (r1.top() - r2.top()).abs() <= 0.5
+                                    && (r1.height() - r2.height()).abs() <= 0.5
+                                    && (r1.center().y - r2.center().y).abs() <= 0.5,
+                                "Selection boxes misaligned in {m} > {tab} > {gname} > {}:\n  r1={r1:?}\n  r2={r2:?}",
+                                s.name
+                            );
+                            if folded_stayed_same && same_band.len() == 1 && r1.width() <= 280.0 {
+                                items_r2_lefts.push((s.name.clone(), r2.left()));
+                            }
+                        }
+                    }
+                    if items_r2_lefts.len() >= 2 {
+                        tested_split_groups += 1;
+                        let min_x = items_r2_lefts.iter().map(|(_, x)| *x).fold(f32::INFINITY, f32::min);
+                        let max_x = items_r2_lefts.iter().map(|(_, x)| *x).fold(f32::NEG_INFINITY, f32::max);
+                        assert!(
+                            (max_x - min_x) <= 1.0,
+                            "Split-grid value columns misaligned in {m} > {tab} > {gname}: {items_r2_lefts:?}"
+                        );
+                    }
+                }
+            }
+        }
+        assert!(tested_rows >= 40, "expected >= 40 aligned menu rows tested, got {tested_rows}");
+        assert!(tested_split_groups >= 1, "expected >= 1 split-grid group tested, got {tested_split_groups}");
+
+        // Cross-definition custom panel sweep: every shipped sample with Interval Shoot Func. / BULB Timer Settings
+        let samples: Vec<(String, String)> = app.defs.samples().into_iter().map(|(i, _)| {
+            let s = &app.defs.list[i];
+            (s.model.clone(), s.firmware().to_string())
+        }).collect();
+        let mut tested_timer_defs = 0usize;
+        for (model, fw) in samples {
+            app.open_sample_by_camera_now(&model, &fw);
+            app.recovered.clear();
+            app.prefs.flat_list = false;
+            app.prefs.expert = false;
+            app.sync_expert_state();
+            let menus_for_def: Vec<String> = if app.menus().is_empty() {
+                vec![String::new()]
+            } else {
+                app.menus().iter().take(1).map(|m| m.name.clone()).collect()
+            };
+            for m in menus_for_def {
+                if !m.is_empty() {
+                    app.set_menu(&m);
+                }
+                for tab in app.menu_tabs() {
+                    for (gname, is_fam, rows) in app.tab_groups(&tab) {
+                        if is_fam {
+                            continue;
+                        }
+                        if !rows.iter().any(|r| r[0].row.first().is_some_and(|h| h == "Interval Shoot Func." || h == "BULB Timer Settings")) {
+                            continue;
+                        }
+                        let lines = app.view_lines(&tab, &gname, &rows);
+                        let has_iv = lines.iter().any(|l| matches!(l, Line::Heading { label, .. } if label == "Interval Shoot Func." || label == "BULB Timer Settings"));
+                        if !has_iv {
+                            continue;
+                        }
+                        tested_timer_defs += 1;
+                        app.select(Some(View::Tab(tab.clone())), Some(gname.clone()), None);
+                        app.fold_all(false);
+                        let out = assert_clean_frame(
+                            &mut w,
+                            &mut app,
+                            sweep_size,
+                            &format!("Timer panel ({model} {fw} > {tab} > {gname})"),
+                        );
+                        let ClippedShapes { txts, .. } = walk_clipped_shapes(&out.shapes);
+                        if let Some(footer_t) = txts.iter().find(|t| t.text.starts_with("Shooting Time:") || t.text.starts_with("Total Cycle:")) {
+                            let footer_r = footer_t.vis;
+                            for field in ["Shooting Start Time", "Shooting Interval", "Number of Shots", "Exposure Time"] {
+                                if let Some(ft) = txts.iter().find(|t| t.text == field) {
+                                    let fr = ft.vis;
+                                    assert!(
+                                        fr.bottom() <= footer_r.top() + 1.0,
+                                        "{model} {fw}: footer ({footer_r:?}) must sit below {field} ({fr:?})"
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(tested_timer_defs >= 1, "expected at least 1 definition with Interval/BULB timer panel, got {tested_timer_defs}");
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn zoom_and_hack_font_and_themes_have_no_id_clashes_or_text_overlaps() {
+        let sweep_groups = [
+            ("Shooting", "Shooting Mode"),
+            ("Shooting", "Drive Mode"),
+            ("Shooting", "Image Quality/Rec"),
+            ("Shooting", "File"),
+            ("Exposure/Color", "White Balance"),
+            ("Exposure/Color", "Color/Tone"),
+            ("Focus", "Focus Area"),
+            ("Focus", "AF/MF"),
+            ("Playback", "Playback Option"),
+            ("Setup", "Operation Customize"),
+            ("Setup", "Dial Customize"),
+            ("Setup", "Setup Option"),
+        ];
+
+        let run_case = |tag: &str, font: &str, zoom: f32, density: u8, theme: &str, include_draft: bool| {
+            let logical = egui::vec2(DEFAULT_WINDOW_SIZE[0] / zoom, DEFAULT_WINDOW_SIZE[1] / zoom);
+            let mut w = Window::new();
+            crate::configure_fonts_for(&w.ctx, font);
+            w.ctx.set_zoom_factor(zoom);
+
+            // Welcome with inline samples + recent files
+            let welcome_user = crate::definitions::definitions_tests::scratch(&format!("mv_z_w_{tag}"));
+            let mut welcome_app = crate::definitions::definitions_tests::app_with(&welcome_user);
+            welcome_app.recovered.clear();
+            welcome_app.prefs.font = font.into();
+            welcome_app.prefs.zoom = zoom;
+            welcome_app.prefs.density = density;
+            welcome_app.prefs.set_theme(theme);
+            welcome_app.prefs.recent = vec!["/tmp/sample_a.DAT".into(), "/tmp/sample_b.DAT".into()];
+            welcome_app.show_samples = true;
+            assert_clean_frame(&mut w, &mut welcome_app, logical, &format!("{tag} Welcome"));
+            let _ = std::fs::remove_dir_all(&welcome_user);
+
+            // Opened verified sample across views + representative unfolded custom panels
+            let (mut app, dir, user) = sample_app(&format!("mv_z_{tag}"), None);
+            app.recovered.clear();
+            app.prefs.flat_list = false;
+            app.prefs.expert = false;
+            app.sync_expert_state();
+            app.prefs.font = font.into();
+            app.prefs.zoom = zoom;
+            app.prefs.density = density;
+            app.prefs.set_theme(theme);
+            if !app.menus().is_empty() {
+                let first_menu = app.menus()[0].name.clone();
+                app.set_menu(&first_menu);
+            }
+
+            for (vname, view, q) in [
+                ("Main", View::Main, ""),
+                ("All", View::All, ""),
+                ("All search", View::All, "ISO"),
+                ("Memories", View::Memories, ""),
+            ] {
+                app.mode = Mode::Edit;
+                app.search = q.into();
+                app.select(Some(view), None, None);
+                assert_clean_frame(&mut w, &mut app, logical, &format!("{tag} {vname}"));
+            }
+            app.search.clear();
+
+            if app.schema.camera.my_menu.is_some() {
+                app.mode = Mode::Edit;
+                app.select(Some(View::MyMenu), None, None);
+                assert_clean_frame(&mut w, &mut app, logical, &format!("{tag} MyMenu"));
+            }
+
+            for (tab, gname) in sweep_groups {
+                let groups = app.tab_groups(tab);
+                let Some((_, _, rows)) = groups.into_iter().find(|(g, fam, _)| !*fam && g == gname) else {
+                    continue;
+                };
+                // Pick a White Balance or AF position item when present so 2D grids & canvases render in Detail
+                let pick = rows.iter().find_map(|r| {
+                    let s = &r[0];
+                    (s.name == "White Balance" || s.name.contains("AF point"))
+                        .then(|| (s.name.clone(), s.key.clone()))
+                });
+                app.mode = Mode::Edit;
+                match pick {
+                    Some((n, k)) => app.select(Some(View::Tab(tab.into())), Some(gname.into()), Some((&n, &k))),
+                    None => app.select(Some(View::Tab(tab.into())), Some(gname.into()), None),
+                }
+                app.fold_all(false);
+                assert_clean_frame(&mut w, &mut app, logical, &format!("{tag} {tab} > {gname}"));
+            }
+
+            app.mode = Mode::Compare;
+            assert_clean_frame(&mut w, &mut app, logical, &format!("{tag} Compare"));
+
+            app.mode = Mode::Edit;
+            app.show_settings = true;
+            for st in [SettingsTab::Appearance, SettingsTab::Editing, SettingsTab::About] {
+                app.settings_tab = st;
+                assert_clean_frame(&mut w, &mut app, logical, &format!("{tag} Settings({st:?})"));
+            }
+            app.show_settings = false;
+
+            if include_draft {
+                if let Some((draft_model, draft_fw)) = app.defs.samples().into_iter().find_map(|(i, _)| {
+                    let s = &app.defs.list[i];
+                    s.is_unverified_draft().then(|| (s.model.clone(), s.firmware().to_string()))
+                }) {
+                    app.open_sample_by_camera_now(&draft_model, &draft_fw);
+                    app.prefs.expert = true;
+                    app.prefs.expert_tech_details = true;
+                    app.sync_expert_state();
+                    app.search = "ISO".into();
+                    if let Some(t0) = app.menu_tabs().into_iter().next() {
+                        app.select(Some(View::Tab(t0)), None, None);
+                    }
+                    assert_clean_frame(&mut w, &mut app, logical, &format!("{tag} Draft wide topbar"));
+                }
+            }
+
+            done(&dir, &user);
+        };
+
+        run_case("z130_inter", "inter", 1.3, 1, "dark", true);
+        run_case("z150_inter", "inter", 1.5, 1, "dark", false);
+        run_case("hack_spacious_light", "hack", 1.0, 2, "github-light", true);
+        run_case("hc_dark", "inter", 1.3, 1, "high-contrast-dark", false);
+        run_case("hc_light", "inter", 1.0, 1, "high-contrast-light", false);
     }
 }

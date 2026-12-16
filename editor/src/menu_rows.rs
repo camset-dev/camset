@@ -188,7 +188,12 @@ pub fn norm(s: &str) -> String {
 
 /// Whether `s` is its row's own setting: placed, named as the row, and not the sub-choice of an option.
 pub fn is_own(s: &Setting) -> bool {
-    s.placed() && s.under_option.is_none() && s.row.last().is_some_and(|l| norm(l) == norm(&s.name))
+    s.placed()
+        && s.under_option.is_none()
+        && s.row.last().is_some_and(|l| {
+            norm(l) == norm(&s.name)
+                && l.chars().filter(|&c| c == '★').count() == s.name.chars().filter(|&c| c == '★').count()
+        })
 }
 
 /// The row's own setting among `rows` (each a row of linked settings, the first leading) that `s` is a sub-choice

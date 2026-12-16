@@ -201,6 +201,11 @@ BACKSLASH_FILE_RE = re.compile(r"\.[A-Za-z0-9]{1,8}$")
 # binary files that may be published: the docs' images, the editor's icon, the screen reader's glyphs (and the
 # definitions' samples, samples() below)
 BINARY_OK = ["docs/images/*", "editor/assets/*", "kit/camkit/glyphs/*"]
+FONT_OK = ["editor/assets/fonts/*"]
+FONT_SIGNATURES = {
+    ".ttf": lambda d: d.startswith((b"\x00\x01\x00\x00", b"true")),
+    ".otf": lambda d: d.startswith(b"OTTO"),
+}
 IMAGE_SIGNATURES = {
     ".png": lambda d: d.startswith(b"\x89PNG\r\n\x1a\n"),
     ".jpg": lambda d: d.startswith(b"\xff\xd8\xff"),
@@ -681,7 +686,12 @@ def file_problems(f: str, data: bytes, home: set, owner: set, published: dict) -
     except UnicodeDecodeError:
         text, binary = None, True
     if binary:
-        if any(fnmatch.fnmatch(f, g) for g in BINARY_OK):
+        if any(fnmatch.fnmatch(f, g) for g in FONT_OK):
+            sig = FONT_SIGNATURES.get(os.path.splitext(f)[1].lower())
+            if not (sig and sig(data)):
+                out.append(f"{f}: under {', '.join(FONT_OK)}, which holds TrueType/OpenType font files alone "
+                           f"({', '.join(sorted(FONT_SIGNATURES))}) whose bytes match their type")
+        elif any(fnmatch.fnmatch(f, g) for g in BINARY_OK):
             sig = IMAGE_SIGNATURES.get(os.path.splitext(f)[1].lower())
             if sig and sig(data):
                 out += image_problems(f, data)
@@ -689,7 +699,7 @@ def file_problems(f: str, data: bytes, home: set, owner: set, published: dict) -
                 out.append(f"{f}: under {', '.join(BINARY_OK)}, which holds image files alone "
                            f"({', '.join(sorted(IMAGE_SIGNATURES))}) whose bytes match their type")
         elif f not in published:
-            out.append(f"{f}: a binary file outside the published images ({', '.join(BINARY_OK)}) and the "
+            out.append(f"{f}: a binary file outside the published images ({', '.join(BINARY_OK)}), bundled fonts ({', '.join(FONT_OK)}), and the "
                        "definitions' samples: camera frames and downloads stay in runs/ and private/")
         text = "\n".join(part for part in (ascii_strings(data), utf16_strings(data)) if part)
     own = owner_problems(f, text, home, owner)

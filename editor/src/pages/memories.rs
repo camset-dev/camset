@@ -27,14 +27,67 @@ pub(crate) struct MemorySummaryItem {
     pub(crate) edited: bool,
 }
 
-/// Compact summary card for one displayed memory column.
+/// Compact summary card for one displayed memory column (camera HUD hero + 2-column grid + legacy 5-item fallback).
 pub(crate) struct MemorySummaryCard {
     pub(crate) section: usize,
     pub(crate) name: String,
     pub(crate) short: String,
     pub(crate) diff_count: usize,
     pub(crate) edited_count: usize,
+    pub(crate) shoot_mode: Option<MemorySummaryItem>,
+    pub(crate) exposure: Vec<MemorySummaryItem>,
+    pub(crate) hud: Vec<MemorySummaryItem>,
     pub(crate) items: Vec<MemorySummaryItem>,
+}
+
+fn short_mode_code(label: &str) -> String {
+    let clean = label.split_once(": ").map_or(label.trim(), |(_, r)| r.trim());
+    if clean.is_empty() || clean == "—" {
+        return "—".into();
+    }
+    let low = clean.to_ascii_lowercase();
+    if low == "p" || low.contains("program") {
+        "P".into()
+    } else if low == "a" || low.contains("aperture") {
+        "A".into()
+    } else if low == "s" || low.contains("shutter") {
+        "S".into()
+    } else if low == "m" || low.contains("manual") {
+        "M".into()
+    } else if low.contains("flexible") {
+        "Flex".into()
+    } else if low.contains("auto") || low == "ia" || low == "ia+" {
+        "AUTO".into()
+    } else if low.contains("scene") {
+        "SCN".into()
+    } else if low.contains("s&q") || low.contains("slow") {
+        "S&Q".into()
+    } else if low.contains("time-lapse") || low.contains("interval") {
+        "T-L".into()
+    } else if low.contains("movie") {
+        "Movie".into()
+    } else if clean.chars().count() <= 6 {
+        clean.to_string()
+    } else {
+        clean.chars().take(5).collect()
+    }
+}
+
+fn format_aperture_val(s: &Setting, val: Option<i64>) -> String {
+    let Some(v) = val else { return "—".into(); };
+    if let Some(lbl) = s.label_for(v) {
+        return lbl.to_string();
+    }
+    if v <= 0 {
+        return "—".into();
+    }
+    if v % 100 == 0 {
+        format!("F{}", v / 100)
+    } else if v % 10 == 0 {
+        format!("F{:.1}", v as f64 / 100.0)
+    } else {
+        format!("F{:.2}", v as f64 / 100.0)
+    }
 }
 
 enum MemTableCol {
@@ -111,8 +164,8 @@ impl App {
         }
     }
 
-    /// Build compact top summary cards for `sections` against `baselines` (0 = Live when empty or shorter),
-    /// using headline tiles from the definition's `main_tiles` (`in_sets` only).
+    /// Build compact top camera-HUD cards for `sections` against `baselines` (0 = Live when empty or shorter),
+    /// combining `main_tiles` (when present) with `exposure` + `in_sets` rows so every camera works cleanly.
     pub(crate) fn memory_summary_cards(
         &self,
         sections: &[usize],
@@ -122,85 +175,344 @@ impl App {
     ) -> Vec<MemorySummaryCard> {
         let Some(doc) = &self.doc else { return Vec::new() };
         let cam = &self.schema.camera;
-        let pick_tiles = |hint: Option<&str>| -> Vec<&Tile> {
-            let Some(mt) = cam.main_tiles.as_ref() else { return Vec::new() };
-            let set = hint
-                .and_then(|h| mt.0.iter().find(|ts| ts.name.eq_ignore_ascii_case(h)))
-                .or_else(|| mt.0.first());
-            let Some(ts) = set else { return Vec::new() };
-            ts.tiles.iter().filter(|t| {
-                t.keys_for(1).into_iter().any(|k| {
-                    self.index_of_key(k).is_some_and(|i| self.schema.settings[i].in_sets)
-                })
-            }).collect()
+        let find_tile_set = |hint: Option<&str>| {
+            let mt = cam.main_tiles.as_ref()?;
+            hint.and_then(|h| mt.0.iter().find(|ts| ts.name.eq_ignore_ascii_case(h)))
+                .or_else(|| mt.0.first())
+        };
+        let setting_val = |sec: usize, s: &Setting| -> (String, bool) {
+            if sec > 0 && !s.in_sets {
+                return ("—".into(), false);
+            }
+            let c = Col::a(sec);
+            if s.text.is_some() {
+                let txt = self.col_text(c, s).unwrap_or_default();
+                let orig = doc.original.sections.get(sec).and_then(|x| x.get(s.id)).and_then(|r| r.text()).unwrap_or_default();
+                return (if txt.is_empty() { "—".into() } else { txt.clone() }, txt != orig);
+            }
+            let cur = self.col_value(c, s);
+            let edited = doc.original_value(sec, s.slot()) != cur;
+            let txt = Self::describe(s, cur);
+            (txt, edited)
+        };
+        let keys_val = |sec: usize, keys: &[&str]| -> (String, bool) {
+            let mut parts = Vec::new();
+            let mut edited = false;
+            for &k in keys {
+                let Some(si) = self.index_of_key(k) else { continue };
+                let s = &self.schema.settings[si];
+                if sec > 0 && !s.in_sets {
+                    continue;
+                }
+                let (txt, ed) = setting_val(sec, s);
+                if ed {
+                    edited = true;
+                }
+                if !txt.trim().is_empty() && txt.trim() != "—" {
+                    parts.push(txt);
+                }
+            }
+            let joined = parts.join(" · ");
+            (if joined.is_empty() { "—".into() } else { joined }, edited)
+        };
+        let mode_score = |hint: Option<&str>, s: &Setting| -> i32 {
+            let low = s.name.to_ascii_lowercase();
+            let menus = cam.menus_of(s);
+            let h = hint.unwrap_or("Stills");
+            if h.eq_ignore_ascii_case("Movie") {
+                if low.contains("movie") { 3 } else if menus.contains(&"Movie") && !low.contains("stills") && !low.contains("s&q") { 2 } else { 0 }
+            } else if h.eq_ignore_ascii_case("S&Q") {
+                if low.contains("s&q") { 3 } else if menus.contains(&"S&Q") && !low.contains("stills") { 2 } else { 0 }
+            } else if h.to_ascii_lowercase().contains("time-lapse") {
+                if low.contains("time-lapse") || low.contains("interval") { 3 } else { 1 }
+            } else if low.contains("movie") || low.contains("s&q") || low.contains("time-lapse") {
+                0
+            } else if low.contains("stills") || menus.contains(&"Still") {
+                3
+            } else {
+                2
+            }
+        };
+        let find_named = |sec: usize, hint: Option<&str>, names: &[&str]| -> Option<Setting> {
+            let iter = if kept.is_empty() {
+                None
+            } else {
+                kept.iter()
+                    .filter_map(|(_, _, linked)| linked.first())
+                    .filter(|s| {
+                        (sec == 0 || s.in_sets)
+                            && !Self::expert_only(s)
+                            && s.under_option.is_none()
+                            && names.iter().any(|n| {
+                                s.name.eq_ignore_ascii_case(n)
+                                    || s.row.last().is_some_and(|l| l.eq_ignore_ascii_case(n))
+                            })
+                    })
+                    .max_by_key(|s| mode_score(hint, s))
+                    .cloned()
+            };
+            iter.or_else(|| {
+                self.schema.settings.iter()
+                    .filter(|s| {
+                        (sec == 0 || s.in_sets)
+                            && !Self::expert_only(s)
+                            && s.under_option.is_none()
+                            && s.copy_of.is_none()
+                            && names.iter().any(|n| {
+                                s.name.eq_ignore_ascii_case(n)
+                                    || s.row.last().is_some_and(|l| l.eq_ignore_ascii_case(n))
+                            })
+                    })
+                    .max_by_key(|s| mode_score(hint, s))
+                    .cloned()
+            })
         };
 
         sections.iter().enumerate().map(|(idx, &m)| {
             let hint = mode_hint.or_else(|| cam.memory_mode(m));
-            let tiles = pick_tiles(hint);
             let base = baselines.get(idx).copied().unwrap_or(0);
             let col = Col::a(m);
-            let base_col = Col::a(base);
+            let ts = find_tile_set(hint);
+            let tile_by = |captions: &[&str]| -> Option<&Tile> {
+                let ts = ts?;
+                captions.iter().find_map(|c| ts.tiles.iter().find(|t| t.caption.eq_ignore_ascii_case(c)))
+            };
 
-            let items: Vec<MemorySummaryItem> = tiles.into_iter().filter_map(|t| {
-                if t.kind == TileKind::Fraction {
-                    let nk = t.numerator_key.as_deref()?;
-                    let dk = t.denominator_key.as_deref()?;
-                    let ns = &self.schema.settings[self.index_of_key(nk)?];
-                    let ds = &self.schema.settings[self.index_of_key(dk)?];
-                    let nv = self.col_value(col, ns);
-                    let dv = self.col_value(col, ds);
-                    let text = Self::format_fraction(nv, dv);
-                    if text.trim().is_empty() || text.trim() == "—" {
-                        return None;
-                    }
-                    let bn = self.col_value(base_col, ns);
-                    let bd = self.col_value(base_col, ds);
-                    let differs = (nv, dv) != (bn, bd);
-                    let edited = doc.original_value(m, ns.slot()) != nv || doc.original_value(m, ds.slot()) != dv;
-                    return Some(MemorySummaryItem {
-                        caption: t.caption.clone(),
-                        text,
-                        differs,
-                        edited,
-                    });
-                }
-                let keys = t.keys_for(m.max(1));
-                let mut parts = Vec::new();
-                let mut differs = false;
-                let mut edited = false;
-                for k in keys {
-                    let Some(si) = self.index_of_key(k) else { continue };
-                    let s = &self.schema.settings[si];
-                    if !s.in_sets { continue; }
-                    let v = self.col_value(col, s);
-                    let bv = self.col_value(base_col, s);
-                    if s.text.is_some() {
-                        let txt = self.col_text(col, s).unwrap_or_default();
-                        if m != base && self.col_text(base_col, s).as_deref() != Some(txt.as_str()) { differs = true; }
-                        if doc.original.sections.get(m).and_then(|sec| sec.get(s.id)).and_then(|r| r.text()).as_deref() != Some(txt.as_str()) {
-                            edited = true;
+            // 1. Shoot Mode badge (`P`/`A`/`S`/`M`/`AUTO`/...)
+            let shoot_mode = {
+                let mode_pair = |sec: usize| -> (String, bool) {
+                    if let Some(t) = tile_by(&["Shoot Mode"]) {
+                        let res = keys_val(sec, &t.keys_for(sec));
+                        if res.0 != "—" {
+                            return res;
                         }
-                        if !txt.is_empty() { parts.push(txt); }
-                    } else if let Some(val) = v {
-                        if m != base && Some(val) != bv { differs = true; }
-                        if doc.original_value(m, s.slot()) != Some(val) { edited = true; }
-                        parts.push(Self::describe(s, Some(val)));
                     }
-                }
-                let text = parts.join(" · ");
-                if text.trim().is_empty() || text.trim() == "—" {
+                    if let Some(exp) = &cam.exposure {
+                        let k = if sec == 0 { exp.mode_key.as_str() } else { exp.memory_mode_key.as_str() };
+                        if !k.is_empty() {
+                            if let Some(s) = self.index_of_key(k).map(|i| &self.schema.settings[i]) {
+                                return setting_val(sec, s);
+                            }
+                        }
+                    }
+                    if let Some(s) = find_named(sec, hint, &["Shoot Mode"]) {
+                        return setting_val(sec, &s);
+                    }
+                    ("—".into(), false)
+                };
+                let (txt, edited) = mode_pair(m);
+                let code = short_mode_code(&txt);
+                let differs = if m == base || code == "—" {
+                    false
+                } else {
+                    let (btxt, _) = mode_pair(base);
+                    let bcode = short_mode_code(&btxt);
+                    bcode != "—" && code != bcode
+                };
+                (code != "—").then_some(MemorySummaryItem { caption: code, text: txt, differs, edited })
+            };
+
+            // 2. Hero Exposure Strip (Shutter / Aperture / ISO / EV)
+            let shutter_item = {
+                let shutter_pair = |sec: usize| -> (String, bool) {
+                    if sec == 0 {
+                        return ("—".into(), false);
+                    }
+                    if let Some(t) = ts.and_then(|s| s.tiles.iter().find(|t| t.kind == TileKind::Fraction)) {
+                        if let (Some(nk), Some(dk)) = (t.numerator_key.as_deref(), t.denominator_key.as_deref()) {
+                            if let (Some(ns), Some(ds)) = (
+                                self.index_of_key(nk).map(|i| &self.schema.settings[i]),
+                                self.index_of_key(dk).map(|i| &self.schema.settings[i]),
+                            ) {
+                                let nv = self.col_value(Col::a(sec), ns);
+                                let dv = self.col_value(Col::a(sec), ds);
+                                let ed = doc.original_value(sec, ns.slot()) != nv || doc.original_value(sec, ds.slot()) != dv;
+                                return (Self::format_fraction(nv, dv), ed);
+                            }
+                        }
+                    }
+                    let ns_exp = cam.exposure.as_ref()
+                        .map(|e| e.shutter.memory_numerator_key.as_str())
+                        .filter(|k| !k.is_empty())
+                        .and_then(|k| self.index_of_key(k))
+                        .map(|i| &self.schema.settings[i]);
+                    let ds_exp = cam.exposure.as_ref()
+                        .map(|e| e.shutter.memory_denominator_key.as_str())
+                        .filter(|k| !k.is_empty())
+                        .and_then(|k| self.index_of_key(k))
+                        .map(|i| &self.schema.settings[i]);
+                    let ns = ns_exp.or_else(|| self.schema.settings.iter().find(|s| s.area == "set" && s.name == "Shutter speed: numerator"));
+                    let ds = ds_exp.or_else(|| self.schema.settings.iter().find(|s| s.area == "set" && s.name.starts_with("Shutter speed: denominator")));
+                    if let (Some(ns), Some(ds)) = (ns, ds) {
+                        let nv = self.col_value(Col::a(sec), ns);
+                        let dv = self.col_value(Col::a(sec), ds);
+                        let ed = doc.original_value(sec, ns.slot()) != nv || doc.original_value(sec, ds.slot()) != dv;
+                        return (Self::format_fraction(nv, dv), ed);
+                    }
+                    ("—".into(), false)
+                };
+                let (txt, edited) = shutter_pair(m);
+                let differs = if m == base || txt == "—" {
+                    false
+                } else {
+                    let (btxt, _) = shutter_pair(base);
+                    btxt != "—" && btxt != txt
+                };
+                MemorySummaryItem { caption: "Shutter".into(), text: txt, differs, edited }
+            };
+
+            let aperture_item = {
+                let ap_pair = |sec: usize| -> (String, bool) {
+                    if let Some(t) = tile_by(&["Aperture"]) {
+                        for k in t.keys_for(sec) {
+                            if let Some(si) = self.index_of_key(k) {
+                                let s = &self.schema.settings[si];
+                                if sec > 0 && !s.in_sets {
+                                    continue;
+                                }
+                                let v = self.col_value(Col::a(sec), s);
+                                let txt = format_aperture_val(s, v);
+                                if txt != "—" {
+                                    return (txt, doc.original_value(sec, s.slot()) != v);
+                                }
+                            }
+                        }
+                    }
+                    let exp_ap = cam.exposure.as_ref().and_then(|e| {
+                        let k = if sec > 0 && !e.aperture.memory_key.is_empty() {
+                            e.aperture.memory_key.as_str()
+                        } else {
+                            e.aperture.key.as_str()
+                        };
+                        (!k.is_empty()).then(|| self.index_of_key(k).map(|i| &self.schema.settings[i])).flatten()
+                    });
+                    let s_opt = exp_ap
+                        .filter(|s| sec == 0 || s.in_sets)
+                        .or_else(|| (sec > 0).then(|| self.schema.settings.iter().find(|s| s.in_sets && s.name == "Aperture (F-number)")).flatten());
+                    if let Some(s) = s_opt {
+                        let v = self.col_value(Col::a(sec), s);
+                        return (format_aperture_val(s, v), doc.original_value(sec, s.slot()) != v);
+                    }
+                    ("—".into(), false)
+                };
+                let (txt, edited) = ap_pair(m);
+                let differs = if m == base || txt == "—" {
+                    false
+                } else {
+                    let (btxt, _) = ap_pair(base);
+                    btxt != "—" && btxt != txt
+                };
+                MemorySummaryItem { caption: "Aperture".into(), text: txt, differs, edited }
+            };
+
+            let resolve_hud_cell = |caption: &str, tile_caps: &[&str], row_names: &[&str]| -> Option<MemorySummaryItem> {
+                let pair_for = |sec: usize| -> (String, bool) {
+                    if let Some(t) = tile_by(tile_caps) {
+                        let res = keys_val(sec, &t.keys_for(sec));
+                        if res.0 != "—" {
+                            return res;
+                        }
+                    }
+                    if caption == "ISO" {
+                        if let Some(exp) = &cam.exposure {
+                            let k = if sec > 0 && !exp.iso.memory_key.is_empty() { exp.iso.memory_key.as_str() } else { exp.iso.key.as_str() };
+                            if !k.is_empty() {
+                                if let Some(si) = self.index_of_key(k) {
+                                    let s = &self.schema.settings[si];
+                                    if sec == 0 || s.in_sets {
+                                        let res = setting_val(sec, s);
+                                        if res.0 != "—" {
+                                            return res;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else if caption == "EV" {
+                        if let Some(k) = cam.exposure.as_ref().map(|e| e.comp_key.as_str()).filter(|k| !k.is_empty()) {
+                            if let Some(si) = self.index_of_key(k) {
+                                let s = &self.schema.settings[si];
+                                if sec == 0 || s.in_sets {
+                                    let res = setting_val(sec, s);
+                                    if res.0 != "—" {
+                                        return res;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if let Some(s) = find_named(sec, hint, row_names) {
+                        return setting_val(sec, &s);
+                    }
+                    ("—".into(), false)
+                };
+                let (txt, edited) = pair_for(m);
+                if txt.trim().is_empty() || txt.trim() == "—" {
                     return None;
                 }
-                Some(MemorySummaryItem {
-                    caption: t.caption.clone(),
-                    text,
-                    differs,
-                    edited,
+                let differs = if m == base {
+                    false
+                } else {
+                    let (btxt, _) = pair_for(base);
+                    btxt.trim() != "—" && !btxt.trim().is_empty() && btxt != txt
+                };
+                Some(MemorySummaryItem { caption: caption.into(), text: txt, differs, edited })
+            };
+
+            let iso_item = resolve_hud_cell("ISO", &["ISO"], &["ISO"])
+                .unwrap_or_else(|| MemorySummaryItem { caption: "ISO".into(), text: "—".into(), differs: false, edited: false });
+            let ev_item = resolve_hud_cell("EV", &["Exposure Comp."], &["Exposure Comp."])
+                .unwrap_or_else(|| MemorySummaryItem { caption: "EV".into(), text: "—".into(), differs: false, edited: false });
+            let exposure = vec![shutter_item, aperture_item, iso_item, ev_item];
+
+            // 3. Camera HUD 2-Column Parameter Grid (Stills vs Video/S&Q/Time-lapse order)
+            let is_video_bank = hint.is_some_and(|h| !h.eq_ignore_ascii_case("Stills"));
+            let hud_specs: &[(&str, &[&str], &[&str])] = if is_video_bank {
+                &[
+                    ("Rec Rate", &[], &["Rec Frame Rate"]),
+                    ("S&Q FPS", &[], &["S&Q Frame Rate", "Frame Rate"]),
+                    ("Interval", &[], &["Movie Interval Rec Interval Time", "Interval Time"]),
+                    ("Format", &["File Format", "Slot 1"], &["File Format", "Movie File Format"]),
+                    ("Rec Set", &[], &["Record Setting"]),
+                    ("Focus Mode", &["Focus Mode"], &["Focus Mode"]),
+                    ("Focus Area", &["Focus Area"], &["Focus Area"]),
+                    ("WB", &["White Balance"], &["White Balance"]),
+                    ("Profile", &[], &["Picture Profile", "Select LUT", "Log Shooting"]),
+                    ("Look", &[], &["Creative Look"]),
+                    ("SteadyShot", &[], &["SteadyShot"]),
+                    ("Metering", &[], &["Metering Mode"]),
+                ]
+            } else {
+                &[
+                    ("Drive Mode", &["Drive Mode"], &["Drive Mode"]),
+                    ("Focus Mode", &["Focus Mode"], &["Focus Mode"]),
+                    ("Focus Area", &["Focus Area"], &["Focus Area"]),
+                    ("WB", &["White Balance"], &["White Balance"]),
+                    ("Metering", &[], &["Metering Mode"]),
+                    ("Look", &[], &["Creative Look"]),
+                    ("DRO", &[], &["D-Range Optimizer"]),
+                    ("Profile", &[], &["Picture Profile"]),
+                    ("Format", &["Slot 1", "File Format"], &["File Format (one slot)", "File Format (Stills)", "File Format"]),
+                    ("Aspect", &["Aspect Ratio"], &["Aspect Ratio"]),
+                ]
+            };
+            let mut hud: Vec<MemorySummaryItem> = hud_specs.iter()
+                .filter_map(|&(cap, tiles_c, rows_c)| resolve_hud_cell(cap, tiles_c, rows_c))
+                .collect();
+            hud.truncate(8);
+
+            // 4. Legacy 5-item compatibility list (never empty on camera files, zero "—" items, edited/differs first)
+            let mut combined: Vec<MemorySummaryItem> = exposure.iter()
+                .filter(|it| it.text.trim() != "—" && !it.text.trim().is_empty())
+                .chain(hud.iter())
+                .map(|it| MemorySummaryItem {
+                    caption: it.caption.clone(),
+                    text: it.text.clone(),
+                    differs: it.differs,
+                    edited: it.edited,
                 })
-            }).collect();
-            // Show changed/differing populated headline settings first, preserving tile order.
-            let (hot, rest): (Vec<_>, Vec<_>) = items.into_iter().partition(|it| it.edited || it.differs);
+                .collect();
+            let (hot, rest): (Vec<_>, Vec<_>) = combined.drain(..).partition(|it| it.edited || it.differs);
             let mut items = hot;
             items.extend(rest);
             items.truncate(5);
@@ -226,6 +538,9 @@ impl App {
                 short: cam.short_name(m),
                 diff_count,
                 edited_count,
+                shoot_mode,
+                exposure,
+                hud,
                 items,
             }
         }).collect()
@@ -381,14 +696,30 @@ impl App {
                                 ui.set_max_width(bar_w);
                                 ui.horizontal_wrapped(|ui| {
                                     ui.label(RichText::new("Live Settings (Baseline)").strong());
+                                    if let Some(sm) = &live.shoot_mode {
+                                        egui::Frame::new()
+                                            .fill(tone::boxed(&v))
+                                            .stroke(v.widgets.noninteractive.bg_stroke)
+                                            .corner_radius(3.0)
+                                            .inner_margin(egui::Margin::symmetric(5, 1))
+                                            .show(ui, |ui| {
+                                                let col = if sm.edited { tone::edit(&v) } else { v.strong_text_color() };
+                                                ui.label(RichText::new(&sm.caption).small().strong().color(col))
+                                                    .on_hover_text(&sm.text);
+                                            });
+                                    }
                                     if live.edited_count > 0 {
                                         ui.label(RichText::new(format!("{EDIT_MARK} {}", live.edited_count)).small().color(tone::edit(&v)).strong());
                                     }
-                                    if !live.items.is_empty() {
+                                    let live_strip: Vec<&MemorySummaryItem> = live.exposure.iter()
+                                        .filter(|it| it.text.trim() != "—")
+                                        .chain(live.hud.iter().take(4))
+                                        .collect();
+                                    if !live_strip.is_empty() {
                                         ui.separator();
                                     }
                                     let small = egui::TextStyle::Small.resolve(ui.style());
-                                    for (idx, item) in live.items.iter().enumerate() {
+                                    for (idx, item) in live_strip.iter().enumerate() {
                                         if idx > 0 {
                                             ui.label(RichText::new("·").small().color(tone::weak(&v)));
                                         }
@@ -464,19 +795,108 @@ impl App {
                                                     ui.label(RichText::new(format!("{EDIT_MARK} {}", card.edited_count)).small().color(tone::edit(&v)).strong());
                                                 }
                                             });
-                                            for item in &card.items {
-                                                ui.horizontal(|ui| {
-                                                    ui.set_max_width(inner_w);
-                                                    ui.label(RichText::new(format!("{}:", item.caption)).small().color(tone::weak(&v)));
-                                                    let mut txt = RichText::new(if item.edited { format!("{EDIT_MARK} {}", item.text) } else { item.text.clone() }).small();
-                                                    if item.edited {
-                                                        txt = txt.color(tone::edit(&v)).strong();
-                                                    } else if item.differs {
-                                                        txt = txt.strong().background_color(tone::differs(&v));
-                                                    }
-                                                    ui.add(egui::Label::new(txt).truncate().selectable(false))
-                                                        .on_hover_text(format!("{}: {}", item.caption, item.text));
-                                                });
+                                            // Hero HUD bar: boxed Shoot Mode + 4 exposure tiles (capped cleanly to inner_w)
+                                            if card.shoot_mode.is_some() || !card.exposure.is_empty() {
+                                                let hero_fill = tone::mix(v.panel_fill, tone::boxed(&v), 0.55);
+                                                let hero_w = (inner_w - 14.0).max(120.0);
+                                                egui::Frame::new()
+                                                    .fill(hero_fill)
+                                                    .stroke(v.widgets.noninteractive.bg_stroke)
+                                                    .corner_radius(4.0)
+                                                    .inner_margin(egui::Margin::symmetric(6, 4))
+                                                    .show(ui, |ui| {
+                                                        ui.vertical(|ui| {
+                                                            ui.set_max_width(hero_w);
+                                                            ui.horizontal_wrapped(|ui| {
+                                                                ui.spacing_mut().item_spacing = egui::vec2(6.0, 2.0);
+                                                                if let Some(sm) = &card.shoot_mode {
+                                                                    let box_stroke = if sm.edited {
+                                                                        egui::Stroke::new(1.0_f32, tone::edit(&v))
+                                                                    } else if sm.differs {
+                                                                        egui::Stroke::new(1.0_f32, v.selection.stroke.color)
+                                                                    } else {
+                                                                        v.widgets.noninteractive.bg_stroke
+                                                                    };
+                                                                    let code_col = if sm.edited {
+                                                                        tone::edit(&v)
+                                                                    } else if is_selected {
+                                                                        v.selection.stroke.color
+                                                                    } else {
+                                                                        v.strong_text_color()
+                                                                    };
+                                                                    egui::Frame::new()
+                                                                        .fill(tone::boxed(&v))
+                                                                        .stroke(box_stroke)
+                                                                        .corner_radius(3.0)
+                                                                        .inner_margin(egui::Margin::symmetric(5, 1))
+                                                                        .show(ui, |ui| {
+                                                                            ui.add(egui::Label::new(RichText::new(&sm.caption).strong().color(code_col)).selectable(false))
+                                                                                .on_hover_text(format!("Shoot Mode: {}", sm.text));
+                                                                        });
+                                                                }
+                                                                for (ei, exp) in card.exposure.iter().enumerate() {
+                                                                    if ei > 0 {
+                                                                        ui.label(RichText::new("·").small().color(tone::weak(&v)));
+                                                                    }
+                                                                    let mut val = RichText::new(if exp.edited { format!("{EDIT_MARK} {}", exp.text) } else { exp.text.clone() }).small();
+                                                                    if exp.edited {
+                                                                        val = val.color(tone::edit(&v)).strong();
+                                                                    } else if exp.differs {
+                                                                        val = val.strong().background_color(tone::differs(&v));
+                                                                    } else if exp.text.trim() == "—" {
+                                                                        val = val.color(tone::weak(&v));
+                                                                    } else {
+                                                                        val = val.strong();
+                                                                    }
+                                                                    ui.add(egui::Label::new(val).selectable(false))
+                                                                        .on_hover_text(format!("{}: {}", exp.caption, exp.text));
+                                                                }
+                                                            });
+                                                        });
+                                                    });
+                                            }
+                                            // 2-column camera HUD parameter grid (clamped strictly to card width so 960px never overflows)
+                                            if !card.hud.is_empty() {
+                                                ui.add_space(2.0);
+                                                let col_gap_hud = 6.0_f32;
+                                                let cell_w = ((inner_w - col_gap_hud) / 2.0).floor().max(64.0);
+                                                for pair in card.hud.chunks(2) {
+                                                    ui.horizontal(|ui| {
+                                                        ui.set_max_width(inner_w);
+                                                        ui.spacing_mut().item_spacing.x = col_gap_hud;
+                                                        for item in pair {
+                                                            ui.vertical(|ui| {
+                                                                ui.set_width(cell_w);
+                                                                ui.set_max_width(cell_w);
+                                                                ui.spacing_mut().item_spacing.y = 0.0;
+                                                                ui.add(egui::Label::new(RichText::new(&item.caption).small().color(tone::weak(&v))).truncate().selectable(false));
+                                                                let mut txt = RichText::new(if item.edited { format!("{EDIT_MARK} {}", item.text) } else { item.text.clone() }).small();
+                                                                if item.edited {
+                                                                    txt = txt.color(tone::edit(&v)).strong();
+                                                                } else if item.differs {
+                                                                    txt = txt.strong().background_color(tone::differs(&v));
+                                                                }
+                                                                ui.add(egui::Label::new(txt).truncate().selectable(false))
+                                                                    .on_hover_text(format!("{}: {}", item.caption, item.text));
+                                                            });
+                                                        }
+                                                    });
+                                                }
+                                            } else {
+                                                for item in &card.items {
+                                                    ui.horizontal(|ui| {
+                                                        ui.set_max_width(inner_w);
+                                                        ui.label(RichText::new(format!("{}:", item.caption)).small().color(tone::weak(&v)));
+                                                        let mut txt = RichText::new(if item.edited { format!("{EDIT_MARK} {}", item.text) } else { item.text.clone() }).small();
+                                                        if item.edited {
+                                                            txt = txt.color(tone::edit(&v)).strong();
+                                                        } else if item.differs {
+                                                            txt = txt.strong().background_color(tone::differs(&v));
+                                                        }
+                                                        ui.add(egui::Label::new(txt).truncate().selectable(false))
+                                                            .on_hover_text(format!("{}: {}", item.caption, item.text));
+                                                    });
+                                                }
                                             }
                                             ui.add_space(3.0);
                                         }).response;
@@ -594,7 +1014,7 @@ impl App {
         ui.horizontal_wrapped(|ui| {
             ui.set_max_width(view_w);
             let ctx = ui.ctx().clone();
-            let keys = |s: &egui::KeyboardShortcut| ctx.format_shortcut(s);
+            let keys = |s: &egui::KeyboardShortcut| format_shortcut(&ctx, s);
             if ui.small_button("Collapse all").on_hover_text(format!("Fold every group ({})", keys(&KEY_COLLAPSE_ALL))).clicked() { fold_every = Some(true); }
             if ui.small_button("Expand all").on_hover_text(format!("Open every group ({})", keys(&KEY_EXPAND_ALL))).clicked() { fold_every = Some(false); }
             ui.separator();

@@ -1,7 +1,7 @@
 [package]
 name = "camset-editor"
 default-run = "camset_editor"
-version = "0.5.5"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.88"        # required by locked image 0.25.10 and icu_* 2.4.0
 description = "Reads, compares and edits Sony camera settings files (CAMSET .DAT)"
@@ -14,6 +14,7 @@ homepage = "https://camset-dev.github.io/camset/"
 [dependencies]
 eframe = "0.31"
 egui_extras = "0.31"   # resizable table columns; version-lockstep with eframe 0.31's egui (same author)
+ab_glyph = "0.2"       # validates optional OS System UI TTF/TTC font files before loading into egui
 image = { version = "0.25", default-features = false, features = ["png"] }
 rfd = "0.17.2"
 pollster = "1.0"           # waits on a file dialog on its helper thread (rfd's Linux portal backend still takes 0.4: a Linux build has both)

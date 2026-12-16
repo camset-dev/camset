@@ -287,20 +287,147 @@ fn main() -> eframe::Result {
     }
     let options = eframe::NativeOptions { viewport, ..Default::default() };
     eframe::run_native("Camset Editor", options, Box::new(move |cc| {
-        configure_fonts(&cc.egui_ctx);
+        configure_fonts_for(&cc.egui_ctx, prefs.font());
         Ok(Box::new(App::new_with_cli(cli, prefs)))
     }))
 }
 
-/// Wire the bundled monospace font (`Hack`, already in `epaint_default_fonts`) as a fallback in
-/// `FontFamily::Proportional` so UI directional arrows (`←`, `→`, `⇄`, `▾`) never render as tofu boxes.
-pub(crate) fn configure_fonts(ctx: &egui::Context) {
-    let mut fonts = egui::FontDefinitions::default();
-    let prop = fonts.families.entry(egui::FontFamily::Proportional).or_default();
-    if !prop.iter().any(|f| f == "Hack") {
-        prop.push("Hack".to_owned());
+/// Bundled static `Inter` Regular (`v4.1`, SIL OFL-1.1) typeface used as the default UI font across Desktop and Web.
+pub(crate) const INTER_REGULAR_TTF: &[u8] = include_bytes!("../assets/fonts/Inter-Regular.ttf");
+
+#[cfg(target_os = "macos")]
+fn system_font_candidates() -> Vec<PathBuf> {
+    [
+        "/System/Library/Fonts/SFNS.ttf",
+        "/System/Library/Fonts/Helvetica.ttc",
+        "/System/Library/Fonts/Supplemental/Arial.ttf",
+    ]
+    .into_iter()
+    .map(PathBuf::from)
+    .collect()
+}
+
+#[cfg(target_os = "windows")]
+fn system_font_candidates() -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if let Some(windir) = std::env::var_os("WINDIR") {
+        let fonts = PathBuf::from(windir).join("Fonts");
+        out.push(fonts.join("segoeui.ttf"));
+        out.push(fonts.join("arial.ttf"));
     }
+    out.push(PathBuf::from(r"C:\Windows\Fonts\segoeui.ttf"));
+    out.push(PathBuf::from(r"C:\Windows\Fonts\arial.ttf"));
+    out
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn system_font_candidates() -> Vec<PathBuf> {
+    [
+        "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+        "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+        "/usr/share/fonts/cantarell/Cantarell-Regular.otf",
+        "/usr/share/fonts/truetype/cantarell/Cantarell-Regular.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/ubuntu/Ubuntu-R.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+    ]
+    .into_iter()
+    .map(PathBuf::from)
+    .collect()
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows", unix)))]
+fn system_font_candidates() -> Vec<PathBuf> {
+    Vec::new()
+}
+
+fn system_ui_font_bytes() -> Option<&'static [u8]> {
+    static CACHE: std::sync::OnceLock<Option<Vec<u8>>> = std::sync::OnceLock::new();
+    CACHE
+        .get_or_init(|| {
+            use ab_glyph::Font as _;
+            const MAX_FONT_BYTES: u64 = 16 * 1024 * 1024;
+            for path in system_font_candidates() {
+                let Ok(meta) = std::fs::metadata(&path) else { continue };
+                if !meta.is_file() || meta.len() > MAX_FONT_BYTES {
+                    continue;
+                }
+                let Ok(bytes) = std::fs::read(&path) else { continue };
+                let Ok(parsed) = ab_glyph::FontRef::try_from_slice_and_index(&bytes, 0) else {
+                    continue;
+                };
+                if parsed.glyph_id('A').0 != 0 && parsed.glyph_id('0').0 != 0 {
+                    return Some(bytes);
+                }
+            }
+            None
+        })
+        .as_deref()
+}
+
+/// Configure `egui` font families for the selected UI font (`"inter"`, `"system"`, `"ubuntu"`, or `"hack"`),
+/// always keeping `Inter`, `Hack`, and `epaint_default_fonts` symbol/emoji fonts in the fallback chain.
+pub(crate) fn configure_fonts_for(ctx: &egui::Context, slug: &str) {
+    let mut fonts = egui::FontDefinitions::default();
+    fonts.font_data.insert(
+        "Inter".to_owned(),
+        std::sync::Arc::new(egui::FontData::from_static(INTER_REGULAR_TTF)),
+    );
+    let primary = match slug {
+        "ubuntu" => "Ubuntu-Light",
+        "hack" => "Hack",
+        "system" => {
+            if let Some(bytes) = system_ui_font_bytes() {
+                fonts.font_data.insert(
+                    "System-UI".to_owned(),
+                    std::sync::Arc::new(egui::FontData::from_owned(bytes.to_vec())),
+                );
+                "System-UI"
+            } else {
+                "Inter"
+            }
+        }
+        _ => "Inter",
+    };
+    fn build_family(head: &[&str], existing: &[String]) -> Vec<String> {
+        let mut out = Vec::with_capacity(existing.len() + head.len());
+        for name in head.iter().copied().chain(existing.iter().map(String::as_str)) {
+            if !out.iter().any(|x| x == name) {
+                out.push(name.to_owned());
+            }
+        }
+        out
+    }
+    let existing_prop = fonts
+        .families
+        .get(&egui::FontFamily::Proportional)
+        .cloned()
+        .unwrap_or_default();
+    fonts.families.insert(
+        egui::FontFamily::Proportional,
+        build_family(&[primary, "Inter", "Hack"], &existing_prop),
+    );
+    let existing_mono = fonts
+        .families
+        .get(&egui::FontFamily::Monospace)
+        .cloned()
+        .unwrap_or_default();
+    let mono_head: &[&str] = if primary == "System-UI" {
+        &["Hack", "System-UI", "Inter"]
+    } else {
+        &["Hack", "Inter"]
+    };
+    fonts.families.insert(
+        egui::FontFamily::Monospace,
+        build_family(mono_head, &existing_mono),
+    );
     ctx.set_fonts(fonts);
+}
+
+#[cfg(test)]
+pub(crate) fn configure_fonts(ctx: &egui::Context) {
+    configure_fonts_for(ctx, "inter");
 }
 
 /// The application id: the compositor names the window by it and matches it to the menu entry
@@ -375,6 +502,8 @@ struct App {
     /// goes by), waiting for the answer to "Replace it?".
     def_replace: Option<(PathBuf, String)>,
     prefs: Prefs,
+    /// Font slug last loaded into `egui::Context::set_fonts` so runtime changes apply cleanly once.
+    applied_font: String,
     show_settings: bool,
     settings_tab: SettingsTab,
     /// Pending inline confirmation in Settings > Appearance > Reset to defaults.
@@ -756,6 +885,7 @@ impl App {
             defs: Self::find_definitions(),
             def_replace: None,
             prefs,
+            applied_font: String::new(),
             show_settings: false,
             settings_tab: SettingsTab::Appearance,
             settings_reset_ask: None,
@@ -1250,6 +1380,12 @@ impl eframe::App for App {
             }
         }
 
+        let want_font = self.prefs.font();
+        if self.applied_font != want_font {
+            self.applied_font = want_font.to_owned();
+            configure_fonts_for(ctx, want_font);
+        }
+
         ctx.style_mut(|style| {
             match self.prefs.density {
                 0 => {
@@ -1596,7 +1732,7 @@ impl eframe::App for App {
                     });
                     ui.add_space(6.0);
                 }
-                if (self.mode == Mode::Edit && self.doc.is_none() && self.ftp_doc.is_none()) || (self.mode == Mode::Compare && self.doc.is_none() && self.compare.is_none() && self.base.is_none()) {
+                if self.on_welcome() {
                     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.welcome_view(ui));
                     return Vec::new();
                 }

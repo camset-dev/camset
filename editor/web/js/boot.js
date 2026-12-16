@@ -118,7 +118,7 @@ function pageInUse() {
 /** Collapse all and Expand all, as the window's: Cmd+Shift+↑ / ↓ on a Mac, Ctrl+Shift+↑ / ↓ elsewhere, in words and as
  *  `aria-keyshortcuts`. */
 let onMac = /Mac|iPhone|iPad/.test(navigator.platform || "");
-const FOLD_KEYS = onMac ? ["⌘⇧↑", "⌘⇧↓"] : ["Ctrl+Shift+↑", "Ctrl+Shift+↓"];
+const FOLD_KEYS = onMac ? ["⇧ ⌘ ↑", "⇧ ⌘ ↓"] : ["Ctrl+Shift+↑", "Ctrl+Shift+↓"];
 const FOLD_ARIA = onMac ? ["Meta+Shift+ArrowUp", "Meta+Shift+ArrowDown"] : ["Control+Shift+ArrowUp", "Control+Shift+ArrowDown"];
 
 /** A right-click menu, the My Menu pop-up or Compare's value picker open: the fold keys are left to it, as the
@@ -192,7 +192,7 @@ function foldAll(collapse) {
   const allTabs = [...$("content").querySelectorAll("details.all-tab[data-tab]")];
   const groups = [...$("content").querySelectorAll("details.grp")].filter((d) => d._where !== undefined);
   if (!allTabs.length && !groups.length) {
-    const subHeads = [...$("content").querySelectorAll(".rowhead[data-fold]")];
+    const subHeads = [...$("content").querySelectorAll(".rowhead[data-fold], .rowownfold[data-fold]")];
     if (!subHeads.length) return false;
     for (const h of subHeads) {
       const k = h.dataset.fold;
@@ -217,6 +217,9 @@ function foldAll(collapse) {
       if ("head" in l) {
         const k = rowFoldKey(d._where, d._group.name, l);
         if (collapse) xp.rowFolds.add(k); else xp.rowFolds.delete(k);
+      } else if (l.fold_id) {
+        const fk = JSON.stringify([d._where, d._group.name, l.fold_id]);
+        if (collapse) xp.rowFolds.add(fk); else xp.rowFolds.delete(fk);
       } else if ("screen" in l) {
         const scrId = JSON.stringify([d._where, d._group.name, l.screen]);
         const hadScr = xp.screenOpen.has(scrId);
@@ -234,7 +237,7 @@ function foldAll(collapse) {
       d._body.replaceChildren(...groupRows(d._group, d._where));
     }
   }
-  for (const h of $("content").querySelectorAll(".rowhead[data-fold]")) if (h._show) h._show();
+  for (const h of $("content").querySelectorAll(".rowhead[data-fold], .rowownfold[data-fold]")) if (h._show) h._show();
   for (const d of groups) if (d._body) foldRows(d._body);
   // Collapse all closes the rows' own details too, those of every row the groups hold, drawn or not; Expand all opens
   // none: a row's details are one setting's own (its help, its proof), as the window shows one setting's at a time
@@ -359,8 +362,17 @@ $("b-recent").addEventListener("change", () => {
   if (i >= 0) openRecent(i);
 });
 $("b-samples").addEventListener("click", () => {
-  if (state && (state.samples || []).length > 1) toggleWindow("samples");
-  else replaceAct("sample", {}, null, "Explore a sample", opening("the sample"), "Open the sample");
+  if (state && (state.samples || []).length > 1) {
+    if (onWelcomePage()) {
+      closeWindow("samples");
+      xp.welcomeSamples = !xp.welcomeSamples;
+      maybeDraw();
+    } else {
+      toggleWindow("samples");
+    }
+  } else {
+    replaceAct("sample", {}, null, "Explore a sample", opening("the sample"), "Open the sample");
+  }
 });
 $("b-csv").addEventListener("click", () => downloadAnswer("csv", { target: view.target, q: view.q, only: view.only }, "settings.csv"));
 $("b-backups").addEventListener("click", () => toggleWindow("backups"));
@@ -495,7 +507,11 @@ document.addEventListener("keydown", (e) => {
   }
   if (cmpKey(e) || e.defaultPrevented) return;
   if (e.key === "Escape") {
-    if (view.mode === "edit" && view.page === "tab" && view.sub && !textBox(document.activeElement)) {
+    if (onWelcomePage() && xp.welcomeSamples && !textBox(document.activeElement)) {
+      e.preventDefault();
+      xp.welcomeSamples = false;
+      maybeDraw();
+    } else if (view.mode === "edit" && view.page === "tab" && view.sub && !textBox(document.activeElement)) {
       e.preventDefault();
       exitSubView(view.sub.owner_key || null);
     }
@@ -550,8 +566,16 @@ window.addEventListener("beforeunload", (e) => {
 // --- start ---
 
 setPageTheme(pageTheme());
+setPageFont(pageFont());
 setPageDensity(pageDensity());
 setFontScale(getFontScale());
+$("b-download").title = onMac ? "Save / download the open file with its edits (⌘ S)" : "Save / download the open file with its edits (Ctrl+S)";
+$("b-undo").title = onMac ? "Undo the last edit (⌘ Z)" : "Undo the last edit (Ctrl+Z)";
+$("b-redo").title = onMac ? "Redo (⇧ ⌘ Z)" : "Redo (Ctrl+Shift+Z)";
+$("b-font-dec").title = onMac ? "Smaller text (⌘ −)" : "Smaller text (Ctrl −)";
+$("b-font-inc").title = onMac ? "Larger text (⌘ +)" : "Larger text (Ctrl +)";
+$("b-swap").title = onMac ? "Swap File A and File B in place (⌘ U; keeps unsaved edits on both files)" : "Swap File A and File B in place (Ctrl+U; keeps unsaved edits on both files)";
+$("b-save-all-cmp").title = onMac ? "Save / download both edited files A and B (⌥ ⌘ S)" : "Save / download both edited files A and B (Ctrl+Alt+S)";
 $("login-where").textContent = WEB_SETTINGS;
 // a link with the code after # fills it in; the code is then taken out of the address
 const fromLink = /[#&]code=([A-Za-z0-9-]+)/.exec(location.hash);

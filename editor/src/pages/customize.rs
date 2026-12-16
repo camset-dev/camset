@@ -7,27 +7,30 @@ use crate::*;
 /// Physical surface grouping inferred structurally from a camera control's name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Surface {
-    Top,
     Rear,
     DPad,
+    Top,
+    Front,
     Lens,
     Dials,
 }
 
 impl Surface {
     pub(crate) const ALL: &'static [Surface] = &[
-        Surface::Top,
         Surface::Rear,
         Surface::DPad,
+        Surface::Top,
+        Surface::Front,
         Surface::Lens,
         Surface::Dials,
     ];
 
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Surface::Top => "Top",
             Surface::Rear => "Rear",
             Surface::DPad => "D-Pad",
+            Surface::Top => "Top",
+            Surface::Front => "Front",
             Surface::Lens => "Lens",
             Surface::Dials => "Dials",
         }
@@ -49,6 +52,9 @@ impl Surface {
         if low.contains("multi-slc") || low.contains("joystick") || low.contains("d-pad") || has_dpad_word {
             return Surface::DPad;
         }
+        if low.contains("custom button 5") || low == "c5" {
+            return Surface::Front;
+        }
         if low.contains("custom button 1")
             || low.contains("custom button 2")
             || low.contains(" c1")
@@ -63,6 +69,47 @@ impl Surface {
             return Surface::Top;
         }
         Surface::Rear
+    }
+}
+
+/// Structurally refine per-body Rear/Top/Front placement from the panel's camera-ordered sequence
+/// (without hardcoding camera models: handles both Rear-MOVIE/Top-C1..C2 and Rear-C1/Top-MOVIE..C2 bodies,
+/// as well as Cinema bodies with C1..C6+ buttons).
+fn resolve_panel_surfaces(controls: &mut [CustomControl], rows: &[Vec<Setting>]) {
+    let tail_of = |row_idx: usize| -> String {
+        rows.get(row_idx)
+            .and_then(|r| r.first())
+            .map_or("", |s| s.name.split_once(": ").map_or(s.name.as_str(), |(_, t)| t))
+            .trim()
+            .to_ascii_lowercase()
+    };
+    let has_c6 = controls.iter().any(|c| tail_of(c.row_index).contains("custom button 6"));
+    if has_c6 {
+        for c in controls.iter_mut() {
+            let t = tail_of(c.row_index);
+            if t.contains("custom button 5") || t.contains("custom button 6") || t.contains("custom button 7") {
+                c.surface = Surface::Top;
+            }
+        }
+        return;
+    }
+    let idx_ael = controls.iter().position(|c| {
+        let t = tail_of(c.row_index);
+        t.contains("ael") || t.contains("af-on")
+    });
+    let idx_c34 = controls.iter().position(|c| {
+        let t = tail_of(c.row_index);
+        t.contains("custom button 3") || t.contains("custom button 4") || t.contains("fn ")
+    });
+    if let (Some(ael), Some(c34)) = (idx_ael, idx_c34) {
+        if ael < c34 {
+            for (i, c) in controls.iter_mut().enumerate() {
+                let t = tail_of(c.row_index);
+                if t.contains("movie") || t.contains("custom button 1") {
+                    c.surface = if i < c34 { Surface::Rear } else { Surface::Top };
+                }
+            }
+        }
     }
 }
 
@@ -199,23 +246,227 @@ pub(crate) struct CustomKeyPanel {
     pub(crate) extra_lines: Vec<usize>,
 }
 
-/// Whether `s` behaves like a custom key / dial assignment row rather than a boolean toggle or ordered scale.
+/// Whether `s` behaves like a custom key / dial assignment row rather than a boolean toggle, scale, or My Dial slot.
 pub(crate) fn is_custom_control_setting(s: &Setting) -> bool {
-    if s.option_tree().is_some() || crate::pages::detail::is_ordered_scale(s) {
+    let low = s.name.to_ascii_lowercase();
+    if low.starts_with("my dial") || s.option_tree().is_some() || crate::pages::detail::is_ordered_scale(s) {
         return false;
     }
     if s.values.len() >= 25 {
         return true;
     }
-    let low = s.name.to_ascii_lowercase();
     s.values.len() >= 10 && (low.contains("dial") || low.contains("wheel"))
 }
 
-/// Detect `>= 6` button/dial assignment rows under heading `lines[start_li]` (excluding Fn Menu grids).
+/// Parse `"My Dial {1..3}: {Dial Name}"` or `"My Dial Settings / {Dial Name} / {1..3}"`.
+pub(crate) fn parse_my_dial_slot(name: &str) -> Option<(String, usize)> {
+    let trimmed = name.trim();
+    if let Some((prefix, rest)) = trimmed.split_once(": ") {
+        let low_pfx = prefix.trim().to_ascii_lowercase();
+        if let Some(num_s) = low_pfx.strip_prefix("my dial ") {
+            if let Ok(slot) = num_s.trim().parse::<usize>() {
+                if (1..=3).contains(&slot) && !rest.trim().is_empty() {
+                    return Some((rest.trim().to_string(), slot - 1));
+                }
+            }
+        }
+    }
+    let parts: Vec<&str> = trimmed.split(" / ").map(str::trim).collect();
+    if parts.len() == 3 && parts[0].to_ascii_lowercase().starts_with("my dial") {
+        if let Ok(slot) = parts[2].parse::<usize>() {
+            if (1..=3).contains(&slot) && !parts[1].is_empty() {
+                return Some((parts[1].to_string(), slot - 1));
+            }
+        }
+    }
+    None
+}
+
+pub(crate) struct MyDialRow {
+    pub(crate) dial_name: String,
+    pub(crate) slots: [Option<usize>; 3],
+}
+
+pub(crate) struct MyDialGrid {
+    pub(crate) rows: Vec<MyDialRow>,
+    pub(crate) extra_lines: Vec<usize>,
+}
+
+/// Detect a `My Dial Settings` heading with `>= 6` dial slot assignments across My Dial 1–3.
+pub(crate) fn my_dial_grid(lines: &[Line], rows: &[Vec<Setting>], start_li: usize) -> Option<(usize, MyDialGrid)> {
+    let Line::Heading { depth: head_depth, .. } = lines.get(start_li)? else {
+        return None;
+    };
+    let mut end_li = start_li + 1;
+    while end_li < lines.len() {
+        match &lines[end_li] {
+            Line::More | Line::Mode(_) => break,
+            Line::Heading { depth, .. } | Line::Row { depth, .. } | Line::Screen { depth, .. } | Line::NoRecord { depth, .. }
+                if *depth <= *head_depth => break,
+            _ => end_li += 1,
+        }
+    }
+    let mut dial_rows: Vec<MyDialRow> = Vec::new();
+    let mut raw_extra = Vec::new();
+    let mut matched = 0usize;
+    for (offset, l) in lines[(start_li + 1)..end_li].iter().enumerate() {
+        let li = start_li + 1 + offset;
+        match l {
+            Line::Row { index, .. } => {
+                if let Some(s) = rows.get(*index).and_then(|r| r.first()) {
+                    if let Some((dial_name, slot)) = parse_my_dial_slot(&s.name) {
+                        matched += 1;
+                        if let Some(existing) = dial_rows.iter_mut().find(|r| r.dial_name.eq_ignore_ascii_case(&dial_name)) {
+                            if existing.slots[slot].is_none() {
+                                existing.slots[slot] = Some(*index);
+                            }
+                        } else {
+                            let mut slots = [None, None, None];
+                            slots[slot] = Some(*index);
+                            dial_rows.push(MyDialRow { dial_name, slots });
+                        }
+                        continue;
+                    }
+                }
+                raw_extra.push(li);
+            }
+            Line::Heading { .. } | Line::NoRecord { .. } | Line::Screen { .. } => raw_extra.push(li),
+            _ => {}
+        }
+    }
+    if matched < 6 || dial_rows.len() < 2 {
+        return None;
+    }
+    let extra_lines = filter_nonempty_extra_lines(lines, &raw_extra);
+    Some((end_li, MyDialGrid { rows: dial_rows, extra_lines }))
+}
+
+/// Parse a dial custom setting name into `(base_dial_label, is_other_modes)`.
+fn parse_dial_slot(name: &str) -> (String, bool) {
+    let tail = name.split_once(": ").map_or(name, |(_, r)| r).trim();
+    let low = tail.to_ascii_lowercase();
+    let is_other = low.contains("other modes");
+    let mut base = tail.to_string();
+    for pat in [
+        " (M mode, movie)",
+        " (M mode, Movie)",
+        " (other modes, movie)",
+        " (other modes, Movie)",
+        " (M mode)",
+        " (other modes)",
+        " (movie)",
+        " (Movie)",
+    ] {
+        if let Some(idx) = base.find(pat) {
+            base.replace_range(idx..idx + pat.len(), "");
+        }
+    }
+    (base.trim().to_string(), is_other)
+}
+
+pub(crate) struct DialWheelRow {
+    pub(crate) dial_label: String,
+    pub(crate) m_row_index: Option<usize>,
+    pub(crate) other_row_index: Option<usize>,
+}
+
+pub(crate) struct DialWheelPanel {
+    pub(crate) mode_label: String,
+    pub(crate) separate_toggle: Option<usize>,
+    pub(crate) rows: Vec<DialWheelRow>,
+    pub(crate) has_other_col: bool,
+    pub(crate) controls: Vec<CustomControl>,
+    pub(crate) extra_lines: Vec<usize>,
+}
+
+/// Detect a dial-only `Custom Key/Dial Set.` section (paired M mode / Other modes dials + Separate checkbox).
+pub(crate) fn dial_wheel_panel(lines: &[Line], rows: &[Vec<Setting>], start_li: usize) -> Option<(usize, DialWheelPanel)> {
+    let Line::Heading { depth: head_depth, label: head_label, .. } = lines.get(start_li)? else {
+        return None;
+    };
+    let mut end_li = start_li + 1;
+    while end_li < lines.len() {
+        match &lines[end_li] {
+            Line::More | Line::Mode(_) => break,
+            Line::Heading { depth, .. } | Line::Row { depth, .. } | Line::Screen { depth, .. } | Line::NoRecord { depth, .. }
+                if *depth <= *head_depth => break,
+            _ => end_li += 1,
+        }
+    }
+    let mut controls = Vec::new();
+    let mut dial_rows: Vec<DialWheelRow> = Vec::new();
+    let mut separate_toggle: Option<usize> = None;
+    let mut raw_extra = Vec::new();
+    let mut has_non_dial_ctrl = false;
+    for (offset, l) in lines[(start_li + 1)..end_li].iter().enumerate() {
+        let li = start_li + 1 + offset;
+        match l {
+            Line::Row { index, .. } => {
+                if let Some(s) = rows.get(*index).and_then(|r| r.first()) {
+                    if is_custom_control_setting(s) {
+                        let sf = Surface::classify(&s.name);
+                        if sf != Surface::Dials {
+                            has_non_dial_ctrl = true;
+                            break;
+                        }
+                        controls.push(CustomControl {
+                            row_index: *index,
+                            surface: Surface::Dials,
+                            short: short_control_label(&s.name),
+                        });
+                        let (dial_label, is_other) = parse_dial_slot(&s.name);
+                        if let Some(existing) = dial_rows.iter_mut().find(|r| r.dial_label.eq_ignore_ascii_case(&dial_label)) {
+                            if is_other {
+                                if existing.other_row_index.is_none() {
+                                    existing.other_row_index = Some(*index);
+                                }
+                            } else if existing.m_row_index.is_none() {
+                                existing.m_row_index = Some(*index);
+                            }
+                        } else {
+                            dial_rows.push(DialWheelRow {
+                                dial_label,
+                                m_row_index: (!is_other).then_some(*index),
+                                other_row_index: is_other.then_some(*index),
+                            });
+                        }
+                        continue;
+                    }
+                    if s.values.len() == 2 && s.name.to_ascii_lowercase().contains("separate m mode") && separate_toggle.is_none() {
+                        separate_toggle = Some(*index);
+                        continue;
+                    }
+                }
+                raw_extra.push(li);
+            }
+            Line::Heading { .. } | Line::NoRecord { .. } | Line::Screen { .. } => raw_extra.push(li),
+            _ => {}
+        }
+    }
+    if has_non_dial_ctrl || controls.len() < 4 || dial_rows.len() < 2 {
+        return None;
+    }
+    let has_other_col = dial_rows.iter().any(|r| r.other_row_index.is_some());
+    let mode_label = mode_label_from_heading(head_label, controls.first().map(|c| c.row_index), rows);
+    let extra_lines = filter_nonempty_extra_lines(lines, &raw_extra);
+    Some((end_li, DialWheelPanel {
+        mode_label,
+        separate_toggle,
+        rows: dial_rows,
+        has_other_col,
+        controls,
+        extra_lines,
+    }))
+}
+
+/// Detect `>= 6` button/dial assignment rows under heading `lines[start_li]` (excluding Fn Menu grids, My Dial, and dial-only sections).
 pub(crate) fn custom_key_panel(lines: &[Line], rows: &[Vec<Setting>], start_li: usize) -> Option<(usize, CustomKeyPanel)> {
     let Line::Heading { depth: head_depth, .. } = lines.get(start_li)? else {
         return None;
     };
+    if dial_wheel_panel(lines, rows, start_li).is_some() || my_dial_grid(lines, rows, start_li).is_some() {
+        return None;
+    }
     let mut end_li = start_li + 1;
     while end_li < lines.len() {
         match &lines[end_li] {
@@ -250,6 +501,7 @@ pub(crate) fn custom_key_panel(lines: &[Line], rows: &[Vec<Setting>], start_li: 
     if controls.len() < 6 {
         return None;
     }
+    resolve_panel_surfaces(&mut controls, rows);
     let extra_lines = filter_nonempty_extra_lines(lines, &raw_extra);
     Some((end_li, CustomKeyPanel { controls, extra_lines }))
 }
@@ -269,8 +521,17 @@ pub(crate) struct CrossModeMatrix {
     pub(crate) diff_count: usize,
 }
 
-/// Derive a concise mode column title (`Still`, `Movie`, `Playback`, …) from a custom-key heading or its first row.
-fn custom_key_mode_label(head_label: &str, panel: &CustomKeyPanel, rows: &[Vec<Setting>]) -> String {
+/// Normalize `", movie)"` -> `")"` on control labels so Still and Movie dials align in CrossModeMatrix.
+fn normalize_cross_short(short: &str) -> String {
+    if let Some(i) = short.to_ascii_lowercase().find(", movie)") {
+        format!("{}{}", &short[..i], &short[i + ", movie".len()..])
+    } else {
+        short.to_string()
+    }
+}
+
+/// Derive a concise mode column title (`Still`, `Movie`, `Playback`, …) from a heading or its first row.
+fn mode_label_from_heading(head_label: &str, first_row_idx: Option<usize>, rows: &[Vec<Setting>]) -> String {
     if let (Some(a), Some(b)) = (head_label.rfind('('), head_label.rfind(')')) {
         if a < b {
             let inner = head_label[a + 1..b].trim();
@@ -279,13 +540,7 @@ fn custom_key_mode_label(head_label: &str, panel: &CustomKeyPanel, rows: &[Vec<S
             }
         }
     }
-    if let Some(first_name) = panel
-        .controls
-        .first()
-        .and_then(|c| rows.get(c.row_index))
-        .and_then(|r| r.first())
-        .map(|s| s.name.as_str())
-    {
+    if let Some(first_name) = first_row_idx.and_then(|i| rows.get(i)).and_then(|r| r.first()).map(|s| s.name.as_str()) {
         let prefix = first_name.split_once(": ").map_or(first_name, |(p, _)| p);
         if let (Some(a), Some(b)) = (prefix.rfind('('), prefix.rfind(')')) {
             if a < b {
@@ -299,9 +554,9 @@ fn custom_key_mode_label(head_label: &str, panel: &CustomKeyPanel, rows: &[Vec<S
     short_fn_prefix(head_label, "")
 }
 
-/// Structurally build a cross-mode button/dial matrix when a group holds `>= 2` custom-key sections.
+/// Structurally build a cross-mode button/dial matrix when a group holds `>= 2` custom-key or dial-wheel sections.
 pub(crate) fn cross_mode_matrix(app: &App, lines: &[Line], rows: &[Vec<Setting>]) -> Option<CrossModeMatrix> {
-    let mut panels: Vec<(String, CustomKeyPanel)> = Vec::new();
+    let mut panels: Vec<(String, Vec<CustomControl>)> = Vec::new();
     let mut i = 0;
     while i < lines.len() {
         if let Line::Heading { label, .. } = &lines[i] {
@@ -309,8 +564,18 @@ pub(crate) fn cross_mode_matrix(app: &App, lines: &[Line], rows: &[Vec<Setting>]
                 i = end_li;
                 continue;
             }
+            if let Some((end_li, _)) = my_dial_grid(lines, rows, i) {
+                i = end_li;
+                continue;
+            }
+            if let Some((end_li, dial)) = dial_wheel_panel(lines, rows, i) {
+                panels.push((dial.mode_label, dial.controls));
+                i = end_li;
+                continue;
+            }
             if let Some((end_li, panel)) = custom_key_panel(lines, rows, i) {
-                panels.push((custom_key_mode_label(label, &panel, rows), panel));
+                let m = mode_label_from_heading(label, panel.controls.first().map(|c| c.row_index), rows);
+                panels.push((m, panel.controls));
                 i = end_li;
                 continue;
             }
@@ -323,14 +588,15 @@ pub(crate) fn cross_mode_matrix(app: &App, lines: &[Line], rows: &[Vec<Setting>]
     let n_modes = panels.len();
     let modes: Vec<String> = panels.iter().map(|(m, _)| m.clone()).collect();
     let mut cross_rows: Vec<CrossModeRow> = Vec::new();
-    for (mi, (_, panel)) in panels.iter().enumerate() {
-        for ctrl in &panel.controls {
-            let key = ctrl.short.to_ascii_lowercase();
+    for (mi, (_, ctrls)) in panels.iter().enumerate() {
+        for ctrl in ctrls {
+            let short = normalize_cross_short(&ctrl.short);
+            let key = short.to_ascii_lowercase();
             let pos = if let Some(p) = cross_rows.iter().position(|r| r.short.to_ascii_lowercase() == key && r.surface == ctrl.surface) {
                 p
             } else {
                 cross_rows.push(CrossModeRow {
-                    short: ctrl.short.clone(),
+                    short,
                     surface: ctrl.surface,
                     cells: vec![None; n_modes],
                     differs: false,
@@ -478,6 +744,59 @@ impl App {
         offered_count >= 25 && s.option_tree().is_none() && !crate::pages::detail::is_ordered_scale(s)
     }
 
+    /// Shared collapsible heading renderer with optional right-aligned summary badge. Returns `true` when open.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn menu_collapsible_heading_with_summary_ui(
+        &self,
+        ui: &mut egui::Ui,
+        label: &str,
+        summary: Option<(&str, bool)>,
+        depth: usize,
+        path: &[String],
+        at: &[i64],
+        tab: &str,
+        gname: &str,
+        moved: bool,
+        fold: &mut Option<Vec<String>>,
+    ) -> bool {
+        let id = menu_rows::fold_id(path, at);
+        let closed = self.folded.contains(&Self::fold_key(tab, gname, &id));
+        ui.horizontal_wrapped(|ui| {
+            ui.add_space(14.0 * depth as f32);
+            let head = RichText::new(format!("{} {label}", if closed { "⏵" } else { "⏷" })).strong();
+            let chosen = self.item_head.as_ref() == Some(&id);
+            let head = if chosen { head.background_color(ui.visuals().selection.bg_fill) } else { head };
+            let r = ui.add(egui::Label::new(head).sense(egui::Sense::click()))
+                .on_hover_text(if closed {
+                    "A row of the camera's menu that holds the settings under it: click to show them"
+                } else {
+                    "A row of the camera's menu that holds the settings under it: click to fold them"
+                });
+            if r.clicked() {
+                *fold = Some(id.clone());
+            }
+            if let Some((text, accent)) = summary {
+                let c = if accent { ui.visuals().selection.stroke.color } else { tone::weak(ui.visuals()) };
+                let mut rt = RichText::new(text).small().color(c);
+                if accent {
+                    rt = rt.strong();
+                }
+                let small_font = egui::TextStyle::Small.resolve(ui.style());
+                let text_w = ui.fonts(|f| f.layout_no_wrap(text.to_string(), small_font, Color32::WHITE).size().x);
+                let wrap_mode = if text_w <= (ui.max_rect().width() - 8.0).max(0.0) {
+                    egui::TextWrapMode::Extend
+                } else {
+                    egui::TextWrapMode::Truncate
+                };
+                ui.add(egui::Label::new(rt).wrap_mode(wrap_mode)).on_hover_text(text);
+            }
+            if chosen && moved {
+                r.scroll_to_me(None);
+            }
+        });
+        !closed
+    }
+
     /// Shared collapsible heading renderer used by specialized menu layouts (`custom_hold_matrix`, `fn_menu_grid`,
     /// `custom_key_panel`). Returns `true` when open and its contents should be rendered.
     #[allow(clippy::too_many_arguments)]
@@ -493,27 +812,7 @@ impl App {
         moved: bool,
         fold: &mut Option<Vec<String>>,
     ) -> bool {
-        let id = menu_rows::fold_id(path, at);
-        let closed = self.folded.contains(&Self::fold_key(tab, gname, &id));
-        ui.horizontal(|ui| {
-            ui.add_space(14.0 * depth as f32);
-            let head = RichText::new(format!("{} {label}", if closed { "⏵" } else { "⏷" })).strong();
-            let chosen = self.item_head.as_ref() == Some(&id);
-            let head = if chosen { head.background_color(ui.visuals().selection.bg_fill) } else { head };
-            let r = ui.add(egui::Label::new(head).sense(egui::Sense::click()))
-                .on_hover_text(if closed {
-                    "A row of the camera's menu that holds the settings under it: click to show them"
-                } else {
-                    "A row of the camera's menu that holds the settings under it: click to fold them"
-                });
-            if r.clicked() {
-                *fold = Some(id.clone());
-            }
-            if chosen && moved {
-                r.scroll_to_me(None);
-            }
-        });
-        !closed
+        self.menu_collapsible_heading_with_summary_ui(ui, label, None, depth, path, at, tab, gname, moved, fold)
     }
 
     /// Render any ungrouped lines (`extra_lines`: headings + non-control rows) below a specialized panel.
@@ -783,6 +1082,248 @@ impl App {
         ui.add_space(4.0);
     }
 
+    /// Render the camera's 4×3 My Dial grid (`Front dial`, `Rear Dial L`, `Rear Dial R`, `Control Wheel` × `My Dial 1..3`).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn menu_my_dial_grid_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        label: &str,
+        depth: usize,
+        path: &[String],
+        at: &[i64],
+        lines: &[Line],
+        grid: &MyDialGrid,
+        tab: &str,
+        gname: &str,
+        active_rows: &[Vec<Setting>],
+        current: Option<usize>,
+        moved: bool,
+        foreign: bool,
+        fold: &mut Option<Vec<String>>,
+        pick_item: &mut Option<(String, String)>,
+    ) {
+        if !self.menu_collapsible_heading_with_summary_ui(
+            ui, label, Some(("Shared across Still & Movie", false)), depth, path, at, tab, gname, moved, fold,
+        ) {
+            return;
+        }
+        let fold_id = menu_rows::fold_id(path, at);
+        let v = ui.visuals().clone();
+        let indent = 14.0 * (depth + 1) as f32;
+        let inner_w = (ui.available_width() - indent).max(200.0);
+        let dial_w = (inner_w * 0.24).clamp(80.0, 140.0);
+        let slot_w = ((inner_w - dial_w - 36.0) / 3.0).clamp(72.0, 180.0);
+        egui::Frame::new()
+            .outer_margin(egui::Margin { left: indent.round().clamp(0.0, 127.0) as i8, right: 0, top: 0, bottom: 0 })
+            .show(ui, |ui| {
+                ui.set_max_width(inner_w);
+                ui.label(RichText::new("Temporary dial assignments toggled by a custom key; shared across Still, Movie, and S&Q.").small().color(tone::weak(&v)));
+                ui.add_space(4.0);
+                egui::Grid::new(("my_dial_grid", tab, gname, &fold_id, self.target))
+                    .num_columns(4)
+                    .striped(true)
+                    .spacing([10.0, 4.0])
+                    .show(ui, |ui| {
+                        ui.label(RichText::new("Dial / Wheel").strong());
+                        for h in ["My Dial 1", "My Dial 2", "My Dial 3"] {
+                            ui.label(RichText::new(h).strong());
+                        }
+                        ui.end_row();
+                        for mr in &grid.rows {
+                            ui.horizontal(|ui| {
+                                ui.set_max_width(dial_w);
+                                ui.label(RichText::new(&mr.dial_name).strong());
+                            });
+                            for cell in mr.slots {
+                                let Some(ri) = cell else {
+                                    ui.label(RichText::new("—").color(tone::weak(&v)));
+                                    continue;
+                                };
+                                let row = &active_rows[ri];
+                                let s = &row[0];
+                                let edited = row.iter().any(|l| self.changed(l));
+                                let selected = Some(ri) == current;
+                                let val_str = self.row_value(s);
+                                let shown = if edited { format!("{EDIT_MARK} {val_str}") } else { val_str.clone() };
+                                let mut vt = RichText::new(shown);
+                                if edited {
+                                    vt = vt.color(tone::edit(&v)).strong();
+                                } else if foreign && !selected {
+                                    vt = vt.weak();
+                                }
+                                let resp = ui.horizontal(|ui| {
+                                    ui.set_max_width(slot_w);
+                                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                                    ui.selectable_label(selected, vt).on_hover_text(format!("{}\nCurrent: {val_str}\nClick to choose function", s.name))
+                                }).inner;
+                                if resp.clicked() {
+                                    *pick_item = Some((s.name.clone(), s.key.clone()));
+                                    self.focus = Focus::Items;
+                                    self.item_strip = None;
+                                }
+                                if selected && moved {
+                                    resp.scroll_to_me(None);
+                                }
+                            }
+                            ui.end_row();
+                        }
+                    });
+                self.menu_extra_lines_ui(ui, lines, &grid.extra_lines, tab, gname, depth + 1, active_rows, current, foreign, fold, pick_item);
+            });
+        ui.add_space(4.0);
+    }
+
+    /// Render a camera-style `Dial/Wheel` card with `[✓] Separate M mode and other modes` checkbox and M / Other grid.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn menu_dial_wheel_panel_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        label: &str,
+        depth: usize,
+        path: &[String],
+        at: &[i64],
+        lines: &[Line],
+        panel: &DialWheelPanel,
+        tab: &str,
+        gname: &str,
+        active_rows: &[Vec<Setting>],
+        current: Option<usize>,
+        moved: bool,
+        editable: bool,
+        foreign: bool,
+        actions: &mut Vec<Action>,
+        fold: &mut Option<Vec<String>>,
+        pick_item: &mut Option<(String, String)>,
+    ) {
+        let active_menu = self.menu_shown();
+        let active_is_movie = active_menu.as_deref().is_some_and(|m| m.eq_ignore_ascii_case("Movie") || m.eq_ignore_ascii_case("S&Q") || m.eq_ignore_ascii_case("S&Q / Time-lapse"));
+        let panel_is_movie = panel.mode_label.eq_ignore_ascii_case("Movie");
+        let matches_active = active_menu.as_deref().is_some_and(|_| active_is_movie == panel_is_movie);
+        let summary_text = if panel_is_movie {
+            if matches_active { "Movie & S&Q (Active menu mode)" } else { "Movie & S&Q" }
+        } else if active_is_movie {
+            "Stills only (Setup lists both Still & Movie)"
+        } else {
+            "Stills"
+        };
+        if !self.menu_collapsible_heading_with_summary_ui(
+            ui, label, Some((summary_text, matches_active)), depth, path, at, tab, gname, moved, fold,
+        ) {
+            return;
+        }
+        let fold_id = menu_rows::fold_id(path, at);
+        let v = ui.visuals().clone();
+        let indent = 14.0 * (depth + 1) as f32;
+        let inner_w = (ui.available_width() - indent).max(200.0);
+        let num_cols = if panel.has_other_col { 3 } else { 2 };
+        let dial_w = (inner_w * 0.28).clamp(86.0, 150.0);
+        let col_w = ((inner_w - dial_w - 28.0) / (num_cols - 1) as f32).clamp(80.0, 210.0);
+
+        let mut separated = true;
+        egui::Frame::new()
+            .outer_margin(egui::Margin { left: indent.round().clamp(0.0, 127.0) as i8, right: 0, top: 0, bottom: 0 })
+            .show(ui, |ui| {
+                ui.set_max_width(inner_w);
+                if let Some(sep_ri) = panel.separate_toggle {
+                    let s = &active_rows[sep_ri][0];
+                    if let Some((on_v, off_v)) = crate::pages::menu_view::registered_pair(s).or_else(|| {
+                        let on = s.values.iter().find(|(_, l)| l.to_ascii_lowercase().starts_with("on")).map(|(val, _)| *val)?;
+                        let off = s.values.iter().find(|(_, l)| l.to_ascii_lowercase().starts_with("off")).map(|(val, _)| *val)?;
+                        Some((on, off))
+                    }) {
+                        let cur_v = self.doc.as_ref().and_then(|d| d.value(self.target, s.slot()));
+                        separated = cur_v == Some(on_v);
+                        let mut chk = separated;
+                        let can_toggle = editable && self.shape_ok(s) && self.locked_why(s, self.target).is_none();
+                        let edited = active_rows[sep_ri].iter().any(|l| self.changed(l));
+                        ui.horizontal_wrapped(|ui| {
+                            let lbl = if edited { format!("{EDIT_MARK} Separate M mode and other modes") } else { "Separate M mode and other modes".to_string() };
+                            let resp = ui.add_enabled(can_toggle, egui::Checkbox::new(&mut chk, lbl))
+                                .on_hover_text("When checked, dials can be customized differently in M mode vs P/A/S modes.");
+                            if resp.changed() {
+                                actions.push(Action::Set(self.target, s.slot(), if chk { on_v } else { off_v }));
+                                *pick_item = Some((s.name.clone(), s.key.clone()));
+                            }
+                            if !separated {
+                                ui.label(RichText::new("(Unchecked: Other modes follow M Mode)").small().color(tone::weak(&v)));
+                            }
+                        });
+                        ui.add_space(4.0);
+                    }
+                }
+                if panel_is_movie {
+                    ui.label(RichText::new("Movie dial slots set to \"Follow Custom\" inherit your Stills dial assignment until customized here.").small().color(tone::weak(&v)));
+                }
+                egui::Grid::new(("dial_wheel_grid", tab, gname, &fold_id, self.target))
+                    .num_columns(num_cols)
+                    .striped(true)
+                    .spacing([12.0, 4.0])
+                    .show(ui, |ui| {
+                        ui.label(RichText::new("Dial / Wheel").strong());
+                        if panel.has_other_col {
+                            ui.label(RichText::new(if panel_is_movie { "Movie / S&Q M" } else { "M Mode" }).strong());
+                            ui.label(RichText::new("Other Modes (P / A / S)").strong());
+                        } else {
+                            ui.label(RichText::new(if panel_is_movie { "Movie / S&Q Dial" } else { "Assigned Function" }).strong());
+                        }
+                        ui.end_row();
+                        let draw_cell = |app: &mut Self, ui: &mut egui::Ui, cell: Option<usize>, muted: bool, pick_item: &mut Option<(String, String)>| {
+                            let Some(ri) = cell else {
+                                ui.label(RichText::new("—").color(tone::weak(&v)));
+                                return;
+                            };
+                            let row = &active_rows[ri];
+                            let s = &row[0];
+                            let edited = row.iter().any(|l| app.changed(l));
+                            let selected = Some(ri) == current;
+                            let val_str = app.row_value(s);
+                            let mut disp = val_str.clone();
+                            if panel_is_movie && val_str.eq_ignore_ascii_case("Follow Custom") {
+                                disp = "Follow Custom (uses Stills)".to_string();
+                            }
+                            let shown = if edited { format!("{EDIT_MARK} {disp}") } else { disp };
+                            let mut vt = RichText::new(shown);
+                            if edited {
+                                vt = vt.color(tone::edit(&v)).strong();
+                            } else if (foreign || muted) && !selected {
+                                vt = vt.weak();
+                            }
+                            let hover = if muted {
+                                format!("{}\nCurrent: {val_str}\nUnchecked \"Separate M mode\": camera uses M Mode setting. Click to view/edit anyway.", s.name)
+                            } else {
+                                format!("{}\nCurrent: {val_str}\nClick to choose function", s.name)
+                            };
+                            let resp = ui.horizontal(|ui| {
+                                ui.set_max_width(col_w);
+                                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                                ui.selectable_label(selected, vt).on_hover_text(hover)
+                            }).inner;
+                            if resp.clicked() {
+                                *pick_item = Some((s.name.clone(), s.key.clone()));
+                                app.focus = Focus::Items;
+                                app.item_strip = None;
+                            }
+                            if selected && moved {
+                                resp.scroll_to_me(None);
+                            }
+                        };
+                        for dr in &panel.rows {
+                            ui.horizontal(|ui| {
+                                ui.set_max_width(dial_w);
+                                ui.label(RichText::new(&dr.dial_label).strong());
+                            });
+                            draw_cell(self, ui, dr.m_row_index, false, pick_item);
+                            if panel.has_other_col {
+                                draw_cell(self, ui, dr.other_row_index, !separated, pick_item);
+                            }
+                            ui.end_row();
+                        }
+                    });
+                self.menu_extra_lines_ui(ui, lines, &panel.extra_lines, tab, gname, depth + 1, active_rows, current, foreign, fold, pick_item);
+            });
+        ui.add_space(4.0);
+    }
+
     /// Surface filter pills + width-bounded 2-column control list for Custom Key / Dial sections.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn menu_custom_key_panel_ui(
@@ -896,7 +1437,7 @@ impl App {
                             } else if foreign && !selected {
                                 name_rt = name_rt.weak();
                             }
-                            let r1 = ui.scope(|ui| {
+                            let r1 = ui.horizontal(|ui| {
                                 ui.set_max_width(col1_w);
                                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                                 ui.selectable_label(selected, name_rt)
@@ -909,7 +1450,7 @@ impl App {
                             } else if foreign && !selected {
                                 val_rt = val_rt.weak();
                             }
-                            let r2 = ui.scope(|ui| {
+                            let r2 = ui.horizontal(|ui| {
                                 ui.set_max_width(col2_w);
                                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                                 ui.selectable_label(selected, val_rt)
@@ -1042,7 +1583,7 @@ impl App {
                 }
                 ui.end_row();
                 for row in visible {
-                    ui.scope(|ui| {
+                    ui.horizontal(|ui| {
                         ui.set_max_width(ctrl_w);
                         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                         let mut rt = RichText::new(&row.short);
@@ -1069,7 +1610,7 @@ impl App {
                         } else if row.differs {
                             vt = vt.color(tone::differs_ink(&v));
                         }
-                        let resp = ui.scope(|ui| {
+                        let resp = ui.horizontal(|ui| {
                             ui.set_max_width(col_w);
                             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                             ui.selectable_label(selected, vt)
@@ -1123,14 +1664,41 @@ mod tests {
         assert_eq!(pb_grid.1.groups.len(), 1);
         assert!(pb_grid.1.groups[0].upper.iter().all(Option::is_some));
 
+        let key_panels: Vec<_> = key_panels;
         assert_eq!(key_panels.len(), 3, "Still, Movie, and Playback Custom Key sections");
         let still_keys = key_panels.iter().find(|(lbl, _)| lbl.contains("Still")).unwrap();
         assert_eq!(still_keys.1.controls.len(), 14);
         assert!(still_keys.1.controls.iter().any(|c| c.surface == Surface::Top));
         assert!(still_keys.1.controls.iter().any(|c| c.surface == Surface::Rear));
         assert!(still_keys.1.controls.iter().any(|c| c.surface == Surface::DPad));
+        assert!(still_keys.1.controls.iter().any(|c| c.surface == Surface::Front));
         assert!(still_keys.1.controls.iter().any(|c| c.surface == Surface::Lens));
-        assert!(!still_keys.1.extra_lines.is_empty(), "Separate M mode toggle preserved in extra_lines");
+
+        let pb_keys = key_panels.iter().find(|(lbl, _)| lbl.contains("Setting")).unwrap();
+        let pb_shorts: Vec<&str> = pb_keys.1.controls.iter().map(|c| c.short.as_str()).collect();
+        assert_eq!(pb_shorts, ["AEL", "AF-ON", "MOVIE", "C3", "Fn", "C4", "C1", "C2", "C5"], "Playback Custom Key Setting matches camera Rear/Top/Front order");
+
+        // Dial Customize holds 4x2 Still/Movie DialWheelPanel (with Separate M mode toggle) + 4x3 MyDialGrid
+        let dial_rows = app.tab_groups("Setup").into_iter().find(|(g, _, _)| g == "Dial Customize").unwrap().2;
+        let dial_lines = app.group_lines(&dial_rows);
+        let mut dial_panels = Vec::new();
+        let mut my_dial = None;
+        for (li, l) in dial_lines.iter().enumerate() {
+            if let Line::Heading { label, .. } = l {
+                if let Some((_, dw)) = dial_wheel_panel(&dial_lines, &dial_rows, li) {
+                    dial_panels.push((label.clone(), dw));
+                } else if let Some((_, md)) = my_dial_grid(&dial_lines, &dial_rows, li) {
+                    my_dial = Some(md);
+                }
+            }
+        }
+        assert_eq!(dial_panels.len(), 2, "Still and Movie Dial/Wheel sections in Dial Customize");
+        assert!(dial_panels.iter().all(|(_, p)| p.rows.len() == 4 && p.separate_toggle.is_some() && p.has_other_col));
+        let md = my_dial.expect("My Dial Settings 4x3 grid");
+        assert_eq!(md.rows.len(), 4);
+        let dial_cross = cross_mode_matrix(&app, &dial_lines, &dial_rows).expect("Dial Customize cross-mode matrix");
+        assert_eq!(dial_cross.modes, vec!["Still", "Movie"]);
+        assert_eq!(dial_cross.rows.len(), 8, "Still & Movie dials align 1-to-1 without My Dial pollution");
 
         // Categorized function picker covers Custom Button and Fn Menu options cleanly
         let custom5 = &rows[still_keys.1.controls[0].row_index][0];

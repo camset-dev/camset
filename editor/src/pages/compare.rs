@@ -1047,15 +1047,82 @@ impl App {
         }
     }
 
-    /// Numeric range offered for editing `s`: the setting's own `range`, or when `Expert mode + Allow raw edits` is on
-    /// and it is a mapped scalar with fewer than two named options, its record's integer bounds (`Setting::raw_bounds`).
-    pub(crate) fn edit_range(&self, s: &Setting) -> Option<(i64, i64)> {
+    /// Compute dynamic coordinate bounds from `Setting::frame` (`inside` + box size + aspect picture) in `doc[section]`.
+    pub(crate) fn frame_bounds_in(&self, doc: &Doc, section: usize, s: &Setting) -> Option<(i64, i64)> {
+        let f = s.frame.as_ref()?;
+        let mode_str = self.section_mode(&doc.edited, section);
+        let held_by = f.by.as_deref()
+            .and_then(|k| self.index_of_key(k))
+            .and_then(|i| doc.value(section, self.schema.settings[i].slot()));
+        let picks = f.picks(mode_str.as_deref(), held_by)?;
+        let by_val = picks.0;
+        let fa_label: Option<String> = self.schema.settings.iter().find(|x| {
+            crate::menu_rows::is_own(x)
+                && x.row.as_slice() == ["Focus Area"]
+                && ((section > 0 && (x.area == "set" || x.in_sets)) || (section == 0 && x.area == "global"))
+        }).or_else(|| {
+            self.schema.settings.iter().find(|x| crate::menu_rows::is_own(x) && x.row.as_slice() == ["Focus Area"])
+        }).and_then(|fa| doc.value(section, fa.slot()).and_then(|v| fa.label_for(v)).map(str::to_string));
+
+        let eval_lim = |l: &camset_editor::schema::FrameLimit| -> Option<(i64, i64)> {
+            if let Some((lo, hi)) = l.range {
+                if !l.when.is_empty() && !by_val.is_some_and(|v| l.when.contains(&v)) {
+                    return None;
+                }
+                return (lo <= hi).then_some((lo, hi));
+            }
+            let size_k = l.size.as_deref()?;
+            let size_s = &self.schema.settings[self.index_of_key(size_k)?];
+            let size_v = doc.value(section, size_s.slot())?;
+            l.box_limits(size_v, by_val)
+        };
+
+        let mut matching_area: Vec<(i64, i64)> = Vec::new();
+        let mut all_valid: Vec<(i64, i64)> = Vec::new();
+        for l in &f.limits {
+            if let Some(span) = eval_lim(l) {
+                if span.0 <= span.1 {
+                    if fa_label.as_deref().is_some_and(|fa| l.areas.iter().any(|a| a == fa)) {
+                        matching_area.push(span);
+                    }
+                    all_valid.push(span);
+                }
+            }
+        }
+        let pool = if !matching_area.is_empty() { &matching_area } else { &all_valid };
+        if pool.is_empty() {
+            return None;
+        }
+        let lo = pool.iter().map(|x| x.0).min()?;
+        let hi = pool.iter().map(|x| x.1).max()?;
+        let clamped = if let Some((slo, shi)) = s.range {
+            (lo.max(slo), hi.min(shi))
+        } else {
+            (lo, hi)
+        };
+        (clamped.0 <= clamped.1).then_some(clamped)
+    }
+
+    /// Numeric range offered for editing `s` in `(src, section)`: `s.range`, dynamic `Setting::frame` bounds,
+    /// or `Expert mode + Allow raw edits` integer bounds (`Setting::raw_bounds`).
+    pub(crate) fn edit_range_for(&self, src: Src, section: usize, s: &Setting) -> Option<(i64, i64)> {
         if s.prefers_named_values() {
             return None;
         }
         s.range
+            .or_else(|| self.doc_for(src).and_then(|d| self.frame_bounds_in(d, section, s)))
             .or_else(|| (s.values.len() < 2 && self.prefs.expert && self.allow_raw_edits).then(|| s.raw_bounds()).flatten())
             .filter(|(lo, hi)| lo <= hi)
+    }
+
+    /// Numeric range offered for editing `s` in `section` of file A.
+    pub(crate) fn edit_range_in(&self, section: usize, s: &Setting) -> Option<(i64, i64)> {
+        self.edit_range_for(Src::A, section, s)
+    }
+
+    /// Numeric range offered for editing `s` in the active target set (`self.target`).
+    pub(crate) fn edit_range(&self, s: &Setting) -> Option<(i64, i64)> {
+        self.edit_range_for(Src::A, self.target, s)
     }
 
     /// Whether a compare cell takes a value in place (Compare's picker, `compare_picker`, and the page's): a column of
@@ -1073,7 +1140,7 @@ impl App {
         if s.text.is_some() {
             return doc.edited.sections.get(c.section).and_then(|sec| sec.get(s.id)).is_some();
         }
-        s.scalar && doc.value(c.section, s.slot()).is_some() && (self.edit_range(s).is_some() || s.values.len() >= 2)
+        s.scalar && doc.value(c.section, s.slot()).is_some() && (self.edit_range_for(c.src, c.section, s).is_some() || s.values.len() >= 2)
     }
 
     /// Where a value can be copied: the editable columns (of A or B) that the compare shows, in the order shown,
