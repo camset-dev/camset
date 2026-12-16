@@ -36,6 +36,7 @@ import viewer_public as vp
 A1 = "ILCE-1M2_fw4.00"          # the definition's camera (editor/definitions/ILCE-1M2_fw4.00.json)
 IN_CI = os.environ.get("CI") == "true"
 needs_node = pytest.mark.skipif(not IN_CI and shutil.which("node") is None, reason="node is not installed")
+MAPPER_EVIDENCE_DIR = definitions.EVIDENCE_DIR
 # the placement rests on the proofs' rows (proved.menu), evidence in the mapper's private/evidence/ (camkit.definitions)
 # and the menu tree they hang on, the mapper's own, private whole (camkit.datafiles)
 needs_evidence = pytest.mark.skipif(not definitions.evidence_path(definitions.path(paths.A1II)).exists()
@@ -735,6 +736,8 @@ def test_the_page_carries_help_my_menu_and_main_with_their_frames(clone, monkeyp
     computer): a setting's help (the private file's, made up here) links the guide it was read from,
     an option's too, a row no setting belongs to gets its own guide, My Menu's read-back and each mode's Main page
     their frames; --pack carries every one of them."""
+    monkeypatch.setattr(definitions, "EVIDENCE_DIR", MAPPER_EVIDENCE_DIR)
+    monkeypatch.setenv("CAMSET_EVIDENCE_DIR", str(MAPPER_EVIDENCE_DIR))
     (clone / "schema.json").write_text(json.dumps(definitions.load(A1)), encoding="utf-8")
     doc = json.loads((clone / "schema.json").read_text(encoding="utf-8"))
     for x in doc["settings"]:          # the definition's own words out: the made-up help files below are the only help
