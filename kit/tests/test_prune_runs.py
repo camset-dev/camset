@@ -1,5 +1,6 @@
 """Tests for kit/tools/prune_runs.py."""
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -142,11 +143,12 @@ def test_cli_preserves_multiple_camera_flags_across_camkit_import(tmp_path):
     """Repeatable `--camera` flags on CLI must survive camkit's import-time argv stripping."""
     script = definitions.ROOT / "kit" / "tools" / "prune_runs.py"
     r = subprocess.run(
-        [sys.executable, str(script), "--camera", "ILCE-7M5_fw2.00", "--camera", "ILCE-1M2_fw4.00"],
+        [sys.executable, "-X", "utf8", str(script), "--camera", "ILCE-7M5_fw2.00", "--camera", "ILCE-1M2_fw4.00"],
         cwd=tmp_path,
-        env={"PATH": "", "CAMSET_RUNS": str(tmp_path / "empty_runs")},
+        env={**os.environ, "PYTHONUTF8": "1", "CAMSET_RUNS": str(tmp_path / "empty_runs")},
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=30,
     )
     assert r.returncode != 0
