@@ -2351,10 +2351,14 @@ mod sdk_setup_tests {
         write_embedded_sources(&base).unwrap();
         assert!(!managed_probe_outdated(&dir));
 
-        // CRLF line endings (e.g. Windows checkouts) match LF embedded content.
+        // Both LF and CRLF line endings match embedded content regardless of host checkout line endings.
         let probe_cpp = base.join("probe").join("camset_probe.cpp");
         let orig = std::fs::read_to_string(&probe_cpp).unwrap();
-        std::fs::write(&probe_cpp, orig.replace('\n', "\r\n")).unwrap();
+        let lf = orig.replace("\r\n", "\n");
+        let crlf = lf.replace('\n', "\r\n");
+        std::fs::write(&probe_cpp, &lf).unwrap();
+        assert!(!managed_probe_outdated(&dir));
+        std::fs::write(&probe_cpp, &crlf).unwrap();
         assert!(!managed_probe_outdated(&dir));
 
         // Modified or missing embedded source marks the managed build outdated.
