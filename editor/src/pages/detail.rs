@@ -3126,7 +3126,17 @@ impl App {
             if x.row.first().map(String::as_str) != Some(row_label) || !kept_in(x, target) {
                 continue;
             }
-            if !include_expert && (x.expert || x.name.contains("Contrast-detect") || x.name.contains("Contrast Detect")) {
+            if !include_expert && (x.expert || x.values.len() < 2) {
+                continue;
+            }
+            if !include_expert && row_label == "Focus Area" && (x.name.contains("Contrast-detect") || x.name.contains("Contrast Detect")) {
+                continue;
+            }
+            if !include_expert
+                && row_label == "AF Area Registration"
+                && x.name.ends_with(" SET")
+                && (x.name.contains("Flexible Spot") || x.name.contains("Custom") || x.name.contains("Tracking AF"))
+            {
                 continue;
             }
             let Some((base, col)) = focus_orientation_slot(&x.name) else { continue };
@@ -3140,7 +3150,78 @@ impl App {
                 rows.push((base, cols));
             }
         }
+        if row_label == "Focus Area" && !rows.iter().any(|(b, _)| b == "Focus Area") {
+            let mut cands: Vec<&Setting> = self.schema.settings.iter()
+                .filter(|x| {
+                    x.row.first().map(String::as_str) == Some("Focus Area")
+                        && kept_in(x, target)
+                        && !x.expert
+                        && x.copy_of.is_none()
+                        && x.copies.len() == 2
+                        && x.values.len() >= 14
+                        && x.name.starts_with("Focus Area")
+                })
+                .collect();
+            cands.sort_by_key(|x| x.id);
+            for w in cands.windows(3) {
+                if w[1].id.saturating_sub(w[0].id) == w[2].id.saturating_sub(w[1].id)
+                    && w[0].values.len() == w[1].values.len()
+                    && w[1].values.len() == w[2].values.len()
+                {
+                    rows.insert(0, ("Focus Area".to_string(), [Some(w[0]), Some(w[2]), Some(w[1])]));
+                    break;
+                }
+            }
+        }
+        if row_label == "AF Area Registration" && rows.is_empty() {
+            let mut cands: Vec<&Setting> = self.schema.settings.iter()
+                .filter(|x| {
+                    x.row.is_empty()
+                        && kept_in(x, target)
+                        && !x.expert
+                        && x.name.starts_with("AF Area Registration")
+                        && x.values.len() >= 3
+                })
+                .collect();
+            cands.sort_by_key(|x| x.id);
+            let mut i = 0;
+            while i + 2 < cands.len() {
+                let (s0, s1, s2) = (cands[i], cands[i + 1], cands[i + 2]);
+                let nv = s0.values.len();
+                if s1.id.saturating_sub(s0.id) == s2.id.saturating_sub(s1.id)
+                    && nv == s1.values.len()
+                    && nv == s2.values.len()
+                {
+                    let first_lbl = s0.values.first().map(|(_, l)| l.as_str()).unwrap_or("");
+                    let lbl = if first_lbl.starts_with("Tracking") {
+                        "Registered AF area: Tracking start area"
+                    } else if nv <= 10 {
+                        "Registered AF area: Kind"
+                    } else {
+                        "Registered AF area: Area"
+                    };
+                    if !rows.iter().any(|(b, _)| b == lbl) {
+                        rows.push((lbl.to_string(), [Some(s0), Some(s2), Some(s1)]));
+                    }
+                    i += 3;
+                } else {
+                    i += 1;
+                }
+            }
+        }
         rows.retain(|(_, cols)| cols.iter().filter(|c| c.is_some()).count() >= 2);
+        if row_label == "AF Area Registration" {
+            let rank = |b: &str| match b {
+                "Registered AF area: Kind" => 0,
+                "Registered AF area: Area" => 1,
+                "Registered AF area: Spot Size" => 2,
+                "Registered AF area: Custom Area" => 3,
+                "Registered AF area: Zone Position" => 4,
+                "Registered AF area: Tracking start area" => 5,
+                _ => 6,
+            };
+            rows.sort_by_key(|(b, _)| rank(b.as_str()));
+        }
         rows
     }
 
@@ -3880,14 +3961,42 @@ pub(crate) fn focus_orientation_slot(name: &str) -> Option<(String, usize)> {
         (" (vertical, orientation 1)", "", 1usize),
         (" (vertical, orientation 2)", "", 2usize),
         (" (horizontal)", "", 0usize),
+        (" 270 Degrees SET", " SET", 1usize),
+        (" 90 Degrees SET", " SET", 2usize),
+        (" 0 Degrees SET", " SET", 0usize),
+        (" 270 Degrees (stills)", " (stills)", 1usize),
+        (" 90 Degrees (stills)", " (stills)", 2usize),
+        (" 0 Degrees (stills)", " (stills)", 0usize),
+        (" 270 Degrees (movie)", " (movie)", 1usize),
+        (" 90 Degrees (movie)", " (movie)", 2usize),
+        (" 0 Degrees (movie)", " (movie)", 0usize),
+        (" 270 Degrees", "", 1usize),
+        (" 90 Degrees", "", 2usize),
+        (" 0 Degrees", "", 0usize),
     ] {
         if let Some(stem) = name.strip_suffix(pat) {
             let clean_stem = match format!("{stem}{rep}").as_str() {
                 "Focus Area memory" => "Focus Area".to_string(),
                 "Spot size memory" => "Spot Size".to_string(),
                 "Tracking start area memory" | "Tracking focus area" => "Tracking Start Area".to_string(),
-                "Registered AF area: kind" => "Registered AF area: Kind".to_string(),
-                "Registered AF area: area" => "Registered AF area: Area".to_string(),
+                "Autofocus Area Zone" => "Zone Position".to_string(),
+                "Registered AF area: kind" | "Registration Autofocus Area Contrast Detect AF" => {
+                    "Registered AF area: Kind".to_string()
+                }
+                "Registered AF area: area" | "Registration Autofocus Area Contrast Detect AF SET" => {
+                    "Registered AF area: Area".to_string()
+                }
+                "Registration Autofocus Area Contrast Detect AF Flexible Spot" => {
+                    "Registered AF area: Spot Size".to_string()
+                }
+                "Registration Autofocus Area Contrast Detect AF Custom" => {
+                    "Registered AF area: Custom Area".to_string()
+                }
+                "Registered AF area: Tracking start area"
+                | "Registration Autofocus Area Contrast Detect AF Tracking AF" => {
+                    "Registered AF area: Tracking start area".to_string()
+                }
+                "Registration Autofocus Area Zone" => "Registered AF area: Zone Position".to_string(),
                 other => other.to_string(),
             };
             return Some((clean_stem, col));

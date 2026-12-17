@@ -105,3 +105,37 @@ def test_a1_ii_reported_ux_and_mapping_fixes_hold():
     assert sc and sc.get("path") == ["Anti-dust Function", "Sensor Cleaning"]
     assert ("Setup", "Setup Option", "Version") in menu_entries
     assert ("Setup", "Setup Option", "Display Serial Number") in menu_entries
+
+
+@pytest.mark.parametrize("def_path", ALL_DEFS, ids=[p.stem for p in ALL_DEFS])
+def test_fleet_wide_layout_and_ux_invariants(def_path: Path):
+    """Enforce Decision 29 cross-definition invariants:
+    - Zero settings stranded under 'Manage Licenses'
+    - Dial Customize group always populated across all 16 bodies
+    - Zero split submenus (same row[0] appearing non-contiguously under the same tab+group)
+    - Verified & partly-verified Focus Area screens carry complete pane annotations."""
+    doc = definitions.load_public(def_path.stem)
+    settings = doc.get("settings") or []
+    assert not any(s.get("group") == "Manage Licenses" for s in settings), f"{def_path.stem}: Manage Licenses not rehomed"
+    assert any(s.get("group") == "Dial Customize" for s in settings), f"{def_path.stem}: empty Dial Customize group"
+
+    by_tg: dict[tuple[str, str], list[str]] = {}
+    for s in sorted(settings, key=lambda x: x.get("order", 9999)):
+        row = s.get("row") or []
+        grp = s.get("group") or ""
+        if len(row) >= 2 and grp:
+            by_tg.setdefault((s.get("tab") or "", grp), []).append(row[0])
+    for tg, heads in by_tg.items():
+        seen: set[str] = set()
+        prev: str | None = None
+        for h in heads:
+            assert not (h != prev and h in seen), f"{def_path.stem} {tg}: split submenu {h!r}"
+            seen.add(h)
+            prev = h
+
+    fa_screens = [s for s in settings if s.get("row") == ["Focus Area"] and s.get("screen")]
+    assert len(fa_screens) == 1, f"{def_path.stem}: expected 1 Focus Area screen master, got {len(fa_screens)}"
+    if def_path.stem in {"ILCE-1M2_fw4.00", "ILCE-7M5_fw2.00", "ILCE-7RM5_fw4.00"}:
+        panes = [s for s in settings if (s.get("row") or [])[:1] == ["Focus Area"] and "pane" in s]
+        want_min = 40 if def_path.stem == "ILCE-7RM5_fw4.00" else 36
+        assert len(panes) >= want_min, f"{def_path.stem}: expected >= {want_min} Focus Area panes, got {len(panes)}"

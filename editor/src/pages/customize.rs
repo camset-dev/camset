@@ -127,11 +127,44 @@ pub(crate) fn short_control_label(name: &str) -> String {
     trimmed.to_string()
 }
 
-/// Parse an Fn Menu slot name (`"<prefix>: Upper 1"` .. `"<prefix>: Lower 6"`), returning `(prefix, is_lower, slot_0..6)`.
+/// Parse an Fn Menu slot name (`"<prefix>: Upper 1"` .. `"<prefix>: Lower 6"` or
+/// `"Fn Menu Settings / Still Upper / 1"`), returning `(prefix, is_lower, slot_0..6)`.
 pub(crate) fn parse_fn_slot(name: &str, fallback_prefix: &str) -> Option<(String, bool, usize)> {
-    let (prefix, tail) = match name.split_once(": ") {
+    let trimmed = name.trim();
+    if !trimmed.contains(": ") && trimmed.contains(" / ") {
+        let parts: Vec<&str> = trimmed.split(" / ").map(str::trim).collect();
+        if parts.len() == 3 {
+            let num: usize = parts[2].parse().ok()?;
+            if (1..=6).contains(&num) {
+                let mid = parts[1];
+                let mid_low = mid.to_ascii_lowercase();
+                let (is_lower, mode_len) = if mid_low == "upper" {
+                    (false, 0)
+                } else if mid_low.ends_with(" upper") {
+                    (false, mid.len() - " upper".len())
+                } else if mid_low == "lower" {
+                    (true, 0)
+                } else if mid_low.ends_with(" lower") {
+                    (true, mid.len() - " lower".len())
+                } else {
+                    return None;
+                };
+                let mode_pfx = mid[..mode_len].trim();
+                let pfx = if !mode_pfx.is_empty() {
+                    mode_pfx
+                } else if !parts[0].is_empty() {
+                    parts[0]
+                } else {
+                    fallback_prefix.trim()
+                };
+                return Some((pfx.to_string(), is_lower, num - 1));
+            }
+        }
+        return None;
+    }
+    let (prefix, tail) = match trimmed.split_once(": ") {
         Some((p, t)) => (p.trim(), t.trim()),
-        None => (fallback_prefix.trim(), name.trim()),
+        None => (fallback_prefix.trim(), trimmed),
     };
     let low = tail.to_ascii_lowercase();
     let (is_lower, rest) = if let Some(r) = low.strip_prefix("upper ") {
@@ -246,16 +279,65 @@ pub(crate) struct CustomKeyPanel {
     pub(crate) extra_lines: Vec<usize>,
 }
 
+fn is_custom_key_or_dial_heading(head_label: &str) -> bool {
+    let low = head_label.to_ascii_lowercase();
+    if low.contains("my dial") || low.contains("fn menu") || low.contains("function menu") {
+        return false;
+    }
+    if ["dial setup", "wheel setup", "wheel lock", "dial lock", "ev comp", "av/tv", "z. speed", "zoom speed", "rating set"]
+        .iter()
+        .any(|k| low.contains(k))
+    {
+        return false;
+    }
+    low.contains("custom key") || (low.contains("dial") && low.contains("set"))
+}
+
+fn has_physical_control_noun(name: &str) -> bool {
+    let low = name.to_ascii_lowercase();
+    if low.starts_with("my dial") || low.contains("separate m mode") {
+        return false;
+    }
+    if ["dial setup", "wheel setup", "wheel lock", "dial lock", "ev comp", "av/tv"]
+        .iter()
+        .any(|k| low.contains(k))
+    {
+        return false;
+    }
+    if low.starts_with("custom key") {
+        return true;
+    }
+    let tail = low.split_once(": ").map_or(low.as_str(), |(_, r)| r);
+    [
+        "button", " btn", "dial", "wheel", "ring", "joystick", "multi-slc",
+        "af-on", "ael", "shutter", "c1", "c2", "c3", "c4", "c5", "c6", "c7",
+    ]
+    .iter()
+    .any(|w| tail.contains(w))
+}
+
 /// Whether `s` behaves like a custom key / dial assignment row rather than a boolean toggle, scale, or My Dial slot.
 pub(crate) fn is_custom_control_setting(s: &Setting) -> bool {
+    is_custom_control_in_context(s, false)
+}
+
+fn is_custom_control_in_context(s: &Setting, under_ck_heading: bool) -> bool {
     let low = s.name.to_ascii_lowercase();
     if low.starts_with("my dial") || s.option_tree().is_some() || crate::pages::detail::is_ordered_scale(s) {
         return false;
     }
-    if s.values.len() >= 25 {
+    if !has_physical_control_noun(&s.name) {
+        return false;
+    }
+    let n = s.values.len();
+    let is_dial = low.contains("dial") || low.contains("wheel");
+    if n >= 15 {
         return true;
     }
-    s.values.len() >= 10 && (low.contains("dial") || low.contains("wheel"))
+    if n >= 10 && (is_dial || under_ck_heading) {
+        return true;
+    }
+    under_ck_heading && n == 0 && s.scalar && s.proved.as_ref().is_some_and(|p| p.sampled.is_some())
 }
 
 /// Parse `"My Dial {1..3}: {Dial Name}"` or `"My Dial Settings / {Dial Name} / {1..3}"`.
@@ -384,6 +466,9 @@ pub(crate) fn dial_wheel_panel(lines: &[Line], rows: &[Vec<Setting>], start_li: 
     let Line::Heading { depth: head_depth, label: head_label, .. } = lines.get(start_li)? else {
         return None;
     };
+    if !is_custom_key_or_dial_heading(head_label) {
+        return None;
+    }
     let mut end_li = start_li + 1;
     while end_li < lines.len() {
         match &lines[end_li] {
@@ -403,7 +488,7 @@ pub(crate) fn dial_wheel_panel(lines: &[Line], rows: &[Vec<Setting>], start_li: 
         match l {
             Line::Row { index, .. } => {
                 if let Some(s) = rows.get(*index).and_then(|r| r.first()) {
-                    if is_custom_control_setting(s) {
+                    if is_custom_control_in_context(s, true) {
                         let sf = Surface::classify(&s.name);
                         if sf != Surface::Dials {
                             has_non_dial_ctrl = true;
@@ -443,7 +528,8 @@ pub(crate) fn dial_wheel_panel(lines: &[Line], rows: &[Vec<Setting>], start_li: 
             _ => {}
         }
     }
-    if has_non_dial_ctrl || controls.len() < 4 || dial_rows.len() < 2 {
+    let has_rich = controls.iter().any(|c| rows[c.row_index][0].values.len() >= 10);
+    if has_non_dial_ctrl || !has_rich || controls.len() < 4 || dial_rows.len() < 2 {
         return None;
     }
     let has_other_col = dial_rows.iter().any(|r| r.other_row_index.is_some());
@@ -459,12 +545,15 @@ pub(crate) fn dial_wheel_panel(lines: &[Line], rows: &[Vec<Setting>], start_li: 
     }))
 }
 
-/// Detect `>= 6` button/dial assignment rows under heading `lines[start_li]` (excluding Fn Menu grids, My Dial, and dial-only sections).
+/// Detect `>= 3` button/dial assignment rows under a Custom Key / Dial heading (excluding Fn Menu grids, My Dial, and dial-only sections).
 pub(crate) fn custom_key_panel(lines: &[Line], rows: &[Vec<Setting>], start_li: usize) -> Option<(usize, CustomKeyPanel)> {
-    let Line::Heading { depth: head_depth, .. } = lines.get(start_li)? else {
+    let Line::Heading { depth: head_depth, label: head_label, .. } = lines.get(start_li)? else {
         return None;
     };
-    if dial_wheel_panel(lines, rows, start_li).is_some() || my_dial_grid(lines, rows, start_li).is_some() {
+    if !is_custom_key_or_dial_heading(head_label)
+        || dial_wheel_panel(lines, rows, start_li).is_some()
+        || my_dial_grid(lines, rows, start_li).is_some()
+    {
         return None;
     }
     let mut end_li = start_li + 1;
@@ -483,7 +572,7 @@ pub(crate) fn custom_key_panel(lines: &[Line], rows: &[Vec<Setting>], start_li: 
         match l {
             Line::Row { index, .. } => {
                 if let Some(s) = rows.get(*index).and_then(|r| r.first()) {
-                    if is_custom_control_setting(s) {
+                    if is_custom_control_in_context(s, true) {
                         controls.push(CustomControl {
                             row_index: *index,
                             surface: Surface::classify(&s.name),
@@ -498,7 +587,8 @@ pub(crate) fn custom_key_panel(lines: &[Line], rows: &[Vec<Setting>], start_li: 
             _ => {}
         }
     }
-    if controls.len() < 6 {
+    let has_rich = controls.iter().any(|c| rows[c.row_index][0].values.len() >= 15);
+    if controls.len() < 3 || !has_rich {
         return None;
     }
     resolve_panel_surfaces(&mut controls, rows);
@@ -739,9 +829,11 @@ impl App {
     }
 
     /// Whether a flat choice setting qualifies for the 2-column Categorized Function Picker (`>= 25` options,
-    /// not a tree or ordered numeric scale).
+    /// or `>= 22` on a physical button/dial control, not a tree or ordered numeric scale).
     pub(crate) fn is_categorized_picker(s: &Setting, offered_count: usize) -> bool {
-        offered_count >= 25 && s.option_tree().is_none() && !crate::pages::detail::is_ordered_scale(s)
+        (offered_count >= 25 || (offered_count >= 22 && is_custom_control_setting(s)))
+            && s.option_tree().is_none()
+            && !crate::pages::detail::is_ordered_scale(s)
     }
 
     /// Shared collapsible heading renderer with optional right-aligned summary badge. Returns `true` when open.

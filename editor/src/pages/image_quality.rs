@@ -47,30 +47,58 @@ pub(crate) struct IqMatrixRow {
 
 pub(crate) struct ImageQualityBlock {
     pub(crate) rec_media: Option<Setting>,
+    pub(crate) has_dual_slots: bool,
     pub(crate) jh_switch_idx: Option<usize>,
     pub(crate) rows: Vec<IqMatrixRow>,
     pub(crate) expert_rows: Vec<usize>,
     pub(crate) extra_lines: Vec<usize>,
 }
 
-fn parse_iq_name(def_name: &str) -> Option<(String, IqCol)> {
-    let trimmed = def_name.trim();
-    if !trimmed.ends_with(')') {
-        return None;
-    }
-    let open = trimmed.rfind('(')?;
-    let prefix = trimmed[..open].trim();
-    if prefix.is_empty() {
-        return None;
-    }
-    let tag = trimmed[open + 1..trimmed.len() - 1].trim().to_ascii_lowercase();
-    let col = match tag.as_str() {
-        "one slot" | "stills" => IqCol::Standard,
-        "slot 1" | "slot 1 stills" => IqCol::Slot1,
-        "slot 2" | "slot 2 stills" => IqCol::Slot2,
+fn parse_plain_iq_name(def_name: &str, s: &Setting) -> Option<(String, IqCol)> {
+    let canon = match def_name.trim().to_ascii_lowercase().as_str() {
+        "file format" => {
+            let has_xavc = s.values.iter().any(|(_, l)| l.contains("XAVC"));
+            let has_still = s.values.iter().any(|(_, l)| {
+                let u = l.to_ascii_uppercase();
+                u.contains("RAW") || u.contains("JPEG") || u.contains("HEIF")
+            });
+            if has_xavc || !has_still {
+                return None;
+            }
+            "File Format"
+        }
+        "raw file type" => "RAW File Type",
+        "jpeg quality" => "JPEG Quality",
+        "heif quality" => "HEIF Quality",
+        "jpeg/heif quality" => "JPEG/HEIF Quality",
+        "jpeg image size" => "JPEG Image Size",
+        "heif image size" => "HEIF Image Size",
+        "jpeg/heif image size" => "JPEG/HEIF Image Size",
         _ => return None,
     };
-    Some((prefix.to_string(), col))
+    Some((canon.to_string(), IqCol::Standard))
+}
+
+fn parse_iq_name(def_name: &str, s: &Setting) -> Option<(String, IqCol)> {
+    let trimmed = def_name.trim();
+    if trimmed.ends_with(')') {
+        if let Some(open) = trimmed.rfind('(') {
+            let prefix = trimmed[..open].trim();
+            if !prefix.is_empty() {
+                let tag = trimmed[open + 1..trimmed.len() - 1].trim().to_ascii_lowercase();
+                let col = match tag.as_str() {
+                    "one slot" | "stills" => Some(IqCol::Standard),
+                    "slot 1" | "slot 1 stills" => Some(IqCol::Slot1),
+                    "slot 2" | "slot 2 stills" => Some(IqCol::Slot2),
+                    _ => None,
+                };
+                if let Some(c) = col {
+                    return Some((prefix.to_string(), c));
+                }
+            }
+        }
+    }
+    parse_plain_iq_name(def_name, s)
 }
 
 fn format_gating_for_label(fmt_label: &str) -> (bool, bool) {
@@ -119,7 +147,7 @@ pub(crate) fn image_quality_block(
             continue;
         }
         let dname = def_names.get(*index).map(String::as_str).unwrap_or(&s.name);
-        let Some((param, col)) = parse_iq_name(dname) else {
+        let Some((param, col)) = parse_iq_name(dname, s) else {
             extra_lines.push(li);
             continue;
         };
@@ -149,7 +177,9 @@ pub(crate) fn image_quality_block(
         }
     }
 
-    if std_cnt < 2 || s1_cnt < 2 || s2_cnt < 2 {
+    let has_dual_slots = std_cnt >= 2 && s1_cnt >= 2 && s2_cnt >= 2;
+    let is_single_slot = std_cnt >= 3 && s1_cnt == 0 && s2_cnt == 0;
+    if !has_dual_slots && !is_single_slot {
         return None;
     }
 
@@ -162,11 +192,82 @@ pub(crate) fn image_quality_block(
     Some((
         end_li,
         ImageQualityBlock {
-            rec_media,
+            rec_media: if has_dual_slots { rec_media } else { None },
+            has_dual_slots,
             jh_switch_idx,
             rows: matrix_rows,
             expert_rows,
             extra_lines,
+        },
+    ))
+}
+
+pub(crate) fn single_slot_image_quality_block(
+    lines: &[Line],
+    rows: &[Vec<Setting>],
+    def_names: &[String],
+    start_li: usize,
+) -> Option<(usize, ImageQualityBlock)> {
+    let Line::Row { index: first_idx, depth: 0 } = lines.get(start_li)? else {
+        return None;
+    };
+    let first_s = &rows[*first_idx][0];
+    let first_dname = def_names.get(*first_idx).map(String::as_str).unwrap_or(&first_s.name);
+    if App::expert_only(first_s)
+        || !parse_plain_iq_name(first_dname, first_s).is_some_and(|(p, _)| p == "File Format")
+    {
+        return None;
+    }
+    let mut matrix_rows: Vec<IqMatrixRow> = Vec::new();
+    let mut expert_rows = Vec::new();
+    let mut end_li = start_li;
+    while end_li < lines.len() {
+        let Line::Row { index, depth: 0 } = &lines[end_li] else {
+            break;
+        };
+        let s = &rows[*index][0];
+        let dname = def_names.get(*index).map(String::as_str).unwrap_or(&s.name);
+        if App::expert_only(s) {
+            if parse_plain_iq_name(dname, s).is_some() {
+                expert_rows.push(*index);
+                end_li += 1;
+                continue;
+            }
+            break;
+        }
+        let Some((param, IqCol::Standard)) = parse_iq_name(dname, s) else {
+            break;
+        };
+        if param == "File Format" && matrix_rows.iter().any(|r| r.label == "File Format") {
+            break;
+        }
+        if !matrix_rows.iter().any(|r| r.label.eq_ignore_ascii_case(&param)) {
+            matrix_rows.push(IqMatrixRow {
+                label: param,
+                std_idx: Some(*index),
+                s1_idx: None,
+                s2_idx: None,
+            });
+        }
+        end_li += 1;
+    }
+    if matrix_rows.len() < 3 {
+        return None;
+    }
+    let jh_switch_idx = rows.iter().position(|r| {
+        !App::expert_only(&r[0])
+            && r[0].row.as_slice() == ["JPEG/HEIF Switch"]
+            && r[0].values.iter().any(|(_, l)| l.to_ascii_uppercase().starts_with("HEIF"))
+    });
+    Some((
+        end_li,
+        ImageQualityBlock {
+            rec_media: None,
+            has_dual_slots: false,
+            jh_switch_idx,
+            rows: matrix_rows,
+            expert_rows,
+            extra_lines: Vec::new(),
         },
     ))
 }
@@ -660,6 +761,8 @@ impl App {
         let fold_id = menu_rows::fold_id(path, at);
         let all_id = egui::Id::new(("iq_show_all", tab, gname, &fold_id, self.target));
         let mut show_all = ui.ctx().data(|d| d.get_temp::<bool>(all_id)).unwrap_or(false);
+        let separate_jh = block.rows.iter().any(|r| r.label.eq_ignore_ascii_case("JPEG Quality"))
+            && block.rows.iter().any(|r| r.label.eq_ignore_ascii_case("HEIF Quality"));
         let (is_sort, is_heif, rows) = self.image_quality_visible_rows(block, active_rows, show_all);
 
         let indent = INDENT * (depth + 1) as f32;
@@ -667,44 +770,52 @@ impl App {
         egui::Frame::new()
             .outer_margin(egui::Margin { left: indent.round().clamp(0.0, 127.0) as i8, right: 0, top: 2, bottom: 4 })
             .show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    if let Some(ref rm) = block.rec_media {
-                        ui.label(RichText::new("Recording Media:").small().color(tone::weak(&v)));
-                        let cur_rm = self.doc.as_ref().and_then(|d| d.value(self.target, rm.slot()));
-                        let rm_edited = self.changed(rm);
-                        let can_rm = editable && rm.scalar && self.shape_ok(rm) && self.locked_why(rm, self.target).is_none();
-                        let mut next_rm = cur_rm;
-                        let lbl_str = Self::describe(rm, cur_rm);
-                        let mut rt = RichText::new(if rm_edited { format!("{EDIT_MARK} {lbl_str}") } else { lbl_str }).small();
-                        if rm_edited {
-                            rt = rt.color(tone::edit(&v)).strong();
-                        } else if is_sort {
-                            rt = rt.strong();
-                        }
-                        ui.add_enabled_ui(can_rm, |ui| {
-                            egui::ComboBox::from_id_salt(("iq_rm", tab, gname, self.target))
-                                .selected_text(rt)
-                                .show_ui(ui, |ui| {
-                                    for &(val, ref ol) in &self.offered_values(rm, self.target) {
-                                        let txt = if self.show_raw { format!("{ol}  [{val}]") } else { ol.clone() };
-                                        ui.selectable_value(&mut next_rm, Some(val), txt);
-                                    }
-                                });
-                        });
-                        if next_rm != cur_rm {
-                            if let Some(val) = next_rm {
-                                actions.push(Action::Set(self.target, rm.slot(), val));
+                let show_jh_toggle = !block.has_dual_slots && separate_jh && is_heif.is_some();
+                if block.rec_media.is_some() || is_heif.is_some() || block.has_dual_slots || show_jh_toggle {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        if let Some(ref rm) = block.rec_media {
+                            ui.label(RichText::new("Recording Media:").small().color(tone::weak(&v)));
+                            let cur_rm = self.doc.as_ref().and_then(|d| d.value(self.target, rm.slot()));
+                            let rm_edited = self.changed(rm);
+                            let can_rm = editable && rm.scalar && self.shape_ok(rm) && self.locked_why(rm, self.target).is_none();
+                            let mut next_rm = cur_rm;
+                            let lbl_str = Self::describe(rm, cur_rm);
+                            let mut rt = RichText::new(if rm_edited { format!("{EDIT_MARK} {lbl_str}") } else { lbl_str }).small();
+                            if rm_edited {
+                                rt = rt.color(tone::edit(&v)).strong();
+                            } else if is_sort {
+                                rt = rt.strong();
+                            }
+                            ui.add_enabled_ui(can_rm, |ui| {
+                                egui::ComboBox::from_id_salt(("iq_rm", tab, gname, self.target))
+                                    .selected_text(rt)
+                                    .show_ui(ui, |ui| {
+                                        for &(val, ref ol) in &self.offered_values(rm, self.target) {
+                                            let txt = if self.show_raw { format!("{ol}  [{val}]") } else { ol.clone() };
+                                            ui.selectable_value(&mut next_rm, Some(val), txt);
+                                        }
+                                    });
+                            });
+                            if next_rm != cur_rm {
+                                if let Some(val) = next_rm {
+                                    actions.push(Action::Set(self.target, rm.slot(), val));
+                                }
                             }
                         }
-                    }
-                    if let Some(heif) = is_heif {
-                        let tag = if heif { "Format: HEIF" } else { "Format: JPEG" };
-                        ui.label(RichText::new(tag).small().color(tone::weak(&v)));
-                    }
-                    ui.checkbox(&mut show_all, RichText::new("All columns").small());
-                    ui.ctx().data_mut(|d| d.insert_temp(all_id, show_all));
-                });
+                        if let Some(heif) = is_heif {
+                            let tag = if heif { "Format: HEIF" } else { "Format: JPEG" };
+                            ui.label(RichText::new(tag).small().color(tone::weak(&v)));
+                        }
+                        if block.has_dual_slots {
+                            ui.checkbox(&mut show_all, RichText::new("All columns").small());
+                            ui.ctx().data_mut(|d| d.insert_temp(all_id, show_all));
+                        } else if show_jh_toggle {
+                            ui.checkbox(&mut show_all, RichText::new("Show JPEG & HEIF").small());
+                            ui.ctx().data_mut(|d| d.insert_temp(all_id, show_all));
+                        }
+                    });
+                }
 
                 let fmt_gate = |col_idx: Option<usize>| -> (bool, bool) {
                     let Some(ri) = col_idx else { return (true, true); };
@@ -717,7 +828,9 @@ impl App {
                 let (s2_raw, s2_jh) = fmt_gate(block.rows.first().and_then(|r| r.s2_idx));
 
                 let mut cols: Vec<(&str, bool, bool)> = Vec::new();
-                if show_all {
+                if !block.has_dual_slots {
+                    cols.push(("Value", std_raw, std_jh));
+                } else if show_all {
                     cols.push(("Standard", std_raw, std_jh));
                     cols.push(("Slot 1", s1_raw, s1_jh));
                     cols.push(("Slot 2", s2_raw, s2_jh));
@@ -744,7 +857,9 @@ impl App {
                             let param_low = r.label.to_ascii_lowercase();
                             let is_raw_row = param_low.contains("raw");
                             let is_jh_row = param_low.contains("quality") || param_low.contains("image size");
-                            let row_idxs = if show_all {
+                            let row_idxs = if !block.has_dual_slots {
+                                vec![r.std_idx]
+                            } else if show_all {
                                 vec![r.std_idx, r.s1_idx, r.s2_idx]
                             } else if is_sort {
                                 vec![r.s1_idx, r.s2_idx]

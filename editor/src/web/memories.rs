@@ -259,7 +259,7 @@ impl App {
         }
         let allow_any = body["slot_any"].as_bool() == Some(true) && body["shown"].as_bool() != Some(true);
         let Some(m) = body["memory"].as_u64().map(|m| m as usize).filter(|&m| m >= 1 && m < self.n_sections() && (allow_any || self.dial_sets().contains(&m))) else {
-            return WebReply::error(400, "Not one of the mode dial's memories.");
+            return WebReply::error(400, "Not one of the camera's memories.");
         };
         let (live, memory) = (Col::a(0), Col::a(m));
         let (src, dst) = if recall { (memory, live) } else { (live, memory) };

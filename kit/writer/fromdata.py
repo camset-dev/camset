@@ -2,6 +2,8 @@
 the format and the camera section, the memory copies named from it, the project's own help, each setting's place on the
 camera's menus and its menu list, the Expert marks, the photographer's words, and each note tidy with its evidence apart. On the
 committed data it gives the committed definitions byte for byte (kit/tests/test_definitions.py)."""
+import contextlib
+import contextvars
 import json
 import re
 from pathlib import Path
@@ -850,6 +852,20 @@ def _with_screen_fields(s: dict, add: dict) -> dict:
     return out
 
 
+_SCREEN_PANES_OVERRIDE: contextvars.ContextVar[dict | None] = contextvars.ContextVar(
+    "screen_panes_override", default=None
+)
+
+
+@contextlib.contextmanager
+def screen_panes_scope(panes: dict | None):
+    token = _SCREEN_PANES_OVERRIDE.set(panes)
+    try:
+        yield
+    finally:
+        _SCREEN_PANES_OVERRIDE.reset(token)
+
+
 def from_data(doc: dict, rebuild: bool | str = None) -> dict:
     """_from_data, the definition's own camera placed (camkit.placement.placing): its ROW_NAMES rename the records' older
     row names whatever camera the kit works on, so another owner's clone gives the same definition (decision 16)."""
@@ -910,7 +926,697 @@ def _set_place_field(s: dict, field: str, value) -> None:
     s.update(rebuilt)
 
 
-def _normalize_iso_and_enlarge(settings: list[dict], menus_rebuilt: bool = True) -> None:
+def _ensure_dial_customize_menu(doc: dict) -> None:
+    """Insert Dial Customize > Custom Key/Dial Set. menu placeholders before My Dial Settings when absent on Draft/mixed docs."""
+    menu = doc.get("menu")
+    if not isinstance(menu, list):
+        return
+    idx = next((i for i, m in enumerate(menu) if m.get("tab") == "Setup" and m.get("group") == "Dial Customize"), None)
+    if idx is None or any(
+        m.get("tab") == "Setup" and m.get("group") == "Dial Customize" and m.get("label") == "Custom Key/Dial Set."
+        for m in menu
+    ):
+        return
+    settings = doc.get("settings") or ()
+    has_still = any(s.get("tab") == "Setup" and s.get("row") == ["Custom Key/Dial Set."] and _is_dial_control(s) and (s.get("row_icons") or [])[:1] == ["Still"] for s in settings)
+    has_movie = any(s.get("tab") == "Setup" and s.get("row") == ["Custom Key/Dial Set."] and _is_dial_control(s) and (s.get("row_icons") or [])[:1] == ["Movie"] for s in settings)
+    count = (1 if has_still else 0) + (1 if has_movie else 0)
+    if not count:
+        return
+    start = min((m.get("order", 0) for m in menu), default=1)
+    entries = [{"tab": "Setup", "group": "Dial Customize", "label": "Custom Key/Dial Set.", "order": 0} for _ in range(count)]
+    menu[idx:idx] = entries
+    for off, m in enumerate(menu):
+        m["order"] = start + off
+
+
+_DIAL_CONTROL_SUFFIX_RX = re.compile(
+    r"^(?:Front dial|Rear [Dd]ial(?:\s+[LR])?|Control Dial|Control Wheel|Dial\s*/\s*Wheel|Separate M mode)\b"
+)
+
+
+def _is_dial_control(s: dict) -> bool:
+    nm = (s.get("name") or "").strip()
+    low = nm.lower()
+    if "button" in low or "multi-slc" in low or "multi-slct" in low:
+        return False
+    tail = nm.split(": ", 1)[1].strip() if ": " in nm else nm
+    return bool(_DIAL_CONTROL_SUFFIX_RX.match(tail))
+
+
+def _update_row_places(s: dict, *, row=None, at0: int | None = None, row_at=None, group: str | None = None, row_group: str | None = None, row_menus=None) -> None:
+    rps = s.get("row_places")
+    if not isinstance(rps, dict):
+        return
+    for rp in rps.values():
+        if not isinstance(rp, dict):
+            continue
+        if row is not None:
+            rp["row"] = list(row)
+        if row_at is not None:
+            rp["row_at"] = list(row_at)
+        elif at0 is not None and isinstance(rp.get("row_at"), list) and rp["row_at"]:
+            rp["row_at"] = [at0, *rp["row_at"][1:]]
+        if group is not None and "row_group" in rp:
+            rp["row_group"] = group
+        if row_group is not None:
+            rp["row_group"] = row_group
+    if row_menus is not None:
+        keep = set(row_menus)
+        s["row_places"] = {k: v for k, v in rps.items() if k in keep}
+        if not s["row_places"]:
+            s.pop("row_places", None)
+
+
+def _find_menu_slot_at0(settings: list[dict], menu: list[dict], tab: str, label: str) -> int | None:
+    """Find the existing or interpolated top-level row_at[0] for `(tab, label)` from `doc['menu']` neighbors."""
+    want = menu_rows.norm(menu_rows.drawn(label))
+    existing = [
+        s["row_at"][0]
+        for s in settings
+        if s.get("row") and s.get("row_at")
+        and (s.get("row_tab") or s.get("tab")) == tab
+        and s["row"][0] != "Manage Licenses"
+        and menu_rows.norm(menu_rows.drawn(s["row"][0])) == want
+    ]
+    if existing:
+        return min(existing)
+    tab_menu = [m for m in menu if m.get("tab") == tab and "path" not in m]
+    idx = next((i for i, m in enumerate(tab_menu) if menu_rows.norm(menu_rows.drawn(m.get("label") or "")) == want), None)
+    if idx is None:
+        return None
+    at0_by_label: dict[str, int] = {}
+    for s in settings:
+        if s.get("row") and s.get("row_at") and (s.get("row_tab") or s.get("tab")) == tab and s["row"][0] != "Manage Licenses":
+            lk = menu_rows.norm(menu_rows.drawn(s["row"][0]))
+            at0 = s["row_at"][0]
+            at0_by_label[lk] = min(at0_by_label.get(lk, at0), at0)
+    prev_at0 = next((at0_by_label[menu_rows.norm(menu_rows.drawn(m["label"]))]
+                     for m in reversed(tab_menu[:idx]) if menu_rows.norm(menu_rows.drawn(m.get("label") or "")) in at0_by_label), None)
+    nxt_at0 = next((at0_by_label[menu_rows.norm(menu_rows.drawn(m["label"]))]
+                    for m in tab_menu[idx + 1:] if menu_rows.norm(menu_rows.drawn(m.get("label") or "")) in at0_by_label), None)
+    if prev_at0 is not None:
+        return prev_at0 + 1
+    if nxt_at0 is not None and nxt_at0 > 0:
+        return nxt_at0 - 1
+    return None
+
+
+def _clear_place_fields(s: dict) -> None:
+    for f in PLACE_KEYS:
+        s.pop(f, None)
+
+
+def _rehome_manage_licenses(settings: list[dict], menu: list[dict], doc_tier: str | None) -> None:
+    """Move settings still mis-homed under Setup > Manage Licenses to their true Sony camera menu row or unplaced group."""
+    ftp_items = ("Target Group", "Still Images/Movies", "Target Movie", "Target Img (Protect)", "Transfer Status")
+    ftp_menu = next((m for m in menu if m.get("tab") == "Network" and m.get("label") == "FTP Transfer Func." and "path" not in m), None)
+    ftp_at0 = _find_menu_slot_at0(settings, menu, "Network", "FTP Transfer Func.") if ftp_menu else None
+    cine_menu = next((m for m in menu if m.get("tab") == "Shooting" and m.get("label") == "Cinematic Vlog Set." and "path" not in m), None)
+    cine_host = next((s for s in settings if (s.get("row") or [""])[0] == "Cinematic Vlog Set." and s.get("row_at")), None)
+    cine_at0 = cine_host["row_at"][0] if cine_host is not None else (_find_menu_slot_at0(settings, menu, "Shooting", "Cinematic Vlog Set.") if cine_menu else None)
+    fm_at0 = _find_menu_slot_at0(settings, menu, "Focus", "Focus Map")
+    ct_menu = next((m for m in menu if m.get("label") == "Change Title" and "path" not in m), None)
+    ct_at0 = _find_menu_slot_at0(settings, menu, ct_menu["tab"], "Change Title") if ct_menu else None
+    title_host = next((s for s in settings if s.get("row") == ["File Settings", "Title Name Settings"] and s.get("row_at")), None)
+
+    for s in settings:
+        row = s.get("row") or []
+        if len(row) < 2 or row[0] != "Manage Licenses":
+            continue
+        leaf = row[1]
+        is_unv = (s.get("proved") or {}).get("evidence_tier") == "unverified" or doc_tier == "unverified"
+        if leaf in ftp_items and ftp_menu and ftp_at0 is not None:
+            new_row = ["FTP Transfer Func.", "FTP Transfer", leaf]
+            new_at = [ftp_at0, 0, ftp_items.index(leaf)]
+            s["tab"] = "Network"
+            s["group"] = ftp_menu["group"]
+            s.pop("row_tab", None)
+            s.pop("row_group", None)
+            _set_place_field(s, "row", new_row)
+            _set_place_field(s, "row_at", new_at)
+            _update_row_places(s, row=new_row, row_at=new_at)
+        elif leaf == "Shoot Mode":
+            s["tab"] = "Shooting"
+            s["group"] = "Shooting Mode"
+            _clear_place_fields(s)
+            if is_unv and (s.get("name") or "") == "Shoot Mode":
+                s["name"] = "Shoot Mode (combined mirror)"
+        elif leaf in ("Cinematic Vlog Set.", "Look", "Mood", "AF Transition Speed"):
+            s["tab"] = "Shooting"
+            s["group"] = (cine_host.get("row_group") or cine_host.get("group") if cine_host else None) or (cine_menu.get("group") if cine_menu else None) or "Shooting Option"
+            s.pop("row_tab", None)
+            s.pop("row_group", None)
+            if cine_at0 is not None:
+                if leaf == "Cinematic Vlog Set.":
+                    new_row, new_at = ["Cinematic Vlog Set."], [cine_at0]
+                else:
+                    idx = ("Look", "Mood", "AF Transition Speed").index(leaf) + 1
+                    new_row, new_at = ["Cinematic Vlog Set.", leaf], [cine_at0, idx]
+                _set_place_field(s, "row", new_row)
+                _set_place_field(s, "row_at", new_at)
+                rm = [m for m in (s.get("row_menus") or ["Movie", "S&Q"]) if m in ("Movie", "S&Q")]
+                if rm:
+                    _set_place_field(s, "row_menus", rm)
+                s.pop("expert", None)
+            else:
+                _clear_place_fields(s)
+        elif leaf == "Focus Map Display Sel." and fm_at0 is not None:
+            s["tab"] = "Focus"
+            s["group"] = "Focus Assistant"
+            s.pop("row_tab", None)
+            s.pop("row_group", None)
+            _set_place_field(s, "row", ["Focus Map"])
+            _set_place_field(s, "row_at", [fm_at0])
+            rm = [m for m in (s.get("row_menus") or ["Movie", "S&Q"]) if m in ("Movie", "S&Q")]
+            if rm:
+                _set_place_field(s, "row_menus", rm)
+            if is_unv:
+                s["name"] = "Focus Map"
+            s.pop("expert", None)
+        elif leaf == "Change Title":
+            if ct_menu and ct_at0 is not None:
+                s["tab"] = ct_menu["tab"]
+                s["group"] = ct_menu["group"]
+                s.pop("row_tab", None)
+                s.pop("row_group", None)
+                _set_place_field(s, "row", ["Change Title"])
+                _set_place_field(s, "row_at", [ct_at0])
+            elif title_host is not None:
+                s["tab"] = title_host.get("row_tab") or title_host.get("tab") or "Shooting"
+                s["group"] = title_host.get("row_group") or title_host.get("group") or "File"
+                _set_place_field(s, "row", ["File Settings", "Title Name Settings", "Change Title"])
+                _set_place_field(s, "row_at", [title_host["row_at"][0], 3, 0])
+            else:
+                s["tab"] = "Shooting"
+                s["group"] = "File"
+                _clear_place_fields(s)
+        elif leaf in ("Live View Brightness", "AF Range"):
+            s["tab"] = "Shooting"
+            s["group"] = "Shooting Display"
+            _clear_place_fields(s)
+
+
+def _normalize_dial_customize(settings: list[dict], menu: list[dict], doc_tier: str | None) -> None:
+    """Move Still/Movie dial assignment records to Setup > Dial Customize > Custom Key/Dial Set. and place Separate M mode toggles."""
+    has_dc_menu = any(m.get("tab") == "Setup" and m.get("group") == "Dial Customize" for m in menu)
+    if not has_dc_menu:
+        return
+    # Already placed Dial Customize dial rows take precedence for idempotency.
+    already_still = next(
+        (s["row_at"][0] for s in settings
+         if s.get("tab") == "Setup" and s.get("row_group") == "Dial Customize"
+         and s.get("row") == ["Custom Key/Dial Set."] and (s.get("row_icons") or [])[:1] == ["Still"] and s.get("row_at")),
+        None,
+    )
+    already_movie = next(
+        (s["row_at"][0] for s in settings
+         if s.get("tab") == "Setup" and s.get("row_group") == "Dial Customize"
+         and s.get("row") == ["Custom Key/Dial Set."] and (s.get("row_icons") or [])[:1] == ["Movie"] and s.get("row_at")),
+        None,
+    )
+    my_dial_at0 = next(
+        (s["row_at"][0] for s in settings
+         if s.get("tab") == "Setup" and s.get("row") == ["My Dial Settings"] and s.get("row_at")),
+        None,
+    )
+    still_at0 = already_still if already_still is not None else (my_dial_at0 - 2 if my_dial_at0 is not None and my_dial_at0 >= 2 else None)
+    movie_at0 = already_movie if already_movie is not None else (my_dial_at0 - 1 if my_dial_at0 is not None and my_dial_at0 >= 1 else None)
+    if still_at0 is None and movie_at0 is None:
+        return
+
+    still_menus = next(
+        (list(s["row_menus"]) for s in settings
+         if s.get("tab") == "Setup" and s.get("row") == ["Custom Key/Dial Set."]
+         and (s.get("row_icons") or [])[:1] == ["Still"] and s.get("row_menus")),
+        None,
+    )
+    movie_menus = next(
+        (list(s["row_menus"]) for s in settings
+         if s.get("tab") == "Setup" and s.get("row") == ["Custom Key/Dial Set."]
+         and (s.get("row_icons") or [])[:1] == ["Movie"] and s.get("row_menus")),
+        None,
+    )
+    for s in settings:
+        if s.get("tab") == "Setup" and s.get("row") == ["Custom Key/Dial Set."] and _is_dial_control(s):
+            ic = (s.get("row_icons") or [])[:1]
+            at0 = still_at0 if ic == ["Still"] else (movie_at0 if ic == ["Movie"] else None)
+            if at0 is None:
+                continue
+            _set_place_field(s, "row_group", "Dial Customize")
+            _set_place_field(s, "row_at", [at0])
+            _update_row_places(s, at0=at0, row_group="Dial Customize")
+            continue
+        is_unv = (s.get("proved") or {}).get("evidence_tier") == "unverified" or doc_tier == "unverified"
+        if not is_unv or "row" in s:
+            continue
+        nm = s.get("name") or ""
+        if nm == "IS Dial Custom Separated FOR Still" and still_at0 is not None:
+            s["name"] = "Dial/Wheel: Separate M mode and other modes"
+            s["tab"] = "Setup"
+            s["group"] = "Operation Customize"
+            _set_place_field(s, "row", ["Custom Key/Dial Set."])
+            _set_place_field(s, "row_at", [still_at0])
+            _set_place_field(s, "row_group", "Dial Customize")
+            if still_menus:
+                _set_place_field(s, "row_menus", list(still_menus))
+            _set_place_field(s, "row_icons", ["Still"])
+            s.pop("expert", None)
+        elif nm == "IS Dial Custom Separated FOR Movie" and movie_at0 is not None:
+            s["name"] = "Dial/Wheel (Movie): Separate M mode and other modes"
+            s["tab"] = "Setup"
+            s["group"] = "Operation Customize"
+            _set_place_field(s, "row", ["Custom Key/Dial Set."])
+            _set_place_field(s, "row_at", [movie_at0])
+            _set_place_field(s, "row_group", "Dial Customize")
+            if movie_menus:
+                _set_place_field(s, "row_menus", list(movie_menus))
+            _set_place_field(s, "row_icons", ["Movie"])
+            s.pop("expert", None)
+
+
+def _snap_mixed_groups(settings: list[dict], menu: list[dict]) -> None:
+    """Snap OCR-corrupted group/row_group labels on placed settings to canonical `doc['menu']` group names."""
+    by_norm = {
+        (m["tab"], menu_rows.norm(m["group"])): m["group"]
+        for m in menu
+        if m.get("tab") and m.get("group") and not m["group"].startswith("Picture Profile ")
+    }
+    for s in settings:
+        if not s.get("row"):
+            continue
+        tab = s.get("row_tab") or s.get("tab")
+        g = s.get("group") or ""
+        if g and (tab, menu_rows.norm(g)) in by_norm:
+            want = by_norm[(tab, menu_rows.norm(g))]
+            if want != g:
+                s["group"] = want
+        rg = s.get("row_group") or ""
+        if rg and (tab, menu_rows.norm(rg)) in by_norm:
+            want_rg = by_norm[(tab, menu_rows.norm(rg))]
+            if want_rg != rg:
+                s["row_group"] = want_rg
+
+
+def _unify_movie_row_modes(settings: list[dict]) -> None:
+    """Unify row_mode='Movie' across Movie-only rows and Movie-only groups without tagging copy_of rows."""
+    movie_rows: set[tuple] = set()
+    group_modes: dict[tuple, set] = {}
+    for s in settings:
+        if not s.get("row"):
+            continue
+        tab = s.get("row_tab") or s.get("tab")
+        top = menu_rows.norm(menu_rows.drawn(s["row"][0]))
+        icons = tuple(s.get("row_icons") or ())
+        if s.get("row_mode") == "Movie":
+            movie_rows.add((tab, top, icons))
+        if (s.get("proved") or {}).get("evidence_tier") != "unverified":
+            gk = (tab, s.get("row_group") or s.get("group"))
+            group_modes.setdefault(gk, set()).add(s.get("row_mode"))
+    movie_groups = {gk for gk, ms in group_modes.items() if ms == {"Movie"}}
+    for s in settings:
+        if not s.get("row") or s.get("copy_of") or s.get("row_mode") == "Movie":
+            continue
+        tab = s.get("row_tab") or s.get("tab")
+        top = menu_rows.norm(menu_rows.drawn(s["row"][0]))
+        icons = tuple(s.get("row_icons") or ())
+        gk = (tab, s.get("row_group") or s.get("group"))
+        if "Still" not in (s.get("row_menus") or ()) and ((tab, top, icons) in movie_rows or gk in movie_groups):
+            _set_place_field(s, "row_mode", "Movie")
+            if isinstance(s.get("row_places"), dict):
+                for rp in s["row_places"].values():
+                    if isinstance(rp, dict):
+                        rp["row_mode"] = "Movie"
+
+
+def _fix_mixed_submenu_collisions(settings: list[dict]) -> None:
+    """Resolve known submenu row_at[1] collisions on mixed definitions."""
+    pb_order = {
+        "Rating": 0,
+        "Protect": 1,
+        "Still Images/Movies": 2,
+        "Shot Mark": 3,
+        "FTP Transfer Status": 4,
+        "Smartphone Trans State": 5,
+        "File Format": 6,
+        "Voice Memo": 7,
+    }
+    iv_has_3 = any(s.get("row") == ["Interval Shoot Func.", "Number of Shots"] and (s.get("row_at") or [None, None])[1] == 3 for s in settings)
+    ff_has_0 = any(s.get("row") == ["File/Folder Settings", "File Number"] and (s.get("row_at") or [None, None])[1] == 0 for s in settings)
+    fs_has_0 = any(s.get("row") == ["File Settings", "File Number"] and (s.get("row_at") or [None, None])[1] == 0 for s in settings)
+    pb_collides = (
+        any(s.get("row") == ["Playback Filter Condition", "Rating"] and (s.get("row_at") or [None, None])[1] == 0 for s in settings)
+        and any(s.get("row") == ["Playback Filter Condition", "Still Images/Movies"] and (s.get("row_at") or [None, None])[1] == 0 for s in settings)
+    )
+    for s in settings:
+        r = s.get("row") or []
+        ra = s.get("row_at")
+        if not (len(r) >= 2 and isinstance(ra, list) and len(ra) >= 2):
+            continue
+        if iv_has_3 and r[:2] == ["Interval Shoot Func.", "Shoot Interval Priority"] and ra[1] == 3:
+            ra[1] = 6
+        elif ff_has_0 and r[:2] == ["File/Folder Settings", "Set File Name"] and ra[1] == 0:
+            ra[1] = 2
+        elif fs_has_0 and r[:2] == ["File Settings", "Title Name Settings"] and ra[1] == 0:
+            ra[1] = 3
+        elif pb_collides and r[0] == "Playback Filter Condition" and r[1] in pb_order:
+            ra[1] = pb_order[r[1]]
+
+
+def _monotone_interp(anchors: list[tuple[float, float]], x: float) -> float:
+    if not anchors:
+        return float(x)
+    if len(anchors) == 1:
+        return anchors[0][1] + (x - anchors[0][0])
+    if x <= anchors[0][0]:
+        (x0, y0), (x1, y1) = anchors[0], anchors[1]
+        slope = (y1 - y0) / (x1 - x0) if x1 != x0 else 1.0
+        return y0 + slope * (x - x0)
+    if x >= anchors[-1][0]:
+        (x0, y0), (x1, y1) = anchors[-2], anchors[-1]
+        slope = (y1 - y0) / (x1 - x0) if x1 != x0 else 1.0
+        return y1 + slope * (x - x1)
+    for (x0, y0), (x1, y1) in zip(anchors, anchors[1:], strict=True):
+        if x0 <= x <= x1:
+            t = (x - x0) / (x1 - x0) if x1 != x0 else 0.0
+            return y0 + t * (y1 - y0)
+    return float(x)
+
+
+def _strict_monotone(pairs: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    if len(pairs) <= 1:
+        return list(pairs)
+    pairs = sorted(pairs)
+    # Longest strictly increasing subsequence in y so outlier anchors don't invert slopes.
+    n = len(pairs)
+    best_len = [1] * n
+    prev = [-1] * n
+    for i in range(n):
+        for j in range(i):
+            if pairs[j][0] < pairs[i][0] and pairs[j][1] < pairs[i][1] and best_len[j] + 1 > best_len[i]:
+                best_len[i] = best_len[j] + 1
+                prev[i] = j
+    end = max(range(n), key=lambda i: best_len[i])
+    seq = []
+    while end != -1:
+        seq.append(pairs[end])
+        end = prev[end]
+    return list(reversed(seq))
+
+
+def _reconcile_mixed_places(settings: list[dict], menu: list[dict], doc_tier: str | None) -> None:
+    """Reconcile split/colliding top-level row_at[0], OCR group typos, and Movie row_modes on mixed definitions."""
+    if doc_tier != "mixed":
+        return
+    _snap_mixed_groups(settings, menu)
+    _unify_movie_row_modes(settings)
+    _fix_mixed_submenu_collisions(settings)
+
+    # Disambiguate Initial Focus Mag. Movie record when it shares a row with proved Stills+Movie record.
+    has_still_ifm = any(
+        s.get("row") == ["Initial Focus Mag."] and "Still" in (s.get("row_menus") or ())
+        for s in settings
+    )
+    if has_still_ifm:
+        for s in settings:
+            if (
+                s.get("row") == ["Initial Focus Mag."]
+                and s.get("name") == "Initial Focus Mag."
+                and (s.get("proved") or {}).get("evidence_tier") == "unverified"
+                and "Still" not in (s.get("row_menus") or ())
+            ):
+                s["name"] = "Initial Focus Mag. (Movie)"
+
+    menu_top_by_tab: dict[str, list[dict]] = {}
+    for m in menu:
+        if "path" not in m and m.get("tab") and m.get("label"):
+            menu_top_by_tab.setdefault(m["tab"], []).append(m)
+
+    tabs = []
+    for s in settings:
+        t = s.get("row_tab") or s.get("tab")
+        if s.get("row") and t and t not in tabs:
+            tabs.append(t)
+
+    for tab in tabs:
+        tab_settings = [s for s in settings if (s.get("row_tab") or s.get("tab")) == tab and s.get("row") and isinstance(s.get("row_at"), list) and s["row_at"]]
+        tab_menu = menu_top_by_tab.get(tab, [])
+        menu_occ_by_key: dict[tuple[str, str], list[int]] = {}
+        for idx, m in enumerate(tab_menu):
+            gk = menu_rows.norm(m["group"]) if m["group"] == "Dial Customize" else ""
+            menu_occ_by_key.setdefault((gk, menu_rows.norm(menu_rows.drawn(m["label"]))), []).append(idx)
+
+        groups_map: dict[tuple, list[dict]] = {}
+        for s in tab_settings:
+            rg = s.get("row_group") or s.get("group") or ""
+            gk = menu_rows.norm(rg) if rg == "Dial Customize" else ""
+            k: tuple = (gk, menu_rows.norm(menu_rows.drawn(s["row"][0])), tuple(s.get("row_icons") or ()), s.get("row_mode") or "")
+            if len(s["row"]) == 1 and k in groups_map:
+                s_menus = set(s.get("row_menus") or ())
+                s_copies = set(s.get("copies") or ())
+                for prev in groups_map[k]:
+                    if len(prev["row"]) != 1 or s["row_at"][0] == prev["row_at"][0]:
+                        continue
+                    prev_copies = set(prev.get("copies") or ())
+                    is_copy_pair = (
+                        s.get("copy_of") == prev["key"]
+                        or prev.get("copy_of") == s["key"]
+                        or s["key"] in prev_copies
+                        or prev["key"] in s_copies
+                    )
+                    prev_menus = set(prev.get("row_menus") or ())
+                    menus_overlap = (not s_menus) or (not prev_menus) or bool(s_menus & prev_menus)
+                    if not is_copy_pair and menus_overlap:
+                        k = (*k, s["key"])
+                        break
+            groups_map.setdefault(k, []).append(s)
+
+        # Check whether this tab already has zero splits, zero distinct-row collisions, and zero menu-order inversions.
+        has_split = any(len({s["row_at"][0] for s in ss}) > 1 for ss in groups_map.values())
+        by_at0_label: dict[int, set[tuple[str, str, tuple]]] = {}
+        for k, ss in groups_map.items():
+            for s in ss:
+                by_at0_label.setdefault(s["row_at"][0], set()).add((k[0], k[1], k[2]))
+        has_collision = any(len(lbls) > 1 for lbls in by_at0_label.values())
+        menu_rank_by_grp: dict[tuple, tuple[int, int]] = {}
+        # Assign menu indices sequentially per group/icon so repeated labels (Dial Customize Still/Movie) match in order.
+        occ_used: dict[tuple[str, str], int] = {}
+        for k in sorted(groups_map, key=lambda kk: (min(s["row_at"][0] for s in groups_map[kk]), tuple(kk[2]))):
+            mk = (k[0], k[1])
+            occs = menu_occ_by_key.get(mk)
+            if occs:
+                u = occ_used.get(mk, 0)
+                pos = occs[min(u, len(occs) - 1)]
+                occ_used[mk] = u + 1
+                grp_name = tab_menu[pos]["group"]
+                menu_rank_by_grp[k] = (pos, grp_name)
+        has_inversion = False
+        seen_by_grp: dict[str, list[tuple[int, int]]] = {}
+        for k, (mpos, gname) in menu_rank_by_grp.items():
+            at0 = min(s["row_at"][0] for s in groups_map[k])
+            seen_by_grp.setdefault(gname, []).append((mpos, at0))
+        for items in seen_by_grp.values():
+            items.sort()
+            if any(items[i][1] > items[i + 1][1] for i in range(len(items) - 1)):
+                has_inversion = True
+                break
+        if not has_split and not has_collision and not has_inversion:
+            continue
+
+        # Re-match menu indices stably in menu_idx order when Still/Movie rows were inverted before sorting.
+        occ_used.clear()
+        menu_idx_for_k: dict[tuple, int] = {}
+        for k in sorted(
+            groups_map,
+            key=lambda kk: (
+                0 if kk[2][:1] == ("Still",) else (1 if kk[2][:1] == ("Movie",) else 2),
+                min(s["row_at"][0] for s in groups_map[kk]),
+            ),
+        ):
+            occs = menu_occ_by_key.get((k[0], k[1]))
+            if occs:
+                u = occ_used.get((k[0], k[1]), 0)
+                menu_idx_for_k[k] = occs[min(u, len(occs) - 1)]
+                occ_used[(k[0], k[1])] = u + 1
+
+        # Build monotone mapping from seed base_at -> menu_idx (using unverified seed positions on menu rows),
+        # and from proved ov_at -> pos for non-menu Movie/S&Q rows.
+        base_anchors: list[tuple[float, float]] = []
+        base_at_map: dict[tuple, int] = {}
+        ov_at_map: dict[tuple, int] = {}
+        for k, ss in groups_map.items():
+            unvs = [s["row_at"][0] for s in ss if (s.get("proved") or {}).get("evidence_tier") == "unverified"]
+            prvs = [s["row_at"][0] for s in ss if (s.get("proved") or {}).get("evidence_tier") != "unverified"]
+            if unvs:
+                base_at_map[k] = min(unvs)
+            if prvs:
+                ov_at_map[k] = min(prvs)
+            if k in menu_idx_for_k and unvs:
+                base_anchors.append((float(min(unvs)), float(menu_idx_for_k[k])))
+        base_anchors = _strict_monotone(base_anchors)
+
+        # Compute base-space rank on the doc['menu'] scale (or synthetic floats in menu_idx space).
+        pos_of: dict[tuple, float] = {}
+        for k, midx in menu_idx_for_k.items():
+            pos_of[k] = float(midx)
+        for k, bat in base_at_map.items():
+            pos_of.setdefault(k, _monotone_interp(base_anchors, float(bat)))
+
+        ov_anchors = _strict_monotone([
+            (float(ov_at_map[k]), pos_of[k])
+            for k in groups_map
+            if k in ov_at_map and k in pos_of
+        ])
+        for k, ovm in ov_at_map.items():
+            pos_of.setdefault(k, _monotone_interp(ov_anchors, float(ovm)))
+
+        # Group-level clustering keeps each group contiguous on the sidebar; Picture Profile PP* stays under Color/Tone.
+        def eff_group(s: dict) -> str:
+            g = s.get("row_group") or s.get("group") or ""
+            return "Color/Tone" if g.startswith("Picture Profile ") else g
+
+        group_pos: dict[str, float] = {}
+        for k, ss in groups_map.items():
+            gname = eff_group(ss[0])
+            p = pos_of[k]
+            if k in menu_idx_for_k or gname not in group_pos:
+                # Prefer min menu position within each menu group.
+                group_pos[gname] = min(group_pos.get(gname, p), p)
+
+        sorted_ks = [
+            k for _, k in sorted(
+                (
+                    (
+                        group_pos.get(eff_group(ss[0]), pos_of[k]),
+                        1 if (ss[0].get("row_group") or ss[0].get("group") or "").startswith("Picture Profile ") else 0,
+                        pos_of[k],
+                        menu_idx_for_k.get(k, 10**6),
+                        0 if not k[3] else 1,
+                        k,
+                    ),
+                    k,
+                )
+                for k, ss in groups_map.items()
+            )
+        ]
+        assigned: dict[tuple, int] = {}
+        slot_by_base_key: dict[tuple[str, str, tuple, str], int] = {}
+        next_at0 = 0
+        for k in sorted_ks:
+            extra_k = k[4] if len(k) > 4 else ""
+            base_k = (k[0], k[1], k[2], extra_k)
+            if base_k in slot_by_base_key and k[3] != "" and not extra_k:
+                # Only share slot if already placed adjacent or mode-twin (SteadyShot).
+                at0 = slot_by_base_key[base_k]
+            else:
+                at0 = next_at0
+                next_at0 += 1
+                slot_by_base_key[base_k] = at0
+            assigned[k] = at0
+
+        for k, at0 in assigned.items():
+            for s in groups_map[k]:
+                s["row_at"] = [at0, *s["row_at"][1:]]
+                _update_row_places(s, at0=at0)
+
+
+_DEGREE_TO_ORIENT = {
+    "": "current",
+    "0 Degrees": "horizontal",
+    "90 Degrees": "vertical, grip down",
+    "270 Degrees": "vertical, grip up",
+}
+_AF_POS_SPOT_RX = re.compile(r"^Autofocus Area Spot Position (X|Y)(?:\s+(0 Degrees|90 Degrees|270 Degrees))?$")
+_AF_POS_CUST_RX = re.compile(r"^Autofocus Area Custom Position (X|Y)$")
+_AF_POS_CUST_N_RX = re.compile(r"^Autofocus Area Custom ([123]) Position (X|Y)(?:\s+(0 Degrees|90 Degrees|270 Degrees))?$")
+_REG_KIND_RX = re.compile(r"^Registration Autofocus Area Contrast Detect AF (0 Degrees|90 Degrees|270 Degrees)( SET)?$")
+_REG_TRK_RX = re.compile(r"^Registration Autofocus Area Contrast Detect AF Tracking AF (0 Degrees|90 Degrees|270 Degrees)( SET)?$")
+_REG_SPOT_RX = re.compile(r"^Registration Autofocus Area Contrast Detect AF Flexible Spot (0 Degrees|90 Degrees|270 Degrees)( SET)?$")
+_REG_CUST_RX = re.compile(r"^Registration Autofocus Area Contrast Detect AF Custom (0 Degrees|90 Degrees|270 Degrees)( SET)?$")
+_REG_ZONE_RX = re.compile(r"^Registration Autofocus Area Zone (0 Degrees|90 Degrees|270 Degrees)$")
+_REG_POS_SPOT_RX = re.compile(r"^Registration Autofocus Area Spot Position (X|Y) (0 Degrees|90 Degrees|270 Degrees)$")
+_REG_POS_CUST_N_RX = re.compile(r"^Registration Autofocus Area Custom ([123]) Position (X|Y) (0 Degrees|90 Degrees|270 Degrees)$")
+_REG_OSD_RX = re.compile(r"^Registration Autofocus Area Custom ([123]) (FOR Restore )?OSD (Height|Width)$")
+_AF_XY_AXIS_RX = re.compile(r"(?:Position|position)[: ]+(X|Y)\b|:\s*(X|Y)\s*\(")
+
+
+def _normalize_af_and_reg(settings: list[dict], doc_tier: str | None) -> None:
+    """Populate 640x480 ranges on unframed 4-byte AF Position X/Y records and normalize unverified AF/Registration names."""
+    rows_with_screen_master = {
+        (s.get("row_tab") or s.get("tab"), tuple(s.get("row") or ()), tuple(s.get("row_at") or ()))
+        for s in settings
+        if s.get("name") == "Focus Area memory (horizontal)" and s.get("row") == ["Focus Area"]
+    }
+    for s in settings:
+        is_unv = (s.get("proved") or {}).get("evidence_tier") == "unverified" or doc_tier == "unverified"
+        if not is_unv:
+            continue
+        nm = s.get("name") or ""
+        if nm == "Focus Area" and s.get("row") == ["Focus Area"] and len(s.get("values") or ()) <= 10:
+            rk = (s.get("row_tab") or s.get("tab"), tuple(s["row"]), tuple(s.get("row_at") or ()))
+            if rk in rows_with_screen_master:
+                s["name"] = "Focus Area (Contrast-detect AF)"
+                continue
+        if s.get("size") == 4 and s.get("range") is None and not s.get("values") and not s.get("frame"):
+            m_xy = _AF_XY_AXIS_RX.search(nm)
+            if m_xy and any(k in nm for k in ("Position", "position", "Spot", "Custom")):
+                axis = (m_xy.group(1) or m_xy.group(2)).upper()
+                rng = [0, 639] if axis == "X" else [0, 479]
+                rebuilt = {}
+                inserted = False
+                for k, v in s.items():
+                    rebuilt[k] = v
+                    if k == "values":
+                        rebuilt["range"] = rng
+                        inserted = True
+                if not inserted:
+                    rebuilt["range"] = rng
+                s.clear()
+                s.update(rebuilt)
+        new_nm = None
+        if (m := _AF_POS_SPOT_RX.match(nm)):
+            orient = _DEGREE_TO_ORIENT[m.group(2) or ""]
+            new_nm = f"AF point position {m.group(1)} ({orient})"
+        elif (m := _AF_POS_CUST_RX.match(nm)):
+            new_nm = f"Custom box in use position: {m.group(1)}"
+        elif (m := _AF_POS_CUST_N_RX.match(nm)):
+            orient = _DEGREE_TO_ORIENT[m.group(3) or ""]
+            new_nm = f"Custom {m.group(1)} box position: {m.group(2)} ({orient})"
+        elif (m := _REG_KIND_RX.match(nm)):
+            orient = _DEGREE_TO_ORIENT[m.group(1)]
+            new_nm = f"Registered AF area: {'area' if m.group(2) else 'kind'} ({orient})"
+        elif (m := _REG_TRK_RX.match(nm)):
+            orient = _DEGREE_TO_ORIENT[m.group(1)]
+            extra = ", alt numbering" if m.group(2) else ""
+            new_nm = f"Registered AF area: Tracking start area{extra} ({orient})"
+        elif (m := _REG_SPOT_RX.match(nm)):
+            orient = _DEGREE_TO_ORIENT[m.group(1)]
+            extra = ", alt numbering" if m.group(2) else ""
+            new_nm = f"Spot size at AF Area Registration ({orient}{extra}, copy)"
+        elif (m := _REG_CUST_RX.match(nm)):
+            orient = _DEGREE_TO_ORIENT[m.group(1)]
+            cnum = "2" if m.group(2) else "1"
+            new_nm = f"Custom area at AF Area Registration ({orient}, copy {cnum})"
+        elif (m := _REG_ZONE_RX.match(nm)):
+            orient = _DEGREE_TO_ORIENT[m.group(1)]
+            new_nm = f"Registered AF area: Zone position ({orient})"
+        elif (m := _REG_POS_SPOT_RX.match(nm)):
+            orient = _DEGREE_TO_ORIENT[m.group(2)]
+            new_nm = f"AF point position {m.group(1)} (AF Area Reg., {orient})"
+        elif (m := _REG_POS_CUST_N_RX.match(nm)):
+            orient = _DEGREE_TO_ORIENT[m.group(3)]
+            new_nm = f"Custom {m.group(1)} box (AF Area Reg.): {m.group(2)} ({orient})"
+        elif (m := _REG_OSD_RX.match(nm)):
+            dim = m.group(3).lower()
+            new_nm = (
+                f"Custom {m.group(1)} box: {dim} x 1000 (AF Area Reg., 3:2 copy)"
+                if m.group(2) else f"Custom {m.group(1)} box (AF Area Reg.): {dim}"
+            )
+        if new_nm is not None:
+            s["name"] = new_nm
+
+
+def _normalize_iso_and_enlarge(settings: list[dict], menus_rebuilt: bool = True, doc_tier: str | None = None) -> None:
     """Normalize cross-camera ISO AUTO naming/nesting and un-hijack Enlarge Screen submenu folders."""
     for s in settings:
         nm = s.get("name") or ""
@@ -978,7 +1684,15 @@ def _normalize_iso_and_enlarge(settings: list[dict], menus_rebuilt: bool = True)
                 s.pop("expert", None)
 
     # Scope Shoot Mode records to the camera menu(s) they actually govern so Stills doesn't show S&Q/Time-lapse rows.
-    if menus_rebuilt:
+    has_movie_shoot_mode = any(
+        s.get("row") in (["Exposure Mode"], ["Shoot Mode"])
+        and (
+            s.get("name") in ("Shoot Mode (Movie)", "Exposure mode (Movie)", "Exposure Ctrl Type")
+            or (s.get("row") == ["Exposure Mode"] and "Movie" in (s.get("row_menus") or ()))
+        )
+        for s in settings
+    )
+    if menus_rebuilt or doc_tier in ("unverified", "mixed"):
         for s in settings:
             if s.get("row") != ["Shoot Mode"]:
                 continue
@@ -986,6 +1700,7 @@ def _normalize_iso_and_enlarge(settings: list[dict], menus_rebuilt: bool = True)
             if not isinstance(rm, list):
                 continue
             nm = s.get("name") or ""
+            is_unv_or_mixed = doc_tier in ("unverified", "mixed")
             want_menu = None
             if nm in ("Exposure mode (P/A/S/M)", "Shoot Mode / Stills"):
                 want_menu = "Still"
@@ -998,7 +1713,13 @@ def _normalize_iso_and_enlarge(settings: list[dict], menus_rebuilt: bool = True)
                 "Shoot Mode / Time-lapse",
             ):
                 want_menu = "S&Q"
-            if want_menu and want_menu in rm:
+            elif is_unv_or_mixed and has_movie_shoot_mode and (
+                nm in ("Shoot Mode (Stills)", "Shoot Mode (Menu)")
+                or any(str(pair[1]) in ("Superior Auto", "Auto Mode", "Scene Selection")
+                       for pair in (s.get("values") or ()) if isinstance(pair, list) and len(pair) > 1)
+            ):
+                want_menu = "Still"
+            if want_menu and want_menu in rm and rm != [want_menu]:
                 s["row_menus"] = [want_menu]
                 if isinstance(s.get("row_places"), dict):
                     s["row_places"] = {k: v for k, v in s["row_places"].items() if k == want_menu}
@@ -1008,14 +1729,20 @@ def _normalize_iso_and_enlarge(settings: list[dict], menus_rebuilt: bool = True)
     # Nest Reg. Flash Shooting Set sub-parameters under Shutter Speed Range and ISO (matching ILCE-7M5).
     flash_sub = {
         "Reg. Flash Shooting Set: Flash ISO": ("ISO", None, None),
+        "Reg. Flash Shooting Set: ISO": ("ISO", None, None),
         "Reg. Flash Shooting Set: ISO AUTO Min": ("ISO", 0, "ISO AUTO Minimum"),
         "Reg. Flash Shooting Set: ISO AUTO Max": ("ISO", 0, "ISO AUTO Maximum"),
         "Reg. Flash Shooting Set: Shutter Speed Min": ("Shutter Speed Range", 1, "Minimum Speed"),
         "Reg. Flash Shooting Set: Shutter Speed Max": ("Shutter Speed Range", 1, "Maximum Speed"),
+        "SS Range Flash Shooting MIN": ("Shutter Speed Range", 1, "Minimum Speed"),
+        "SS Range Flash Shooting MAX": ("Shutter Speed Range", 1, "Maximum Speed"),
     }
     for s in settings:
-        spec = flash_sub.get(s.get("name") or "")
+        nm = s.get("name") or ""
+        spec = flash_sub.get(nm)
         if spec is None or s.get("row") != ["Reg. Flash Shooting Set"] or len(s.get("row_at") or ()) != 1:
+            continue
+        if nm == "Reg. Flash Shooting Set: ISO" and len(s.get("values") or ()) <= 2:
             continue
         at0 = s["row_at"][0]
         head_lbl, head_idx, leaf_lbl = spec
@@ -1023,16 +1750,42 @@ def _normalize_iso_and_enlarge(settings: list[dict], menus_rebuilt: bool = True)
             new_row = ["Reg. Flash Shooting Set", head_lbl]
             new_at_tail = [0]
         else:
-            leaf_idx = 0 if "Min" in (s.get("name") or "") else 1
+            leaf_idx = 0 if ("Min" in nm or "MIN" in nm) else 1
             new_row = ["Reg. Flash Shooting Set", head_lbl, leaf_lbl]
             new_at_tail = [head_idx, leaf_idx]
         s["row"] = new_row
         s["row_at"] = [at0, *new_at_tail]
-        if menus_rebuilt:
-            for rp in (s.get("row_places") or {}).values():
+        if isinstance(s.get("row_places"), dict):
+            for rp in s["row_places"].values():
                 if isinstance(rp, dict) and rp.get("row") == ["Reg. Flash Shooting Set"] and len(rp.get("row_at") or ()) == 1:
                     rp["row"] = list(new_row)
                     rp["row_at"] = [rp["row_at"][0], *new_at_tail]
+
+    if doc_tier in ("unverified", "mixed"):
+        rf_iso_min = next(
+            (s for s in settings
+             if s.get("row") == ["Reg. Flash Shooting Set", "ISO", "ISO AUTO Minimum"] and s.get("row_at")),
+            None,
+        )
+        has_flash_iso_row = any(
+            s.get("row") == ["Reg. Flash Shooting Set", "ISO"] for s in settings
+        )
+        if rf_iso_min is not None and not has_flash_iso_row:
+            iso_cands = [
+                s for s in settings
+                if "row" not in s and s.get("tab") == "Exposure/Color" and s.get("group") == "Exposure"
+                and s.get("name") == "ISO" and len(s.get("values") or ()) > 10
+                and (s.get("proved") or {}).get("evidence_tier") == "unverified"
+            ]
+            if len(iso_cands) == 1:
+                fc = iso_cands[0]
+                fc["name"] = "Reg. Flash Shooting Set: ISO"
+                fc["group"] = rf_iso_min.get("row_group") or rf_iso_min.get("group") or "Flash"
+                _set_place_field(fc, "row", ["Reg. Flash Shooting Set", "ISO"])
+                _set_place_field(fc, "row_at", [rf_iso_min["row_at"][0], 0])
+                if rf_iso_min.get("row_menus"):
+                    _set_place_field(fc, "row_menus", list(rf_iso_min["row_menus"]))
+                fc.pop("expert", None)
 
     # Normalize White Balance fine-tune steps (A-B: 500, G-M: 250) and attach any missing under_option preset links.
     wb_master = next(
@@ -1358,6 +2111,7 @@ def _from_data(doc: dict, rebuild: bool | str = None) -> dict:
         doc["camera"] = with_menus(doc["camera"], menus if (found is not None and not menus_deferred) else kept)
     slots, mirror = mymenu_slots(doc), mirror_of(doc)
     doc_tier = definitions.doc_evidence_tier(doc)
+    menus_rebuilt_flag = found is not None and not menus_deferred
     if isinstance(doc.get("provenance"), dict) and doc_tier != "unverified":
         doc["provenance"] = {
             k: v for k, v in doc["provenance"].items() if k not in ("bundle_sha256", "bundle_sri")
@@ -1374,6 +2128,8 @@ def _from_data(doc: dict, rebuild: bool | str = None) -> dict:
                         continue
                     if field in pub_fix and pub_fix[field] is not None:
                         s[field] = json.loads(json.dumps(pub_fix[field]))
+    if doc_tier in ("unverified", "mixed"):
+        _ensure_dial_customize_menu(doc)
     names = sorted({s["name"] for s in doc["settings"]}, key=len, reverse=True)
 
     def placed(s):
@@ -1394,10 +2150,17 @@ def _from_data(doc: dict, rebuild: bool | str = None) -> dict:
     )
     pre_expert = [placed(with_plain_words(with_evidence_apart(with_tidy_note(s)), names))
                   for s in doc["settings"]]
-    _normalize_iso_and_enlarge(pre_expert, menus_rebuilt=(found is not None and not menus_deferred))
+    if doc_tier in ("unverified", "mixed"):
+        _rehome_manage_licenses(pre_expert, doc.get("menu") or [], doc_tier)
+        _normalize_dial_customize(pre_expert, doc.get("menu") or [], doc_tier)
+        _normalize_af_and_reg(pre_expert, doc_tier)
+    _normalize_iso_and_enlarge(pre_expert, menus_rebuilt=menus_rebuilt_flag, doc_tier=doc_tier)
+    if doc_tier == "mixed" and not menus_rebuilt_flag:
+        _reconcile_mixed_places(pre_expert, doc.get("menu") or [], doc_tier)
     doc["settings"] = [with_scalar(with_expert(s, slots, mirror, by_hand, tile_keys))
                        for s in pre_expert]
-    with_screens(doc, tables.SCREEN_PANES)          # the two-pane screens: "screen" on the master, "pane" on its members
+    sp_override = _SCREEN_PANES_OVERRIDE.get()
+    with_screens(doc, tables.SCREEN_PANES if sp_override is None else sp_override)          # the two-pane screens: "screen" on the master, "pane" on its members
     if getattr(tables, "GROUP_NAMES", None):
         hand_facts.group_names(doc, tables.GROUP_NAMES)
     camera_order(doc)                               # each setting's `order` from the camera's layout, the array sorted by it

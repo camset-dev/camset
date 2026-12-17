@@ -5962,6 +5962,183 @@ console.log(JSON.stringify(results));
             assert c["gotNums"] == c["expectNums"], f"{res['model']} ({res['head']}) {c['name']}: expected {c['expectNums']} iv-num inputs, got {c['gotNums']}"
 
 
+@needs_node
+def test_16_def_js_panels_iq_rflash_tpad_and_open_memories(tmp_path) -> None:
+    """Verify Web JS designer panels handle all 16-definition variants in Node DOM:
+    - Movie Settings codec headings never trigger .ck-panel or .ck-mode-wrap
+    - ILCE-7M5 3-part 'Fn Menu Settings / Still Upper / 1' renders .fn-grid
+    - 3-button Playback Custom Key Setting (+ sampled fixed sibling) renders .ck-panel
+    - 1-slot flat Stills Image Quality rows render a 1-column .iq-wrap card
+    - Toggle-less Reg. Flash Shooting Set keeps SS Range Min/Max and ISO visible
+    - 9-zone Touch Pad Picker renders .tpad-wrap purely from labels
+    - Depth-0 internal Camera Set. Memory heading & visible Recall Camera Setting render one Open Memories button."""
+    got = run(tmp_path, """
+state.memories = "Memories 1, 2, 3";
+state.menu = "Still";
+
+const richOpts = Array.from({ length: 28 }, (_, i) => [i, `Bitrate ${i}`, true, null]);
+const codecGrp = {
+  name: "Image Quality/Rec",
+  color: "#c44",
+  clean_mode: true,
+  rows: [
+    { key: "g:mff", name: "Movie File Format", kind: "choice", label: "XAVC HS 4K", editable: true, options: [[0, "XAVC HS 4K", true, null], [1, "XAVC S 4K", true, null]] },
+    { key: "g:mfr", name: "Rec Frame Rate (XAVC HS 4K)", kind: "choice", label: "24p", editable: true, options: richOpts },
+    ...Array.from({ length: 6 }, (_, i) => ({
+      key: `g:mrs${i}`, name: `Record Setting ${i} (XAVC HS 4K 24p)`, kind: "choice", label: `Bitrate ${i}`, editable: true, options: richOpts,
+    })),
+  ],
+  layout: [
+    { key: "g:mff", depth: 0 },
+    { head: "Movie Settings", depth: 0, path: ["Movie Settings"], at: [10] },
+    { key: "g:mfr", depth: 1 },
+    ...Array.from({ length: 6 }, (_, i) => ({ key: `g:mrs${i}`, depth: 1 })),
+  ],
+};
+$("content").replaceChildren(...drawGroups([codecGrp], "Shooting", true));
+const codecResult = {
+  codecWrap: !!$("content").querySelector(".codec-wrap"),
+  ckPanel: !!$("content").querySelector(".ck-panel"),
+  ckModeWrap: !!$("content").querySelector(".ck-mode-wrap"),
+};
+
+const fnRows = [];
+const fnLayout = [{ head: "Fn Menu Settings (Still)", depth: 0, path: ["Fn Menu Settings (Still)"], at: [8] }];
+for (const half of ["Upper", "Lower"]) {
+  for (let s = 1; s <= 6; s++) {
+    const key = `g:fn_${half}_${s}`;
+    fnRows.push({
+      key,
+      name: `Fn Menu Settings / Still ${half} / ${s}`,
+      kind: s === 1 && half === "Upper" ? "choice" : "fixed",
+      label: `Fn ${half} ${s}`,
+      editable: s === 1 && half === "Upper",
+      sampled: !(s === 1 && half === "Upper"),
+      options: s === 1 && half === "Upper" ? [[0, "AF", true, null], [1, "ISO", true, null]] : undefined,
+    });
+    fnLayout.push({ key, depth: 1 });
+  }
+}
+$("content").replaceChildren(...drawGroups([{ name: "Operation Customize", color: "#ba0", clean_mode: true, rows: fnRows, layout: fnLayout }], "Setup", true));
+const hasFnGrid = !!$("content").querySelector(".fn-grid");
+
+const ckOpts = Array.from({ length: 22 }, (_, i) => [i, `Fn ${i}`, true, null]);
+const ckGrp = {
+  name: "Operation Customize",
+  color: "#ba0",
+  clean_mode: true,
+  rows: [
+    { key: "g:c1", name: "Custom Key(Playback): Custom Button 1", kind: "choice", label: "Protect", editable: true, options: ckOpts },
+    { key: "g:fn", name: "Custom Key(Playback): Fn Button", kind: "choice", label: "Send", editable: true, options: ckOpts },
+    { key: "g:mv", name: "Custom Key(Playback): MOVIE Button", kind: "fixed", label: "FTP", editable: false, sampled: true },
+  ],
+  layout: [
+    { head: "Custom Key Setting", depth: 0, path: ["Custom Key Setting"], at: [7] },
+    { key: "g:c1", depth: 1 },
+    { key: "g:fn", depth: 1 },
+    { key: "g:mv", depth: 1 },
+  ],
+};
+$("content").replaceChildren(...drawGroups([ckGrp], "Setup", true));
+const hasCompactCkPanel = $("content").querySelectorAll(".ck-panel .ck-list-row").length === 3;
+
+const iq1Grp = {
+  name: "Image Quality/Rec",
+  color: "#c44",
+  clean_mode: true,
+  rows: [
+    { key: "g:ff", name: "File Format", kind: "choice", label: "RAW & JPEG", editable: true, options: [[0, "RAW", true, null], [1, "RAW & JPEG", true, null]] },
+    { key: "g:rf", name: "RAW File Type", kind: "choice", label: "Lossless Comp (L)", editable: true, options: [[0, "Uncompressed", true, null], [1, "Lossless Comp (L)", true, null]] },
+    { key: "g:jq", name: "JPEG Quality", kind: "choice", label: "Fine", editable: true, options: [[0, "Fine", true, null], [1, "Extra fine", true, null]] },
+    { key: "g:js", name: "JPEG Image Size", kind: "choice", label: "L: 26M", editable: true, options: [[0, "L: 26M", true, null], [1, "M: 11M", true, null]] },
+  ],
+  layout: [
+    { key: "g:ff", depth: 0 },
+    { key: "g:rf", depth: 0 },
+    { key: "g:jq", depth: 0 },
+    { key: "g:js", depth: 0 },
+    { head: "Movie Settings", depth: 0, path: ["Movie Settings"], at: [9] },
+  ],
+};
+$("content").replaceChildren(...drawGroups([iq1Grp], "Shooting", true));
+const iq1 = {
+  wrap: !!$("content").querySelector(".iq-wrap"),
+  headers: [...$("content").querySelectorAll(".iq-tbl thead th")].map((x) => x.textContent),
+  rows: $("content").querySelectorAll(".iq-tbl tbody tr").length,
+};
+
+const rfGrp = {
+  name: "Flash",
+  color: "#d29",
+  clean_mode: true,
+  rows: [
+    { key: "g:iso", name: "Reg. Flash Shooting Set: ISO", kind: "choice", label: "AUTO", editable: true, options: [["AUTO", 0], ["100", 1], ["200", 2], ["400", 3], ["800", 4], ["1600", 5], ["3200", 6], ["6400", 7], ["12800", 8], ["25600", 9]].map(([l, v]) => [v, l, true, null]) },
+    { key: "g:smin", name: "Reg. Flash Shooting Set: Minimum Speed", kind: "choice", label: "1/125", editable: true, options: [[0, "1/125", true, null], [1, "1/250", true, null], [2, "1/500", true, null]] },
+    { key: "g:smax", name: "Reg. Flash Shooting Set: Maximum Speed", kind: "choice", label: "1/1000", editable: true, options: [[0, "1/1000", true, null], [1, "1/2000", true, null], [2, "1/4000", true, null]] },
+  ],
+  layout: [
+    { head: "Reg. Flash Shooting Set", depth: 0, path: ["Reg. Flash Shooting Set"], at: [5] },
+    { key: "g:iso", depth: 1 },
+    { key: "g:smin", depth: 1 },
+    { key: "g:smax", depth: 1 },
+  ],
+};
+$("content").replaceChildren(...drawGroups([rfGrp], "Exposure/Color", true));
+const rf = {
+  wrap: !!$("content").querySelector(".rflash-wrap"),
+  rowCount: $("content").querySelectorAll(".rflash-row").length,
+  hasMinSelect: !!$("content").querySelector('.rflash-row select'),
+};
+
+const tpGrp = {
+  name: "Touch Operation",
+  color: "#ba0",
+  clean_mode: true,
+  rows: [{
+    key: "g:tp",
+    name: "Touch Pad Active Area",
+    kind: "choice",
+    label: "Whole Screen",
+    editable: true,
+    options: ["Whole Screen", "Right 1/2", "Right 1/4", "Upper Right", "Lower Right", "Left 1/2", "Left 1/4", "Upper Left", "Lower Left"]
+      .map((l, idx) => [idx, l, true, null]),
+  }],
+  layout: [{ key: "g:tp", depth: 0 }],
+};
+$("content").replaceChildren(...drawGroups([tpGrp], "Setup", true));
+const hasTpad = !!$("content").querySelector(".tpad-wrap");
+
+const memGrp = {
+  name: "Shooting Mode",
+  color: "#c44",
+  clean_mode: true,
+  rows: [
+    { key: "g:m1", name: "Recalled mode", kind: "fixed", label: "P", editable: false, internal: true },
+    { key: "g:m2", name: "Registered mode", kind: "fixed", label: "A", editable: false, internal: true },
+    { key: "g:rc", name: "Recall Camera Setting", kind: "choice", label: "Memory 1", editable: true, options: [[1, "Memory 1", true, null], [2, "Memory 2", true, null]] },
+  ],
+  layout: [
+    { head: "Camera Set. Memory", depth: 0, path: ["Camera Set. Memory"], at: [2], open_memories: true, open_label: "Open Memories 1, 2, 3 ›" },
+    { key: "g:m1", depth: 1, open_memories: true, menu_label: "Camera Set. Memory", open_label: "Open Memories 1, 2, 3 ›" },
+    { key: "g:m2", depth: 1, open_memories: true, menu_label: "Camera Set. Memory", open_label: "Open Memories 1, 2, 3 ›" },
+    { key: "g:rc", depth: 0, open_memories: true, menu_label: "Recall Camera Setting", open_label: "Open Memories 1, 2, 3 ›" },
+  ],
+};
+$("content").replaceChildren(...drawGroups([memGrp], "Shooting", true));
+const memBtnTexts = [...$("content").querySelectorAll("button")].filter((b) => b.textContent.includes("Open Memories")).map((b) => b.textContent);
+
+console.log(JSON.stringify({ codecResult, hasFnGrid, hasCompactCkPanel, iq1, rf, hasTpad, memBtnTexts }));
+""")
+    assert got["codecResult"] == {"codecWrap": True, "ckPanel": False, "ckModeWrap": False}, got
+    assert got["hasFnGrid"], got
+    assert got["hasCompactCkPanel"], got
+    assert got["iq1"]["wrap"] and got["iq1"]["headers"] == ["Parameter", "Value"] and got["iq1"]["rows"] == 4, got
+    assert got["rf"] == {"wrap": True, "rowCount": 2, "hasMinSelect": True}, got
+    assert got["hasTpad"], got
+    assert len(got["memBtnTexts"]) == 2 and all("Open Memories 1, 2, 3" in t for t in got["memBtnTexts"]), got
+
+
+
 
 
 

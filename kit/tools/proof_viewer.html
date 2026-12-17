@@ -757,9 +757,11 @@ for (const tabs of Object.values(SETS)) {
 // bodies and 3-bank dial-less bodies alike)
 function memoryEntries() {
   const names = DATA.memory_names || {};
-  if (!Object.keys(names).length) return [];
-  const modes = Object.entries(DATA.memory_modes || {}).filter(([, secs]) => Array.isArray(secs) && secs.length);
+  const modes = Object.entries(DATA.memory_modes || {})
+    .filter(([, secs]) => Array.isArray(secs) && secs.length)
+    .sort(([, a], [, b]) => Math.min(...a) - Math.min(...b));
   if (modes.length) return modes.map(([modeName, secs], i) => ({ name: modeName, num: i + 1, kind: "memories", modeName, secs }));
+  if (!Object.keys(names).length) return [];
   const secs = Object.keys(names).map(Number).filter((n) => n > 0).sort((a, b) => a - b);
   return secs.length ? [{ name: "Memories", num: 1, kind: "memories", modeName: "Stills", secs }] : [];
 }
@@ -767,6 +769,24 @@ const tabsNow = () => SETS[MENU_NOW] || SETS[MENU_NAMES[0]] || SETS[""];
 // the page's own set, not the build's copy of it: DATA.menu and DATA.menus are two objects once the page's data has
 // been through JSON, and the rows filled above are the ones in DATA.menus
 DATA.menu = tabsNow();
+const MEM_ROW_NAMES = new Set(["Recall Camera Setting", "Camera Set. Memory"]);
+const MEM_ROW_REC_KEYS = (() => {
+  const keys = new Set();
+  const collectAll = (node) => {
+    for (const k of node.recs || []) keys.add(k);
+    for (const s of node.subs || []) for (const k of s.keys || []) keys.add(k);
+    for (const c of node.kids || []) collectAll(c);
+  };
+  const walk = (nodes) => {
+    for (const x of nodes || []) {
+      if (MEM_ROW_NAMES.has(x.l)) collectAll(x);
+      else walk(x.kids);
+    }
+  };
+  const trees = typeof SETS !== "undefined" && SETS ? Object.values(SETS) : [DATA.menu];
+  for (const tabs of trees) for (const t of tabs || []) for (const g of t.groups || []) walk(g.rows);
+  return keys;
+})();
 const HIDDEN_PREF = "camset-viewer-hidden";
 const LEGACY_EXPERT_PREF = "camset-viewer-expert";
 function hiddenCount(tabs) {
@@ -1462,12 +1482,12 @@ function detail(it, tab, group) {
     if (DATA.public && rs.some((r) => r.proved)) out.push(el("p", { class: "note" }, NO_PICTURES));
   }
   const memTab = DATA.menu.find((t) => t.kind === "memories");
-  const memRowNames = new Set(["Recall Camera Setting", "Camera Set. Memory"]);
-  if (memTab && (memRowNames.has((it.node && it.node.l) || "")
-    || memRowNames.has((it.under && it.under.l) || "")
-    || memRowNames.has((it.rec && it.rec.n) || "")
-    || ancestors.some((a) => a.node && memRowNames.has(a.node.l))
-    || Boolean(it.rec && Array.isArray(it.rec.rp) && it.rec.rp.some((p) => memRowNames.has(p))))) {
+  if (memTab && (MEM_ROW_NAMES.has((it.node && it.node.l) || "")
+    || MEM_ROW_NAMES.has((it.under && it.under.l) || "")
+    || MEM_ROW_NAMES.has((it.rec && it.rec.n) || "")
+    || ancestors.some((a) => a.node && MEM_ROW_NAMES.has(a.node.l))
+    || Boolean(it.rec && (MEM_ROW_REC_KEYS.has(it.rec.k)
+      || (Array.isArray(it.rec.rp) && it.rec.rp.some((p) => MEM_ROW_NAMES.has(p))))))) {
     out.splice(2, 0, el("div", { class: "tools" }, el("button", {
       onclick: () => { state.tab = memTab.tab; state.group = state.item = null; show("groups"); draw(); },
     }, `Open ${memTab.tab} →`)));
@@ -1773,9 +1793,11 @@ function helpBlock(text, gids, who, cls = "help") {
 // screens. Each special group's lines are made here and drawn by specialItem and specialDetail; the search keeps a
 // line whose name or value matches, a filter one whose records (or its own proof or difference) pass it.
 const MEMORY_HUD_NAMES = [
-  "shoot mode", "exposure mode", "shutter speed", "aperture", "iso",
+  "shoot mode", "exposure mode", "exposure mode stored in the memory (p/a/s/m), the value the camera recalls",
+  "shutter speed", "aperture", "aperture (f-number)", "iso",
   "exposure comp.", "metering mode", "drive mode", "focus mode", "focus area",
-  "white balance", "creative look", "picture profile", "file format",
+  "white balance", "creative look", "picture profile",
+  "file format", "file format (one slot)", "file format (stills)", "movie file format",
 ];
 function memoryMainMode(modeName) {
   if (!DATA.main || !DATA.main.modes || !DATA.main.modes.length) return null;
@@ -1797,10 +1819,14 @@ function memoryHudItems(sec, modeName) {
   }
   const out = [], seen = new Set(), allR = Object.values(R);
   for (const want of MEMORY_HUD_NAMES) {
-    const r = allR.find((x) => x.raw === undefined && isVisibleRec(x) && x.n.toLowerCase() === want && !seen.has(x.n) && valueIn(L.f, sec, x.k) !== undefined);
+    const r = allR.find((x) => x.raw === undefined && !x.x && x.n.toLowerCase() === want && !seen.has(x.n) && valueIn(L.f, sec, x.k) !== undefined);
     if (!r) continue;
     seen.add(r.n);
-    out.push({ label: r.n, val: describeV(r, valueIn(L.f, sec, r.k)), keys: [r.k] });
+    const label = /^exposure mode stored in the memory/i.test(r.n) ? "Exposure Mode"
+      : /^file format \(/i.test(r.n) ? "File Format"
+      : /^aperture \(/i.test(r.n) ? "Aperture"
+      : r.n;
+    out.push({ label, val: describeV(r, valueIn(L.f, sec, r.k)), keys: [r.k] });
     if (out.length >= 8) break;
   }
   return out;

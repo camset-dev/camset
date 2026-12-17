@@ -235,14 +235,27 @@ impl App {
         if !dial.is_empty() {
             return dial;
         }
-        let Some(ms) = self.schema.camera.memory_sets.as_ref() else { return Vec::new() };
-        let cols: Vec<usize> = ms.default_columns.iter().copied().filter(|&s| s >= 1 && s < n).collect();
-        if !cols.is_empty() {
-            return cols;
+        if let Some(ms) = self.schema.camera.memory_sets.as_ref() {
+            let cols: Vec<usize> = ms.default_columns.iter().copied().filter(|&s| s >= 1 && s < n).collect();
+            if !cols.is_empty() {
+                return cols;
+            }
+            if let Some((_, secs)) = self.schema.camera.modes().first() {
+                let first_mode: Vec<usize> = secs.iter().copied().filter(|&s| s >= 1 && s < n).collect();
+                if !first_mode.is_empty() {
+                    return first_mode;
+                }
+            }
+            let mut named: Vec<usize> = ms.names.keys()
+                .filter_map(|k| k.parse::<usize>().ok())
+                .filter(|&s| s >= 1 && s < n)
+                .collect();
+            named.sort_unstable();
+            if !named.is_empty() {
+                return named;
+            }
         }
-        self.schema.camera.modes().first()
-            .map(|(_, secs)| secs.iter().copied().filter(|&s| s >= 1 && s < n).collect())
-            .unwrap_or_default()
+        (1..n).collect()
     }
 
     /// Sections offered as columns and as sets to edit: the live settings and the dial memories, and where the Menu

@@ -347,9 +347,9 @@ impl App {
         if self.doc.as_ref().is_some_and(|d| d.override_def.is_some()) {
             self.override_definition(None);
         }
-        if self.target != 0 && !self.schema.camera.is_dial(self.target) { self.target = 0; }
-        let cam = &self.schema.camera;
-        self.cols.retain(|c| c.section == 0 || cam.is_dial(c.section));
+        let primary = self.dial_sets();
+        if self.target != 0 && !primary.contains(&self.target) { self.target = 0; }
+        self.cols.retain(|c| c.section == 0 || primary.contains(&c.section));
         self.allow_unobserved = false;
         self.allow_raw_edits = false;
     }

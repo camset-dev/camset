@@ -847,15 +847,22 @@ impl RegFlashBlock {
     }
 
     pub(crate) fn collapsed_summary(&self, app: &App, active_rows: &[Vec<Setting>]) -> Option<(String, bool)> {
-        let ss_on = self.is_on(app, active_rows, self.ss_toggle);
-        let iso_on = self.is_on(app, active_rows, self.iso_toggle);
-        let text = match (ss_on, iso_on) {
+        let ss_active = match self.ss_toggle {
+            Some(_) => self.is_on(app, active_rows, self.ss_toggle),
+            None => self.ss_min.is_some() || self.ss_max.is_some(),
+        };
+        let iso_active = match self.iso_toggle {
+            Some(_) => self.is_on(app, active_rows, self.iso_toggle),
+            None => self.flash_iso.is_some() || self.iso_min.is_some() || self.iso_max.is_some(),
+        };
+        let accent = (self.ss_toggle.is_some() && ss_active) || (self.iso_toggle.is_some() && iso_active);
+        let text = match (ss_active, iso_active) {
             (true, true) => "SS Range + ISO",
             (true, false) => "Shutter Speed Range",
             (false, true) => "ISO",
             (false, false) => "None registered",
         };
-        Some((text.to_string(), ss_on || iso_on))
+        Some((text.to_string(), accent))
     }
 }
 
@@ -909,42 +916,52 @@ impl App {
                     .corner_radius(4.0)
                     .inner_margin(egui::Margin::symmetric(8, 5))
                     .show(ui, |ui| {
-                        if let Some(ri) = block.ss_toggle {
+                        let has_ss_row = block.ss_toggle.is_some() || block.ss_min.is_some() || block.ss_max.is_some();
+                        let has_iso_row = block.iso_toggle.is_some() || block.flash_iso.is_some() || block.iso_min.is_some() || block.iso_max.is_some();
+                        if has_ss_row {
+                            let ss_off = block.ss_toggle.is_some() && !ss_on;
                             ui.horizontal_wrapped(|ui| {
                                 ui.spacing_mut().item_spacing.x = 8.0;
-                                self.draw_reg_flash_toggle(ui, ri, "Shutter Speed Range", current, moved, editable, foreign, active_rows, actions, pick_item);
+                                if let Some(ri) = block.ss_toggle {
+                                    self.draw_reg_flash_toggle(ui, ri, "Shutter Speed Range", current, moved, editable, foreign, active_rows, actions, pick_item);
+                                } else {
+                                    ui.label(RichText::new("Shutter Speed Range").small().strong());
+                                }
                                 if let Some(min_ri) = block.ss_min {
                                     ui.label(RichText::new("Min:").small().color(tone::weak(&v)));
-                                    self.draw_panel_choice_cell(ui, ("rf_ss_min", min_ri, 0), min_ri, foreign || !ss_on, editable, active_rows, actions, pick_item);
+                                    self.draw_panel_choice_cell(ui, ("rf_ss_min", min_ri, 0), min_ri, foreign || ss_off, editable, active_rows, actions, pick_item);
                                 }
                                 if let Some(max_ri) = block.ss_max {
                                     ui.label(RichText::new("Max:").small().color(tone::weak(&v)));
-                                    self.draw_panel_choice_cell(ui, ("rf_ss_max", max_ri, 1), max_ri, foreign || !ss_on, editable, active_rows, actions, pick_item);
+                                    self.draw_panel_choice_cell(ui, ("rf_ss_max", max_ri, 1), max_ri, foreign || ss_off, editable, active_rows, actions, pick_item);
                                 }
                             });
                         }
-                        ui.add_space(4.0);
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing.x = 8.0;
-                            if let Some(ri) = block.iso_toggle {
-                                self.draw_reg_flash_toggle(ui, ri, "ISO", current, moved, editable, foreign, active_rows, actions, pick_item);
-                            } else {
-                                ui.label(RichText::new("ISO").small().strong());
-                            }
-                            let has_toggle = block.iso_toggle.is_some();
-                            let iso_off = has_toggle && !iso_on;
-                            if let Some(f_ri) = block.flash_iso {
-                                self.draw_panel_choice_cell(ui, ("rf_iso", f_ri, 0), f_ri, foreign || iso_off, editable, active_rows, actions, pick_item);
-                            }
-                            if let Some(min_ri) = block.iso_min {
-                                ui.label(RichText::new("AUTO Min:").small().color(tone::weak(&v)));
-                                self.draw_panel_choice_cell(ui, ("rf_iso_min", min_ri, 1), min_ri, foreign || iso_off || !iso_is_auto, editable, active_rows, actions, pick_item);
-                            }
-                            if let Some(max_ri) = block.iso_max {
-                                ui.label(RichText::new("Max:").small().color(tone::weak(&v)));
-                                self.draw_panel_choice_cell(ui, ("rf_iso_max", max_ri, 2), max_ri, foreign || iso_off || !iso_is_auto, editable, active_rows, actions, pick_item);
-                            }
-                        });
+                        if has_ss_row && has_iso_row {
+                            ui.add_space(4.0);
+                        }
+                        if has_iso_row {
+                            let iso_off = block.iso_toggle.is_some() && !iso_on;
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing.x = 8.0;
+                                if let Some(ri) = block.iso_toggle {
+                                    self.draw_reg_flash_toggle(ui, ri, "ISO", current, moved, editable, foreign, active_rows, actions, pick_item);
+                                } else {
+                                    ui.label(RichText::new("ISO").small().strong());
+                                }
+                                if let Some(f_ri) = block.flash_iso {
+                                    self.draw_panel_choice_cell(ui, ("rf_iso", f_ri, 0), f_ri, foreign || iso_off, editable, active_rows, actions, pick_item);
+                                }
+                                if let Some(min_ri) = block.iso_min {
+                                    ui.label(RichText::new("AUTO Min:").small().color(tone::weak(&v)));
+                                    self.draw_panel_choice_cell(ui, ("rf_iso_min", min_ri, 1), min_ri, foreign || iso_off || !iso_is_auto, editable, active_rows, actions, pick_item);
+                                }
+                                if let Some(max_ri) = block.iso_max {
+                                    ui.label(RichText::new("Max:").small().color(tone::weak(&v)));
+                                    self.draw_panel_choice_cell(ui, ("rf_iso_max", max_ri, 2), max_ri, foreign || iso_off || !iso_is_auto, editable, active_rows, actions, pick_item);
+                                }
+                            });
+                        }
                     });
 
                 for &ri in &block.extra_rows {
@@ -1935,12 +1952,20 @@ pub(crate) struct AfFramePair {
     pub(crate) box_h: Option<i64>,
 }
 
-fn partner_coord_name(name: &str) -> Option<(bool, String)> {
+pub(crate) fn partner_coord_name(name: &str) -> Option<(bool, String)> {
     let patterns = [
         ("position: X", "position: Y", true),
         ("position: Y", "position: X", false),
+        ("Position: X", "Position: Y", true),
+        ("Position: Y", "Position: X", false),
         ("position X", "position Y", true),
         ("position Y", "position X", false),
+        ("Position X", "Position Y", true),
+        ("Position Y", "Position X", false),
+        ("focus box X", "focus box Y", true),
+        ("focus box Y", "focus box X", false),
+        ("focus point X", "focus point Y", true),
+        ("focus point Y", "focus point X", false),
         (": X (", ": Y (", true),
         (": Y (", ": X (", false),
     ];
@@ -1956,30 +1981,59 @@ fn partner_coord_name(name: &str) -> Option<(bool, String)> {
     None
 }
 
+fn companion_osd_box_size(schema: &Schema, doc: &Doc, section: usize, x_s: &Setting) -> (Option<i64>, Option<i64>) {
+    let Some(pos) = x_s.name.find("Position X").or_else(|| x_s.name.find("position X")) else {
+        return (None, None);
+    };
+    let prefix = x_s.name[..pos].trim();
+    if !prefix.to_ascii_lowercase().contains("custom") {
+        return (None, None);
+    }
+    let w_name = format!("{prefix} OSD Width");
+    let h_name = format!("{prefix} OSD Height");
+    let find_dim = |want: &str, max_px: i64| -> Option<i64> {
+        let s = schema.settings.iter().find(|o| o.area == x_s.area && kept_in(o, section) && o.name.eq_ignore_ascii_case(want))?;
+        doc.value(section, s.slot()).filter(|&v| (1..=max_px).contains(&v))
+    };
+    (find_dim(&w_name, 640), find_dim(&h_name, 480))
+}
+
 impl App {
     pub(crate) fn resolve_af_frame_pair(&self, doc: &Doc, section: usize, s: &Setting) -> Option<AfFramePair> {
+        if !kept_in(s, section) {
+            return None;
+        }
         let (focus_is_x, partner) = if let Some(ref fr) = s.frame {
             let p_idx = self.index_of_key(&fr.with)?;
             (fr.axis == "x", &self.schema.settings[p_idx])
-        } else if s.area == "set" {
-            let (is_x, want_name) = partner_coord_name(&s.name)?;
-            let p = self.schema.settings.iter().find(|o| o.area == "set" && o.name == want_name)?;
-            (is_x, p)
         } else {
-            return None;
+            let (is_x, want_name) = partner_coord_name(&s.name)?;
+            let p = self.schema.settings.iter().find(|o| o.area == s.area && kept_in(o, section) && o.name.eq_ignore_ascii_case(&want_name))?;
+            (is_x, p)
         };
 
         let (x_s, y_s) = if focus_is_x { (s, partner) } else { (partner, s) };
         let x_val = doc.value(section, x_s.slot())?;
         let y_val = doc.value(section, y_s.slot())?;
+        if x_s.frame.is_none() && (!(0..=639).contains(&x_val) || !(0..=479).contains(&y_val)) {
+            return None;
+        }
 
-        let (x_lo, x_hi) = self.edit_range_in(section, x_s).unwrap_or((0, 639));
-        let (y_lo, y_hi) = self.edit_range_in(section, y_s).unwrap_or((0, 479));
+        let (x_lo, x_hi) = match self.edit_range_in(section, x_s) {
+            Some((lo, hi)) if x_s.range.is_none() && x_s.frame.is_none() => (lo.max(0), hi.min(639)),
+            Some(b) => b,
+            None => (0, 639),
+        };
+        let (y_lo, y_hi) = match self.edit_range_in(section, y_s) {
+            Some((lo, hi)) if y_s.range.is_none() && y_s.frame.is_none() => (lo.max(0), hi.min(479)),
+            Some(b) => b,
+            None => (0, 479),
+        };
         let x_editable = self.edit_range_in(section, x_s).is_some()
-            && self.shape_ok(x_s)
+            && self.shape_ok_in(x_s, section)
             && self.locked_why(x_s, section).is_none();
         let y_editable = self.edit_range_in(section, y_s).is_some()
-            && self.shape_ok(y_s)
+            && self.shape_ok_in(y_s, section)
             && self.locked_why(y_s, section).is_none();
 
         let size_from_frame = |axis_s: &Setting| -> Option<i64> {
@@ -1988,8 +2042,10 @@ impl App {
             let si = self.index_of_key(size_k)?;
             doc.value(section, self.schema.settings[si].slot())
         };
-        let box_w = size_from_frame(x_s);
-        let box_h = size_from_frame(y_s);
+        let (mut box_w, mut box_h) = (size_from_frame(x_s), size_from_frame(y_s));
+        if box_w.is_none() && box_h.is_none() {
+            (box_w, box_h) = companion_osd_box_size(&self.schema, doc, section, x_s);
+        }
 
         Some(AfFramePair {
             focus_is_x,

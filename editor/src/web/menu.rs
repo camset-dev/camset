@@ -182,27 +182,28 @@ impl App {
     /// tab's colour, as on the camera its rows in the camera's order with the lines the window draws (`layout`), the
     /// page an option opens marked with its option (`page`), the sub-choices beside their options (`beside`); in a menu,
     /// each row titled as the camera draws it there, showing the record for that menu (`listed`).
-    pub(super) fn web_layout_json(&self, target: usize, rows: &[Vec<Setting>], lines: &[Line]) -> Option<Vec<Value>> {
+    pub(super) fn web_layout_json(&self, _target: usize, rows: &[Vec<Setting>], lines: &[Line]) -> Option<Vec<Value>> {
         lines.iter().any(|l| !matches!(l, Line::Row { depth: 0, .. })).then(|| {
             lines.iter().enumerate().map(|(li, l)| match l {
-                Line::Heading { label, depth, path, at } => json!({ "head": label, "depth": depth, "path": path, "at": at }),
+                Line::Heading { label, depth, path, at } => {
+                    let mut obj = json!({ "head": label, "depth": depth, "path": path, "at": at });
+                    if *depth == 0 && self.is_memory_register_label(label) {
+                        obj["open_memories"] = json!(true);
+                        obj["open_label"] = json!(format!("Open {} ›", self.memories_title()));
+                    }
+                    obj
+                }
                 Line::Row { index, depth } => {
                     let s = &rows[*index][0];
                     let fold_id = menu_rows::own_row_fold_id(lines, rows, li);
-                    if s.row.len() == 1 && self.is_memory_register_label(&s.row[0]) && self.is_internal_mode_row(s, target) {
-                        let mut obj = json!({
-                            "key": s.key, "depth": depth,
-                            "open_memories": true,
-                            "menu_label": s.row[0],
-                            "open_label": format!("Open {} ›", self.memories_title()),
-                        });
-                        if let Some(id) = fold_id { obj["fold_id"] = json!(id); }
-                        obj
-                    } else {
-                        let mut obj = json!({ "key": s.key, "depth": depth });
-                        if let Some(id) = fold_id { obj["fold_id"] = json!(id); }
-                        obj
+                    let mut obj = json!({ "key": s.key, "depth": depth });
+                    if *depth == 0 && s.row.len() == 1 && self.is_memory_register_label(&s.row[0]) {
+                        obj["open_memories"] = json!(true);
+                        obj["menu_label"] = json!(s.row[0]);
+                        obj["open_label"] = json!(format!("Open {} ›", self.memories_title()));
                     }
+                    if let Some(id) = fold_id { obj["fold_id"] = json!(id); }
+                    obj
                 }
                 Line::Mode(mode) => json!({ "mode": menu_rows::mode_words(mode), "name": mode }),
                 Line::Screen { index, depth } => Self::web_screen_line(rows, *index, *depth),
@@ -231,7 +232,7 @@ impl App {
         if camera && with_layout {
             let lines = self.view_lines(tab, name, &rows);
             let has_memory_opener = lines.iter().any(|l| match l {
-                Line::NoRecord { label, .. } => self.is_memory_register_label(label),
+                Line::NoRecord { label, .. } | Line::Heading { label, .. } => self.is_memory_register_label(label),
                 Line::Row { index, .. } => rows.get(*index).and_then(|r| r.first()).is_some_and(|s| s.row.len() == 1 && self.is_memory_register_label(&s.row[0])),
                 _ => false,
             });
@@ -784,6 +785,9 @@ impl App {
         if let Some((why, hover)) = &locked {
             row["locked"] = json!(why);
             row["locked_why"] = json!(hover);
+        }
+        if s.proved.as_ref().is_some_and(|p| p.sampled.is_some()) {
+            row["sampled"] = json!(true);
         }
         if let Some(rule) = &s.text {
             let text_of = |c: &CamSet| c.sections.get(target).and_then(|sec| sec.get(s.id)).and_then(|r| r.text());

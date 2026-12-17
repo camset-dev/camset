@@ -684,7 +684,12 @@ impl App {
                             self.focus = Focus::Tabs;
                         }
                     }
-                    if !self.dial_sets().is_empty() && ui.selectable_label(self.view == View::Memories, self.memories_title()).on_hover_text("The memories on the mode dial beside the live settings: recall one into the live settings, or register the live settings into one").clicked() {
+                    let mem_hover = if !self.schema.camera.dial().is_empty() {
+                        "The memories on the mode dial beside the live settings: recall one into the live settings, or register the live settings into one"
+                    } else {
+                        "The camera's stored memory presets beside the live settings: load one into the live settings, or save the live settings into one"
+                    };
+                    if self.has_memories() && ui.selectable_label(self.view == View::Memories, self.memories_title()).on_hover_text(mem_hover).clicked() {
                         self.item_strip = None;
                         self.items_has_grid_row.set(false);
                         self.view = View::Memories;
@@ -1723,31 +1728,6 @@ impl App {
                                     if *next_li < end_li { pos += 1; } else { break; }
                                 }
                                 continue;
-                            } else if let Some((end_li, panel)) = crate::pages::customize::custom_key_panel(lines, active_rows, *li) {
-                                stops.push(ItemsNavStop::Heading(fold_id.clone()));
-                                if !closed {
-                                    let surf_id = egui::Id::new(("ck_surface", tab, gname, &fold_id));
-                                    let active_surf = ui.ctx().data(|d| d.get_temp::<Option<crate::pages::customize::Surface>>(surf_id)).unwrap_or(None);
-                                    let populated: Vec<crate::pages::customize::Surface> = crate::pages::customize::Surface::ALL
-                                        .iter()
-                                        .copied()
-                                        .filter(|&sf| panel.controls.iter().any(|c| c.surface == sf))
-                                        .collect();
-                                    if populated.len() >= 2 {
-                                        let active_idx = active_surf.and_then(|sf| populated.iter().position(|&p| p == sf)).map_or(0, |i| i + 1);
-                                        stops.push(ItemsNavStop::CustomKeySurface { fold_id: fold_id.clone(), count: 1 + populated.len() });
-                                        key_metas.push(KeyMeta { fold_id: fold_id.clone(), surf_id, populated, active_idx });
-                                    }
-                                    for ctrl in panel.controls.iter().filter(|c| active_surf.is_none_or(|sf| c.surface == sf)) {
-                                        stops.push(ItemsNavStop::Row(ctrl.row_index));
-                                    }
-                                    self.items_extra_stops(lines, &panel.extra_lines, tab, gname, &mut stops);
-                                }
-                                pos += 1;
-                                while let Some(Item::Line(next_li)) = items.get(pos) {
-                                    if *next_li < end_li { pos += 1; } else { break; }
-                                }
-                                continue;
                             } else if let Some((end_li, iq)) = crate::pages::image_quality::image_quality_block(lines, active_rows, &def_names, rec_media_iq.clone(), *li) {
                                 stops.push(ItemsNavStop::Heading(fold_id.clone()));
                                 if !closed {
@@ -1783,6 +1763,31 @@ impl App {
                                         stops.push(ItemsNavStop::Row(ri));
                                     }
                                     self.items_extra_stops(lines, &cb.extra_lines, tab, gname, &mut stops);
+                                }
+                                pos += 1;
+                                while let Some(Item::Line(next_li)) = items.get(pos) {
+                                    if *next_li < end_li { pos += 1; } else { break; }
+                                }
+                                continue;
+                            } else if let Some((end_li, panel)) = crate::pages::customize::custom_key_panel(lines, active_rows, *li) {
+                                stops.push(ItemsNavStop::Heading(fold_id.clone()));
+                                if !closed {
+                                    let surf_id = egui::Id::new(("ck_surface", tab, gname, &fold_id));
+                                    let active_surf = ui.ctx().data(|d| d.get_temp::<Option<crate::pages::customize::Surface>>(surf_id)).unwrap_or(None);
+                                    let populated: Vec<crate::pages::customize::Surface> = crate::pages::customize::Surface::ALL
+                                        .iter()
+                                        .copied()
+                                        .filter(|&sf| panel.controls.iter().any(|c| c.surface == sf))
+                                        .collect();
+                                    if populated.len() >= 2 {
+                                        let active_idx = active_surf.and_then(|sf| populated.iter().position(|&p| p == sf)).map_or(0, |i| i + 1);
+                                        stops.push(ItemsNavStop::CustomKeySurface { fold_id: fold_id.clone(), count: 1 + populated.len() });
+                                        key_metas.push(KeyMeta { fold_id: fold_id.clone(), surf_id, populated, active_idx });
+                                    }
+                                    for ctrl in panel.controls.iter().filter(|c| active_surf.is_none_or(|sf| c.surface == sf)) {
+                                        stops.push(ItemsNavStop::Row(ctrl.row_index));
+                                    }
+                                    self.items_extra_stops(lines, &panel.extra_lines, tab, gname, &mut stops);
                                 }
                                 pos += 1;
                                 while let Some(Item::Line(next_li)) = items.get(pos) {
@@ -1847,6 +1852,29 @@ impl App {
                                 if !closed {
                                     for &ri in &fp.rows {
                                         stops.push(ItemsNavStop::Row(ri));
+                                    }
+                                }
+                                pos += 1;
+                                while let Some(Item::Line(next_li)) = items.get(pos) {
+                                    if *next_li < end_li { pos += 1; } else { break; }
+                                }
+                                continue;
+                            }
+                        } else if let Line::Row { index, depth: 0 } = &lines[*li] {
+                            if let Some((end_li, iq)) = crate::pages::image_quality::single_slot_image_quality_block(lines, active_rows, &def_names, *li) {
+                                let path = vec!["Image Quality Settings".to_string()];
+                                let at = active_rows[*index][0].row_at.clone();
+                                let fold_id = menu_rows::fold_id(&path, &at);
+                                let closed = self.folded.contains(&Self::fold_key(tab, gname, &fold_id));
+                                stops.push(ItemsNavStop::Heading(fold_id.clone()));
+                                if !closed {
+                                    let all_id = egui::Id::new(("iq_show_all", tab, gname, &fold_id, self.target));
+                                    let show_all = ui.ctx().data(|d| d.get_temp::<bool>(all_id)).unwrap_or(false);
+                                    let (_, _, vis_rows) = self.image_quality_visible_rows(&iq, active_rows, show_all);
+                                    for r in vis_rows {
+                                        if let Some(ri) = r.std_idx {
+                                            stops.push(ItemsNavStop::Row(ri));
+                                        }
                                     }
                                 }
                                 pos += 1;
@@ -2828,7 +2856,17 @@ impl App {
                         Self::with_pane_focus(ui, detail_focused, |ui| {
                             if let Some((ref label, _, _)) = self.item_no_record {
                                 self.no_record_detail_ui(ui, tab, gname, label, &mut open_ftp_view);
-                            } else if let Some(label) = self.item_head.as_ref().and_then(|p| lines.iter().find_map(|l| match l { Line::Heading { label, path, at, .. } if menu_rows::fold_id(path, at) == *p => Some(label.clone()), _ => None })) {
+                            } else if let Some(label) = self.item_head.as_ref().and_then(|p| {
+                                let def_names: Vec<String> = active_rows.iter().map(|r| self.def_of(&r[0]).name.clone()).collect();
+                                lines.iter().enumerate().find_map(|(li, l)| match l {
+                                    Line::Heading { label, path, at, .. } if menu_rows::fold_id(path, at) == *p => Some(label.clone()),
+                                    Line::Row { index, depth: 0 } if clean_mode && crate::pages::image_quality::single_slot_image_quality_block(&lines, active_rows, &def_names, li).is_some() => {
+                                        let id = menu_rows::fold_id(&["Image Quality Settings".into()], &active_rows[*index][0].row_at);
+                                        (id == *p).then(|| "Image Quality Settings".to_string())
+                                    }
+                                    _ => None,
+                                })
+                            }) {
                                 ui.heading(label);
                                 ui.label("A row of the camera's menu that holds the settings under it. Enter or Space folds or shows them, Left folds them and Right shows them; Up and Down go on through the rows.");
                             }
@@ -2865,10 +2903,14 @@ impl App {
                 Self::with_pane_focus(ui, items_focused, |ui| {
                 self.focus_items_on_click(ui);
                 self.edit_nav_bar_ui(ui, tab, Some(gname));
+                let def_names: Vec<String> = active_rows.iter().map(|r| self.def_of(&r[0]).name.clone()).collect();
                 let has_folds = lines.iter().enumerate().any(|(li, l)| {
                     matches!(l, Line::Heading { .. })
                         || matches!(l, Line::Row { .. } if menu_rows::own_row_fold_id(&lines, active_rows, li).is_some())
                         || matches!(l, Line::Screen { .. })
+                        || (clean_mode
+                            && !only_changed
+                            && matches!(l, Line::Row { depth: 0, .. } if crate::pages::image_quality::single_slot_image_quality_block(&lines, active_rows, &def_names, li).is_some()))
                 });
                 let mut drew_switch = false;
                 if let Some((own_key, own_name, chosen_opt, drill_opts, dp_idx)) = &active_sub_opt {
@@ -2939,7 +2981,7 @@ impl App {
                 }
                 ui.separator();
                 let has_memory_opener = lines.iter().any(|l| match l {
-                    Line::NoRecord { label, .. } => self.is_memory_register_label(label),
+                    Line::NoRecord { label, .. } | Line::Heading { label, .. } => self.is_memory_register_label(label),
                     Line::Row { index, .. } => active_rows.get(*index).and_then(|r| r.first()).is_some_and(|s| s.row.len() == 1 && self.is_memory_register_label(&s.row[0])),
                     _ => false,
                 });
@@ -3011,7 +3053,6 @@ impl App {
                     });
                     ui.add_space(4.0);
                 }
-                let def_names: Vec<String> = active_rows.iter().map(|r| self.def_of(&r[0]).name.clone()).collect();
                 let rec_media_iq: Option<Setting> = self.schema.settings.iter()
                     .find(|o| {
                         o.placed()
@@ -3101,6 +3142,17 @@ impl App {
                             return None;
                         }
                         let Item::Line(li) = items.get(pos)? else { return None };
+                        if let Line::Row { index, depth: 0 } = &lines[*li] {
+                            let (end_li, iq) = crate::pages::image_quality::single_slot_image_quality_block(&lines, active_rows, &def_names, *li)?;
+                            let at = active_rows[*index][0].row_at.clone();
+                            return Some(CustomEntry {
+                                block: CustomBlock::ImageQuality(end_li, Box::new(iq)),
+                                label: "Image Quality Settings".into(),
+                                depth: 0,
+                                path: vec!["Image Quality Settings".into()],
+                                at,
+                            });
+                        }
                         let Line::Heading { label, depth, path, at } = &lines[*li] else { return None };
                         let block = if let Some((end_li, matrix)) = custom_hold_matrix(&lines, active_rows, &def_names, *li) {
                             CustomBlock::Hold(end_li, matrix)
@@ -3114,6 +3166,10 @@ impl App {
                             CustomBlock::PresetFocusZoom(end_li, primary_idx)
                         } else if let Some((end_li, fal)) = focus_area_limit_block(&lines, active_rows, *li) {
                             CustomBlock::FocusAreaLimit(end_li, fal)
+                        } else if let Some((end_li, iq)) = crate::pages::image_quality::image_quality_block(&lines, active_rows, &def_names, rec_media_iq.clone(), *li) {
+                            CustomBlock::ImageQuality(end_li, Box::new(iq))
+                        } else if let Some((end_li, cb)) = crate::pages::image_quality::codec_settings_block(&lines, active_rows, &def_names, *li) {
+                            CustomBlock::CodecSettings(end_li, cb)
                         } else if let Some((end_li, panel)) = crate::pages::customize::custom_key_panel(&lines, active_rows, *li) {
                             CustomBlock::Keys(end_li, panel)
                         } else if let Some((end_li, stars)) = crate::pages::checklists::star_rating_block(&lines, active_rows, *li) {
@@ -3124,10 +3180,6 @@ impl App {
                             CustomBlock::Disp(end_li, disp)
                         } else if let Some((end_li, pfc)) = crate::pages::checklists::playback_filter_block(&lines, active_rows, *li) {
                             CustomBlock::PlaybackFilter(end_li, pfc)
-                        } else if let Some((end_li, iq)) = crate::pages::image_quality::image_quality_block(&lines, active_rows, &def_names, rec_media_iq.clone(), *li) {
-                            CustomBlock::ImageQuality(end_li, Box::new(iq))
-                        } else if let Some((end_li, cb)) = crate::pages::image_quality::codec_settings_block(&lines, active_rows, &def_names, *li) {
-                            CustomBlock::CodecSettings(end_li, cb)
                         } else if let Some((end_li, tcub)) = crate::pages::camera_panels::time_code_user_bit_block(&lines, active_rows, *li) {
                             CustomBlock::TimeCodeUserBit(end_li, tcub)
                         } else if let Some((end_li, iv)) = crate::pages::camera_panels::interval_bulb_block(&lines, active_rows, *li) {
@@ -3238,6 +3290,7 @@ impl App {
                     }
                     col1_min_w = col1_min_w.max(prev_col1_w).min(col1_cap);
                     let mut observed_col1_w: f32 = 0.0;
+                    let mut drew_mem_reg_row = false;
                     let mut pos = 0;
                     while pos < items.len() {
                         if let Some(entry) = custom_at(pos) {
@@ -3567,10 +3620,10 @@ impl App {
                             };
                             if hidden_clean[index] {
                                 let s = &active_rows[index][0];
-                                if s.row.len() == 1 && self.is_memory_register_label(&s.row[0]) {
+                                if !drew_mem_reg_row && s.row.len() == 1 && self.is_memory_register_label(&s.row[0]) {
+                                    drew_mem_reg_row = true;
                                     let hr = ui.horizontal(|ui| {
                                         ui.set_min_width(col1_min_w);
-                                        ui.add_space(ROW_INDENT * depth as f32);
                                         ui.label(RichText::new(&s.row[0]).strong())
                                             .on_hover_text(format!("Opens {} side by side so you can adjust every slot item directly.", self.memories_title()));
                                     });
@@ -3679,12 +3732,14 @@ impl App {
                             let wide = ui.fonts(|f| f.layout_no_wrap(full.clone(), egui::TextStyle::Button.resolve(ui.style()), Color32::WHITE).size().x) > room + 0.5;
                             let drill = if active_sub_opt.is_none() && self.camera_layout() { self.drill_pages(s) } else { Vec::new() };
                             let mut drill_clicked = false;
+                            let mut open_mem_row = false;
+                            let show_open_mem = clean_mode && s.row.len() == 1 && self.is_memory_register_label(&s.row[0]);
                             let r2 = ui.allocate_ui_with_layout(
                                 egui::vec2(ui.available_size_before_wrap().x, row_h),
                                 egui::Layout::left_to_right(egui::Align::Center),
                                 |ui| {
                                     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-                                    if drill.is_empty() {
+                                    let r = if drill.is_empty() {
                                         ui.selectable_label(selected, value)
                                     } else {
                                         let r = ui.selectable_label(selected, value);
@@ -3699,9 +3754,22 @@ impl App {
                                             drill_clicked = true;
                                         }
                                         r
+                                    };
+                                    if show_open_mem
+                                        && ui.small_button(format!("Open {} ›", self.memories_title()))
+                                            .on_hover_text(format!("Pull up {} and adjust every item per slot", self.memories_title()))
+                                            .clicked()
+                                    {
+                                        open_mem_row = true;
                                     }
+                                    r
                                 },
                             ).inner;
+                            if open_mem_row {
+                                self.mem_bank = memories::MemBank::Dial;
+                                self.view = View::Memories;
+                                self.mode = Mode::Edit;
+                            }
                             if drill_clicked {
                                 let active_opt = self.row_value(s);
                                 let target_opt = drill.iter().find(|d| d.option == active_opt).unwrap_or(&drill[0]).option.clone();
@@ -3853,6 +3921,8 @@ impl App {
                 };
                 let active_rows: &[Vec<Setting>] = sub_rows_opt.as_deref().unwrap_or(rows.as_slice());
                 let lines = if sub_rows_opt.is_some() { self.option_page_lines(active_rows) } else { self.view_lines(&tab, gname, active_rows) };
+                let clean_mode = !self.expert_hidden_settings();
+                let def_names: Vec<String> = active_rows.iter().map(|r| self.def_of(&r[0]).name.clone()).collect();
                 for (li, l) in lines.iter().enumerate() {
                     // a camera row that holds others: a heading over its rows, or an own row over the records it
                     // stores under it (`own_row_fold_id`). A screen's also-kept section folds the other way round
@@ -3862,8 +3932,13 @@ impl App {
                             let id = menu_rows::fold_id(path, at);
                             if collapse { (vec![id], Vec::new()) } else { (Vec::new(), vec![id]) }
                         }
-                        Line::Row { .. } => {
-                            let ids = menu_rows::own_row_fold_id(&lines, active_rows, li).into_iter().collect::<Vec<_>>();
+                        Line::Row { index, depth } => {
+                            let mut ids: Vec<Vec<String>> = menu_rows::own_row_fold_id(&lines, active_rows, li).into_iter().collect();
+                            if clean_mode && !self.only_changed && *depth == 0
+                                && crate::pages::image_quality::single_slot_image_quality_block(&lines, active_rows, &def_names, li).is_some()
+                            {
+                                ids.push(menu_rows::fold_id(&["Image Quality Settings".into()], &active_rows[*index][0].row_at));
+                            }
                             if collapse { (ids, Vec::new()) } else { (Vec::new(), ids) }
                         }
                         Line::Screen { index, .. } => {

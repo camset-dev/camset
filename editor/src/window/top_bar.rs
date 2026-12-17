@@ -352,8 +352,9 @@ impl App {
             Mode::Edit => {
                 self.back_to_compare_ui(ui);
                 ui.label("Editing:");
-                let others: Vec<usize> = (1..self.n_sections()).filter(|s| !self.schema.camera.is_dial(*s)).collect();
-                for s in self.editing_sets() {
+                let editing = self.editing_sets();
+                let others: Vec<usize> = (1..self.n_sections()).filter(|s| !editing.contains(s)).collect();
+                for s in editing {
                     let lbl = self.schema.camera.target_name(s);
                     let tip = self.section_tooltip(s);
                     ui.selectable_value(&mut self.target, s, lbl).on_hover_text(tip);

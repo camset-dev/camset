@@ -613,11 +613,25 @@ function groupRows(g, where) {
     return m ? `C${m[1]}` : trimmed;
   };
   const parseFnSlot = (name, headLabel) => {
-    const idx = String(name || "").indexOf(": ");
-    const prefix = idx >= 0 ? name.slice(0, idx).trim() : String(headLabel || "").trim();
-    const tail = idx >= 0 ? name.slice(idx + 2).trim() : String(name || "").trim();
-    const m = /^(upper|lower)\s+([1-6])$/i.exec(tail);
-    return m ? { prefix, lower: m[1].toLowerCase() === "lower", slot: Number(m[2]) - 1 } : null;
+    const raw = String(name || "").trim();
+    const idx = raw.indexOf(": ");
+    if (idx >= 0) {
+      const prefix = raw.slice(0, idx).trim();
+      const tail = raw.slice(idx + 2).trim();
+      const m = /^(upper|lower)\s+([1-6])$/i.exec(tail);
+      if (m) return { prefix, lower: m[1].toLowerCase() === "lower", slot: Number(m[2]) - 1 };
+    }
+    const parts = raw.split(" / ").map((p) => p.trim());
+    if (parts.length === 3 && /^[1-6]$/.test(parts[2])) {
+      const mm = /^(.*?)\b(upper|lower)$/i.exec(parts[1]);
+      if (mm) {
+        const mode = mm[1].trim();
+        const prefix = mode ? `${parts[0]} (${mode})` : parts[0];
+        return { prefix, lower: mm[2].toLowerCase() === "lower", slot: Number(parts[2]) - 1 };
+      }
+    }
+    const m = /^(upper|lower)\s+([1-6])$/i.exec(raw);
+    return m ? { prefix: String(headLabel || "").trim(), lower: m[1].toLowerCase() === "lower", slot: Number(m[2]) - 1 } : null;
   };
   const shortFnPrefix = (prefix, headLabel) => {
     const m = /\(([^)]+)\)\s*$/.exec(prefix);
@@ -788,11 +802,36 @@ function groupRows(g, where) {
   };
 
   const SURFACES = ["Rear", "D-Pad", "Top", "Front", "Lens", "Dials"];
-  const isCustomControlRow = (r) => !!(r && r.kind === "choice"
-    && !/^my dial/i.test(r.name || "")
-    && !(r.tree && r.tree.length)
-    && Array.isArray(r.options)
-    && (r.options.length >= 25 || (r.options.length >= 10 && /(dial|wheel)/i.test(r.name || ""))));
+  const isCustomKeyOrDialHeading = (headLabel) => {
+    const low = String(headLabel || "").toLowerCase();
+    if (low.includes("my dial") || low.includes("fn menu") || low.includes("function menu")) return false;
+    if (["dial setup", "wheel setup", "wheel lock", "dial lock", "ev comp", "av/tv", "z. speed", "zoom speed", "rating set"]
+      .some((k) => low.includes(k))) return false;
+    return low.includes("custom key") || (low.includes("dial") && low.includes("set"));
+  };
+  const hasPhysicalControlNoun = (name) => {
+    const low = String(name || "").toLowerCase();
+    if (low.startsWith("my dial") || low.includes("separate m mode")) return false;
+    if (["dial setup", "wheel setup", "wheel lock", "dial lock", "ev comp", "av/tv"]
+      .some((k) => low.includes(k))) return false;
+    if (low.startsWith("custom key")) return true;
+    const tail = low.includes(": ") ? low.split(": ", 2)[1] : low;
+    return ["button", " btn", "dial", "wheel", "ring", "joystick", "multi-slc",
+      "af-on", "ael", "shutter", "c1", "c2", "c3", "c4", "c5", "c6", "c7"]
+      .some((w) => tail.includes(w));
+  };
+  const isCustomControlRow = (r, underCkHeading = false) => {
+    if (!r || (r.tree && r.tree.length)) return false;
+    const nm = String(r.full_name || r.name || "").trim();
+    if (!hasPhysicalControlNoun(nm)) return false;
+    if (r.kind === "choice" && Array.isArray(r.options)) {
+      const n = r.options.length;
+      const isDial = /(dial|wheel)/i.test(nm);
+      if (n >= 15) return true;
+      if (n >= 10 && (isDial || underCkHeading)) return true;
+    }
+    return !!(underCkHeading && r.kind === "fixed" && r.sampled);
+  };
   const resolvePanelSurfaces = (controls) => {
     const tailOf = (r) => (String(r.name || "").includes(": ") ? String(r.name).split(": ", 2)[1] : String(r.name || "")).toLowerCase();
     const hasC6 = controls.some((c) => { const t = tailOf(c.row); return t.includes("custom button 6") || /\bc6\b/.test(t); });
@@ -902,6 +941,7 @@ function groupRows(g, where) {
   };
   const extractDialWheelPanel = (startIdx) => {
     const headLine = lines[startIdx];
+    if (!isCustomKeyOrDialHeading(headLine.head)) return null;
     const headDepth = headLine.depth;
     const endIdx = endOfHeading(startIdx);
     const controls = [];
@@ -912,7 +952,7 @@ function groupRows(g, where) {
       if (!("key" in m)) { extraLines.push(m); continue; }
       if (hiddenInternal(m.key)) continue;
       const r = byKey.get(m.key);
-      if (isCustomControlRow(r)) {
+      if (isCustomControlRow(r, true)) {
         if (classifySurface(r.name) !== "Dials") return null;
         controls.push({ row: r, surface: "Dials", short: shortCtrlName(r.name) });
         const { dialLabel, isOther } = parseDialSlot(r.name);
@@ -928,7 +968,8 @@ function groupRows(g, where) {
       }
       extraLines.push(m);
     }
-    if (controls.length < 4 || dialRows.length < 2) return null;
+    const hasRich = controls.some((c) => Array.isArray(c.row.options) && c.row.options.length >= 10);
+    if (!hasRich || controls.length < 4 || dialRows.length < 2) return null;
     return {
       headLine, headDepth, endIdx, controls, dialRows, separateRow, extraLines,
       hasOtherCol: dialRows.some((d) => !!d.otherRow),
@@ -1422,52 +1463,46 @@ function groupRows(g, where) {
     if (!(secs > 0)) return null;
     return `${ivClean} interval · ${stripRawLabel(recLbl)} · ${fmtFactor(secs * rec)}× faster`;
   };
-  const drawImageQualityBlock = (startIdx) => {
-    const headLine = lines[startIdx];
-    const headDepth = headLine.depth;
-    if (String(headLine.head || "").trim() !== "Image Quality Settings" || headDepth !== 0) return null;
-    const endIdx = endOfHeading(startIdx);
-    const parseIq = (rawName) => {
-      const s = String(rawName || "").trim();
-      const m = /^(.*?)\s*\(([^()]+)\)$/.exec(s);
-      if (!m) return null;
+  const parseIqRow = (r) => {
+    if (!r) return null;
+    const s = String(r.full_name || r.name || "").trim();
+    const m = /^(.*?)\s*\(([^()]+)\)$/.exec(s);
+    if (m) {
       const prefix = m[1].trim();
       const tag = m[2].trim().toLowerCase();
       if (!prefix) return null;
       if (tag === "one slot" || tag === "stills") return { prefix, col: "std" };
       if (tag === "slot 1" || tag === "slot 1 stills") return { prefix, col: "s1" };
       if (tag === "slot 2" || tag === "slot 2 stills") return { prefix, col: "s2" };
-      return null;
-    };
-    const matrixRows = [];
-    const extraLines = [];
-    let stdCnt = 0, s1Cnt = 0, s2Cnt = 0;
-    for (const m of lines.slice(startIdx + 1, endIdx)) {
-      if (!("key" in m)) {
-        if (!("head" in m)) extraLines.push(m);
-        continue;
-      }
-      if (hiddenInternal(m.key)) continue;
-      const r = byKey.get(m.key);
-      const parsed = r && parseIq(r.full_name || r.name);
-      if (!parsed) { extraLines.push(m); continue; }
-      if (parsed.col === "std") stdCnt += 1;
-      else if (parsed.col === "s1") s1Cnt += 1;
-      else if (parsed.col === "s2") s2Cnt += 1;
-      let mr = matrixRows.find((x) => x.label.toLowerCase() === parsed.prefix.toLowerCase());
-      if (!mr) { mr = { label: parsed.prefix, std: null, s1: null, s2: null }; matrixRows.push(mr); }
-      if (!mr[parsed.col]) mr[parsed.col] = r;
-      else extraLines.push(m);
     }
-    if (stdCnt < 2 || s1Cnt < 2 || s2Cnt < 2) return null;
-
-    const rmRow = g.recording_media || (g.rows || []).find((r) => !r.internal && Array.isArray(r.options) && r.options.some(([, l]) => stripRawLabel(l) === "Sort Recording"));
+    const low = s.toLowerCase();
+    if (low === "file format") {
+      const opts = Array.isArray(r.options) ? r.options : [];
+      const hasXavc = opts.some(([, l]) => String(l || "").includes("XAVC"));
+      const hasStill = opts.some(([, l]) => /\b(?:RAW|JPEG|HEIF)\b/i.test(String(l || "")));
+      if (hasXavc || !hasStill) return null;
+      return { prefix: "File Format", col: "std" };
+    }
+    const plain = {
+      "raw file type": "RAW File Type",
+      "jpeg quality": "JPEG Quality",
+      "heif quality": "HEIF Quality",
+      "jpeg/heif quality": "JPEG/HEIF Quality",
+      "jpeg image size": "JPEG Image Size",
+      "heif image size": "HEIF Image Size",
+      "jpeg/heif image size": "JPEG/HEIF Image Size",
+    };
+    return plain[low] ? { prefix: plain[low], col: "std" } : null;
+  };
+  const buildImageQualityCard = (matrixRows, extraLines, endIdx, headDepth, fk, hasDualSlots) => {
+    const rmRow = hasDualSlots
+      ? (g.recording_media || (g.rows || []).find((r) => !r.internal && Array.isArray(r.options) && r.options.some(([, l]) => stripRawLabel(l) === "Sort Recording")))
+      : null;
     const jhRow = (g.rows || []).find((r) => !r.internal && /^jpeg\/heif switch$/i.test(String(r.name || "")) && Array.isArray(r.options) && r.options.some(([, l]) => /^HEIF/i.test(stripRawLabel(l))));
     const rmLabel = rmRow ? stripRawLabel(rmRow.label) : "";
-    const isSort = rmLabel === "Sort Recording";
+    const isSort = hasDualSlots && rmLabel === "Sort Recording";
     const isHeif = jhRow ? /^HEIF/i.test(stripRawLabel(jhRow.label)) : null;
 
-    const fk = headLine.fold_id ? foldKey(g, where, headLine.fold_id) : `${g.name}:ImageQualitySettings`;
     let showAll = xp.iqAll.has(fk);
     const separateJh = matrixRows.some((r) => /^JPEG Quality$/i.test(r.label)) && matrixRows.some((r) => /^HEIF Quality$/i.test(r.label));
     const visRows = matrixRows.filter((r) => {
@@ -1485,20 +1520,25 @@ function groupRows(g, where) {
       const jh = up.includes("JPEG") || up.includes("HEIF");
       return (!raw && !jh) ? { raw: true, jh: true } : { raw, jh };
     };
-    const fmtRow = matrixRows[0];
+    const fmtRow = matrixRows.find((r) => /^file format$/i.test(r.label)) || matrixRows[0];
     const gStd = gateFor(fmtRow && fmtRow.std), gS1 = gateFor(fmtRow && fmtRow.s1), gS2 = gateFor(fmtRow && fmtRow.s2);
-    const cols = showAll
-      ? [["std", "Standard", gStd], ["s1", "Slot 1", gS1], ["s2", "Slot 2", gS2]]
-      : isSort
-        ? [["s1", "Slot 1", gS1], ["s2", "Slot 2", gS2]]
-        : [["std", "Standard", gStd]];
+    const cols = !hasDualSlots
+      ? [["std", "Value", gStd]]
+      : showAll
+        ? [["std", "Standard", gStd], ["s1", "Slot 1", gS1], ["s2", "Slot 2", gS2]]
+        : isSort
+          ? [["s1", "Slot 1", gS1], ["s2", "Slot 2", gS2]]
+          : [["std", "Standard", gStd]];
 
-    const topBar = el("div", { class: "iq-bar" },
+    const showToggle = hasDualSlots || (separateJh && isHeif !== null);
+    const topBarKids = [
       rmRow ? el("span", { class: "iq-rm" }, el("span", { class: "small weak" }, "Recording Media:"), compactSelect(rmRow, false)) : null,
       isHeif !== null ? el("span", { class: "mode-badge" }, isHeif ? "Format: HEIF" : "Format: JPEG") : null,
-      el("label", { class: "check small" },
+      showToggle ? el("label", { class: "check small" },
         el("input", { type: "checkbox", checked: showAll, onchange: (e) => { if (e.target.checked) xp.iqAll.add(fk); else xp.iqAll.delete(fk); redraw(); } }),
-        " All columns"));
+        hasDualSlots ? " All columns" : " Show JPEG & HEIF") : null,
+    ].filter(Boolean);
+    const topBar = topBarKids.length ? el("div", { class: "iq-bar" }, ...topBarKids) : null;
     const tbl = el("table", { class: "egrid iq-tbl" },
       el("thead", {}, el("tr", {}, el("th", {}, "Parameter"), ...cols.map(([, hdr]) => el("th", {}, hdr)))),
       el("tbody", {}, ...visRows.map((mr) => {
@@ -1523,13 +1563,70 @@ function groupRows(g, where) {
       topBar, el("div", { class: "scrollx" }, tbl));
     return { endIdx, summary: { text: summaryText, active: isSort }, nodes: [wrap, ...drawExtraLines(extraLines)] };
   };
+  const drawImageQualityBlock = (startIdx) => {
+    const headLine = lines[startIdx];
+    const headDepth = headLine.depth;
+    if (String(headLine.head || "").trim() !== "Image Quality Settings" || headDepth !== 0) return null;
+    const endIdx = endOfHeading(startIdx);
+    const matrixRows = [];
+    const extraLines = [];
+    let stdCnt = 0, s1Cnt = 0, s2Cnt = 0;
+    for (const m of lines.slice(startIdx + 1, endIdx)) {
+      if (!("key" in m)) {
+        if (!("head" in m)) extraLines.push(m);
+        continue;
+      }
+      if (hiddenInternal(m.key)) continue;
+      const r = byKey.get(m.key);
+      const parsed = parseIqRow(r);
+      if (!parsed) { extraLines.push(m); continue; }
+      if (parsed.col === "std") stdCnt += 1;
+      else if (parsed.col === "s1") s1Cnt += 1;
+      else if (parsed.col === "s2") s2Cnt += 1;
+      let mr = matrixRows.find((x) => x.label.toLowerCase() === parsed.prefix.toLowerCase());
+      if (!mr) { mr = { label: parsed.prefix, std: null, s1: null, s2: null }; matrixRows.push(mr); }
+      if (!mr[parsed.col]) mr[parsed.col] = r;
+      else extraLines.push(m);
+    }
+    const hasDualSlots = stdCnt >= 2 && s1Cnt >= 2 && s2Cnt >= 2;
+    const isSingleSlot = stdCnt >= 3 && s1Cnt === 0 && s2Cnt === 0;
+    if (!hasDualSlots && !isSingleSlot) return null;
+    const fk = headLine.fold_id ? foldKey(g, where, headLine.fold_id) : `${g.name}:ImageQualitySettings`;
+    return buildImageQualityCard(matrixRows, extraLines, endIdx, headDepth, fk, hasDualSlots);
+  };
+  const drawFlatSingleSlotIqBlock = (startIdx) => {
+    const firstLine = lines[startIdx];
+    if (!firstLine || !("key" in firstLine) || (firstLine.depth || 0) !== 0 || hiddenInternal(firstLine.key)) return null;
+    const firstParsed = parseIqRow(byKey.get(firstLine.key));
+    if (!firstParsed || firstParsed.col !== "std" || firstParsed.prefix !== "File Format") return null;
+    const matrixRows = [];
+    let endIdx = startIdx;
+    while (endIdx < lines.length) {
+      const m = lines[endIdx];
+      if (!("key" in m) || (m.depth || 0) !== 0) break;
+      if (hiddenInternal(m.key)) { endIdx += 1; continue; }
+      const r = byKey.get(m.key);
+      const parsed = parseIqRow(r);
+      if (!parsed || parsed.col !== "std") break;
+      if (parsed.prefix === "File Format" && matrixRows.some((x) => x.label === "File Format")) break;
+      if (!matrixRows.some((x) => x.label.toLowerCase() === parsed.prefix.toLowerCase())) {
+        matrixRows.push({ label: parsed.prefix, std: r, s1: null, s2: null });
+      }
+      endIdx += 1;
+    }
+    if (matrixRows.length < 3) return null;
+    const synHead = { head: "Image Quality Settings", depth: 0, path: ["Image Quality Settings"], at: [] };
+    const fk = rowFoldKey(where, g.name, synHead);
+    const built = buildImageQualityCard(matrixRows, [], endIdx, 0, fk, false);
+    return { endIdx, nodes: [rowHead(synHead, g, where, built.summary), ...built.nodes] };
+  };
   const drawCodecSettingsBlock = (startIdx) => {
     const headLine = lines[startIdx];
     const headDepth = headLine.depth;
     const head = String(headLine.head || "").trim();
     const ckind = head === "Movie Settings" ? "movie" : head === "S&Q Settings" ? "sq" : head === "Time-lapse Settings" ? "tl" : null;
     if (!ckind || headDepth !== 0) return null;
-    const ffRow = (g.rows || []).find((r) => !r.internal && Array.isArray(r.options) && /^file format$/i.test(String(r.name || "")) && r.options.some(([, l]) => String(l).includes("XAVC")));
+    const ffRow = (g.rows || []).find((r) => !r.internal && Array.isArray(r.options) && /^(?:movie )?file format$/i.test(String(r.name || "")) && r.options.some(([, l]) => String(l).includes("XAVC")));
     if (!ffRow) return null;
     const endIdx = endOfHeading(startIdx);
     const codecs = [...new Set(ffRow.options.map(([, l]) => stripRawLabel(l)).filter(Boolean))].sort((a, b) => b.length - a.length);
@@ -1941,7 +2038,9 @@ function groupRows(g, where) {
     }
     if (matched < 3) return null;
     const ssOn = !!(ssToggle && !tcIsOffLabel(ssToggle.label));
-    const isoOn = isoToggle ? !tcIsOffLabel(isoToggle.label) : false;
+    const isoOn = !!(isoToggle && !tcIsOffLabel(isoToggle.label));
+    const ssOff = !!ssToggle && !ssOn;
+    const isoOff = !!isoToggle && !isoOn;
     const isoAuto = !flashIso || stripRawLabel(flashIso.label).toUpperCase().includes("AUTO");
     const makeToggleChk = (r, title) => {
       const onV = tcOnOffVal(r, true), offV = tcOnOffVal(r, false);
@@ -1958,27 +2057,31 @@ function groupRows(g, where) {
         box, " ", el("span", { class: "strong" }, title + (r.changed ? " ✏" : "")));
     };
     const rowsEl = [];
-    if (ssToggle) {
+    if (ssToggle || ssMin || ssMax) {
       rowsEl.push(el("div", { class: "rflash-row" },
-        makeToggleChk(ssToggle, "Shutter Speed Range"),
+        ssToggle ? makeToggleChk(ssToggle, "Shutter Speed Range") : el("span", { class: "small strong" }, "Shutter Speed Range"),
         ssMin ? el("span", { class: "small weak" }, "Min:") : null,
-        ssMin ? compactSelect(ssMin, !ssOn) : null,
+        ssMin ? compactSelect(ssMin, ssOff) : null,
         ssMax ? el("span", { class: "small weak" }, "Max:") : null,
-        ssMax ? compactSelect(ssMax, !ssOn) : null));
+        ssMax ? compactSelect(ssMax, ssOff) : null));
     }
-    const isoOff = !!isoToggle && !isoOn;
-    rowsEl.push(el("div", { class: "rflash-row" },
-      isoToggle ? makeToggleChk(isoToggle, "ISO") : el("span", { class: "small strong" }, "ISO"),
-      flashIso ? compactSelect(flashIso, isoOff) : null,
-      isoMin ? el("span", { class: "small weak" }, "AUTO Min:") : null,
-      isoMin ? compactSelect(isoMin, isoOff || !isoAuto) : null,
-      isoMax ? el("span", { class: "small weak" }, "Max:") : null,
-      isoMax ? compactSelect(isoMax, isoOff || !isoAuto) : null));
+    if (isoToggle || flashIso || isoMin || isoMax) {
+      rowsEl.push(el("div", { class: "rflash-row" },
+        isoToggle ? makeToggleChk(isoToggle, "ISO") : el("span", { class: "small strong" }, "ISO"),
+        flashIso ? compactSelect(flashIso, isoOff) : null,
+        isoMin ? el("span", { class: "small weak" }, "AUTO Min:") : null,
+        isoMin ? compactSelect(isoMin, isoOff || !isoAuto) : null,
+        isoMax ? el("span", { class: "small weak" }, "Max:") : null,
+        isoMax ? compactSelect(isoMax, isoOff || !isoAuto) : null));
+    }
+    if (!rowsEl.length) return null;
     const card = el("div", { class: "rflash-card" }, ...rowsEl);
     const wrap = el("div", { class: "rflash-wrap", "data-depth": String(headLine.depth + 1), style: { "--depth": String(headLine.depth + 1) } },
       el("div", { class: "small weak" }, "Menu shows Shutter Speed Range and ISO as checkboxes; registered parameters open alongside each."),
       card);
-    const sumText = (ssOn && isoOn) ? "SS Range + ISO" : ssOn ? "Shutter Speed Range" : isoOn ? "ISO" : "None registered";
+    const sumText = (!ssToggle && !isoToggle)
+      ? ([ssMin || ssMax ? "Shutter Speed Range" : null, flashIso || isoMin || isoMax ? "ISO" : null].filter(Boolean).join(" + ") || "None registered")
+      : (ssOn && isoOn) ? "SS Range + ISO" : ssOn ? "Shutter Speed Range" : isoOn ? "ISO" : "None registered";
     return { endIdx, summary: { text: sumText, active: ssOn || isoOn }, nodes: [wrap, ...drawExtraLines(extraLines)] };
   };
   const drawZebraCustomBlock = (startIdx) => {
@@ -2113,8 +2216,8 @@ function groupRows(g, where) {
     return { endIdx, summary: { text: `${allowedCount} of ${items.length} allowed`, active: false }, nodes: [wrap, ...drawExtraLines(extraLines)] };
   };
   const extractCustomKeyControls = (startIdx) => {
-    if (extractDialWheelPanel(startIdx) || extractMyDialGrid(startIdx)) return null;
     const headLine = lines[startIdx];
+    if (!isCustomKeyOrDialHeading(headLine.head) || extractDialWheelPanel(startIdx) || extractMyDialGrid(startIdx)) return null;
     const headDepth = headLine.depth;
     const endIdx = endOfHeading(startIdx);
     const controls = [];
@@ -2122,10 +2225,11 @@ function groupRows(g, where) {
     for (const m of lines.slice(startIdx + 1, endIdx)) {
       if (!("key" in m) || hiddenInternal(m.key)) { extraLines.push(m); continue; }
       const r = byKey.get(m.key);
-      if (!isCustomControlRow(r)) { extraLines.push(m); continue; }
+      if (!isCustomControlRow(r, true)) { extraLines.push(m); continue; }
       controls.push({ row: r, surface: classifySurface(r.name), short: shortCtrlName(r.name) });
     }
-    if (controls.length < 6) return null;
+    const hasRich = controls.some((c) => Array.isArray(c.row.options) && c.row.options.length >= 15);
+    if (!hasRich || controls.length < 3) return null;
     resolvePanelSurfaces(controls);
     return { headLine, headDepth, endIdx, controls, extraLines };
   };
@@ -2387,6 +2491,14 @@ function groupRows(g, where) {
     }
     if ("key" in l) {
       if (skipZebraKeys.has(l.key)) return;
+      if (cleanMode && !view.only) {
+        const flatIq = drawFlatSingleSlotIqBlock(i);
+        if (flatIq) {
+          out.push(...flatIq.nodes);
+          skipUntil = flatIq.endIdx;
+          return;
+        }
+      }
       if (hiddenInternal(l.key)) {
         if (l.open_memories && l.menu_label) {
           out.push(noRecordRow({ no_record: l.menu_label, depth: l.depth, open_memories: true, open_label: l.open_label }));
@@ -2394,6 +2506,17 @@ function groupRows(g, where) {
       } else {
         const curRow = byKey.get(l.key);
         const rowNode = drawRow({ ...curRow, depth: l.depth });
+        if (l.open_memories && state && state.memories) {
+          const ctlEl = rowNode.querySelector(".ctl");
+          if (ctlEl) {
+            ctlEl.append(" ", el("button", {
+              class: "small",
+              type: "button",
+              title: `Open ${state.memories} to view, edit and compare every stored setting`,
+              onclick: () => { memView.bank = "dial"; memView.slot = null; memOpen(); },
+            }, l.open_label || `Open ${state.memories} ›`));
+          }
+        }
         if (l.fold_id) {
           const fk = JSON.stringify([where, g.name, l.fold_id]);
           const folded = xp.rowFolds.has(fk);
@@ -2458,10 +2581,14 @@ function groupRows(g, where) {
     }
     else if ("screen" in l) out.push(...screenBlock(l, g, where, byKey, cleanMode));
     else if ("no_record" in l) out.push(noRecordRow(l));
+    else if ("head" in l && l.open_memories && !holds(i) && state && state.memories) {
+      out.push(noRecordRow({ no_record: l.head, depth: l.depth, open_memories: true, open_label: l.open_label }));
+      skipUntil = endOfHeading(i);
+    }
     else if (!holds(i)) return;
     else if ("head" in l) {
       const m = (cleanMode && !view.only)
-        ? (drawHoldMatrix(i) || drawFnMenuGrid(i) || drawMyDialGrid(i) || drawDialWheelPanel(i) || drawCustomKeyPanel(i) || drawPresetFocusZoom(i) || drawFocusAreaLimit(i) || drawStarRatingBlock(i) || drawChecklistBlock(i) || drawDispScreenBlock(i) || drawPlaybackFilterBlock(i) || drawImageQualityBlock(i) || drawCodecSettingsBlock(i) || drawTimeCodeUserBitBlock(i) || drawIntervalBulbBlock(i) || drawRegFlashBlock(i) || drawZebraCustomBlock(i) || drawFilePreviewBlock(i))
+        ? (drawHoldMatrix(i) || drawFnMenuGrid(i) || drawMyDialGrid(i) || drawDialWheelPanel(i) || drawImageQualityBlock(i) || drawCodecSettingsBlock(i) || drawCustomKeyPanel(i) || drawPresetFocusZoom(i) || drawFocusAreaLimit(i) || drawStarRatingBlock(i) || drawChecklistBlock(i) || drawDispScreenBlock(i) || drawPlaybackFilterBlock(i) || drawTimeCodeUserBitBlock(i) || drawIntervalBulbBlock(i) || drawRegFlashBlock(i) || drawZebraCustomBlock(i) || drawFilePreviewBlock(i))
         : null;
       out.push(rowHead(l, g, where, m && m.summary));
       if (m) {
@@ -3227,11 +3354,7 @@ function parseBracketLabel(label) {
 }
 
 function makeTouchPadAreaPicker(r, set) {
-  if (r.kind !== "choice" || !Array.isArray(r.options) || r.options.length < 9) return null;
-  if (!/(?:^|: )operation area$/i.test(String(r.name || "").trim())) return null;
-  const cleanOpts = r.options.map(([v, l]) => [v, String(l || "").replace(/\s+\[-?\d+\]$/, "").trim()]);
-  if (!cleanOpts.some(([, l]) => l.toLowerCase() === "whole screen")
-    || !cleanOpts.some(([, l]) => l.toLowerCase() === "right 1/2")) return null;
+  if (r.kind !== "choice" || !Array.isArray(r.options) || r.options.length !== 9) return null;
   const zoneMap = {
     "whole screen": [0, 0, 1, 1],
     "right 1/2": [0.5, 0, 1, 1],
@@ -3243,6 +3366,8 @@ function makeTouchPadAreaPicker(r, set) {
     "upper left": [0, 0, 0.5, 0.5],
     "lower left": [0, 0.5, 0.5, 1],
   };
+  const cleanOpts = r.options.map(([v, l]) => [v, String(l || "").replace(/\s+\[-?\d+\]$/, "").trim()]);
+  if (!cleanOpts.every(([, l]) => Object.prototype.hasOwnProperty.call(zoneMap, l.toLowerCase()))) return null;
   const curOpt = cleanOpts.find(([v]) => v === r.value);
   const curRect = (curOpt && zoneMap[curOpt[1].toLowerCase()]) || [0, 0, 1, 1];
   const zoneBox = el("div", {

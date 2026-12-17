@@ -785,3 +785,44 @@ def test_layer_adapts_option_tree_for_subset_values():
 
     assert "option_tree" not in by["global:0x1222"]
     assert "screen" not in by["global:0x1222"]
+
+
+def test_layer_preserves_menu_code_row_at_and_screens():
+    """layer() preserves `menu_code` and matching-row `row_at[0]`/`row_icons`, and keeps `Focus Area` screens intact."""
+    fa_vals = [[0, "Wide"], [1, "Zone"], [2, "Spot: M"]]
+    base = _doc(
+        [
+            _setting(
+                "global:0x121e", "Focus Area (0x121e)", fa_vals,
+                {"values": [0, 1, 2], "evidence_tier": "unverified"},
+                tab="Focus", group="Focus Area", order=1,
+                row=["Focus Area"], row_at=[14], row_icons=["Still"], screen=True, menu_code=0x0351,
+            ),
+            _setting(
+                "global:0x1220", "Focus Area pane row", [[0, "A"], [1, "B"]],
+                {"values": [0, 1], "evidence_tier": "unverified"},
+                tab="Focus", group="Focus Area", order=2,
+                row=["Focus Area", "Zone"], pane="Zone",
+            ),
+        ],
+        tabs=["Shooting", "Focus"],
+        provenance={"evidence_tier": "unverified"},
+    )
+    overlay = _doc(
+        [
+            _setting(
+                "global:0x121e", "Focus Area (0x121e)", fa_vals,
+                {"values": [0, 1, 2]},
+                tab="Focus", group="Focus Area", order=1,
+                row=["Focus Area"], row_at=[3],
+            ),
+        ],
+        tabs=["Shooting", "Focus"],
+    )
+    pub, _ = L.layer(base, overlay, apply_hand_fixes=False)
+    by = {s["key"]: s for s in pub["settings"]}
+    fa = by["global:0x121e"]
+    assert fa.get("screen") is True
+    assert fa.get("menu_code") == 0x0351
+    assert fa.get("row_at") == [14]
+    assert fa.get("row_icons") == ["Still"]

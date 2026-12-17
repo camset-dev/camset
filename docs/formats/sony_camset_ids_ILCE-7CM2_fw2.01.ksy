@@ -439,13 +439,13 @@ enums:
       id: autofocus_area_zone
       doc: Autofocus Area Zone [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved on the camera).
     0x019a:
-      id: autofocus_area_spot_position_x
-      doc: Autofocus Area Spot Position X [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
-        on the camera).
+      id: af_point_position_x
+      doc: AF point position X (current) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved on
+        the camera).
     0x019c:
-      id: autofocus_area_spot_position_y
-      doc: Autofocus Area Spot Position Y [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
-        on the camera).
+      id: af_point_position_y
+      doc: AF point position Y (current) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved on
+        the camera).
     0x019e:
       id: focus_area_limit_wide
       doc: 'Focus Area Limit Wide [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings; 1 draft setting(s)
@@ -503,52 +503,52 @@ enums:
       doc: 'Focus Area Limit Tracking AF Expanded Flexible Spot [Focus > Focus Area]: 0 Not limited, 1 Limited.
         live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x01bc:
-      id: autofocus_area_spot_position_x_0_degrees
-      doc: Autofocus Area Spot Position X 0 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet
-        proved on the camera).
+      id: af_point_position_x_01bc
+      doc: AF point position X (horizontal) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
+        on the camera).
     0x01be:
-      id: autofocus_area_spot_position_x_90_degrees
-      doc: Autofocus Area Spot Position X 90 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+      id: af_point_position_x_01be
+      doc: AF point position X (vertical, grip down) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
         yet proved on the camera).
     0x01c0:
-      id: autofocus_area_spot_position_x_270_degrees
-      doc: Autofocus Area Spot Position X 270 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
-        yet proved on the camera).
-    0x01c2:
-      id: autofocus_area_spot_position_y_0_degrees
-      doc: Autofocus Area Spot Position Y 0 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet
+      id: af_point_position_x_01c0
+      doc: AF point position X (vertical, grip up) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet
         proved on the camera).
+    0x01c2:
+      id: af_point_position_y_01c2
+      doc: AF point position Y (horizontal) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
+        on the camera).
     0x01c4:
-      id: autofocus_area_spot_position_y_90_degrees
-      doc: Autofocus Area Spot Position Y 90 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+      id: af_point_position_y_01c4
+      doc: AF point position Y (vertical, grip down) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
         yet proved on the camera).
     0x01c6:
-      id: autofocus_area_spot_position_y_270_degrees
-      doc: Autofocus Area Spot Position Y 270 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
-        yet proved on the camera).
+      id: af_point_position_y_01c6
+      doc: AF point position Y (vertical, grip up) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet
+        proved on the camera).
     0x01c8:
-      id: registration_autofocus_area_spot_position_x_0_degrees
-      doc: Registration Autofocus Area Spot Position X 0 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s)
+      id: af_point_position_x_01c8
+      doc: AF point position X (AF Area Reg., horizontal) [Focus > Focus Area]. memory sets; 1 draft setting(s)
         (not yet proved on the camera).
     0x01ca:
-      id: registration_autofocus_area_spot_position_x_90_degrees
-      doc: Registration Autofocus Area Spot Position X 90 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s)
+      id: af_point_position_x_01ca
+      doc: AF point position X (AF Area Reg., vertical, grip down) [Focus > Focus Area]. memory sets; 1 draft setting(s)
         (not yet proved on the camera).
     0x01cc:
-      id: registration_autofocus_area_spot_position_x_270_degrees
-      doc: Registration Autofocus Area Spot Position X 270 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s)
+      id: af_point_position_x_01cc
+      doc: AF point position X (AF Area Reg., vertical, grip up) [Focus > Focus Area]. memory sets; 1 draft setting(s)
         (not yet proved on the camera).
     0x01ce:
-      id: registration_autofocus_area_spot_position_y_0_degrees
-      doc: Registration Autofocus Area Spot Position Y 0 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s)
+      id: af_point_position_y_01ce
+      doc: AF point position Y (AF Area Reg., horizontal) [Focus > Focus Area]. memory sets; 1 draft setting(s)
         (not yet proved on the camera).
     0x01d0:
-      id: registration_autofocus_area_spot_position_y_90_degrees
-      doc: Registration Autofocus Area Spot Position Y 90 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s)
+      id: af_point_position_y_01d0
+      doc: AF point position Y (AF Area Reg., vertical, grip down) [Focus > Focus Area]. memory sets; 1 draft setting(s)
         (not yet proved on the camera).
     0x01d2:
-      id: registration_autofocus_area_spot_position_y_270_degrees
-      doc: Registration Autofocus Area Spot Position Y 270 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s)
+      id: af_point_position_y_01d2
+      doc: AF point position Y (AF Area Reg., vertical, grip up) [Focus > Focus Area]. memory sets; 1 draft setting(s)
         (not yet proved on the camera).
     0x01d5:
       id: display_from_my_menu
@@ -1462,8 +1462,8 @@ enums:
       doc: 'AF Assist [Focus > AF/MF]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0390:
       id: focus_area
-      doc: 'Focus Area [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center Fix, 3 Spot, 4 Expand Spot, 5 Custom, 6 Tracking.
-        live settings; 1 draft setting(s) (not yet proved on the camera).'
+      doc: 'Focus Area (Contrast-detect AF) [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center Fix, 3 Spot, 4 Expand
+        Spot, 5 Custom, 6 Tracking. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0392:
       id: switch_v_h_af_area
       doc: 'Switch V/H AF Area [Focus > Focus Area]: 0 Off, 1 AF Point Only, 2 AF Point + AF Area. live settings;
@@ -2251,23 +2251,23 @@ enums:
         on the camera).'
     0x04a6:
       id: target_group
-      doc: 'Target Group [Setup > Setup Option]: 0 This Date, 1 This Media, 2 All Filtered, 3 All Media. live settings;
-        1 draft setting(s) (not yet proved on the camera).'
+      doc: 'Target Group [Network > Transfer/Remote]: 0 This Date, 1 This Media, 2 All Filtered, 3 All Media. live
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x04a7:
       id: still_images_movies
-      doc: 'Still Images/Movies [Setup > Setup Option]: 0 All, 1 Only Still Images, 2 Only Movies. live settings;
+      doc: 'Still Images/Movies [Network > Transfer/Remote]: 0 All, 1 Only Still Images, 2 Only Movies. live settings;
         1 draft setting(s) (not yet proved on the camera).'
     0x04a8:
       id: target_movie
-      doc: 'Target Movie [Setup > Setup Option]: 0 All, 1 Only Shot Mark Mov.. live settings; 1 draft setting(s)
+      doc: 'Target Movie [Network > Transfer/Remote]: 0 All, 1 Only Shot Mark Mov.. live settings; 1 draft setting(s)
         (not yet proved on the camera).'
     0x04a9:
       id: target_img
-      doc: 'Target Img (Protect) [Setup > Setup Option]: 0 All, 1 Only Protected Img.. live settings; 1 draft setting(s)
-        (not yet proved on the camera).'
+      doc: 'Target Img (Protect) [Network > Transfer/Remote]: 0 All, 1 Only Protected Img.. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x04aa:
       id: transfer_status
-      doc: 'Transfer Status [Setup > Setup Option]: 0 All, 1 Only Non-transfer. live settings; 1 draft setting(s)
+      doc: 'Transfer Status [Network > Transfer/Remote]: 0 All, 1 Only Non-transfer. live settings; 1 draft setting(s)
         (not yet proved on the camera).'
     0x04ab:
       id: shooting_mode_auto
@@ -3251,12 +3251,12 @@ enums:
       doc: Exposure Comp. (movie) [Exposure/Color > Exposure Comp.]. live settings; 1 draft setting(s) (not yet
         proved on the camera).
     0x0e27:
-      id: is_dial_custom_separated_for_still
-      doc: 'IS Dial Custom Separated FOR Still [Setup > Custom Key / My Menu / Fn Menu / Dial]: 0 Off, 1 On. live
-        settings; 1 draft setting(s) (not yet proved on the camera).'
+      id: dial_wheel_separate_m_mode_and_other_modes
+      doc: 'Dial/Wheel: Separate M mode and other modes [Setup > Operation Customize]: 0 Off, 1 On. live settings;
+        1 draft setting(s) (not yet proved on the camera).'
     0x0e28:
-      id: is_dial_custom_separated_for_movie
-      doc: 'IS Dial Custom Separated FOR Movie [Setup > Custom Key / My Menu / Fn Menu / Dial]: 0 Off, 1 On. live
+      id: dial_wheel_movie_separate_m_mode_and_other_modes
+      doc: 'Dial/Wheel (Movie): Separate M mode and other modes [Setup > Operation Customize]: 0 Off, 1 On. live
         settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0e2f:
       id: is_valid_send_to_smartphone_target_image_rating_1
@@ -3326,44 +3326,44 @@ enums:
         Spot, 4 Expanded Flexible Spot, 5 Custom, 6 Tracking AF. live settings; 1 draft setting(s) (not yet proved
         on the camera).'
     0x0e6c:
-      id: registration_autofocus_area_contrast_detect_af_flexible_spot
-      doc: 'Registration Autofocus Area Contrast Detect AF Flexible Spot 0 Degrees [Focus > Focus Area]: 0 S, 1
-        M, 2 L, 3 XL, 4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
+      id: spot_size_at_af_area_registration
+      doc: 'Spot size at AF Area Registration (horizontal, copy) [Focus > Focus Area]: 0 S, 1 M, 2 L, 3 XL, 4 XS.
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0e6e:
-      id: registration_autofocus_area_contrast_detect_af_flexible_spot_0e6e
-      doc: 'Registration Autofocus Area Contrast Detect AF Flexible Spot 90 Degrees [Focus > Focus Area]: 0 S, 1
-        M, 2 L, 3 XL, 4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
+      id: spot_size_at_af_area_registration_0e6e
+      doc: 'Spot size at AF Area Registration (vertical, grip down, copy) [Focus > Focus Area]: 0 S, 1 M, 2 L, 3
+        XL, 4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0e70:
-      id: registration_autofocus_area_contrast_detect_af_flexible_spot_0e70
-      doc: 'Registration Autofocus Area Contrast Detect AF Flexible Spot 270 Degrees [Focus > Focus Area]: 0 S,
-        1 M, 2 L, 3 XL, 4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
+      id: spot_size_at_af_area_registration_0e70
+      doc: 'Spot size at AF Area Registration (vertical, grip up, copy) [Focus > Focus Area]: 0 S, 1 M, 2 L, 3 XL,
+        4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0e72:
-      id: registration_autofocus_area_contrast_detect_af_tracking_af_0
-      doc: Registration Autofocus Area Contrast Detect AF Tracking AF 0 Degrees [Focus > Focus Area]. live settings;
-        1 draft setting(s) (not yet proved on the camera).
+      id: registered_af_area_tracking_start_area
+      doc: 'Registered AF area: Tracking start area (horizontal) [Focus > Focus Area]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0e74:
-      id: registration_autofocus_area_contrast_detect_af_tracking_af_9
-      doc: Registration Autofocus Area Contrast Detect AF Tracking AF 90 Degrees [Focus > Focus Area]. live settings;
-        1 draft setting(s) (not yet proved on the camera).
+      id: registered_af_area_tracking_start_area_0e74
+      doc: 'Registered AF area: Tracking start area (vertical, grip down) [Focus > Focus Area]. live settings; 1
+        draft setting(s) (not yet proved on the camera).'
     0x0e76:
-      id: registration_autofocus_area_contrast_detect_af_tracking_af_2
-      doc: Registration Autofocus Area Contrast Detect AF Tracking AF 270 Degrees [Focus > Focus Area]. live settings;
-        1 draft setting(s) (not yet proved on the camera).
+      id: registered_af_area_tracking_start_area_0e76
+      doc: 'Registered AF area: Tracking start area (vertical, grip up) [Focus > Focus Area]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x0e78:
-      id: registration_autofocus_area_contrast_detect_af_0_degrees
-      doc: 'Registration Autofocus Area Contrast Detect AF 0 Degrees [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center,
-        3 Flexible Spot, 4 Expanded Flexible Spot, 5 Custom, 6 Tracking AF. live settings; 1 draft setting(s) (not
-        yet proved on the camera).'
+      id: registered_af_area_kind
+      doc: 'Registered AF area: kind (horizontal) [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center, 3 Flexible Spot,
+        4 Expanded Flexible Spot, 5 Custom, 6 Tracking AF. live settings; 1 draft setting(s) (not yet proved on
+        the camera).'
     0x0e7a:
-      id: registration_autofocus_area_contrast_detect_af_90_degrees
-      doc: 'Registration Autofocus Area Contrast Detect AF 90 Degrees [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center,
-        3 Flexible Spot, 4 Expanded Flexible Spot, 5 Custom, 6 Tracking AF. live settings; 1 draft setting(s) (not
-        yet proved on the camera).'
+      id: registered_af_area_kind_0e7a
+      doc: 'Registered AF area: kind (vertical, grip down) [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center, 3 Flexible
+        Spot, 4 Expanded Flexible Spot, 5 Custom, 6 Tracking AF. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x0e7c:
-      id: registration_autofocus_area_contrast_detect_af_270_degrees
-      doc: 'Registration Autofocus Area Contrast Detect AF 270 Degrees [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center,
-        3 Flexible Spot, 4 Expanded Flexible Spot, 5 Custom, 6 Tracking AF. live settings; 1 draft setting(s) (not
-        yet proved on the camera).'
+      id: registered_af_area_kind_0e7c
+      doc: 'Registered AF area: kind (vertical, grip up) [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center, 3 Flexible
+        Spot, 4 Expanded Flexible Spot, 5 Custom, 6 Tracking AF. live settings; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x0e7e:
       id: drive_mode_bracket_multi_array
       doc: Drive Mode Bracket Multi [Shooting > Recall Custom hold 1]. live settings; 4 draft setting(s) (not yet
@@ -3706,17 +3706,17 @@ enums:
       doc: Autofocus Area Zone 270 Degrees (movie) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet
         proved on the camera).
     0x0f3c:
-      id: registration_autofocus_area_zone_0_degrees
-      doc: Registration Autofocus Area Zone 0 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
-        yet proved on the camera).
+      id: registered_af_area_zone_position
+      doc: 'Registered AF area: Zone position (horizontal) [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0f3e:
-      id: registration_autofocus_area_zone_90_degrees
-      doc: Registration Autofocus Area Zone 90 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
-        yet proved on the camera).
+      id: registered_af_area_zone_position_0f3e
+      doc: 'Registered AF area: Zone position (vertical, grip down) [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0f40:
-      id: registration_autofocus_area_zone_270_degrees
-      doc: Registration Autofocus Area Zone 270 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
-        yet proved on the camera).
+      id: registered_af_area_zone_position_0f40
+      doc: 'Registered AF area: Zone position (vertical, grip up) [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0f42:
       id: autofocus_area_contrast_detect_af_set
       doc: Autofocus Area Contrast Detect AF SET [Focus > Focus Area]. live settings; 1 draft setting(s) (not yet
@@ -3838,41 +3838,41 @@ enums:
       doc: Autofocus Area Contrast Detect AF Tracking AF 270 Degrees SET (movie) [Focus > Focus Area]. live settings;
         1 draft setting(s) (not yet proved on the camera).
     0x0f7e:
-      id: registration_autofocus_area_contrast_detect_af_0_degrees_set
-      doc: Registration Autofocus Area Contrast Detect AF 0 Degrees SET [Focus > Focus Area]. live settings; 1 draft
-        setting(s) (not yet proved on the camera).
+      id: registered_af_area_area
+      doc: 'Registered AF area: area (horizontal) [Focus > Focus Area]. live settings; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x0f80:
-      id: registration_autofocus_area_contrast_detect_af_90_degrees_se
-      doc: Registration Autofocus Area Contrast Detect AF 90 Degrees SET [Focus > Focus Area]. live settings; 1
-        draft setting(s) (not yet proved on the camera).
+      id: registered_af_area_area_0f80
+      doc: 'Registered AF area: area (vertical, grip down) [Focus > Focus Area]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0f82:
-      id: registration_autofocus_area_contrast_detect_af_270_degrees_s
-      doc: Registration Autofocus Area Contrast Detect AF 270 Degrees SET [Focus > Focus Area]. live settings; 1
-        draft setting(s) (not yet proved on the camera).
+      id: registered_af_area_area_0f82
+      doc: 'Registered AF area: area (vertical, grip up) [Focus > Focus Area]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x0f84:
-      id: registration_autofocus_area_contrast_detect_af_flexible_spot_0f84
-      doc: 'Registration Autofocus Area Contrast Detect AF Flexible Spot 0 Degrees SET [Focus > Focus Area]: 0 XL,
-        1 L, 2 M, 3 S, 4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
+      id: spot_size_at_af_area_registration_0f84
+      doc: 'Spot size at AF Area Registration (horizontal, alt numbering, copy) [Focus > Focus Area]: 0 XL, 1 L,
+        2 M, 3 S, 4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0f86:
-      id: registration_autofocus_area_contrast_detect_af_flexible_spot_0f86
-      doc: 'Registration Autofocus Area Contrast Detect AF Flexible Spot 90 Degrees SET [Focus > Focus Area]: 0
+      id: spot_size_at_af_area_registration_0f86
+      doc: 'Spot size at AF Area Registration (vertical, grip down, alt numbering, copy) [Focus > Focus Area]: 0
         XL, 1 L, 2 M, 3 S, 4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0f88:
-      id: registration_autofocus_area_contrast_detect_af_flexible_spot_0f88
-      doc: 'Registration Autofocus Area Contrast Detect AF Flexible Spot 270 Degrees SET [Focus > Focus Area]: 0
-        XL, 1 L, 2 M, 3 S, 4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
+      id: spot_size_at_af_area_registration_0f88
+      doc: 'Spot size at AF Area Registration (vertical, grip up, alt numbering, copy) [Focus > Focus Area]: 0 XL,
+        1 L, 2 M, 3 S, 4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0f8a:
-      id: registration_autofocus_area_contrast_detect_af_tracking_af_0_0f8a
-      doc: Registration Autofocus Area Contrast Detect AF Tracking AF 0 Degrees SET [Focus > Focus Area]. live settings;
-        1 draft setting(s) (not yet proved on the camera).
+      id: registered_af_area_tracking_start_area_alt_numbering
+      doc: 'Registered AF area: Tracking start area, alt numbering (horizontal) [Focus > Focus Area]. live settings;
+        1 draft setting(s) (not yet proved on the camera).'
     0x0f8c:
-      id: registration_autofocus_area_contrast_detect_af_tracking_af_9_0f8c
-      doc: Registration Autofocus Area Contrast Detect AF Tracking AF 90 Degrees SET [Focus > Focus Area]. live
-        settings; 1 draft setting(s) (not yet proved on the camera).
+      id: registered_af_area_tracking_start_area_alt_numbering_0f8c
+      doc: 'Registered AF area: Tracking start area, alt numbering (vertical, grip down) [Focus > Focus Area]. live
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0f8e:
-      id: registration_autofocus_area_contrast_detect_af_tracking_af_2_0f8e
-      doc: Registration Autofocus Area Contrast Detect AF Tracking AF 270 Degrees SET [Focus > Focus Area]. live
-        settings; 1 draft setting(s) (not yet proved on the camera).
+      id: registered_af_area_tracking_start_area_alt_numbering_0f8e
+      doc: 'Registered AF area: Tracking start area, alt numbering (vertical, grip up) [Focus > Focus Area]. live
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0f90:
       id: touch_operation_last_selecting_value_on
       doc: 'Touch Operation Last Selecting Value ON [Setup > Display / Finder / Operation / UI]: 0 On, 1 On Playback
@@ -4040,7 +4040,8 @@ enums:
         yet proved on the camera).'
     0x1019:
       id: shoot_mode_1019
-      doc: Shoot Mode [Setup > Setup Option]. live settings; 1 draft setting(s) (not yet proved on the camera).
+      doc: Shoot Mode (combined mirror) [Shooting > Shooting Mode]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x101b:
       id: write_serial_number_101b
       doc: 'Write Serial Number [Shooting > File]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet proved
@@ -4519,15 +4520,15 @@ enums:
         setting(s) (not yet proved on the camera).'
     0x117f:
       id: look
-      doc: Look [Setup > Setup Option]. live settings; 1 draft setting(s) (not yet proved on the camera).
+      doc: Look [Shooting > Shooting Option]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x1181:
       id: mood
-      doc: 'Mood [Setup > Setup Option]: 0 Normal, 1 Sunflower, 2 Ocean, 3 Forest, 4 -. live settings; 1 draft setting(s)
-        (not yet proved on the camera).'
+      doc: 'Mood [Shooting > Shooting Option]: 0 Normal, 1 Sunflower, 2 Ocean, 3 Forest, 4 -. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x1183:
       id: af_transition_speed_1183
-      doc: 'AF Transition Speed [Setup > Setup Option]: 0 High, 1 Middle, 2 Low, 3 -. live settings; 1 draft setting(s)
-        (not yet proved on the camera).'
+      doc: 'AF Transition Speed [Shooting > Shooting Option]: 0 High, 1 Middle, 2 Low, 3 -. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x1185:
       id: s_q_tl_shoot_mode_mode_toggle_slow_quick_motion
       doc: S Q TL Shoot Mode Mode Toggle Slow Quick Motion [Setup > Movie / S&Q / HFR / Time-lapse / Audio]. live
@@ -5245,169 +5246,169 @@ enums:
       doc: 'Autofocus Area Contrast Detect AF Custom 270 Degrees SET (movie) [Focus > Focus Area]: 0 1, 1 2, 2 3.
         live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1322:
-      id: autofocus_area_custom_position_x
-      doc: Autofocus Area Custom Position X [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
-        on the camera).
+      id: custom_box_in_use_position_x
+      doc: 'Custom box in use position: X [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x1324:
-      id: autofocus_area_custom_position_y
-      doc: Autofocus Area Custom Position Y [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
-        on the camera).
+      id: custom_box_in_use_position_y
+      doc: 'Custom box in use position: Y [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x1328:
-      id: registration_autofocus_area_contrast_detect_af_custom_0_degr
-      doc: 'Registration Autofocus Area Contrast Detect AF Custom 0 Degrees SET [Focus > Focus Area]: 0 1, 1 2,
-        2 3. live settings; 1 draft setting(s) (not yet proved on the camera).'
+      id: custom_area_at_af_area_registration
+      doc: 'Custom area at AF Area Registration (horizontal, copy 2) [Focus > Focus Area]: 0 1, 1 2, 2 3. live settings;
+        1 draft setting(s) (not yet proved on the camera).'
     0x132a:
-      id: registration_autofocus_area_contrast_detect_af_custom_90_deg
-      doc: 'Registration Autofocus Area Contrast Detect AF Custom 90 Degrees SET [Focus > Focus Area]: 0 1, 1 2,
-        2 3. live settings; 1 draft setting(s) (not yet proved on the camera).'
+      id: custom_area_at_af_area_registration_132a
+      doc: 'Custom area at AF Area Registration (vertical, grip down, copy 2) [Focus > Focus Area]: 0 1, 1 2, 2
+        3. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x132c:
-      id: registration_autofocus_area_contrast_detect_af_custom_270_de
-      doc: 'Registration Autofocus Area Contrast Detect AF Custom 270 Degrees SET [Focus > Focus Area]: 0 1, 1 2,
-        2 3. live settings; 1 draft setting(s) (not yet proved on the camera).'
+      id: custom_area_at_af_area_registration_132c
+      doc: 'Custom area at AF Area Registration (vertical, grip up, copy 2) [Focus > Focus Area]: 0 1, 1 2, 2 3.
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x132e:
-      id: autofocus_area_custom_1_position_x_0_degrees
-      doc: Autofocus Area Custom 1 Position X 0 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
-        yet proved on the camera).
+      id: custom_1_box_position_x
+      doc: 'Custom 1 box position: X (horizontal) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x1330:
-      id: autofocus_area_custom_1_position_x_90_degrees
-      doc: Autofocus Area Custom 1 Position X 90 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
-        yet proved on the camera).
+      id: custom_1_box_position_x_1330
+      doc: 'Custom 1 box position: X (vertical, grip down) [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1332:
-      id: autofocus_area_custom_1_position_x_270_degrees
-      doc: Autofocus Area Custom 1 Position X 270 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s)
-        (not yet proved on the camera).
+      id: custom_1_box_position_x_1332
+      doc: 'Custom 1 box position: X (vertical, grip up) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x1334:
-      id: autofocus_area_custom_1_position_y_0_degrees
-      doc: Autofocus Area Custom 1 Position Y 0 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
-        yet proved on the camera).
+      id: custom_1_box_position_y
+      doc: 'Custom 1 box position: Y (horizontal) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x1336:
-      id: autofocus_area_custom_1_position_y_90_degrees
-      doc: Autofocus Area Custom 1 Position Y 90 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
-        yet proved on the camera).
+      id: custom_1_box_position_y_1336
+      doc: 'Custom 1 box position: Y (vertical, grip down) [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1338:
-      id: autofocus_area_custom_1_position_y_270_degrees
-      doc: Autofocus Area Custom 1 Position Y 270 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s)
-        (not yet proved on the camera).
+      id: custom_1_box_position_y_1338
+      doc: 'Custom 1 box position: Y (vertical, grip up) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x133a:
-      id: autofocus_area_custom_2_position_x_0_degrees
-      doc: Autofocus Area Custom 2 Position X 0 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
-        yet proved on the camera).
+      id: custom_2_box_position_x
+      doc: 'Custom 2 box position: X (horizontal) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x133c:
-      id: autofocus_area_custom_2_position_x_90_degrees
-      doc: Autofocus Area Custom 2 Position X 90 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
-        yet proved on the camera).
+      id: custom_2_box_position_x_133c
+      doc: 'Custom 2 box position: X (vertical, grip down) [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x133e:
-      id: autofocus_area_custom_2_position_x_270_degrees
-      doc: Autofocus Area Custom 2 Position X 270 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s)
-        (not yet proved on the camera).
+      id: custom_2_box_position_x_133e
+      doc: 'Custom 2 box position: X (vertical, grip up) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x1340:
-      id: autofocus_area_custom_2_position_y_0_degrees
-      doc: Autofocus Area Custom 2 Position Y 0 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
-        yet proved on the camera).
+      id: custom_2_box_position_y
+      doc: 'Custom 2 box position: Y (horizontal) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x1342:
-      id: autofocus_area_custom_2_position_y_90_degrees
-      doc: Autofocus Area Custom 2 Position Y 90 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
-        yet proved on the camera).
+      id: custom_2_box_position_y_1342
+      doc: 'Custom 2 box position: Y (vertical, grip down) [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1344:
-      id: autofocus_area_custom_2_position_y_270_degrees
-      doc: Autofocus Area Custom 2 Position Y 270 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s)
-        (not yet proved on the camera).
+      id: custom_2_box_position_y_1344
+      doc: 'Custom 2 box position: Y (vertical, grip up) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x1346:
-      id: autofocus_area_custom_3_position_x_0_degrees
-      doc: Autofocus Area Custom 3 Position X 0 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
-        yet proved on the camera).
+      id: custom_3_box_position_x
+      doc: 'Custom 3 box position: X (horizontal) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x1348:
-      id: autofocus_area_custom_3_position_x_90_degrees
-      doc: Autofocus Area Custom 3 Position X 90 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
-        yet proved on the camera).
+      id: custom_3_box_position_x_1348
+      doc: 'Custom 3 box position: X (vertical, grip down) [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x134a:
-      id: autofocus_area_custom_3_position_x_270_degrees
-      doc: Autofocus Area Custom 3 Position X 270 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s)
-        (not yet proved on the camera).
+      id: custom_3_box_position_x_134a
+      doc: 'Custom 3 box position: X (vertical, grip up) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x134c:
-      id: autofocus_area_custom_3_position_y_0_degrees
-      doc: Autofocus Area Custom 3 Position Y 0 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
-        yet proved on the camera).
+      id: custom_3_box_position_y
+      doc: 'Custom 3 box position: Y (horizontal) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet
+        proved on the camera).'
     0x134e:
-      id: autofocus_area_custom_3_position_y_90_degrees
-      doc: Autofocus Area Custom 3 Position Y 90 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
-        yet proved on the camera).
+      id: custom_3_box_position_y_134e
+      doc: 'Custom 3 box position: Y (vertical, grip down) [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1350:
-      id: autofocus_area_custom_3_position_y_270_degrees
-      doc: Autofocus Area Custom 3 Position Y 270 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s)
-        (not yet proved on the camera).
+      id: custom_3_box_position_y_1350
+      doc: 'Custom 3 box position: Y (vertical, grip up) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x135e:
-      id: registration_autofocus_area_custom_1_position_x_0_degrees
-      doc: Registration Autofocus Area Custom 1 Position X 0 Degrees [Focus > Focus Area]. memory sets; 1 draft
-        setting(s) (not yet proved on the camera).
+      id: custom_1_box
+      doc: 'Custom 1 box (AF Area Reg.): X (horizontal) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x1360:
-      id: registration_autofocus_area_custom_1_position_x_90_degrees
-      doc: Registration Autofocus Area Custom 1 Position X 90 Degrees [Focus > Focus Area]. memory sets; 1 draft
-        setting(s) (not yet proved on the camera).
+      id: custom_1_box_1360
+      doc: 'Custom 1 box (AF Area Reg.): X (vertical, grip down) [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1362:
-      id: registration_autofocus_area_custom_1_position_x_270_degrees
-      doc: Registration Autofocus Area Custom 1 Position X 270 Degrees [Focus > Focus Area]. memory sets; 1 draft
-        setting(s) (not yet proved on the camera).
+      id: custom_1_box_1362
+      doc: 'Custom 1 box (AF Area Reg.): X (vertical, grip up) [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1364:
-      id: registration_autofocus_area_custom_1_position_y_0_degrees
-      doc: Registration Autofocus Area Custom 1 Position Y 0 Degrees [Focus > Focus Area]. memory sets; 1 draft
-        setting(s) (not yet proved on the camera).
+      id: custom_1_box_1364
+      doc: 'Custom 1 box (AF Area Reg.): Y (horizontal) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x1366:
-      id: registration_autofocus_area_custom_1_position_y_90_degrees
-      doc: Registration Autofocus Area Custom 1 Position Y 90 Degrees [Focus > Focus Area]. memory sets; 1 draft
-        setting(s) (not yet proved on the camera).
+      id: custom_1_box_1366
+      doc: 'Custom 1 box (AF Area Reg.): Y (vertical, grip down) [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1368:
-      id: registration_autofocus_area_custom_1_position_y_270_degrees
-      doc: Registration Autofocus Area Custom 1 Position Y 270 Degrees [Focus > Focus Area]. memory sets; 1 draft
-        setting(s) (not yet proved on the camera).
+      id: custom_1_box_1368
+      doc: 'Custom 1 box (AF Area Reg.): Y (vertical, grip up) [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x136a:
-      id: registration_autofocus_area_custom_2_position_x_0_degrees
-      doc: Registration Autofocus Area Custom 2 Position X 0 Degrees [Focus > Focus Area]. memory sets; 1 draft
-        setting(s) (not yet proved on the camera).
+      id: custom_2_box
+      doc: 'Custom 2 box (AF Area Reg.): X (horizontal) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x136c:
-      id: registration_autofocus_area_custom_2_position_x_90_degrees
-      doc: Registration Autofocus Area Custom 2 Position X 90 Degrees [Focus > Focus Area]. memory sets; 1 draft
-        setting(s) (not yet proved on the camera).
+      id: custom_2_box_136c
+      doc: 'Custom 2 box (AF Area Reg.): X (vertical, grip down) [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x136e:
-      id: registration_autofocus_area_custom_2_position_x_270_degrees
-      doc: Registration Autofocus Area Custom 2 Position X 270 Degrees [Focus > Focus Area]. memory sets; 1 draft
-        setting(s) (not yet proved on the camera).
+      id: custom_2_box_136e
+      doc: 'Custom 2 box (AF Area Reg.): X (vertical, grip up) [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1370:
-      id: registration_autofocus_area_custom_2_position_y_0_degrees
-      doc: Registration Autofocus Area Custom 2 Position Y 0 Degrees [Focus > Focus Area]. memory sets; 1 draft
-        setting(s) (not yet proved on the camera).
+      id: custom_2_box_1370
+      doc: 'Custom 2 box (AF Area Reg.): Y (horizontal) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x1372:
-      id: registration_autofocus_area_custom_2_position_y_90_degrees
-      doc: Registration Autofocus Area Custom 2 Position Y 90 Degrees [Focus > Focus Area]. memory sets; 1 draft
-        setting(s) (not yet proved on the camera).
+      id: custom_2_box_1372
+      doc: 'Custom 2 box (AF Area Reg.): Y (vertical, grip down) [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1374:
-      id: registration_autofocus_area_custom_2_position_y_270_degrees
-      doc: Registration Autofocus Area Custom 2 Position Y 270 Degrees [Focus > Focus Area]. memory sets; 1 draft
-        setting(s) (not yet proved on the camera).
+      id: custom_2_box_1374
+      doc: 'Custom 2 box (AF Area Reg.): Y (vertical, grip up) [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1376:
-      id: registration_autofocus_area_custom_3_position_x_0_degrees
-      doc: Registration Autofocus Area Custom 3 Position X 0 Degrees [Focus > Focus Area]. memory sets; 1 draft
-        setting(s) (not yet proved on the camera).
+      id: custom_3_box
+      doc: 'Custom 3 box (AF Area Reg.): X (horizontal) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x1378:
-      id: registration_autofocus_area_custom_3_position_x_90_degrees
-      doc: Registration Autofocus Area Custom 3 Position X 90 Degrees [Focus > Focus Area]. memory sets; 1 draft
-        setting(s) (not yet proved on the camera).
+      id: custom_3_box_1378
+      doc: 'Custom 3 box (AF Area Reg.): X (vertical, grip down) [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x137a:
-      id: registration_autofocus_area_custom_3_position_x_270_degrees
-      doc: Registration Autofocus Area Custom 3 Position X 270 Degrees [Focus > Focus Area]. memory sets; 1 draft
-        setting(s) (not yet proved on the camera).
+      id: custom_3_box_137a
+      doc: 'Custom 3 box (AF Area Reg.): X (vertical, grip up) [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x137c:
-      id: registration_autofocus_area_custom_3_position_y_0_degrees
-      doc: Registration Autofocus Area Custom 3 Position Y 0 Degrees [Focus > Focus Area]. memory sets; 1 draft
-        setting(s) (not yet proved on the camera).
+      id: custom_3_box_137c
+      doc: 'Custom 3 box (AF Area Reg.): Y (horizontal) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x137e:
-      id: registration_autofocus_area_custom_3_position_y_90_degrees
-      doc: Registration Autofocus Area Custom 3 Position Y 90 Degrees [Focus > Focus Area]. memory sets; 1 draft
-        setting(s) (not yet proved on the camera).
+      id: custom_3_box_137e
+      doc: 'Custom 3 box (AF Area Reg.): Y (vertical, grip down) [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1380:
-      id: registration_autofocus_area_custom_3_position_y_270_degrees
-      doc: Registration Autofocus Area Custom 3 Position Y 270 Degrees [Focus > Focus Area]. memory sets; 1 draft
-        setting(s) (not yet proved on the camera).
+      id: custom_3_box_1380
+      doc: 'Custom 3 box (AF Area Reg.): Y (vertical, grip up) [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x138e:
       id: autofocus_area_contrast_detect_af_custom_0_degrees
       doc: 'Autofocus Area Contrast Detect AF Custom 0 Degrees [Focus > Focus Area]: 0 CUSTOM1, 1 CUSTOM2, 2 CUSTOM3.
@@ -5421,41 +5422,41 @@ enums:
       doc: 'Autofocus Area Contrast Detect AF Custom 270 Degrees [Focus > Focus Area]: 0 CUSTOM1, 1 CUSTOM2, 2 CUSTOM3.
         live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1394:
-      id: registration_autofocus_area_contrast_detect_af_custom_0_degr_1394
-      doc: 'Registration Autofocus Area Contrast Detect AF Custom 0 Degrees [Focus > Focus Area]: 0 CUSTOM1, 1 CUSTOM2,
+      id: custom_area_at_af_area_registration_1394
+      doc: 'Custom area at AF Area Registration (horizontal, copy 1) [Focus > Focus Area]: 0 CUSTOM1, 1 CUSTOM2,
         2 CUSTOM3. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1396:
-      id: registration_autofocus_area_contrast_detect_af_custom_90_deg_1396
-      doc: 'Registration Autofocus Area Contrast Detect AF Custom 90 Degrees [Focus > Focus Area]: 0 CUSTOM1, 1
+      id: custom_area_at_af_area_registration_1396
+      doc: 'Custom area at AF Area Registration (vertical, grip down, copy 1) [Focus > Focus Area]: 0 CUSTOM1, 1
         CUSTOM2, 2 CUSTOM3. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1398:
-      id: registration_autofocus_area_contrast_detect_af_custom_270_de_1398
-      doc: 'Registration Autofocus Area Contrast Detect AF Custom 270 Degrees [Focus > Focus Area]: 0 CUSTOM1, 1
-        CUSTOM2, 2 CUSTOM3. live settings; 1 draft setting(s) (not yet proved on the camera).'
+      id: custom_area_at_af_area_registration_1398
+      doc: 'Custom area at AF Area Registration (vertical, grip up, copy 1) [Focus > Focus Area]: 0 CUSTOM1, 1 CUSTOM2,
+        2 CUSTOM3. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x139a:
-      id: autofocus_area_custom_1_position_x
-      doc: Autofocus Area Custom 1 Position X [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
-        on the camera).
+      id: custom_1_box_position_x_139a
+      doc: 'Custom 1 box position: X (current) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x139c:
-      id: autofocus_area_custom_1_position_y
-      doc: Autofocus Area Custom 1 Position Y [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
-        on the camera).
+      id: custom_1_box_position_y_139c
+      doc: 'Custom 1 box position: Y (current) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x139e:
-      id: autofocus_area_custom_2_position_x
-      doc: Autofocus Area Custom 2 Position X [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
-        on the camera).
+      id: custom_2_box_position_x_139e
+      doc: 'Custom 2 box position: X (current) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x13a0:
-      id: autofocus_area_custom_2_position_y
-      doc: Autofocus Area Custom 2 Position Y [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
-        on the camera).
+      id: custom_2_box_position_y_13a0
+      doc: 'Custom 2 box position: Y (current) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x13a2:
-      id: autofocus_area_custom_3_position_x
-      doc: Autofocus Area Custom 3 Position X [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
-        on the camera).
+      id: custom_3_box_position_x_13a2
+      doc: 'Custom 3 box position: X (current) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x13a4:
-      id: autofocus_area_custom_3_position_y
-      doc: Autofocus Area Custom 3 Position Y [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
-        on the camera).
+      id: custom_3_box_position_y_13a4
+      doc: 'Custom 3 box position: Y (current) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x13b0:
       id: auto_tracking_white_balance_mode
       doc: 'Auto Tracking White Balance Mode [Setup > Network / FTP / USB / Remote]: 0 Mode Off, 1 Mode On. live
@@ -5639,53 +5640,53 @@ enums:
       doc: Autofocus Area Custom 3 FOR Restore OSD Width [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
         yet proved on the camera).
     0x1492:
-      id: registration_autofocus_area_custom_1_osd_height
-      doc: Registration Autofocus Area Custom 1 OSD Height [Focus > Focus Area]. memory sets; 1 draft setting(s)
-        (not yet proved on the camera).
+      id: custom_1_box_af_area_reg_height
+      doc: 'Custom 1 box (AF Area Reg.): height [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x1494:
-      id: registration_autofocus_area_custom_1_osd_width
-      doc: Registration Autofocus Area Custom 1 OSD Width [Focus > Focus Area]. memory sets; 1 draft setting(s)
-        (not yet proved on the camera).
+      id: custom_1_box_af_area_reg_width
+      doc: 'Custom 1 box (AF Area Reg.): width [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x1496:
-      id: registration_autofocus_area_custom_2_osd_height
-      doc: Registration Autofocus Area Custom 2 OSD Height [Focus > Focus Area]. memory sets; 1 draft setting(s)
-        (not yet proved on the camera).
+      id: custom_2_box_af_area_reg_height
+      doc: 'Custom 2 box (AF Area Reg.): height [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x1498:
-      id: registration_autofocus_area_custom_2_osd_width
-      doc: Registration Autofocus Area Custom 2 OSD Width [Focus > Focus Area]. memory sets; 1 draft setting(s)
-        (not yet proved on the camera).
+      id: custom_2_box_af_area_reg_width
+      doc: 'Custom 2 box (AF Area Reg.): width [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x149a:
-      id: registration_autofocus_area_custom_3_osd_height
-      doc: Registration Autofocus Area Custom 3 OSD Height [Focus > Focus Area]. memory sets; 1 draft setting(s)
-        (not yet proved on the camera).
+      id: custom_3_box_af_area_reg_height
+      doc: 'Custom 3 box (AF Area Reg.): height [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x149c:
-      id: registration_autofocus_area_custom_3_osd_width
-      doc: Registration Autofocus Area Custom 3 OSD Width [Focus > Focus Area]. memory sets; 1 draft setting(s)
-        (not yet proved on the camera).
+      id: custom_3_box_af_area_reg_width
+      doc: 'Custom 3 box (AF Area Reg.): width [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
+        on the camera).'
     0x149e:
-      id: registration_autofocus_area_custom_1_for_restore_osd_height
-      doc: Registration Autofocus Area Custom 1 FOR Restore OSD Height [Focus > Focus Area]. memory sets; 1 draft
-        setting(s) (not yet proved on the camera).
+      id: custom_1_box_height_x_1000
+      doc: 'Custom 1 box: height x 1000 (AF Area Reg., 3:2 copy) [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x14a0:
-      id: registration_autofocus_area_custom_1_for_restore_osd_width
-      doc: Registration Autofocus Area Custom 1 FOR Restore OSD Width [Focus > Focus Area]. memory sets; 1 draft
-        setting(s) (not yet proved on the camera).
+      id: custom_1_box_width_x_1000
+      doc: 'Custom 1 box: width x 1000 (AF Area Reg., 3:2 copy) [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x14a2:
-      id: registration_autofocus_area_custom_2_for_restore_osd_height
-      doc: Registration Autofocus Area Custom 2 FOR Restore OSD Height [Focus > Focus Area]. memory sets; 1 draft
-        setting(s) (not yet proved on the camera).
+      id: custom_2_box_height_x_1000
+      doc: 'Custom 2 box: height x 1000 (AF Area Reg., 3:2 copy) [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x14a4:
-      id: registration_autofocus_area_custom_2_for_restore_osd_width
-      doc: Registration Autofocus Area Custom 2 FOR Restore OSD Width [Focus > Focus Area]. memory sets; 1 draft
-        setting(s) (not yet proved on the camera).
+      id: custom_2_box_width_x_1000
+      doc: 'Custom 2 box: width x 1000 (AF Area Reg., 3:2 copy) [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x14a6:
-      id: registration_autofocus_area_custom_3_for_restore_osd_height
-      doc: Registration Autofocus Area Custom 3 FOR Restore OSD Height [Focus > Focus Area]. memory sets; 1 draft
-        setting(s) (not yet proved on the camera).
+      id: custom_3_box_height_x_1000
+      doc: 'Custom 3 box: height x 1000 (AF Area Reg., 3:2 copy) [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x14a8:
-      id: registration_autofocus_area_custom_3_for_restore_osd_width
-      doc: Registration Autofocus Area Custom 3 FOR Restore OSD Width [Focus > Focus Area]. memory sets; 1 draft
-        setting(s) (not yet proved on the camera).
+      id: custom_3_box_width_x_1000
+      doc: 'Custom 3 box: width x 1000 (AF Area Reg., 3:2 copy) [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x14aa:
       id: autofocus_area_custom_position_height
       doc: Autofocus Area Custom Position Height [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet
@@ -6627,6 +6628,20 @@ enums:
       doc: Shoot Finder Custom3 Still Setting Size [Setup > Still Shooting / Exposure / Media]. live settings; 1
         draft setting(s) (not yet proved on the camera).
 -retired-ids:
+  autofocus_area_spot_position_x: 0x019a
+  autofocus_area_spot_position_y: 0x019c
+  autofocus_area_spot_position_x_0_degrees: 0x01bc
+  autofocus_area_spot_position_x_90_degrees: 0x01be
+  autofocus_area_spot_position_x_270_degrees: 0x01c0
+  autofocus_area_spot_position_y_0_degrees: 0x01c2
+  autofocus_area_spot_position_y_90_degrees: 0x01c4
+  autofocus_area_spot_position_y_270_degrees: 0x01c6
+  registration_autofocus_area_spot_position_x_0_degrees: 0x01c8
+  registration_autofocus_area_spot_position_x_90_degrees: 0x01ca
+  registration_autofocus_area_spot_position_x_270_degrees: 0x01cc
+  registration_autofocus_area_spot_position_y_0_degrees: 0x01ce
+  registration_autofocus_area_spot_position_y_90_degrees: 0x01d0
+  registration_autofocus_area_spot_position_y_270_degrees: 0x01d2
   select_playback_media: 0x0c42
   iso_auto_range_limit_min: 0x0df8
   iso_auto_min: 0x0dfa
@@ -6634,7 +6649,92 @@ enums:
   iso_auto_max: 0x0dfe
   iso_auto_max_0e00: 0x0e00
   iso_auto_max_0e02: 0x0e02
+  is_dial_custom_separated_for_still: 0x0e27
+  is_dial_custom_separated_for_movie: 0x0e28
+  registration_autofocus_area_contrast_detect_af_flexible_spot: 0x0e6c
+  registration_autofocus_area_contrast_detect_af_flexible_spot_0e6e: 0x0e6e
+  registration_autofocus_area_contrast_detect_af_flexible_spot_0e70: 0x0e70
+  registration_autofocus_area_contrast_detect_af_tracking_af_0: 0x0e72
+  registration_autofocus_area_contrast_detect_af_tracking_af_9: 0x0e74
+  registration_autofocus_area_contrast_detect_af_tracking_af_2: 0x0e76
+  registration_autofocus_area_contrast_detect_af_0_degrees: 0x0e78
+  registration_autofocus_area_contrast_detect_af_90_degrees: 0x0e7a
+  registration_autofocus_area_contrast_detect_af_270_degrees: 0x0e7c
+  registration_autofocus_area_zone_0_degrees: 0x0f3c
+  registration_autofocus_area_zone_90_degrees: 0x0f3e
+  registration_autofocus_area_zone_270_degrees: 0x0f40
+  registration_autofocus_area_contrast_detect_af_0_degrees_set: 0x0f7e
+  registration_autofocus_area_contrast_detect_af_90_degrees_se: 0x0f80
+  registration_autofocus_area_contrast_detect_af_270_degrees_s: 0x0f82
+  registration_autofocus_area_contrast_detect_af_flexible_spot_0f84: 0x0f84
+  registration_autofocus_area_contrast_detect_af_flexible_spot_0f86: 0x0f86
+  registration_autofocus_area_contrast_detect_af_flexible_spot_0f88: 0x0f88
+  registration_autofocus_area_contrast_detect_af_tracking_af_0_0f8a: 0x0f8a
+  registration_autofocus_area_contrast_detect_af_tracking_af_9_0f8c: 0x0f8c
+  registration_autofocus_area_contrast_detect_af_tracking_af_2_0f8e: 0x0f8e
+  autofocus_area_custom_position_x: 0x1322
+  autofocus_area_custom_position_y: 0x1324
+  registration_autofocus_area_contrast_detect_af_custom_0_degr: 0x1328
+  registration_autofocus_area_contrast_detect_af_custom_90_deg: 0x132a
+  registration_autofocus_area_contrast_detect_af_custom_270_de: 0x132c
+  autofocus_area_custom_1_position_x_0_degrees: 0x132e
+  autofocus_area_custom_1_position_x_90_degrees: 0x1330
+  autofocus_area_custom_1_position_x_270_degrees: 0x1332
+  autofocus_area_custom_1_position_y_0_degrees: 0x1334
+  autofocus_area_custom_1_position_y_90_degrees: 0x1336
+  autofocus_area_custom_1_position_y_270_degrees: 0x1338
+  autofocus_area_custom_2_position_x_0_degrees: 0x133a
+  autofocus_area_custom_2_position_x_90_degrees: 0x133c
+  autofocus_area_custom_2_position_x_270_degrees: 0x133e
+  autofocus_area_custom_2_position_y_0_degrees: 0x1340
+  autofocus_area_custom_2_position_y_90_degrees: 0x1342
+  autofocus_area_custom_2_position_y_270_degrees: 0x1344
+  autofocus_area_custom_3_position_x_0_degrees: 0x1346
+  autofocus_area_custom_3_position_x_90_degrees: 0x1348
+  autofocus_area_custom_3_position_x_270_degrees: 0x134a
+  autofocus_area_custom_3_position_y_0_degrees: 0x134c
+  autofocus_area_custom_3_position_y_90_degrees: 0x134e
+  autofocus_area_custom_3_position_y_270_degrees: 0x1350
+  registration_autofocus_area_custom_1_position_x_0_degrees: 0x135e
+  registration_autofocus_area_custom_1_position_x_90_degrees: 0x1360
+  registration_autofocus_area_custom_1_position_x_270_degrees: 0x1362
+  registration_autofocus_area_custom_1_position_y_0_degrees: 0x1364
+  registration_autofocus_area_custom_1_position_y_90_degrees: 0x1366
+  registration_autofocus_area_custom_1_position_y_270_degrees: 0x1368
+  registration_autofocus_area_custom_2_position_x_0_degrees: 0x136a
+  registration_autofocus_area_custom_2_position_x_90_degrees: 0x136c
+  registration_autofocus_area_custom_2_position_x_270_degrees: 0x136e
+  registration_autofocus_area_custom_2_position_y_0_degrees: 0x1370
+  registration_autofocus_area_custom_2_position_y_90_degrees: 0x1372
+  registration_autofocus_area_custom_2_position_y_270_degrees: 0x1374
+  registration_autofocus_area_custom_3_position_x_0_degrees: 0x1376
+  registration_autofocus_area_custom_3_position_x_90_degrees: 0x1378
+  registration_autofocus_area_custom_3_position_x_270_degrees: 0x137a
+  registration_autofocus_area_custom_3_position_y_0_degrees: 0x137c
+  registration_autofocus_area_custom_3_position_y_90_degrees: 0x137e
+  registration_autofocus_area_custom_3_position_y_270_degrees: 0x1380
+  registration_autofocus_area_contrast_detect_af_custom_0_degr_1394: 0x1394
+  registration_autofocus_area_contrast_detect_af_custom_90_deg_1396: 0x1396
+  registration_autofocus_area_contrast_detect_af_custom_270_de_1398: 0x1398
+  autofocus_area_custom_1_position_x: 0x139a
+  autofocus_area_custom_1_position_y: 0x139c
+  autofocus_area_custom_2_position_x: 0x139e
+  autofocus_area_custom_2_position_y: 0x13a0
+  autofocus_area_custom_3_position_x: 0x13a2
+  autofocus_area_custom_3_position_y: 0x13a4
   separate_magnification_x1_5: 0x1477
   separate_magnification_x2_0: 0x1478
   separate_magnification_x2_5: 0x1479
+  registration_autofocus_area_custom_1_osd_height: 0x1492
+  registration_autofocus_area_custom_1_osd_width: 0x1494
+  registration_autofocus_area_custom_2_osd_height: 0x1496
+  registration_autofocus_area_custom_2_osd_width: 0x1498
+  registration_autofocus_area_custom_3_osd_height: 0x149a
+  registration_autofocus_area_custom_3_osd_width: 0x149c
+  registration_autofocus_area_custom_1_for_restore_osd_height: 0x149e
+  registration_autofocus_area_custom_1_for_restore_osd_width: 0x14a0
+  registration_autofocus_area_custom_2_for_restore_osd_height: 0x14a2
+  registration_autofocus_area_custom_2_for_restore_osd_width: 0x14a4
+  registration_autofocus_area_custom_3_for_restore_osd_height: 0x14a6
+  registration_autofocus_area_custom_3_for_restore_osd_width: 0x14a8
   separate_magnification_x3_0: 0x191b

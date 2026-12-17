@@ -4993,3 +4993,61 @@ fn multi_slot_arrays_preset_focus_zoom_orientations_and_video_system() {
     let light_ink = crate::window::tone::differs_ink(&egui::Visuals::light());
     assert!(dark_ink != egui::Color32::TRANSPARENT && light_ink != dark_ink);
 }
+
+#[test]
+fn all_16_definitions_web_panels_and_memories_parity() {
+    let mut app = App::new(vec![], Prefs::default());
+    let samples: Vec<(String, String)> = app.defs.samples().into_iter()
+        .map(|(i, _)| {
+            let d = &app.defs.list[i];
+            (d.model.clone(), d.firmware().to_string())
+        })
+        .collect();
+    assert_eq!(samples.len(), 16, "expected 16 shipped samples");
+
+    for (model, fw) in &samples {
+        app.open_sample_by_camera_now(model, fw);
+        app.prefs.expert = false;
+        app.sync_expert_state();
+
+        let st = ask(&mut app, "state", json!({}));
+        assert!(st["memories"].is_string(), "{model}: expected state.memories: {st}");
+
+        let mem = ask(&mut app, "memories", json!({}));
+        assert!(!mem["summary"].as_array().is_some_and(Vec::is_empty), "{model}: empty web memories summary");
+        assert!(!mem["cols"].as_array().is_some_and(Vec::is_empty), "{model}: empty web memories cols");
+
+        let tab_data = ask(&mut app, "tab", json!({ "tab": "Shooting", "target": 0 }));
+        let sm_group = tab_data["groups"].as_array().unwrap().iter()
+            .find(|g| g["name"] == "Shooting Mode");
+        if let Some(grp) = sm_group {
+            if let Some(layout) = grp["layout"].as_array() {
+                let d1_dups = layout.iter()
+                    .filter(|l| l["open_memories"] == json!(true) && l["depth"].as_u64().unwrap_or(0) >= 1)
+                    .count();
+                assert_eq!(d1_dups, 0, "{model}: duplicate depth>=1 open_memories entries in Shooting Mode layout");
+                let has_opener = layout.iter().any(|l| l["open_memories"] == json!(true));
+                assert!(has_opener, "{model}: expected at least one depth-0 open_memories opener in Shooting Mode");
+            }
+        }
+
+        if app.schema.provenance.as_ref().is_some_and(|p| p.evidence_tier == "verified") {
+            assert_eq!(app.target, 0);
+            if let Some(af_s) = app.schema.settings.iter().find(|s| s.frame.is_some() && app.resolve_af_frame_pair(app.doc.as_ref().unwrap(), 1, s).is_some()) {
+                let linked = app.web_linked(1, &af_s.key).unwrap();
+                let row = app.web_row(1, &linked);
+                assert_eq!(row["af_frame"]["editable"], json!(true), "{model}: target=1 af_frame must be editable even when app.target==0");
+            }
+        }
+
+        let sampled_s = app.schema.settings.iter()
+            .find(|s| s.proved.as_ref().is_some_and(|p| p.sampled.is_some()) && app.web_linked(if s.area == "set" { 1 } else { 0 }, &s.key).is_some())
+            .cloned();
+        if let Some(ss) = sampled_s {
+            let sec = if ss.area == "set" { 1 } else { 0 };
+            let linked = app.web_linked(sec, &ss.key).unwrap();
+            let row = app.web_row(sec, &linked);
+            assert_eq!(row["sampled"], json!(true), "{model}: expected sampled=true on {}", ss.key);
+        }
+    }
+}

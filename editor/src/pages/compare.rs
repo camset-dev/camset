@@ -1103,14 +1103,30 @@ impl App {
         (clamped.0 <= clamped.1).then_some(clamped)
     }
 
+    /// Paired unframed viewfinder AF coordinates (`0..=639` × `0..=479`) without an explicit `range` or `frame`.
+    pub(crate) fn unframed_af_coord_bounds(&self, src: Src, section: usize, s: &Setting) -> Option<(i64, i64)> {
+        if !s.scalar || !s.values.is_empty() || s.range.is_some() || s.frame.is_some() || !kept_in(s, section) {
+            return None;
+        }
+        let (is_x, want) = crate::pages::camera_panels::partner_coord_name(&s.name)?;
+        let partner = self.schema.settings.iter().find(|o| o.area == s.area && kept_in(o, section) && o.name.eq_ignore_ascii_case(&want))?;
+        let doc = self.doc_for(src)?;
+        let sv = doc.value(section, s.slot())?;
+        let pv = doc.value(section, partner.slot())?;
+        let (xv, yv) = if is_x { (sv, pv) } else { (pv, sv) };
+        ((0..=639).contains(&xv) && (0..=479).contains(&yv))
+            .then_some(if is_x { (0, 639) } else { (0, 479) })
+    }
+
     /// Numeric range offered for editing `s` in `(src, section)`: `s.range`, dynamic `Setting::frame` bounds,
-    /// or `Expert mode + Allow raw edits` integer bounds (`Setting::raw_bounds`).
+    /// paired viewfinder coordinates, or `Expert mode + Allow raw edits` integer bounds (`Setting::raw_bounds`).
     pub(crate) fn edit_range_for(&self, src: Src, section: usize, s: &Setting) -> Option<(i64, i64)> {
         if s.prefers_named_values() {
             return None;
         }
         s.range
             .or_else(|| self.doc_for(src).and_then(|d| self.frame_bounds_in(d, section, s)))
+            .or_else(|| self.unframed_af_coord_bounds(src, section, s))
             .or_else(|| (s.values.len() < 2 && self.prefs.expert && self.allow_raw_edits).then(|| s.raw_bounds()).flatten())
             .filter(|(lo, hi)| lo <= hi)
     }

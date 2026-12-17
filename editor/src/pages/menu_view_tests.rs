@@ -4756,4 +4756,133 @@ mod menus_window_tests {
         let _ = std::fs::remove_dir_all(&welcome_user);
         done(&dir, &user);
     }
+
+    #[test]
+    fn all_16_definitions_designer_panels_orientations_and_memories() {
+        let mut app = App::new(vec![], Prefs::default());
+        let samples: Vec<(String, String)> = app.defs.samples().into_iter()
+            .map(|(i, _)| {
+                let d = &app.defs.list[i];
+                (d.model.clone(), d.firmware().to_string())
+            })
+            .collect();
+        assert_eq!(samples.len(), 16, "expected 16 shipped samples");
+
+        let mut single_slot_iq_count = 0usize;
+        let mut dual_slot_iq_count = 0usize;
+        let mut af_canvas_bodies = 0usize;
+
+        for (model, fw) in &samples {
+            app.open_sample_by_camera_now(model, fw);
+            app.prefs.expert = false;
+            app.sync_expert_state();
+            let doc = app.doc.as_ref().expect("sample doc");
+
+            assert!(app.has_memories(), "{model}: expected has_memories");
+            assert!(!app.dial_sets().is_empty(), "{model}: expected non-empty dial_sets");
+            assert!(!app.memories_title().trim().is_empty(), "{model}: empty memories_title");
+            assert!(!app.memories_intro().trim().is_empty(), "{model}: empty memories_intro");
+            if app.schema.camera.dial().is_empty() {
+                assert!(
+                    !app.memories_intro().contains("mode-dial"),
+                    "{model}: dial-less memories_intro must not mention mode-dial: {}",
+                    app.memories_intro()
+                );
+                let (_, hover, _) = app.recall_words(app.dial_sets()[0], "", "");
+                assert!(
+                    !hover.contains("turning the dial"),
+                    "{model}: dial-less recall_words must not say turning the dial: {hover}"
+                );
+            }
+
+            let iq_rows = app.tab_groups("Shooting").into_iter()
+                .find(|(g, fam, _)| !*fam && g == "Image Quality/Rec")
+                .map(|(_, _, r)| r)
+                .unwrap_or_else(|| panic!("{model}: missing Shooting > Image Quality/Rec"));
+            let iq_lines = app.view_lines("Shooting", "Image Quality/Rec", &iq_rows);
+            let iq_def_names: Vec<String> = iq_rows.iter().map(|r| app.def_of(&r[0]).name.clone()).collect();
+            let rec_media = app.schema.settings.iter().find(|o| {
+                o.placed() && o.tab == "Shooting" && !App::expert_only(o) && o.values.iter().any(|(_, l)| l == "Sort Recording")
+            }).cloned();
+            let mut found_codec = false;
+            let mut found_iq = false;
+            for (li, l) in iq_lines.iter().enumerate() {
+                if let Line::Heading { label, .. } = l {
+                    if matches!(label.as_str(), "Movie Settings" | "S&Q Settings" | "Time-lapse Settings") {
+                        assert!(
+                            crate::pages::customize::custom_key_panel(&iq_lines, &iq_rows, li).is_none(),
+                            "{model}: codec heading {label} hijacked by custom_key_panel"
+                        );
+                        if crate::pages::image_quality::codec_settings_block(&iq_lines, &iq_rows, &iq_def_names, li).is_some() {
+                            found_codec = true;
+                        }
+                    } else if let Some((_, iq)) = crate::pages::image_quality::image_quality_block(&iq_lines, &iq_rows, &iq_def_names, rec_media.clone(), li) {
+                        found_iq = true;
+                        if iq.has_dual_slots { dual_slot_iq_count += 1; } else { single_slot_iq_count += 1; }
+                    }
+                } else if matches!(l, Line::Row { depth: 0, .. }) {
+                    if let Some((_, iq)) = crate::pages::image_quality::single_slot_image_quality_block(&iq_lines, &iq_rows, &iq_def_names, li) {
+                        found_iq = true;
+                        assert!(!iq.has_dual_slots);
+                        single_slot_iq_count += 1;
+                    }
+                }
+            }
+            assert!(found_codec, "{model}: expected at least one codec_settings_block");
+            assert!(found_iq, "{model}: expected image_quality_block or single_slot_image_quality_block");
+
+            let mut fn_count = 0usize;
+            let mut ck_count = 0usize;
+            let mut dw_count = 0usize;
+            for (_, _, s_rows) in app.tab_groups("Setup").into_iter().filter(|(_, fam, _)| !*fam) {
+                let s_lines = app.group_lines(&s_rows);
+                for (li, l) in s_lines.iter().enumerate() {
+                    if matches!(l, Line::Heading { .. }) {
+                        if crate::pages::customize::fn_menu_grid(&s_lines, &s_rows, li).is_some() {
+                            fn_count += 1;
+                        } else if crate::pages::customize::dial_wheel_panel(&s_lines, &s_rows, li).is_some() {
+                            dw_count += 1;
+                        } else if crate::pages::customize::custom_key_panel(&s_lines, &s_rows, li).is_some() {
+                            ck_count += 1;
+                        }
+                    }
+                }
+            }
+            assert!(fn_count >= 1, "{model}: expected fn_menu_grid (got {fn_count})");
+            assert!(ck_count >= 2, "{model}: expected >= 2 custom_key_panel sections (got {ck_count})");
+            assert!(dw_count >= 1, "{model}: expected >= 1 dial_wheel_panel section (got {dw_count})");
+
+            let fa_orient = app.collect_orientation_rows("Focus Area", 0, false);
+            assert!(
+                !fa_orient.is_empty() && fa_orient.iter().all(|(_, cols)| cols.iter().all(Option::is_some)),
+                "{model}: incomplete Focus Area orientation table"
+            );
+            let reg_orient = app.collect_orientation_rows("AF Area Registration", 0, false);
+            assert!(
+                !reg_orient.is_empty() && reg_orient.iter().all(|(_, cols)| cols.iter().all(Option::is_some)),
+                "{model}: incomplete AF Area Registration orientation table"
+            );
+
+            if app.schema.settings.iter().any(|s| app.resolve_af_frame_pair(doc, 1, s).is_some()) {
+                af_canvas_bodies += 1;
+            }
+
+            if let Some((_, _, fl_rows)) = app.tab_groups("Exposure/Color").into_iter().find(|(g, fam, _)| !*fam && g == "Flash") {
+                let fl_lines = app.group_lines(&fl_rows);
+                for (li, l) in fl_lines.iter().enumerate() {
+                    if let Line::Heading { .. } = l {
+                        if let Some((_, rf)) = crate::pages::camera_panels::reg_flash_block(&fl_lines, &fl_rows, li) {
+                            if rf.ss_toggle.is_none() && (rf.ss_min.is_some() || rf.ss_max.is_some()) {
+                                let sum = rf.collapsed_summary(&app, &fl_rows).unwrap().0;
+                                assert!(sum.contains("Shutter Speed Range"), "{model}: missing SS summary: {sum}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(dual_slot_iq_count, 11, "expected 11 dual-slot IQ definitions");
+        assert_eq!(single_slot_iq_count, 5, "expected 5 single-slot IQ definitions");
+        assert_eq!(af_canvas_bodies, 16, "expected all 16 definitions to resolve 2D AF frame pairs");
+    }
 }

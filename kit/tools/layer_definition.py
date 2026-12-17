@@ -285,6 +285,16 @@ def _promote_setting(base_s: dict, ov_s: dict, base_tabs: list[str], stats: dict
         out.pop(f, None)
     if _copy_placement(out, base_s):
         stats["preserved_placement"] += 1
+    elif (
+        base_s.get("row") and out.get("row")
+        and isinstance(base_s.get("row_at"), list) and base_s["row_at"]
+        and isinstance(out.get("row_at"), list) and out["row_at"]
+        and menu_rows.norm(menu_rows.drawn(base_s["row"][0])) == menu_rows.norm(menu_rows.drawn(out["row"][0]))
+        and (base_s.get("row_icons") or []) == (out.get("row_icons") or base_s.get("row_icons") or [])
+    ):
+        out["row_at"] = [base_s["row_at"][0], *out["row_at"][1:]]
+        if "row_icons" not in out and "row_icons" in base_s:
+            out["row_icons"] = copy.deepcopy(base_s["row_icons"])
 
     valid_tabs = set(base_tabs)
     ov_tab = out.get("tab") or ""
@@ -307,6 +317,7 @@ def _promote_setting(base_s: dict, ov_s: dict, base_tabs: list[str], stats: dict
     for meta_f in (
         "option_tree", "range", "step", "unit", "shown_as", "frame",
         "copies", "copy_of", "copy_for", "at_most", "at_least", "screen", "pane", "video_system_values",
+        "menu_code",
     ):
         if meta_f not in out and meta_f in base_s:
             out[meta_f] = copy.deepcopy(base_s[meta_f])
@@ -364,7 +375,7 @@ def _merge_setting(base_s: dict, ov_s: dict, stats: dict) -> dict:
     for meta_f in (
         "option_tree", "range", "step", "unit", "shown_as", "frame",
         "copies", "copy_of", "copy_for", "keeps_apart",
-        "at_most", "at_least", "screen", "pane",
+        "at_most", "at_least", "screen", "pane", "menu_code",
     ):
         if meta_f not in out and meta_f in ov_s:
             out[meta_f] = copy.deepcopy(ov_s[meta_f])
@@ -553,6 +564,7 @@ def layer(
     setting_overrides: dict = {}
     grey_rules_tbl: dict = {}
     unproved_tbl: dict = {}
+    screen_panes_tbl: dict = {}
     hand_ev_loaded = None
     if apply_hand_fixes and has_camera_file:
         tables = hand_tables.load(camera_key, evidence=False)
@@ -561,6 +573,7 @@ def layer(
         setting_overrides = dict(tables.SETTING_OVERRIDES)
         grey_rules_tbl = dict(tables.GREY_RULES)
         unproved_tbl = dict(getattr(tables, "UNPROVED", None) or {})
+        screen_panes_tbl = dict(getattr(tables, "SCREEN_PANES", None) or {})
         hand_ev_loaded = getattr(tables, "HAND_EVIDENCE", None)
 
     base_tier = _tier(base_pub)
@@ -705,14 +718,24 @@ def layer(
                 raise ValueError(hand_facts.grey_look_stop(camera_key, gaps))
 
     all_input_keys = {s["key"] for s in base_pub.get("settings") or () if "key" in s} | set(ov_by_key)
+    fromdata._reconcile_mixed_places(merged.get("settings") or [], merged.get("menu") or [], final_tier)
+    merged_keys = {s.get("key") for s in merged.get("settings") or () if isinstance(s, dict)}
+    active_screens = {mk: pk for mk, pk in screen_panes_tbl.items() if mk in merged_keys}
+    if active_screens:
+        if quiet:
+            with contextlib.redirect_stdout(sys.stderr):
+                fromdata.with_screens(merged, active_screens)
+        else:
+            fromdata.with_screens(merged, active_screens)
     _enforce_relational_integrity(merged, all_input_keys=all_input_keys)
     camera_key = definitions.key(merged)
     if definitions.camera_file(camera_key).exists():
-        if quiet:
-            with contextlib.redirect_stdout(sys.stderr):
+        with fromdata.screen_panes_scope(active_screens):
+            if quiet:
+                with contextlib.redirect_stdout(sys.stderr):
+                    merged = fromdata.from_data(merged, rebuild=False)
+            else:
                 merged = fromdata.from_data(merged, rebuild=False)
-        else:
-            merged = fromdata.from_data(merged, rebuild=False)
         _enforce_relational_integrity(merged, all_input_keys=all_input_keys)
     pub, _ = definitions.split(merged)
 

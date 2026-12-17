@@ -618,7 +618,7 @@ function drawSide() {
     el("hr"),
     searching ? item({ label: `Search results${hits === null ? "" : ` (${hits})`}`, on: true }) : null,
     s.memories ? item({ label: s.memories, on: showing("memories"), onclick: memOpen, ctl: "page:memories",
-      title: "The memories on the mode dial beside the live settings: recall one into the live settings, or register the live settings into one" }) : null,
+      title: "The camera's saved memory slots beside the live settings: recall one into the live settings, or register the live settings into one" }) : null,
     item({ label: `All edits (${s.edit_lines ?? s.edits ?? 0})`, on: showing("edits"), onclick: go("edits"), ctl: "page:edits" }),
     // the Expert record pages stay shown under a search, which filters them
     recPages ? item({ label: "Unmapped records", on: view.page === "unmapped", onclick: go("unmapped"), ctl: "page:unmapped" }) : null,

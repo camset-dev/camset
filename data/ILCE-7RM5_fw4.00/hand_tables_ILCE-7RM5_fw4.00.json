@@ -1165,6 +1165,69 @@
     },
     "global:0x13f3[2]": {
       "name": "Animal Recog. Part: Eye"
+    },
+    "global:0x10f4": {
+      "name": "Focus Area remembered (horizontal)"
+    },
+    "global:0x10f6": {
+      "name": "Focus Area remembered (vertical, grip down)"
+    },
+    "global:0x10f8": {
+      "name": "Focus Area remembered (vertical, grip up)"
+    },
+    "global:0x121e": {
+      "name": "Focus Area memory (horizontal)"
+    },
+    "global:0x1220": {
+      "name": "Focus Area memory (horizontal, copy 1)"
+    },
+    "global:0x1222": {
+      "name": "Focus Area memory (horizontal, copy 2)"
+    },
+    "global:0x1224": {
+      "name": "Focus Area memory (vertical, grip down)"
+    },
+    "global:0x1226": {
+      "name": "Focus Area memory (vertical, grip down, copy 1)"
+    },
+    "global:0x1228": {
+      "name": "Focus Area memory (vertical, grip down, copy 2)"
+    },
+    "global:0x122a": {
+      "name": "Focus Area memory (vertical, grip up)"
+    },
+    "global:0x122c": {
+      "name": "Focus Area memory (vertical, grip up, copy 1)"
+    },
+    "global:0x122e": {
+      "name": "Focus Area memory (vertical, grip up, copy 2)"
+    },
+    "global:0x12c2": {
+      "name": "Focus Area memory (horizontal, alt numbering)"
+    },
+    "global:0x12c4": {
+      "name": "Focus Area memory (horizontal, alt numbering, copy 1)"
+    },
+    "global:0x12c6": {
+      "name": "Focus Area memory (horizontal, alt numbering, copy 2)"
+    },
+    "global:0x12c8": {
+      "name": "Focus Area memory (vertical, grip down, alt numbering)"
+    },
+    "global:0x12ca": {
+      "name": "Focus Area memory (vertical, grip down, alt numbering, copy 1)"
+    },
+    "global:0x12cc": {
+      "name": "Focus Area memory (vertical, grip down, alt numbering, copy 2)"
+    },
+    "global:0x12ce": {
+      "name": "Focus Area memory (vertical, grip up, alt numbering)"
+    },
+    "global:0x12d0": {
+      "name": "Focus Area memory (vertical, grip up, alt numbering, copy 1)"
+    },
+    "global:0x12d2": {
+      "name": "Focus Area memory (vertical, grip up, alt numbering, copy 2)"
     }
   },
   "GREY_RULES": {
@@ -1351,5 +1414,49 @@
     "global:0x0c55[3]": "Custom Key/Dial Set.",
     "global:0x0c61[3]": "Custom Key/Dial Set.",
     "global:0x0c69[3]": "Custom Key/Dial Set."
+  },
+  "SCREEN_PANES": {
+    "global:0x121e": {
+      "set:0x0159": "Zone",
+      "set:0x11c9": "Zone",
+      "set:0x11cb": "Zone",
+      "set:0x1204": "Zone",
+      "set:0x1206": "Zone",
+      "set:0x1208": "Zone",
+      "set:0x120a": "Zone",
+      "set:0x120c": "Zone",
+      "set:0x120e": "Zone",
+      "set:0x1210": "Zone",
+      "set:0x1212": "Zone",
+      "set:0x1214": "Zone",
+      "global:0x04e9": "Spot",
+      "global:0x1230": "Spot",
+      "global:0x10e8": "Spot",
+      "global:0x10ea": "Spot",
+      "global:0x10ec": "Spot",
+      "global:0x1232": "Spot",
+      "global:0x1234": "Spot",
+      "global:0x1236": "Spot",
+      "global:0x1238": "Spot",
+      "global:0x123a": "Spot",
+      "global:0x123c": "Spot",
+      "global:0x123e": "Spot",
+      "global:0x1240": "Spot",
+      "global:0x1242": "Spot",
+      "global:0x04eb": "Tracking",
+      "global:0x1244": "Tracking",
+      "global:0x10ee": "Tracking",
+      "global:0x10f0": "Tracking",
+      "global:0x10f2": "Tracking",
+      "global:0x1246": "Tracking",
+      "global:0x1248": "Tracking",
+      "global:0x124a": "Tracking",
+      "global:0x124c": "Tracking",
+      "global:0x124e": "Tracking",
+      "global:0x1250": "Tracking",
+      "global:0x1252": "Tracking",
+      "global:0x1254": "Tracking",
+      "global:0x1256": "Tracking"
+    }
   }
 }

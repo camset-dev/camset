@@ -3248,6 +3248,11 @@ def test_public_viewer_renders_all_16_cameras_and_single_decompression(tmp_path)
         (A1, "Stills"),                  # multi-mode + main_tiles HUD
         ("ILCE-7M5_fw2.00", "Stills"),   # multi-mode without main_tiles -> representative HUD fallback
         ("ILME-FX3_fw7.02", "Memories"), # dial-less, modes: {} -> 3 banks fallback
+        ("ZV-E1_fw2.02", "Stills"),      # dial-less with 4 shooting mode memory banks
+        ("ZV-E10M2_fw1.02", "Stills"),   # dial-less with 4 shooting mode memory banks
+        ("ILME-FX30_fw6.01", "Memories"),
+        ("ILCE-1_fw4.00", "Memories"),
+        ("ILCE-7SM3_fw5.01", "Memories"),
     ):
         cam_script = {f"data/{cam_key}.js": (out_dir / "data" / f"{cam_key}.js").read_text(encoding="utf-8")}
         mres = viewer_look(out_dir / "index.html", {}, camera=cam_key, data_scripts=cam_script, look=mem_look)
@@ -3417,3 +3422,19 @@ def test_local_viewer_hidden_toggle_folding_keyboard_hash_and_memories(clone, mo
     assert any(t.startswith("Open Memories 1, 2, 3") for t in got["recallTools"])
     assert got["activeAfterShortcut"].startswith("Memories 1, 2, 3")
     assert got["cmpState"]["with"] == 0 and got["cmpState"]["show"] >= 1
+
+
+def test_proof_viewer_unverified_records_marked_unproved(monkeypatch):
+    """Local proof_viewer.records() respects evidence_tier=='unverified' on mixed and draft definitions."""
+    r5 = json.loads((ROOT / "editor" / "definitions" / "ILCE-7RM5_fw4.00.json").read_text(encoding="utf-8"))
+    fx3 = json.loads((ROOT / "editor" / "definitions" / "ILME-FX3_fw7.02.json").read_text(encoding="utf-8"))
+    monkeypatch.setenv("CAMSET_CAMERA", "ILCE-7RM5_fw4.00")
+    r5_recs = pv.records(r5, {})
+    assert any(r["proved"] and not r.get("draft") for r in r5_recs)
+    assert any((not r["proved"]) and r.get("draft") is True for r in r5_recs)
+    assert pv._is_unverified(r5) is False
+
+    monkeypatch.setenv("CAMSET_CAMERA", "ILME-FX3_fw7.02")
+    fx3_recs = pv.records(fx3, {})
+    assert pv._is_unverified(fx3) is True
+    assert all(not r["proved"] for r in fx3_recs)

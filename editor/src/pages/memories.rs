@@ -107,10 +107,16 @@ struct MemoriesLayout {
 }
 
 impl App {
-    /// Whether `label` is a camera-only row that opens Memories 1–3 directly (from `camera.text.memory_register_menu`).
-    pub(crate) fn is_memory_register_label(&self, label: &str) -> bool {
+    /// Whether this camera definition and open file expose memory slots.
+    pub(crate) fn has_memories(&self) -> bool {
         !self.dial_sets().is_empty()
-            && self.schema.camera.text.memory_register_menu.as_deref().filter(|t| !t.is_empty()) == Some(label)
+    }
+
+    /// Whether `label` is a camera menu row (`Camera Set. Memory` or `Recall Camera Setting`) that opens Memories directly.
+    pub(crate) fn is_memory_register_label(&self, label: &str) -> bool {
+        self.has_memories()
+            && (self.schema.camera.text.memory_register_menu.as_deref().filter(|t| !t.is_empty()) == Some(label)
+                || matches!(label, "Camera Set. Memory" | "Recall Camera Setting"))
     }
 
     /// Heading of the memories page, e.g. "Memories 1, 2, 3": the definition's words (`text.memories_title`), "{list}"
@@ -118,13 +124,20 @@ impl App {
     pub(crate) fn memories_title(&self) -> String {
         let list = self.dial_sets().iter().map(|m| m.to_string()).collect::<Vec<_>>().join(", ");
         let title = self.schema.camera.text.memories_title.as_deref().filter(|t| !t.is_empty()).unwrap_or("Memories {list}");
-        title.replace("{list}", &list)
+        let out = title.replace("{list}", &list).trim().to_string();
+        if out.is_empty() { "Memories".into() } else { out }
     }
 
     /// What the memories page says the memories are (`text.memories_intro`).
     pub(crate) fn memories_intro(&self) -> String {
-        self.schema.camera.text.memories_intro.clone().filter(|t| !t.is_empty())
-            .unwrap_or_else(|| "The camera's memories. Each holds a copy of the shooting settings registered into it.".into())
+        let raw = self.schema.camera.text.memories_intro.clone().filter(|t| !t.is_empty());
+        match raw {
+            Some(t) if self.schema.camera.dial().is_empty() && t.contains("mode-dial") => {
+                t.replace("mode-dial memories", "saved memory slots")
+            }
+            Some(t) => t,
+            None => "The camera's memories. Each holds a copy of the shooting settings registered into it.".into(),
+        }
     }
 
     /// What the Memories page says under its heading, in the window and on the web page: the definition's words, and
@@ -148,6 +161,12 @@ impl App {
             .collect();
         if out.is_empty() && !dial.is_empty() {
             out.push(("Memories".into(), dial, true));
+        } else if !out.is_empty() {
+            let covered: std::collections::BTreeSet<usize> = out.iter().flat_map(|(_, secs, _)| secs.iter().copied()).collect();
+            let extra: Vec<usize> = (1..n).filter(|s| !covered.contains(s)).collect();
+            if !extra.is_empty() {
+                out.push(("Other Memories".into(), extra, false));
+            }
         }
         out
     }
@@ -581,31 +600,36 @@ impl App {
     fn memories_bank_bar_ui(&mut self, ui: &mut egui::Ui, banks: &[(String, Vec<usize>, bool)], dial: &[usize]) {
         let mut next_bank: Option<(MemBank, Option<usize>)> = None;
         let view_w = (ui.clip_rect().width() - 12.0).max(220.0);
+        let show_modes = banks.len() >= 2 || !self.schema.camera.modes().is_empty();
         ui.horizontal_wrapped(|ui| {
             ui.set_max_width(view_w);
-            ui.label(RichText::new("Shooting Mode:").strong());
-            for (mode, secs, is_dial) in banks {
-                let on = (*is_dial && matches!(self.mem_bank, MemBank::Dial))
-                    || matches!(&self.mem_bank, MemBank::Mode(n) if n == mode);
-                let lbl = self.schema.camera.bank_range_label(mode, secs);
-                let tip = match (secs.first(), secs.last()) {
-                    (Some(&first), Some(&last)) if self.expert_tech_details() => {
-                        if first == last {
-                            format!("Show {mode} memory slots beside Live settings (section {first})")
-                        } else {
-                            format!("Show {mode} memory slots beside Live settings (sections {first}–{last})")
+            if show_modes {
+                ui.label(RichText::new("Shooting Mode:").strong());
+                for (mode, secs, is_dial) in banks {
+                    let on = (*is_dial && matches!(self.mem_bank, MemBank::Dial))
+                        || matches!(&self.mem_bank, MemBank::Mode(n) if n == mode);
+                    let lbl = self.schema.camera.bank_range_label(mode, secs);
+                    let tip = match (secs.first(), secs.last()) {
+                        (Some(&first), Some(&last)) if self.expert_tech_details() => {
+                            if first == last {
+                                format!("Show {mode} memory slots beside Live settings (section {first})")
+                            } else {
+                                format!("Show {mode} memory slots beside Live settings (sections {first}–{last})")
+                            }
                         }
+                        _ => format!("Show {mode} memory slots beside Live settings"),
+                    };
+                    if ui.selectable_label(on, lbl).on_hover_text(tip).clicked() && !on {
+                        let b = if *is_dial { MemBank::Dial } else { MemBank::Mode(mode.clone()) };
+                        next_bank = Some((b, secs.first().copied()));
                     }
-                    _ => format!("Show {mode} memory slots beside Live settings"),
-                };
-                if ui.selectable_label(on, lbl).on_hover_text(tip).clicked() && !on {
-                    let b = if *is_dial { MemBank::Dial } else { MemBank::Mode(mode.clone()) };
-                    next_bank = Some((b, secs.first().copied()));
                 }
             }
             let (bank_secs, _) = self.active_bank_sections(banks, dial);
             if !bank_secs.is_empty() {
-                ui.separator();
+                if show_modes {
+                    ui.separator();
+                }
                 if ui.button("Compare all slots in Compare ↗")
                     .on_hover_text("Open Live and every slot in this bank side by side in Compare")
                     .clicked()
@@ -958,7 +982,7 @@ impl App {
         let dial = self.dial_sets();
         let banks = self.memory_bank_list();
         if dial.is_empty() && banks.is_empty() {
-            ui.label("This camera has no mode-dial memories Camset knows of.");
+            ui.label("This camera has no stored memory slots Camset knows of.");
             return actions;
         }
         let editable = self.editable();
@@ -1389,7 +1413,8 @@ impl App {
     /// line after it (`from`: " from the web page", or nothing).
     pub(crate) fn recall_words(&self, m: usize, every: &str, from: &str) -> (String, String, String) {
         let name = self.schema.camera.target_name(m);
-        let hint = self.schema.camera.text.memory_dial_hint.as_deref().filter(|t| !t.is_empty());
+        let hint = self.schema.camera.text.memory_dial_hint.as_deref()
+            .filter(|t| !t.is_empty() && self.schema.camera.is_dial(m));
         let hover = match hint {
             Some(h) => format!("Make the live settings what {name} holds (what {} does on the camera).{every}", h.replace("{m}", &m.to_string())),
             None => format!("Make the live settings what {name} holds (what recalling it on the camera does).{every}"),

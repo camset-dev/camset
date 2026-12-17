@@ -468,17 +468,31 @@ def as_its_camera(fn):
     return run
 
 
+def _is_unverified(doc: dict, s: dict | None = None) -> bool:
+    doc_tier = (doc.get("provenance") or {}).get("evidence_tier")
+    if s is None:
+        return doc_tier == "unverified"
+    p = s.get("proved")
+    tier = (p.get("evidence_tier") if isinstance(p, dict) else None) or doc_tier
+    return bool(p) and tier == "unverified"
+
+
 @as_its_camera
 def records(doc, ev) -> list:
     out, place = [], Place(doc)
+    doc_unverified = _is_unverified(doc)
     for s in doc["settings"]:
         p = s.get("proved") or {}
+        unverified = _is_unverified(doc, s)
+        is_proved = bool(p) and not unverified
         out.append({"k": s["key"], "n": s.get("name") or "", "t": s.get("tab") or "Other", "g": s.get("group") or "",
                     "o": s.get("order") if isinstance(s.get("order"), (int, float)) else 9999,
-                    "vals": s.get("values") or [], "pv": p.get("values"), "menu": p.get("menu") or [],
-                    "run": p.get("run"), "date": p.get("date"), "sampled": bool(p.get("sampled")),
-                    "proved": bool(p), "why": s.get("unproved_reason"), "us": s.get("unproved_sets"), "is": bool(s.get("in_sets")),
+                    "vals": s.get("values") or [], "pv": p.get("values") if is_proved else None, "menu": p.get("menu") or [],
+                    "run": p.get("run") if is_proved else None, "date": p.get("date") if is_proved else None,
+                    "sampled": bool(p.get("sampled")) if is_proved else False,
+                    "proved": is_proved, "why": s.get("unproved_reason"), "us": s.get("unproved_sets"), "is": bool(s.get("in_sets")),
                     "note": s.get("note") or "", "rp": s.get("row") or [], "uo": s.get("under_option"),
+                    **({"draft": True} if unverified and not doc_unverified else {}),
                     **({"x": True} if s.get("expert") else {}),
                     **({"txt": True} if s.get("text") else {}),
                     **({"sa": s["shown_as"]} if s.get("shown_as") else {}),
@@ -1590,6 +1604,8 @@ def _build_local_data(doc: dict, values: Path | None, out: Path) -> tuple[dict, 
             "memory_names": ((doc.get("camera") or {}).get("memory_sets") or {}).get("names") or {},
             "memory_modes": ((doc.get("camera") or {}).get("memory_sets") or {}).get("modes") or {},
             "menu": blocks[0]["tabs"] if blocks else sets, "records": {r["k"]: r for r in recs}}
+    if _is_unverified(doc):
+        data["draft"] = True
     if blocks:
         data["menus"] = blocks          # the page's switcher over the camera's menus (decision 28)
     # My Menu and the Main page from the definition's camera section, with the frames of the camera's own screens
