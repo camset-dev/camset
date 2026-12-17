@@ -5,6 +5,22 @@ on GitHub with the editor's packages attached ([RELEASING](docs/RELEASING.md)).
 
 ## Unreleased
 
+## 0.6.2 (2026-12-17)
+
+Extended photographer-designed menus, panels, orientation matrices, 2D AF canvases, and Memories 1, 2, 3 workflows
+uniformly across all 16 shipped camera definitions on Desktop, Web, and the Proof and Public Definition Viewers, and
+eliminated per-frame menu layout cloning and redundant Windows window-drag and resize repaints.
+
+### The editor
+
+- Photographer-designed menus, panels, matrices, 2D AF canvases, and Memories workflows across all 16 camera definitions: Extends Fn Menu 2x6 grids, Custom Key chassis panels, Dial/Wheel M Mode vs Other Modes tables, categorized function pickers, single-card-slot Stills Image Quality tables, active-codec Movie, S&Q, and Time-lapse blocks, toggle-less Reg. Flash Shooting Set blocks, 9-zone Touch Pad Operation Area pickers, Horizontal and Vertical Grip Up/Down Focus Area and AF Area Registration matrices, 2D AF box coordinate canvases on partly verified definitions, and dial-less 3-bank Memories 1, 2, 3 workflows and HUD summaries across all 2 Verified, 1 Partly Verified, and 13 Draft definitions on Desktop and Web.
+- Zero-clone menu layout caching and Windows drag and resize smoothness: Eliminates per-frame setting clones in the Menu sidebar, caches computed tab groups, camera menu lines, and All settings groups across frames, and installs a Windows title-bar move and resize subclass that suppresses redundant synchronous modal-loop repaints while replaying final position updates on release.
+
+### The mapping kit
+
+- Cross-camera Draft and mixed-definition menu normalizations and layering preservation: Normalizes Dial Customize Still, Movie, and Playback menus, Subject Recognition placement, Shoot Mode scoping, Flash ISO placement, mixed-mode top-level slot reconciliation, and Focus Area and AF Area Registration grip-orientation labels in fromdata.py; adds two-pane Focus Area screen metadata and overrides for Sony a7R V (ILCE-7RM5, firmware 4.00); preserves menu codes, top-level positions, row icons, and scoped screen panes across layer_definition.py refreshes; and regenerates Kaitai Struct record-ID schemas across all updated definitions.
+- Proof Viewer and Public Definition Viewer Memories and unverified-record parity: Sorts multi-mode Memories tabs by section order, expands HUD exposure summary matching across Draft and dial-less definitions, marks unverified records accurately on mixed definitions, and precomputes Memories row shortcuts in the viewer without increasing the single-file camset-viewer.html footprint.
+
 ## 0.6.1 (2026-12-16)
 
 Fixed macOS USB camera connection timeouts when background apps hold Apple's PTP daemon lock, brought the Proof Viewer
