@@ -589,6 +589,7 @@ dependencies = [
  "image",
  "libc",
  "pollster 1.0.3",
+ "raw-window-handle",
  "rfd",
  "serde",
  "serde_json",

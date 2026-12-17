@@ -2697,7 +2697,7 @@ impl App {
     /// The camera-menu layout: groups of the tab | items of the group | the selected item.
     pub(crate) fn menu_view(&mut self, ui: &mut egui::Ui, tab: &str) -> Vec<Action> {
         let mut actions = Vec::new();
-        let groups = self.tab_groups(tab);
+        let groups = self.tab_groups_shared(tab);
         if groups.is_empty() {
             let mut set_flat = None;
             let mut drew_switch = false;
@@ -2778,11 +2778,11 @@ impl App {
         let in_table = *family || active_fam_table.is_some();
         let active_rows: &[Vec<Setting>] = active_sub_rows.as_deref().unwrap_or(rows.as_slice());
         let lines = if in_table {
-            Vec::new()
+            std::rc::Rc::new(Vec::new())
         } else if active_sub_rows.is_some() {
-            self.option_page_lines(active_rows)
+            std::rc::Rc::new(self.option_page_lines(active_rows))
         } else {
-            self.view_lines(tab, gname, active_rows)
+            self.cached_view_lines(tab, gname, active_rows)
         };
         if !in_table {
             self.menu_sync_selection(active_rows, &lines, tab, gname, active_sub_rows.is_some());
@@ -3902,7 +3902,7 @@ impl App {
                 }
             }
             (Mode::Edit, View::Tab(tab)) => {
-                let groups = self.tab_groups(&tab);
+                let groups = self.tab_groups_shared(&tab);
                 let Some((gname, family, rows)) = groups.iter().find(|(n, _, _)| Some(n) == self.group.as_ref()).or(groups.first()) else { return };
                 // a family's table (standalone in flat list, or drilled in via "Compare all in table"): its one collapsing header
                 if *family || matches!(&self.sub_view, Some(GroupSubView::FamilyTable { tab: t, group: g, .. }) if t == &tab && g == gname) {
@@ -3920,7 +3920,11 @@ impl App {
                     None
                 };
                 let active_rows: &[Vec<Setting>] = sub_rows_opt.as_deref().unwrap_or(rows.as_slice());
-                let lines = if sub_rows_opt.is_some() { self.option_page_lines(active_rows) } else { self.view_lines(&tab, gname, active_rows) };
+                let lines = if sub_rows_opt.is_some() {
+                    std::rc::Rc::new(self.option_page_lines(active_rows))
+                } else {
+                    self.cached_view_lines(&tab, gname, active_rows)
+                };
                 let clean_mode = !self.expert_hidden_settings();
                 let def_names: Vec<String> = active_rows.iter().map(|r| self.def_of(&r[0]).name.clone()).collect();
                 for (li, l) in lines.iter().enumerate() {
@@ -3981,9 +3985,9 @@ impl App {
                 }
             }
             (Mode::Edit, View::All) => {
-                let groups = self.all_edit_groups();
+                let groups = self.all_edit_groups_shared();
                 if collapse {
-                    for g in &groups {
+                    for g in groups.iter() {
                         self.all_closed.insert((g.tab.clone(), String::new()));
                         self.all_closed.insert((g.tab.clone(), g.group.clone()));
                     }
@@ -4019,7 +4023,7 @@ impl App {
         }
 
         let mut actions = Vec::new();
-        let groups = self.all_edit_groups();
+        let groups = self.all_edit_groups_shared();
         let group_has_edit: Vec<bool> = groups.iter().map(|g| g.group_rows.iter().flatten().any(|s| self.changed(s))).collect();
         let camera_layout = self.camera_layout();
         let row_edited: Vec<Vec<bool>> = groups

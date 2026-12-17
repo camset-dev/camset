@@ -2242,4 +2242,74 @@ mod tests {
         }
         let _ = std::fs::remove_dir_all(&user);
     }
+
+    #[test]
+    fn menu_layout_caches_reuse_rc_and_invalidate_on_state_changes() {
+        use crate::definitions::definitions_tests::{app_with, scratch};
+
+        let user = scratch("menu_layout_caches");
+        let mut app = app_with(&user);
+        app.open_sample();
+        app.recovered.clear();
+        let tab = app.menu_tabs()[0].clone();
+        let menu = app.menu_shown();
+
+        let entries = app.edit_entries(0, menu.as_deref(), "", false);
+        for e in &entries {
+            if let BarKey::Tab(t) = &e.key {
+                assert_eq!(e.count, Some(app.visible_count_in(0, menu.as_deref(), Some(t), "", false)));
+                assert_eq!(e.badge, app.counts_in(0, menu.as_deref(), Some(t)));
+            }
+        }
+
+        let g1 = app.tab_groups_shared(&tab);
+        let g2 = app.tab_groups_shared(&tab);
+        assert!(std::rc::Rc::ptr_eq(&g1, &g2), "consecutive tab_groups_shared calls must reuse cached Rc");
+        let (gname, _, rows) = g1.iter().find(|(_, fam, _)| !*fam).expect("regular group");
+        let l1 = app.cached_view_lines(&tab, gname, rows);
+        let l2 = app.cached_view_lines(&tab, gname, rows);
+        assert!(std::rc::Rc::ptr_eq(&l1, &l2), "consecutive cached_view_lines calls must reuse cached Rc");
+
+        let a1 = app.all_edit_groups_shared();
+        let a2 = app.all_edit_groups_shared();
+        assert!(std::rc::Rc::ptr_eq(&a1, &a2), "consecutive all_edit_groups_shared calls must reuse cached Rc");
+
+        // Search change invalidates tab_groups_shared and cached_view_lines without serving stale hits.
+        app.search = "ISO".into();
+        let g_search = app.tab_groups_shared(&tab);
+        assert!(!std::rc::Rc::ptr_eq(&g1, &g_search));
+        let a_search = app.all_edit_groups_shared();
+        assert!(!std::rc::Rc::ptr_eq(&a1, &a_search));
+        app.search.clear();
+
+        // Layout preference flip invalidates cached_view_lines.
+        let prev_flat = app.prefs.flat_list;
+        app.prefs.flat_list = !prev_flat;
+        let g_flat = app.tab_groups_shared(&tab);
+        assert!(!std::rc::Rc::ptr_eq(&g1, &g_flat));
+        if let Some((_, _, frows)) = g_flat.iter().find(|(n, fam, _)| !*fam && n == gname) {
+            let l_flat = app.cached_view_lines(&tab, gname, frows);
+            assert!(!std::rc::Rc::ptr_eq(&l1, &l_flat));
+        }
+        app.prefs.flat_list = prev_flat;
+
+        // Target / doc edit changes invalidate caches appropriately.
+        if app.n_sections() > 1 {
+            app.target = 1;
+            let g_mem = app.tab_groups_shared(&tab);
+            assert!(!std::rc::Rc::ptr_eq(&g1, &g_mem));
+            app.target = 0;
+        }
+        let doc = app.doc.as_ref().unwrap();
+        let editable = app.schema.settings.iter()
+            .find(|s| s.area == "global" && s.scalar && s.offered(false).len() >= 2 && app.shape_ok_in(s, 0) && app.locked_why(s, 0).is_none() && doc.value(0, s.slot()).is_some())
+            .cloned()
+            .expect("editable enum setting");
+        let cur = doc.value(0, editable.slot()).unwrap();
+        let next = editable.offered(false).into_iter().map(|(v, _)| v).find(|&v| v != cur).unwrap();
+        app.apply(vec![Action::Set(0, editable.slot(), next)]);
+        let a_edited = app.all_edit_groups_shared();
+        assert!(!std::rc::Rc::ptr_eq(&a1, &a_edited), "editing doc must invalidate all_edit_groups_shared");
+        let _ = std::fs::remove_dir_all(&user);
+    }
 }

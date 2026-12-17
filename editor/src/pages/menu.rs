@@ -36,13 +36,48 @@ pub(crate) struct Listed {
 /// record (`Bind`) and Expert mode flags (`expert_mode_copies`, `expert_hidden_settings`).
 type MenuKey = (u64, String, Bind, (bool, bool));
 
-/// What is worked out per menu (`App::listed`, `App::rank_in`), kept until what it was worked out for changes.
+/// One tab's groups and linked setting rows as `App::tab_groups_shared` caches them.
+pub(crate) type TabGroupList = Vec<(String, bool, Vec<Vec<Setting>>)>;
+
+/// Cache key for one tab's groups under the current layout, menu, bind, and query (`!only_changed`).
+type TabGroupsKey = (
+    u64,
+    usize,
+    Option<String>,
+    Bind,
+    String,
+    (bool, bool, bool, bool),
+    Vec<i64>,
+    String,
+);
+
+/// Cache key for one group's laid-out camera lines under `!only_changed`.
+type ViewLinesKey = (TabGroupsKey, String, usize);
+
+/// Cache key for Edit mode's `All settings` flat-across-tabs group list under `!only_changed`.
+type AllGroupsKey = (
+    u64,
+    Option<(u64, u64, usize)>,
+    usize,
+    Option<String>,
+    Bind,
+    String,
+    bool,
+    (bool, bool, bool, bool),
+    Vec<i64>,
+);
+
+/// What is worked out per menu (`App::listed`, `App::rank_in`, `App::tab_groups_shared`, `App::cached_view_lines`), kept
+/// until what it was worked out for changes.
 #[derive(Default)]
 pub(crate) struct MenuCache {
     listed: Vec<(MenuKey, std::rc::Rc<Listed>)>,
     ranks: Vec<(MenuKey, MenuRank)>,
     /// The groups each menu's rows hold (`App::menu_groups`), by definition generation and menu.
     groups: Vec<((u64, String), MenuGroups)>,
+    tab_groups: Vec<(TabGroupsKey, std::rc::Rc<TabGroupList>)>,
+    view_lines: Vec<(ViewLinesKey, std::rc::Rc<Vec<Line>>)>,
+    all_groups: Option<(AllGroupsKey, std::rc::Rc<Vec<AllEditGroup>>)>,
 }
 
 /// The (tab, group) of every row one menu places a setting on (`App::menu_groups`).
@@ -56,6 +91,8 @@ type HeadKey = (String, String, String, Vec<String>, Vec<i64>);
 
 /// How many listings of menus are kept (three menus, two ways of picking records, a little room).
 const MENUS_KEPT: usize = 12;
+const TAB_GROUPS_KEPT: usize = 24;
+const VIEW_LINES_KEPT: usize = 48;
 
 /// An entry of the Menu, the left bar, the same in Edit and in Compare (`App::bar_keys`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -201,6 +238,12 @@ impl App {
         self.counts_in(self.target, self.menu_shown().as_deref(), tab)
     }
 
+    fn listed_row_visible(&self, s: &Setting, in_set: bool, in_entry: &dyn Fn(&Setting) -> bool) -> bool {
+        in_entry(s)
+            && (if in_set { s.in_sets } else { s.area == "global" })
+            && (self.expert_hidden_settings() || !Self::expert_only(s))
+    }
+
     /// Edited settings of set `target`, for the settings one Menu entry lists in menu `menu` (or all: `in_entry`; None:
     /// no menu shown, every setting as before menus), as the bar's badge counts them; My Menu's places count on its own
     /// entry (`mymenu_edits`), not on a tab's.
@@ -208,7 +251,14 @@ impl App {
         let Some(d) = &self.doc else { return 0 };
         let edited = |s: &Setting| Self::setting_changed_in(d, target, s);
         if let Some(m) = menu.filter(|m| self.menu_named(m).is_some()) {
-            return self.settings_in_menu(target, m, tab).iter().filter(|s| tab.is_none() || !self.is_mymenu_place(s)).filter(|s| edited(s)).count();
+            let listed = self.listed(m, &self.bind_for(target));
+            let in_set = target != 0;
+            let in_entry = self.in_entry(tab);
+            return listed.rows.iter()
+                .filter(|s| self.listed_row_visible(s, in_set, &in_entry))
+                .filter(|s| tab.is_none() || !self.is_mymenu_place(s))
+                .filter(|s| edited(s))
+                .count();
         }
         let in_set = target != 0;
         let in_entry = self.in_entry(tab);
@@ -455,7 +505,24 @@ impl App {
     /// How many settings one Menu entry lists for set `target` in menu `menu`, with the search `q` and Only edited
     /// (`visible_in`): the count the bar shows beside a tab.
     pub(crate) fn visible_count_in(&self, target: usize, menu: Option<&str>, tab: Option<&str>, q: &str, only_changed: bool) -> usize {
-        self.visible_in(target, menu, tab, q, only_changed).len()
+        let q = Self::query(q);
+        let matches = |s: &Setting| q.is_empty() || Self::matches_query(s, &q) || Self::matches_query(self.def_of(s), &q);
+        match menu.filter(|m| self.menu_named(m).is_some()) {
+            Some(m) => {
+                let listed = self.listed(m, &self.bind_for(target));
+                let in_set = target != 0;
+                let in_entry = self.in_entry(tab);
+                listed.rows.iter()
+                    .filter(|s| self.listed_row_visible(s, in_set, &in_entry))
+                    .filter(|s| matches(s))
+                    .filter(|s| !only_changed || self.shown_edited_in(target, Some(m), s))
+                    .count()
+            }
+            None => self.settings_in(target, tab)
+                .filter(|s| matches(s))
+                .filter(|s| !only_changed || self.shown_edited_in(target, None, s))
+                .count(),
+        }
     }
 
     /// Whether Only edited shows `s` in set `target` and menu `menu`: edited (or no file open), or, as on the camera, the
@@ -808,7 +875,12 @@ impl App {
     pub(crate) fn side_bar_lists_in(&self, target: usize, menu: Option<&str>, tab: &str, q: &str, only_changed: bool) -> bool {
         let regular = tab != OTHER_TAB && tab != self.schema.camera.text.off_menu_name();
         match menu.filter(|m| self.menu_named(m).is_some()) {
-            Some(m) if regular => !self.settings_in_menu(target, m, Some(tab)).is_empty(),
+            Some(m) if regular => {
+                let listed = self.listed(m, &self.bind_for(target));
+                let in_set = target != 0;
+                let in_entry = self.in_entry(Some(tab));
+                listed.rows.iter().any(|s| self.listed_row_visible(s, in_set, &in_entry))
+            }
             _ => regular || self.visible_count_in(target, menu, Some(tab), q, only_changed) > 0,
         }
     }
@@ -816,6 +888,55 @@ impl App {
     /// What the entry for the settings the camera's menus do not hold says on hover, window and page alike.
     pub(crate) fn off_menu_hover() -> &'static str {
         "Settings the file holds that Camset can't place in the camera's menus."
+    }
+
+    fn tab_groups_key(&self, target: usize, menu: Option<&str>, tab: &str, q: &str) -> TabGroupsKey {
+        let norm_menu = menu.filter(|m| self.menu_named(m).is_some()).map(str::to_string);
+        (
+            self.schema_gen,
+            target,
+            norm_menu,
+            self.bind_for(target),
+            Self::query(q),
+            (
+                self.expert_mode_copies(),
+                self.expert_hidden_settings(),
+                self.camera_layout(),
+                self.prefs.show_no_record,
+            ),
+            self.rows_files_key(q),
+            tab.to_string(),
+        )
+    }
+
+    /// `Rc`-cached version of `tab_groups` under `!self.only_changed`.
+    pub(crate) fn tab_groups_shared(&self, tab: &str) -> std::rc::Rc<TabGroupList> {
+        self.tab_groups_in_shared(self.target, self.menu_shown().as_deref(), tab, &self.search, self.only_changed)
+    }
+
+    /// `Rc`-cached version of `tab_groups_in` under `!only_changed`.
+    pub(crate) fn tab_groups_in_shared(
+        &self,
+        target: usize,
+        menu: Option<&str>,
+        tab: &str,
+        q: &str,
+        only_changed: bool,
+    ) -> std::rc::Rc<TabGroupList> {
+        if only_changed {
+            return std::rc::Rc::new(self.groups_of(self.visible_in(target, menu, Some(tab), q, true), tab, q, true));
+        }
+        let key = self.tab_groups_key(target, menu, tab, q);
+        if let Some((_, cached)) = self.menus_cache.borrow().tab_groups.iter().find(|(k, _)| *k == key) {
+            return cached.clone();
+        }
+        let built = std::rc::Rc::new(self.groups_of(self.visible_in(target, menu, Some(tab), q, false), tab, q, false));
+        let mut cache = self.menus_cache.borrow_mut();
+        if cache.tab_groups.len() >= TAB_GROUPS_KEPT {
+            cache.tab_groups.remove(0);
+        }
+        cache.tab_groups.push((key, built.clone()));
+        built
     }
 
     /// The tab's groups in menu order. Each group holds rows of linked settings (one
@@ -964,6 +1085,25 @@ impl App {
         self.schema.menu.iter().filter(|m| m.tab == t && m.group == g).cloned().collect()
     }
 
+    /// `Rc`-cached version of `view_lines` for a resting group under `!self.only_changed`.
+    pub(crate) fn cached_view_lines(&self, tab: &str, group: &str, rows: &[Vec<Setting>]) -> std::rc::Rc<Vec<Line>> {
+        if self.only_changed {
+            return std::rc::Rc::new(self.view_lines(tab, group, rows));
+        }
+        let tg_key = self.tab_groups_key(self.target, self.menu_shown().as_deref(), tab, &self.search);
+        let key: ViewLinesKey = (tg_key, group.to_string(), rows.len());
+        if let Some((_, cached)) = self.menus_cache.borrow().view_lines.iter().find(|(k, _)| *k == key) {
+            return cached.clone();
+        }
+        let built = std::rc::Rc::new(self.view_lines(tab, group, rows));
+        let mut cache = self.menus_cache.borrow_mut();
+        if cache.view_lines.len() >= VIEW_LINES_KEPT {
+            cache.view_lines.remove(0);
+        }
+        cache.view_lines.push((key, built.clone()));
+        built
+    }
+
     pub(crate) fn view_lines(&self, tab: &str, group: &str, rows: &[Vec<Setting>]) -> Vec<Line> {
         if self.camera_layout() {
             // the off-menu entry holds only settings the definition places on no row: drawn flat
@@ -1029,19 +1169,19 @@ impl App {
             return out;
         }
         for tab in self.menu_tabs() {
-            for (gname, family, rows) in self.tab_groups(&tab) {
-                if family {
+            for (gname, family, rows) in self.tab_groups_shared(&tab).iter() {
+                if *family {
                     continue;
                 }
-                let lines = self.view_lines(&tab, &gname, &rows);
+                let lines = self.cached_view_lines(&tab, gname, rows);
                 for (li, l) in lines.iter().enumerate() {
                     let ids: Vec<Vec<String>> = match l {
                         Line::Heading { path, at, .. } => vec![menu_rows::fold_id(path, at)],
-                        Line::Row { .. } => menu_rows::own_row_fold_id(&lines, &rows, li).into_iter().collect(),
+                        Line::Row { .. } => menu_rows::own_row_fold_id(&lines, rows, li).into_iter().collect(),
                         _ => Vec::new(),
                     };
                     for id in ids {
-                        out.insert(Self::fold_key(&tab, &gname, &id));
+                        out.insert(Self::fold_key(&tab, gname, &id));
                     }
                 }
             }
@@ -1889,11 +2029,27 @@ impl App {
         }
         let tab = self.layout_tab(s).to_string();
         let group = menu_rows::camera_group(s).to_string();
-        let among: Vec<Setting> = match menu.filter(|m| self.menu_named(m).is_some()) {
-            Some(m) => self.settings_in_menu(target, m, Some(&tab)),
-            None => self.settings_in(target, Some(&tab)).cloned().collect(),
-        };
-        menu_rows::sub_choices(s, among.iter().filter(|o| menu_rows::camera_group(o) == group)).into_iter().map(|(x, o)| (x.clone(), o)).collect()
+        match menu.filter(|m| self.menu_named(m).is_some()) {
+            Some(m) => {
+                let listed = self.listed(m, &self.bind_for(target));
+                let in_set = target != 0;
+                let in_entry = self.in_entry(Some(&tab));
+                menu_rows::sub_choices(
+                    s,
+                    listed.rows.iter().filter(|o| self.listed_row_visible(o, in_set, &in_entry) && menu_rows::camera_group(o) == group),
+                )
+                .into_iter()
+                .map(|(x, o)| (x.clone(), o))
+                .collect()
+            }
+            None => {
+                let among: Vec<Setting> = self.settings_in(target, Some(&tab)).cloned().collect();
+                menu_rows::sub_choices(s, among.iter().filter(|o| menu_rows::camera_group(o) == group))
+                    .into_iter()
+                    .map(|(x, o)| (x.clone(), o))
+                    .collect()
+            }
+        }
     }
 
     /// The Menu's entries a section shows (`_compare`: kept for call compatibility) for set `target` in menu `menu`, the
@@ -1921,16 +2077,21 @@ impl App {
     pub(crate) fn edit_entries(&self, target: usize, menu: Option<&str>, q: &str, only_changed: bool) -> Vec<BarEntry> {
         let off = self.schema.camera.text.off_menu_name();
         let keys = self.bar_keys(false, target, menu, q, only_changed);
-        let (all_count, all_badge) = keys
+        let mut all_count = 0usize;
+        let mut all_badge = 0usize;
+        let tab_stats: Vec<(String, usize, usize)> = keys
             .iter()
             .filter_map(|k| match k {
-                BarKey::Tab(t) => Some((
-                    self.visible_count_in(target, menu, Some(t), q, only_changed),
-                    self.counts_in(target, menu, Some(t)),
-                )),
+                BarKey::Tab(t) => {
+                    let count = self.visible_count_in(target, menu, Some(t), q, only_changed);
+                    let badge = self.counts_in(target, menu, Some(t));
+                    all_count += count;
+                    all_badge += badge;
+                    Some((t.clone(), count, badge))
+                }
                 _ => None,
             })
-            .fold((0usize, 0usize), |(c, b), (dc, db)| (c + dc, b + db));
+            .collect();
         keys.into_iter().map(|key| match &key {
             BarKey::Main => BarEntry { label: self.schema.camera.text.main_title().to_string(), color: None, hover: None, count: None, badge: 0, key },
             BarKey::MyMenu => {
@@ -1938,10 +2099,13 @@ impl App {
                 let name = self.schema.camera.text.my_menu_name();
                 BarEntry { label, color: Some(tab_color(&self.schema.camera, name)), hover: Some(hover), count: None, badge: self.mymenu_edits(), key }
             }
-            BarKey::Tab(t) => BarEntry {
-                label: t.clone(), color: Some(tab_color(&self.schema.camera, t)), hover: (t == off).then(|| Self::off_menu_hover().to_string()),
-                count: Some(self.visible_count_in(target, menu, Some(t), q, only_changed)), badge: self.counts_in(target, menu, Some(t)), key: key.clone(),
-            },
+            BarKey::Tab(t) => {
+                let (_, count, badge) = tab_stats.iter().find(|(name, _, _)| name == t).expect("tab stats built for every Tab entry");
+                BarEntry {
+                    label: t.clone(), color: Some(tab_color(&self.schema.camera, t)), hover: (t == off).then(|| Self::off_menu_hover().to_string()),
+                    count: Some(*count), badge: *badge, key: key.clone(),
+                }
+            }
             BarKey::All => BarEntry {
                 label: ALL_SETTINGS.to_string(),
                 color: None,
@@ -2112,6 +2276,39 @@ impl App {
         }
     }
 
+    /// `Rc`-cached version of `all_edit_groups` under `!self.only_changed`.
+    pub(crate) fn all_edit_groups_shared(&self) -> std::rc::Rc<Vec<AllEditGroup>> {
+        if self.only_changed {
+            return std::rc::Rc::new(self.all_edit_groups());
+        }
+        let doc_key = self.doc.as_ref().map(|d| (d.opened, d.rev, d.changes().len()));
+        let norm_menu = self.menu_shown().filter(|m| self.menu_named(m).is_some());
+        let key: AllGroupsKey = (
+            self.schema_gen,
+            doc_key,
+            self.target,
+            norm_menu,
+            self.bind_for(self.target),
+            Self::query(&self.search),
+            self.only_changed,
+            (
+                self.expert_mode_copies(),
+                self.expert_hidden_settings(),
+                self.camera_layout(),
+                self.prefs.show_no_record,
+            ),
+            self.rows_files_key(&self.search),
+        );
+        if let Some((cached_key, cached)) = &self.menus_cache.borrow().all_groups {
+            if *cached_key == key {
+                return cached.clone();
+            }
+        }
+        let built = std::rc::Rc::new(self.all_edit_groups());
+        self.menus_cache.borrow_mut().all_groups = Some((key, built.clone()));
+        built
+    }
+
     /// All groups and editable rows shown in Edit mode's `All settings` view (`View::All`), ordered by Menu tab and
     /// group, following the active camera menu, search filter, and Only edited toggle.
     pub(crate) fn all_edit_groups(&self) -> Vec<AllEditGroup> {
@@ -2131,16 +2328,16 @@ impl App {
         let mut out = Vec::new();
         for key in self.bar_keys(false, self.target, menu.as_deref(), &self.search, self.only_changed) {
             let BarKey::Tab(tab) = key else { continue };
-            let groups = self.tab_groups(&tab);
+            let groups = self.tab_groups_shared(&tab);
             let on_pages: std::collections::HashSet<String> = groups
                 .iter()
                 .filter(|(_, family, _)| !family)
                 .flat_map(|(_, _, rows)| rows.iter().flatten().map(|s| s.key.clone()))
                 .collect();
-            for (gname, family, rows) in groups {
-                if family {
+            for (gname, family, rows) in groups.iter() {
+                if *family {
                     let mut by_group: Vec<(String, Vec<Setting>)> = Vec::new();
-                    for s in rows.into_iter().flatten().filter(|s| !on_pages.contains(&s.key)) {
+                    for s in rows.iter().flatten().filter(|s| !on_pages.contains(&s.key)).cloned() {
                         match by_group.iter_mut().find(|(g, _)| *g == s.group) {
                             Some((_, v)) => v.push(s),
                             None => by_group.push((s.group.clone(), vec![s])),
@@ -2160,7 +2357,7 @@ impl App {
                     continue;
                 }
                 let display_rows: Vec<Vec<Setting>> = if camera_layout {
-                    let lines = self.view_lines(&tab, &gname, &rows);
+                    let lines = self.cached_view_lines(&tab, gname, rows);
                     let mut seq = Vec::new();
                     let mut seen_idx = std::collections::HashSet::new();
                     let mut push_idx = |i: usize| {
@@ -2168,17 +2365,17 @@ impl App {
                             seq.push(i);
                         }
                     };
-                    for l in &lines {
+                    for l in lines.iter() {
                         match l {
                             Line::Row { index, .. } => push_idx(*index),
                             Line::Screen { index, .. } => {
                                 push_idx(*index);
-                                for p in menu_rows::screen_panes(&rows[*index][0], &rows) {
+                                for p in menu_rows::screen_panes(&rows[*index][0], rows) {
                                     for i in p.rows {
                                         push_idx(i);
                                     }
                                 }
-                                for i in menu_rows::also_kept(&rows[*index][0], &rows) {
+                                for i in menu_rows::also_kept(&rows[*index][0], rows) {
                                     push_idx(i);
                                 }
                             }
@@ -2195,9 +2392,9 @@ impl App {
                 if !display_rows.is_empty() {
                     out.push(AllEditGroup {
                         tab: tab.clone(),
-                        group: gname,
+                        group: gname.clone(),
                         rows: display_rows,
-                        group_rows: rows,
+                        group_rows: rows.clone(),
                     });
                 }
             }

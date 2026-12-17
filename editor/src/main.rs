@@ -288,7 +288,9 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions { viewport, ..Default::default() };
     eframe::run_native("Camset Editor", options, Box::new(move |cc| {
         configure_fonts_for(&cc.egui_ctx, prefs.font());
-        Ok(Box::new(App::new_with_cli(cli, prefs)))
+        let mut app = App::new_with_cli(cli, prefs);
+        app.win_drag = WinDragGuard::install(cc);
+        Ok(Box::new(app))
     }))
 }
 
@@ -624,6 +626,8 @@ struct App {
     place_to_restore: Option<([f32; 2], u32)>,
     /// Suppress overwriting `window` / `window_pos` right after resetting layout defaults.
     window_save: WindowSave,
+    /// Windows title-bar drag subclass guard (removed cleanly on exit / window destroy).
+    win_drag: WinDragGuard,
     /// Session tuple captured on "Reset all preferences" so session metadata stays cleared until navigation or file open.
     session_reset_at: Option<(bool, usize, String)>,
     doc: Option<Doc>,
@@ -950,6 +954,7 @@ impl App {
             window_changed: None,
             place_to_restore,
             window_save: WindowSave::Track,
+            win_drag: WinDragGuard::none(),
             session_reset_at: None,
             doc: None,
             compare: None,
@@ -1822,6 +1827,7 @@ impl eframe::App for App {
 
     /// The window closes as it should: the journal of unsaved edits goes (they were saved, or thrown away when asked).
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.win_drag.uninstall();
         self.end_session();
     }
 }

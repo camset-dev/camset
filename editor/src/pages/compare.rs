@@ -1353,7 +1353,7 @@ impl App {
     /// What Compare's rows under the search `q` depend on in the files (`place_found`): the items every open file holds
     /// in My Menu's places, kept with the rows (`RowsKey`) so they are worked out again when one changes. Empty without
     /// a search, or without My Menu's page.
-    fn rows_files_key(&self, q: &str) -> Vec<i64> {
+    pub(crate) fn rows_files_key(&self, q: &str) -> Vec<i64> {
         if q.trim().is_empty() || !self.has_mymenu_page() {
             return Vec::new();
         }

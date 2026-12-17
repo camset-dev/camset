@@ -24,6 +24,9 @@ serde_json = "1.0.157"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[target.'cfg(windows)'.dependencies]
+raw-window-handle = "0.6"
+
 # Windows only (a Windows computer builds the Windows program): build.rs draws the program's icon from assets/icon.png
 # with it, for the icon and version details the linker puts into camset_editor.exe (packaging/windows/resources.rs).
 # The same crate as above, so nothing new is fetched. Cargo matches this table to the computer that builds, so a

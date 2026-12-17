@@ -10,6 +10,7 @@ pub(crate) mod status;
 pub(crate) mod tone;
 pub(crate) mod top_bar;
 pub(crate) mod widgets;
+pub(crate) mod win_drag;
 
 pub(crate) use dialogs::*;
 pub(crate) use keys::*;
@@ -17,3 +18,4 @@ pub(crate) use plain_words::*;
 pub(crate) use prefs::*;
 pub(crate) use settings::*;
 pub(crate) use widgets::*;
+pub(crate) use win_drag::WinDragGuard;
