@@ -28,13 +28,19 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 
 // Win32 SetWindowPos flags (decimal values from WinUser.h / windows-sys).
+#[cfg(any(target_os = "windows", test))]
 const SWP_NOSIZE: u32 = 1;
+#[cfg(any(target_os = "windows", test))]
 const SWP_NOMOVE: u32 = 2;
+#[cfg(any(target_os = "windows", test))]
 const SWP_FRAMECHANGED: u32 = 32;
+#[cfg(any(target_os = "windows", test))]
 const SWP_SHOWWINDOW: u32 = 64;
+#[cfg(any(target_os = "windows", test))]
 const SWP_HIDEWINDOW: u32 = 128;
 
 /// True when `WM_WINDOWPOSCHANGED` has no frame/visibility state changes that `winit` must inspect directly.
+#[cfg(any(target_os = "windows", test))]
 pub(crate) fn can_bypass_windowposchanged(flags: u32) -> bool {
     (flags & (SWP_FRAMECHANGED | SWP_SHOWWINDOW | SWP_HIDEWINDOW)) == 0
 }
