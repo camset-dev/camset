@@ -5,6 +5,25 @@ on GitHub with the editor's packages attached ([RELEASING](docs/RELEASING.md)).
 
 ## Unreleased
 
+## 0.6.4 (2026-12-18)
+
+Unified the Compare column picker and presets onto per-mode Live and Memory 1 to 3 checkboxes, added photographer-designed
+panels, Expand all, and horizontal scrolling to All settings detail views, deduplicated decimal and hexadecimal camera
+serial numbers during discovery, cut local Proof Viewer screenshot duplication and shrunk the offline single-file
+Public Definition Viewer to 3.57 MB, and completed a four-wave safety, performance, and modular architecture sweep
+across the Editor and mapping kit.
+
+### The editor
+
+- Unified Compare column picker and presets, All settings photographer panels, and right-pane scrolling: Unifies Modes and All Memories comparison selection directly onto Live, Movie, S&Q, and Time-lapse Live and Memory 1 to 3 checkboxes without separate mode pills, renders photographer-designed panels and Expand all in All settings detail views, adds horizontal scrolling when the right-hand detail pane is narrower than wide tables or panels, and exposes Playback Fn Menu settings on supported camera definitions.
+- USB and network camera discovery serial normalization and lifecycle resets: Normalizes decimal and hexadecimal serial number representations returned by Sony's SDK across USB and LAN discovery so one physical body never appears as two different cameras, and resets pending dialog, recovery, and Compare UI state cleanly across file open, close, and definition switches.
+- UI hot-path caching, Web Compare canvas minimap, and modular architecture: Replaces per-record byte vectors with compact contiguous RecordBytes storage, shares cached All settings groups, drill-owner maps, and matrix geometry across frames, switches Web polling and single-row copy lookups to incremental signatures with a delegated Compare table and canvas minimap, groups App state into six domain sub-structs with zero too-many-arguments lint suppressions, and splits large Rust and Web JavaScript modules into focused submodules.
+
+### The mapping kit
+
+- Proof Viewer screenshot deduplication and 3.57 MB single-file Public Definition Viewer: Deduplicates identical and value-blind screenshots in local Proof Viewer builds and prune_runs while protecting active baseline and evidence runs, and strips regenerable pre-order tree node IDs before deterministic gzip compression so camset-viewer.html drops by 468 KB to 3.57 MB with full mode-copy swap parity.
+- C++ helper and writer safety hardening, data-driven rules, and faster test suites: Hardens FTP server JSON parsing, SDK session and port-probe timeouts, zero-copy credential buffer wiping, safe-screen secret key release, and shared LAN and USB connection helpers in sdk_connect.h; moves WRITTEN_BY and known_left into validated camera and hand-table JSON schemas and breaks circular writer imports via help_attach.py; and cuts Rust and Python test wall-clock times with shared fixtures, persistent Node harness workers, and cached definitions.
+
 ## 0.6.3 (2026-12-18)
 
 Eliminated idle repaints and per-frame UI bottlenecks across the Desktop Editor, Web Editor, and Proof and Public
