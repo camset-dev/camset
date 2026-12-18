@@ -44,3 +44,39 @@ pub(crate) fn as_link(resp: egui::Response, name: &str) -> egui::Response {
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Link, resp.enabled(), name));
     resp
 }
+
+/// Stepped spinner (~12.5 Hz) that avoids `egui::Spinner`'s unconditional 60–144 Hz `request_repaint()` loop
+/// while waiting on slow camera or SDK subprocess transfers.
+pub(crate) fn busy_spinner(ui: &mut egui::Ui) -> egui::Response {
+    let size = ui.spacing().interact_size.y;
+    busy_spinner_sized(ui, size, None)
+}
+
+/// Sized variant of [`busy_spinner`] with optional tint override for compact status pills.
+pub(crate) fn busy_spinner_sized(ui: &mut egui::Ui, size: f32, color: Option<egui::Color32>) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::new(egui::WidgetType::ProgressIndicator));
+    if ui.is_rect_visible(rect) {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(80));
+        let tint = color.unwrap_or_else(|| ui.visuals().strong_text_color());
+        let step = (ui.input(|i| i.time) * 12.5).floor();
+        let base_angle = (step / 12.5) * std::f64::consts::TAU;
+        let radius = (rect.width().min(rect.height()) * 0.5) - 2.0;
+        if radius > 0.5 {
+            let center = rect.center();
+            const N: usize = 16;
+            const SPAN: f64 = std::f64::consts::TAU * 0.72;
+            let pts: Vec<egui::Pos2> = (0..=N)
+                .map(|idx| {
+                    let t = idx as f64 / N as f64;
+                    let a = base_angle + t * SPAN;
+                    let (sin, cos) = a.sin_cos();
+                    center + egui::vec2(cos as f32, sin as f32) * radius
+                })
+                .collect();
+            let stroke_w = (radius * 0.28).clamp(1.5, 3.0);
+            ui.painter().add(egui::Shape::line(pts, egui::Stroke::new(stroke_w, tint)));
+        }
+    }
+    response
+}

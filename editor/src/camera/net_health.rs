@@ -314,6 +314,7 @@ impl App {
         }
         let result = Arc::new(Mutex::new(None));
         let into = result.clone();
+        let wake_ctx = self.egui_ctx.clone();
         self.net_check = Some(NetCheckJob { result });
         if std::thread::Builder::new()
             .name("camset-net-check".into())
@@ -321,6 +322,9 @@ impl App {
                 let health = probe_net_health(&ip);
                 if let Ok(mut slot) = into.lock() {
                     *slot = Some(health);
+                }
+                if let Some(ctx) = wake_ctx {
+                    ctx.request_repaint();
                 }
             })
             .is_err()

@@ -310,7 +310,8 @@ function groupRows(g, where) {
   };
   const holds = (i) => {
     const l = lines[i];
-    for (const m of lines.slice(i + 1)) {
+    for (let j = i + 1; j < lines.length; j++) {
+      const m = lines[j];
       if ("more" in l) { if ("key" in m || "screen" in m) return !hiddenInternal(m.key); continue; }
       if ("mode" in l) { if ("key" in m || "screen" in m) return !hiddenInternal(m.key); if ("more" in m || "mode" in m) return false; continue; }
       if ("more" in m || "mode" in m || m.depth <= l.depth) return false;
@@ -640,7 +641,11 @@ function groupRows(g, where) {
   const drawExtraLines = (extraLines) => {
     const nonempty = extraLines.filter((m, pos) => {
       if (!("head" in m)) return true;
-      return extraLines.slice(pos + 1).some((n) => ("key" in n || "no_record" in n || "screen" in n) && n.depth > m.depth);
+      for (let j = pos + 1; j < extraLines.length; j++) {
+        const n = extraLines[j];
+        if (("key" in n || "no_record" in n || "screen" in n) && n.depth > m.depth) return true;
+      }
+      return false;
     });
     const outNodes = [];
     for (const m of nonempty) {
@@ -3987,50 +3992,74 @@ function drawWbFineTuneGrid(abSub, gmSub, option, kelvinSub = null) {
     role: "img",
     "aria-label": `${option} White Balance Fine-Tune Grid ${badgeTxt}`,
   });
+const _wbBgCache = new Map();
+
+function getWbBgCanvas(W, H, hasAb) {
+  const key = `${W}x${H}:${hasAb ? 1 : 0}`;
+  const hit = _wbBgCache.get(key);
+  if (hit) return hit;
+  const off = el("canvas", { width: String(W), height: String(H) });
+  const ctx = typeof off.getContext === "function" ? off.getContext("2d") : null;
+  if (!ctx || typeof ctx.createImageData !== "function" || typeof ctx.putImageData !== "function") return null;
+  paintWbBackground(ctx, W, H, hasAb);
+  _wbBgCache.set(key, off);
+  return off;
+}
+
+function paintWbBackground(ctx, W, H, hasAb) {
+  if (typeof ctx.createImageData === "function") {
+    const img = ctx.createImageData(W, H);
+    const data = img.data;
+    const C = [0xC4, 0xCC, 0xCC];
+    const TL = [0x00, 0xBB, 0x44], TR = [0xCC, 0xBB, 0x00], BL = [0x22, 0x44, 0xBB], BR = [0xCC, 0x00, 0x88];
+    for (let py = 0; py < H; py++) {
+      const v = py / (H - 1), dv = v - 0.5;
+      for (let px = 0; px < W; px++) {
+        const u = px / (W - 1), du = u - 0.5;
+        let wc, wA, wB, cA, cB;
+        if (dv <= 0 && -dv >= Math.abs(du)) { wc = 1 + 2 * dv; wA = -dv - du; wB = -dv + du; cA = TL; cB = TR; }
+        else if (du >= 0 && du >= Math.abs(dv)) { wc = 1 - 2 * du; wA = du - dv; wB = du + dv; cA = TR; cB = BR; }
+        else if (dv >= 0 && dv >= Math.abs(du)) { wc = 1 - 2 * dv; wA = dv + du; wB = dv - du; cA = BR; cB = BL; }
+        else { wc = 1 + 2 * du; wA = -du + dv; wB = -du - dv; cA = BL; cB = TL; }
+        const off = (py * W + px) * 4;
+        data[off] = Math.round(wc * C[0] + wA * cA[0] + wB * cB[0]);
+        data[off + 1] = Math.round(wc * C[1] + wA * cA[1] + wB * cB[1]);
+        data[off + 2] = Math.round(wc * C[2] + wA * cA[2] + wB * cB[2]);
+        data[off + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+  ctx.strokeStyle = "rgba(0,0,0,0.18)";
+  ctx.lineWidth = 1;
+  for (let k = 1; k < 14; k++) {
+    const p = (k / 14) * W;
+    ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, H); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(W, p); ctx.stroke();
+  }
+  if (!hasAb) {
+    ctx.strokeStyle = "rgba(255,255,255,0.5)";
+    ctx.lineWidth = 3.2;
+    ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H); ctx.stroke();
+  }
+  ctx.strokeStyle = "rgba(20,20,20,0.55)";
+  ctx.lineWidth = hasAb ? 1.2 : 1.8;
+  ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H); ctx.stroke();
+  ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.moveTo(0, H / 2); ctx.lineTo(W, H / 2); ctx.stroke();
+}
+
+  let shownAb = null, shownGm = null;
   const paintPad = (curAb, curGm) => {
+    if (curAb === shownAb && curGm === shownGm) return;
+    shownAb = curAb;
+    shownGm = curGm;
     coordsEl.textContent = coordsText(curAb, curGm);
     const ctx = typeof canvas.getContext === "function" ? canvas.getContext("2d") : null;
     if (!ctx) return;
-    if (typeof ctx.createImageData === "function") {
-      const img = ctx.createImageData(W, H);
-      const data = img.data;
-      const C = [0xC4, 0xCC, 0xCC];
-      const TL = [0x00, 0xBB, 0x44], TR = [0xCC, 0xBB, 0x00], BL = [0x22, 0x44, 0xBB], BR = [0xCC, 0x00, 0x88];
-      for (let py = 0; py < H; py++) {
-        const v = py / (H - 1), dv = v - 0.5;
-        for (let px = 0; px < W; px++) {
-          const u = px / (W - 1), du = u - 0.5;
-          let wc, wA, wB, cA, cB;
-          if (dv <= 0 && -dv >= Math.abs(du)) { wc = 1 + 2 * dv; wA = -dv - du; wB = -dv + du; cA = TL; cB = TR; }
-          else if (du >= 0 && du >= Math.abs(dv)) { wc = 1 - 2 * du; wA = du - dv; wB = du + dv; cA = TR; cB = BR; }
-          else if (dv >= 0 && dv >= Math.abs(du)) { wc = 1 - 2 * dv; wA = dv + du; wB = dv - du; cA = BR; cB = BL; }
-          else { wc = 1 + 2 * du; wA = -du + dv; wB = -du - dv; cA = BL; cB = TL; }
-          const off = (py * W + px) * 4;
-          data[off] = Math.round(wc * C[0] + wA * cA[0] + wB * cB[0]);
-          data[off + 1] = Math.round(wc * C[1] + wA * cA[1] + wB * cB[1]);
-          data[off + 2] = Math.round(wc * C[2] + wA * cA[2] + wB * cB[2]);
-          data[off + 3] = 255;
-        }
-      }
-      ctx.putImageData(img, 0, 0);
-    }
-    ctx.strokeStyle = "rgba(0,0,0,0.18)";
-    ctx.lineWidth = 1;
-    for (let k = 1; k < 14; k++) {
-      const p = (k / 14) * W;
-      ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, H); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(W, p); ctx.stroke();
-    }
-    if (!hasAb) {
-      ctx.strokeStyle = "rgba(255,255,255,0.5)";
-      ctx.lineWidth = 3.2;
-      ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H); ctx.stroke();
-    }
-    ctx.strokeStyle = "rgba(20,20,20,0.55)";
-    ctx.lineWidth = hasAb ? 1.2 : 1.8;
-    ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H); ctx.stroke();
-    ctx.lineWidth = 1.2;
-    ctx.beginPath(); ctx.moveTo(0, H / 2); ctx.lineTo(W, H / 2); ctx.stroke();
+    const bg = typeof ctx.drawImage === "function" ? getWbBgCanvas(W, H, hasAb) : null;
+    if (bg) ctx.drawImage(bg, 0, 0);
+    else paintWbBackground(ctx, W, H, hasAb);
     const nx = hasAb ? Math.max(0, Math.min(1, (curAb - abLo) / (abHi - abLo))) : 0.5;
     const ny = Math.max(0, Math.min(1, 1 - (curGm - gmLo) / (gmHi - gmLo)));
     const x = nx * W, y = ny * H;
@@ -4054,29 +4083,59 @@ function drawWbFineTuneGrid(abSub, gmSub, option, kelvinSub = null) {
       }
     }
   };
-  const atEvent = (ev) => {
-    const rect = canvas.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
+  const pickAt = (ev, dragRect) => {
+    const rect = dragRect || canvas.getBoundingClientRect();
+    if (!rect || !rect.width || !rect.height) return null;
     const nx = hasAb ? Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width)) : 0.5;
     const ny = Math.max(0, Math.min(1, 1 - (ev.clientY - rect.top) / rect.height));
     const nextAb = hasAb ? snapToStep(Math.round(abLo + nx * (abHi - abLo)), abLo, abHi, abStep) : 0;
     const nextGm = snapToStep(Math.round(gmLo + ny * (gmHi - gmLo)), gmLo, gmHi, gmStep);
-    paintPad(nextAb, nextGm);
     return [nextAb, nextGm];
   };
   if (editable) {
     let dragging = false;
+    let dragRect = null;
     let lastPick = null;
+    let rafId = 0;
+    const schedulePaint = () => {
+      if (rafId) return;
+      const run = () => {
+        rafId = 0;
+        if (lastPick) paintPad(lastPick[0], lastPick[1]);
+      };
+      if (typeof requestAnimationFrame === "function") rafId = requestAnimationFrame(run);
+      else run();
+    };
     canvas.addEventListener("pointerdown", (ev) => {
       dragging = true;
+      dragRect = canvas.getBoundingClientRect();
       if (typeof canvas.setPointerCapture === "function") canvas.setPointerCapture(ev.pointerId);
-      lastPick = atEvent(ev);
+      const pick = pickAt(ev, dragRect);
+      if (pick) {
+        lastPick = pick;
+        paintPad(pick[0], pick[1]);
+      }
     });
-    canvas.addEventListener("pointermove", (ev) => { if (dragging) lastPick = atEvent(ev); });
+    canvas.addEventListener("pointermove", (ev) => {
+      if (!dragging) return;
+      const pick = pickAt(ev, dragRect);
+      if (pick && (!lastPick || pick[0] !== lastPick[0] || pick[1] !== lastPick[1])) {
+        lastPick = pick;
+        schedulePaint();
+      }
+    });
     const finish = () => {
       if (!dragging) return;
       dragging = false;
-      if (lastPick) commitPair(lastPick[0], lastPick[1]);
+      dragRect = null;
+      if (rafId && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      if (lastPick) {
+        paintPad(lastPick[0], lastPick[1]);
+        commitPair(lastPick[0], lastPick[1]);
+      }
       lastPick = null;
     };
     canvas.addEventListener("pointerup", finish);

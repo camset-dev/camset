@@ -441,6 +441,37 @@ impl App {
         found(&self.key_index.borrow()).flatten()
     }
 
+    /// Indices into `schema.settings` matching `slot`, backed by an O(1) index keyed on
+    /// `(schema_gen, settings.len())` with spot-checks against in-place setting mutations in tests.
+    pub(crate) fn setting_indices_at_slot(&self, slot: Slot) -> Vec<usize> {
+        let sig = (self.schema_gen, self.schema.settings.len());
+        let valid_hit = |map: &std::collections::HashMap<Slot, Vec<usize>>| -> Option<Vec<usize>> {
+            let idxs = match map.get(&slot) {
+                Some(v) => v,
+                None => return Some(Vec::new()),
+            };
+            if idxs.iter().all(|&i| self.schema.settings.get(i).is_some_and(|s| s.slot() == slot)) {
+                Some(idxs.clone())
+            } else {
+                None
+            }
+        };
+        if let Some((cached_sig, ref map)) = *self.slot_index.borrow() {
+            if cached_sig == sig {
+                if let Some(hit) = valid_hit(map) {
+                    return hit;
+                }
+            }
+        }
+        let mut built: std::collections::HashMap<Slot, Vec<usize>> = Default::default();
+        for (i, s) in self.schema.settings.iter().enumerate() {
+            built.entry(s.slot()).or_default().push(i);
+        }
+        let out = built.get(&slot).cloned().unwrap_or_default();
+        *self.slot_index.borrow_mut() = Some((sig, built));
+        out
+    }
+
     /// The shooting mode set `section` of file `c` is in: for the live settings the mode its `camera.live_mode` record
     /// says, for a memory set the mode `camera.memory_sets.modes` lists it under (`Camera::memory_mode`). None where the
     /// definition does not say, or the record holds a value it does not name.

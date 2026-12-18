@@ -137,7 +137,7 @@ impl App {
             && self.doc.as_ref().is_some_and(|a| a.edited.model() == o.set.model() && **a.edited.format() == **o.set.format());
         let opened = next_open();
         let recovered = if kept_original { 0 } else { meta.edits.max(1) };
-        let new_doc = Doc { path, baseline, original, edited: o.set, signature, source, unchecked_ok: meta.edit_anyway, draft_ok: meta.edit_draft, how: o.how, override_def: None, opened, rev: next_open(), saved: meta.saved, recovered };
+        let new_doc = Doc { path, baseline, original, edited: o.set, signature, source, unchecked_ok: meta.edit_anyway, draft_ok: meta.edit_draft, how: o.how, override_def: None, opened, rev: next_open(), saved: meta.saved, recovered, changes_cache: Default::default() };
         let n = new_doc.unsaved();
         let mut closed = String::new();
         if into_b {
@@ -352,7 +352,7 @@ pub(crate) mod recovery_tests {
         assert_eq!(app.unsaved(), n);
         assert!(app.status.contains("was not kept with them"), "{}", app.status);
         assert!(app.edits_hash().is_some(), "a read agreed to replace them names them");
-        assert!(app.can_save_as(), "Save As is offered");
+        assert!(app.can_save() && app.can_save_as(), "Save and Save As are offered");
         // Close asks first, and so does closing the editor
         app.close_file();
         assert!(app.doc.is_some() && matches!(app.unsaved_ask, Some(Replace::Close)), "Close asks");
@@ -373,7 +373,8 @@ pub(crate) mod recovery_tests {
         let saved = dir.join("CAMSET32.DAT");
         app.save_to(saved.clone());
         assert!(saved.is_file() && app.unsaved() == 0 && app.doc.as_ref().unwrap().recovered == 0, "{}", app.status);
-        assert!(!app.can_save_as(), "nothing left to save");
+        assert!(!app.can_save(), "nothing left to save");
+        assert!(app.can_save_as(), "Save As remains available to save another copy");
         app.close_file();
         assert!(app.doc.is_none() && app.unsaved_ask.is_none(), "closed without asking");
         app.journal_at(std::time::Instant::now());

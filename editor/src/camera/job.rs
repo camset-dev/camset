@@ -957,6 +957,7 @@ impl App {
         // the link a read goes over, for the reads this computer has timed (`Prefs::read_times`)
         let via = if network { "network" } else { "usb" };
         let r2 = result.clone();
+        let wake_ctx = self.egui_ctx.clone();
         let what = match kind {
             JobKind::Send if read_first => "Reading the camera, then writing to it… (it restarts afterwards)",
             JobKind::Send => "Writing to the camera… (it restarts afterwards)",
@@ -1057,6 +1058,7 @@ impl App {
                 ftp_servers: None,
             });
             if let Ok(mut r) = r2.lock() { *r = Some(done); }
+            if let Some(ctx) = wake_ctx { ctx.request_repaint(); }
         });
         self.status = what;
         let as_b = kind == JobKind::Read && std::mem::take(&mut self.read_as_b);

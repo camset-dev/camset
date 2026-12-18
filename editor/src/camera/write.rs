@@ -586,7 +586,7 @@ impl App {
             }
             if sending && reading {
                 ui.horizontal(|ui| {
-                    ui.spinner();
+                    busy_spinner(ui);
                     ui.label(RichText::new("Reading the camera, to list what this write changes…").strong());
                 });
                 ui.label(RichText::new(format!("Usually about {}. Nothing is written until you press Write to camera.", self.read_words())).small().color(tone::weak(ui.visuals())));

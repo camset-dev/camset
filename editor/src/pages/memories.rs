@@ -20,6 +20,7 @@ pub(crate) enum MemBank {
 }
 
 /// One headline item inside a top summary card for a memory slot.
+#[derive(Clone)]
 pub(crate) struct MemorySummaryItem {
     pub(crate) caption: String,
     pub(crate) text: String,
@@ -28,6 +29,7 @@ pub(crate) struct MemorySummaryItem {
 }
 
 /// Compact summary card for one displayed memory column (camera HUD hero + 2-column grid + legacy 5-item fallback).
+#[derive(Clone)]
 pub(crate) struct MemorySummaryCard {
     pub(crate) section: usize,
     pub(crate) name: String,
@@ -191,6 +193,17 @@ impl App {
         baselines: &[usize],
         mode_hint: Option<&str>,
         kept: &[(String, String, Vec<Setting>)],
+    ) -> Vec<MemorySummaryCard> {
+        let refs: Vec<&(String, String, Vec<Setting>)> = kept.iter().collect();
+        self.memory_summary_cards_refs(sections, baselines, mode_hint, &refs)
+    }
+
+    pub(crate) fn memory_summary_cards_refs(
+        &self,
+        sections: &[usize],
+        baselines: &[usize],
+        mode_hint: Option<&str>,
+        kept: &[&(String, String, Vec<Setting>)],
     ) -> Vec<MemorySummaryCard> {
         let Some(doc) = &self.doc else { return Vec::new() };
         let cam = &self.schema.camera;
@@ -680,16 +693,16 @@ impl App {
         bank_sections: &[usize],
         selected_slot: Option<usize>,
         mode_hint: Option<&str>,
-        kept: &[(String, String, Vec<Setting>)],
+        kept: &[&(String, String, Vec<Setting>)],
         editable: bool,
     ) -> Vec<Action> {
         let mut actions = Vec::new();
         if bank_sections.is_empty() {
             return actions;
         }
-        let live_card = self.memory_summary_cards(&[0], &[0], mode_hint, kept).into_iter().next();
+        let live_card = self.memory_summary_cards_refs(&[0], &[0], mode_hint, kept).into_iter().next();
         let baselines = vec![0; bank_sections.len()];
-        let slot_cards = self.memory_summary_cards(bank_sections, &baselines, mode_hint, kept);
+        let slot_cards = self.memory_summary_cards_refs(bank_sections, &baselines, mode_hint, kept);
         let every = self.whole_set_note(!self.search.trim().is_empty());
         let mut clicked_slot: Option<usize> = None;
         let mut whole_copy: Option<(usize, usize, String)> = None;
@@ -996,7 +1009,7 @@ impl App {
         }
 
         let all = self.memory_page_rows_shared(&self.search);
-        let kept: Vec<(String, String, Vec<Setting>)> = all.iter().filter(|r| r.2[0].in_sets).cloned().collect();
+        let kept: Vec<&(String, String, Vec<Setting>)> = all.iter().filter(|r| r.2[0].in_sets).collect();
 
         let (bank_secs, mode_hint) = self.active_bank_sections(&banks, &dial);
         let selected_slot = self.selected_bank_slot(&bank_secs);
@@ -1019,11 +1032,11 @@ impl App {
         &mut self,
         ui: &mut egui::Ui,
         is_compare: bool,
-        kept: &'a [(String, String, Vec<Setting>)],
+        kept: &[&'a (String, String, Vec<Setting>)],
         shown_pairs: &[(usize, usize)],
     ) -> Option<Vec<&'a (String, String, Vec<Setting>)>> {
         let mut tabs: Vec<(String, usize)> = Vec::new();
-        for (tab, _, _) in kept {
+        for &(tab, _, _) in kept {
             match tabs.iter_mut().find(|(t, _)| t == tab) {
                 Some((_, c)) => *c += 1,
                 None => tabs.push((tab.clone(), 1)),
@@ -1076,6 +1089,7 @@ impl App {
         ui.add_space(6.0);
 
         let rows: Vec<&(String, String, Vec<Setting>)> = kept.iter()
+            .copied()
             .filter(|(t, _, _)| self.mem_tab_filter.as_deref().is_none_or(|f| f == t.as_str()))
             .filter(|r| !self.prefs.memories_only_diff
                 || self.mem_kept.as_deref() == Some(r.2[0].key.as_str())
@@ -1180,6 +1194,8 @@ impl App {
                 }
             })
                 .body(|mut body| {
+                    let clip = body.ui_mut().clip_rect();
+                    let active_pick = self.cmp_picker_id.get();
                     for (tab, group, linked) in rows {
                         let g = format!("{tab} > {group}");
                         let closed = self.mem_closed.contains(&g);
@@ -1201,6 +1217,18 @@ impl App {
                             continue;
                         }
                         let s = &linked[0];
+                        let top = body.ui_mut().cursor().top();
+                        let on_screen = top <= clip.bottom() + row_h * 4.0 && top + row_h >= clip.top() - row_h * 4.0;
+                        let row_has_focus = self.mem_focus_group.as_deref() == Some(g.as_str());
+                        let row_has_picker = active_pick.is_some_and(|pid| shown_data_cols.iter().any(|&sec| Self::picker_id(s, Col::a(sec)) == pid));
+                        if !on_screen && !row_has_focus && !row_has_picker {
+                            body.row(row_h, |mut tr| {
+                                for _ in 0..total_cols {
+                                    tr.col(|_| {});
+                                }
+                            });
+                            continue;
+                        }
                         body.row(row_h, |mut tr| {
                             tr.col(|ui| {
                                 ui.scope(|ui| {

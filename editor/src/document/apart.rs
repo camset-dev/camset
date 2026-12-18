@@ -138,11 +138,39 @@ impl App {
     /// with its entry, the family's setting and the copies: the first the definition names.
     pub(crate) fn switch_of(&self, s: &Setting) -> Option<(&Setting, &camset_editor::schema::KeepsApart, &Setting, Vec<&Setting>)> {
         let fam = if s.copies.is_empty() { self.main_of(s)? } else { s };
-        self.schema.settings.iter().find_map(|sw| sw.keeps_apart.iter().find(|k| k.setting == fam.key).map(|k| (sw, k)))
-            .and_then(|(sw, k)| {
-                let all = self.family_of_entry(k)?;
-                Some((sw, k, all[0], all[1..].to_vec()))
+        let sig = (self.schema_gen, self.schema.settings.len());
+        let hit = {
+            let borrow = self.apart_index.borrow();
+            borrow.as_ref().filter(|(k, _)| *k == sig).map(|(_, map)| match map.get(&fam.key) {
+                None => Some(None),
+                Some(&(sw_i, ka_i)) => self
+                    .schema
+                    .settings
+                    .get(sw_i)
+                    .and_then(|sw| sw.keeps_apart.get(ka_i))
+                    .filter(|k| k.setting == fam.key)
+                    .map(|_| Some((sw_i, ka_i))),
             })
+        };
+        let pos = match hit {
+            Some(Some(opt)) => opt,
+            _ => {
+                let mut map: std::collections::HashMap<String, (usize, usize)> = Default::default();
+                for (sw_i, sw) in self.schema.settings.iter().enumerate() {
+                    for (ka_i, k) in sw.keeps_apart.iter().enumerate() {
+                        map.entry(k.setting.clone()).or_insert((sw_i, ka_i));
+                    }
+                }
+                let out = map.get(&fam.key).copied();
+                *self.apart_index.borrow_mut() = Some((sig, map));
+                out
+            }
+        };
+        let (sw_i, ka_i) = pos?;
+        let sw = &self.schema.settings[sw_i];
+        let k = &sw.keeps_apart[ka_i];
+        let all = self.family_of_entry(k)?;
+        Some((sw, k, all[0], all[1..].to_vec()))
     }
 
     /// What a row says beside a setting whose family a switch keeps apart (`keeps_apart`; the family's setting or one of

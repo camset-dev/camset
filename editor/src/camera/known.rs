@@ -461,8 +461,14 @@ impl App {
                 res
             });
         self.status = match saved {
-            Ok(()) if save_macs.is_empty() => "Camera login saved, for every camera without its own".into(),
-            Ok(()) => format!("Camera login saved for {}", label.unwrap_or_else(|| format!("the camera {mac}"))),
+            Ok(()) if save_macs.is_empty() => {
+                *self.link_fs_cache.borrow_mut() = None;
+                "Camera login saved, for every camera without its own".into()
+            }
+            Ok(()) => {
+                *self.link_fs_cache.borrow_mut() = None;
+                format!("Camera login saved for {}", label.unwrap_or_else(|| format!("the camera {mac}")))
+            }
             Err(why) => format!("The camera login was not saved: {why}"),
         };
         camset_editor::ftpset::wipe_string(&mut self.net_pass);

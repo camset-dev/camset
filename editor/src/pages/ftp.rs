@@ -41,17 +41,22 @@ impl Drop for FtpSaveModal {
 }
 
 impl App {
-    /// Look up optional record definitions (`camera.ftp_records`) matching the open FTP document.
-    pub(crate) fn ftp_record_defs(&self, ftp: &FtpDoc) -> &BTreeMap<String, FtpRecordDef> {
-        if self.schema.camera.model.as_deref() == Some(ftp.edited.model().as_str())
+    /// Look up optional record definitions (`camera.ftp_records`) for `model` without borrowing `self.ftp_doc`.
+    fn ftp_record_defs_for_model(&self, model: &str) -> &BTreeMap<String, FtpRecordDef> {
+        if self.schema.camera.model.as_deref() == Some(model)
             && !self.schema.camera.ftp_records.is_empty()
         {
             return &self.schema.camera.ftp_records;
         }
         self.defs
             .in_use()
-            .find(|s| s.model == ftp.edited.model() && !s.camera.ftp_records.is_empty())
+            .find(|s| s.model == model && !s.camera.ftp_records.is_empty())
             .map_or(&self.schema.camera.ftp_records, |s| &s.camera.ftp_records)
+    }
+
+    /// Look up optional record definitions (`camera.ftp_records`) matching the open FTP document.
+    pub(crate) fn ftp_record_defs(&self, ftp: &FtpDoc) -> &BTreeMap<String, FtpRecordDef> {
+        self.ftp_record_defs_for_model(&ftp.edited.model())
     }
 
     /// Prompt for the password to decrypt `bytes` (never saved or logged) and open the FTP editor.
@@ -264,7 +269,7 @@ impl App {
 
     /// Render the `View::Ftp` editor page.
     pub(crate) fn ftp_page(&mut self, ui: &mut egui::Ui) {
-        let Some(ftp) = self.ftp_doc.clone() else {
+        let Some(ftp) = self.ftp_doc.as_ref() else {
             ui.vertical_centered(|ui| {
                 ui.add_space(36.0);
                 ui.heading("FTP Transfer Settings");
@@ -285,13 +290,26 @@ impl App {
             return;
         };
 
-        let defs = self.ftp_record_defs(&ftp).clone();
         let server_count = ftp.server_count();
-        if server_count > 0 && self.ftp_server >= server_count {
-            self.ftp_server = 0;
-        }
+        let active_slot = if server_count > 0 && self.ftp_server >= server_count { 0 } else { self.ftp_server };
+        let has_live_servers = ftp.has_live_servers();
         let edits = ftp.changed_count();
         let name = ftp.path.file_name().unwrap_or_default().to_string_lossy().to_string();
+        let model = ftp.edited.model();
+        let firmware = ftp.edited.firmware();
+        let rec_count = ftp.records().len();
+        let server_tabs: Vec<(usize, String, usize)> = (0..server_count)
+            .map(|slot| (slot, ftp.server_summary(slot), ftp.slot_changed_count(slot)))
+            .collect();
+        let defs = self.ftp_record_defs_for_model(&model);
+        let server_fields = if server_count > 0 && !has_live_servers {
+            ftp.server_fields(active_slot, defs)
+        } else {
+            Vec::new()
+        };
+        let general = ftp.general_fields(defs);
+        self.ftp_server = active_slot;
+
         let helper = self.have_helper();
         let busy = self.camera_job.is_some();
 
@@ -301,10 +319,7 @@ impl App {
             ui.label(RichText::new(name).strong());
             ui.label(
                 RichText::new(format!(
-                    "{} · firmware {} · {} record(s)",
-                    ftp.edited.model(),
-                    ftp.edited.firmware(),
-                    ftp.records().len()
+                    "{model} · firmware {firmware} · {rec_count} record(s)"
                 ))
                 .small()
                 .color(tone::weak(ui.visuals())),
@@ -365,27 +380,25 @@ impl App {
             ui.label(RichText::new(format!("FTP Server Profiles ({server_count} slots)")).strong());
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                for slot in 0..server_count {
-                    let summary = ftp.server_summary(slot);
-                    let slot_edits = ftp.slot_changed_count(slot);
-                    let label = if slot_edits > 0 {
+                for (slot, summary, slot_edits) in &server_tabs {
+                    let label = if *slot_edits > 0 {
                         format!("Server {}: {} ({slot_edits})", slot + 1, summary)
                     } else {
                         format!("Server {}: {}", slot + 1, summary)
                     };
-                    let selected = self.ftp_server == slot;
-                    let text = if slot_edits > 0 {
+                    let selected = self.ftp_server == *slot;
+                    let text = if *slot_edits > 0 {
                         RichText::new(label).color(tone::edit(ui.visuals()))
                     } else {
                         RichText::new(label)
                     };
                     if ui.selectable_label(selected, text).clicked() {
-                        self.ftp_server = slot;
+                        self.ftp_server = *slot;
                     }
                 }
             });
             ui.add_space(8.0);
-            if ftp.has_live_servers() {
+            if has_live_servers {
                 self.ftp_live_server_grid(ui, self.ftp_server);
             } else {
                 ui.label(
@@ -394,13 +407,11 @@ impl App {
                         .color(tone::weak(ui.visuals())),
                 );
                 ui.add_space(4.0);
-                let fields = ftp.server_fields(self.ftp_server, &defs);
-                self.ftp_fields_grid(ui, "ftp_server_grid", &fields);
+                self.ftp_fields_grid(ui, "ftp_server_grid", &server_fields);
             }
             ui.add_space(10.0);
         }
 
-        let general = ftp.general_fields(&defs);
         if !general.is_empty() {
             egui::CollapsingHeader::new(RichText::new(format!("General FTP Settings ({})", general.len())).strong())
                 .default_open(server_count == 0)

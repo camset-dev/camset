@@ -164,6 +164,12 @@ fn licences_button(ui: &mut egui::Ui) {
 /// What changed, release by release (CHANGELOG.md), built into the program: Settings > About > Changes shows it.
 pub(crate) const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
 
+/// Memoized parse of [`CHANGELOG`] so Settings > About > Changes never re-parses Markdown every frame.
+pub(crate) fn cached_changelog_blocks() -> &'static [(u8, String)] {
+    static BLOCKS: std::sync::OnceLock<Vec<(u8, String)>> = std::sync::OnceLock::new();
+    BLOCKS.get_or_init(|| changelog_blocks(CHANGELOG))
+}
+
 /// The changelog as Settings > About > Changes shows it: (kind, text), kind 2 a release's heading ("## …"), 3 a
 /// part's ("### …"), 1 a point ("- …", its following lines joined), 0 a paragraph. Markdown's marks are taken out:
 /// code's backticks, a link's address (its words stay), and the title.
@@ -1059,6 +1065,7 @@ impl App {
         }
         if reload {
             self.reload_definitions();
+            *self.proof_viewer_cache.borrow_mut() = None;
             self.status = self.definitions_loaded();
         }
         if changed {
@@ -1120,7 +1127,7 @@ impl App {
             ui.label(RichText::new(format!("Camset Editor {}", version_words())).color(tone::weak(ui.visuals())));
             ui.add_space(4.0);
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                for (kind, text) in changelog_blocks(CHANGELOG) {
+                for (kind, text) in cached_changelog_blocks() {
                     match kind {
                         2 => { ui.add_space(6.0); ui.heading(text); }
                         3 => { ui.add_space(4.0); ui.label(RichText::new(text).strong()); }

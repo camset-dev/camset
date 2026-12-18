@@ -201,8 +201,9 @@ impl App {
 
         let has_doc = self.doc.is_some();
         let has_any = has_doc || self.compare.is_some();
-        let can_save = self.can_save_as();
-        let n_changes = self.doc.as_ref().map(|d| d.changes().len()).unwrap_or(0);
+        let can_save = self.can_save();
+        let can_save_as = self.can_save_as();
+        let n_changes = self.doc.as_ref().map(|d| d.changes_len()).unwrap_or(0);
         let has_edits = !self.undo.is_empty() || !self.redo.is_empty() || n_changes > 0;
         let busy = self.camera_job.is_some();
 
@@ -232,7 +233,7 @@ impl App {
                 Mode::Edit => {
                     let ftp_active = self.ftp_doc.is_some() && (self.view == View::Ftp || self.doc.is_none());
                     // File group: File menu + Save button directly on the bar
-                    self.file_menu(ui, can_save, has_edits);
+                    self.file_menu(ui, can_save, can_save_as, has_edits);
                     let ctx = ui.ctx().clone();
                     if ftp_active {
                         let tip = format!("Choose an encryption password and save as an encrypted FTPSET.DAT file ({})", format_shortcut(&ctx, &KEY_SAVE));
@@ -247,7 +248,12 @@ impl App {
                         } else {
                             format!("Save edited file (opens Save As on first save to protect the original file; {})", format_shortcut(&ctx, &KEY_SAVE))
                         };
-                        if ui.add_enabled(can_save, egui::Button::new("Save")).on_hover_text(save_tip).clicked() {
+                        let disabled_save_tip = if !self.editable() {
+                            self.view_only_why(false)
+                        } else {
+                            "No unsaved edits to save (use File > Save As… to save a copy under a new name)".into()
+                        };
+                        if ui.add_enabled(can_save, egui::Button::new("Save")).on_hover_text(save_tip).on_disabled_hover_text(disabled_save_tip).clicked() {
                             self.save_for(Src::A, ui.ctx());
                         }
                     }
@@ -304,7 +310,7 @@ impl App {
                         self.send_to_camera();
                     }
                     if busy {
-                        ui.spinner();
+                        busy_spinner(ui);
                     }
                 }
                 Mode::Compare => {
@@ -438,7 +444,7 @@ impl App {
                     }
                     ui.separator();
                 }
-                if self.can_save_as_for(Src::A) && self.can_save_as_for(Src::B) {
+                if self.can_save_for(Src::A) && self.can_save_for(Src::B) {
                     if ui.button("Save All")
                         .on_hover_text(format!("Save both File A and File B ({})", format_shortcut(&ctx, &KEY_SAVE_ALL)))
                         .clicked()
@@ -568,11 +574,11 @@ impl App {
     }
 
     /// The File menu: opening (and the recent files and bundled samples), saving, exporting, the kept copies, the edit history, closing.
-    fn file_menu(&mut self, ui: &mut egui::Ui, can_save: bool, has_edits: bool) {
+    fn file_menu(&mut self, ui: &mut egui::Ui, can_save: bool, can_save_as: bool, has_edits: bool) {
         let ctx = ui.ctx().clone();
         let has_doc = self.doc.is_some();
         let ftp_active = self.mode == Mode::Edit && self.ftp_doc.is_some() && (self.view == View::Ftp || self.doc.is_none());
-        let n_changes = self.doc.as_ref().map(|d| d.changes().len()).unwrap_or(0);
+        let n_changes = self.doc.as_ref().map(|d| d.changes_len()).unwrap_or(0);
         let mut open: Option<PathBuf> = None;
         let mut pick_sample: Option<(String, String)> = None;
         ui.menu_button("File ⏷", |ui| {
@@ -662,10 +668,16 @@ impl App {
                 });
             });
             let save_enabled = ftp_active || (has_doc && can_save);
+            let save_as_enabled = ftp_active || (has_doc && can_save_as);
             let save_hover = if ftp_active {
                 "Choose an encryption password and save the open FTP settings as a Sony CASE FTPSET.DAT file"
             } else {
                 "Save edits in place, or open Save As… on first save to protect the original file"
+            };
+            let save_as_hover = if ftp_active {
+                "Choose an encryption password and save the open FTP settings as a Sony CASE FTPSET.DAT file"
+            } else {
+                "Save a copy under a new name (or onto a memory card)"
             };
             if ui.add_enabled(save_enabled, egui::Button::new("Save").shortcut_text(format_shortcut(&ctx, &KEY_SAVE)))
                 .on_hover_text(save_hover)
@@ -678,7 +690,10 @@ impl App {
                 }
                 ui.close_menu();
             }
-            if ui.add_enabled(save_enabled, egui::Button::new("Save As…").shortcut_text(format_shortcut(&ctx, &KEY_SAVE_AS))).clicked() {
+            if ui.add_enabled(save_as_enabled, egui::Button::new("Save As…").shortcut_text(format_shortcut(&ctx, &KEY_SAVE_AS)))
+                .on_hover_text(save_as_hover)
+                .clicked()
+            {
                 if ftp_active {
                     self.open_ftp_save_prompt();
                 } else {
@@ -735,13 +750,13 @@ impl App {
         let ctx = ui.ctx().clone();
         let can_csv = self.primary_doc().is_some() && self.cols.len() >= 2;
         let has_any = self.doc.is_some() || self.compare.is_some() || self.base.is_some();
-        let n_changes = self.doc.as_ref().map(|d| d.changes().len()).unwrap_or(0)
-            + self.compare.as_ref().map(|d| d.changes().len()).unwrap_or(0);
+        let n_changes = self.doc.as_ref().map(|d| d.changes_len()).unwrap_or(0)
+            + self.compare.as_ref().map(|d| d.changes_len()).unwrap_or(0);
         let has_history = has_any && (!self.undo.is_empty() || !self.redo.is_empty() || n_changes > 0);
         ui.menu_button("Compare ⏷", |ui| {
             ui.set_min_width(210.0);
-            let can_save_a = self.can_save_as_for(Src::A);
-            let can_save_b = self.can_save_as_for(Src::B);
+            let can_save_a = self.can_save_for(Src::A);
+            let can_save_b = self.can_save_for(Src::B);
             if can_save_a && can_save_b {
                 if ui.add(egui::Button::new("Save All").shortcut_text(format_shortcut(&ctx, &KEY_SAVE_ALL)))
                     .on_hover_text("Save both File A and File B")
@@ -818,14 +833,15 @@ impl App {
             }
         });
         if let Some(p) = recent { self.open_base(p); }
-        if let Some((_p, c)) = self.base.clone() {
+        if let Some((_, c)) = &self.base {
             let base_name = self.display_name_for(Src::Base);
             let base_tip = self.doc_identity_tooltip(Src::Base);
             ui.label(RichText::new(base_name).strong().color(Src::Base.tone(ui.visuals()))).on_hover_text(&base_tip);
             if let Some(chip) = self.doc_model_and_camera(Src::Base) {
                 ui.label(RichText::new(chip).small().color(tone::weak(ui.visuals()))).on_hover_text(&base_tip);
             }
-            if let Some(l) = self.firmware_badge(ui, &c, &c.layout_signature(), false) {
+            let sig = self.cached_base_signature(c);
+            if let Some(l) = self.firmware_badge(ui, c, &sig, false) {
                 *layout_out = Some(l);
             }
         } else {
@@ -833,13 +849,27 @@ impl App {
         }
     }
 
+    pub(crate) fn cached_base_signature(&self, c: &CamSet) -> String {
+        let ptr = c.sections.as_ptr() as usize;
+        let len = c.sections.len();
+        if let Some((p, l, ref sig)) = *self.base_sig_cache.borrow() {
+            if p == ptr && l == len {
+                return sig.clone();
+            }
+        }
+        let sig = c.layout_signature();
+        *self.base_sig_cache.borrow_mut() = Some((ptr, len, sig.clone()));
+        sig
+    }
+
     fn compare_slot_menu(&mut self, ui: &mut egui::Ui, src: Src, layout_out: &mut Option<String>) {
         let letter = src.letter();
         let helper = self.have_helper();
         let busy = self.camera_job.is_some();
         let has_src = self.doc_for(src).is_some();
-        let can_save = self.can_save_as_for(src);
-        let n_changes = self.doc_for(src).map(|d| d.changes().len()).unwrap_or(0);
+        let can_save = self.can_save_for(src);
+        let can_save_as = self.can_save_as_for(src);
+        let n_changes = self.doc_for(src).map(|d| d.changes_len()).unwrap_or(0);
         let n_unsaved = self.unsaved_for(src);
         let blocked = self.send_blocked_for(src);
         let mut recent = None;
@@ -870,7 +900,7 @@ impl App {
                 self.save_for(src, ui.ctx());
                 ui.close_menu();
             }
-            if ui.add_enabled(can_save, egui::Button::new("Save As…")).on_hover_text(save_as_tip).clicked() {
+            if ui.add_enabled(can_save_as, egui::Button::new("Save As…")).on_hover_text(save_as_tip).clicked() {
                 self.save_as_for(src, ui.ctx());
                 ui.close_menu();
             }
@@ -897,18 +927,18 @@ impl App {
         if let Some(p) = recent {
             if src == Src::A { self.open(p); } else { self.open_compare(p); }
         }
-        if let Some((name, chip, tip, edits, badge, layout_json, offer_edit_anyway, offer_edit_draft, draft_on)) = self.doc_for(src).map(|d| (
-            self.display_name_for(src),
-            self.doc_model_and_camera(src),
-            self.doc_identity_tooltip(src),
-            d.changes().len(),
-            d.edited.clone(),
-            (d.signature.clone(), d.unchecked_ok),
-            self.offers_edit_anyway(d),
-            self.offers_edit_draft(d),
-            !self.expert_unlock_edits() && self.draft_unlocked_for_doc(d),
-        )) {
-            ui.label(RichText::new(name).strong().color(src.tone(ui.visuals()))).on_hover_text(&tip);
+        let mut quick_save_clicked = false;
+        let mut edit_anyway_clicked = false;
+        let mut edit_draft_clicked = false;
+        if let Some(d) = self.doc_for(src) {
+            let name = self.display_name_for(src);
+            let chip = self.doc_model_and_camera(src);
+            let tip = self.doc_identity_tooltip(src);
+            let edits = d.changes_len();
+            let offer_edit_anyway = self.offers_edit_anyway(d);
+            let offer_edit_draft = self.offers_edit_draft(d);
+            let draft_on = !self.expert_unlock_edits() && self.draft_unlocked_for_doc(d);
+            ui.label(RichText::new(&name).strong().color(src.tone(ui.visuals()))).on_hover_text(&tip);
             if let Some(chip) = chip {
                 ui.label(RichText::new(chip).small().color(tone::weak(ui.visuals()))).on_hover_text(&tip);
             }
@@ -918,36 +948,45 @@ impl App {
             }
             if can_save {
                 let quick_tip = if self.can_quick_save_for(src) {
-                    format!("Save edits to {}", self.display_name_for(src))
+                    format!("Save edits to {name}")
                 } else {
                     format!("Save file {letter} (opens Save As… on first save to protect the original)")
                 };
                 if named(ui.small_button("Save"), &format!("Save {letter}")).on_hover_text(quick_tip).clicked() {
-                    self.save_for(src, ui.ctx());
+                    quick_save_clicked = true;
                 }
             }
-            if let Some(l) = self.firmware_badge(ui, &badge, &layout_json.0, layout_json.1) {
+            if let Some(l) = self.firmware_badge(ui, &d.edited, &d.signature, d.unchecked_ok) {
                 *layout_out = Some(l);
             }
             if offer_edit_anyway
                 && ui.small_button("Edit anyway…").on_hover_text(format!("Allow editing settings in file {letter} that keep their mapped shape")).clicked()
             {
-                self.unchecked_src = src;
-                self.show_unchecked = true;
+                edit_anyway_clicked = true;
             }
             if offer_edit_draft
                 && ui.small_button("Edit draft anyway…")
                     .on_hover_text(format!("Unlock draft definition settings in file {letter} for editing outside Expert mode"))
                     .clicked()
             {
-                self.draft_unlock_src = src;
-                self.show_draft_unlock = true;
+                edit_draft_clicked = true;
             } else if draft_on {
                 ui.label(RichText::new("⚠ draft: editing on").small().color(tone::caution(ui.visuals())))
                     .on_hover_text(format!("Draft settings unlocked for editing in file {letter}; unverified edits are flagged as not checked before saving or writing"));
             }
         } else {
             ui.label(RichText::new("none").color(tone::weak(ui.visuals())));
+        }
+        if quick_save_clicked {
+            self.save_for(src, ui.ctx());
+        }
+        if edit_anyway_clicked {
+            self.unchecked_src = src;
+            self.show_unchecked = true;
+        }
+        if edit_draft_clicked {
+            self.draft_unlock_src = src;
+            self.show_draft_unlock = true;
         }
     }
 }

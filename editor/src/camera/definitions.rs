@@ -36,7 +36,7 @@ impl App {
 
     /// Pick the definition for the open file again, from the definitions as now loaded (`Definitions::pick`, with
     /// the container block the file was read with). The sample keeps to the shipped ones.
-    fn repick(&mut self) {
+    pub(crate) fn repick(&mut self) {
         let Some(d) = &self.doc else {
             self.use_definition(Schema::default());
             return;

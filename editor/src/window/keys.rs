@@ -830,8 +830,19 @@ impl App {
         }
     }
 
-    /// Active slot targeted by Save / Save As shortcuts (focused Compare column's file when editable, else A or B).
+    /// Active slot targeted by Save shortcuts (focused Compare column's file when dirty or from camera, else A or B).
     fn save_target(&self) -> Option<Src> {
+        match self.mode {
+            Mode::Edit => self.can_save_for(Src::A).then_some(Src::A),
+            Mode::Compare => self.cols.get(self.cmp_col)
+                .map(|c| c.src)
+                .filter(|&s| s != Src::Base && self.can_save_for(s))
+                .or_else(|| [Src::A, Src::B].into_iter().find(|&s| self.can_save_for(s))),
+        }
+    }
+
+    /// Active slot targeted by Save As shortcuts (focused Compare column's editable/camera file, else A or B).
+    fn save_as_target(&self) -> Option<Src> {
         match self.mode {
             Mode::Edit => self.can_save_as_for(Src::A).then_some(Src::A),
             Mode::Compare => self.cols.get(self.cmp_col)
@@ -851,7 +862,7 @@ impl App {
         if pressed(&KEY_SAVE_ALL) {
             if ftp_active {
                 self.open_ftp_save_prompt();
-            } else if self.mode == Mode::Compare && (self.can_save_as_for(Src::A) || self.can_save_as_for(Src::B)) {
+            } else if self.mode == Mode::Compare && (self.can_save_for(Src::A) || self.can_save_for(Src::B)) {
                 self.save_all(ctx);
             } else if let Some(src) = self.save_target() {
                 self.save_for(src, ctx);
@@ -860,7 +871,7 @@ impl App {
         if pressed(&KEY_SAVE_AS) {
             if ftp_active {
                 self.open_ftp_save_prompt();
-            } else if let Some(src) = self.save_target() {
+            } else if let Some(src) = self.save_as_target() {
                 self.save_as_for(src, ctx);
             }
         }
@@ -870,8 +881,8 @@ impl App {
             } else if self.mode == Mode::Compare
                 && self.unsaved_for(Src::A) > 0
                 && self.unsaved_for(Src::B) > 0
-                && self.can_save_as_for(Src::A)
-                && self.can_save_as_for(Src::B)
+                && self.can_save_for(Src::A)
+                && self.can_save_for(Src::B)
             {
                 self.save_all(ctx);
             } else if let Some(src) = self.save_target() {

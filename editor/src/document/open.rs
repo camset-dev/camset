@@ -11,6 +11,8 @@ pub(crate) enum Source {
     Camera { link: String, read_at: String, camera_name: String, serial: String },
 }
 
+pub(crate) type ChangesCache = std::cell::RefCell<Option<(u64, std::rc::Rc<[(usize, u16)]>)>>;
+
 pub(crate) struct Doc {
     pub(crate) path: PathBuf,
     pub(crate) original: CamSet,
@@ -45,6 +47,8 @@ pub(crate) struct Doc {
     /// `original` is then the recovered file itself, so no record shows them as edits, yet they are saved nowhere: they
     /// count as unsaved (`unsaved`) until the file is saved or the camera's read-back takes its place. 0 otherwise.
     pub(crate) recovered: usize,
+    /// Cached changed `(section, id)` pairs keyed by `self.rev` so per-frame UI bars never rescan ~10k records.
+    pub(crate) changes_cache: ChangesCache,
 }
 
 /// A number for each file opened, never the same twice in a run.
@@ -139,6 +143,7 @@ impl Doc {
             rev: next_open(),
             saved: false,
             recovered: 0,
+            changes_cache: Default::default(),
         }
     }
     pub(crate) fn value(&self, section: usize, slot: Slot) -> Option<i64> {
@@ -151,8 +156,13 @@ impl Doc {
     pub(crate) fn baseline_value(&self, section: usize, slot: Slot) -> Option<i64> {
         self.baseline.sections.get(section)?.get(slot.0)?.get(slot.1)
     }
-    /// All (section, id) whose bytes differ from the opened file.
-    pub(crate) fn changes(&self) -> Vec<(usize, u16)> {
+    /// Shared slice of all `(section, id)` whose bytes differ from the opened file, cached per `self.rev`.
+    pub(crate) fn changes_rc(&self) -> std::rc::Rc<[(usize, u16)]> {
+        if let Some((rev, ref cached)) = *self.changes_cache.borrow() {
+            if rev == self.rev {
+                return std::rc::Rc::clone(cached);
+            }
+        }
         let mut out = Vec::new();
         for (si, (a, b)) in self.original.sections.iter().zip(&self.edited.sections).enumerate() {
             for (r, q) in a.records.iter().zip(&b.records) {
@@ -161,11 +171,21 @@ impl Doc {
                 }
             }
         }
-        out
+        let rc: std::rc::Rc<[(usize, u16)]> = std::rc::Rc::from(out);
+        *self.changes_cache.borrow_mut() = Some((self.rev, std::rc::Rc::clone(&rc)));
+        rc
+    }
+    /// Count of changed records from `original`, cached per `self.rev`.
+    pub(crate) fn changes_len(&self) -> usize {
+        self.changes_rc().len()
+    }
+    /// All (section, id) whose bytes differ from the opened file.
+    pub(crate) fn changes(&self) -> Vec<(usize, u16)> {
+        self.changes_rc().to_vec()
     }
     /// Edits not saved: the records that differ from `original`, and the recovered edits no record shows (`recovered`).
     pub(crate) fn unsaved(&self) -> usize {
-        self.changes().len() + self.recovered
+        self.changes_len() + self.recovered
     }
 }
 
@@ -261,7 +281,7 @@ impl App {
                 self.status += &note;
                 self.target = self.target.min(c.sections.len().saturating_sub(1));
                 self.fit_cols(c.sections.len());
-                self.doc = Some(Doc { path, original: c.clone(), baseline: c.clone(), edited: c, signature, source: Source::Disk, unchecked_ok: false, draft_ok: false, how: o.how, override_def: None, opened: next_open(), rev: next_open(), saved: false, recovered: 0 });
+                self.doc = Some(Doc { path, original: c.clone(), baseline: c.clone(), edited: c, signature, source: Source::Disk, unchecked_ok: false, draft_ok: false, how: o.how, override_def: None, opened: next_open(), rev: next_open(), saved: false, recovered: 0, changes_cache: Default::default() });
                 self.close_unlike_compare();
                 self.remember_session();
                 self.prompt_unlock_if_needed(Src::A);
@@ -327,7 +347,7 @@ impl App {
                 };
                 self.target = self.target.min(c.sections.len().saturating_sub(1));
                 self.fit_cols(c.sections.len());
-                self.doc = Some(Doc { path: PathBuf::from(label), original: c.clone(), baseline: c.clone(), edited: c, signature, unchecked_ok: false, draft_ok: false, how: o.how, override_def: None, source: Source::Sample, opened: next_open(), rev: next_open(), saved: false, recovered: 0 });
+                self.doc = Some(Doc { path: PathBuf::from(label), original: c.clone(), baseline: c.clone(), edited: c, signature, unchecked_ok: false, draft_ok: false, how: o.how, override_def: None, source: Source::Sample, opened: next_open(), rev: next_open(), saved: false, recovered: 0, changes_cache: Default::default() });
                 self.close_unlike_compare();
                 self.remember_session();
                 self.prompt_unlock_if_needed(Src::A);
@@ -668,14 +688,26 @@ impl App {
         })
     }
 
-    /// Whether Save As is offered for file A (the top bar's button, the File menu, Cmd/Ctrl+S).
+    /// Whether Save (in-place or first-save prompt) is offered for file A (`unsaved > 0`, or an unsaved camera read).
+    pub(crate) fn can_save(&self) -> bool {
+        self.can_save_for(Src::A)
+    }
+
+    pub(crate) fn can_save_for(&self, src: Src) -> bool {
+        self.doc_for(src).is_some_and(|d| {
+            (self.doc_editable(d) && d.unsaved() > 0)
+                || (matches!(d.source, Source::Camera { .. }) && d.edited.checksums_ok())
+        })
+    }
+
+    /// Whether Save As… is offered for file A (any editable open file, even with 0 edits, or a valid camera read).
     pub(crate) fn can_save_as(&self) -> bool {
         self.can_save_as_for(Src::A)
     }
 
     pub(crate) fn can_save_as_for(&self, src: Src) -> bool {
         self.doc_for(src).is_some_and(|d| {
-            (self.doc_editable(d) && d.unsaved() > 0)
+            self.doc_editable(d)
                 || (matches!(d.source, Source::Camera { .. }) && d.edited.checksums_ok())
         })
     }
@@ -683,7 +715,7 @@ impl App {
     /// Quick Save for `src`: saves in place if `src` already targets a saved working file, otherwise opens Save As
     /// so the original opened/camera file is never silently overwritten.
     pub(crate) fn save_for(&mut self, src: Src, ctx: &egui::Context) {
-        if src == Src::Base || !self.can_save_as_for(src) {
+        if src == Src::Base || !self.can_save_for(src) {
             return;
         }
         if !self.can_quick_save_for(src) {
@@ -711,10 +743,10 @@ impl App {
     pub(crate) fn save_all(&mut self, ctx: &egui::Context) {
         self.save_queue.clear();
         let dirty: Vec<Src> = [Src::A, Src::B].into_iter()
-            .filter(|&s| self.unsaved_for(s) > 0 && self.can_save_as_for(s))
+            .filter(|&s| self.unsaved_for(s) > 0 && self.can_save_for(s))
             .collect();
         let targets = if dirty.is_empty() {
-            [Src::A, Src::B].into_iter().filter(|&s| self.can_save_as_for(s)).collect()
+            [Src::A, Src::B].into_iter().filter(|&s| self.can_save_for(s)).collect()
         } else {
             dirty
         };
@@ -728,7 +760,7 @@ impl App {
     pub(crate) fn continue_save_queue(&mut self, ctx: &egui::Context) {
         while !self.dialog_open && self.pending.is_none() {
             let Some(src) = self.save_queue.pop_front() else { break };
-            if self.can_save_as_for(src) {
+            if self.can_save_for(src) {
                 self.save_for(src, ctx);
             }
         }
@@ -740,7 +772,7 @@ impl App {
     }
 
     pub(crate) fn save_as_for(&mut self, src: Src, ctx: &egui::Context) {
-        if src == Src::Base || self.doc_for(src).is_none() { return; }
+        if src == Src::Base || !self.can_save_as_for(src) { return; }
         self.review_src = src;
         self.review_in_place = false;
         let show_review = self.with_active_src(src, |app| {
@@ -832,7 +864,7 @@ impl App {
         // what was to follow a save (the guard's Save As…) follows only this one, and only if it succeeds
         let then = self.after_save.take();
         let Some(doc) = &self.doc else { return (false, None) };
-        // the rule Save As is offered by (`can_save_as`), checked here rather than left to whoever asks for the save
+        // the rules Save and Save As are offered by (`can_save` / `can_save_as`), checked here too
         let camera_copy = matches!(doc.source, Source::Camera { .. }) && doc.unsaved() == 0 && doc.edited.checksums_ok();
         if !self.editable() && !camera_copy {
             self.status = format!("Not saved: this file is view only, as {}", self.view_only_cause(false));
@@ -1059,14 +1091,15 @@ pub(crate) mod file_menu_tests {
         let doc = app.doc.as_mut().unwrap();
         doc.source = Source::Camera { link: "USB".into(), read_at: "20260101_000000".into(), camera_name: String::new(), serial: String::new() };
         assert_eq!(app.unsaved(), 0);
-        assert!(app.can_save_as(), "camera read should be savable without edits");
+        assert!(app.can_save() && app.can_save_as(), "camera read should be savable without edits");
         app.save_to(cam_copy.clone());
         assert!(app.status.starts_with("Refusing to overwrite the opened file"), "{}", app.status);
         let out = std::env::temp_dir().join(format!("cam_read_saved_{}.DAT", std::process::id()));
         let _ = std::fs::remove_file(&out);
         app.save_to(out.clone());
         assert!(out.is_file(), "saved new .DAT: {}", app.status);
-        assert!(!app.can_save_as(), "once saved as a disk file with no edits, nothing left to Save As");
+        assert!(!app.can_save(), "once saved as a disk file with no edits, Save is off");
+        assert!(app.can_save_as(), "Save As remains available to save another copy");
         let _ = std::fs::remove_file(&cam_copy);
         let _ = std::fs::remove_file(&out);
     }

@@ -4885,4 +4885,633 @@ mod menus_window_tests {
         assert_eq!(single_slot_iq_count, 5, "expected 5 single-slot IQ definitions");
         assert_eq!(af_canvas_bodies, 16, "expected all 16 definitions to resolve 2D AF frame pairs");
     }
+
+    #[test]
+    fn idle_views_reach_frame_quiescence_and_retain_layout_caches() {
+        use std::time::{Duration, Instant};
+
+        fn run_until_quiescent(w: &mut Window, app: &mut App, size: egui::Vec2, sim_time: &mut f64, max_passes: usize) -> (usize, egui::FullOutput) {
+            let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+            for pass in 1..=max_passes {
+                *sim_time += 1.0 / 30.0;
+                let input = egui::RawInput {
+                    screen_rect: Some(rect),
+                    time: Some(*sim_time),
+                    predicted_dt: 1.0 / 30.0,
+                    ..Default::default()
+                };
+                let out = w.ctx.run(input, |ctx| {
+                    app.update(ctx, &mut w.frame);
+                });
+                let is_quiescent = out.viewport_output.values().all(|v| v.repaint_delay == Duration::MAX);
+                if is_quiescent {
+                    return (pass, out);
+                }
+            }
+            *sim_time += 1.0 / 30.0;
+            let final_out = w.ctx.run(egui::RawInput {
+                screen_rect: Some(rect),
+                time: Some(*sim_time),
+                predicted_dt: 1.0 / 30.0,
+                ..Default::default()
+            }, |ctx| {
+                app.update(ctx, &mut w.frame);
+            });
+            let causes = w.ctx.repaint_causes();
+            let delays: Vec<_> = final_out.viewport_output.iter().map(|(id, v)| (*id, v.repaint_delay)).collect();
+            panic!("view did not reach Duration::MAX quiescence within {max_passes} passes: {delays:?}; causes={causes:?}");
+        }
+
+        let (mut app, dir, user) = sample_app("mv_idle_quiescence", None);
+        app.recovered.clear();
+        app.prefs.flat_list = false;
+        app.prefs.expert = false;
+        app.sync_expert_state();
+        app.toast = None;
+
+        let mut w = Window::new();
+        w.ctx.all_styles_mut(|s| s.animation_time = 0.0);
+        let size = egui::vec2(1280.0, 900.0);
+        let mut sim_time = 100.0_f64;
+
+        let _ = run_until_quiescent(&mut w, &mut app, size, &mut sim_time, 30);
+
+        // 1. Standard Edit pages reach frame quiescence quickly with zero spinning timers.
+        app.mode = Mode::Edit;
+        app.view = View::Main;
+        let _ = run_until_quiescent(&mut w, &mut app, size, &mut sim_time, 30);
+
+        app.view = View::All;
+        let _ = run_until_quiescent(&mut w, &mut app, size, &mut sim_time, 30);
+
+        app.view = View::Memories;
+        let _ = run_until_quiescent(&mut w, &mut app, size, &mut sim_time, 30);
+
+        app.select(Some(View::Tab("Shooting".into())), Some("Drive Mode".into()), None);
+        app.fold_all(false);
+        let _ = run_until_quiescent(&mut w, &mut app, size, &mut sim_time, 30);
+
+        app.select(Some(View::Tab("Focus".into())), Some("Focus Area".into()), None);
+        let _ = run_until_quiescent(&mut w, &mut app, size, &mut sim_time, 30);
+
+        let wb_s = app.schema.settings.iter()
+            .find(|s| s.row.as_slice() == ["White Balance"] && s.under_option.is_none())
+            .expect("White Balance setting")
+            .clone();
+        app.select(Some(View::Tab("Exposure/Color".into())), Some("White Balance".into()), Some((&wb_s.name, &wb_s.key)));
+        let _ = run_until_quiescent(&mut w, &mut app, size, &mut sim_time, 30);
+
+        // Verify cache pointer retention across consecutive idle frames on Edit tab.
+        let listed_before = app.menus_cache.borrow().listed.last().map(|(_, r)| std::rc::Rc::clone(r)).expect("listed cache");
+        let tabs_before = app.menus_cache.borrow().tab_groups.last().map(|(_, r)| std::rc::Rc::clone(r)).expect("tab_groups cache");
+        let doc_changes_before = app.doc.as_ref().unwrap().changes_rc();
+        let edit_lines_before = app.doc_edit_lines(app.doc.as_ref().unwrap());
+        let (passes_after_idle, _) = run_until_quiescent(&mut w, &mut app, size, &mut sim_time, 2);
+        assert_eq!(passes_after_idle, 1, "already-settled view must remain quiescent in 1 frame");
+        let listed_after = app.menus_cache.borrow().listed.last().map(|(_, r)| std::rc::Rc::clone(r)).unwrap();
+        let tabs_after = app.menus_cache.borrow().tab_groups.last().map(|(_, r)| std::rc::Rc::clone(r)).unwrap();
+        let doc_changes_after = app.doc.as_ref().unwrap().changes_rc();
+        let edit_lines_after = app.doc_edit_lines(app.doc.as_ref().unwrap());
+        assert!(std::rc::Rc::ptr_eq(&listed_before, &listed_after), "listed cache must stay Rc-identical across idle frames");
+        assert!(std::rc::Rc::ptr_eq(&tabs_before, &tabs_after), "tab_groups cache must stay Rc-identical across idle frames");
+        assert!(std::rc::Rc::ptr_eq(&doc_changes_before, &doc_changes_after), "Doc::changes cache must stay Rc-identical");
+        assert!(std::rc::Rc::ptr_eq(&edit_lines_before, &edit_lines_after), "doc_edit_lines cache must stay Rc-identical");
+
+        // 2. Compare (2-column Live vs M1 and mode-pinned Modes) reaches quiescence and retains rows_cache.
+        let b = app.doc.as_ref().unwrap().original.clone();
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
+        app.mode = Mode::Compare;
+        app.cols = vec![Col::a(0), Col::a(1)];
+        let _ = run_until_quiescent(&mut w, &mut app, size, &mut sim_time, 30);
+        let std_rows_before = app.compare_rows(app.compare_menu().as_deref(), &app.compare_key(), &app.search);
+        let (cmp_idle_passes, _) = run_until_quiescent(&mut w, &mut app, size, &mut sim_time, 2);
+        assert_eq!(cmp_idle_passes, 1, "settled Compare view must remain quiescent in 1 frame");
+        let std_rows_after = app.compare_rows(app.compare_menu().as_deref(), &app.compare_key(), &app.search);
+        assert!(std::rc::Rc::ptr_eq(&std_rows_before, &std_rows_after), "standard Compare rows_cache must be retained");
+
+        let menu_count = app.menus().len();
+        if menu_count >= 2 {
+            app.cols = (0..menu_count).map(|mi| Col::with_mode(Src::A, 0, Some(mi))).collect();
+            let _ = run_until_quiescent(&mut w, &mut app, size, &mut sim_time, 30);
+            let mode_rows_before = app.compare_rows(None, &app.compare_key(), &app.search);
+            let (mode_idle_passes, _) = run_until_quiescent(&mut w, &mut app, size, &mut sim_time, 2);
+            assert_eq!(mode_idle_passes, 1, "settled mode-pinned Compare view must remain quiescent in 1 frame");
+            let mode_rows_after = app.compare_rows(None, &app.compare_key(), &app.search);
+            assert!(std::rc::Rc::ptr_eq(&mode_rows_before, &mode_rows_after), "mode-pinned Compare rows must be retained in rows_cache");
+        }
+
+        // 3. Dirty recovery journal schedules bounded wakeups (~2s) rather than 0ms spinning, and returns to MAX once flushed.
+        app.mode = Mode::Edit;
+        app.select(Some(View::Tab("Exposure/Color".into())), Some("White Balance".into()), Some((&wb_s.name, &wb_s.key)));
+        let _ = run_until_quiescent(&mut w, &mut app, size, &mut sim_time, 30);
+        let wb_cur = app.doc.as_ref().unwrap().value(0, wb_s.slot());
+        let wb_alt = wb_s.values.iter().map(|(v, _)| *v).find(|v| Some(*v) != wb_cur && wb_s.offerable(*v)).expect("alt WB option");
+        assert!(app.apply(vec![Action::Set(0, wb_s.slot(), wb_alt)]).is_none());
+        app.toast = None;
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+        let mut dirty_delay = Duration::ZERO;
+        for _ in 0..4 {
+            sim_time += 1.0 / 30.0;
+            let dirty_out = w.ctx.run(egui::RawInput {
+                screen_rect: Some(rect),
+                time: Some(sim_time),
+                predicted_dt: 1.0 / 30.0,
+                ..Default::default()
+            }, |ctx| {
+                app.update(ctx, &mut w.frame);
+            });
+            dirty_delay = dirty_out.viewport_output.get(&egui::ViewportId::ROOT).unwrap().repaint_delay;
+            if !dirty_delay.is_zero() {
+                break;
+            }
+        }
+        assert!(
+            dirty_delay >= Duration::from_millis(500) && dirty_delay <= recovery::WAIT + Duration::from_millis(50),
+            "dirty journal timer must wait calmly (~2s), not spin at 0ms (got {dirty_delay:?})"
+        );
+        let _ = app.journal_at(Instant::now() + recovery::WAIT);
+        let (flushed_passes, _) = run_until_quiescent(&mut w, &mut app, size, &mut sim_time, 30);
+        assert!(flushed_passes <= 5, "flushing journal must restore quiescence quickly (got {flushed_passes} passes)");
+
+        // 4. Busy spinner widget throttles repaints cleanly (~80ms) instead of 0ms 144Hz spin-loop.
+        let spin_ctx = egui::Context::default();
+        let mut spin_delay = Duration::ZERO;
+        let mut spin_t = 10.0_f64;
+        for _ in 0..4 {
+            spin_t += 0.02;
+            let spin_out = spin_ctx.run(egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(200.0, 80.0))),
+                time: Some(spin_t),
+                predicted_dt: 0.02,
+                ..Default::default()
+            }, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let _ = crate::window::widgets::busy_spinner(ui);
+                });
+            });
+            spin_delay = spin_out.viewport_output.get(&egui::ViewportId::ROOT).unwrap().repaint_delay;
+        }
+        assert!(
+            spin_delay >= Duration::from_millis(50) && spin_delay <= Duration::from_millis(200),
+            "busy_spinner must throttle repaints between 50ms and 200ms (got {spin_delay:?})"
+        );
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn interval_shoot_func_rows_and_controls_do_not_overlap() {
+        let (mut app, dir, user) = sample_app("mv_interval_no_overlap", None);
+        app.recovered.clear();
+        app.prefs.flat_list = false;
+        app.prefs.expert = false;
+        app.sync_expert_state();
+        app.set_menu("Still");
+
+        // Turn Interval Shooting On so all rows and interactive SpinButtons render live.
+        if let Some(master) = app.schema.settings.iter().find(|s| {
+            s.row.first().is_some_and(|r| r == "Interval Shoot Func.")
+                && s.name.contains("Interval Shooting")
+                && s.values.iter().any(|(_, l)| l == "On")
+        }).cloned() {
+            let on_v = master.values.iter().find(|(_, l)| l == "On").unwrap().0;
+            let _ = app.apply(vec![Action::Set(0, master.slot(), on_v)]);
+        }
+
+        let (iv_t, iv_g, iv_fids) = app.schema.tabs.iter().find_map(|t| {
+            app.tab_groups(t).into_iter().filter(|(_, fam, _)| !*fam).find_map(|(g, _, rows)| {
+                let lines = app.view_lines(t, &g, &rows);
+                let fids: Vec<Vec<String>> = lines.iter().filter_map(|l| {
+                    let Line::Heading { label, path, at, .. } = l else { return None };
+                    (label == "Interval Shoot Func.").then(|| menu_rows::fold_id(path, at))
+                }).collect();
+                (!fids.is_empty()).then(|| (t.clone(), g, fids))
+            })
+        }).expect("Interval Shoot Func. heading");
+        app.select(Some(View::Tab(iv_t.clone())), Some(iv_g.clone()), None);
+        app.fold_all(true);
+        for fid in &iv_fids {
+            app.folded.remove(&App::fold_key(&iv_t, &iv_g, fid));
+        }
+
+        let mut w = Window::new();
+        let out = settle_check_clashes(&mut w, &mut app, egui::vec2(1280.0, 900.0), "Interval Shoot Func.");
+        let ClippedShapes { txts, .. } = walk_clipped_shapes(&out.shapes);
+
+        let find_txt = |prefix: &str| -> egui::Rect {
+            txts.iter()
+                .find(|t| t.text == prefix || t.text.starts_with(prefix))
+                .unwrap_or_else(|| panic!("missing text starting with {prefix:?}"))
+                .vis
+        };
+        let r_start = find_txt("Shooting Start Time");
+        let r_iv = find_txt("Shooting Interval");
+        let r_shots = find_txt("Number of Shots");
+        let r_footer = find_txt("Shooting Time:");
+
+        assert!(r_start.bottom() <= r_iv.top() + 0.5, "Start Time {r_start:?} overlaps Interval {r_iv:?}");
+        assert!(r_iv.bottom() <= r_shots.top() + 0.5, "Interval {r_iv:?} overlaps Number of Shots {r_shots:?}");
+        assert!(r_shots.bottom() <= r_footer.top() + 0.5, "Number of Shots {r_shots:?} overlaps Footer {r_footer:?}");
+
+        let spins: Vec<egui::Rect> = out.platform_output.accesskit_update.as_ref()
+            .map(|u| {
+                u.nodes.iter()
+                    .filter(|(_, n)| n.role() == Role::SpinButton)
+                    .filter_map(|(_, n)| n.bounds())
+                    .map(|b| egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32)))
+                    .filter(|r| r.top() >= r_start.top() - 12.0 && r.bottom() <= r_footer.top() + 4.0)
+                    .collect()
+            })
+            .unwrap_or_default();
+        assert!(spins.len() >= 3, "expected at least 3 SpinButtons inside Interval Shoot Func., got {spins:?}");
+
+        for s in &spins {
+            assert!(s.is_positive() && s.left().is_finite() && s.bottom() <= r_footer.top() + 0.5, "SpinButton {s:?} must sit above footer {r_footer:?}");
+            for lbl in [r_start, r_iv, r_shots, r_footer] {
+                assert!(!s.shrink(0.5).intersects(lbl.shrink(0.5)), "SpinButton {s:?} overlaps label {lbl:?}");
+            }
+        }
+        for i in 0..spins.len() {
+            for j in (i + 1)..spins.len() {
+                assert!(!spins[i].shrink(0.5).intersects(spins[j].shrink(0.5)), "SpinButtons overlap: {:?} vs {:?}", spins[i], spins[j]);
+            }
+        }
+        // Controls on each row must sit strictly to the right of its label and stay vertically aligned with it.
+        for (row_name, lbl_r) in [("Shooting Start Time", r_start), ("Shooting Interval", r_iv), ("Number of Shots", r_shots)] {
+            let row_spins: Vec<egui::Rect> = spins.iter().copied().filter(|s| (s.center().y - lbl_r.center().y).abs() <= 8.0).collect();
+            assert!(!row_spins.is_empty(), "{row_name}: expected SpinButton on row ({lbl_r:?}) among {spins:?}");
+            for rs in row_spins {
+                assert!(rs.left() >= lbl_r.right() - 0.5, "{row_name}: SpinButton {rs:?} overlaps label {lbl_r:?}");
+            }
+        }
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn focus_area_and_af_area_registration_align_across_split_grids_and_orientation_tables() {
+        let (mut app, dir, user) = sample_app("mv_focus_orientation_align", None);
+        app.recovered.clear();
+        app.prefs.flat_list = false;
+        app.prefs.expert = false;
+        app.sync_expert_state();
+        app.set_menu("Still");
+
+        // Ensure Switch V/H AF Area and AF Area Registration are active so both split grids and orientation tables render.
+        if let Some(sw) = app.schema.settings.iter().find(|s| crate::menu_rows::norm(&s.name) == "switchvhafarea" && kept_in(s, 0)).cloned() {
+            if let Some(&(alt_v, _)) = sw.values.iter().find(|(v, l)| sw.offerable(*v) && !l.trim().eq_ignore_ascii_case("off")) {
+                let _ = app.apply(vec![Action::Set(0, sw.slot(), alt_v)]);
+            }
+        }
+        let (_, _, focus_rows) = app.tab_groups("Focus").into_iter().find(|(g, _, _)| g == "Focus Area").expect("Focus Area group");
+        let lines = app.view_lines("Focus", "Focus Area", &focus_rows);
+        let fa_idx = lines.iter().find_map(|l| match l {
+            Line::Screen { index, .. } => Some(*index),
+            Line::Row { index, .. } if focus_rows[*index][0].row.first().map(String::as_str) == Some("Focus Area") => Some(*index),
+            _ => None,
+        }).expect("Focus Area row");
+        let af_reg_idx = focus_rows.iter().position(|r| r[0].row.as_slice() == ["AF Area Registration"]).expect("AF Area Registration row");
+        let fa_s = focus_rows[fa_idx][0].clone();
+        let af_reg_s = focus_rows[af_reg_idx][0].clone();
+        if let Some(&(on_v, _)) = af_reg_s.values.iter().find(|(_, l)| l == "On") {
+            let _ = app.apply(vec![Action::Set(0, af_reg_s.slot(), on_v)]);
+        }
+
+        let mut w = Window::new();
+        w.ctx.all_styles_mut(|s| s.animation_time = 0.0);
+        let tall_size = egui::vec2(2200.0, 2400.0);
+
+        let settle_split = |w: &mut Window, app: &mut App, s: &Setting, label_prefix: &str, val_str: &str| -> egui::Rect {
+            app.select(Some(View::Tab("Focus".into())), Some("Focus Area".into()), Some((&s.name, &s.key)));
+            app.focus = Focus::Items;
+            app.fold_all(false);
+            let out = settle_check_clashes(w, app, tall_size, label_prefix);
+            let sel_bg = w.ctx.style().visuals.selection.bg_fill;
+            let ClippedShapes { txts, rects, .. } = walk_clipped_shapes(&out.shapes);
+            let r1 = rects.iter().filter(|(_, r, f)| {
+                *f == sel_bg && txts.iter().any(|t| t.text.starts_with(label_prefix) && r.contains(t.vis.center()))
+            }).map(|(_, r, _)| *r).next().unwrap_or_else(|| panic!("missing Col-1 selection rect for {label_prefix}"));
+            let edited_val = format!("{EDIT_MARK} {val_str}");
+            let mut r2_cands: Vec<egui::Rect> = rects.iter().filter(|(_, r, f)| {
+                *f == sel_bg && r.left() > r1.right() && txts.iter().any(|t| (t.text == val_str || t.text == edited_val) && r.contains(t.vis.center()))
+            }).map(|(_, r, _)| *r).collect();
+            r2_cands.sort_by(|a, b| a.left().total_cmp(&b.left()));
+            let r2 = r2_cands.first().copied().unwrap_or_else(|| panic!("missing Col-2 selection rect for {label_prefix} ({val_str})"));
+            assert!((r1.center().y - r2.center().y).abs() <= 2.5, "{label_prefix}: center.y mismatch {r1:?} vs {r2:?}");
+            assert!(r2.left() >= r1.right() - 0.5, "{label_prefix}: Col 1/Col 2 horizontal overlap {r1:?} vs {r2:?}");
+            r2
+        };
+
+        let fa_val = app.row_value(&fa_s);
+        let fa_r2 = settle_split(&mut w, &mut app, &fa_s, "Focus Area", &fa_val);
+        let reg_val = app.row_value(&af_reg_s);
+        let reg_r2 = settle_split(&mut w, &mut app, &af_reg_s, "AF Area Registration", &reg_val);
+        assert!(
+            (fa_r2.left() - reg_r2.left()).abs() <= 1.5,
+            "cross-grid Col-2 X alignment mismatch: Focus Area={fa_r2:?}, AF Area Reg={reg_r2:?}"
+        );
+
+        // Verify 3-column orientation matrix ComboBox alignment under Horizontal / Vertical (Grip Up) / Vertical (Grip Down).
+        app.select(Some(View::Tab("Focus".into())), Some("Focus Area".into()), Some((&af_reg_s.name, &af_reg_s.key)));
+        app.fold_all(false);
+        let out = settle_check_clashes(&mut w, &mut app, tall_size, "Focus Area orientation tables");
+        let ClippedShapes { txts, .. } = walk_clipped_shapes(&out.shapes);
+        let hdr_h: Vec<egui::Rect> = txts.iter().filter(|t| t.text == "Horizontal").map(|t| t.vis).collect();
+        let hdr_u: Vec<egui::Rect> = txts.iter().filter(|t| t.text == "Vertical (Grip Up)").map(|t| t.vis).collect();
+        let hdr_d: Vec<egui::Rect> = txts.iter().filter(|t| t.text == "Vertical (Grip Down)").map(|t| t.vis).collect();
+        let mut triples: Vec<(egui::Rect, egui::Rect, egui::Rect)> = Vec::new();
+        for &h in &hdr_h {
+            if let (Some(&u), Some(&d)) = (
+                hdr_u.iter().find(|u| (u.center().y - h.center().y).abs() <= 1.5 && u.left() > h.right()),
+                hdr_d.iter().find(|d| (d.center().y - h.center().y).abs() <= 1.5 && d.left() > h.right()),
+            ) {
+                if u.right() < d.left() {
+                    triples.push((h, u, d));
+                }
+            }
+        }
+        assert!(!triples.is_empty(), "expected at least one complete 3-column orientation header: h={hdr_h:?} u={hdr_u:?} d={hdr_d:?}");
+
+        triples.sort_by(|a, b| a.0.top().total_cmp(&b.0.top()));
+        let combos: Vec<egui::Rect> = out.platform_output.accesskit_update.as_ref()
+            .map(|u| {
+                u.nodes.iter()
+                    .filter(|(_, n)| n.role() == Role::ComboBox)
+                    .filter_map(|(_, n)| n.bounds())
+                    .map(|b| egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32)))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut checked_rows = 0usize;
+        for (ti, (h, u, d)) in triples.iter().enumerate() {
+            let max_y = triples.iter()
+                .filter(|(nh, ..)| (nh.left() - h.left()).abs() <= 200.0 && nh.top() > h.bottom())
+                .map(|(nh, ..)| nh.top())
+                .fold(f32::INFINITY, f32::min);
+            let _ = ti;
+            let table_combos: Vec<egui::Rect> = combos.iter().copied()
+                .filter(|r| r.top() > h.bottom() && r.bottom() <= max_y && r.left() >= h.left() - 24.0 && r.right() <= d.right() + 180.0)
+                .collect();
+            let mut by_row: Vec<Vec<egui::Rect>> = Vec::new();
+            for c in table_combos {
+                if let Some(row) = by_row.iter_mut().find(|r| (r[0].center().y - c.center().y).abs() <= 4.0) {
+                    row.push(c);
+                } else {
+                    by_row.push(vec![c]);
+                }
+            }
+            for mut row in by_row.into_iter().filter(|r| r.len() == 3) {
+                row.sort_by(|a, b| a.left().total_cmp(&b.left()));
+                let cy = row[0].center().y;
+                for (ci, r) in row.iter().enumerate() {
+                    assert!((r.center().y - cy).abs() <= 1.0, "orientation row ComboBoxes misaligned vertically: {row:?}");
+                    if ci > 0 {
+                        assert!(row[ci - 1].right() <= r.left() + 0.5, "orientation ComboBoxes overlap horizontally: {row:?}");
+                    }
+                }
+                assert!((row[0].left() - h.left()).abs() <= 24.0, "col 0 ComboBox {:?} drifted from Horizontal header {h:?}", row[0]);
+                assert!((row[1].left() - u.left()).abs() <= 24.0, "col 1 ComboBox {:?} drifted from Grip Up header {u:?}", row[1]);
+                assert!((row[2].left() - d.left()).abs() <= 24.0, "col 2 ComboBox {:?} drifted from Grip Down header {d:?}", row[2]);
+                checked_rows += 1;
+            }
+        }
+        assert!(checked_rows >= 1, "expected >= 1 aligned 3-column ComboBox orientation row in Focus Area");
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn white_balance_fine_tune_grid_container_and_panel_bounds_stay_stable_across_coordinates() {
+        fn mesh_and_card_bounds(shapes: &[egui::epaint::ClippedShape]) -> (egui::Rect, egui::Rect) {
+            fn walk_meshes(s: &egui::Shape, clip: egui::Rect, meshes: &mut Vec<egui::Rect>, rects: &mut Vec<egui::Rect>) {
+                match s {
+                    egui::Shape::Mesh(m) => {
+                        let mut b = egui::Rect::NOTHING;
+                        for v in &m.vertices {
+                            b.extend_with(v.pos);
+                        }
+                        let b = b.intersect(clip);
+                        if (b.width() - 180.0).abs() <= 1.0 && (b.height() - 180.0).abs() <= 1.0 {
+                            meshes.push(b);
+                        }
+                    }
+                    egui::Shape::Rect(r) => {
+                        let vis = r.rect.intersect(clip);
+                        if vis.height() >= 200.0 && vis.width() >= 200.0 {
+                            rects.push(vis);
+                        }
+                    }
+                    egui::Shape::Vec(v) => {
+                        for child in v {
+                            walk_meshes(child, clip, meshes, rects);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let (mut meshes, mut rects) = (Vec::new(), Vec::new());
+            for cs in shapes {
+                walk_meshes(&cs.shape, cs.clip_rect, &mut meshes, &mut rects);
+            }
+            let mesh_rect = *meshes.first().expect("expected 180x180 WB Fine-Tune Grid mesh");
+            let card_rect = rects.into_iter()
+                .filter(|r| r.contains(mesh_rect.center()) && r.width() >= mesh_rect.width() && r.height() > mesh_rect.height() + 20.0)
+                .min_by(|a, b| a.area().total_cmp(&b.area()))
+                .expect("expected enclosing WB Fine-Tune Grid card Frame");
+            (mesh_rect, card_rect)
+        }
+
+        let (mut app, dir, user) = sample_app("mv_wb_grid_stability", None);
+        app.recovered.clear();
+        app.prefs.flat_list = false;
+        app.prefs.expert = false;
+        app.sync_expert_state();
+
+        let wb = app.schema.settings.iter()
+            .find(|s| s.row.as_slice() == ["White Balance"] && s.under_option.is_none() && s.values.iter().any(|(_, l)| l == "Custom 1"))
+            .expect("White Balance")
+            .clone();
+        app.select(Some(View::Tab("Exposure/Color".into())), Some("White Balance".into()), Some((&wb.name, &wb.key)));
+
+        let mut w = Window::new();
+        w.ctx.all_styles_mut(|s| s.animation_time = 0.0);
+        let size = egui::vec2(1280.0, 1600.0);
+
+        for (target, opt_name) in [(0usize, "Auto"), (1usize, "Custom 1")] {
+            app.target = target;
+            app.select(Some(View::Tab("Exposure/Color".into())), Some("White Balance".into()), Some((&wb.name, &wb.key)));
+            let opt_val = wb.values.iter().find(|(_, l)| l == opt_name).unwrap().0;
+            let _ = app.apply(vec![Action::Set(target, wb.slot(), opt_val)]);
+            app.undo.clear();
+            let beside = app.beside(&wb);
+            let ab_sub = beside.iter().find_map(|(s, o)| {
+                (o == opt_name && crate::pages::detail::wb_fine_tune_axis(&s.name) == Some("A-B")).then(|| s.clone())
+            });
+            let gm_sub = beside.iter().find_map(|(s, o)| {
+                (o == opt_name && crate::pages::detail::wb_fine_tune_axis(&s.name) == Some("G-M")).then(|| s.clone())
+            }).expect("WB G-M sub setting");
+
+            let ab_range = ab_sub.as_ref().and_then(|s| app.edit_range_in(target, s).or(s.range));
+            let gm_range = app.edit_range_in(target, &gm_sub).or(gm_sub.range).expect("GM range");
+            let mid = |(lo, hi): (i64, i64)| (lo + hi) / 2;
+            let probes = [
+                (ab_range.map(mid), mid(gm_range)),
+                (ab_range.map(|(_, hi)| hi), gm_range.1),
+                (ab_range.map(|(lo, _)| lo + ab_sub.as_ref().and_then(|s| s.step).unwrap_or(1)), gm_range.0 + gm_sub.step.unwrap_or(1)),
+            ];
+
+            let mut base_panel: Option<egui::Rect> = None;
+            let mut base_mesh: Option<egui::Rect> = None;
+            let mut base_card: Option<egui::Rect> = None;
+
+            for (ab_v, gm_v) in probes {
+                let mut acts = vec![Action::Set(target, gm_sub.slot(), gm_v)];
+                if let (Some(ab), Some(v)) = (&ab_sub, ab_v) {
+                    acts.push(Action::Set(target, ab.slot(), v));
+                }
+                let _ = app.apply(acts);
+                let out = settle_check_clashes(&mut w, &mut app, size, &format!("WB {opt_name} ({ab_v:?}, {gm_v})"));
+                let panel_rect = w.ctx
+                    .data_mut(|d| d.get_persisted::<egui::containers::panel::PanelState>(egui::Id::new("detail")))
+                    .expect("Detail PanelState")
+                    .rect;
+                let (mesh_rect, card_rect) = mesh_and_card_bounds(&out.shapes);
+
+                if let (Some(bp), Some(bm), Some(bc)) = (base_panel, base_mesh, base_card) {
+                    assert!((panel_rect.width() - bp.width()).abs() <= 0.1, "{opt_name}: Detail panel width shifted: {panel_rect:?} vs {bp:?}");
+                    assert!((mesh_rect.min - bm.min).length() <= 0.1 && (mesh_rect.size() - bm.size()).length() <= 0.1, "{opt_name}: WB pad mesh shifted: {mesh_rect:?} vs {bm:?}");
+                    assert!((card_rect.width() - bc.width()).abs() <= 0.1 && (card_rect.height() - bc.height()).abs() <= 0.1, "{opt_name}: WB card container resized: {card_rect:?} vs {bc:?}");
+                } else {
+                    base_panel = Some(panel_rect);
+                    base_mesh = Some(mesh_rect);
+                    base_card = Some(card_rect);
+                }
+
+                // Coordinate readout and "Pos. Reset" button must never collide.
+                let ClippedShapes { txts, .. } = walk_clipped_shapes(&out.shapes);
+                let title_prefix = format!("For {opt_name}: White Balance");
+                let title_y = txts.iter()
+                    .find(|t| card_rect.contains(t.vis.center()) && t.text.starts_with(&title_prefix))
+                    .expect("WB card title")
+                    .vis.bottom();
+                let reset_r = txts.iter()
+                    .find(|t| t.text == "Pos. Reset" && card_rect.contains(t.vis.center()))
+                    .expect("Pos. Reset button text")
+                    .vis;
+                let coord_r = txts.iter()
+                    .find(|t| {
+                        card_rect.contains(t.vis.center())
+                            && t.vis.top() >= title_y - 2.0
+                            && t.vis.bottom() <= mesh_rect.top()
+                            && t.text != "Pos. Reset"
+                            && t.text != "G"
+                            && (t.vis.center().y - reset_r.center().y).abs() <= 8.0
+                    })
+                    .expect("WB coordinate readout text")
+                    .vis;
+                assert!(
+                    coord_r.right() <= reset_r.left() + 0.5 && !coord_r.shrink(0.5).intersects(reset_r.shrink(0.5)),
+                    "{opt_name}: coordinate readout {coord_r:?} overlaps Pos. Reset {reset_r:?}"
+                );
+            }
+        }
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn compare_move_b_to_a_adopts_definition_and_enables_save_as_without_edits() {
+        let (mut app, dir, user) = sample_app("mv_move_b_save_as", None);
+        assert_eq!(app.schema.model, "ILCE-1M2");
+
+        // Close File A after an unrelated camera was loaded, then open a non-sample ILCE-7M5 disk file as File B.
+        app.close_a_now();
+        let raw_7m5 = include_bytes!("../../definitions/ILCE-7M5_fw2.00.DAT");
+        let mut c7 = app.defs.open(raw_7m5, false).expect("parse 7M5 sample").set;
+        let f7 = c7.format().clone();
+        let (a, b) = (f7.saved.at.at(c7.header.len()).unwrap(), f7.saved.to.at(c7.header.len()).unwrap());
+        let last = (a..b).rev().find(|&k| c7.header[k] != 0).expect("7M5 sample save time");
+        c7.header[last] = if c7.header[last].is_ascii_digit() { b'0' + (c7.header[last] - b'0' + 1) % 10 } else { b'0' };
+        let b_bytes = c7.to_bytes();
+        let p_b = dir.join("B_7M5.DAT");
+        std::fs::write(&p_b, &b_bytes).unwrap();
+        app.open_compare_now(p_b).unwrap();
+        assert_eq!(app.schema.model, "ILCE-7M5", "opening File B with File A closed must adopt File B's definition");
+        assert!(!app.can_save_for(Src::B));
+        assert!(app.can_save_as_for(Src::B));
+
+        // Move B → A and switch to Edit mode with 0 edits.
+        assert!(app.swap_a_b());
+        app.mode = Mode::Edit;
+        assert_eq!(app.schema.model, "ILCE-7M5");
+        assert!(app.editable());
+        assert!(!app.is_sample_doc());
+        assert!(!app.can_save());
+        assert!(app.can_save_as());
+
+        // Toolbar "Save" is disabled at 0 edits, while File > Save As… is enabled and Save As works.
+        let mut w = Window::new();
+        let run_sized = |w: &mut Window, app: &mut App, events: Vec<egui::Event>| -> egui::FullOutput {
+            let raw = |evs| egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 900.0))),
+                events: evs,
+                ..Default::default()
+            };
+            let _ = w.ctx.run(raw(events), |ctx| app.update(ctx, &mut w.frame));
+            w.ctx.run(raw(vec![]), |ctx| app.update(ctx, &mut w.frame))
+        };
+        let out0 = run_sized(&mut w, &mut app, vec![]);
+        let find_btn = |out: &egui::FullOutput, label: &str| {
+            out.platform_output.accesskit_update.as_ref().and_then(|u| {
+                u.nodes.iter().find(|(_, n)| {
+                    n.role() == Role::Button && n.label().is_some_and(|l| l == label)
+                }).map(|(id, n)| (*id, n.is_disabled()))
+            })
+        };
+        let (file_btn_id, file_btn_disabled) = find_btn(&out0, "File ⏷").expect("File menu button");
+        assert!(!file_btn_disabled);
+        let (_, save_btn_disabled) = find_btn(&out0, "Save").expect("toolbar Save button");
+        assert!(save_btn_disabled, "toolbar Save must be disabled when clean disk file has 0 edits");
+
+        let out_menu = run_sized(
+            &mut w,
+            &mut app,
+            vec![egui::Event::AccessKitActionRequest(ActionRequest { action: Ak::Click, target: file_btn_id, data: None })],
+        );
+        let save_menu_disabled = out_menu.platform_output.accesskit_update.as_ref()
+            .and_then(|u| {
+                u.nodes.iter().find(|(_, n)| {
+                    n.role() == Role::Button && n.label().is_some_and(|l| l == "Save" || l.starts_with("Save ")) && !n.label().is_some_and(|l| l.starts_with("Save As"))
+                })
+            })
+            .is_some_and(|(_, n)| n.is_disabled());
+        let save_as_node = find_btn(&out_menu, "Save As…");
+        assert!(save_menu_disabled, "File > Save must remain disabled when 0 edits exist");
+        assert_eq!(save_as_node.map(|(_, d)| d), Some(false), "File > Save As… must be enabled even with 0 edits");
+
+        // Close File ⏷ menu, then verify KEY_SAVE_AS triggers Save As… at 0 edits.
+        let _ = run_sized(&mut w, &mut app, vec![egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        app.dialog_open = true;
+        let _ = run_sized(&mut w, &mut app, vec![egui::Event::Key {
+            key: KEY_SAVE_AS.logical_key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: KEY_SAVE_AS.modifiers,
+        }]);
+        assert_eq!(app.status, "A file dialog is already open", "KEY_SAVE_AS must invoke Save As dialog at 0 edits");
+        app.dialog_open = false;
+
+        let copy_path = dir.join("CAMSET02.DAT");
+        app.save_to(copy_path.clone());
+        assert_eq!(std::fs::read(&copy_path).unwrap(), b_bytes);
+
+        done(&dir, &user);
+    }
 }

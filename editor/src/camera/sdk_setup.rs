@@ -938,6 +938,10 @@ pub(crate) struct SdkSetupState {
     pub(crate) building: Option<Arc<Mutex<SdkBuildProgress>>>,
     pub(crate) last_outcome: Option<SdkBuildOutcome>,
     pub(crate) last_log: String,
+    /// Cached `(checked_at, sdk_ready, probe_outdated)` to avoid inspecting `libCr_Core` and 13 source files every frame.
+    pub(crate) fs_cache: Option<(Instant, bool, bool)>,
+    /// Incrementally mirrored build log buffer `(len, text)` during an active build.
+    pub(crate) live_log_cache: (usize, String),
 }
 
 impl SdkSetupState {
@@ -1904,6 +1908,7 @@ impl App {
     /// Open the in-app Sony SDK setup window and trigger an initial build-tools check if needed.
     pub(crate) fn open_sdk_setup(&mut self) {
         self.show_sdk_setup = true;
+        self.sdk_setup.fs_cache = None;
         if self.sdk_setup.tools.is_none() && self.sdk_setup.checking_tools.is_none() {
             self.start_sdk_tool_check();
         }
@@ -1915,11 +1920,15 @@ impl App {
         }
         let slot: Arc<Mutex<Option<SdkToolStatus>>> = Arc::new(Mutex::new(None));
         let out = slot.clone();
+        let wake_ctx = self.egui_ctx.clone();
         self.sdk_setup.checking_tools = Some(slot);
         std::thread::spawn(move || {
             let status = check_build_tools();
             if let Ok(mut g) = out.lock() {
                 *g = Some(status);
+            }
+            if let Some(ctx) = wake_ctx {
+                ctx.request_repaint();
             }
         });
     }
@@ -1930,6 +1939,8 @@ impl App {
         }
         self.sdk_setup.last_outcome = None;
         self.sdk_setup.last_log.clear();
+        self.sdk_setup.live_log_cache = (0, String::new());
+        self.sdk_setup.fs_cache = None;
         let prog = Arc::new(Mutex::new(SdkBuildProgress {
             stage: "Starting setup…".into(),
             log: String::new(),
@@ -1939,11 +1950,15 @@ impl App {
         }));
         let worker = prog.clone();
         let config_dir = camset_editor::schema::config_dir();
+        let wake_ctx = self.egui_ctx.clone();
         self.sdk_setup.building = Some(prog);
         std::thread::spawn(move || {
             let outcome = run_sdk_build_sync(&config_dir, source, &worker);
             if let Ok(mut p) = worker.lock() {
                 p.done = Some(outcome);
+            }
+            if let Some(ctx) = wake_ctx {
+                ctx.request_repaint();
             }
         });
     }
@@ -1962,6 +1977,9 @@ impl App {
             if let Some((outcome, log)) = finished {
                 self.sdk_setup.building = None;
                 self.sdk_setup.last_log = log;
+                self.sdk_setup.live_log_cache = (0, String::new());
+                self.sdk_setup.fs_cache = None;
+                *self.link_fs_cache.borrow_mut() = None;
                 if let SdkBuildOutcome::Ok { ref probe_path, .. } = outcome {
                     self.helper_seen.set(None);
                     let mut save = false;
@@ -1999,12 +2017,35 @@ impl App {
 
         let want_os = host_sdk_os().unwrap_or("OS");
         let building_snap = self.sdk_setup.building.as_ref().and_then(|b| {
-            b.lock().ok().map(|p| (p.stage.clone(), p.log.clone(), p.started.elapsed().as_secs(), p.cancel.load(std::sync::atomic::Ordering::Relaxed)))
+            b.lock().ok().map(|p| {
+                if p.log.len() != self.sdk_setup.live_log_cache.0 {
+                    self.sdk_setup.live_log_cache = (p.log.len(), p.log.clone());
+                }
+                (p.stage.clone(), p.started.elapsed().as_secs(), p.cancel.load(std::sync::atomic::Ordering::Relaxed))
+            })
         });
         let checking = self.sdk_setup.checking_tools.is_some();
         let tools = self.sdk_setup.tools.clone();
         let tools_ready = tools.as_ref().is_some_and(|t| t.ready);
-        let sdk_cached = if cfg!(test) { false } else { managed_sdk_ready(&camset_editor::schema::config_dir()) };
+        let (sdk_cached, probe_outdated) = if cfg!(test) {
+            (false, false)
+        } else if let Some((at, ready, outdated)) = self.sdk_setup.fs_cache {
+            if at.elapsed() < Duration::from_secs(2) {
+                (ready, outdated)
+            } else {
+                let cfg_dir = camset_editor::schema::config_dir();
+                let ready = managed_sdk_ready(&cfg_dir);
+                let outdated = ready && managed_probe_outdated(&cfg_dir);
+                self.sdk_setup.fs_cache = Some((Instant::now(), ready, outdated));
+                (ready, outdated)
+            }
+        } else {
+            let cfg_dir = camset_editor::schema::config_dir();
+            let ready = managed_sdk_ready(&cfg_dir);
+            let outdated = ready && managed_probe_outdated(&cfg_dir);
+            self.sdk_setup.fs_cache = Some((Instant::now(), ready, outdated));
+            (ready, outdated)
+        };
         let managed_root = shown_path(&managed_camera_link_dir(&camset_editor::schema::config_dir()));
 
         egui::Window::new("Set up camera link").open(&mut shown).resizable(true).default_width(580.0).show(ctx, |ui| {
@@ -2021,7 +2062,7 @@ impl App {
                         recheck = true;
                     }
                     if checking {
-                        ui.spinner();
+                        busy_spinner(ui);
                         ui.label(RichText::new("Checking CMake and C++ compiler…").small().color(tone::weak(ui.visuals())));
                     }
                 });
@@ -2073,7 +2114,7 @@ impl App {
 
             Self::settings_card(ui, "3. Build camset_probe", |ui| {
                 ui.label(RichText::new(format!("Builds into: {managed_root}")).small().color(tone::weak(ui.visuals())));
-                if !cfg!(test) && sdk_cached && managed_probe_outdated(&camset_editor::schema::config_dir()) {
+                if probe_outdated {
                     ui.add_space(4.0);
                     ui.add(egui::Label::new(
                         RichText::new("⚠ This version of Camset Editor includes an updated camera link helper. Click 'Rebuild with installed SDK' to update it.")
@@ -2111,10 +2152,10 @@ impl App {
                     }
                 });
 
-                if let Some((stage, _, secs, cancelling)) = &building_snap {
+                if let Some((stage, secs, cancelling)) = &building_snap {
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        ui.spinner();
+                        busy_spinner(ui);
                         ui.label(RichText::new(format!("{stage} ({secs} s)")).strong());
                         if !*cancelling && ui.small_button("Cancel").clicked() {
                             cancel_build = true;
@@ -2162,10 +2203,11 @@ impl App {
                     }
                 }
 
-                let log_text = building_snap
-                    .as_ref()
-                    .map(|(_, l, _, _)| l.as_str())
-                    .unwrap_or(self.sdk_setup.last_log.as_str());
+                let log_text = if building_snap.is_some() {
+                    self.sdk_setup.live_log_cache.1.as_str()
+                } else {
+                    self.sdk_setup.last_log.as_str()
+                };
                 if !log_text.trim().is_empty() {
                     ui.add_space(6.0);
                     let open_by_default = matches!(self.sdk_setup.last_outcome, Some(SdkBuildOutcome::Err(_)));

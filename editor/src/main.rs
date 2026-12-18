@@ -495,6 +495,79 @@ enum WindowSave {
     Hold { frames: u8, size: Option<[f32; 2]>, pos: Option<[f32; 2]> },
 }
 
+pub(crate) type SchemaMapKey = (u64, usize);
+pub(crate) type OptionTabMap = (SchemaMapKey, std::collections::HashMap<String, (usize, String)>);
+pub(crate) type ApartIndexCache = (SchemaMapKey, std::collections::HashMap<String, (usize, usize)>);
+pub(crate) type SlotIndexCache = (SchemaMapKey, std::collections::HashMap<Slot, Vec<usize>>);
+pub(crate) type RecMediaIqCache = ((u64, usize, usize, bool), Option<usize>);
+pub(crate) type OptionCatsLast = (
+    SchemaMapKey,
+    Vec<String>,
+    Vec<(i64, String)>,
+    Vec<(usize, String, String)>,
+    Vec<(String, Vec<usize>)>,
+);
+pub(crate) type DocEditLinesKey = (u64, usize, u64, u64, usize, usize, (bool, bool, bool));
+pub(crate) type DocEditLinesCache = (DocEditLinesKey, std::rc::Rc<Vec<EditLine>>);
+pub(crate) type EditEntriesKey = (
+    u64,
+    usize,
+    Option<(u64, u64)>,
+    usize,
+    Option<String>,
+    String,
+    bool,
+    (bool, bool, bool, bool, bool),
+    Vec<i64>,
+);
+pub(crate) type EditEntriesCache = (EditEntriesKey, Vec<BarEntry>);
+pub(crate) type SearchHitsLenKey = (
+    u64,
+    usize,
+    Option<(u64, u64)>,
+    usize,
+    Option<String>,
+    String,
+    Option<String>,
+    (bool, bool, bool),
+    Vec<i64>,
+);
+pub(crate) type SearchHitsLenCache = (SearchHitsLenKey, usize);
+pub(crate) type CompareSidebarKey = (
+    u64,
+    usize,
+    Option<(u64, u64)>,
+    Option<(u64, u64)>,
+    Option<String>,
+    Vec<Col>,
+    Option<String>,
+    String,
+    (bool, bool, bool, bool),
+    Vec<i64>,
+);
+pub(crate) type CompareSidebarCache = (CompareSidebarKey, Option<Vec<usize>>, Vec<BarEntry>);
+#[derive(Clone, PartialEq)]
+pub(crate) struct MatrixMetricsKey {
+    pub(crate) schema_gen: u64,
+    pub(crate) settings_len: usize,
+    pub(crate) rows_ptr: usize,
+    pub(crate) rows_len: usize,
+    pub(crate) doc_a: Option<(u64, u64)>,
+    pub(crate) doc_b: Option<(u64, u64)>,
+    pub(crate) base_sig: Option<String>,
+    pub(crate) cols: Vec<Col>,
+    pub(crate) cmp_menu: Option<String>,
+    pub(crate) search: String,
+    pub(crate) diff_filter: DiffFilter,
+    pub(crate) three_filter: ThreeFilter,
+    pub(crate) flags: (bool, bool, bool, bool),
+    pub(crate) cmp_kept: Option<(String, String)>,
+    pub(crate) body_size_bits: u32,
+    pub(crate) applied_font: String,
+    pub(crate) files_key: Vec<i64>,
+}
+pub(crate) type MatrixMetricsCache = (MatrixMetricsKey, Vec<RowInfo>, Vec<usize>, f32);
+
 struct App {
     /// The camera definition the open file is read with (`Schema::default()`, no definition, before one is picked).
     schema: Schema,
@@ -506,6 +579,16 @@ struct App {
     prefs: Prefs,
     /// Font slug last loaded into `egui::Context::set_fonts` so runtime changes apply cleanly once.
     applied_font: String,
+    /// Visual theme, density, and zoom bits last applied to `egui::Context` so idle frames avoid re-cloning `Style`.
+    applied_style: Option<(tone::ThemeId, u8, u32)>,
+    /// Desktop UI context captured on frame 1 so background worker threads can wake the window immediately on completion.
+    egui_ctx: Option<egui::Context>,
+    /// Cached link filesystem snapshot (`creds_note`, managed probe status, outdated check) to avoid per-frame disk I/O.
+    link_fs_cache: std::cell::RefCell<Option<camera::connect::LinkFsCache>>,
+    /// Cached `runs/` proof-viewer discovery result `(checked_at, camera_key, value)`.
+    proof_viewer_cache: std::cell::RefCell<Option<(std::time::Instant, String, Option<ProofViewer>)>>,
+    /// Cached Base `CamSet` layout signature `(sections_ptr, sections_len, sig)`.
+    base_sig_cache: std::cell::RefCell<Option<(usize, usize, String)>>,
     show_settings: bool,
     settings_tab: SettingsTab,
     /// Pending inline confirmation in Settings > Appearance > Reset to defaults.
@@ -818,6 +901,23 @@ struct App {
     /// Each setting's index among the definition's settings by its key (`App::index_of_key`), made once per definition
     /// (its generation).
     key_index: std::cell::RefCell<Option<(u64, std::collections::HashMap<String, usize>)>>,
+    /// Categorized option picker lowercase label -> `(setting_idx, tab)` map, plus last result cache.
+    option_tab_cache: std::cell::RefCell<Option<OptionTabMap>>,
+    option_cats_last: std::cell::RefCell<Option<OptionCatsLast>>,
+    /// Index from family owner key -> `(switch_setting_idx, keeps_apart_idx)` for O(1) `App::switch_of`.
+    apart_index: std::cell::RefCell<Option<ApartIndexCache>>,
+    /// Index from `(id, index)` slot -> setting indices for O(1) slot lookups.
+    slot_index: std::cell::RefCell<Option<SlotIndexCache>>,
+    /// Cached `edit_lines(&doc.original, &doc.edited)` for the active file state.
+    edit_lines_cache: std::cell::RefCell<Option<DocEditLinesCache>>,
+    /// Cached Edit sidebar menu entries and search match count.
+    edit_entries_cache: std::cell::RefCell<Option<EditEntriesCache>>,
+    search_hits_len_cache: std::cell::RefCell<Option<SearchHitsLenCache>>,
+    /// Cached Compare sidebar differences and entries, and matrix row info / column width metrics.
+    compare_sidebar_cache: std::cell::RefCell<Option<CompareSidebarCache>>,
+    matrix_metrics_cache: std::cell::RefCell<Option<MatrixMetricsCache>>,
+    /// Cached IQ Recording Media setting key `(schema_gen, settings_len, target, expert_hidden)`.
+    rec_media_iq_cache: std::cell::RefCell<Option<RecMediaIqCache>>,
     fields_cache: std::cell::RefCell<Option<FieldsEntry>>,
     /// The number of edited values the camera may not take (`acceptance_issues`), for a state of the file and a
     /// definition: the page asks for it every few seconds.
@@ -836,6 +936,7 @@ struct App {
     /// for a while (`toast`, with when it came).
     status_log: Vec<(String, String)>,
     status_seen: String,
+    status_tone: status::StatusTone,
     show_log: bool,
     toast: Option<(String, std::time::Instant)>,
     /// The journal of the open file's unsaved edits (`recovery`), kept while they are not saved.
@@ -890,6 +991,11 @@ impl App {
             def_replace: None,
             prefs,
             applied_font: String::new(),
+            applied_style: None,
+            egui_ctx: None,
+            link_fs_cache: Default::default(),
+            proof_viewer_cache: Default::default(),
+            base_sig_cache: Default::default(),
             show_settings: false,
             settings_tab: SettingsTab::Appearance,
             settings_reset_ask: None,
@@ -1067,6 +1173,16 @@ impl App {
             records_cache: Default::default(),
             setting_index: Default::default(),
             key_index: Default::default(),
+            option_tab_cache: Default::default(),
+            option_cats_last: Default::default(),
+            apart_index: Default::default(),
+            slot_index: Default::default(),
+            edit_lines_cache: Default::default(),
+            edit_entries_cache: Default::default(),
+            search_hits_len_cache: Default::default(),
+            compare_sidebar_cache: Default::default(),
+            matrix_metrics_cache: Default::default(),
+            rec_media_iq_cache: Default::default(),
             fields_cache: Default::default(),
             issues_count: Default::default(),
             issues_count_b: Default::default(),
@@ -1076,6 +1192,7 @@ impl App {
             foreign_noted: None,
             status_log: Vec::new(),
             status_seen: String::new(),
+            status_tone: status::StatusTone::Neutral,
             show_log: false,
             toast: None,
             journal: recovery::Journal::new(Self::recovery_dir()),
@@ -1337,9 +1454,50 @@ impl App {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if self.egui_ctx.is_none() {
+            self.egui_ctx = Some(ctx.clone());
+        }
+        let want_font = self.prefs.font();
+        if self.applied_font != want_font {
+            self.applied_font = want_font.to_owned();
+            configure_fonts_for(ctx, want_font);
+        }
         // as the computer is set (dark until it says) when Theme is "system"
         let theme = self.prefs.resolved_theme(ctx.system_theme() == Some(egui::Theme::Light));
-        ctx.set_visuals(tone::visuals_for(theme));
+        let clean_zoom = self.prefs.clean_zoom();
+        let want_style = (theme, self.prefs.density, clean_zoom.to_bits());
+        if self.applied_style != Some(want_style) {
+            ctx.set_visuals(tone::visuals_for(theme));
+            ctx.style_mut(|style| {
+                match self.prefs.density {
+                    0 => {
+                        style.spacing.item_spacing = egui::vec2(6.0, 3.0);
+                        style.spacing.button_padding = egui::vec2(5.0, 2.0);
+                    }
+                    1 => {
+                        style.spacing.item_spacing = egui::vec2(8.0, 6.0);
+                        style.spacing.button_padding = egui::vec2(7.0, 4.0);
+                    }
+                    _ => {
+                        style.spacing.item_spacing = egui::vec2(10.0, 9.0);
+                        style.spacing.button_padding = egui::vec2(9.0, 6.0);
+                    }
+                }
+                style.text_styles = [
+                    (TextStyle::Small, FontId::new(12.0, FontFamily::Proportional)),
+                    (TextStyle::Body, FontId::new(14.0, FontFamily::Proportional)),
+                    (TextStyle::Button, FontId::new(14.0, FontFamily::Proportional)),
+                    (TextStyle::Monospace, FontId::new(13.0, FontFamily::Monospace)),
+                    (TextStyle::Heading, FontId::new(19.0, FontFamily::Proportional)),
+                ]
+                .into();
+            });
+            if self.applied_style.is_none() {
+                ctx.options_mut(|o| o.zoom_with_keyboard = false);
+            }
+            ctx.set_zoom_factor(clean_zoom);
+            self.applied_style = Some(want_style);
+        }
         // the page an option's link asked for, the frame before
         let page = self.open_page.take();
         if let Some(key) = page {
@@ -1385,40 +1543,6 @@ impl eframe::App for App {
             }
         }
 
-        let want_font = self.prefs.font();
-        if self.applied_font != want_font {
-            self.applied_font = want_font.to_owned();
-            configure_fonts_for(ctx, want_font);
-        }
-
-        ctx.style_mut(|style| {
-            match self.prefs.density {
-                0 => {
-                    style.spacing.item_spacing = egui::vec2(6.0, 3.0);
-                    style.spacing.button_padding = egui::vec2(5.0, 2.0);
-                }
-                1 => {
-                    style.spacing.item_spacing = egui::vec2(8.0, 6.0);
-                    style.spacing.button_padding = egui::vec2(7.0, 4.0);
-                }
-                _ => {
-                    style.spacing.item_spacing = egui::vec2(10.0, 9.0);
-                    style.spacing.button_padding = egui::vec2(9.0, 6.0);
-                }
-            }
-            style.text_styles = [
-                (TextStyle::Small, FontId::new(12.0, FontFamily::Proportional)),
-                (TextStyle::Body, FontId::new(14.0, FontFamily::Proportional)),
-                (TextStyle::Button, FontId::new(14.0, FontFamily::Proportional)),
-                (TextStyle::Monospace, FontId::new(13.0, FontFamily::Monospace)),
-                (TextStyle::Heading, FontId::new(19.0, FontFamily::Proportional)),
-            ]
-            .into();
-        });
-
-        ctx.options_mut(|o| o.zoom_with_keyboard = false);
-        ctx.set_zoom_factor(self.prefs.clean_zoom());
-
         // shortcuts: zoom in, out, reset
         let reset_zoom = ctx.input_mut(|i| i.consume_shortcut(&egui::gui_zoom::kb_shortcuts::ZOOM_RESET));
         let inc_zoom = ctx.input_mut(|i| {
@@ -1429,15 +1553,21 @@ impl eframe::App for App {
         if reset_zoom {
             self.prefs.reset_zoom();
             self.prefs.save();
-            ctx.set_zoom_factor(self.prefs.clean_zoom());
+            let z = self.prefs.clean_zoom();
+            ctx.set_zoom_factor(z);
+            self.applied_style = Some((theme, self.prefs.density, z.to_bits()));
         } else if inc_zoom {
             self.prefs.step_zoom(0.1);
             self.prefs.save();
-            ctx.set_zoom_factor(self.prefs.clean_zoom());
+            let z = self.prefs.clean_zoom();
+            ctx.set_zoom_factor(z);
+            self.applied_style = Some((theme, self.prefs.density, z.to_bits()));
         } else if dec_zoom {
             self.prefs.step_zoom(-0.1);
             self.prefs.save();
-            ctx.set_zoom_factor(self.prefs.clean_zoom());
+            let z = self.prefs.clean_zoom();
+            ctx.set_zoom_factor(z);
+            self.applied_style = Some((theme, self.prefs.density, z.to_bits()));
         }
 
         // drag and drop: encrypted CASE files unlock into FTP Settings; otherwise first opens A, later compares B
@@ -1627,8 +1757,8 @@ impl eframe::App for App {
         self.toast_ui(ctx);
         egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
             ui.horizontal(|ui| {
-                let na = self.doc.as_ref().map(|d| d.changes().len()).unwrap_or(0);
-                let nb = self.compare.as_ref().map(|d| d.changes().len()).unwrap_or(0);
+                let na = self.doc.as_ref().map(|d| d.changes_len()).unwrap_or(0);
+                let nb = self.compare.as_ref().map(|d| d.changes_len()).unwrap_or(0);
                 let nf = self.ftp_doc.as_ref().map(|f| f.changed_count()).unwrap_or(0);
                 let status_edits = match (na, nb, nf) {
                     (0, 0, 0) => None,
@@ -1727,7 +1857,7 @@ impl eframe::App for App {
                     egui::Frame::new().fill(bg).corner_radius(6).inner_margin(12).show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.horizontal(|ui| {
-                            ui.spinner();
+                            busy_spinner(ui);
                             ui.label(RichText::new(title).strong().size(16.0));
                         });
                         match bar {

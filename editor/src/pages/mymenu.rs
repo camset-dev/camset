@@ -38,11 +38,15 @@ impl App {
         let mm = self.schema.camera.my_menu.as_ref().filter(|m| !m.records.is_empty())?;
         let doc = self.doc.as_ref()?;
         let sec = doc.edited.sections.first()?;
+        let bad_slots: std::collections::HashSet<(u16, u16)> = self.schema.settings.iter()
+            .filter_map(|s| {
+                let i = s.index?;
+                (s.area == "global" && mm.records.contains(&s.id) && !shape_ok_for(&doc.edited, 0, s)).then_some((s.id, i))
+            })
+            .collect();
         mm.records.iter().map(|&id| {
             let r = sec.get(id).filter(|r| r.count > 0 && matches!(r.elem_size, 1 | 2 | 4 | 8))?;
-            if (0..r.count).any(|i| {
-                self.schema.settings.iter().any(|s| s.area == "global" && s.id == id && s.index == Some(i) && !shape_ok_for(&doc.edited, 0, s))
-            }) {
+            if (0..r.count).any(|i| bad_slots.contains(&(id, i))) {
                 return None;
             }
             Some((0..r.count).map(|i| r.get(Some(i)).unwrap_or(mm.empty)).collect())

@@ -116,7 +116,7 @@ impl Three {
 }
 
 /// Three-way row filter.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ThreeFilter {
     All,
     AOnly,
@@ -178,6 +178,7 @@ pub(crate) enum RowMark {
 
 /// One compare row in each column shown (`App::row_info`): its value, whether the column stores the setting at
 /// all, whether it is your edit; and the row's standing.
+#[derive(Clone)]
 pub(crate) struct RowInfo {
     pub(crate) vals: Vec<Option<i64>>,
     pub(crate) stored: Vec<bool>,
@@ -207,9 +208,21 @@ pub(crate) type Row = (String, String, Vec<Setting>);
 /// on the camera (which records a row holds, `same_row`), and whether they hold the records a Main tile shows that the
 /// live settings' rows leave out (`tile_records`: Compare's do, `matrix_rows_for`'s do not), and under a search what
 /// they depend on in the files (`rows_files_key`), and whether they hold the settings only the memories keep
-/// (`lists_memory_settings`), and the shooting mode the open file was saved in (`compare_saved_mode`, which the rows
-/// of a menu bind their records by).
-pub(crate) type RowsKey = (u64, String, Option<String>, BarKey, (bool, bool), bool, bool, Vec<i64>, bool, Option<String>);
+/// (`lists_memory_settings`), the shooting mode the open file was saved in (`compare_saved_mode`), and optional
+/// unified mode-union spec (`mode_cols, all_mem, has_mem`).
+pub(crate) type RowsKey = (
+    u64,
+    String,
+    Option<String>,
+    BarKey,
+    (bool, bool),
+    bool,
+    bool,
+    Vec<i64>,
+    bool,
+    Option<String>,
+    Option<(Vec<String>, bool, bool)>,
+);
 
 /// How many lists of compare rows are kept: every entry of the Menu in the menu shown, each menu's whole list for its
 /// button's count, and a few the web page asks for.
@@ -232,6 +245,8 @@ impl App {
             (&d.edited, "file A")
         } else if let Some(d) = &self.compare {
             (&d.edited, "file B")
+        } else if let Some((_, b)) = &self.base {
+            (b, "the base file")
         } else {
             return None;
         };
@@ -382,7 +397,7 @@ impl App {
                     self.status = why.clone();
                     return Err(why);
                 }
-                if self.doc.is_none() && self.schema.model.is_empty() {
+                if self.doc.is_none() {
                     self.adopt(o.def);
                 }
                 self.status = format!("Comparing with {} (saved {})", path.display(), self.stamp_words(&c.timestamp()));
@@ -726,6 +741,15 @@ impl App {
         self.cmp_head = None;
         self.cmp_kept = None;
         self.from_compare = None;
+        let need_repick = self.doc.as_ref().is_some_and(|d| {
+            d.edited.model() != self.schema.model
+                || d.override_def.is_some()
+                || self.compare.as_ref().is_some_and(|b| b.override_def.is_some())
+                || (matches!(d.how, Match::Exact) && self.schema.layout(&d.signature).is_none())
+        });
+        if need_repick {
+            self.repick();
+        }
         let n_sec = self.doc.as_ref().map_or(1, |d| d.edited.sections.len().max(1));
         self.target = self.target.min(n_sec - 1);
         self.remember_session();
@@ -1672,7 +1696,27 @@ impl App {
         }
         let all_mem = !cols.is_empty() && cols.iter().all(|c| c.section > 0);
         let has_mem = cols.iter().any(|c| c.section > 0);
-        std::rc::Rc::new(self.unified_mode_union_rows(entry, q, &mode_cols, all_mem, has_mem))
+        let key: RowsKey = (
+            self.schema_gen,
+            Self::query(q),
+            None,
+            entry.clone(),
+            (self.expert_mode_copies(), self.expert_hidden_settings()),
+            self.camera_layout(),
+            false,
+            self.rows_files_key(q),
+            false,
+            None,
+            Some((mode_cols.clone(), all_mem, has_mem)),
+        );
+        if let Some((_, rows)) = self.rows_cache.borrow().iter().find(|(k, _)| *k == key) {
+            return rows.clone();
+        }
+        let rows = std::rc::Rc::new(self.unified_mode_union_rows(entry, q, &mode_cols, all_mem, has_mem));
+        let mut cache = self.rows_cache.borrow_mut();
+        if cache.len() >= ROWS_KEPT { cache.remove(0); }
+        cache.push((key, rows.clone()));
+        rows
     }
 
     /// Whether Compare lists the settings only the memories keep (`area` "set": a slot's focus frames, its stored
@@ -1718,7 +1762,19 @@ impl App {
     /// them (`matrix_rows_for`: the Memories page and a recall compare the sets' own rows).
     fn rows_with(&self, menu: Option<&str>, entry: &BarKey, q: &str, tiles: bool, mem: Option<usize>) -> std::rc::Rc<Vec<Row>> {
         let menu = menu.filter(|m| self.menu_named(m).is_some());
-        let key: RowsKey = (self.schema_gen, Self::query(q), menu.map(str::to_string), entry.clone(), (self.expert_mode_copies(), self.expert_hidden_settings()), self.camera_layout(), tiles, self.rows_files_key(q), mem.is_some(), self.compare_saved_mode());
+        let key: RowsKey = (
+            self.schema_gen,
+            Self::query(q),
+            menu.map(str::to_string),
+            entry.clone(),
+            (self.expert_mode_copies(), self.expert_hidden_settings()),
+            self.camera_layout(),
+            tiles,
+            self.rows_files_key(q),
+            mem.is_some(),
+            self.compare_saved_mode(),
+            None,
+        );
         if let Some((_, rows)) = self.rows_cache.borrow().iter().find(|(k, _)| *k == key) {
             return rows.clone();
         }

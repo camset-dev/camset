@@ -293,6 +293,27 @@ impl App {
         }
     }
 
+    /// Cached `edit_lines(&d.original, &d.edited)` shared per frame for the open file state.
+    pub(crate) fn doc_edit_lines(&self, d: &Doc) -> std::rc::Rc<Vec<EditLine>> {
+        let key: crate::DocEditLinesKey = (
+            self.schema_gen,
+            self.schema.settings.len(),
+            d.opened,
+            d.rev,
+            std::ptr::from_ref(&d.original) as usize,
+            std::ptr::from_ref(&d.edited) as usize,
+            (self.show_raw, self.expert_unlock_edits(), self.expert_tech_details()),
+        );
+        if let Some((ref c_key, ref lines)) = *self.edit_lines_cache.borrow() {
+            if *c_key == key {
+                return std::rc::Rc::clone(lines);
+            }
+        }
+        let lines = std::rc::Rc::new(self.edit_lines(&d.original, &d.edited));
+        *self.edit_lines_cache.borrow_mut() = Some((key, std::rc::Rc::clone(&lines)));
+        lines
+    }
+
     /// Every setting whose value differs between two states of a file, `before` and `after` (header left out), as
     /// every list of edits shows it (`EditLine`): one line per setting, element by element in a record that holds
     /// several, one setting's records together (`Setting::twin_of`), named as a list names it (`setting_words`); bytes

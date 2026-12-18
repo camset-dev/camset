@@ -187,9 +187,57 @@ impl App {
                 }
             })
                 .body(|mut body| {
+                    let clip = body.ui_mut().clip_rect();
                     for (ri, r) in base_sec.records.iter().enumerate() {
                         let off = offsets.get(ri).copied().unwrap_or_default();
                         let setting = self.setting_at(in_set, r.id);
+                        let raw_differs = cols.iter().any(|c| {
+                            set_of(*c)
+                                .and_then(|s| s.sections.get(c.section))
+                                .and_then(|s| s.get(r.id))
+                                .is_some_and(|x| x.value != r.value)
+                        });
+                        if !diff_filter.keeps(raw_differs) {
+                            continue;
+                        }
+                        let id = format!("0x{:04x}", r.id);
+                        if !q.is_empty()
+                            && !id.contains(&q)
+                            && !setting.as_ref().is_some_and(|s| s.name.to_lowercase().contains(&q) || s.group.to_lowercase().contains(&q))
+                        {
+                            let cell = |rec: Option<&camset_editor::camset::Record>| -> String {
+                                match rec {
+                                    None => "—".into(),
+                                    Some(rec) => match &setting {
+                                        Some(s) if s.text.is_some() => rec.text().unwrap_or_default(),
+                                        Some(s) if s.scalar && s.index.is_none() => if self.show_raw { format!("{} [{}]", Self::describe(s, rec.as_int()), rec.display_value()) } else { Self::describe(s, rec.as_int()) },
+                                        Some(s) if !s.scalar && s.index.is_none() => match Self::describe_record_elements(s, rec) {
+                                            Some(desc) if self.show_raw => format!("{desc} [{}]", rec.display_value()),
+                                            Some(desc) => desc,
+                                            None => rec.display_value(),
+                                        },
+                                        _ => rec.display_value(),
+                                    },
+                                }
+                            };
+                            let matches_val = cols.iter().any(|c| {
+                                let rec = set_of(*c).and_then(|s| s.sections.get(c.section)).and_then(|s| s.get(r.id));
+                                cell(rec).to_lowercase().contains(&q)
+                            });
+                            if !matches_val {
+                                continue;
+                            }
+                        }
+                        let top = body.ui_mut().cursor().top();
+                        let on_screen = top <= clip.bottom() + row_h * 4.0 && top + row_h >= clip.top() - row_h * 4.0;
+                        if !on_screen {
+                            body.row(row_h, |mut tr| {
+                                for _ in 0..(4 + cols.len()) {
+                                    tr.col(|_| {});
+                                }
+                            });
+                            continue;
+                        }
                         let cell = |rec: Option<&camset_editor::camset::Record>| -> String {
                             match rec {
                                 None => "—".into(),
@@ -209,12 +257,6 @@ impl App {
                             let rec = set_of(*c).and_then(|s| s.sections.get(c.section)).and_then(|s| s.get(r.id));
                             (cell(rec), rec.is_some_and(|x| x.value != r.value))
                         }).collect();
-                        let differs = values.iter().any(|(_, d)| *d);
-                        if !diff_filter.keeps(differs) { continue; }
-                        let id = format!("0x{:04x}", r.id);
-                        if !q.is_empty() && !id.contains(&q) && !setting.as_ref().is_some_and(|s| s.name.to_lowercase().contains(&q) || s.group.to_lowercase().contains(&q)) && !values.iter().any(|(v, _)| v.to_lowercase().contains(&q)) {
-                            continue;
-                        }
                         body.row(row_h, |mut tr| {
                             let mono = |t: String| if setting.is_none() { RichText::new(t).monospace().color(amber) } else { RichText::new(t).monospace() };
                             tr.col(|ui| { ui.label(mono(format!("{off:06x}"))); });
@@ -730,18 +772,19 @@ impl App {
     }
 
     /// Three-way summary counts, class filter, and merge/conflict buttons.
+    #[allow(clippy::too_many_arguments)]
     fn three_way_bar_ui(
         &mut self,
         ui: &mut egui::Ui,
         rows: &[Row],
+        info: &[RowInfo],
         tc: (Col, Col, Col),
         editable_a: bool,
         editable_b: bool,
         actions: &mut Vec<Action>,
     ) {
         let (tb, ta, tbb) = tc;
-        let classes: Vec<Three> = rows.iter().map(|r| self.three_way(tc, &r.2[0])).collect();
-        let count = |k: Three| classes.iter().filter(|c| **c == k).count();
+        let count = |k: Three| info.iter().filter(|x| x.class == Some(k)).count();
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new("Three-way:").strong().color(Src::Base.tone(ui.visuals())));
             ui.label(format!("{} changed in A, {} in B, {} the same change, {} conflicts", count(Three::AOnly), count(Three::BOnly), count(Three::Both), count(Three::Conflict)))
@@ -865,13 +908,73 @@ impl App {
         let editable_a = self.editable_src(Src::A);
         let editable_b = self.editable_src(Src::B);
         let three = (!any_mode).then(|| self.three_cols()).flatten();
-        // each row's values and standing, worked out once a frame for the counts, the filters, the change map and the cells
-        let info: Vec<RowInfo> = rows.iter().map(|r| self.row_info(&cols, three, &r.2[0])).collect();
-        // per-column difference counts for the headers
-        // (against each row's baseline, the first column that keeps its setting: `RowInfo::differs_at`)
-        let counts: Vec<usize> = (0..cols.len()).map(|i| info.iter().filter(|x| x.differs_at(i)).count()).collect();
-        // a row changed with Compare's picker stays shown until a filter changes (`cmp_kept`)
         let diff_filter = self.diff_filter();
+        let body_font = egui::TextStyle::Body.resolve(ui.style());
+        let metrics_key = crate::MatrixMetricsKey {
+            schema_gen: self.schema_gen,
+            settings_len: self.schema.settings.len(),
+            rows_ptr: std::rc::Rc::as_ptr(&rows) as usize,
+            rows_len: rows.len(),
+            doc_a: self.doc.as_ref().map(|d| (d.opened, d.rev)),
+            doc_b: self.compare.as_ref().map(|d| (d.opened, d.rev)),
+            base_sig: self.base.as_ref().map(|(_, c)| self.cached_base_signature(c)),
+            cols: cols.clone(),
+            cmp_menu: cmp_menu.clone(),
+            search: self.search.clone(),
+            diff_filter,
+            three_filter: self.three_filter,
+            flags: (
+                self.expert_mode_copies(),
+                self.expert_hidden_settings(),
+                self.allow_raw_edits,
+                self.camera_layout(),
+            ),
+            cmp_kept: self.cmp_kept.clone(),
+            body_size_bits: body_font.size.to_bits(),
+            applied_font: self.applied_font.clone(),
+            files_key: self.rows_files_key(&self.search),
+        };
+        let (info, counts, name_w) = {
+            let cached = self.matrix_metrics_cache.borrow();
+            if let Some((ref k, ref info, ref counts, nw)) = *cached {
+                if *k == metrics_key {
+                    (info.clone(), counts.clone(), nw)
+                } else {
+                    drop(cached);
+                    let info: Vec<RowInfo> = rows.iter().map(|r| self.row_info(&cols, three, &r.2[0])).collect();
+                    let counts: Vec<usize> = (0..cols.len()).map(|i| info.iter().filter(|x| x.differs_at(i)).count()).collect();
+                    let nw = ui.fonts(|f| {
+                        rows.iter().enumerate()
+                            .filter(|&(k, r)| {
+                                let kept_k = self.cmp_kept.as_ref().is_some_and(|(t, n)| r.0 == *t && r.2[0].key == *n);
+                                (diff_filter.keeps(info[k].differs) || kept_k)
+                                    && (info[k].class.is_none_or(|c| self.three_filter.keeps(c)) || kept_k)
+                            })
+                            .map(|(_, r)| f.layout_no_wrap(self.compare_title(r), body_font.clone(), Color32::WHITE).size().x)
+                            .fold(130.0_f32, f32::max)
+                    }).min(460.0) + 2.0;
+                    *self.matrix_metrics_cache.borrow_mut() = Some((metrics_key, info.clone(), counts.clone(), nw));
+                    (info, counts, nw)
+                }
+            } else {
+                drop(cached);
+                let info: Vec<RowInfo> = rows.iter().map(|r| self.row_info(&cols, three, &r.2[0])).collect();
+                let counts: Vec<usize> = (0..cols.len()).map(|i| info.iter().filter(|x| x.differs_at(i)).count()).collect();
+                let nw = ui.fonts(|f| {
+                    rows.iter().enumerate()
+                        .filter(|&(k, r)| {
+                            let kept_k = self.cmp_kept.as_ref().is_some_and(|(t, n)| r.0 == *t && r.2[0].key == *n);
+                            (diff_filter.keeps(info[k].differs) || kept_k)
+                                && (info[k].class.is_none_or(|c| self.three_filter.keeps(c)) || kept_k)
+                        })
+                        .map(|(_, r)| f.layout_no_wrap(self.compare_title(r), body_font.clone(), Color32::WHITE).size().x)
+                        .fold(130.0_f32, f32::max)
+                }).min(460.0) + 2.0;
+                *self.matrix_metrics_cache.borrow_mut() = Some((metrics_key, info.clone(), counts.clone(), nw));
+                (info, counts, nw)
+            }
+        };
+        // a row changed with Compare's picker stays shown until a filter changes (`cmp_kept`)
         let kept = |k: usize| self.cmp_kept.as_ref().is_some_and(|(t, n)| rows[k].0 == *t && rows[k].2[0].key == *n);
         let picked: Vec<usize> = (0..rows.len())
             .filter(|&k| diff_filter.keeps(info[k].differs) || kept(k))
@@ -888,7 +991,7 @@ impl App {
         }
         // three-way summary, filter and merge buttons
         if let Some(tc) = three {
-            self.three_way_bar_ui(ui, &rows, tc, editable_a, editable_b, &mut actions);
+            self.three_way_bar_ui(ui, &rows, &info, tc, editable_a, editable_b, &mut actions);
         }
         // difference cursor: Next / Previous over the rows shown that differ from the baseline, plus 2D matrix keyboard nav
         let diff_rows: Vec<usize> = shown_info.iter().enumerate().filter(|(_, x)| x.differs).map(|(i, _)| i).collect();
@@ -977,9 +1080,6 @@ impl App {
         let ncols = 2 * cols.len() + usize::from(three.is_some());
         // fixed column widths, so the columns stay put while rows off screen are skipped: the setting names' widest,
         // and one width for every value column (a longer value is cut short, in full on hover)
-        let body = egui::TextStyle::Body.resolve(ui.style());
-        let name_w = ui.fonts(|f| shown.iter().map(|r| f.layout_no_wrap(self.compare_title(r), body.clone(), Color32::WHITE).size().x)
-            .fold(130.0_f32, f32::max)).min(460.0) + 2.0;
         let cell_w = 210.0;
         let (body_h, small_h, button_h) = ui.fonts(|f| (
             f.row_height(&egui::TextStyle::Body.resolve(ui.style())),
@@ -1067,6 +1167,11 @@ impl App {
                 }
             })
                 .body(|mut body| {
+                    // Pre-group shown rows once in O(N) so each group header's `Copy group` action list avoids O(G * N) scans.
+                    let mut by_group: std::collections::HashMap<(&str, &str), Vec<&Row>> = Default::default();
+                    for &r in &shown {
+                        by_group.entry((r.0.as_str(), r.1.as_str())).or_default().push(r);
+                    }
                     // tab and group headings fold what is under them (a click opens or closes one)
                     let mut last_group = (String::new(), String::new());
                     for (ri, ((tab, group, linked), x)) in shown.iter().zip(&shown_info).enumerate() {
@@ -1114,7 +1219,7 @@ impl App {
                         if !tab_closed && *group != last_group.1 {
                             let closed = self.matrix_closed.contains(&group_key);
                             let (n, d) = tally.get(&group_key).copied().unwrap_or_default();
-                            let grp_rows: Vec<&Row> = shown.iter().filter(|r| r.0 == *tab && r.1 == *group).copied().collect();
+                            let grp_rows = by_group.get(&(tab.as_str(), group.as_str())).map(Vec::as_slice).unwrap_or(&[]);
                             let on_head = self.cmp_head.as_ref() == Some(&group_key);
                             let mut head_rect: Option<egui::Rect> = None;
                             body.row(group_h, |mut tr| {
@@ -1147,7 +1252,7 @@ impl App {
                                                         }
                                                         let (fnm, tnm) = (self.col_name(*from), self.col_name(*to));
                                                         if ui.button(format!("{fnm} → {tnm}")).clicked() {
-                                                            let copied = self.copy_group_rows(&grp_rows, *from, *to, &mut actions);
+                                                            let copied = self.copy_group_rows(grp_rows, *from, *to, &mut actions);
                                                             self.status = format!("{copied} row(s) in {group} copied from {fnm} into {tnm}");
                                                             ui.close_menu();
                                                         }
@@ -1184,7 +1289,7 @@ impl App {
                             continue;
                         }
                         let on_cursor = cursor == Some(ri) && self.cmp_head.is_none();
-                        let title = self.compare_title(&(tab.clone(), group.clone(), linked.clone()));
+                        let title = self.compare_title(shown[ri]);
                         let mode_chip = (!any_mode).then(|| self.compare_mode_label(s, cmp_menu.as_deref())).flatten();
                         let name = if on_cursor { RichText::new(title).strong().color(cursor_color) } else { RichText::new(title) };
                         // the name is a link, underlined under the pointer: a click opens the setting in Edit, in the first

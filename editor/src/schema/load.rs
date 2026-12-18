@@ -241,6 +241,8 @@ pub struct Definitions {
     /// that definition's container block): how the sample, and any file made from it, is known however it is opened
     /// (`is_sample`). The editor never changes a header, so a file saved from the sample keeps both.
     pub sample_marks: Vec<(String, String)>,
+    /// Sorted sample entries `(list_index, file_path)` precomputed once on `reload` so per-frame UI checks avoid disk stats.
+    cached_samples: Vec<(usize, PathBuf)>,
 }
 
 impl Definitions {
@@ -274,6 +276,7 @@ impl Definitions {
         }
         Self::intern_value_tables(&mut list);
         (self.list, self.rejected, self.misnamed) = (list, rejected, misnamed);
+        self.cached_samples = Self::collect_samples(&self.list);
         self.sample_marks = self.read_sample_marks();
     }
 
@@ -385,20 +388,24 @@ impl Definitions {
         self.list.iter().find(|s| s.origin.is_shipped() && s.model == model && s.firmware() == firmware)
     }
 
-    /// The samples the definitions name (`camera.sample`, a file beside the definition) that are there: each
-    /// definition's place in `list` and the file. The shipped ones first, Verified before Draft, then by model and
-    /// firmware.
-    pub fn samples(&self) -> Vec<(usize, PathBuf)> {
-        let mut out: Vec<(usize, PathBuf)> = self.list.iter().enumerate().filter_map(|(i, s)| {
+    fn collect_samples(list: &[Schema]) -> Vec<(usize, PathBuf)> {
+        let mut out: Vec<(usize, PathBuf)> = list.iter().enumerate().filter_map(|(i, s)| {
             let name = s.camera.sample.as_deref().filter(|n| safe_file_part(n))?;
             let p = s.origin.path()?.parent()?.join(name);
             p.is_file().then_some((i, p))
         }).collect();
         out.sort_by_key(|(i, _)| {
-            let s = &self.list[*i];
+            let s = &list[*i];
             (!s.origin.is_shipped(), s.is_unverified_draft(), s.model.clone(), s.firmware().to_string())
         });
         out
+    }
+
+    /// The samples the definitions name (`camera.sample`, a file beside the definition) that are there: each
+    /// definition's place in `list` and the file. The shipped ones first, Verified before Draft, then by model and
+    /// firmware. Precomputed on `reload` so UI frames incur zero filesystem stat calls.
+    pub fn samples(&self) -> Vec<(usize, PathBuf)> {
+        self.cached_samples.clone()
     }
 
     /// "ILCE-1M2 (firmware 4.00)" for each definition in use: what the editor works with. One from the user's folder

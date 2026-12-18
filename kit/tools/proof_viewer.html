@@ -684,6 +684,7 @@ const store = { get(k) { try { return localStorage.getItem(k); } catch { return 
 const storedJson = (k) => { try { return JSON.parse(store.get(k) || "{}") || {}; } catch { return {}; } };
 const POOL = DATA.val_pool || null;
 const R = DATA.records;
+const KEY_RE = /^(global|set):0x([0-9a-f]+)(?:\[(\d+)\]|@(\d+))?$/;
 for (const r of Object.values(R)) {
   if (typeof r.vals === "number" && POOL) r.vals = POOL[r.vals] || [];
   else if (!r.vals) r.vals = [];
@@ -701,6 +702,13 @@ for (const r of Object.values(R)) {
   r.draft = !!(r.draft || (DATA.draft && !r.proved));
   r.pics = r.ev.reduce((n, e) => n + e.frames.length, 0);
   r.text = [r.n, r.k, r.g, ...r.menu, ...r.vals.map((v) => v[1]), r.help, r.note].join(" ").toLowerCase();
+  const km = KEY_RE.exec(r.k);
+  r._isSet = km ? km[1] === "set" : false;
+  r._id = km ? parseInt(km[2], 16) : -1;
+  r._idx = km && km[3] !== undefined ? +km[3] : null;
+  r._off = km && km[4] !== undefined ? +km[4] : null;
+  r._valMap = new Map(r.vals);
+  r._valPos = new Map(r.vals.map((p, idx) => [p[0], idx]));
 }
 const color = (tab) => {
   const c = own(DATA.colors, tab);
@@ -894,8 +902,14 @@ function shownNumber(r, v) {
 }
 function label(r, v) {
   if (v === null || v === undefined) return "";
-  const x = r && r.vals ? r.vals.find((p) => p[0] === v) : null;
-  return x ? x[1] : (r && (r.sa || r.u)) ? shownNumber(r, v) : String(v);
+  if (r && r._valMap) {
+    const lbl = r._valMap.get(v);
+    if (lbl !== undefined) return lbl;
+  } else if (r && r.vals) {
+    const x = r.vals.find((p) => p[0] === v);
+    if (x) return x[1];
+  }
+  return (r && (r.sa || r.u)) ? shownNumber(r, v) : String(v);
 }
 function otherSystemOf(r, v, fileSys) {
   if (!r || !r.vsv || typeof v !== "number" || !fileSys || !own(r.vsv, fileSys)) return null;
@@ -954,15 +968,15 @@ function decodeText(f, a, b) {
 // a setting's value in one section of a file: a number, an ASCII text, the bytes of an unmapped record, or undefined where the
 // section holds no such setting (a live-only one in a memory set, a memory-only one in the live settings)
 function valueIn(f, sec, k) {
-  const r = R[k], m = k.match(/^(global|set):0x([0-9a-f]+)(?:\[(\d+)\]|@(\d+))?$/);
-  if (!f || !m || !r || !f.sections[sec]) return undefined;
-  if (sec === 0 ? m[1] !== "global" : m[1] === "global" && !r.is) return undefined;
-  const rec = byId(f, sec).get(parseInt(m[2], 16));
+  const r = R[k];
+  if (!f || !r || !f.sections[sec] || r._id < 0) return undefined;
+  if (sec === 0 ? r._isSet : !r._isSet && !r.is) return undefined;
+  const rec = byId(f, sec).get(r._id);
   if (!rec) return undefined;
-  const ints = [1, 2, 4, 8].includes(rec.size), at = rec.off + 8;
+  const ints = rec.size === 1 || rec.size === 2 || rec.size === 4 || rec.size === 8, at = rec.off + 8;
   if (r.txt) return decodeText(f, at, rec.end);
-  if (m[4] !== undefined) return +m[4] + 2 <= rec.end - at ? f.dv.getInt16(at + +m[4], true) : undefined;
-  if (m[3] !== undefined) return ints && +m[3] < rec.count ? elem(f, at + +m[3] * rec.size, rec.size) : undefined;
+  if (r._off !== null) return r._off + 2 <= rec.end - at ? f.dv.getInt16(at + r._off, true) : undefined;
+  if (r._idx !== null) return ints && r._idx < rec.count ? elem(f, at + r._idx * rec.size, rec.size) : undefined;
   if (rec.count === 1 && ints && r.raw === undefined) return elem(f, at, rec.size);
   const vals = ints ? [...Array(rec.count)].map((_, i) => elem(f, at + i * rec.size, rec.size)) : [...f.u8.slice(at, rec.end)];
   return vals.length === 1 ? String(vals[0]) : vals.slice(0, 16).join(" ") + (vals.length > 16 ? " …" : "");
@@ -1127,17 +1141,27 @@ const TAB_RECORDS = "The records in this tab, each counted once.";
 const OFF_ROWS = "Not on a row of this menu";
 // a tab's settings, each once: the definition viewer shows a profile's settings in its family's table and on its page,
 // as the editor does
+const _tabCountCache = new Map();
 function tabCount(t) {
+  const raw = !state.q.trim() && state.filter === "all";
+  const ck = raw ? `${MENU_NOW}|${showHidden ? 1 : 0}|${L.f ? 1 : 0}|${t.tab}` : "";
+  if (raw && _tabCountCache.has(ck)) return _tabCountCache.get(ck);
   const keys = new Set(), add = (r) => { if (r && keepRec(r)) keys.add(r.k); };
   const walk = (rows) => { for (const x of rows) { recsOf(x).forEach(add); walk(x.kids); } };
   for (const g of t.groups) { walk(g.rows); g.extra.forEach((k) => add(R[k])); }
   for (const o of t.others) o.keys.forEach((k) => add(R[k]));
-  return keys.size + groupsOf(t).filter((g) => g.spec).reduce((n, g) => n + g.n, 0);
+  const total = keys.size + groupsOf(t).filter((g) => g.spec).reduce((n, g) => n + g.n, 0);
+  if (raw) _tabCountCache.set(ck, total);
+  return total;
 }
 function rowsOf(rs) {
-  const rows = [];
-  for (const r of rs) { const row = rows.find((x) => x[0].n === r.n); if (row) row.push(r); else rows.push([r]); }
-  return rows;
+  const byName = new Map();
+  for (const r of rs) {
+    let row = byName.get(r.n);
+    if (!row) { row = [r]; byName.set(r.n, row); }
+    else row.push(r);
+  }
+  return [...byName.values()];
 }
 
 function chips() {
@@ -1253,6 +1277,33 @@ function refocusItem(id) {
   [...$("ilist").querySelectorAll(".item")].find((b) => b.getAttribute("data-id") === id)?.focus({ preventScroll: false });
 }
 let currentLines = [];
+let currentTabName = null;
+let currentGroupObj = null;
+let _hashTimer = 0;
+
+function syncHash(debounced = false) {
+  clearTimeout(_hashTimer);
+  const run = () => {
+    if ($("lay").hidden) location.replace("#" + encodeURIComponent([state.tab, state.group, state.item].join("|")));
+  };
+  if (debounced) _hashTimer = setTimeout(run, 60);
+  else run();
+}
+
+function selectItemInPlace(nid, openMobile = false) {
+  const it = currentLines.find((x) => x.id === nid);
+  if (!it) return false;
+  const old = $("ilist").querySelector('.item[aria-current="true"]');
+  if (old) old.setAttribute("aria-current", "false");
+  for (const b of $("ilist").querySelectorAll(".item")) {
+    if (b.getAttribute("data-id") === nid) { b.setAttribute("aria-current", "true"); break; }
+  }
+  state.item = nid;
+  if (openMobile) show("detail");
+  detail(it, currentTabName, currentGroupObj);
+  syncHash(true);
+  return true;
+}
 
 function linesOf(group) {
   const lines = [], searching = !!state.q.trim();
@@ -1302,15 +1353,18 @@ function draw() {
   const visTabs = DATA.menu.filter(tabVisible);
   const tab = visTabs.find((t) => t.tab === state.tab) || visTabs[0] || DATA.menu[0];
   state.tab = tab.tab;
+  const tabCounts = new Map(visTabs.map((t) => [t.tab, tabCount(t)]));
   const tabButton = (t) => el("button", { class: "sel", "aria-current": String(t.tab === state.tab), title: t.tab === "Unmapped records" ? TAB_RECORDS : TAB_COUNT,
     onclick: () => { state.tab = t.tab; state.group = state.item = null; show("groups"); draw(); } },
-    el("span", { class: "bar", style: `background:${color(t.tab)}` }), el("span", {}, t.tab), el("span", { class: "n" }, `(${tabCount(t)})`));
+    el("span", { class: "bar", style: `background:${color(t.tab)}` }), el("span", {}, t.tab), el("span", { class: "n" }, `(${tabCounts.get(t.tab)})`));
   $("tabs").replaceChildren(...visTabs.map((t) => el("li", {}, tabButton(t))));
   tabstripParts().tabs.replaceChildren(...visTabs.map(tabButton));
 
   const groups = groupsOf(tab).filter((g) => g.n > 0 || (!state.q && state.filter === "all" && g.num !== null && g.rows.some(hasVisibleNode)));
   if (!groups.some((g) => g.id === state.group)) { state.group = groups[0] ? groups[0].id : null; state.item = null; }
   const group = groups.find((g) => g.id === state.group);
+  currentTabName = tab.tab;
+  currentGroupObj = group;
   $("gtitle").textContent = tab.tab; $("gtitle").style.color = color(tab.tab);
   const off = groups.findIndex((g) => g.num === null);
   $("glist").replaceChildren(...groups.flatMap((g, i) => [
@@ -1355,7 +1409,7 @@ function draw() {
     first = false;
     for (const id of ["glist", "ilist"]) intoView(id, "center");
   }
-  if ($("lay").hidden) location.replace("#" + encodeURIComponent([state.tab, state.group, state.item].join("|")));
+  syncHash(false);
 }
 let first = true;
 
@@ -1384,7 +1438,14 @@ function itemEl(it, cmpOn) {
   return el("div", { class: `item d${Math.min(it.depth, 4)}${it.foldable ? " foldable" : ""}${it.parent ? " parent" : ""}${off ? " off" : ""}${d ? " dif" : ""}`,
     "data-id": it.id, "aria-current": String(it.id === state.item), tabindex: "0", role: "button", title: lineTip(it),
     onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } },
-    onclick: () => { if (it.toggle) { if (state.open.has(it.toggle)) state.open.delete(it.toggle); else state.open.add(it.toggle); } state.item = it.id; show("detail"); draw(); } },
+    onclick: () => {
+      if (it.toggle) {
+        if (state.open.has(it.toggle)) state.open.delete(it.toggle); else state.open.add(it.toggle);
+        state.item = it.id; show("detail"); draw();
+      } else if (!selectItemInPlace(it.id, true)) {
+        state.item = it.id; show("detail"); draw();
+      }
+    } },
     el("span", { class: "nm" }, name, ...badges.map((b) => el("span", { class: "rowbadge" }, b))),
     el("span", { class: "vl", "data-full": value.length > 24 ? value : undefined }, value,
       osA ? el("span", { class: "syschip", title: `Value belongs to ${osA}, not ${sys}` }, osA) : null),
@@ -1633,7 +1694,11 @@ function galleryParts(r, value) {
 }
 // values in the option list's order, numbers it does not label after them
 function byValue(r) {
-  const pos = (v) => { const i = r.vals.findIndex((p) => p[0] === v); return i < 0 ? Infinity : i; };
+  const pos = (v) => {
+    if (r._valPos) { const i = r._valPos.get(v); return i === undefined ? Infinity : i; }
+    const i = r.vals.findIndex((p) => p[0] === v);
+    return i < 0 ? Infinity : i;
+  };
   return (a, b) => pos(a) - pos(b) || (typeof a === "number" && typeof b === "number" ? a - b : 0);
 }
 // a value's proofs: one shown, the others folded under it. kit2_* run names carry no date, so which run is newest
@@ -1833,12 +1898,21 @@ function memoryHudItems(sec, modeName) {
 }
 function memoryDiffRecs(sec, refSec = 0) {
   if (!L.f || !L.f.sections[sec] || !L.f.sections[refSec]) return [];
+  if (!(L.diffRecs instanceof Map) || L.diffRecsFile !== L.f || L.diffRecsHidden !== showHidden) {
+    L.diffRecs = new Map();
+    L.diffRecsFile = L.f;
+    L.diffRecsHidden = showHidden;
+  }
+  const ck = `${sec}|${refSec}`;
+  if (L.diffRecs.has(ck)) return L.diffRecs.get(ck);
   const diff = Object.values(R).filter((r) => {
     if (r.raw !== undefined || !isVisibleRec(r)) return false;
     const a = valueIn(L.f, sec, r.k), b = valueIn(L.f, refSec, r.k);
     return a !== undefined && b !== undefined && a !== b;
   });
-  return rowsOf(diff);
+  const res = rowsOf(diff);
+  L.diffRecs.set(ck, res);
+  return res;
 }
 function memoryLines(spec) {
   if (!L.f) return [{ id: `mem:nofile:${spec.name}`, special: "memnofile", name: "No settings file open", value: "", rs: [] }];
@@ -1941,8 +2015,8 @@ function tileKeys(t, sec) {
 function describeV(r, v) {
   if (v === undefined || v === null) return "—";
   if (typeof v !== "number") return v;
-  const x = r.vals.find((p) => p[0] === v);
-  if (x) return x[1];
+  const x = r._valMap ? r._valMap.get(v) : (r.vals.find((p) => p[0] === v) || [])[1];
+  if (x !== undefined) return x;
   if (r.sa || r.u || r.rg) {
     return typeof shownNumber === "function" ? shownNumber(r, v) : `${v}${r.u ? ` ${r.u}` : ""}`;
   }
@@ -2125,8 +2199,7 @@ document.addEventListener("keydown", (e) => {
     if (next && (i < 0 || next !== items[i])) {
       e.preventDefault();
       const nid = next.getAttribute("data-id");
-      state.item = nid;
-      draw();
+      if (!selectItemInPlace(nid, false)) { state.item = nid; draw(); }
       intoView("ilist");
       refocusItem(nid);
     }
@@ -3448,15 +3521,24 @@ $("other").addEventListener("change", async (e) => {
 // memory set the layout view shows) and its bytes in the record's values (an element "[i]", a 16-bit field "@n", or all)
 function spotOf(key) {
   initLayout();
-  const m = key.match(/^(global|set):0x([0-9a-f]+)(?:\[(\d+)\]|@(\d+))?$/);
-  if (!L.f || !m) return null;
+  if (!L.f) return null;
+  const r = R[key];
+  let isSet, id, idx, off;
+  if (r && r._id >= 0) {
+    isSet = r._isSet; id = r._id; idx = r._idx; off = r._off;
+  } else {
+    const m = key.match(KEY_RE);
+    if (!m) return null;
+    isSet = m[1] === "set"; id = parseInt(m[2], 16);
+    idx = m[3] !== undefined ? +m[3] : null; off = m[4] !== undefined ? +m[4] : null;
+  }
   // a live setting the memories store too opens in the memory set the page shows, when it shows one
   // (a memory-set setting in a file with no memory set: nowhere, L.set being 0)
-  const sec = m[1] === "global" ? (CMP.show && R[key] && R[key].is ? CMP.show : 0) : L.set || -1, id = parseInt(m[2], 16);
-  const rec = ((L.f.sections[sec] || {}).recs || []).find((r) => r.id === id);
+  const sec = !isSet ? (CMP.show && r && r.is ? CMP.show : 0) : L.set || -1;
+  const rec = byId(L.f, sec).get(id);
   if (!rec) return null;
   const len = rec.end - rec.off - 8;
-  const part = m[3] !== undefined ? [+m[3] * rec.size, (+m[3] + 1) * rec.size] : m[4] !== undefined ? [+m[4], +m[4] + 2] : [0, len];
+  const part = idx !== null ? [idx * rec.size, (idx + 1) * rec.size] : off !== null ? [off, off + 2] : [0, len];
   return part[1] <= len ? { kind: "rec", rec, part, key } : null;
 }
 function showInLayout(key, push = true) {

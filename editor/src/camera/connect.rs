@@ -149,7 +149,52 @@ fn probe_built_hint() -> &'static str {
     }
 }
 
+/// Cached camera-link filesystem status (`connect.rs`) to avoid reading `network.json`, helper binaries,
+/// and all 13 embedded probe sources on every idle/spinner frame.
+#[derive(Clone)]
+pub(crate) struct LinkFsCache {
+    pub(crate) checked_at: std::time::Instant,
+    pub(crate) link: String,
+    pub(crate) probe_pref: Option<String>,
+    pub(crate) macs: Vec<String>,
+    pub(crate) creds_note: String,
+    pub(crate) has_managed: bool,
+    pub(crate) probe_path: Option<PathBuf>,
+    pub(crate) probe_outdated: bool,
+}
+
 impl App {
+    pub(crate) fn link_fs_snap(&self) -> LinkFsCache {
+        let link = self.prefs.link.clone();
+        let probe_pref = self.prefs.probe_path.clone();
+        let macs = self.prefs.active_macs();
+        if let Some(ref c) = *self.link_fs_cache.borrow() {
+            if c.checked_at.elapsed() < std::time::Duration::from_secs(2)
+                && c.link == link
+                && c.probe_pref == probe_pref
+                && c.macs == macs
+            {
+                return c.clone();
+            }
+        }
+        let creds_note = if link == "network" { self.credentials_note() } else { String::new() };
+        let has_managed = self.has_managed_probe();
+        let probe_path = self.probe_path();
+        let probe_outdated = !cfg!(test) && probe_pref.is_none() && has_managed && managed_probe_outdated(&camset_editor::schema::config_dir());
+        let snap = LinkFsCache {
+            checked_at: std::time::Instant::now(),
+            link,
+            probe_pref,
+            macs,
+            creds_note,
+            has_managed,
+            probe_path,
+            probe_outdated,
+        };
+        *self.link_fs_cache.borrow_mut() = Some(snap.clone());
+        snap
+    }
+
     /// What the camera link program is and how to get it, with an in-app SDK setup button, a link to Sony's SDK
     /// page, and a button to choose an existing program (the camera cards, when it is not found).
     fn helper_howto_ui(&mut self, ui: &mut egui::Ui) {
@@ -289,9 +334,9 @@ impl App {
                     {
                         out.check_net = true;
                     }
-                    if checking { ui.spinner(); }
+                    if checking { busy_spinner(ui); }
                 }
-                if busy { ui.spinner(); }
+                if busy { busy_spinner(ui); }
             });
             if self.prefs.link == "network" {
                 let ip = self.prefs.camera_ip.trim();
@@ -422,12 +467,14 @@ impl App {
                         out.save_creds = true;
                     }
                 });
-                ui.add(egui::Label::new(RichText::new(self.credentials_note()).small().color(tone::weak(ui.visuals()))).wrap())
+                let link_snap = self.link_fs_snap();
+                ui.add(egui::Label::new(RichText::new(&link_snap.creds_note).small().color(tone::weak(ui.visuals()))).wrap())
                     .on_hover_text(format!("Kept in {}", shown_path(&Self::credentials_path())));
             });
         }
 
-        if self.expert_tech_details() || self.prefs.probe_path.is_some() || self.has_managed_probe() {
+        let link_snap = self.link_fs_snap();
+        if self.expert_tech_details() || self.prefs.probe_path.is_some() || link_snap.has_managed {
             Self::settings_card(ui, "Camera link program", |ui| {
                 let exe = probe_exe_name();
                 let built = probe_built_hint();
@@ -438,7 +485,7 @@ impl App {
                     .small()
                     .color(tone::weak(ui.visuals())),
                 ).wrap());
-                if !cfg!(test) && self.prefs.probe_path.is_none() && managed_probe_outdated(&camset_editor::schema::config_dir()) {
+                if link_snap.probe_outdated {
                     ui.add(egui::Label::new(
                         RichText::new("⚠ An updated camera link helper is included with this version of Camset Editor. Click 'Set up / Rebuild from SDK…' → 'Rebuild with installed SDK' to update it.")
                             .small()
@@ -456,10 +503,11 @@ impl App {
                     if self.prefs.probe_path.is_some() && ui.button("Find it by itself").on_hover_text("Forget the program chosen and look in the app folder, managed setup folder, and kit").clicked() {
                         self.prefs.probe_path = None;
                         self.helper_seen.set(None);
+                        *self.link_fs_cache.borrow_mut() = None;
                         out.changed = true;
                     }
                 });
-                let found = self.probe_path();
+                let found = &link_snap.probe_path;
                 let helper_str = self.prefs.probe_path.clone().unwrap_or_else(|| found.as_ref().map(|p| format!("(found) {}", p.display())).unwrap_or_else(|| "(not found)".into()));
                 ui.add(egui::Label::new(RichText::new(helper_str).monospace().small()).wrap());
             });

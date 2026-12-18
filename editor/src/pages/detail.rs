@@ -2668,11 +2668,22 @@ impl App {
     /// option.
     fn camera_group_of(&self, s: &Setting) -> Vec<Setting> {
         let tab = self.layout_tab(s).to_string();
-        let among: Vec<Setting> = match s.shown_in.as_deref().filter(|m| self.menu_named(m).is_some()) {
-            Some(m) => self.settings_in_menu(self.target, m, Some(&tab)),
-            None => self.settings_in(self.target, Some(&tab)).cloned().collect(),
-        };
-        among.into_iter().filter(|o| menu_rows::camera_group(o) == menu_rows::camera_group(s)).collect()
+        let group = menu_rows::camera_group(s);
+        match s.shown_in.as_deref().filter(|m| self.menu_named(m).is_some()) {
+            Some(m) => {
+                let listed = self.listed(m, &self.bind_for(self.target));
+                let in_set = self.target != 0;
+                let in_entry = self.in_entry(Some(&tab));
+                listed.rows.iter()
+                    .filter(|o| self.listed_row_visible(o, in_set, &in_entry) && menu_rows::camera_group(o) == group)
+                    .cloned()
+                    .collect()
+            }
+            None => self.settings_in(self.target, Some(&tab))
+                .filter(|o| menu_rows::camera_group(o) == group)
+                .cloned()
+                .collect(),
+        }
     }
 
     /// Under a setting's options in the detail panel: which of its options have a choice of their own on the camera,
@@ -4113,7 +4124,7 @@ impl App {
         }
         if index.is_none() {
             if let Some(ex) = &self.schema.camera.exposure {
-                let find = |k: &str| (!k.is_empty()).then(|| self.schema.settings.iter().find(|s| s.key == k)).flatten();
+                let find = |k: &str| (!k.is_empty()).then(|| self.index_of_key(k).map(|i| &self.schema.settings[i])).flatten();
                 if let (Some(live), Some(mem)) = (find(&ex.mode_key), find(&ex.memory_mode_key)) {
                     let codes_match = if codes.is_empty() {
                         mem.values.iter().all(|(v, l)| live.label_for(*v) == Some(l.as_str()))
@@ -4144,7 +4155,13 @@ impl App {
         if self.expert_mode_copies() {
             return (sec, slot);
         }
-        let Some(base) = self.schema.settings.iter().find(|s| s.slot() == slot && kept_in(s, sec) && !s.copies.is_empty()) else {
+        let base_idx = self.setting_indices_at_slot(slot)
+            .into_iter()
+            .find(|&i| {
+                let s = &self.schema.settings[i];
+                kept_in(s, sec) && !s.copies.is_empty()
+            });
+        let Some(base) = base_idx.map(|i| &self.schema.settings[i]) else {
             return (sec, slot);
         };
         let shown = self.row_record(base, m, &self.bind_for(sec));

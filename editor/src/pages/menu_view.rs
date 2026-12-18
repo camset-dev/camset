@@ -586,12 +586,133 @@ impl App {
     /// (`edit_entries`: All settings, Main, My Menu, the tabs with how many settings each lists, Other and what the menus
     /// do not hold, each with its edits), then the pages beside them (the search's results, the memories, the exposure
     /// page, All edits, and Expert mode's).
+    fn cached_edit_entries(&self) -> Vec<BarEntry> {
+        let menu = self.menu_shown();
+        let key: crate::EditEntriesKey = (
+            self.schema_gen,
+            self.schema.settings.len(),
+            self.doc.as_ref().map(|d| (d.opened, d.rev)),
+            self.target,
+            menu.clone(),
+            self.search.clone(),
+            self.only_changed,
+            (
+                self.expert_mode_copies(),
+                self.expert_hidden_settings(),
+                self.camera_layout(),
+                self.prefs.show_no_record,
+                self.expert_unlock_edits(),
+            ),
+            self.rows_files_key(&self.search),
+        );
+        if let Some((ref c_key, ref entries)) = *self.edit_entries_cache.borrow() {
+            if *c_key == key {
+                return entries.clone();
+            }
+        }
+        let entries = self.edit_entries(self.target, menu.as_deref(), &self.search, self.only_changed);
+        *self.edit_entries_cache.borrow_mut() = Some((key, entries.clone()));
+        entries
+    }
+
+    fn cached_search_hits_len(&self) -> usize {
+        let key: crate::SearchHitsLenKey = (
+            self.schema_gen,
+            self.schema.settings.len(),
+            self.doc.as_ref().map(|d| (d.opened, d.rev)),
+            self.target,
+            self.menu_shown(),
+            self.search.clone(),
+            self.search_scope_tab().map(str::to_string),
+            (
+                self.expert_mode_copies(),
+                self.expert_hidden_settings(),
+                self.camera_layout(),
+            ),
+            self.rows_files_key(&self.search),
+        );
+        if let Some((ref c_key, n)) = *self.search_hits_len_cache.borrow() {
+            if *c_key == key {
+                return n;
+            }
+        }
+        let n = self.search_hits().len();
+        *self.search_hits_len_cache.borrow_mut() = Some((key, n));
+        n
+    }
+
+    fn cached_compare_sidebar(&self, cols: &[Col], any_mode: bool, bar_menu: Option<&str>) -> (Option<Vec<usize>>, Vec<BarEntry>) {
+        let key: crate::CompareSidebarKey = (
+            self.schema_gen,
+            self.schema.settings.len(),
+            self.doc.as_ref().map(|d| (d.opened, d.rev)),
+            self.compare.as_ref().map(|d| (d.opened, d.rev)),
+            self.base.as_ref().map(|(_, c)| self.cached_base_signature(c)),
+            cols.to_vec(),
+            bar_menu.map(str::to_string),
+            self.search.clone(),
+            (
+                self.expert_mode_copies(),
+                self.expert_hidden_settings(),
+                self.camera_layout(),
+                self.prefs.show_no_record,
+            ),
+            self.rows_files_key(&self.search),
+        );
+        if let Some((ref c_key, ref diffs, ref entries)) = *self.compare_sidebar_cache.borrow() {
+            if *c_key == key {
+                return (diffs.clone(), entries.clone());
+            }
+        }
+        // a row's standing worked out once per state change, whichever entries and menus list it
+        let seen: std::cell::RefCell<std::collections::HashMap<String, bool>> = Default::default();
+        let differs = |s: &Setting| {
+            if let Some(&d) = seen.borrow().get(&s.key) {
+                return d;
+            }
+            let d = self.row_differs(cols, s);
+            seen.borrow_mut().insert(s.key.clone(), d);
+            d
+        };
+        let differences = (!any_mode && cols.len() >= 2 && !self.menus().is_empty())
+            .then(|| self.menu_differences(&self.search, &differs));
+        let entries = self.compare_bar(bar_menu, &self.search, &differs);
+        *self.compare_sidebar_cache.borrow_mut() = Some((key, differences.clone(), entries.clone()));
+        (differences, entries)
+    }
+
+    fn cached_rec_media_iq(&self) -> Option<Setting> {
+        let sig = (self.schema_gen, self.schema.settings.len(), self.target, self.expert_hidden_settings());
+        let is_rec_media_iq = |o: &Setting| {
+            o.placed()
+                && o.tab == "Shooting"
+                && (self.expert_hidden_settings() || !Self::expert_only(o))
+                && (self.target == 0 || o.in_sets)
+                && o.values.iter().any(|(_, l)| l == "Sort Recording")
+        };
+        if let Some((c_sig, opt_idx)) = *self.rec_media_iq_cache.borrow() {
+            if c_sig == sig {
+                let idx = opt_idx?;
+                if let Some(s) = self.schema.settings.get(idx).filter(|s| is_rec_media_iq(s)) {
+                    return Some(s.clone());
+                }
+            }
+        }
+        let found = self.schema.settings.iter().position(is_rec_media_iq);
+        *self.rec_media_iq_cache.borrow_mut() = Some((sig, found));
+        found.map(|i| self.schema.settings[i].clone())
+    }
+
     pub(crate) fn side_bar(&mut self, ui: &mut egui::Ui) {
         // the entry the search's "This tab" scopes to: kept while a tab's page is shown, and the search page keeps
         // the one shown before it (the search overlays that tab); any other page clears it, so the scope falls back
         // to every tab with no tab context (`search_scope_tab`)
         match &self.view {
-            View::Tab(t) => self.prefs.search_tab = Some(t.clone()),
+            View::Tab(t) => {
+                if self.prefs.search_tab.as_deref() != Some(t.as_str()) {
+                    self.prefs.search_tab = Some(t.clone());
+                }
+            }
             View::Search => {}
             _ => self.prefs.search_tab = None,
         }
@@ -616,7 +737,7 @@ impl App {
                 if self.doc.is_some() {
                     // the camera's menus head the Menu, as on the page
                     self.menu_selector(ui, None);
-                    let entries = self.edit_entries(self.target, self.menu_shown().as_deref(), &self.search, self.only_changed);
+                    let entries = self.cached_edit_entries();
                     let my_menu = self.schema.camera.text.my_menu_name().to_string();
                     let mut go = None;
                     Self::with_muted_selection(ui, focused, |ui| {
@@ -676,7 +797,7 @@ impl App {
                     }
                     ui.separator();
                     if !self.search.trim().is_empty() {
-                        let n = self.search_hits().len();
+                        let n = self.cached_search_hits_len();
                         if ui.selectable_label(self.view == View::Search, format!("🔍 Search results ({n})")).clicked() {
                             self.item_strip = None;
                             self.items_has_grid_row.set(false);
@@ -696,7 +817,7 @@ impl App {
                         self.focus = Focus::Tabs;
                     }
                     // the lines All edits lists, setting by setting (`edit_lines`)
-                    let n_changes = self.doc.as_ref().map(|d| self.edit_lines(&d.original, &d.edited).len()).unwrap_or(0);
+                    let n_changes = self.doc.as_ref().map_or(0, |d| self.doc_edit_lines(d).len());
                     if ui.selectable_label(self.view == View::Changes, format!("All edits ({n_changes})")).clicked() {
                         self.item_strip = None;
                         self.items_has_grid_row.set(false);
@@ -756,19 +877,8 @@ impl App {
     pub(crate) fn compare_side_bar(&mut self, ui: &mut egui::Ui) {
         let cols = self.cols.clone();
         let any_mode = Self::any_mode_col(&cols);
-        // a row's standing worked out once a frame, whichever entries and menus list it
-        let seen: std::cell::RefCell<std::collections::HashMap<String, bool>> = Default::default();
-        let differs = |s: &Setting| {
-            if let Some(&d) = seen.borrow().get(&s.key) {
-                return d;
-            }
-            let d = self.row_differs(&cols, s);
-            seen.borrow_mut().insert(s.key.clone(), d);
-            d
-        };
-        let differences = (!any_mode && cols.len() >= 2 && !self.menus().is_empty()).then(|| self.menu_differences(&self.search, &differs));
         let bar_menu = (!any_mode).then(|| self.compare_menu()).flatten();
-        let entries = self.compare_bar(bar_menu.as_deref(), &self.search, &differs);
+        let (differences, entries) = self.cached_compare_sidebar(&cols, any_mode, bar_menu.as_deref());
         let side_rect = ui.max_rect();
         if !self.modal_open()
             && !ui.ctx().memory(|m| m.any_popup_open())
@@ -824,9 +934,17 @@ impl App {
             || typing(ctx)
             || ctx.memory(|m| m.any_popup_open())
             || ctx.is_context_menu_open()
+            || (self.mode == Mode::Compare && self.compare_records)
         {
             return;
         }
+        let arrow = |k: egui::Key| move |e: &egui::Event| matches!(e, egui::Event::Key { key, pressed: true, modifiers, .. } if *key == k && modifiers.is_none());
+        let (up, down) = ctx.input_mut(|i| {
+            let (up, down) = (i.events.iter().any(arrow(egui::Key::ArrowUp)), i.events.iter().any(arrow(egui::Key::ArrowDown)));
+            i.events.retain(|e| !arrow(egui::Key::ArrowUp)(e) && !arrow(egui::Key::ArrowDown)(e));
+            (up, down)
+        });
+        let step = if down { 1 } else if up { -1 } else { return };
         let menu = self.menu_shown();
         let (keys, now) = match self.mode {
             Mode::Edit => {
@@ -839,21 +957,13 @@ impl App {
                 };
                 (self.bar_keys(false, self.target, menu.as_deref(), &self.search, self.only_changed), now)
             }
-            Mode::Compare if !self.compare_records => {
+            Mode::Compare => {
                 let cmp_menu = (!Self::any_mode_col(&self.cols)).then_some(menu).flatten();
                 (self.bar_keys(true, 0, cmp_menu.as_deref(), &self.search, false), Some(self.compare_key()))
             }
-            Mode::Compare => return,
         };
         // a page the bar does not list (Only edited, a search): the keys start from its first entry
         let pos = now.as_ref().and_then(|n| keys.iter().position(|k| k == n));
-        let arrow = |k: egui::Key| move |e: &egui::Event| matches!(e, egui::Event::Key { key, pressed: true, modifiers, .. } if *key == k && modifiers.is_none());
-        let (up, down) = ctx.input_mut(|i| {
-            let (up, down) = (i.events.iter().any(arrow(egui::Key::ArrowUp)), i.events.iter().any(arrow(egui::Key::ArrowDown)));
-            i.events.retain(|e| !arrow(egui::Key::ArrowUp)(e) && !arrow(egui::Key::ArrowDown)(e));
-            (up, down)
-        });
-        let step = if down { 1 } else if up { -1 } else { return };
         self.focus = Focus::Tabs;
         self.keep_focus(ctx);
         let next = match pos { Some(p) => step_in(keys.len(), p, step), None => (!keys.is_empty()).then_some(0) };
@@ -1547,6 +1657,8 @@ impl App {
         cross_id: egui::Id,
         cross_active: &mut bool,
         active_rows: &[Vec<Setting>],
+        def_names: &[String],
+        rec_media_iq: &Option<Setting>,
         lines: &[Line],
         items: &[Item],
     ) -> bool {
@@ -1558,6 +1670,11 @@ impl App {
         }
         let horiz = std::mem::take(&mut self.items_horiz_step);
         let activate = std::mem::take(&mut self.items_activate);
+        let (up, down) = ui.input(|i| (i.key_pressed(egui::Key::ArrowUp), i.key_pressed(egui::Key::ArrowDown)));
+        if (!clean_mode || only_changed) && horiz == 0 && !activate && !up && !down {
+            self.items_has_grid_row.set(false);
+            return false;
+        }
         let cur = Self::pick_row(active_rows, self.item.as_ref(), self.item_key.as_ref());
 
         struct FnMeta {
@@ -1586,16 +1703,6 @@ impl App {
             stops.push(ItemsNavStop::CrossView(2));
         }
 
-        let def_names: Vec<String> = active_rows.iter().map(|r| self.def_of(&r[0]).name.clone()).collect();
-        let rec_media_iq: Option<Setting> = self.schema.settings.iter()
-            .find(|o| {
-                o.placed()
-                    && o.tab == "Shooting"
-                    && !Self::expert_only(o)
-                    && (self.target == 0 || o.in_sets)
-                    && o.values.iter().any(|(_, l)| l == "Sort Recording")
-            })
-            .cloned();
         if let (true, Some(mat)) = (*cross_active, cross_mat) {
             cross_populated = crate::pages::customize::Surface::ALL
                 .iter()
@@ -1728,7 +1835,7 @@ impl App {
                                     if *next_li < end_li { pos += 1; } else { break; }
                                 }
                                 continue;
-                            } else if let Some((end_li, iq)) = crate::pages::image_quality::image_quality_block(lines, active_rows, &def_names, rec_media_iq.clone(), *li) {
+                            } else if let Some((end_li, iq)) = crate::pages::image_quality::image_quality_block(lines, active_rows, def_names, rec_media_iq.clone(), *li) {
                                 stops.push(ItemsNavStop::Heading(fold_id.clone()));
                                 if !closed {
                                     let all_id = egui::Id::new(("iq_show_all", tab, gname, &fold_id, self.target));
@@ -1753,7 +1860,7 @@ impl App {
                                     if *next_li < end_li { pos += 1; } else { break; }
                                 }
                                 continue;
-                            } else if let Some((end_li, cb)) = crate::pages::image_quality::codec_settings_block(lines, active_rows, &def_names, *li) {
+                            } else if let Some((end_li, cb)) = crate::pages::image_quality::codec_settings_block(lines, active_rows, def_names, *li) {
                                 stops.push(ItemsNavStop::Heading(fold_id.clone()));
                                 if !closed {
                                     let all_id = egui::Id::new(("codec_show_all", tab, gname, &fold_id, self.target));
@@ -1861,7 +1968,7 @@ impl App {
                                 continue;
                             }
                         } else if let Line::Row { index, depth: 0 } = &lines[*li] {
-                            if let Some((end_li, iq)) = crate::pages::image_quality::single_slot_image_quality_block(lines, active_rows, &def_names, *li) {
+                            if let Some((end_li, iq)) = crate::pages::image_quality::single_slot_image_quality_block(lines, active_rows, def_names, *li) {
                                 let path = vec!["Image Quality Settings".to_string()];
                                 let at = active_rows[*index][0].row_at.clone();
                                 let fold_id = menu_rows::fold_id(&path, &at);
@@ -2115,7 +2222,6 @@ impl App {
         }
 
         let pos = at_pos.unwrap_or(0);
-        let (up, down) = ui.input(|i| (i.key_pressed(egui::Key::ArrowUp), i.key_pressed(egui::Key::ArrowDown)));
         let to = if at_pos.is_none() && (up || down) && !stops.is_empty() {
             Some(0)
         } else if down && pos + 1 < stops.len() {
@@ -2797,6 +2903,16 @@ impl App {
         let cross_id = egui::Id::new(("ck_cross_mode", tab, gname));
         let mut cross_active = cross_mat.is_some()
             && ui.ctx().data(|d| d.get_temp::<bool>(cross_id)).unwrap_or(false);
+        let def_names: Vec<String> = if !in_table && clean_mode {
+            active_rows.iter().map(|r| self.def_of(&r[0]).name.clone()).collect()
+        } else {
+            Vec::new()
+        };
+        let rec_media_iq: Option<Setting> = if !in_table && clean_mode {
+            self.cached_rec_media_iq()
+        } else {
+            None
+        };
         let moved = if in_table {
             self.items_has_grid_row.set(false);
             false
@@ -2811,6 +2927,8 @@ impl App {
                 cross_id,
                 &mut cross_active,
                 active_rows,
+                &def_names,
+                &rec_media_iq,
                 &lines,
                 &items,
             )
@@ -2857,7 +2975,6 @@ impl App {
                             if let Some((ref label, _, _)) = self.item_no_record {
                                 self.no_record_detail_ui(ui, tab, gname, label, &mut open_ftp_view);
                             } else if let Some(label) = self.item_head.as_ref().and_then(|p| {
-                                let def_names: Vec<String> = active_rows.iter().map(|r| self.def_of(&r[0]).name.clone()).collect();
                                 lines.iter().enumerate().find_map(|(li, l)| match l {
                                     Line::Heading { label, path, at, .. } if menu_rows::fold_id(path, at) == *p => Some(label.clone()),
                                     Line::Row { index, depth: 0 } if clean_mode && crate::pages::image_quality::single_slot_image_quality_block(&lines, active_rows, &def_names, li).is_some() => {
@@ -2903,7 +3020,6 @@ impl App {
                 Self::with_pane_focus(ui, items_focused, |ui| {
                 self.focus_items_on_click(ui);
                 self.edit_nav_bar_ui(ui, tab, Some(gname));
-                let def_names: Vec<String> = active_rows.iter().map(|r| self.def_of(&r[0]).name.clone()).collect();
                 let has_folds = lines.iter().enumerate().any(|(li, l)| {
                     matches!(l, Line::Heading { .. })
                         || matches!(l, Line::Row { .. } if menu_rows::own_row_fold_id(&lines, active_rows, li).is_some())
@@ -3053,15 +3169,6 @@ impl App {
                     });
                     ui.add_space(4.0);
                 }
-                let rec_media_iq: Option<Setting> = self.schema.settings.iter()
-                    .find(|o| {
-                        o.placed()
-                            && o.tab == "Shooting"
-                            && !Self::expert_only(o)
-                            && (self.target == 0 || o.in_sets)
-                            && o.values.iter().any(|(_, l)| l == "Sort Recording")
-                    })
-                    .cloned();
                 let hidden_clean: Vec<bool> = (0..active_rows.len()).map(|index| {
                     clean_mode
                         && self.is_internal_mode_row(&active_rows[index][0], self.target)

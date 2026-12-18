@@ -483,9 +483,10 @@ impl App {
                     ui.end_row();
                     continue;
                 }
+                let multi = ss.len() > 1;
                 for s in ss {
                     // several settings under one tile: show each one's own name, without repeating the tile's
-                    let label = if self.tile_settings(tile).len() > 1 {
+                    let label = if multi {
                         let n = s.name.trim_start_matches(&format!("{caption}: ")).replace(&format!(" ({caption})"), "");
                         if n.to_lowercase().starts_with(&caption.to_lowercase()) { n } else { format!("{caption} – {n}") }
                     } else {
@@ -520,7 +521,7 @@ impl App {
     /// Settings a tile shows (the memory-only ones only when a memory set is being edited).
     fn tile_settings(&self, tile: &Tile) -> Vec<Setting> {
         let keys = tile.keys_for(self.target);
-        keys.iter().filter_map(|k| self.schema.settings.iter().find(|s| s.key == *k).cloned()).collect()
+        keys.iter().filter_map(|k| self.index_of_key(k).map(|i| self.schema.settings[i].clone())).collect()
     }
 
     /// What a tile shows where the live settings hold no value for it: the definition's words (`live_text`), else
@@ -534,7 +535,7 @@ impl App {
             if target == 0 {
                 return Self::live_text(tile).into();
             }
-            let f = |k: &Option<String>| k.as_ref().and_then(|k| self.schema.settings.iter().find(|s| s.key == *k)).and_then(|s| doc.value(target, s.slot()));
+            let f = |k: &Option<String>| k.as_ref().and_then(|k| self.index_of_key(k).map(|i| &self.schema.settings[i])).and_then(|s| doc.value(target, s.slot()));
             return Self::format_fraction(f(&tile.numerator_key), f(&tile.denominator_key));
         }
         let ss = self.tile_settings(tile);

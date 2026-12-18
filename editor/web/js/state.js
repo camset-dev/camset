@@ -63,6 +63,16 @@ function offButton(attrs, label, run, why) {
   return greyOut(b, why);
 }
 
+/** Whether Save / Save All highlights an open file (unsaved edits or a fresh camera pull). */
+function cmpCanSave(f) {
+  return !!(f && (f.can_save ?? ((f.changes || 0) > 0 || f.source === "camera")));
+}
+
+/** Whether Save As / Download is allowed on an open file (any editable file, even with 0 edits, or a camera pull). */
+function cmpCanSaveAs(f) {
+  return !!(f && (f.can_save_as ?? (f.editable || f.source === "camera")));
+}
+
 /** A pop-up (a menu, a picker) at (x, y), moved in where it would run off the screen, and no taller than the part of
  *  the screen the browser leaves visible (a phone's browser bars take some of what CSS's 100vh counts), so its own
  *  scroll reaches its last item. */

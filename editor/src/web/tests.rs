@@ -4132,6 +4132,46 @@ fn swap_ab_web_endpoint_preserves_edits_and_guards_missing_slot() {
 }
 
 #[test]
+fn web_move_b_to_a_adopts_definition_and_save_as_allows_clean_file() {
+    use crate::write::safety_tests::other_firmware;
+    let mut app = App::new(vec![], Prefs::default());
+
+    // Open ILCE-7M5 into File A and File B, then close File A leaving only File B in Compare.
+    ask_upload(&mut app, "open", include_bytes!("../../definitions/ILCE-7M5_fw2.00.DAT"), "A_7M5.DAT");
+    let st_a = ask(&mut app, "state", json!({}));
+    assert_eq!(st_a["file"]["can_save"], json!(false));
+    assert_eq!(st_a["file"]["can_save_as"], json!(true));
+
+    ask_upload(&mut app, "open_b", include_bytes!("../../definitions/ILCE-7M5_fw2.00.DAT"), "B_7M5.DAT");
+    assert_eq!(answer(&mut app, "close_a", json!({})).status, 200);
+    let st_b = ask(&mut app, "state", json!({}));
+    assert!(st_b["file"].is_null());
+    assert_eq!(st_b["compare"]["b"]["model"], json!("ILCE-7M5"));
+    assert_eq!(st_b["compare"]["b"]["editable"], json!(true));
+    assert_eq!(st_b["compare"]["b"]["can_save"], json!(false));
+    assert_eq!(st_b["compare"]["b"]["can_save_as"], json!(true));
+
+    assert_eq!(answer(&mut app, "swap_ab", json!({})).status, 200);
+    let st_moved = ask(&mut app, "state", json!({}));
+    assert_eq!(st_moved["file"]["model"], json!("ILCE-7M5"));
+    assert_eq!(st_moved["file"]["editable"], json!(true));
+    assert_eq!(st_moved["file"]["can_save"], json!(false));
+    assert_eq!(st_moved["file"]["can_save_as"], json!(true));
+    assert!(st_moved["compare"]["b"].is_null());
+    assert_eq!(answer(&mut app, "file", json!({})).status, 200);
+
+    // View-only unchecked firmware file cannot be downloaded via "file" until unlocked.
+    ask_upload(&mut app, "open", &other_firmware().to_bytes(), "OLD.DAT");
+    let st_old = ask(&mut app, "state", json!({}));
+    assert_eq!(st_old["file"]["can_save"], json!(false));
+    assert_eq!(st_old["file"]["can_save_as"], json!(false));
+    let dl_old = answer(&mut app, "file", json!({}));
+    assert_eq!(dl_old.status, 409);
+    let dl_err: Value = serde_json::from_slice(&dl_old.body).unwrap();
+    assert!(dl_err["error"].as_str().unwrap_or("").contains("view only"));
+}
+
+#[test]
 fn web_memory_modes_and_compare_section_groups() {
     let mut app = App::new(vec![], Prefs::default());
     app.open_sample();

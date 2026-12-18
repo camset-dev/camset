@@ -746,53 +746,89 @@ fn resolve_schema_tab(tabs: &[String], needle: &str, fallback: &str) -> String {
 }
 
 impl App {
-    fn categorize_option_in_tabs(&self, label: &str, tabs: &[String]) -> String {
+    fn build_option_tab_map(&self) -> std::collections::HashMap<String, (usize, String)> {
+        let mut map: std::collections::HashMap<String, (usize, String)> = Default::default();
+        for (i, s) in self.schema.settings.iter().enumerate() {
+            let tab = s.row_tab.as_ref().unwrap_or(&s.tab);
+            let mut insert_key = |k: &str| {
+                let low = k.to_ascii_lowercase();
+                map.entry(low).or_insert_with(|| (i, tab.clone()));
+            };
+            insert_key(&s.name);
+            if let Some(last) = s.row.last() {
+                insert_key(last);
+            }
+            if let Some(first) = s.row.first() {
+                insert_key(first);
+            }
+        }
+        map
+    }
+
+    fn lookup_option_tab(&self, q: &str) -> Option<(usize, String)> {
+        let sig = (self.schema_gen, self.schema.settings.len());
+        let matches_setting = |idx: usize, expected_tab: &str| {
+            self.schema.settings.get(idx).is_some_and(|s| {
+                let tab = s.row_tab.as_ref().unwrap_or(&s.tab);
+                tab == expected_tab
+                    && (s.name.eq_ignore_ascii_case(q)
+                        || s.row.last().is_some_and(|r| r.eq_ignore_ascii_case(q))
+                        || s.row.first().is_some_and(|r| r.eq_ignore_ascii_case(q)))
+            })
+        };
+        if let Some((cached_sig, ref map)) = *self.option_tab_cache.borrow() {
+            if cached_sig == sig {
+                match map.get(q) {
+                    None => return None,
+                    Some((idx, tab)) if matches_setting(*idx, tab) => return Some((*idx, tab.clone())),
+                    Some(_) => {}
+                }
+            }
+        }
+        let map = self.build_option_tab_map();
+        let hit = map.get(q).cloned();
+        *self.option_tab_cache.borrow_mut() = Some((sig, map));
+        hit
+    }
+
+    fn categorize_option_in_tabs(&self, label: &str, tabs: &[String]) -> (String, Option<(usize, String, String)>) {
         let q = label.trim().to_ascii_lowercase();
         if q.is_empty() || matches!(q.as_str(), "not set" | "off" | "follow custom (still)" | "follow custom (movie)") {
-            return "Other".to_string();
+            return ("Other".to_string(), None);
         }
         // 1. Exact case-insensitive match against schema setting/menu labels -> uses the camera's own tab!
-        if let Some(tab) = self.schema.settings.iter().find_map(|s| {
-            let matches_name = s.name.eq_ignore_ascii_case(q.as_str())
-                || s.row.last().is_some_and(|r| r.eq_ignore_ascii_case(q.as_str()))
-                || s.row.first().is_some_and(|r| r.eq_ignore_ascii_case(q.as_str()));
-            if matches_name {
-                Some(s.row_tab.as_ref().unwrap_or(&s.tab).clone())
-            } else {
-                None
-            }
-        }) {
-            return tab;
+        if let Some((idx, tab)) = self.lookup_option_tab(q.as_str()) {
+            return (tab.clone(), Some((idx, q, tab)));
         }
         // 2. Generic photography domain fallback mapped to the schema's own tab list
         let contains_any = |keys: &[&str]| keys.iter().any(|k| q.contains(k));
         if contains_any(&[
             "wi-fi", "wifi", "bluetooth", "network", "smartphone", "remote", "usb", "stream", "lan", "cloud",
         ]) {
-            return resolve_schema_tab(tabs, "net", "Network");
+            return (resolve_schema_tab(tabs, "net", "Network"), None);
         }
         if contains_any(&[
             "playback", "protect", "rating", "delete", "ftp", "voice", "iptc", "crop", "clip flag", "send to", "enlarge", "slide",
         ]) {
-            return resolve_schema_tab(tabs, "play", "Playback");
+            return (resolve_schema_tab(tabs, "play", "Playback"), None);
         }
         if contains_any(&[
             "focus", "af", "mf", "peaking", "tracking", "subject", "eye", "dmf", "spot", "zone",
         ]) {
-            return resolve_schema_tab(tabs, "focus", "Focus");
+            return (resolve_schema_tab(tabs, "focus", "Focus"), None);
         }
         if contains_any(&[
             "iso", "expos", "exp.", "meter", "flash", "white bal", "wb", "color", "colour", "creative",
             "picture prof", "zebra", "ael", "fel", "aperture", "shutter", "dro", "gamma", "lut",
             "flicker", "anti-flick", "step", "ev", "awb", "iris",
         ]) {
-            return resolve_schema_tab(tabs, "expos", "Exposure/Color");
+            return (resolve_schema_tab(tabs, "expos", "Exposure/Color"), None);
         }
         if contains_any(&[
             "disp", "monitor", "finder", "bright", "touch", "dial", "wheel", "menu", "power",
             "lock", "beep", "volume", "grid", "level", "custom", "fn", "live view", "panel", "deactivate",
         ]) {
-            return resolve_schema_tab(tabs, "setup", "Setup");
+            return (resolve_schema_tab(tabs, "setup", "Setup"), None);
         }
         if contains_any(&[
             "drive", "bracket", "interval", "zoom", "steadyshot", "silent", "shoot", "rec", "movie",
@@ -800,17 +836,40 @@ impl App {
             "pixel shift", "selftimer", "self-timer", "audio", "mic", "timecode", "marker", "raw",
             "jpeg", "heif", "file format", "aps-c", "recall", "release", "framing", "auto framing",
         ]) {
-            return resolve_schema_tab(tabs, "shoot", "Shooting");
+            return (resolve_schema_tab(tabs, "shoot", "Shooting"), None);
         }
-        "Other".to_string()
+        ("Other".to_string(), None)
     }
 
     /// Group `offered` `(value, label)` pairs into ordered categories following `menu_tabs`, with `"Other"` last.
     pub(crate) fn option_categories(&self, offered: &[(i64, String)]) -> Vec<(String, Vec<usize>)> {
+        let sig = (self.schema_gen, self.schema.settings.len());
         let tabs = self.menu_tabs();
+        if let Some((c_sig, ref c_tabs, ref c_offered, ref spots, ref res)) = *self.option_cats_last.borrow() {
+            if c_sig == sig
+                && c_tabs == &tabs
+                && c_offered.as_slice() == offered
+                && spots.iter().all(|(idx, q, expected_tab)| {
+                    self.schema.settings.get(*idx).is_some_and(|s| {
+                        s.row_tab.as_ref().unwrap_or(&s.tab) == expected_tab
+                            && (s.name.eq_ignore_ascii_case(q)
+                                || s.row.last().is_some_and(|r| r.eq_ignore_ascii_case(q))
+                                || s.row.first().is_some_and(|r| r.eq_ignore_ascii_case(q)))
+                    })
+                })
+            {
+                return res.clone();
+            }
+        }
         let mut by_cat: Vec<(String, Vec<usize>)> = Vec::new();
+        let mut spots: Vec<(usize, String, String)> = Vec::new();
         for (idx, (_, label)) in offered.iter().enumerate() {
-            let cat = self.categorize_option_in_tabs(label, &tabs);
+            let (cat, spot) = self.categorize_option_in_tabs(label, &tabs);
+            if let Some(sp) = spot {
+                if !spots.iter().any(|x| x.0 == sp.0 && x.1 == sp.1) {
+                    spots.push(sp);
+                }
+            }
             match by_cat.iter_mut().find(|(c, _)| c == &cat) {
                 Some((_, idxs)) => idxs.push(idx),
                 None => by_cat.push((cat, vec![idx])),
@@ -825,6 +884,7 @@ impl App {
                 (1, usize::MAX)
             }
         });
+        *self.option_cats_last.borrow_mut() = Some((sig, tabs, offered.to_vec(), spots, by_cat.clone()));
         by_cat
     }
 

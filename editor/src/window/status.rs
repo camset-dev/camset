@@ -85,6 +85,7 @@ pub(crate) fn classify_status(msg: &str) -> StatusTone {
 }
 
 /// A status message that matters enough to show as a toast as well: a warning, a failure, a refusal.
+#[cfg(test)]
 fn is_warning(msg: &str) -> bool {
     matches!(classify_status(msg), StatusTone::Bad | StatusTone::Caution)
 }
@@ -105,10 +106,11 @@ impl App {
         let quiet_toast = std::mem::take(&mut self.suppress_toast_once);
         if self.status == self.status_seen { return; }
         self.status_seen = self.status.clone();
+        self.status_tone = classify_status(&self.status);
         if self.status.trim().is_empty() { return; }
         self.status_log.push((when_words(&local_stamp()), self.status.clone()));
         if self.status_log.len() > STATUS_LOG { self.status_log.remove(0); }
-        if is_warning(&self.status) && !quiet_toast {
+        if matches!(self.status_tone, StatusTone::Bad | StatusTone::Caution) && !quiet_toast {
             self.toast = Some((self.status.clone(), std::time::Instant::now()));
         }
     }
@@ -196,7 +198,7 @@ impl App {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
-                    if busy { ui.add(egui::Spinner::new().size(12.0).color(color)); }
+                    if busy { busy_spinner_sized(ui, 12.0, Some(color)); }
                     ui.label(RichText::new(&label).small().strong().color(color));
                 });
             })
@@ -212,7 +214,8 @@ impl App {
 
     /// The status line: the last message on up to two lines (all of it on hover); a click opens the last messages.
     pub(crate) fn status_line(&mut self, ui: &mut egui::Ui, width: f32) {
-        let color = match classify_status(&self.status) {
+        let tone = if self.status == self.status_seen { self.status_tone } else { classify_status(&self.status) };
+        let color = match tone {
             StatusTone::Ok => tone::ok(ui.visuals()),
             StatusTone::Caution => tone::caution(ui.visuals()),
             StatusTone::Bad => tone::bad(ui.visuals()),

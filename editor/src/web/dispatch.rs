@@ -1015,8 +1015,8 @@ impl App {
                 ok()
             }
             "swap_ab" => {
-                if self.doc.is_none() || self.compare.is_none() {
-                    return WebReply::error(409, "Open both file A and file B to swap them.");
+                if self.compare.is_none() {
+                    return WebReply::error(409, "Open file B in Compare to swap or move it to file A.");
                 }
                 self.swap_a_b();
                 self.status = format!("{} {from}", self.status);
@@ -1039,6 +1039,10 @@ impl App {
                 let Some(doc) = self.doc_for(src) else {
                     return WebReply::error(409, if src == Src::B { "No file B is open." } else { "No file is open." });
                 };
+                if !self.can_save_as_for(src) {
+                    let why = self.with_active_src(src, |a| a.view_only_cause(true));
+                    return WebReply::error(409, &format!("Not downloaded: this file is view only, as {why}"));
+                }
                 let (bytes, name) = (doc.edited.to_bytes(), safe_name(&self.suggested_name(doc)));
                 let sample = doc.source == Source::Sample || self.defs.is_sample(&doc.edited);
                 if let Err(e) = CamSet::parse(&bytes, doc.edited.format()) {

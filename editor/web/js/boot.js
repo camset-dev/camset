@@ -9,18 +9,34 @@ function fitBar() {
   const before = items.filter((x) => x.classList.contains("folded")).map((x) => x.id).join();
   bar1.classList.remove("fold", "wrap");
   for (const x of items) x.classList.remove("folded");
-  const over = () => bar1.scrollWidth > bar1.clientWidth + 1;
-  loneSeparators();
-  if (over()) {
+  const isShown = (x) => !x.hidden && getComputedStyle(x).display !== "none";
+  loneSeparators(isShown);
+  if (bar1.scrollWidth > bar1.clientWidth + 1) {
     bar1.classList.add("fold");
-    const can = items.filter((x) => !x.hidden && getComputedStyle(x).display !== "none").sort((a, b) => a.dataset.fold - b.dataset.fold);
-    for (const x of can) {
-      x.classList.add("folded");
-      loneSeparators();
-      if (!over()) break;
+    const can = items.filter(isShown).sort((a, b) => a.dataset.fold - b.dataset.fold);
+    const widths = can.map((x) => x.offsetWidth);
+    if (can.length && widths.every((w) => w > 0)) {
+      let excess = bar1.scrollWidth - (bar1.clientWidth + 1);
+      for (let i = 0; i < can.length && excess > 0; i++) {
+        can[i].classList.add("folded");
+        excess -= widths[i];
+      }
+      loneSeparators(isShown);
+      for (let i = 0; i < can.length && bar1.scrollWidth > bar1.clientWidth + 1; i++) {
+        if (!can[i].classList.contains("folded")) {
+          can[i].classList.add("folded");
+          loneSeparators(isShown);
+        }
+      }
+    } else {
+      for (const x of can) {
+        x.classList.add("folded");
+        loneSeparators(isShown);
+        if (bar1.scrollWidth <= bar1.clientWidth + 1) break;
+      }
     }
     if (!can.length) bar1.classList.remove("fold");
-    if (over()) bar1.classList.add("wrap");
+    if (bar1.scrollWidth > bar1.clientWidth + 1) bar1.classList.add("wrap");
   }
   const after = items.filter((x) => x.classList.contains("folded")).map((x) => x.id).join();
   if (!$("moremenu").hidden && after !== before) openMore(false);
@@ -35,17 +51,27 @@ function queueFit() {
 }
 
 /** A separator with nothing shown on one side of it is not drawn. */
-function loneSeparators() {
+function loneSeparators(isShown = (x) => !x.hidden && getComputedStyle(x).display !== "none") {
   for (const row of [bar1, bar1.querySelector(".right")]) {
+    const shown = new Set();
+    for (const x of row.children) {
+      if (!x.classList.contains("vsep") && !x.classList.contains("folded") && isShown(x)) shown.add(x);
+    }
     let last = null;
+    const changes = [];
     for (const x of row.children) {
       if (x.classList.contains("vsep")) {
-        x.classList.remove("lone");
-        if (!last || last.classList.contains("vsep")) x.classList.add("lone");
-        else last = x;
-      } else if (!x.hidden && !x.classList.contains("folded") && getComputedStyle(x).display !== "none") last = x;
+        const want = !last || last.classList.contains("vsep");
+        if (x.classList.contains("lone") !== want) changes.push([x, want]);
+        if (!want) last = x;
+      } else if (shown.has(x)) last = x;
     }
-    if (last && last.classList.contains("vsep")) last.classList.add("lone");
+    if (last && last.classList.contains("vsep")) {
+      const hit = changes.find(([n]) => n === last);
+      if (hit) hit[1] = true;
+      else if (!last.classList.contains("lone")) changes.push([last, true]);
+    }
+    for (const [x, want] of changes) x.classList.toggle("lone", want);
   }
 }
 
@@ -296,19 +322,23 @@ function shortcut(e) {
     // `act` is async: a failure inside it ends its promise too, so the count always comes down again
     undoKeys += 1;
     act(k === "z" && !e.shiftKey ? "undo" : "redo").finally(() => { undoKeys -= 1; });
-  } else if (k === "u" && !e.shiftKey && pageInUse() && view.mode === "compare" && state.file && state.compare && state.compare.b) {
+  } else if (k === "u" && !e.shiftKey && pageInUse() && view.mode === "compare" && state.compare && state.compare.b) {
     act("swap_ab");
-  } else if (k === "s" && !e.shiftKey && pageInUse()) {
+  } else if (k === "s" && pageInUse()) {
     const cmpB = state.compare && state.compare.b;
-    const canA = !!(state.file && (state.file.can_save ?? ((state.file.changes || 0) > 0 || state.file.source === "camera")));
-    const canB = !!(cmpB && (cmpB.can_save ?? ((cmpB.changes || 0) > 0 || cmpB.source === "camera")));
+    const canA = cmpCanSave(state.file);
+    const canB = cmpCanSave(cmpB);
     if (view.mode === "compare") {
-      if (canA && canB) cmpSaveAll();
-      else if (canB || (!state.file && cmpB)) downloadFile("b");
-      else if (state.file) downloadFile("a");
+      if (!e.shiftKey && canA && canB) cmpSaveAll();
+      else if (canB && cmpCanSaveAs(cmpB)) downloadFile("b");
+      else if (!state.file && cmpCanSaveAs(cmpB)) downloadFile("b");
+      else if (cmpCanSaveAs(state.file)) downloadFile("a");
+      else if (cmpCanSaveAs(cmpB)) downloadFile("b");
+      else saysWhy($("b-download"));
     } else if (state.file) {
-      downloadFile("a");
-    }
+      if (cmpCanSaveAs(state.file)) downloadFile("a");
+      else saysWhy($("b-download"));
+    } else return false;
   } else return false;
   e.preventDefault();
   return true;
@@ -532,9 +562,9 @@ document.addEventListener("pointerdown", (e) => {
 // a compare cell's menu closes when the page scrolls under it (not when the menu itself scrolls) or the window is
 // resized; the change map, the toolbar and the Menu strip follow the window's size
 document.addEventListener("scroll", (e) => {
-  if (!(cmpMenuBox && cmpMenuBox.contains(e.target))) cmpHideMenu();
-  cmpPlaceMap();
-}, true);
+  if (cmpMenuBox && !cmpMenuBox.contains(e.target)) cmpHideMenu();
+  if (typeof view !== "undefined" && view.mode === "compare" && !cmp.records) cmpPlaceMap();
+}, { capture: true, passive: true });
 window.addEventListener("resize", () => {
   cmpHideMenu();
   cmpPlaceMap();

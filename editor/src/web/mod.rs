@@ -467,7 +467,8 @@ impl App {
                 "saved": saved,
                 "opened": d.opened,
                 "editable": self.editable(),
-                "can_save": self.can_save_as_for(Src::A),
+                "can_save": self.can_save_for(Src::A),
+                "can_save_as": self.can_save_as_for(Src::A),
                 "send_blocked": self.send_blocked_for(Src::A),
                 // why it is view only, its real cause in the window's words (`view_only_why`), else null
                 "view_only": (!self.editable()).then(|| self.view_only_why(true)),

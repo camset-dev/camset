@@ -198,7 +198,7 @@ function render() {
     document.title = "Camset Editor";
   }
   $("b-edit").title = f && hasOther ? `Edit File A (${aLabel})` : "Edit the open file";
-  greyOut($("b-edit"), !f && cmpB ? "File A is closed. Open a file as A to use Edit mode." : "");
+  greyOut($("b-edit"), !f && cmpB ? "File A is closed. Open a file as A (or move B to A in Compare) to use Edit mode." : "");
   // a greyed-out button of the toolbar stays in the Tab order and says why when pressed (`greyOut`), as Write does
   greyOut($("b-read"), busy ? "The camera link is busy: wait for the camera action under way to finish, then read." : "");
   // how long a read usually takes, as this computer has timed it (the window's hover)
@@ -215,7 +215,12 @@ function render() {
   $("busy").hidden = !busy;
   greyOut($("b-undo"), s.can_undo ? "" : "There is no edit to undo.");
   greyOut($("b-redo"), s.can_redo ? "" : "There is nothing to redo: Redo puts back an edit that Undo took away.");
-  greyOut($("b-download"), f || (view.mode === "compare" && cmpB) ? "" : "Read the camera or open a file first: there is nothing to download yet.");
+  const dlTarget = f || (view.mode === "compare" ? cmpB : null);
+  greyOut($("b-download"), !dlTarget
+    ? "Read the camera or open a file first: there is nothing to download yet."
+    : !cmpCanSaveAs(dlTarget)
+      ? `${dlTarget.view_only || "This file is view only."} It cannot be saved.`
+      : "");
 
   // the Editing row: the sets, the search, the file and its firmware
   $("bar2").hidden = !f;
@@ -912,7 +917,15 @@ function patchGroups(a, b) {
   if (plan(da) !== plan(db)) return false;
   const boxes = $("content").querySelectorAll("details.grp[data-group]");
   if (boxes.length !== db.length) return false;
-  const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+  const jsonCache = new WeakMap();
+  const same = (x, y) => {
+    if (x === y) return true;
+    let sx = jsonCache.get(x);
+    if (sx === undefined) { sx = JSON.stringify(x); jsonCache.set(x, sx); }
+    let sy = jsonCache.get(y);
+    if (sy === undefined) { sy = JSON.stringify(y); jsonCache.set(y, sy); }
+    return sx === sy;
+  };
   for (let i = 0; i < db.length; i++) {
     if (!same(da[i], db[i]) && boxes[i].querySelector(".fn-grid-wrap, .ck-panel, .ck-matrix, .ck-mode-wrap, .hold-matrix-wrap, .page-drill-wrap")) return false;
   }
@@ -982,11 +995,25 @@ function setSetting(r, body) {
       // the editor names every row the change touched (`rows`, those it greys out or brings back included) and the
       // new `rev`, so a tab or a search is left as it is now drawn: it is not fetched again for this change (each
       // group's head is drawn again for its count of edits)
-      const skipFastForward = r.sub_kind || rows.some((x) => x.sub_kind)
-        || $("content").querySelector(".page-drill-wrap, .ck-panel, .ck-matrix, .fn-grid-wrap, .ck-mode-wrap, .hold-matrix-wrap, .iq-wrap, .codec-wrap, .tcub-wrap, .iv-wrap, .rflash-wrap, .zebra-band-wrap, .fileprev-wrap, .af-canvas-wrap, .tpad-wrap, .brk-grid-wrap");
-      if (!skipFastForward && typeof j.rev === "string" && Array.isArray(j.rows) && drawn && shownPage && (shownPage.name === "tab" || shownPage.name === "search") && !view.only) {
+      const CUSTOM_WIDGET_SEL = ".page-drill-wrap, .ck-panel, .ck-matrix, .fn-grid-wrap, .ck-mode-wrap, .hold-matrix-wrap, .iq-wrap, .codec-wrap, .tcub-wrap, .iv-wrap, .rflash-wrap, .zebra-band-wrap, .fileprev-wrap, .af-canvas-wrap, .tpad-wrap, .brk-grid-wrap";
+      const touchedCustom = () => {
+        const keys = new Set([r.key, ...rows.map((x) => x.key)]);
+        for (const k of keys) {
+          for (const node of document.querySelectorAll(`#content [data-key="${CSS.escape(k)}"]`)) {
+            const grp = node.closest ? node.closest("details.grp") : null;
+            if (grp && grp.querySelector(CUSTOM_WIDGET_SEL)) return true;
+          }
+        }
+        return false;
+      };
+      const skipFastForward = r.sub_kind || rows.some((x) => x.sub_kind) || touchedCustom();
+      if (!skipFastForward && typeof j.rev === "string" && Array.isArray(j.rows) && drawn && shownPage && (shownPage.name === "tab" || shownPage.name === "all" || shownPage.name === "search") && !view.only) {
         drawn = [j.rev, ...drawn.split("|").slice(1)].join("|");
         for (const d of $("content").querySelectorAll("details.grp[data-group]")) if (d._group) d.querySelector(":scope > summary").replaceChildren(...groupHead(d._group));
+        for (const tabEl of $("content").querySelectorAll("details.all-tab[data-tab]")) {
+          const tabGroups = [...tabEl.querySelectorAll(":scope > .all-tab-body > details.grp")].map((x) => x._group).filter(Boolean);
+          tabEl.querySelector(":scope > summary").replaceChildren(...allTabHead(tabEl.dataset.tab, tabGroups));
+        }
       }
     },
     undo: (e) => {

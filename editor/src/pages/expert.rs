@@ -50,7 +50,7 @@ impl App {
         };
         // setting by setting, as every list of edits shows them (`edit_lines`)
         let editable = self.editable();
-        let changes = self.edit_lines(&doc.original, &doc.edited);
+        let changes = self.doc_edit_lines(doc);
         if changes.is_empty() {
             ui.label("No edits yet.");
             return actions;
@@ -79,7 +79,7 @@ impl App {
                     h.col(|ui| { ui.label(""); });
                 })
                 .body(|mut body| {
-                    for l in changes {
+                    for l in changes.iter() {
                         body.row(row_h, |mut row| {
                             // a cell is as wide as its column: the texts stay on one line, cut short with an ellipsis when it is dragged narrow
                             row.col(|ui| { ui.add(egui::Label::new(self.schema.camera.target_name(l.si)).truncate()); });
@@ -91,7 +91,7 @@ impl App {
                                 // kept in the same record keeps its edit; My Menu's line all of My Menu, and it says so
                                 let r = ui.add_enabled(editable, egui::Button::new("Revert").small())
                                     .on_disabled_hover_text("View only: this file cannot be edited, so nothing is reverted.");
-                                let r = match self.edit_line_revert_words(&l, false) { Some(w) => r.on_hover_text(w), None => r };
+                                let r = match self.edit_line_revert_words(l, false) { Some(w) => r.on_hover_text(w), None => r };
                                 if r.clicked() {
                                     actions.extend(l.slots.iter().map(|&slot| Action::Revert(l.si, slot)));
                                 }
@@ -241,12 +241,23 @@ impl App {
                     h.col(|ui| { ui.strong("Value"); });
                 })
                 .body(|mut body| {
+                    let clip = body.ui_mut().clip_rect();
                     for r in rows.iter().filter(|r| r.setting.is_none()) {
                         let id = format!("0x{:04x}", r.id);
                         if !q.is_empty() && !id.contains(&q) {
                             continue;
                         }
                         if self.only_changed && !r.edited {
+                            continue;
+                        }
+                        let top = body.ui_mut().cursor().top();
+                        let on_screen = top <= clip.bottom() + row_h * 4.0 && top + row_h >= clip.top() - row_h * 4.0;
+                        if !on_screen {
+                            body.row(row_h, |mut row| {
+                                for _ in 0..3 {
+                                    row.col(|_| {});
+                                }
+                            });
                             continue;
                         }
                         body.row(row_h, |mut row| {
@@ -343,6 +354,7 @@ impl App {
                     h.col(|ui| { ui.strong("Raw"); });
                 })
                 .body(|mut body| {
+                    let clip = body.ui_mut().clip_rect();
                     for row in rows.iter() {
                         let setting = row.setting.and_then(|i| self.schema.settings.get(i));
                         let id = format!("0x{:04x}", row.id);
@@ -355,32 +367,50 @@ impl App {
                         if forced == Some(false) && row.big {
                             expanded.insert(row.id);
                         }
-                        // the bytes of a record shown open, from the file as it is now: worked out here, not in the
-                        // cell, so the row's height is known before it is laid out (a click that opens the bytes
-                        // shows them, and the row grows, from the next frame)
-                        let dump = if row.big && expanded.contains(&row.id) {
-                            section.and_then(|sec| sec.get(row.id)).map(|r| {
-                                // byte dump with the known fields marked
-                                let mut dump = String::new();
-                                for (n, chunk) in r.value.chunks(16).enumerate() {
-                                    let hex: Vec<String> = chunk.iter().map(|b| format!("{b:02x}")).collect();
-                                    let asc: String = chunk.iter().map(|&b| if (32..127).contains(&b) { b as char } else { '.' }).collect();
-                                    dump += &format!("{:04x}  {:<47}  {}\n", n * 16, hex.join(" "), asc);
-                                }
-                                if let Some(fs) = fields.get(&r.id) {
-                                    dump += "fields:\n";
-                                    let mut fs = fs.clone(); fs.sort();
-                                    for (off, name, ix) in fs {
-                                        let v = r.get(Some(ix)).map(|v| v.to_string()).unwrap_or_default();
-                                        dump += &format!("  @{off:<4} {name} = {v}\n");
-                                    }
-                                }
-                                dump.trim_end().to_string()
-                            })
+                        let open_rec = if row.big && expanded.contains(&row.id) {
+                            section.and_then(|sec| sec.get(row.id))
                         } else {
                             None
                         };
-                        let h = dump.as_ref().map_or(row_h, |d| d.lines().count() as f32 * dump_lh + 2.0);
+                        let h = match open_rec {
+                            Some(r) => {
+                                let hex_lines = r.value.len().div_ceil(16);
+                                let field_lines = fields.get(&r.id).map_or(0, |fs| 1 + fs.len());
+                                (hex_lines + field_lines).max(1) as f32 * dump_lh + 2.0
+                            }
+                            None => row_h,
+                        };
+                        let top = body.ui_mut().cursor().top();
+                        let on_screen = top <= clip.bottom() + h + row_h * 2.0 && top + h >= clip.top() - row_h * 2.0;
+                        if !on_screen {
+                            body.row(h, |mut tr| {
+                                for _ in 0..6 {
+                                    tr.col(|_| {});
+                                }
+                            });
+                            continue;
+                        }
+                        // the bytes of a record shown open, from the file as it is now: worked out here, not in the
+                        // cell, so the row's height is known before it is laid out (a click that opens the bytes
+                        // shows them, and the row grows, from the next frame)
+                        let dump = open_rec.map(|r| {
+                            // byte dump with the known fields marked
+                            let mut dump = String::new();
+                            for (n, chunk) in r.value.chunks(16).enumerate() {
+                                let hex: Vec<String> = chunk.iter().map(|b| format!("{b:02x}")).collect();
+                                let asc: String = chunk.iter().map(|&b| if (32..127).contains(&b) { b as char } else { '.' }).collect();
+                                dump += &format!("{:04x}  {:<47}  {}\n", n * 16, hex.join(" "), asc);
+                            }
+                            if let Some(fs) = fields.get(&r.id) {
+                                dump += "fields:\n";
+                                let mut fs = fs.clone(); fs.sort();
+                                for (off, name, ix) in fs {
+                                    let v = r.get(Some(ix)).map(|v| v.to_string()).unwrap_or_default();
+                                    dump += &format!("  @{off:<4} {name} = {v}\n");
+                                }
+                            }
+                            dump.trim_end().to_string()
+                        });
                         body.row(h, |mut tr| {
                             let color = if row.edited { Some(edit_ink) } else if setting.is_none() { Some(unnamed_ink) } else { None };
                             let paint = |t: String| { let t = RichText::new(t).monospace(); if let Some(c) = color { t.color(c) } else { t } };

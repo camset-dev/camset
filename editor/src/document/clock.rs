@@ -21,21 +21,43 @@ pub(crate) fn local_stamp() -> String {
 }
 
 /// A moment as a local YYYYMMDD_HHMMSS stamp, as the camera's own is (UTC where local time is not available).
+/// Caches the formatted stamp within the same wall-clock second to avoid repeated OS timezone syscalls per frame.
 pub(crate) fn stamp_of(when: std::time::SystemTime) -> String {
     let secs = when.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    #[cfg(unix)]
-    {
-        let t = secs as libc::time_t;
-        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-        unsafe { libc::localtime_r(&t, &mut tm) };
-        return format!("{:04}{:02}{:02}_{:02}{:02}{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
+    std::thread_local! {
+        static STAMP_CACHE: std::cell::RefCell<Option<(u64, String)>> = const { std::cell::RefCell::new(None) };
     }
-    #[cfg(windows)]
-    if let Some((y, mo, d, h, mi, s)) = windows_local(secs) {
-        return format!("{y:04}{mo:02}{d:02}_{h:02}{mi:02}{s:02}");
-    }
-    #[allow(unreachable_code)]
-    utc_stamp(secs)
+    STAMP_CACHE.with(|cache| {
+        if let Some((cached_secs, ref cached_str)) = *cache.borrow() {
+            if cached_secs == secs {
+                return cached_str.clone();
+            }
+        }
+        let formatted = {
+            #[cfg(unix)]
+            {
+                let t = secs as libc::time_t;
+                let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+                unsafe { libc::localtime_r(&t, &mut tm) };
+                format!("{:04}{:02}{:02}_{:02}{:02}{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec)
+            }
+            #[cfg(not(unix))]
+            {
+                #[cfg(windows)]
+                if let Some((y, mo, d, h, mi, s)) = windows_local(secs) {
+                    format!("{y:04}{mo:02}{d:02}_{h:02}{mi:02}{s:02}")
+                } else {
+                    utc_stamp(secs)
+                }
+                #[cfg(not(windows))]
+                {
+                    utc_stamp(secs)
+                }
+            }
+        };
+        *cache.borrow_mut() = Some((secs, formatted.clone()));
+        formatted
+    })
 }
 
 /// Windows' date and time fields (its SYSTEMTIME).
@@ -131,6 +153,7 @@ pub(crate) fn stamp_minutes(s: &str) -> Option<i64> {
 }
 
 /// A moment as a UTC YYYYMMDD_HHMMSS stamp, where local time is not available.
+#[cfg(any(not(unix), test))]
 fn utc_stamp(secs: u64) -> String {
     // civil date from days since the epoch (Howard Hinnant's algorithm)
     let days = (secs / 86400) as i64; let (h, m, s) = ((secs % 86400) / 3600, (secs % 3600) / 60, secs % 60);

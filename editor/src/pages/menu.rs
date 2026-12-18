@@ -30,6 +30,7 @@ pub(crate) enum Bind {
 pub(crate) struct Listed {
     pub(crate) rows: Vec<Setting>,
     pub(crate) by_key: std::collections::HashMap<String, usize>,
+    pub(crate) family_sub_indices: Vec<usize>,
 }
 
 /// What a menu's listing and order were worked out for: the definition (its generation), the menu, how rows pick their
@@ -71,11 +72,11 @@ type AllGroupsKey = (
 /// until what it was worked out for changes.
 #[derive(Default)]
 pub(crate) struct MenuCache {
-    listed: Vec<(MenuKey, std::rc::Rc<Listed>)>,
+    pub(crate) listed: Vec<(MenuKey, std::rc::Rc<Listed>)>,
     ranks: Vec<(MenuKey, MenuRank)>,
     /// The groups each menu's rows hold (`App::menu_groups`), by definition generation and menu.
     groups: Vec<((u64, String), MenuGroups)>,
-    tab_groups: Vec<(TabGroupsKey, std::rc::Rc<TabGroupList>)>,
+    pub(crate) tab_groups: Vec<(TabGroupsKey, std::rc::Rc<TabGroupList>)>,
     view_lines: Vec<(ViewLinesKey, std::rc::Rc<Vec<Line>>)>,
     all_groups: Option<(AllGroupsKey, std::rc::Rc<Vec<AllEditGroup>>)>,
 }
@@ -238,7 +239,7 @@ impl App {
         self.counts_in(self.target, self.menu_shown().as_deref(), tab)
     }
 
-    fn listed_row_visible(&self, s: &Setting, in_set: bool, in_entry: &dyn Fn(&Setting) -> bool) -> bool {
+    pub(crate) fn listed_row_visible(&self, s: &Setting, in_set: bool, in_entry: &dyn Fn(&Setting) -> bool) -> bool {
         in_entry(s)
             && (if in_set { s.in_sets } else { s.area == "global" })
             && (self.expert_hidden_settings() || !Self::expert_only(s))
@@ -676,32 +677,26 @@ impl App {
     /// in the order `own` lists its values. Unifies `on_page` families (e.g., profiles) and `sub_choices` families
     /// (e.g., looks). Non-family rows return empty so their existing UI is untouched.
     pub(crate) fn drill_pages_in(&self, target: usize, menu: Option<&str>, own: &Setting) -> Vec<DrillPage> {
-        if !menu_rows::is_own(own) {
+        if !menu_rows::is_own(own) || own.values.is_empty() || self.schema.camera.families.is_empty() {
             return Vec::new();
         }
-        let among: Vec<Setting> = match menu.filter(|m| self.menu_named(m).is_some()) {
-            Some(m) => self.settings_in_menu(target, m, None),
-            None => self.settings_in(target, None).cloned().collect(),
-        };
-        let own_ref = among.iter().find(|s| s.key == own.key).unwrap_or(own);
         // Track distinct setting rows per option (by `links_with`) so `count` and `edited` match what the sub-page lists.
         struct Bucket<'a> {
             at: usize,
             page: DrillPage,
             rows: Vec<Vec<&'a Setting>>,
         }
-        let mut buckets: Vec<Bucket<'_>> = Vec::new();
-        for s in &among {
-            let Some(opt) = s.under_option.as_deref() else { continue };
-            if !self.is_family(s) || !s.placed() || s.key == own_ref.key {
-                continue;
+        fn push_bucket<'a>(app: &App, buckets: &mut Vec<Bucket<'a>>, own_ref: &Setting, s: &'a Setting) {
+            let Some(opt) = s.under_option.as_deref() else { return };
+            if !app.is_family(s) || !s.placed() || s.key == own_ref.key {
+                return;
             }
             let belongs = s.page_of(own_ref) || (!s.on_page() && s.same_row(own_ref) && !own_ref.nests_option(opt));
             if !belongs {
-                continue;
+                return;
             }
-            let Some(at) = own_ref.values.iter().position(|(_, l)| l == opt) else { continue };
-            let Some(fam_title) = self.family_title_of(s) else { continue };
+            let Some(at) = own_ref.values.iter().position(|(_, l)| l == opt) else { return };
+            let Some(fam_title) = app.family_title_of(s) else { return };
             let bucket = match buckets.iter_mut().find(|b| b.page.option == opt) {
                 Some(b) => b,
                 None => {
@@ -723,6 +718,35 @@ impl App {
             match bucket.rows.iter_mut().find(|r| r[0].links_with(s)) {
                 Some(r) => r.push(s),
                 None => bucket.rows.push(vec![s]),
+            }
+        }
+        let listed_ref = menu.filter(|m| self.menu_named(m).is_some()).map(|m| self.listed(m, &self.bind_for(target)));
+        let fallback_refs: Vec<&Setting> = if listed_ref.is_none() {
+            self.settings_in(target, None).collect()
+        } else {
+            Vec::new()
+        };
+        let own_ref = match &listed_ref {
+            Some(listed) => listed.by_key.get(&own.key).and_then(|&i| listed.rows.get(i)).unwrap_or(own),
+            None => fallback_refs.iter().copied().find(|s| s.key == own.key).unwrap_or(own),
+        };
+        let in_set = target != 0;
+        let show_expert = self.expert_hidden_settings();
+        let in_entry = self.in_entry(None);
+        let mut buckets: Vec<Bucket<'_>> = Vec::new();
+        match &listed_ref {
+            Some(listed) => {
+                for &idx in &listed.family_sub_indices {
+                    let s = &listed.rows[idx];
+                    if in_entry(s) && (if in_set { s.in_sets } else { s.area == "global" }) && (show_expert || !Self::expert_only(s)) {
+                        push_bucket(self, &mut buckets, own_ref, s);
+                    }
+                }
+            }
+            None => {
+                for s in fallback_refs {
+                    push_bucket(self, &mut buckets, own_ref, s);
+                }
             }
         }
         buckets.sort_by_key(|b| b.at);
@@ -782,15 +806,20 @@ impl App {
         }
         let tab = self.layout_tab(s);
         let group = self.layout_group(s);
-        let among: Vec<Setting> = match menu.filter(|m| self.menu_named(m).is_some()) {
-            Some(m) => self.settings_in_menu(target, m, Some(tab)),
-            None => self.settings_in(target, Some(tab)).cloned().collect(),
-        };
-        among.into_iter().find(|o| {
+        let matches = |o: &&Setting| {
             !self.is_family(o) && menu_rows::is_own(o)
                 && menu_rows::camera_group(o) == group
                 && (s.page_of(o) || (!s.on_page() && s.same_row(o)))
-        })
+        };
+        match menu.filter(|m| self.menu_named(m).is_some()) {
+            Some(m) => {
+                let listed = self.listed(m, &self.bind_for(target));
+                let in_set = target != 0;
+                let in_entry = self.in_entry(Some(tab));
+                listed.rows.iter().filter(|o| self.listed_row_visible(o, in_set, &in_entry)).find(matches).cloned()
+            }
+            None => self.settings_in(target, Some(tab)).find(matches).cloned(),
+        }
     }
 
     /// The group `s` is listed in, in the layout in use (`shown_group_of` before a family's title). As on the
@@ -1573,7 +1602,12 @@ impl App {
             return Vec::new();
         }
         match s.shown_in.as_deref().filter(|m| self.menu_named(m).is_some()) {
-            Some(m) => menu_rows::pages(s, &self.settings_in_menu(self.target, m, None)),
+            Some(m) => {
+                let listed = self.listed(m, &self.bind_for(self.target));
+                let in_set = self.target != 0;
+                let in_entry = self.in_entry(None);
+                menu_rows::pages(s, listed.rows.iter().filter(|o| self.listed_row_visible(o, in_set, &in_entry)))
+            }
             None => menu_rows::pages(s, self.settings_in(self.target, None)),
         }
     }
@@ -2014,7 +2048,10 @@ impl App {
                 }
             }
         }
-        let listed = std::rc::Rc::new(Listed { rows, by_key });
+        let family_sub_indices: Vec<usize> = rows.iter().enumerate()
+            .filter_map(|(i, s)| (s.under_option.is_some() && s.placed()).then_some(i))
+            .collect();
+        let listed = std::rc::Rc::new(Listed { rows, by_key, family_sub_indices });
         let mut cache = self.menus_cache.borrow_mut();
         if cache.listed.len() >= MENUS_KEPT { cache.listed.remove(0); }
         cache.listed.push((key, listed.clone()));
@@ -2043,8 +2080,7 @@ impl App {
                 .collect()
             }
             None => {
-                let among: Vec<Setting> = self.settings_in(target, Some(&tab)).cloned().collect();
-                menu_rows::sub_choices(s, among.iter().filter(|o| menu_rows::camera_group(o) == group))
+                menu_rows::sub_choices(s, self.settings_in(target, Some(&tab)).filter(|o| menu_rows::camera_group(o) == group))
                     .into_iter()
                     .map(|(x, o)| (x.clone(), o))
                     .collect()

@@ -38,11 +38,14 @@ function cmpWhere(body) {
  *  cell, showing the setting as it is now (after a change, a Revert or an undo). */
 function drawCompareAnswer(j) {
   cmp.last = j;
+  if (j && Array.isArray(j.rows)) {
+    j._rowIndex = new Map(j.rows.map((r, idx) => [r.key, idx]));
+  }
   // the entry the editor showed: the one asked for while the Menu column lists it, else All settings
   if (typeof j.entry === "string") cmp.entry = j.entry;
   if (cmp.cursor !== null && cmp.cursor >= j.rows.length) cmp.cursor = null;
   if (cmp.goKey !== null) {
-    const i = j.rows.findIndex((r) => r.key === cmp.goKey);
+    const i = j._rowIndex && j._rowIndex.has(cmp.goKey) ? j._rowIndex.get(cmp.goKey) : -1;
     cmp.goKey = null;
     if (i >= 0) {
       const r = j.rows[i];
@@ -174,10 +177,6 @@ async function cmpSaveAll() {
   if (state && state.compare && state.compare.b) await downloadFile("b");
 }
 
-function cmpCanSave(f) {
-  return !!(f && (f.can_save ?? ((f.changes || 0) > 0 || f.source === "camera")));
-}
-
 function cmpTopMenuItems() {
   const s = state || {};
   const c = s.compare || {};
@@ -186,6 +185,7 @@ function cmpTopMenuItems() {
     items.push(["Save All (download A & B)", "Download both edited files A and B", cmpSaveAll]);
   }
   if (s.file && c.b) items.push(["Swap A ↔ B", "Swap file A and file B in place (keeps edits on both)", () => act("swap_ab")]);
+  else if (!s.file && c.b) items.push(["Move B to File A (for Edit)", "Move File B into File A so you can edit it in Edit mode", () => act("swap_ab")]);
   if ((cmp.cols || []).length >= 2) {
     const csv = cmpCsvPayload();
     items.push(["Export CSV…", "Download the comparison as a spreadsheet", () => downloadAnswer("csv", csv.body, csv.name)]);
@@ -228,8 +228,11 @@ function cmpSlotMenuItems(src) {
     recent.forEach((r, i) => items.push([r.name, r.path || `Open as ${label}`, () => openRecentFor(i, src)]));
   }
   if (f) {
-    items.push("-", [`Download ${label}`, `Download file ${label} with its edits`, () => downloadFile(src)]);
-    if (!f.send_blocked) items.push(["⬆ Write to camera…", `Write file ${label} to the camera after an acceptance check`, () => openSend(src)]);
+    if (cmpCanSaveAs(f) || !f.send_blocked) {
+      items.push("-");
+      if (cmpCanSaveAs(f)) items.push([`Download ${label}`, `Download file ${label} with its edits`, () => downloadFile(src)]);
+      if (!f.send_blocked) items.push(["⬆ Write to camera…", `Write file ${label} to the camera after an acceptance check`, () => openSend(src)]);
+    }
     if (s.history || (f.changes && f.editable)) {
       items.push("-");
       if (s.history) items.push(["🕓 Edit history…", "Open session edit history across A and B", () => toggleWindow("history")]);
@@ -251,7 +254,7 @@ function drawCompareBar(s, f) {
   const bar = $("bar-compare");
   const canSaveA = cmpCanSave(f);
   const canSaveB = cmpCanSave(c.b);
-  const slotSig = (x) => x && [x.name, x.model, x.model_words, x.camera_name, x.saved, x.badge, x.changes, x.source, cmpCanSave(x), x.edit_anyway, x.edit_draft, x.draft_editing, x.unlock];
+  const slotSig = (x) => x && [x.name, x.model, x.model_words, x.camera_name, x.saved, x.badge, x.changes, x.source, cmpCanSave(x), cmpCanSaveAs(x), x.edit_anyway, x.edit_draft, x.draft_editing, x.unlock];
   const key = JSON.stringify([slotSig(f), slotSig(c.b), slotSig(c.base), c.video_note, c.firmware_note]);
   if (bar.dataset.key !== key) {
     bar.dataset.key = key;
@@ -296,8 +299,16 @@ function drawCompareBar(s, f) {
     $("cmp-letters").replaceChildren(...letters);
     $("cmp-letters").hidden = !letters.length;
   }
-  $("b-swap").hidden = !(c.b && f);
-  greyOut($("b-swap"), !(c.b && f) ? "Open both file A and file B to swap them." : "");
+  const swapBtn = $("b-swap");
+  if (swapBtn) {
+    swapBtn.hidden = !c.b;
+    setText(swapBtn, plain(f && c.b ? "⇄ Swap A ↔ B" : "Move B → A"));
+    const mac = typeof onMac !== "undefined" && onMac;
+    swapBtn.title = f && c.b
+      ? (mac ? "Swap File A and File B in place (⌘ U; keeps unsaved edits on both files)" : "Swap File A and File B in place (Ctrl+U; keeps unsaved edits on both files)")
+      : "Move File B into File A so you can edit it in Edit mode";
+    greyOut(swapBtn, !c.b ? "Open file B in Compare to swap or move it to file A." : "");
+  }
   $("b-save-all-cmp").hidden = !(canSaveA && canSaveB);
   greyOut($("b-csv-cmp"), !(f || c.b) ? "Open a file first: there is nothing to export yet."
     : (cmp.cols || []).length < 2 ? "Pick at least two columns first: the export is the comparison as shown." : "");
@@ -622,6 +633,10 @@ function wireCmpOverflowPop(table) {
   table.addEventListener("mouseover", (e) => {
     const span = e.target.closest(".cmp-v > span");
     if (!span) return;
+    if (_cmpPop && _cmpPopAnchor === span) {
+      clearTimeout(_cmpPopTimer);
+      return;
+    }
     const full = span.dataset.full || span.textContent;
     if (span.scrollWidth > span.clientWidth + 1 || (span.dataset.full && span.dataset.full !== span.textContent)) {
       clearTimeout(_cmpPopTimer);
@@ -976,7 +991,8 @@ function cmpCellMenu(j, r, ci) {
   const open = c.src === "a" ? [[`Open in Edit: ${c.name}`, "Open this setting in Edit, in this column's set", () => cmpOpenInEdit(r, sec, c.mode || null)]] : [];
   // a value that can change: the picker, as a click on the cell opens it
   if (cell.editable) {
-    const td = document.querySelector(`#content tr[data-i="${j.rows.indexOf(r)}"] td[data-c="${ci}"]`);
+    const rowIdx = j._rowIndex && j._rowIndex.has(r.key) ? j._rowIndex.get(r.key) : j.rows.indexOf(r);
+    const td = document.querySelector(`#content tr[data-i="${rowIdx}"] td[data-c="${ci}"]`);
     open.unshift(["Change…", "Choose another value here, as in Edit", () => cmpPick(j, r, ci, td)]);
   }
   if (!canCopy && c.editable && !cell.edited && !cell.put_back) return [...whole, ...open];
@@ -1035,7 +1051,8 @@ async function cmpPickRefresh() {
   const p = cmp.pick;
   if (!p) return;
   if (!p.mem && cmp.last && Array.isArray(cmp.last.rows) && p.mainKey !== undefined && typeof p.ci === "number") {
-    const cr = cmp.last.rows.find((x) => x.key === p.mainKey);
+    const ri = cmp.last._rowIndex ? cmp.last._rowIndex.get(p.mainKey) : undefined;
+    const cr = ri !== undefined ? cmp.last.rows[ri] : cmp.last.rows.find((x) => x.key === p.mainKey);
     const cell = cr && cr.cells && cr.cells[p.ci];
     if (cell && cell.key) p.key = cell.key;
   }

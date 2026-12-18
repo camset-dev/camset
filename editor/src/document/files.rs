@@ -8,12 +8,17 @@ use crate::*;
 /// program's folder resolved is `\\?\C:\…`, which Explorer does not open). None when this build has none: a build of
 /// the repository's own (cargo build) has none until cargo about writes it into editor/target/dist.
 pub(crate) fn licences_page() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let real = std::fs::canonicalize(&exe).ok();
-    [real.as_deref(), Some(exe.as_path())].into_iter().flatten().filter_map(Path::parent)
-        .flat_map(licences_places)
-        .find(|p| p.is_file())
-        .map(|p| plain_path(&p))
+    static LICENCES_PAGE: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    LICENCES_PAGE
+        .get_or_init(|| {
+            let exe = std::env::current_exe().ok()?;
+            let real = std::fs::canonicalize(&exe).ok();
+            [real.as_deref(), Some(exe.as_path())].into_iter().flatten().filter_map(Path::parent)
+                .flat_map(licences_places)
+                .find(|p| p.is_file())
+                .map(|p| plain_path(&p))
+        })
+        .clone()
 }
 
 /// Where the licences page is looked for, from the program's folder: beside the program (the Linux tarball and
@@ -407,10 +412,17 @@ pub(crate) fn proof_viewer_in(runs: &Path, preferred: Option<&str>) -> Option<Pr
 
 impl App {
     pub(crate) fn proof_viewer(&self) -> Option<ProofViewer> {
-        let runs = runs_root()?;
         let fw = self.doc.as_ref().and_then(|d| self.schema.layout(&d.signature).map(|l| l.firmware.as_str())).unwrap_or_else(|| self.schema.firmware());
         let pref = (!self.schema.model.is_empty() && !fw.is_empty()).then(|| format!("{}_fw{fw}", self.schema.model));
-        proof_viewer_in(&runs, pref.as_deref())
+        let key = pref.clone().unwrap_or_default();
+        if let Some((at, ref cached_key, ref cached_val)) = *self.proof_viewer_cache.borrow() {
+            if *cached_key == key && at.elapsed() < std::time::Duration::from_secs(3) {
+                return cached_val.clone();
+            }
+        }
+        let val = runs_root().and_then(|runs| proof_viewer_in(&runs, pref.as_deref()));
+        *self.proof_viewer_cache.borrow_mut() = Some((std::time::Instant::now(), key, val.clone()));
+        val
     }
 }
 
