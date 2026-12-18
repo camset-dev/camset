@@ -5,6 +5,24 @@ on GitHub with the editor's packages attached ([RELEASING](docs/RELEASING.md)).
 
 ## Unreleased
 
+## 0.6.3 (2026-12-18)
+
+Eliminated idle repaints and per-frame UI bottlenecks across the Desktop Editor, Web Editor, and Proof and Public
+Definition Viewers, separated Save from Save As so working copies can be saved without making an edit first, fixed
+Compare B-to-A camera definition adoption and Windows DPI drag transitions, and added CI regression checks for
+Win32 window dragging, frame quiescence, and widget geometry.
+
+### The editor
+
+- Idle frame quiescence, layout and filesystem caching, and viewport culling: Guards per-frame theme reapplication, throttles busy spinners, wakes the UI from background camera and SDK workers, caches mode-pinned Compare rows, custom-key option categorization, edit history lines, status tones, local timestamps, and filesystem checks, removes per-frame setting and document clones across Menu, Detail, Memories, and FTP views, and culls off-screen rows in Memories and Record map tables.
+- Web Editor canvas caching and DOM batching: Caches the White Balance fine-tune gradient on an offscreen canvas with requestAnimationFrame drag coalescing, batches toolbar separator and layout reads before writes, indexes Compare row lookups in O(1), and deduplicates sidebar group patches.
+- Save As on clean files and Compare B-to-A definition adoption: Separates Save (enabled when unsaved edits or a live camera read exist) from Save As (always enabled on any valid editable open file across Edit and Compare on Desktop and Web), adopts File B's camera definition when File A is closed or when moving B to A, and adds a Move B to A control in Web Compare.
+- Win32 DPI drag handling and UI CI regression checks: Scopes WM_DPICHANGED bypass lifting and independent WM_EXITSIZEMOVE position replay and redraws in the Windows drag subclass, and adds automated CI checks for the Win32 drag state machine and hidden-HWND subclassing, idle egui frame quiescence and cache pointer retention, and non-overlapping widget geometry across Interval Shoot Func., Focus Area and AF Area Registration orientation matrices, and the White Balance Fine-Tune Grid.
+
+### The mapping kit
+
+- Proof Viewer and Public Definition Viewer lookup indexing and in-place selection: Pre-indexes record IDs, byte offsets, and option-value maps at load time, caches record diffs and unfiltered tab counts, and updates row selection in place with debounced URL hash syncing during click and keyboard navigation while keeping the single-file camset-viewer.html under 4.0 MB.
+
 ## 0.6.2 (2026-12-17)
 
 Extended photographer-designed menus, panels, orientation matrices, 2D AF canvases, and Memories 1, 2, 3 workflows
