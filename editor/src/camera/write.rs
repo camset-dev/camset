@@ -404,9 +404,9 @@ impl App {
         let (issues, rev) = self.with_active_src(src, |app| (app.write_issues(), app.revision()));
         self.review_rev = rev;
         self.pending = Some((Review::Send, issues));
-        self.before_write = None;
+        self.link_ui.before_write = None;
         self.run_job(JobKind::BeforeWrite, None, None, None);
-        if self.camera_job.is_none() {
+        if self.link_ui.camera_job.is_none() {
             // the link could not start (no camera link program, no address): its report says why
             self.close_write_window();
         }
@@ -418,7 +418,7 @@ impl App {
     #[cfg(test)]
     fn write_confirmed(&mut self) {
         let src = self.review_src;
-        match self.before_write.take() {
+        match self.link_ui.before_write.take() {
             Some(b) if b.came.elapsed() <= BEFORE_WRITE_FRESH => { let _ = self.send_with_for(src, Some(b.path)); }
             _ => {
                 self.send_to_camera_for(src);
@@ -451,7 +451,7 @@ impl App {
         if !self.doc_editable(d) {
             return Some(format!("This file is view only, so it is not written to a camera: {}", self.view_only_cause_for(src, false)));
         }
-        if self.camera_job.is_some() {
+        if self.link_ui.camera_job.is_some() {
             return Some("The camera link is busy: wait for the current camera action to finish, then try again.".into());
         }
         None
@@ -509,9 +509,9 @@ impl App {
             self.status = why.clone();
             return Err(why);
         }
-        self.sent = Some((f.clone(), parsed));
-        self.sent_src = src;
-        self.sent_rev = rev;
+        self.link_ui.sent = Some((f.clone(), parsed));
+        self.link_ui.sent_src = src;
+        self.link_ui.sent_rev = rev;
         self.run_job(JobKind::Send, Some(f), None, before);
         Ok(())
     }
@@ -545,8 +545,8 @@ impl App {
         let mut cancel = false;
         let unchecked = self.doc.as_ref().filter(|d| d.unchecked_ok).map(|d| d.edited.firmware());
         // a write reads the camera first; Write to camera waits for that read
-        let reading = sending && self.camera_job.as_ref().is_some_and(|j| j.kind == JobKind::BeforeWrite);
-        let wait = (sending && self.before_write.is_none()).then_some("The camera is read first, so the window can list what the write changes");
+        let reading = sending && self.link_ui.camera_job.as_ref().is_some_and(|j| j.kind == JobKind::BeforeWrite);
+        let wait = (sending && self.link_ui.before_write.is_none()).then_some("The camera is read first, so the window can list what the write changes");
         let title = match (sending, self.undo_src) {
             (true, Src::B) => "Write file B to camera",
             (true, _) => "Write to camera",
@@ -696,15 +696,15 @@ impl App {
             } else if self.review_rev.take() != self.revision() {
                 // another file was opened, or this one edited, while the window was open (from the page, say)
                 self.status = "Nothing written: the file changed while the Write window was open. Press Write again to check what will be written.".into();
-            } else if let Some(b) = self.before_write.take().filter(|b| b.came.elapsed() <= BEFORE_WRITE_FRESH && b.target == self.current_write_target()) {
+            } else if let Some(b) = self.link_ui.before_write.take().filter(|b| b.came.elapsed() <= BEFORE_WRITE_FRESH && b.target == self.current_write_target()) {
                 return Some((true, b.path));
             } else {
                 let issues = self.write_issues();
                 self.review_rev = self.revision();
                 self.pending = Some((Review::Send, issues));
-                self.before_write = None;
+                self.link_ui.before_write = None;
                 self.run_job(JobKind::BeforeWrite, None, None, None);
-                if self.camera_job.is_none() {
+                if self.link_ui.camera_job.is_none() {
                     self.close_write_window();
                 } else {
                     self.status = "The camera was read more than five minutes ago: it is read again, so the Write window lists what it holds now.".into();
@@ -746,7 +746,7 @@ impl App {
     pub(crate) fn send_summary(&self) -> Vec<(String, bool)> {
         let mut out: Vec<(String, bool)> = self.override_line().map(|l| (l, true)).into_iter().collect();
         let Some(doc) = &self.doc else { return out };
-        let (cam, when) = match (self.fresh_before_write(), &self.last_camera) {
+        let (cam, when) = match (self.fresh_before_write(), &self.link_ui.last_camera) {
             (Some(b), _) => (&b.cam, None),
             (None, Some((at, cam))) => (cam, Some(when_words(at))),
             (None, None) => {
@@ -985,23 +985,23 @@ pub(crate) mod safety_tests {
         let mut app = opened(&dir, "CAMSET01.DAT", SAMPLE);
         let bad = dir.join("camera_cut.DAT");
         std::fs::write(&bad, &SAMPLE[..SAMPLE.len() - 100]).unwrap();
-        app.camera_job = Some(CameraJob::finished(JobKind::Read, Ok((bad, "Camera: USB\n".into())), None));
+        app.link_ui.camera_job = Some(CameraJob::finished(JobKind::Read, Ok((bad, "Camera: USB\n".into())), None));
         app.poll_camera_job();
         let d = app.doc.as_ref().unwrap();
         assert_eq!(d.path, dir.join("CAMSET01.DAT"));
         assert!(d.source == Source::Disk, "still the file from disk");
-        assert!(app.last_camera.is_none(), "nothing taken as the camera's settings");
-        let r = app.camera_report.as_ref().unwrap();
+        assert!(app.link_ui.last_camera.is_none(), "nothing taken as the camera's settings");
+        let r = app.link_ui.camera_report.as_ref().unwrap();
         assert!(!r.ok && r.title.contains("could not be opened"), "{}", r.title);
         assert!(r.lines.iter().all(|(l, _)| !l.contains("0x")), "no technical details outside Expert mode");
         // a read that opens is the camera's settings
         let good = dir.join("camera_good.DAT");
         std::fs::write(&good, SAMPLE).unwrap();
-        app.camera_job = Some(CameraJob::finished(JobKind::Read, Ok((good.clone(), "Camera: USB\n".into())), None));
+        app.link_ui.camera_job = Some(CameraJob::finished(JobKind::Read, Ok((good.clone(), "Camera: USB\n".into())), None));
         app.poll_camera_job();
         assert_eq!(app.doc.as_ref().map(|d| d.path.clone()), Some(good));
         assert!(matches!(app.doc.as_ref().unwrap().source, Source::Camera { .. }));
-        assert!(app.last_camera.is_some());
+        assert!(app.link_ui.last_camera.is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1015,33 +1015,33 @@ pub(crate) mod safety_tests {
         app.prefs.probe_path = Some(dir.join("CAMSET01.DAT").display().to_string());
         let before = dir.join("before_write_test.DAT");
         std::fs::write(&before, SAMPLE).unwrap();
-        app.sent = Some((dir.join("SEND_test.DAT"), test_parse(SAMPLE).unwrap()));
+        app.link_ui.sent = Some((dir.join("SEND_test.DAT"), test_parse(SAMPLE).unwrap()));
         let mut job = CameraJob::finished(JobKind::Send, Err("No confirmation received; check the camera.\n".into()), Some(Wrote::Unconfirmed));
         job.backup = Some(before.clone());
-        app.camera_job = Some(job);
+        app.link_ui.camera_job = Some(job);
         app.poll_camera_job();
-        assert_eq!(app.camera_backup.as_ref().map(|(_, p)| p.clone()), Some(before));
-        let r = app.camera_report.as_ref().unwrap();
+        assert_eq!(app.link_ui.camera_backup.as_ref().map(|(_, p)| p.clone()), Some(before));
+        let r = app.link_ui.camera_report.as_ref().unwrap();
         assert!(r.title.contains("may have been written") && r.put_back, "{}", r.title);
-        assert_eq!(app.camera_job.as_ref().map(|j| j.kind), Some(JobKind::Verify), "the read-back check runs");
+        assert_eq!(app.link_ui.camera_job.as_ref().map(|j| j.kind), Some(JobKind::Verify), "the read-back check runs");
         // a write refused before anything was sent keeps nothing and offers no put-back
-        app.camera_job = None;
-        app.camera_backup = None;
-        app.camera_job = Some(CameraJob::finished(JobKind::Send, Err(String::new()), Some(Wrote::Mismatch("Nothing was written: the camera has firmware 2.00.".into()))));
+        app.link_ui.camera_job = None;
+        app.link_ui.camera_backup = None;
+        app.link_ui.camera_job = Some(CameraJob::finished(JobKind::Send, Err(String::new()), Some(Wrote::Mismatch("Nothing was written: the camera has firmware 2.00.".into()))));
         app.poll_camera_job();
-        let r = app.camera_report.as_ref().unwrap();
+        let r = app.link_ui.camera_report.as_ref().unwrap();
         assert!(r.title.contains("Nothing written") && !r.put_back && r.retry.is_none(), "{}", r.title);
         assert!(r.lines[0].0.contains("firmware 2.00"));
-        assert!(app.camera_backup.is_none() && app.camera_job.is_none());
+        assert!(app.link_ui.camera_backup.is_none() && app.link_ui.camera_job.is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The read-back check after a write, for `sent` (a file `name` with `back` in it, the camera's answer).
     fn read_back(app: &mut App, dir: &Path, name: &str, sent: (&str, CamSet), back: &CamSet) {
-        app.sent = Some((dir.join(sent.0), sent.1));
+        app.link_ui.sent = Some((dir.join(sent.0), sent.1));
         let p = dir.join(name);
         std::fs::write(&p, back.to_bytes()).unwrap();
-        app.camera_job = Some(CameraJob::finished(JobKind::Verify, Ok((p, "Camera: USB\n".into())), None));
+        app.link_ui.camera_job = Some(CameraJob::finished(JobKind::Verify, Ok((p, "Camera: USB\n".into())), None));
         app.poll_camera_job();
     }
 
@@ -1077,7 +1077,7 @@ pub(crate) mod safety_tests {
         let mut back = sent.clone();
         back.sections[0].get_mut(vol).unwrap().value[0] ^= 1;
         read_back(&mut app, &dir, "verify_1.DAT", ("SEND_1.DAT", sent), &back);
-        let r = app.camera_report.as_ref().unwrap();
+        let r = app.link_ui.camera_report.as_ref().unwrap();
         assert!(r.ok && r.put_back, "{}", r.title);
         assert!(r.lines.iter().any(|(l, _)| l.contains("Your edits are on the camera now, so none are left unsaved") && l.ends_with("↩ Put the camera back undoes the write.")), "{:?}", r.lines);
         let d = app.doc.as_ref().unwrap();
@@ -1105,7 +1105,7 @@ pub(crate) mod safety_tests {
         let mut back2 = sent.clone();
         back2.sections[0].get_mut(vol).unwrap().value[0] ^= 1;
         read_back(&mut app, &dir, "verify_2.DAT", ("SEND_2.DAT", sent), &back2);
-        let r = app.camera_report.as_ref().unwrap();
+        let r = app.link_ui.camera_report.as_ref().unwrap();
         assert!(r.lines.iter().any(|(l, _)| l.contains("1 edit on screen differs from it: it is not on the camera")), "{:?}", r.lines);
         let d = app.doc.as_ref().unwrap();
         assert_eq!(d.changes(), vec![(0, s2.id)]);
@@ -1120,7 +1120,7 @@ pub(crate) mod safety_tests {
         let mut want = vec![s.id, s2.id];
         want.sort();
         assert_eq!(ids, want);
-        assert!(app.camera_report.as_ref().unwrap().lines.iter().any(|(l, _)| l.contains("2 edits on screen differ from it")));
+        assert!(app.link_ui.camera_report.as_ref().unwrap().lines.iter().any(|(l, _)| l.contains("2 edits on screen differ from it")));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1138,7 +1138,7 @@ pub(crate) mod safety_tests {
         let mut wrong = sent.clone();
         wrong.sections[0].get_mut(s.id).unwrap().value = app.doc.as_ref().unwrap().original.sections[0].get(s.id).unwrap().value.clone();
         read_back(&mut app, &dir, "verify_0.DAT", ("SEND_0.DAT", sent.clone()), &wrong);
-        assert!(!app.camera_report.as_ref().unwrap().ok);
+        assert!(!app.link_ui.camera_report.as_ref().unwrap().ok);
         assert!(!app.edits_on_camera() && app.unsaved() == 1);
         assert_eq!(app.unsaved_words(1), "1 unsaved edit(s)");
         // confirmed: the edit stays, on the camera but not in the file
@@ -1152,7 +1152,7 @@ pub(crate) mod safety_tests {
         assert_eq!(app.unsaved_words(1), "1 edit(s) on the camera, not saved to CAMSET01.DAT");
         assert_eq!(App::on_camera_words(1), "Your edit is written to the camera but not saved to a file.");
         assert_eq!(App::on_camera_words(3), "Your 3 edits are written to the camera but not saved to a file.");
-        let r = app.camera_report.as_ref().unwrap();
+        let r = app.link_ui.camera_report.as_ref().unwrap();
         assert!(r.ok && r.lines.iter().any(|(l, _)| l.starts_with("Your edit is on the camera now, but not saved to CAMSET01.DAT") && l.contains("↩ Put the camera back")), "{:?}", r.lines);
         // the page says the same
         let st = app.web_state(0);
@@ -1179,58 +1179,58 @@ pub(crate) mod safety_tests {
         let mut app = opened(&dir, "CAMSET01.DAT", &camera_file());
         // without the camera link program the window does not open: the report says why
         app.send_to_camera();
-        assert!(app.pending.is_none() && app.camera_job.is_none());
-        assert!(app.camera_report.take().is_some_and(|r| r.title.contains("not found")));
+        assert!(app.pending.is_none() && app.link_ui.camera_job.is_none());
+        assert!(app.link_ui.camera_report.take().is_some_and(|r| r.title.contains("not found")));
         // a stand-in for the camera link program that cannot run: the jobs started below talk to no camera
         app.prefs.probe_path = Some(dir.join("CAMSET01.DAT").display().to_string());
         app.prefs.link = "usb".into();
         let (s, _) = edit(&mut app);
         app.send_to_camera();
         assert!(app.pending.as_ref().is_some_and(|(w, _)| *w == Review::Send), "the Write window opens");
-        assert_eq!(app.camera_job.as_ref().map(|j| j.kind), Some(JobKind::BeforeWrite), "and reads the camera first");
-        assert!(app.before_write.is_none());
+        assert_eq!(app.link_ui.camera_job.as_ref().map(|j| j.kind), Some(JobKind::BeforeWrite), "and reads the camera first");
+        assert!(app.link_ui.before_write.is_none());
         // the read comes back: the window lists what changes against it
         let copy = dir.join("before_write_test.DAT");
         std::fs::write(&copy, SAMPLE).unwrap();
-        app.camera_job = Some(CameraJob::finished(JobKind::BeforeWrite, Ok((copy.clone(), "Camera: USB\n".into())), None));
+        app.link_ui.camera_job = Some(CameraJob::finished(JobKind::BeforeWrite, Ok((copy.clone(), "Camera: USB\n".into())), None));
         app.poll_camera_job();
-        assert!(app.pending.is_some() && app.camera_report.is_none() && app.last_camera.is_some());
+        assert!(app.pending.is_some() && app.link_ui.camera_report.is_none() && app.link_ui.last_camera.is_some());
         let lines = app.send_summary();
         assert!(lines[0].0.starts_with("Compared with the camera now, this changes 1 setting:"), "{lines:?}");
         assert!(lines.iter().any(|(l, _)| l.contains(&s.name)), "{lines:?}");
         // Write to camera: the read is the copy from just before, and the write does not read the camera again
         app.pending = None;
         app.write_confirmed();
-        let job = app.camera_job.as_ref().unwrap();
+        let job = app.link_ui.camera_job.as_ref().unwrap();
         assert_eq!((job.kind, job.backup.clone()), (JobKind::Send, Some(copy.clone())));
         assert!(app.status.starts_with("Writing to the camera"), "{}", app.status);
-        assert!(app.sent.is_some() && app.before_write.is_none());
+        assert!(app.link_ui.sent.is_some() && app.link_ui.before_write.is_none());
         // a read that fails ends the write, and Try again opens the Write window again
-        app.camera_job = None;
+        app.link_ui.camera_job = None;
         app.send_to_camera();
-        app.camera_job = Some(CameraJob::finished(JobKind::BeforeWrite, Err("could not run camset_probe\n".into()), None));
+        app.link_ui.camera_job = Some(CameraJob::finished(JobKind::BeforeWrite, Err("could not run camset_probe\n".into()), None));
         app.poll_camera_job();
         assert!(app.pending.is_none(), "a failed read ends the write");
-        let r = app.camera_report.take().unwrap();
+        let r = app.link_ui.camera_report.take().unwrap();
         assert!(r.title.contains("Nothing written") && r.lines[0].0.contains("could not be read first"), "{}", r.title);
         assert_eq!(r.retry.as_ref().map(|(k, _)| *k), Some(JobKind::BeforeWrite));
-        app.camera_job = None;
+        app.link_ui.camera_job = None;
         app.retry_job(JobKind::BeforeWrite, None).unwrap();
-        assert!(app.pending.is_some() && app.camera_job.as_ref().is_some_and(|j| j.kind == JobKind::BeforeWrite));
+        assert!(app.pending.is_some() && app.link_ui.camera_job.as_ref().is_some_and(|j| j.kind == JobKind::BeforeWrite));
         // the camera holds another firmware's layout: nothing is written, and the report says why
         let older = dir.join("before_write_older.DAT");
         std::fs::write(&older, other_firmware().to_bytes()).unwrap();
-        app.camera_job = Some(CameraJob::finished(JobKind::BeforeWrite, Ok((older, "Camera: USB\n".into())), None));
+        app.link_ui.camera_job = Some(CameraJob::finished(JobKind::BeforeWrite, Ok((older, "Camera: USB\n".into())), None));
         app.poll_camera_job();
-        assert!(app.pending.is_none() && app.before_write.is_none());
-        let r = app.camera_report.take().unwrap();
+        assert!(app.pending.is_none() && app.link_ui.before_write.is_none());
+        let r = app.link_ui.camera_report.take().unwrap();
         assert!(r.lines[0].0.contains("firmware 2.00") && r.retry.is_none(), "{:?}", r.lines);
         // a read older than BEFORE_WRITE_FRESH no longer stands for the camera now: Write to camera reads it again
         if let Some(came) = std::time::Instant::now().checked_sub(BEFORE_WRITE_FRESH + std::time::Duration::from_secs(1)) {
-            app.camera_job = None;
-            app.before_write = Some(BeforeWrite { came, path: copy, cam: test_parse(SAMPLE).unwrap(), target: app.current_write_target() });
+            app.link_ui.camera_job = None;
+            app.link_ui.before_write = Some(BeforeWrite { came, path: copy, cam: test_parse(SAMPLE).unwrap(), target: app.current_write_target() });
             app.write_confirmed();
-            assert_eq!(app.camera_job.as_ref().map(|j| j.kind), Some(JobKind::BeforeWrite), "read again");
+            assert_eq!(app.link_ui.camera_job.as_ref().map(|j| j.kind), Some(JobKind::BeforeWrite), "read again");
             assert!(app.pending.is_some() && app.status.contains("more than five minutes"), "{}", app.status);
         }
         let _ = std::fs::remove_dir_all(&dir);
@@ -1247,24 +1247,24 @@ pub(crate) mod safety_tests {
         let read = dir.join("camera_test.DAT");
         std::fs::write(&read, SAMPLE).unwrap();
         // a read that came back over edits made while it ran asks first; Compare keeps the edits as file A
-        app.camera_job = Some(CameraJob::finished(JobKind::Read, Ok((read.clone(), "Camera: USB\n".into())), None));
+        app.link_ui.camera_job = Some(CameraJob::finished(JobKind::Read, Ok((read.clone(), "Camera: USB\n".into())), None));
         app.poll_camera_job();
         let Some(Replace::ReadDone { path, name, serial, at, .. }) = app.unsaved_ask.take() else { panic!("the question is asked") };
         app.compare_with_read(path, name, serial, at);
         assert_eq!(app.doc.as_ref().map(|d| d.path.clone()), Some(a.clone()));
         assert_eq!(app.unsaved(), 1, "the edits stay");
         assert_eq!(app.compare.as_ref().map(|d| d.path.clone()), Some(read.clone()));
-        assert!(app.mode == Mode::Compare && app.last_camera.is_some());
+        assert!(app.mode == Mode::Compare && app.link_ui.last_camera.is_some());
         // asked before the read starts: the read is marked to open as file B, and does when it comes back
         app.compare = None;
         app.prefs.probe_path = Some(a.display().to_string());   // cannot run: no camera is reached
         app.prefs.link = "usb".into();
-        app.read_as_b = true;
+        app.link_ui.read_as_b = true;
         app.run_job(JobKind::Read, None, None, None);
-        assert!(app.camera_job.as_ref().is_some_and(|j| j.as_b) && !app.read_as_b);
+        assert!(app.link_ui.camera_job.as_ref().is_some_and(|j| j.as_b) && !app.link_ui.read_as_b);
         let mut job = CameraJob::finished(JobKind::Read, Ok((read.clone(), "Camera: USB\n".into())), None);
         job.as_b = true;
-        app.camera_job = Some(job);
+        app.link_ui.camera_job = Some(job);
         app.poll_camera_job();
         assert!(app.unsaved_ask.is_none(), "no question: nothing is replaced");
         assert_eq!(app.doc.as_ref().map(|d| d.path.clone()), Some(a));
@@ -1278,12 +1278,12 @@ pub(crate) mod safety_tests {
     fn one_camera_job_at_a_time() {
         let dir = scratch("one_job");
         let mut app = opened(&dir, "CAMSET01.DAT", &camera_file());
-        app.camera_job = Some(CameraJob::finished(JobKind::Read, Err(String::new()), None));
-        let started = app.camera_job.as_ref().unwrap().started;
+        app.link_ui.camera_job = Some(CameraJob::finished(JobKind::Read, Err(String::new()), None));
+        let started = app.link_ui.camera_job.as_ref().unwrap().started;
         for kind in [JobKind::Read, JobKind::Send, JobKind::Discover] {
             app.start_job(kind, None);
             assert!(app.status.contains("busy"), "{}", app.status);
-            assert_eq!(app.camera_job.as_ref().map(|j| j.started), Some(started), "the running job is kept");
+            assert_eq!(app.link_ui.camera_job.as_ref().map(|j| j.started), Some(started), "the running job is kept");
         }
         assert!(app.send_blocked().is_some_and(|w| w.contains("busy")));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1299,12 +1299,12 @@ pub(crate) mod safety_tests {
         let mut app = App::new(vec![], Prefs::default());
         app.open_sample();
         assert!(app.send_blocked().is_some_and(|w| w.contains("sample")));
-        assert!(app.do_send().is_err() && app.sent.is_none());
+        assert!(app.do_send().is_err() && app.link_ui.sent.is_none());
         // the shipped sample opened from disk, under a camera's file name
         let mut app = opened(&dir, "CAMSET01.DAT", SAMPLE);
         assert!(app.doc.as_ref().is_some_and(|d| d.source == Source::Disk) && app.editable(), "a file on disk, which can be edited");
         assert_eq!(app.send_blocked().as_deref(), Some(SAMPLE_NOT_WRITTEN));
-        assert!(app.do_send().is_err() && app.sent.is_none());
+        assert!(app.do_send().is_err() && app.link_ui.sent.is_none());
         // edited, saved and opened again: still the sample
         edit(&mut app);
         let saved = dir.join("CAMSET02.DAT");
@@ -1313,20 +1313,20 @@ pub(crate) mod safety_tests {
         let mut app = App::new(vec![], Prefs::default());
         app.open(saved);
         assert_eq!(app.send_blocked().as_deref(), Some(SAMPLE_NOT_WRITTEN), "a file made from the sample");
-        assert!(app.do_send().is_err() && app.sent.is_none());
+        assert!(app.do_send().is_err() && app.link_ui.sent.is_none());
         // the refusal says the cause, then what to do
         assert!(SAMPLE_NOT_WRITTEN.contains("no camera wrote it as it is") && SAMPLE_NOT_WRITTEN.contains("Read your camera, or open a settings file your camera saved"));
         assert!(SAMPLE_NOT_FOR_A_CAMERA.contains("no camera wrote it as it is"), "the two say alike what the sample is");
         let mut app = opened(&dir, "OLD.DAT", &other_firmware().to_bytes());
         assert!(!app.editable());
         assert!(app.send_blocked().is_some_and(|w| w.contains("view only")));
-        assert!(app.do_send().is_err() && app.sent.is_none());
+        assert!(app.do_send().is_err() && app.link_ui.sent.is_none());
         app.doc.as_mut().unwrap().unchecked_ok = true;
         assert_eq!(app.send_blocked(), None, "Edit anyway turns writing on as it turns editing on");
         let mut app = opened(&dir, "OTHER.DAT", &other_model().to_bytes());
         app.doc.as_mut().unwrap().unchecked_ok = true;
         assert!(app.send_blocked().is_some_and(|w| w.contains("ILCE-0TEST")), "another model, whatever else is on");
-        assert!(app.do_send().is_err() && app.sent.is_none());
+        assert!(app.do_send().is_err() && app.link_ui.sent.is_none());
         let app = opened(&dir, "CAMSET03.DAT", &camera_file());
         assert_eq!(app.send_blocked(), None);
         let _ = std::fs::remove_dir_all(&dir);
@@ -1436,7 +1436,7 @@ pub(crate) mod safety_tests {
         assert!(again.pending.as_ref().is_some_and(|(_, i)| i.is_empty()), "before the read, nothing to judge it against");
         let copy = dir.join("before_write_camera.DAT");
         std::fs::write(&copy, camera_file()).unwrap();
-        again.camera_job = Some(CameraJob::finished(JobKind::BeforeWrite, Ok((copy, "Camera: USB\n".into())), None));
+        again.link_ui.camera_job = Some(CameraJob::finished(JobKind::BeforeWrite, Ok((copy, "Camera: USB\n".into())), None));
         again.poll_camera_job();
         let (_, issues) = again.pending.clone().expect("the Write window stays open");
         // listed as what only the camera's copy shows: in the file as opened, not on the camera now; no edit of this
@@ -1449,9 +1449,9 @@ pub(crate) mod safety_tests {
         assert!(!drawn.iter().any(|t| t == ALL_CLEAR || t.contains("flagged") || t == IssueKind::Raw.heading().0 || t == IssueKind::NotChecked.heading().0), "{drawn:?}");
         // the records the camera changes on every load are no difference
         let vol = again.schema.camera.volatile_records.first().copied().expect("the a1 II's every-load record");
-        let mut cam = again.before_write.as_ref().unwrap().cam.clone();
+        let mut cam = again.link_ui.before_write.as_ref().unwrap().cam.clone();
         for b in cam.sections[0].get_mut(vol).unwrap().value.iter_mut() { *b = b.wrapping_add(1); }
-        again.before_write.as_mut().unwrap().cam = cam;
+        again.link_ui.before_write.as_mut().unwrap().cam = cam;
         assert!(again.write_issues().iter().all(|i| i.slot.0 != vol));
         // nor is a value the camera keeps for itself (`unproved_reason` "state"), which changes as the camera is used:
         // never said to be "not checked on the camera yet" for a file nobody edited
@@ -1647,20 +1647,20 @@ pub(crate) mod safety_tests {
         for b in older.sections[1].get_mut(0x0cde).unwrap().value.iter_mut() { *b = b.wrapping_add(1); }
         let mut app = opened(&dir, "OLD.DAT", &older.to_bytes());
         app.doc.as_mut().unwrap().unchecked_ok = true;
-        let look = || -> Vec<u8> { test_parse(SAMPLE).unwrap().sections[0].get(0x0cde).unwrap().value.clone() };
-        let a_look = |app: &App| app.doc.as_ref().unwrap().edited.sections[0].get(0x0cde).unwrap().value.clone();
+        let look = || -> Vec<u8> { test_parse(SAMPLE).unwrap().sections[0].get(0x0cde).unwrap().value.to_vec() };
+        let a_look = |app: &App| app.doc.as_ref().unwrap().edited.sections[0].get(0x0cde).unwrap().value.to_vec();
         let before = a_look(&app);
         assert_ne!(before.len(), look().len(), "the live Creative Look has another shape here");
         let m = app.dial_sets()[0];
         let rows = app.memory_rows();
         let acts: Vec<Action> = rows.iter().flat_map(|r| app.copy_row(&r.2, Col::a(m), Col::a(0))).collect();
-        assert!(app.copy_skipped.get().shape > 0, "the Creative Look rows are counted");
+        assert!(app.copy_txn.copy_skipped.get().shape > 0, "the Creative Look rows are counted");
         assert!(!acts.is_empty(), "the rest is copied");
         app.status = "Memory 1 recalled into the live settings".into();
         app.apply(acts);
         assert_eq!(a_look(&app), before, "Memory 1 ➡ Live left the Creative Look alone");
         assert!(app.status.contains("left alone"), "{}", app.status);
-        assert_eq!(app.copy_skipped.get(), Left::default(), "said once");
+        assert_eq!(app.copy_txn.copy_skipped.get(), Left::default(), "said once");
         // file B from a checked firmware: its rows go into A's live settings, the Creative Look stays as it was
         let b = dir.join("NEW.DAT");
         std::fs::write(&b, SAMPLE).unwrap();
@@ -1685,7 +1685,7 @@ pub(crate) mod safety_tests {
         app.open_sample();
         let all = app.memory_rows();
         let tab = all[0].0.clone();
-        (app.search, app.compare_entry) = ("a".into(), BarKey::Tab(tab));
+        (app.search, app.cmp_mem.compare_entry) = ("a".into(), BarKey::Tab(tab));
         assert!(app.matrix_rows().len() < all.len(), "the filters narrow what is shown");
         assert_eq!(app.memory_rows().len(), all.len(), "but not what a recall copies");
         let m = app.dial_sets()[0];
@@ -1718,7 +1718,7 @@ pub(crate) mod safety_tests {
         assert!(matches!(app.unsaved_ask, Some(Replace::Sample)));
         app.unsaved_ask = None;
         app.start_job(JobKind::Read, None);
-        assert!(matches!(app.unsaved_ask, Some(Replace::Read)) && app.camera_job.is_none(), "a read asks before it starts");
+        assert!(matches!(app.unsaved_ask, Some(Replace::Read)) && app.link_ui.camera_job.is_none(), "a read asks before it starts");
         app.unsaved_ask = None;
         app.open(other.clone());
         let then = app.unsaved_ask.take().unwrap();
@@ -1729,18 +1729,18 @@ pub(crate) mod safety_tests {
         edit(&mut app);
         let read = dir.join("camera_read.DAT");
         std::fs::write(&read, SAMPLE).unwrap();
-        app.camera_job = Some(CameraJob::finished(JobKind::Read, Ok((read.clone(), "Camera: USB\n".into())), None));
+        app.link_ui.camera_job = Some(CameraJob::finished(JobKind::Read, Ok((read.clone(), "Camera: USB\n".into())), None));
         app.poll_camera_job();
         assert!(matches!(app.unsaved_ask, Some(Replace::ReadDone { .. })));
         assert_eq!(app.doc.as_ref().unwrap().path, other);
         let then = app.unsaved_ask.take().unwrap();
         app.keep(then);
         assert_eq!(app.unsaved(), 1);
-        assert!(app.last_camera.is_some(), "what the camera holds is known all the same");
+        assert!(app.link_ui.last_camera.is_some(), "what the camera holds is known all the same");
         // a read agreed to over these very edits opens without another question
         let mut job = CameraJob::finished(JobKind::Read, Ok((read.clone(), "Camera: USB\n".into())), None);
         job.agreed = app.edits_hash();
-        app.camera_job = Some(job);
+        app.link_ui.camera_job = Some(job);
         app.poll_camera_job();
         assert!(app.unsaved_ask.is_none());
         assert_eq!(app.doc.as_ref().unwrap().path, read);
@@ -1853,20 +1853,20 @@ pub(crate) mod safety_tests {
         let (s, v) = changeable(&app);
         app.apply(vec![Action::Set(0, s.slot(), v)]);
         app.do_send().unwrap();
-        let _ = app.camera_job.take().unwrap();
-        let send_path = app.sent.as_ref().unwrap().0.clone();
-        assert!(app.sent_rev == app.revision());
+        let _ = app.link_ui.camera_job.take().unwrap();
+        let send_path = app.link_ui.sent.as_ref().unwrap().0.clone();
+        assert!(app.link_ui.sent_rev == app.revision());
 
         // edit the open file after the failed Send: retrying must refuse
         app.undo();
         let err = app.retry_job(JobKind::Send, Some(send_path.clone())).unwrap_err();
-        assert!(err.contains("changed since this write was started") && app.camera_job.is_none(), "{err}");
+        assert!(err.contains("changed since this write was started") && app.link_ui.camera_job.is_none(), "{err}");
 
         // even if reverted back to the sent revision, becoming blocked (e.g. Sample) blocks retry
         app.redo();
         app.doc.as_mut().unwrap().source = Source::Sample;
         let err = app.retry_job(JobKind::Send, Some(send_path)).unwrap_err();
-        assert!(err.contains("not a camera's own file") && app.camera_job.is_none(), "{err}");
+        assert!(err.contains("not a camera's own file") && app.link_ui.camera_job.is_none(), "{err}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1891,14 +1891,14 @@ pub(crate) mod safety_tests {
         app.with_active_src(Src::B, |app| app.apply(vec![Action::Set(0, s2.slot(), v2)]));
         assert_eq!((app.unsaved_for(Src::A), app.unsaved_for(Src::B)), (1, 1));
 
-        app.sent_src = Src::B;
+        app.link_ui.sent_src = Src::B;
         let vol = app.schema.camera.volatile_records[0];
         let sent_b = app.compare.as_ref().unwrap().edited.clone();
         let mut back_b = sent_b.clone();
         back_b.sections[0].get_mut(vol).unwrap().value[0] ^= 1;
         read_back(&mut app, &dir, "verify_b.DAT", ("SEND_b.DAT", sent_b), &back_b);
 
-        let r = app.camera_report.as_ref().unwrap();
+        let r = app.link_ui.camera_report.as_ref().unwrap();
         assert!(r.ok && r.put_back, "{}", r.title);
         assert_eq!((app.unsaved_for(Src::A), app.unsaved_for(Src::B)), (1, 0));
         let doc_a = app.doc.as_ref().unwrap();

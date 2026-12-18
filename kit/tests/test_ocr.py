@@ -263,7 +263,7 @@ def test_apple_and_rapidocr_dual_engine_availability_on_macos(tmp_path, monkeypa
     avail = ocr.available()
     assert "apple" in avail, avail
     if importlib.util.find_spec("rapidocr_onnxruntime") is None:
-        return
+        pytest.skip("rapidocr_onnxruntime is not installed")
     assert "rapidocr" in avail, avail
     sec = ocr.second()
     assert sec in ("apple", "rapidocr") and sec != ocr.engine(), (ocr.engine(), sec)

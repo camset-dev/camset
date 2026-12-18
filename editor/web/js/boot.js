@@ -9,24 +9,30 @@ function fitBar() {
   const before = items.filter((x) => x.classList.contains("folded")).map((x) => x.id).join();
   bar1.classList.remove("fold", "wrap");
   for (const x of items) x.classList.remove("folded");
-  const isShown = (x) => !x.hidden && getComputedStyle(x).display !== "none";
+  // Batch layout reads before class writes to avoid forced synchronous reflows.
+  const shownSet = new Set(items.filter((x) => !x.hidden && getComputedStyle(x).display !== "none"));
+  const isShown = (x) => shownSet.has(x);
   loneSeparators(isShown);
-  if (bar1.scrollWidth > bar1.clientWidth + 1) {
-    bar1.classList.add("fold");
+  const avail = bar1.clientWidth + 1;
+  const totalW = bar1.scrollWidth;
+  if (totalW > avail) {
     const can = items.filter(isShown).sort((a, b) => a.dataset.fold - b.dataset.fold);
     const widths = can.map((x) => x.offsetWidth);
+    bar1.classList.add("fold");
     if (can.length && widths.every((w) => w > 0)) {
-      let excess = bar1.scrollWidth - (bar1.clientWidth + 1);
+      let excess = totalW - avail;
       for (let i = 0; i < can.length && excess > 0; i++) {
         can[i].classList.add("folded");
         excess -= widths[i];
       }
       loneSeparators(isShown);
-      for (let i = 0; i < can.length && bar1.scrollWidth > bar1.clientWidth + 1; i++) {
-        if (!can[i].classList.contains("folded")) {
+      if (bar1.scrollWidth > bar1.clientWidth + 1) {
+        for (let i = 0; i < can.length; i++) {
+          if (can[i].classList.contains("folded")) continue;
           can[i].classList.add("folded");
-          loneSeparators(isShown);
+          if (bar1.scrollWidth <= bar1.clientWidth + 1) break;
         }
+        loneSeparators(isShown);
       }
     } else {
       for (const x of can) {
@@ -595,6 +601,7 @@ window.addEventListener("beforeunload", (e) => {
 
 // --- start ---
 
+wireCmpOverflowPop(document);
 setPageTheme(pageTheme());
 setPageFont(pageFont());
 setPageDensity(pageDensity());

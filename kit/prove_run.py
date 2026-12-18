@@ -1201,6 +1201,7 @@ def info_ok_jobs_or_exit(todo: list, named: dict) -> None:
 
 
 def main():
+    global LABELS, ICON_ROWS, DISP_MODES
     ap = argparse.ArgumentParser()
     ap.add_argument("--rows", action="append", default=None,
                     help="prove only these rows (path with ' > '); a row's older name and the camera's are one "
@@ -1365,18 +1366,21 @@ def main():
         if body != models.A1II:
             # the label sequences and record ids below were proved on the ILCE-1M2: another body's rows use its own map
             print(f"camera {body}: the ILCE-1M2's own label tables are left out", flush=True)
-            saved_tables = (LABELS.copy(), ICON_ROWS.copy(), DISP_MODES.copy())
-            LABELS.clear()
-            ICON_ROWS.clear()
-            DISP_MODES.clear()
-            DISP_MODES.update(disp_mode_keys(definition()))
+            saved_tables = (LABELS, ICON_ROWS, DISP_MODES,
+                            proving.jobs.LABELS, proving.jobs.ICON_ROWS, proving.checklists.DISP_MODES)
+            derived_disp = disp_mode_keys(definition())
+            LABELS = {}
+            ICON_ROWS = {}
+            DISP_MODES = set(derived_disp)
+            proving.jobs.LABELS = LABELS
+            proving.jobs.ICON_ROWS = ICON_ROWS
+            proving.checklists.DISP_MODES = DISP_MODES
         return _run_main(a, network, allowance, sets, body)
     finally:
         proving.jobs.CONNECTION = prev_conn
         if saved_tables is not None:
-            for tbl, orig in zip((LABELS, ICON_ROWS, DISP_MODES), saved_tables, strict=True):
-                tbl.clear()
-                tbl.update(orig)
+            (LABELS, ICON_ROWS, DISP_MODES,
+             proving.jobs.LABELS, proving.jobs.ICON_ROWS, proving.checklists.DISP_MODES) = saved_tables
 
 
 def _run_main(a, network, allowance, sets, body):

@@ -126,6 +126,20 @@
     "pattern": "^\\S(.*\\S)?$"
    }
   },
+  "WRITTEN_BY": {
+   "type": "object",
+   "description": "Records only some of a row's options write, by key, mapped to a regular expression matching the option labels allowed to credit it (read by kit/proof_report.py).",
+   "propertyNames": {
+    "type": "string",
+    "pattern": "^global:0x[0-9a-f]{4}$"
+   },
+   "additionalProperties": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 200,
+    "pattern": "^\\S(.*\\S)?$"
+   }
+  },
   "ZONE": {
    "$ref": "#/$defs/values",
    "description": "The Zone focus area's grid places, [code, name], as the zone records' values name them; kit/provers/framepos_run.py --zone-grid plans and checks its sweep by them, for the camera the kit works on; no pass of the writer reads it."

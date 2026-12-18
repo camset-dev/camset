@@ -180,7 +180,6 @@ const allTabsClosed = new Set();  // All settings: tab sections folded shut
 // (`view.menu`): one choice for both.
 const cmp = { cols: null, q: "", entry: "all", only: null, filter: null, raw: null, three: "all", folded: new Set(), cursor: null,
   records: false, files: null, back: null, last: null, marks: [],
-  pickMode: null,
   // "Open in Edit" from a row: where Edit was opened (setting key, tab, set) while it offers "← Back to Compare",
   // and the row (setting key) that Back puts under the cursor once the comparison is drawn
   from: null, goKey: null,
@@ -256,7 +255,7 @@ let searchTimer = null;    // the search box's wait for the typing to stop
 /** The Memories page's own view: the search it was opened with (the window's Memories page lists the
  *  rows its search box matches) and whether the file's other memory sets are columns too (null: as
  *  the editor's "all memory columns" preference has it). */
-const memView = { q: "", all: null, only: null, bank: null, slot: null, selected: null, tab: null, kept: null, closed: new Set(), seenQ: "" };    // closed: the groups folded, by "tab > group"; seenQ: the search whose hits' groups were opened
+const memView = { q: "", all: null, only: null, bank: null, selected: null, tab: null, kept: null, closed: new Set(), seenQ: "" };    // closed: the groups folded, by "tab > group"; seenQ: the search whose hits' groups were opened
 /** The FTP Settings page's own selection & mask-reveal state (none kept across page reloads). */
 const ftpView = { slot: 0, revealAll: false, revealed: new Set() };
 

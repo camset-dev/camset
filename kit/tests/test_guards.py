@@ -2781,3 +2781,47 @@ def test_wave2b_link_delete_enforces_c4_guard(tmp_path, monkeypatch):
     ):
         lk.press("delete", allow={"delete"}, screen=SimpleNamespace(kind="menu"), judged=lk.moves)
 
+
+def test_menu_refused_enter_checks_stacked_button_and_close_releases_secret(monkeypatch):
+    """Wave 1: menu_refused_enter enforces _stacked_button_above just like lone_of, and refresh/cancel_to_menu/close
+    always release a held secret_open local-only token and clear vlm.HELD on shooting/playback."""
+    from camkit import live, vlm
+
+    monkeypatch.setattr(live, "notice_read", lambda img, path: ([], (100, 100, 300, 200), "OK"))
+    monkeypatch.setattr(live.safety, "lone_ok", lambda *a, **kw: "")
+    monkeypatch.setattr(live.ocr, "text_in", lambda *a, **kw: "Camera notice")
+    monkeypatch.setattr(live, "_stacked_button_above", lambda img, box, lines: True)
+    why = live.menu_refused_enter("notice", object(), Path("00001.png"))
+    assert "unlit button" in why
+
+    monkeypatch.setattr(live, "_stacked_button_above", lambda img, box, lines: False)
+    assert live.menu_refused_enter("notice", object(), Path("00001.png")) == ""
+
+    released = []
+
+    class FakeCam:
+        def __init__(self, kind):
+            self.screen = SimpleNamespace(kind=kind)
+            self.identity_open = None
+            self.address_open = None
+
+        def cancel_to_menu(self):
+            return True
+
+        def read(self):
+            return self.screen
+
+        def refresh(self, _tag):
+            return self.screen
+
+        def release_secret(self):
+            released.append(True)
+
+    vlm.HELD = "stale"
+    try:
+        live.close(FakeCam("shooting"), SimpleNamespace(press=lambda *a, **kw: None))
+        assert released == [True]
+        assert vlm.HELD is None
+    finally:
+        vlm.HELD = None
+

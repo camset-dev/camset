@@ -160,11 +160,11 @@ fn consume_pane_tab(ctx: &egui::Context) -> (bool, bool) {
 
 impl App {
     pub(crate) fn modal_open(&self) -> bool {
-        self.show_settings || self.show_connect || self.show_sdk_setup || self.show_history || self.show_backups || (self.show_samples && !self.on_welcome())
+        self.show_settings || self.link_ui.show_connect || self.link_ui.show_sdk_setup || self.show_history || self.show_backups || (self.show_samples && !self.on_welcome())
             || self.show_log || self.show_changes || self.show_unchecked || self.show_draft_unlock
-            || self.pending.is_some() || self.camera_report.is_some() || self.def_replace.is_some()
-            || self.untick_pending.is_some() || self.unsaved_ask.is_some()
-            || self.ftp_unlock.is_some() || self.ftp_save_prompt.is_some() || self.ftp_write_confirm
+            || self.pending.is_some() || self.link_ui.camera_report.is_some() || self.def_replace.is_some()
+            || self.copy_txn.untick_pending.is_some() || self.unsaved_ask.is_some()
+            || self.ftp.ftp_unlock.is_some() || self.ftp.ftp_save_prompt.is_some() || self.ftp.ftp_write_confirm
     }
 
     fn active_group_is_family(&self, tab: &str) -> bool {
@@ -180,7 +180,7 @@ impl App {
             return;
         }
         if self.mode != Mode::Edit
-            || (self.doc.is_none() && self.ftp_doc.is_none())
+            || (self.doc.is_none() && self.ftp.ftp_doc.is_none())
             || self.modal_open()
             || typing(ctx)
             || ctx.memory(|m| m.any_popup_open())
@@ -253,7 +253,7 @@ impl App {
             } else {
                 !in_family && self.item_head.is_none() && (self.item.is_some() || self.item_no_record.is_some())
             };
-            let kind = self.detail_sub_kind.get();
+            let kind = self.detail_nav.detail_sub_kind.get();
             let has_sub = can_detail && kind != DetailSubKind::None;
             let (plain_tab, shift_tab) = consume_pane_tab(ctx);
             if plain_tab {
@@ -265,27 +265,27 @@ impl App {
                     Focus::Items => {
                         if can_detail {
                             self.focus = Focus::Detail;
-                            self.detail_pane_sub.set(false);
-                            self.detail_cursor.set(None);
-                            self.detail_sub_cursor.set(None);
-                            self.detail_scroll_cursor.set(true);
+                            self.detail_nav.detail_pane_sub.set(false);
+                            self.detail_nav.detail_cursor.set(None);
+                            self.detail_nav.detail_sub_cursor.set(None);
+                            self.detail_nav.detail_scroll_cursor.set(true);
                         } else {
                             self.focus = Focus::Tabs;
                         }
                     }
                     Focus::Detail => {
-                        if !self.detail_pane_sub.get() && has_sub {
-                            self.detail_pane_sub.set(true);
-                            if self.detail_sub_cursor.get().is_none() {
-                                self.detail_sub_cursor.set(Some(0));
+                        if !self.detail_nav.detail_pane_sub.get() && has_sub {
+                            self.detail_nav.detail_pane_sub.set(true);
+                            if self.detail_nav.detail_sub_cursor.get().is_none() {
+                                self.detail_nav.detail_sub_cursor.set(Some(0));
                             }
-                            self.detail_sub_scroll.set(true);
-                            self.detail_scroll_cursor.set(true);
+                            self.detail_nav.detail_sub_scroll.set(true);
+                            self.detail_nav.detail_scroll_cursor.set(true);
                         } else {
                             self.focus = Focus::Tabs;
-                            self.detail_pane_sub.set(false);
-                            self.detail_cursor.set(None);
-                            self.detail_sub_cursor.set(None);
+                            self.detail_nav.detail_pane_sub.set(false);
+                            self.detail_nav.detail_cursor.set(None);
+                            self.detail_nav.detail_sub_cursor.set(None);
                         }
                     }
                 }
@@ -296,17 +296,17 @@ impl App {
                 self.items_has_grid_row.set(false);
                 match self.focus {
                     Focus::Detail => {
-                        if self.detail_pane_sub.get() {
-                            self.detail_pane_sub.set(false);
+                        if self.detail_nav.detail_pane_sub.get() {
+                            self.detail_nav.detail_pane_sub.set(false);
                             if kind == DetailSubKind::Categorized {
-                                self.detail_cursor.set(None);
+                                self.detail_nav.detail_cursor.set(None);
                             }
-                            self.detail_scroll_cursor.set(true);
+                            self.detail_nav.detail_scroll_cursor.set(true);
                         } else {
                             self.focus = Focus::Items;
-                            self.detail_pane_sub.set(false);
-                            self.detail_cursor.set(None);
-                            self.detail_sub_cursor.set(None);
+                            self.detail_nav.detail_pane_sub.set(false);
+                            self.detail_nav.detail_cursor.set(None);
+                            self.detail_nav.detail_sub_cursor.set(None);
                         }
                     }
                     Focus::Items => self.focus = if is_all { Focus::Tabs } else { Focus::Groups },
@@ -314,18 +314,18 @@ impl App {
                     Focus::Tabs => {
                         if has_sub {
                             self.focus = Focus::Detail;
-                            self.detail_pane_sub.set(true);
-                            if self.detail_sub_cursor.get().is_none() {
-                                self.detail_sub_cursor.set(Some(0));
+                            self.detail_nav.detail_pane_sub.set(true);
+                            if self.detail_nav.detail_sub_cursor.get().is_none() {
+                                self.detail_nav.detail_sub_cursor.set(Some(0));
                             }
-                            self.detail_sub_scroll.set(true);
-                            self.detail_scroll_cursor.set(true);
+                            self.detail_nav.detail_sub_scroll.set(true);
+                            self.detail_nav.detail_scroll_cursor.set(true);
                         } else if can_detail {
                             self.focus = Focus::Detail;
-                            self.detail_pane_sub.set(false);
-                            self.detail_cursor.set(None);
-                            self.detail_sub_cursor.set(None);
-                            self.detail_scroll_cursor.set(true);
+                            self.detail_nav.detail_pane_sub.set(false);
+                            self.detail_nav.detail_cursor.set(None);
+                            self.detail_nav.detail_sub_cursor.set(None);
+                            self.detail_nav.detail_scroll_cursor.set(true);
                         } else {
                             self.focus = Focus::Items;
                         }
@@ -393,10 +393,10 @@ impl App {
                 } else if (p_right || enter_or_space) && self.item.is_some() {
                     self.focus = Focus::Detail;
                     self.item_strip = None;
-                    self.detail_cursor.set(None);
-                    self.detail_sub_cursor.set(None);
-                    self.detail_scroll_cursor.set(true);
-                    self.detail_pane_sub.set(false);
+                    self.detail_nav.detail_cursor.set(None);
+                    self.detail_nav.detail_sub_cursor.set(None);
+                    self.detail_nav.detail_scroll_cursor.set(true);
+                    self.detail_nav.detail_pane_sub.set(false);
                 }
                 return;
             }
@@ -424,11 +424,21 @@ impl App {
                 if let Some(path) = self.item_head.clone() {
                     let group = self.group.clone().or_else(|| self.tab_groups(tab_name).first().map(|(g, _, _)| g.clone()));
                     if let Some(g) = group {
-                        let key = Self::fold_key(tab_name, &g, &path);
-                        let folded = self.folded.contains(&key);
+                        let fold_ids = if let Some((_, false, rows)) = self.tab_groups(tab_name).into_iter().find(|(n, _, _)| n == &g) {
+                            let lines = self.view_lines(tab_name, &g, &rows);
+                            self.heading_fold_ids(&lines, &rows, &path)
+                        } else {
+                            vec![path.clone()]
+                        };
+                        let keys: Vec<String> = fold_ids.iter().map(|fid| Self::fold_key(tab_name, &g, fid)).collect();
+                        let folded = keys.iter().all(|k| self.folded.contains(k));
                         let toggle = free && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter) || i.consume_key(egui::Modifiers::NONE, egui::Key::Space));
                         if toggle || (left && !folded) || (right && folded) {
-                            if folded { self.folded.remove(&key); } else { self.folded.insert(key); }
+                            if folded {
+                                for k in &keys { self.folded.remove(k); }
+                            } else {
+                                for k in keys { self.folded.insert(k); }
+                            }
                             self.remember_folds();
                             return;
                         }
@@ -501,30 +511,30 @@ impl App {
             self.items_has_grid_row.set(false);
             self.focus = match self.focus {
                 Focus::Detail => {
-                    let kind = self.detail_sub_kind.get();
-                    let sub = self.detail_pane_sub.get();
+                    let kind = self.detail_nav.detail_sub_kind.get();
+                    let sub = self.detail_nav.detail_pane_sub.get();
                     match (kind, sub) {
                         (DetailSubKind::HybridParams, false) => {
-                            self.detail_key_x.set(-1);
+                            self.detail_nav.detail_key_x.set(-1);
                             return;
                         }
                         (DetailSubKind::HybridParams, true) => {
-                            self.detail_key_x.set(-1);
+                            self.detail_nav.detail_key_x.set(-1);
                             return;
                         }
                         (DetailSubKind::SubChoices, true) | (DetailSubKind::Categorized, true) => {
-                            self.detail_pane_sub.set(false);
+                            self.detail_nav.detail_pane_sub.set(false);
                             if kind == DetailSubKind::Categorized {
-                                self.detail_cursor.set(None);
+                                self.detail_nav.detail_cursor.set(None);
                             } else {
-                                self.detail_scroll_cursor.set(true);
+                                self.detail_nav.detail_scroll_cursor.set(true);
                             }
                             return;
                         }
                         _ => {
-                            self.detail_cursor.set(None);
-                            self.detail_sub_cursor.set(None);
-                            self.detail_pane_sub.set(false);
+                            self.detail_nav.detail_cursor.set(None);
+                            self.detail_nav.detail_sub_cursor.set(None);
+                            self.detail_nav.detail_pane_sub.set(false);
                             Focus::Items
                         }
                     }
@@ -549,29 +559,29 @@ impl App {
                     self.focus = Focus::Detail;
                     self.item_strip = None;
                     self.items_has_grid_row.set(false);
-                    self.detail_cursor.set(None);
-                    self.detail_sub_cursor.set(None);
-                    self.detail_scroll_cursor.set(true);
-                    self.detail_pane_sub.set(false);
+                    self.detail_nav.detail_cursor.set(None);
+                    self.detail_nav.detail_sub_cursor.set(None);
+                    self.detail_nav.detail_scroll_cursor.set(true);
+                    self.detail_nav.detail_pane_sub.set(false);
                 }
                 Focus::Detail => {
-                    let kind = self.detail_sub_kind.get();
-                    let sub = self.detail_pane_sub.get();
+                    let kind = self.detail_nav.detail_sub_kind.get();
+                    let sub = self.detail_nav.detail_pane_sub.get();
                     match (kind, sub) {
                         (DetailSubKind::HybridParams, _) => {
-                            self.detail_key_x.set(1);
+                            self.detail_nav.detail_key_x.set(1);
                             return;
                         }
                         (DetailSubKind::SubChoices, false) => {
-                            self.detail_pane_sub.set(true);
-                            self.detail_sub_cursor.set(Some(0));
-                            self.detail_sub_scroll.set(true);
+                            self.detail_nav.detail_pane_sub.set(true);
+                            self.detail_nav.detail_sub_cursor.set(Some(0));
+                            self.detail_nav.detail_sub_scroll.set(true);
                             return;
                         }
                         (DetailSubKind::Categorized, false) => {
-                            self.detail_pane_sub.set(true);
-                            self.detail_cursor.set(None);
-                            self.detail_scroll_cursor.set(true);
+                            self.detail_nav.detail_pane_sub.set(true);
+                            self.detail_nav.detail_cursor.set(None);
+                            self.detail_nav.detail_scroll_cursor.set(true);
                             return;
                         }
                         _ => {}
@@ -581,24 +591,24 @@ impl App {
             }
         }
         if self.focus == Focus::Detail && has_detail_pane {
-            let kind = self.detail_sub_kind.get();
-            let sub = self.detail_pane_sub.get();
+            let kind = self.detail_nav.detail_sub_kind.get();
+            let sub = self.detail_nav.detail_pane_sub.get();
             if up {
-                self.detail_key_step.set(self.detail_key_step.get() - 1);
-                if sub { self.detail_sub_scroll.set(true); } else { self.detail_scroll_cursor.set(true); }
-                if kind == DetailSubKind::Categorized && sub { self.detail_scroll_cursor.set(true); }
+                self.detail_nav.detail_key_step.set(self.detail_nav.detail_key_step.get() - 1);
+                if sub { self.detail_nav.detail_sub_scroll.set(true); } else { self.detail_nav.detail_scroll_cursor.set(true); }
+                if kind == DetailSubKind::Categorized && sub { self.detail_nav.detail_scroll_cursor.set(true); }
             }
             if down {
-                self.detail_key_step.set(self.detail_key_step.get() + 1);
-                if sub { self.detail_sub_scroll.set(true); } else { self.detail_scroll_cursor.set(true); }
-                if kind == DetailSubKind::Categorized && sub { self.detail_scroll_cursor.set(true); }
+                self.detail_nav.detail_key_step.set(self.detail_nav.detail_key_step.get() + 1);
+                if sub { self.detail_nav.detail_sub_scroll.set(true); } else { self.detail_nav.detail_scroll_cursor.set(true); }
+                if kind == DetailSubKind::Categorized && sub { self.detail_nav.detail_scroll_cursor.set(true); }
             }
             if sub && matches!(kind, DetailSubKind::HybridParams | DetailSubKind::SubChoices) {
                 if val_minus {
-                    self.detail_key_val_step.set(self.detail_key_val_step.get() - 1);
+                    self.detail_nav.detail_key_val_step.set(self.detail_nav.detail_key_val_step.get() - 1);
                 }
                 if val_plus {
-                    self.detail_key_val_step.set(self.detail_key_val_step.get() + 1);
+                    self.detail_nav.detail_key_val_step.set(self.detail_nav.detail_key_val_step.get() + 1);
                 }
             }
             if ctx.memory(|m| m.focused().is_none())
@@ -606,11 +616,11 @@ impl App {
                 && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter) || i.consume_key(egui::Modifiers::NONE, egui::Key::Space))
             {
                 if kind == DetailSubKind::Categorized && !sub {
-                    self.detail_pane_sub.set(true);
-                    self.detail_cursor.set(None);
-                    self.detail_scroll_cursor.set(true);
+                    self.detail_nav.detail_pane_sub.set(true);
+                    self.detail_nav.detail_cursor.set(None);
+                    self.detail_nav.detail_scroll_cursor.set(true);
                 } else {
-                    self.detail_key_activate.set(true);
+                    self.detail_nav.detail_key_activate.set(true);
                 }
             }
             return;
@@ -631,16 +641,16 @@ impl App {
     /// Keyboard navigation and value-picker routing in Compare mode: `Focus::Tabs` (left Menu) ↔
     /// `Focus::Items` (2D settings matrix and collapsible tab/group headings) ↔ active value picker.
     fn compare_keyboard_nav(&mut self, ctx: &egui::Context) {
-        if self.compare_records || self.primary_doc().is_none() || self.modal_open() {
+        if self.cmp_mem.compare_records || self.primary_doc().is_none() || self.modal_open() {
             return;
         }
-        if let Some(id) = self.cmp_picker_id.get() {
+        if let Some(id) = self.cmp_mem.cmp_picker_id.get() {
             if !ctx.memory(|m| m.is_popup_open(id)) {
-                self.cmp_picker_id.set(None);
+                self.cmp_mem.cmp_picker_id.set(None);
             }
         }
         // Branch A: Compare's in-place value picker is open.
-        if self.cmp_picker_id.get().is_some() {
+        if self.cmp_mem.cmp_picker_id.get().is_some() {
             if take_plain_keys(ctx, [egui::Key::Escape])[0] {
                 ctx.memory_mut(|m| {
                     if let Some(f) = m.focused() {
@@ -648,8 +658,8 @@ impl App {
                     }
                     m.close_popup();
                 });
-                self.cmp_picker_id.set(None);
-                self.detail_cursor.set(None);
+                self.cmp_mem.cmp_picker_id.set(None);
+                self.detail_nav.detail_cursor.set(None);
                 return;
             }
             if !typing(ctx) {
@@ -665,21 +675,21 @@ impl App {
                     ],
                 );
                 if up {
-                    self.detail_key_step.set(self.detail_key_step.get() - 1);
-                    self.detail_scroll_cursor.set(true);
+                    self.detail_nav.detail_key_step.set(self.detail_nav.detail_key_step.get() - 1);
+                    self.detail_nav.detail_scroll_cursor.set(true);
                 }
                 if down {
-                    self.detail_key_step.set(self.detail_key_step.get() + 1);
-                    self.detail_scroll_cursor.set(true);
+                    self.detail_nav.detail_key_step.set(self.detail_nav.detail_key_step.get() + 1);
+                    self.detail_nav.detail_scroll_cursor.set(true);
                 }
                 if left {
-                    self.cmp_picker_x_step.set(self.cmp_picker_x_step.get() - 1);
+                    self.cmp_mem.cmp_picker_x_step.set(self.cmp_mem.cmp_picker_x_step.get() - 1);
                 }
                 if right {
-                    self.cmp_picker_x_step.set(self.cmp_picker_x_step.get() + 1);
+                    self.cmp_mem.cmp_picker_x_step.set(self.cmp_mem.cmp_picker_x_step.get() + 1);
                 }
                 if enter || space {
-                    self.detail_key_activate.set(true);
+                    self.detail_nav.detail_key_activate.set(true);
                 }
             }
             return;
@@ -700,7 +710,7 @@ impl App {
             if plain_tab || shift_tab {
                 if self.focus == Focus::Tabs {
                     self.focus = Focus::Items;
-                    self.cmp_enter_matrix = true;
+                    self.cmp_mem.cmp_enter_matrix = true;
                 } else {
                     self.focus = Focus::Tabs;
                 }
@@ -715,7 +725,7 @@ impl App {
             }
             if right || enter {
                 self.focus = Focus::Items;
-                self.cmp_enter_matrix = true;
+                self.cmp_mem.cmp_enter_matrix = true;
             }
             return;
         }
@@ -742,54 +752,54 @@ impl App {
         if left {
             if self.cols.len() < 2 {
                 self.focus = Focus::Tabs;
-            } else if let Some(key) = self.cmp_head.clone() {
-                if self.matrix_closed.contains(&key) {
+            } else if let Some(key) = self.cmp_mem.cmp_head.clone() {
+                if self.cmp_mem.matrix_closed.contains(&key) {
                     self.focus = Focus::Tabs;
                 } else {
-                    self.matrix_closed.insert(key);
+                    self.cmp_mem.matrix_closed.insert(key);
                 }
-            } else if self.cmp_col == 0 {
+            } else if self.cmp_mem.cmp_col == 0 {
                 self.focus = Focus::Tabs;
             } else {
-                self.cmp_col -= 1;
+                self.cmp_mem.cmp_col -= 1;
             }
         }
         if right {
-            if let Some(key) = self.cmp_head.clone() {
-                if self.matrix_closed.contains(&key) {
-                    self.matrix_closed.remove(&key);
+            if let Some(key) = self.cmp_mem.cmp_head.clone() {
+                if self.cmp_mem.matrix_closed.contains(&key) {
+                    self.cmp_mem.matrix_closed.remove(&key);
                 } else {
-                    self.cmp_nav_y = 1;
+                    self.cmp_mem.cmp_nav_y = 1;
                 }
-            } else if self.cmp_col + 1 < self.cols.len() {
-                self.cmp_col += 1;
+            } else if self.cmp_mem.cmp_col + 1 < self.cols.len() {
+                self.cmp_mem.cmp_col += 1;
             }
         }
         if up {
-            self.cmp_nav_y = -1;
+            self.cmp_mem.cmp_nav_y = -1;
         }
         if down {
-            self.cmp_nav_y = 1;
+            self.cmp_mem.cmp_nav_y = 1;
         }
         if pg_up {
-            self.cmp_nav_y = -15;
+            self.cmp_mem.cmp_nav_y = -15;
         }
         if pg_dn {
-            self.cmp_nav_y = 15;
+            self.cmp_mem.cmp_nav_y = 15;
         }
         if home {
-            self.cmp_nav_y = i32::MIN;
+            self.cmp_mem.cmp_nav_y = i32::MIN;
         }
         if end {
-            self.cmp_nav_y = i32::MAX;
+            self.cmp_mem.cmp_nav_y = i32::MAX;
         }
         if enter_or_space {
-            if let Some(key) = self.cmp_head.clone() {
-                if !self.matrix_closed.remove(&key) {
-                    self.matrix_closed.insert(key);
+            if let Some(key) = self.cmp_mem.cmp_head.clone() {
+                if !self.cmp_mem.matrix_closed.remove(&key) {
+                    self.cmp_mem.matrix_closed.insert(key);
                 }
             } else if self.cols.len() >= 2 {
-                self.cmp_nav_activate = true;
+                self.cmp_mem.cmp_nav_activate = true;
             }
         }
     }
@@ -802,7 +812,7 @@ impl App {
         if let Some(id) = self.refocus.take() {
             ctx.memory_mut(|m| m.request_focus(id));
         }
-        let here = matches!(self.mode, Mode::Compare) && !self.compare_records || matches!((self.mode, &self.view), (Mode::Edit, View::All | View::Tab(_) | View::Records | View::Memories));
+        let here = matches!(self.mode, Mode::Compare) && !self.cmp_mem.compare_records || matches!((self.mode, &self.view), (Mode::Edit, View::All | View::Tab(_) | View::Records | View::Memories));
         let popup = ctx.memory(|m| m.any_popup_open()) || ctx.is_context_menu_open();
         if self.doc.is_none() || !here || typing(ctx) || popup {
             return;
@@ -815,7 +825,12 @@ impl App {
         let collapse = take(&KEY_COLLAPSE_ALL);
         let expand = take(&KEY_EXPAND_ALL);
         if collapse || expand {
-            self.fold_all(collapse);
+            if self.mode == Mode::Edit && self.focus == Focus::Detail {
+                self.detail_nav.inline_fold_cmd.set(Some(!collapse));
+                ctx.request_repaint();
+            } else {
+                self.fold_all(collapse);
+            }
             // egui moves the focus a control has with the arrow too: it comes back the next frame
             self.refocus = ctx.memory(|m| m.focused());
         }
@@ -834,7 +849,7 @@ impl App {
     fn save_target(&self) -> Option<Src> {
         match self.mode {
             Mode::Edit => self.can_save_for(Src::A).then_some(Src::A),
-            Mode::Compare => self.cols.get(self.cmp_col)
+            Mode::Compare => self.cols.get(self.cmp_mem.cmp_col)
                 .map(|c| c.src)
                 .filter(|&s| s != Src::Base && self.can_save_for(s))
                 .or_else(|| [Src::A, Src::B].into_iter().find(|&s| self.can_save_for(s))),
@@ -845,7 +860,7 @@ impl App {
     fn save_as_target(&self) -> Option<Src> {
         match self.mode {
             Mode::Edit => self.can_save_as_for(Src::A).then_some(Src::A),
-            Mode::Compare => self.cols.get(self.cmp_col)
+            Mode::Compare => self.cols.get(self.cmp_mem.cmp_col)
                 .map(|c| c.src)
                 .filter(|&s| s != Src::Base && self.can_save_as_for(s))
                 .or_else(|| [Src::A, Src::B].into_iter().find(|&s| self.can_save_as_for(s))),
@@ -858,7 +873,7 @@ impl App {
     pub(crate) fn shortcuts(&mut self, ctx: &egui::Context) {
         let pressed = |s: &egui::KeyboardShortcut| ctx.input_mut(|i| i.consume_shortcut(s));
         if pressed(&KEY_OPEN) { self.ask(ctx, DialogKind::OpenA, None); }
-        let ftp_active = self.mode == Mode::Edit && self.ftp_doc.is_some() && (self.view == View::Ftp || self.doc.is_none());
+        let ftp_active = self.mode == Mode::Edit && self.ftp.ftp_doc.is_some() && (self.view == View::Ftp || self.doc.is_none());
         if pressed(&KEY_SAVE_ALL) {
             if ftp_active {
                 self.open_ftp_save_prompt();
@@ -891,8 +906,8 @@ impl App {
         }
         if pressed(&KEY_FIND) && self.doc.is_some() { ctx.memory_mut(|m| m.request_focus(egui::Id::new(SEARCH_ID))); }
         if pressed(&KEY_CLOSE) { self.close_file(); }
-        if pressed(&KEY_READ) && self.have_helper() && self.camera_job.is_none() {
-            if self.prefs.link.is_empty() { self.show_connect = true; } else { self.start_camera_job(None); }
+        if pressed(&KEY_READ) && self.have_helper() && self.link_ui.camera_job.is_none() {
+            if self.prefs.link.is_empty() { self.link_ui.show_connect = true; } else { self.start_camera_job(None); }
         }
         if pressed(&KEY_SETTINGS) { self.show_settings = !self.show_settings; }
         if self.mode == Mode::Compare && !typing(ctx) && pressed(&KEY_SWAP) && self.compare.is_some() {
@@ -915,11 +930,11 @@ impl App {
         }
         // an open menu or list takes Esc itself
         if !ctx.memory(|m| m.any_popup_open()) && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
-            if self.camera_report.is_some() { self.camera_report = None; }
+            if self.link_ui.camera_report.is_some() { self.link_ui.camera_report = None; }
             else if self.show_unchecked { self.show_unchecked = false; }
             else if self.show_draft_unlock { self.show_draft_unlock = false; }
-            else if self.show_sdk_setup { self.show_sdk_setup = false; }
-            else if self.show_connect { self.show_connect = false; }
+            else if self.link_ui.show_sdk_setup { self.link_ui.show_sdk_setup = false; }
+            else if self.link_ui.show_connect { self.link_ui.show_connect = false; }
             else if self.show_history { self.show_history = false; }
             else if self.show_backups { self.show_backups = false; }
             else if self.show_samples { self.show_samples = false; }
@@ -934,20 +949,20 @@ impl App {
                 if self.view == View::Search { self.view = View::Main; }
             }
             else if self.mode == Mode::Edit && self.focus == Focus::Detail {
-                if self.detail_pane_sub.get()
-                    && matches!(self.detail_sub_kind.get(), DetailSubKind::HybridParams | DetailSubKind::SubChoices | DetailSubKind::Categorized)
+                if self.detail_nav.detail_pane_sub.get()
+                    && matches!(self.detail_nav.detail_sub_kind.get(), DetailSubKind::HybridParams | DetailSubKind::SubChoices | DetailSubKind::Categorized)
                 {
-                    self.detail_pane_sub.set(false);
-                    if self.detail_sub_kind.get() == DetailSubKind::Categorized {
-                        self.detail_cursor.set(None);
+                    self.detail_nav.detail_pane_sub.set(false);
+                    if self.detail_nav.detail_sub_kind.get() == DetailSubKind::Categorized {
+                        self.detail_nav.detail_cursor.set(None);
                     } else {
-                        self.detail_scroll_cursor.set(true);
+                        self.detail_nav.detail_scroll_cursor.set(true);
                     }
                 } else {
                     self.focus = Focus::Items;
-                    self.detail_cursor.set(None);
-                    self.detail_sub_cursor.set(None);
-                    self.detail_pane_sub.set(false);
+                    self.detail_nav.detail_cursor.set(None);
+                    self.detail_nav.detail_sub_cursor.set(None);
+                    self.detail_nav.detail_pane_sub.set(false);
                 }
             }
             else if self.mode == Mode::Edit && self.sub_view.is_some() {

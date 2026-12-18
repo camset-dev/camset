@@ -58,6 +58,7 @@ ls definitions/*.json >/dev/null 2>&1 || { echo "definitions/ holds no camera de
 mkdir -p "$APP/Contents/Resources/definitions"
 cp -R definitions/. "$APP/Contents/Resources/definitions/"
 find "$APP/Contents/Resources/definitions" -name '.DS_Store' -delete
+chmod -R u+rwX,go+rX "$APP/Contents/Resources/definitions"
 if [ -n "$INTERNAL" ]; then
   mkdir -p "$APP/Contents/Resources/help"
   cp ../private/help/help_*.json "$APP/Contents/Resources/help/"

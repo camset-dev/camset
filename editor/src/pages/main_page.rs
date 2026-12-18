@@ -27,7 +27,7 @@ impl App {
     /// same settings below as rows to edit and compare. Values follow the set being edited.
     /// Whether the editor is currently on the welcome screen (no file or comparison open).
     pub(crate) fn on_welcome(&self) -> bool {
-        (self.mode == Mode::Edit && self.doc.is_none() && self.ftp_doc.is_none())
+        (self.mode == Mode::Edit && self.doc.is_none() && self.ftp.ftp_doc.is_none())
             || (self.mode == Mode::Compare && self.doc.is_none() && self.compare.is_none() && self.base.is_none())
     }
 
@@ -199,7 +199,7 @@ impl App {
             });
             if read {
                 self.show_samples = false;
-                if !helper || self.prefs.link.is_empty() { self.show_connect = true; } else { self.start_camera_job(None); }
+                if !helper || self.prefs.link.is_empty() { self.link_ui.show_connect = true; } else { self.start_camera_job(None); }
             }
             if open {
                 self.show_samples = false;

@@ -40,7 +40,7 @@ impl App {
         let matches_open = self.doc.as_ref().is_some_and(|d| same_file(&p, &d.path))
             || self.compare.as_ref().is_some_and(|d| same_file(&p, &d.path))
             || self.base.as_ref().is_some_and(|(bp, _)| same_file(&p, bp))
-            || self.ftp_doc.as_ref().is_some_and(|f| same_file(&p, &f.path));
+            || self.ftp.ftp_doc.as_ref().is_some_and(|f| same_file(&p, &f.path));
         if matches_open {
             self.status = "Not exported: refusing to overwrite an open settings file; choose a CSV filename".into();
             return;
@@ -51,69 +51,6 @@ impl App {
             Ok(_) => self.status = format!("Exported {n} rows to {}", p.display()),
             Err(e) => self.status = format!("Not exported: {}{}", io_words(&e, true), details(self.expert_tech_details(), format_args!("{}: {e}", p.display()))),
         }
-    }
-
-    /// CSV export for the side-by-side Shooting Modes Compare session across `mode_cols`.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn live_modes_csv_text(
-        &self,
-        src: Src,
-        mode_cols: &[String],
-        slot: Option<usize>,
-        entry: &BarKey,
-        q: &str,
-        only_diff: bool,
-        include_mode_only: bool,
-        raw: bool,
-    ) -> (String, usize) {
-        if self.set_for(src).is_none() || mode_cols.len() < 2 {
-            return (String::new(), 0);
-        }
-        let quote = csv_cell;
-        let expert = self.expert_tech_details();
-        let mut head = vec!["Tab".to_string(), "Group".into(), "Setting".into()];
-        if expert {
-            head.push("Record".into());
-        }
-        head.extend(mode_cols.iter().map(|m| {
-            let title = match (slot, self.mode_section_for(src, m, slot)) {
-                (Some(_), Some(sec)) => format!("{m} ({})", self.schema.camera.target_name(sec)),
-                _ => m.clone(),
-            };
-            quote(&title)
-        }));
-        let mut lines = vec![head.join(",")];
-        let mut n = 0;
-        let rows = self.live_mode_union_rows(entry, q, mode_cols, slot);
-        for row in &rows {
-            let ev = self.eval_live_mode_row(src, mode_cols, row, slot, false);
-            if only_diff && !(ev.differs || (include_mode_only && ev.mode_only)) {
-                continue;
-            }
-            let frac = self.combined_fraction(&row.2[0]);
-            let name = frac.as_ref().map_or_else(|| self.full_name(&row.2[0]), |(_, _, cap)| cap.clone());
-            let mut csv_row = vec![quote(&ev.tab), quote(&ev.group), quote(&name)];
-            if expert {
-                csv_row.push(format!("0x{:04x}", row.2[0].id));
-            }
-            for cell in &ev.cells {
-                let t = if !cell.present {
-                    String::new()
-                } else if raw && cell.record.text.is_none() && frac.is_none() {
-                    if let Some(v) = cell.val {
-                        format!("{} [{}]", cell.text, v)
-                    } else {
-                        cell.text.clone()
-                    }
-                } else {
-                    cell.text.clone()
-                };
-                csv_row.push(quote(&t));
-            }
-            lines.push(csv_row.join(","));
-            n += 1;
-        }
-        (format!("\u{feff}{}\n", lines.join("\n")), n)
     }
 
     /// The CSV export and its number of rows, Compare's in the camera's menu the window shows (`csv_text_in`).

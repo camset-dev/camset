@@ -147,7 +147,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from camkit import ROOT, datafiles, definitions, help_files, jsonl, models, option_tree, paths, placement, row_names  # noqa: E402,F401
-from camkit.match import LOOKALIKES  # noqa: E402   (Cyrillic letters OCR reads for Latin; the proof viewer imports it)
+from camkit.match import LOOKALIKES  # noqa: E402,F401   (Cyrillic letters OCR reads for Latin; the proof viewer imports it)
 from proof_report import (close, has_proofs, latest_run, mirrored_values, num, proof_runs,  # noqa: E402,F401
                           registration_mirrors, report_proofs, row_name, scale_number)
 from runner import read_json  # noqa: E402
@@ -165,8 +165,9 @@ from writer.fromdata import (BUTTON_WORD, EXPERT_WORDS, MAPPING_WORDS, PLACE_KEY
                              plain_reason, refresh_from_data, reset_names, say_stale, text, with_camera,
                              with_expert, with_menu, with_place, with_plain_words, write_definition)
 from writer.proofs import (NAME_SOURCES, READER_RANK, SCALES, SHOWN_NUMBER, axis_value_rows,  # noqa: E402,F401
-                           box_numbers, disputed_out, kept_proof, mixed, note_readers, one_slot_table, print_kept,
-                           reader_source, with_drawn, sampled_scale, scaled_numbers, shown, menu_row, with_allowances, written_values,
+                           blocked as _blocked_impl, box_numbers, disputed_out, kept_proof, menu_row, mixed, note_readers,
+                           one_slot_table, picker_groups as _picker_groups_impl, plan_keys, print_kept, reader_source,
+                           with_drawn, sampled_scale, scaled_numbers, shown, with_allowances, written_values,
                            with_in_sets_proved, without_set_twins, still_values, walked_whole, written_by_row,
                            with_menu_rows, with_names, with_option_trees, with_scales, with_shown_as, without_held,
                            with_menu_modes, without_observed, without_written_with)
@@ -179,7 +180,9 @@ from writer.gate import (QUESTION_KINDS, accepted_file, accepts, gate, questions
 from writer.generic import (GENERIC_KEY, generic, generic_main, newest_download, seed)  # noqa: E402,F401
 # the hand tables, where their evidence is kept, and what the plain pass takes of them (by_lines_of, run_start and
 # like_setting are shared with it)
-from writer import hand_evidence, hand_facts, hand_tables, listgaps  # noqa: E402
+from writer import hand_evidence, hand_facts, hand_tables, help_attach, listgaps  # noqa: E402
+from writer.help_attach import (DISABLED_RE, counted_proofs, drop_stale, help_rows, menu_place,  # noqa: E402,F401
+                                proof_shapes, proved_rows)
 from writer.hand_facts import by_lines_of  # noqa: E402
 
 # the ILCE-1M2's hand tables (data/ILCE-1M2_fw4.00/hand_tables_ILCE-1M2_fw4.00.json, writer/hand_tables.py), its hand
@@ -256,32 +259,8 @@ def focus_area_names(schema_by_key) -> dict:
 
 
 def blocked(run: Path) -> dict:
-    """record-independent: row name -> [(label, reason)] of options the menu refused and that no
-    later proof of the same option applied. A value the SDK's setter refused (kit/provers/sdk_run.py, "via" "SDK ...")
-    is no menu's refusal: the menu may offer it all the same; nor is a value the camera did not keep but put another in
-    its place ("kept": kit/provers/carousel_fields_run.py's number of shots 000, kept as 2). An index that is a list (a
-    carousel option's fields' [box, place]) is keyed as a tuple, as proof_report.option_key keys it. A line of an option
-    only the reader called grey, never asked of the camera (camkit.coverage.reader_alone), is no refusal: left out."""
-    from camkit.coverage import reader_alone
-    last = {}
-    for part in proof_runs(Path(run)):
-        for r in jsonl.read(part / "proofs.jsonl"):
-            if r["kind"] in ("list", "dialog", "sidelist", "submenu") and not reader_alone(r):
-                idx = tuple(r["index"]) if isinstance(r.get("index"), list) else r.get("index")
-                last[(" > ".join(r["path"]), idx)] = r
-    out = collections.defaultdict(list)
-    for (row, _), r in last.items():
-        if r.get("applied") is False and not str(r.get("via") or "").startswith("SDK ") and "kept" not in r:
-            why = re.sub(r"\s+", " ", (r.get("notice") or {}).get("text") or "").replace(" •OK", "").strip()
-            why = plain_reason(why)
-            b = r.get("blocker") if isinstance(r.get("blocker"), dict) else {}
-            if not why and isinstance(b.get("row") or b.get("equipment"), str):
-                # an option drawn grey that no key was pressed on (proving.greyed): its row's blocker in the camera's
-                # own sentence, the blocking row alone (never a value), or the equipment it wants
-                why = (f"This operation or setting not available as follows {b['row']}" if isinstance(b.get("row"), str)
-                       else f"Needs {b['equipment']}")
-            out[row].append((clean(r["label"]), why))
-    return out
+    """Delegate to writer.proofs.blocked(run)."""
+    return _blocked_impl(run)
 
 
 def run_start() -> Path:
@@ -400,71 +379,8 @@ def hold_chosen(proved_now, old_values, start_only) -> set:
 
 
 def picker_groups() -> dict:
-    """Record of a slot proved in full -> the records of the slots sampled against it: the groups
-    prove_run --picker-sample made (same functions in the same order), each slot's record read from
-    the proofs: the record most of the slot's proofs changed first. A sampled slot shares the full slot's code table:
-    its three proofs agreed with it. One proof's first change is no slot's record: the playback AEL key's Rating option
-    writes Rating's copies (0x16bd...) first, and taking its proof alone tied the playback keys' group to Rating's copy,
-    so the keys took no lending. A proof made while its table's row read otherwise than the plan names it
-    (an icon read as a letter in front: "mFront dial / *i") is the plan's cell all the same (plan_keys)."""
-    import prove_run as P
-    jobs = [j for j in P.sample_pickers(P.table_jobs(None)) if j.get("opens") == "picker"]
-    lines = [r for part in proof_runs(RUN) for r in jsonl.read(part / "proofs.jsonl")
-             if r.get("kind") == "table" and r.get("opens") == "picker" and r["changes"]]
-    firsts = collections.defaultdict(collections.Counter)
-    for r, job in zip(lines, plan_keys(lines, {P.job_key(j) for j in jobs}), strict=True):
-        c = r["changes"][0]
-        if isinstance(c["after"], list):                  # an array of slots (Fn Menu): the slot that moved
-            slot = next((i for i, (a, b) in enumerate(zip(c["before"], c["after"], strict=True)) if a != b), None)
-            key = f"{c['key']}[{slot}]"
-        else:
-            key = c["key"]
-        firsts[job or (P.job_key(r) if "option" in r else "")][key] += 1
-    rec_of = {job: n.most_common(1)[0][0] for job, n in firsts.items()}
-    groups, firsts = collections.defaultdict(set), []
-    for j in jobs:
-        where = (" > ".join(j["path"]), j.get("screen"), j.get("nth", 0))
-        full = next((f for w, f in firsts if w == where and P.same_functions(f["labels"], j["labels"])), None)
-        if full is None:
-            firsts.append((where, j))
-        elif P.job_key(full) in rec_of and P.job_key(j) in rec_of:
-            groups[rec_of[P.job_key(full)]].add(rec_of[P.job_key(j)])
-    return groups
-
-
-def plan_keys(lines: list, planned: set) -> list:
-    """For each picker proof line (in order), the job key of prove_run's plan it is (proving.jobs.job_key, "<path> /
-    <cell>"), or None: its own key where the plan holds it as it is; else, for a cell of a table (screen "table"), its row
-    named as the kit names a table's row, match.table_row_label over every reading of that row the lines give (the
-    lines at one height on one screen, as proving/tables.table_jobs names the walk's cells by match.table_cells: the
-    icon read as a letter or a mark in front and the values of the cells before it glued on left out, "mFront dial" and
-    "T Rear Dial R --" read "Front dial" and "Rear Dial R"), its column after it, where the plan holds exactly that key.
-    Never a likeness: a row named otherwise by that rule ("Rear Dial L", "Tv Auto/Manual Switch") is no plan cell of
-    another name. A line's reading, made when the row read otherwise, never changes the plan."""
-    import prove_run as P
-    from camkit import match
-
-    def parts(r):
-        row, _, col = r["option"].rpartition(" / ") if " / " in r["option"] else (r["option"], "", "")
-        return row, col
-    rows = collections.defaultdict(list)
-    for r in lines:
-        if r.get("screen") == "table" and isinstance(r.get("option"), str) and isinstance(r.get("cell"), list):
-            rows[(tuple(r["path"]), r.get("nth", 0), r["cell"][1])].append(parts(r)[0])
-    out = []
-    for r in lines:
-        own = P.job_key(r) if "option" in r else ""
-        if own in planned:
-            out.append(own)
-            continue
-        got = None
-        if r.get("screen") == "table" and isinstance(r.get("option"), str) and isinstance(r.get("cell"), list):
-            row = match.table_row_label(rows[(tuple(r["path"]), r.get("nth", 0), r["cell"][1])])
-            name = f"{row} / {parts(r)[1]}".strip(" /")
-            key = P.job_key({**r, "option": name})
-            got = key if key in planned else None
-        out.append(got)
-    return out
+    """Delegate to writer.proofs.picker_groups(RUN)."""
+    return _picker_groups_impl(RUN)
 
 
 def menu_tab(menu, row: str) -> str:
@@ -484,197 +400,25 @@ def new_setting(key: str, row: str, proved: dict, menu=()) -> dict | None:
 HELP = RUN_ROOT / "kit2_help"
 
 
-def menu_place(m: str) -> tuple:
-    """A proof's menu row ("ISO > ISO AUTO Maximum [Movie mode]") as (mode, path keys)."""
-    from page_model import key_text
-    # S&Q's menu is Movie mode's, with its help; the mode as the kit reads a
-    # proof's context everywhere (camkit.placement.mode_of)
-    ctx = "Movie mode" if placement.mode_of(m, ["Movie", "S&Q"]) else "Stills mode"
-    path = re.sub(r" \[[^\]]*\]", "", m).split(" / ")[0].split(" @")[0]
-    return ctx, tuple(key_text(x).lower() for x in path.split(" > "))
-
-
 def camera_group_names(doc) -> int:
     """Each setting's group under the camera's own name."""
     _hand()
     return hand_facts.group_names(doc, GROUP_NAMES, ROOT / "data")
 
 
-DISABLED_RE = re.compile(r"\s*This function is currently disabled\.?\s*$", re.I)
-
-
-def proved_rows(proofs) -> dict:
-    """{record key: the rows (proof_report.row_name) its proofs went through}, of the proofs given: the report's
-    counted ones (attach_help, and kit/tools/proof_viewer.py by counted_proofs)."""
-    went = collections.defaultdict(set)
-    for r in proofs:
-        if r.get("applied") is False and r.get("kind") != "fields":
-            continue            # the camera did not apply it: an older refused line's diff is another option's
-        for c in r.get("changes") or []:
-            went[c["key"]].add(row_name(r))
-    return went
-
-
-def counted_proofs(run: Path) -> list:
-    """The proofs the report counts (proof_report.report_proofs over the camera's proof runs, the unfinished left
-    out), as main() gives attach_help; [] for a run with no proofs or no report (kit/proof_report.py writes
-    report.json: before it there are no counted proofs, and definition_update does not run)."""
-    if not (has_proofs(Path(run)) and (Path(run) / "report.json").exists()):
-        return []
-    proofs, cut_short = report_proofs(Path(run))[:2]
-    return [r for i, r in enumerate(proofs) if i not in cut_short]
-
-
-def help_rows(s: dict, went: dict) -> list:
-    """The menu rows (menu_place: mode, path keys) a setting's help may be the guide of: its "proved" menu's rows, then
-    the rows its counted proofs went through (proved_rows), which change less as proofs are made again. attach_help
-    keeps a help that is still, word for word, one of these rows' guide; the proof viewer links the guides on them."""
-    menus = [m for m in (s.get("proved") or {}).get("menu") or [] if isinstance(m, str)]
-    return [menu_place(m) for m in [*menus, *sorted(went.get(s.get("key"), ()))]]
-
-
 def attach_help(doc, report, proofs=(), frame_proofs=None, help_dir=None, shoot_mode_records=None) -> tuple:
-    """The camera's own help (In-Camera Guide) for a setting's menu row (kit/help_run.py:
-    every page's rows; prove_run --help-text: list and dialog rows in submenus too) and for each option
-    it proved, by stored value. Read in the mode the setting was proved in when the walk has it there;
-    the words a second reader confirmed (kit/help_reads.py). `frame_proofs`: main's copy of HAND_PROOFS, the values
-    it filled in among it (else the table as read).
-    Sony's wording, the owner's choice: main() moves it into the private help file (kit/camkit/help_files.py),
-    never into the published schema. Settings with nothing read keep what they had, and so does a setting whose help
-    is still, word for word, the guide of a row one of its counted proofs went through (proofs: the report's, the
-    unfinished left out; proof_report.row_name). Its "proved" menu lists only the rows of each option's latest proof,
-    and those change as proofs are made again: S&Q Shoot Mode's proofs wrote global:0x13e2, its later
-    ones (in Time-lapse) global:0x13e3, so its S&Q help gave way to the next row's, Shoot Mode's
-    general guide, in the private help file."""
+    """Attach In-Camera Guide help text using writer.help_attach (defaulting to ILCE-1M2 hand tables/paths)."""
     if frame_proofs is None or shoot_mode_records is None:
         _hand()
-    hdir = HELP if help_dir is None else Path(help_dir)
-    smr = SHOOT_MODE_RECORDS if shoot_mode_records is None else shoot_mode_records
-    cam = hand_facts._safe_camera(doc)
-    from page_model import key_text
-    rows, opts = {}, {}
-    # the text two readers settled on (kit/help_reads.py), by the guide's first frame; else the OCR
-    reads = {}
-    for x in jsonl.read(hdir / "help_reads.jsonl"):
-        reads[x["frame"]] = x["text"]
-    for name in ("help.jsonl", "option_help.jsonl", "drive_help.jsonl"):
-        for r in jsonl.read(hdir / name):
-            if not r.get("text"):
-                continue
-            r["text"] = reads.get((r.get("frames") or [None])[0], r["text"])
-            # a greyed row's guide ends with the camera's state, not the setting's help
-            r["text"] = DISABLED_RE.sub("", r["text"])
-            ctx = r.get("context") or "Stills mode"
-            # the row as the camera draws it (camkit.row_names), as the definition's proof rows name it
-            path = tuple(key_text(x).lower() for x in row_names.renamed(r.get("path") or [r["label"]], cam))
-            if r.get("index", -1) >= 0:
-                opts[(ctx, path, key_text(r["label"].translate(LOOKALIKES)).lower())] = r["text"]
-            else:
-                rows[(ctx, path)] = r["text"]
-
-    def find(table, ctx, *key):
-        return table.get((ctx, *key)) or next((t for k, t in table.items() if k[1:] == key), None)
-
-    by_key = {s["key"]: s for s in doc["settings"]}
-    went = proved_rows(proofs)
-    for s in doc["settings"]:
-        menus = (s.get("proved") or {}).get("menu") or []
-        had = s.get("help")
-        if had and any(find(rows, *place) == had for place in help_rows(s, went)):
-            continue                                 # still the guide of a row it was proved through: kept
-        for m in menus:
-            text = find(rows, *menu_place(m))      # noqa: F811   (attach_help's own: the guide's text, not fromdata.text)
-            if text:
-                s["help"] = text
-                break
-    # a number field's own guide, after the row's (ISO Range Limit's Minimum and Maximum;
-    # runs/kit2_help/field_help.jsonl, kit/tools/help_extras.py --fields)
-    fields = {}
-    if (hdir / "field_help.jsonl").exists():
-        for r in jsonl.read(hdir / "field_help.jsonl"):
-            text = reads.get(r["frames"][0], r["text"])
-            fields[(r["context"], tuple(key_text(x).lower() for x in row_names.renamed(r["path"], cam)), r["field"])] = \
-                f"{r['label']}: {text}"
-    for e in report:
-        m = re.search(r" \[field (\d+)\]", e["row"])
-        text = m and find(fields, *menu_place(e["row"]), int(m.group(1)))
-        for k, r in e["records"].items() if text else ():
-            s = by_key.get(k)
-            if s and s.get("help") and r["verdict"] not in ("new", "readout") and text not in s["help"]:
-                s["help"] += " " + text
-    # built afresh from the readings each time: a reading corrected later (a second reader, a reread)
-    # replaces the text the schema had (kept texts hid the corrections)
-    fresh = collections.defaultdict(dict)
-
-    def option_text(ctx, path, lab):
-        """An option's guide by its label as the proof read it. Cyrillic look-alikes the OCR put in read
-        as Latin ("120р"). A label read with its icon's text ("XAVCS XAVC S HD HD") takes the
-        option label inside it when the rest only repeats that label's letters, as the icon does: "Tracking:
-        Wide" is not Wide, nor "C.Temp./Filter: 6000 K" the C.Temp./Filter option."""
-        key = key_text(lab.translate(LOOKALIKES)).lower()
-        text = find(opts, ctx, path, key)
-        if text:
-            return text
-        alnum = lambda t: re.sub(r"[^a-z0-9]", "", t)                        # noqa: E731
-        inside = {k[2] for k in opts if k[1] == path and len(alnum(k[2])) >= 4 and alnum(k[2]) in alnum(key)
-                  and set(alnum(key).replace(alnum(k[2]), "", 1)) <= set(alnum(k[2]))}
-        best = [k for k in inside if len(k) == max(map(len, inside))] if inside else []
-        return find(opts, ctx, path, best[0]) if len(best) == 1 else None
-
-    texts = collections.defaultdict(set)
-    for e in report:
-        ctx, path = menu_place(e["row"])
-        for k, r in e["records"].items():
-            if k not in by_key or r["verdict"] in ("new", "readout"):
-                continue
-            for lab, v in r["proved"].items():
-                text = option_text(ctx, path, lab)
-                if text and isinstance(v, int):
-                    texts[(k, v)].add(text)
-    # settings proved outside the report (HAND_PROOFS: the Screen Reader's), by their menu row and
-    # their own value labels
-    for k, fp in (HAND_PROOFS if frame_proofs is None else frame_proofs).items():
-        if k not in by_key or not fp.get("menu") or not fp.get("values"):
-            continue
-        for menu in fp["menu"] if isinstance(fp["menu"], list) else [fp["menu"]]:     # one row or several
-            ctx, path = menu_place(menu)
-            for v, lab in fp["values"]:
-                text = v in fp.get("proved", []) and option_text(ctx, path, lab)
-                if text:
-                    texts[(k, v)].add(text)
-    # options with different help that store the same value (HEIF 4:2:0 and 4:2:2 in a JPEG/HEIF flag): the
-    # value is neither, so it gets no text
-    for (k, v), have in texts.items():
-        if len(have) == 1:
-            fresh[k][v] = next(iter(have))
-    # the Shoot Mode carousel shows each mode's description on its own screen, no guide (carousel_help.jsonl,
-    # kit/tools/help_extras.py --carousel): a family's own mode record, matched by the record's value labels
-    if (hdir / "carousel_help.jsonl").exists():
-        for r in jsonl.read(hdir / "carousel_help.jsonl"):
-            text = reads.get(r["frames"][0], r["text"])
-            for k in smr.get(r["family"], ()):
-                for v, lab in (by_key.get(k) or {}).get("values") or []:
-                    if lab in (r["label"], MODE_LETTERS.get(r["label"])):
-                        fresh[k].setdefault(v, text)
-    for k, have in fresh.items():
-        by_key[k]["option_help"] = sorted([v, t] for v, t in have.items())
-    return sum(1 for s in doc["settings"] if s.get("help")), sum(1 for s in doc["settings"] if s.get("option_help"))
-
-
-def proof_shapes(proofs: list) -> tuple:
-    """(kinds, pickers, axes) of the proof lines the report read, each by its row as the report names it
-    (proof_report.row_name: the path as the camera draws it, camkit.row_names): {row: kind}, {"row / option"} of each
-    picker cell, {(row, option)} of each carousel axis. A line written with an older name is the camera's row, so an
-    axis row named after the value the axis stood on keeps that value out of the definition (axis_tail_out)."""
-    kinds, pickers, axes = {}, set(), set()
-    for r in proofs:
-        row = " > ".join(row_names.renamed(r["path"]))
-        kinds[row] = r["kind"]
-        if r["kind"] == "axis" and r.get("option"):
-            axes.add((row, r["option"]))
-        if r.get("opens") == "picker":
-            pickers.add(row + f" / {r['option']}")                          # the report's row name
-    return kinds, pickers, axes
+    return help_attach.attach_help(
+        doc,
+        report,
+        proofs,
+        frame_proofs=HAND_PROOFS if frame_proofs is None else frame_proofs,
+        help_dir=HELP if help_dir is None else help_dir,
+        shoot_mode_records=SHOOT_MODE_RECORDS if shoot_mode_records is None else shoot_mode_records,
+        hand_facts_mod=hand_facts,
+    )
 
 
 
@@ -1837,23 +1581,6 @@ def main():
     by_key, taken_out, frame_proofs = _apply_hand_tables_and_fixes(target, doc, by_key, report, ctx)
     ctx.by_key = by_key
     _finalize_and_write(a, target, doc, by_key, report, kept_old, taken_out, frame_proofs, ctx)
-
-def drop_stale(target: Path, write: bool) -> None:
-    """--drop-stale: the evidence file's "stale" section listed, by setting key (or layout signature) and field only,
-    never a value, and taken out only with write (--drop-stale --write); the rest of the evidence file stays as it
-    was."""
-    ev = definitions.evidence_path(target)
-    got = definitions.drop_stale(target, write)
-    if not got:
-        print(f"{paths.shown(ev)}: no \"stale\" section, nothing to drop")
-        return
-    print(f"{paths.shown(ev)}: the \"stale\" section holds {len(got)} pieces of evidence that no longer fit the "
-          "definition:")
-    for part, what, f in got:
-        print(f"  {'layout ' if part == 'layouts' else ''}{what}: {f}")
-    print("removed from the evidence file" if write else
-          "nothing removed: kit/definition_update.py --drop-stale --write removes it")
-
 
 if __name__ == "__main__":
     main()

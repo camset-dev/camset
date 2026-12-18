@@ -1047,9 +1047,9 @@ def report_proofs(run: Path, alone: bool = False) -> tuple:
               + "; ".join(sorted({e["why"] for e in gone})), flush=True)
     tables = run.parent / "kit2_tables" / "tables.json"
     proofs, unwalked = match.cell_options(proofs, read_json(tables) if tables.exists() else None)
-    UNWALKED_CELLS.clear()
-    UNWALKED_CELLS.update({row_name(r): unwalked[r["option"]] for r in proofs
-                           if r.get("kind") == "table" and r.get("option") in unwalked})
+    global UNWALKED_CELLS
+    UNWALKED_CELLS = {row_name(r): unwalked[r["option"]] for r in proofs
+                      if r.get("kind") == "table" and r.get("option") in unwalked}
     return proofs, skip, blocked, failed, reread
 
 
@@ -2090,17 +2090,31 @@ def check_values(opts: dict, elsewhere: frozenset = frozenset(), names: dict | N
     return out
 
 
-# records only some of a row's options write: a Recall Custom hold keeps its continuous speed when a
-# bracket or Single Shooting is registered, so the other options say nothing about it. The ILCE-1M2's
-# record id, emptied for another body's run (main). TODO: into data/<model>_fw<fw>/camera_*.json (decisions 19, 20)
-WRITTEN_BY = {"global:0x0bf1": re.compile(r"^Cont\. Shooting")}
-# AF Area Registration's Tracking start area copies (kit/provers/afreg_run.py): a Tracking area's hold writes its start
-# area; any other area's hold copies the live Tracking start area, the camera's own setting and no value of that area,
-# which the prover keeps out of the proof's changes. Its lines name those copies in "side_effects" since
-# which values_of never credits (side_named, any body); this rule keeps the a1 II's earlier lines, which
-# named only the copies that changed, from crediting an unchanged copy to a non-Tracking area
-WRITTEN_BY.update({f"global:0x{rid:04x}": re.compile(r"^Tracking:")
-                   for rid in (0x0e74, 0x0e76, 0x0e78, 0x0f8c, 0x0f8e, 0x0f90)})
+def written_by_rules(cam: tuple | None) -> dict:
+    """The camera's hand tables' WRITTEN_BY (record key -> compiled regex), {} for none or no camera."""
+    try:
+        from writer import hand_tables
+        raw = hand_tables.load(paths.key(*cam), evidence=False).WRITTEN_BY if cam else {}
+        return {k: re.compile(v) for k, v in raw.items()}
+    except Exception as e:                      # noqa: BLE001 - reported, and no rule is applied
+        print(f"(the hand tables' WRITTEN_BY not read: {e})", flush=True)
+        return {}
+
+
+# Records only some of a row's options write, loaded lazily from the camera's hand tables
+# (data/<model>_fw<fw>/hand_tables_*.json) so importing proof_report (and definition_update) reads no hand tables.
+def _written_by() -> dict:
+    """The active WRITTEN_BY rules, read lazily on first access so importing proof_report reads no hand tables."""
+    global WRITTEN_BY
+    if "WRITTEN_BY" not in globals():
+        WRITTEN_BY = written_by_rules((models.A1II, "4.00"))
+    return WRITTEN_BY
+
+
+def __getattr__(name: str):
+    if name == "WRITTEN_BY":
+        return _written_by()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 _BASE_DIRS: list = []          # where the proofs' base files are (main: <run>/dat and <run>)
@@ -2292,7 +2306,7 @@ def values_of(opts: dict, elsewhere: frozenset = frozenset(), names: dict | None
                     continue                      # kept from the option before: not this option's value
             lab, how, dispute = name_of(o)
             lab = twins.get(i, lab)
-            only = WRITTEN_BY.get(key.split("[")[0])
+            only = _written_by().get(key.split("[")[0])
             if only is not None and not only.search(str(lab)):
                 continue
             if not ch and {key, key.split("[")[0]} & side_named(o):
@@ -2527,20 +2541,23 @@ def _load_run_context(a) -> SimpleNamespace:
                         break
     except ValueError as e:
         sys.exit(str(e))
-    if not cam or cam[0] != models.A1II:
-        DISP_MODES.clear()                     # the ILCE-1M2's own record ids (TODO decisions 19, 20)
-        WRITTEN_BY.clear()
+    global DISP_MODES, WRITTEN_BY, ROW_NAMES, MENU_NAMES, SIDE_ROWS
+    if a.no_definition:
+        DISP_MODES = {"global:0x04e5", "global:0x04e6"} if cam and cam[0] == models.A1II else set()
+    else:
+        from proving.checklists import disp_mode_keys
+        DISP_MODES = disp_mode_keys(doc)
+    WRITTEN_BY = written_by_rules(cam)
     proofs, skip, blocked, failed, reread = report_proofs(run, a.alone)
     cut = sorted({row_name(proofs[i]) for i in skip})
     if cut:
         print(f"left out: {len(skip)} proofs of {len(cut)} rows, from attempts that did not finish", flush=True)
     # each row by its older name and as the camera draws it (camkit.row_names): a reading of either names a row
-    ROW_NAMES.update(norm(re.split(r" \[", p)[0]) for r in proofs
-                     for p in (*(r.get("path") or []), *row_names.renamed(r.get("path") or [], placement.camera())))
-    MENU_NAMES.update(menu_names(definitions.menu_tree_file(target.stem) if target.exists() else None))
-    SIDE_ROWS.clear()
-    SIDE_ROWS.update(side_rules(cam))
-    hand = hand_rules(cam)
+    ROW_NAMES = set(ROW_NAMES) | {norm(re.split(r" \[", p)[0]) for r in proofs
+                                  for p in (*(r.get("path") or []), *row_names.renamed(r.get("path") or [], placement.camera()))}
+    MENU_NAMES = set(MENU_NAMES) | set(menu_names(definitions.menu_tree_file(target.stem) if target.exists() else None))
+    SIDE_ROWS = side_rules(cam)
+    hand = hand_rules(cam) | {k.split("[")[0] for k in DISP_MODES}
     readouts = frozenset(k for k, x in schema.items() if "view only" in (x.get("note") or "").lower())
     stood = stood_out(run, proofs, skip, schema, hand, readouts)
     if stood:
@@ -2832,16 +2849,27 @@ def _print_report_summary(a, ctx: SimpleNamespace, report: list, name_disputes: 
 
 
 def main():
-    a = _parse_args()
-    ctx = _load_run_context(a)
-    report, name_disputes, twins, samples = [], [], [], 0
-    for name, opts in ctx.rows.items():
-        entry, row_disputes, row_twins, from_start = _build_row_entry(name, opts, ctx)
-        name_disputes += row_disputes
-        twins += row_twins
-        samples += from_start
-        report.append(entry)
-    _print_report_summary(a, ctx, report, name_disputes, twins, samples)
+    global DISP_MODES, WRITTEN_BY, ROW_NAMES, MENU_NAMES, SIDE_ROWS, UNWALKED_CELLS
+    had_wb = "WRITTEN_BY" in globals()
+    saved_wb = globals().get("WRITTEN_BY")
+    saved = (DISP_MODES, ROW_NAMES, MENU_NAMES, SIDE_ROWS, UNWALKED_CELLS)
+    try:
+        a = _parse_args()
+        ctx = _load_run_context(a)
+        report, name_disputes, twins, samples = [], [], [], 0
+        for name, opts in ctx.rows.items():
+            entry, row_disputes, row_twins, from_start = _build_row_entry(name, opts, ctx)
+            name_disputes += row_disputes
+            twins += row_twins
+            samples += from_start
+            report.append(entry)
+        _print_report_summary(a, ctx, report, name_disputes, twins, samples)
+    finally:
+        DISP_MODES, ROW_NAMES, MENU_NAMES, SIDE_ROWS, UNWALKED_CELLS = saved
+        if had_wb:
+            WRITTEN_BY = saved_wb
+        else:
+            globals().pop("WRITTEN_BY", None)
 
 def attach_readings(run: Path, proofs: list, prefix: str = "") -> int:
     """A proof with no vision reading of its own takes kit/tools/reread_proofs.py's of its chosen frame
@@ -2871,7 +2899,8 @@ def hand_rules(cam: tuple | None) -> set:
     except Exception as e:                      # noqa: BLE001 - reported, and the verdict then covers those too
         print(f"(the hand tables' KEEP_LABELS not read: {e})", flush=True)
         KEEP_LABELS = set()
-    own = set(WRITTEN_BY) | DISP_MODES if cam and cam[0] == models.A1II else set()
+    own = set(_written_by()) | set(DISP_MODES) if cam and cam[0] == models.A1II else (
+        set(written_by_rules(cam)) if cam else set())
     return {k.split("[")[0] for k in own | set(KEEP_LABELS)}
 
 

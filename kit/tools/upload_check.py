@@ -46,7 +46,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from camkit import camset, definitions, paths, provenance  # noqa: E402
+from camkit import ROOT, camset, definitions, paths, provenance  # noqa: E402
 from camkit.link import Link, LinkError  # noqa: E402
 from camkit.not_by_file import filled_left_of  # noqa: E402
 from camkit.runs import RESTORE_BY_HAND, Run, clear_restore_by_hand, restore_pending_any  # noqa: E402
@@ -134,23 +134,28 @@ def read_noted(*files) -> list:
 # (camkit.not_by_file: NOT_BY_FILE, and 0x0170 in the S&Q and Time-lapse sets), only for the slots the camera's own
 # download shows filled (filled_left_of: a slot that reads empty tolerates nothing; any of the twelve sections since
 # Memory 1-3 by key alone before). A restore by hand after an Initialize leaves them as it wrote them
-KNOWN_LEFT = {"ILCE-1M2": ("global:0x18cb", "global:0x1126")}
+KNOWN_LEFT: dict[str, tuple[str, ...]] = {}
 
 
 def _definition_known_left(model: str) -> set[str]:
-    """Read optional 'not_restored_by_file' / 'known_left' keys from a definition or camera file matching `model`."""
+    """Read optional 'not_restored_by_file' / 'known_left' keys from camera data or definition files matching `model`."""
     keys: set[str] = set()
     candidates: list[Path] = []
     cam = the_camera()
     if cam and cam.startswith(f"{model}_"):
         candidates.extend([definitions.camera_file(cam), definitions.path(cam)])
+    data_dir = ROOT / "data"
+    if data_dir.is_dir():
+        candidates.extend(sorted(data_dir.glob(f"{model}_fw*/camera_{model}_fw*.json")))
     with contextlib.suppress(Exception):
         active = definitions.active(required=False)
         if active is not None:
             candidates.append(active)
+    seen: set[Path] = set()
     for p in candidates:
-        if p is None or not p.is_file():
+        if p is None or p in seen or not p.is_file():
             continue
+        seen.add(p)
         try:
             doc = json.loads(p.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -158,6 +163,9 @@ def _definition_known_left(model: str) -> set[str]:
         doc_model = doc.get("model") or (doc.get("camera") or {}).get("model")
         if doc_model != model:
             continue
+        for item in (doc.get("not_by_file") or {}).get("known_left") or ():
+            if isinstance(item, str) and item.strip():
+                keys.add(item.strip())
         for field in ("not_restored_by_file", "known_left"):
             for item in doc.get(field) or ():
                 if isinstance(item, str) and item.strip():

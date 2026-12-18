@@ -1195,6 +1195,67 @@ def _normalize_dial_customize(settings: list[dict], menu: list[dict], doc_tier: 
             s.pop("expert", None)
 
 
+def _normalize_setting_metadata(settings: list[dict], menu: list[dict], camera_menus: list[dict] | None) -> None:
+    """Apply universal metadata hygiene across all definitions: strip leaked proof `[context]` tags from names,
+    normalize OCR-prefixed or table-path group names, fill empty `tab` values, and enforce `row_menus` on placed
+    non-copy settings when the definition defines multiple `camera.menus`."""
+    _snap_mixed_groups(settings, menu)
+    for s in settings:
+        nm = s.get("name") or ""
+        if "[" in nm:
+            cleaned = re.sub(r"\s+\[[^\]]+\](?=:|\s*$)", "", nm)
+            if cleaned != nm:
+                s["name"] = cleaned
+        for gf in ("group", "row_group"):
+            g = s.get(gf) or ""
+            if g.startswith("* "):
+                s[gf] = g[2:].lstrip()
+        grp = s.get("group") or ""
+        rgrp = s.get("row_group") or ""
+        if " / " in grp and rgrp:
+            s["group"] = rgrp
+
+    tab_by_group: dict[str, str] = {}
+    for s in settings:
+        t = s.get("tab") or ""
+        g = s.get("group") or ""
+        if t and g and (s.get("row") or g not in tab_by_group):
+            tab_by_group.setdefault(g, t)
+    for s in settings:
+        if not s.get("tab"):
+            g = s.get("group") or ""
+            inferred = s.get("row_tab") or tab_by_group.get(g)
+            if not inferred and ("focus" in g.lower() or "af " in g.lower() or "spot focus" in (s.get("name") or "").lower()):
+                inferred = tab_by_group.get("Focus Area") or "Focus"
+            if inferred:
+                s["tab"] = inferred
+
+    if camera_menus and len(camera_menus) >= 2:
+        menu_names = [m["name"] for m in camera_menus if m.get("name")]
+        still_menus = [m["name"] for m in camera_menus if "Stills" in (m.get("modes") or ()) or m.get("name") == "Still"]
+        non_still_menus = [m["name"] for m in camera_menus if m.get("name") not in still_menus]
+        row_hosts: dict[tuple[str, ...], list[str]] = {}
+        for s in settings:
+            r = s.get("row")
+            rm = s.get("row_menus")
+            if r and rm and not s.get("copy_of"):
+                row_hosts.setdefault(tuple(r), list(rm))
+        for s in settings:
+            if not s.get("row") or s.get("copy_of") or s.get("row_menus"):
+                continue
+            nm_low = (s.get("name") or "").lower()
+            rm_mode = s.get("row_mode")
+            if ("(movie)" in nm_low or rm_mode == "Movie") and non_still_menus:
+                chosen = non_still_menus
+            elif ("(stills)" in nm_low or rm_mode == "Stills") and still_menus:
+                chosen = still_menus
+            elif tuple(s["row"]) in row_hosts:
+                chosen = list(row_hosts[tuple(s["row"])])
+            else:
+                chosen = [menu_names[0]]
+            _set_place_field(s, "row_menus", chosen)
+
+
 def _snap_mixed_groups(settings: list[dict], menu: list[dict]) -> None:
     """Snap OCR-corrupted group/row_group labels on placed settings to canonical `doc['menu']` group names."""
     by_norm = {
@@ -2005,7 +2066,7 @@ def _normalize_iso_and_enlarge(settings: list[dict], menus_rebuilt: bool = True,
                 s["group"] = iv_host.get("row_group") or iv_host.get("group") or "Drive Mode"
                 _set_place_field(s, "row", ["Interval Shoot Func.", leaf])
                 _set_place_field(s, "row_at", [at0, pos])
-                if menus_rebuilt and "row_menus" in iv_host:
+                if "row_menus" in iv_host:
                     _set_place_field(s, "row_menus", list(iv_host["row_menus"]))
                 if "unit" not in s:
                     s["unit"] = unit
@@ -2031,7 +2092,7 @@ def _normalize_iso_and_enlarge(settings: list[dict], menus_rebuilt: bool = True,
             bulb_cand["group"] = bulb_host.get("row_group") or bulb_host.get("group") or "Exposure"
             _set_place_field(bulb_cand, "row", ["BULB Timer Settings", "Exposure Time"])
             _set_place_field(bulb_cand, "row_at", [bulb_host["row_at"][0], 1])
-            if menus_rebuilt and "row_menus" in bulb_host:
+            if "row_menus" in bulb_host:
                 _set_place_field(bulb_cand, "row_menus", list(bulb_host["row_menus"]))
             if "unit" not in bulb_cand:
                 bulb_cand["unit"] = "sec"
@@ -2070,7 +2131,7 @@ def _normalize_iso_and_enlarge(settings: list[dict], menus_rebuilt: bool = True,
             reel_cand["group"] = cam_id_host.get("row_group") or cam_id_host.get("group") or "File"
             _set_place_field(reel_cand, "row", ["File Settings", "Reel Number"])
             _set_place_field(reel_cand, "row_at", [at0, at1 + 1])
-            if menus_rebuilt and "row_menus" in cam_id_host:
+            if "row_menus" in cam_id_host:
                 _set_place_field(reel_cand, "row_menus", list(cam_id_host["row_menus"]))
             reel_cand.pop("expert", None)
 
@@ -2157,6 +2218,7 @@ def _from_data(doc: dict, rebuild: bool | str = None) -> dict:
     _normalize_iso_and_enlarge(pre_expert, menus_rebuilt=menus_rebuilt_flag, doc_tier=doc_tier)
     if doc_tier == "mixed" and not menus_rebuilt_flag:
         _reconcile_mixed_places(pre_expert, doc.get("menu") or [], doc_tier)
+    _normalize_setting_metadata(pre_expert, doc.get("menu") or [], (doc.get("camera") or {}).get("menus"))
     doc["settings"] = [with_scalar(with_expert(s, slots, mirror, by_hand, tile_keys))
                        for s in pre_expert]
     sp_override = _SCREEN_PANES_OVERRIDE.get()

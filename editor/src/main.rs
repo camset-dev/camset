@@ -28,6 +28,7 @@ use std::path::{Path, PathBuf};
 mod camera;
 mod document;
 mod pages;
+pub(crate) use pages::menu_view::{HeadingSpec, MenuPanelCtx};
 mod window;
 mod web;
 #[cfg(test)]
@@ -498,7 +499,12 @@ enum WindowSave {
 pub(crate) type SchemaMapKey = (u64, usize);
 pub(crate) type OptionTabMap = (SchemaMapKey, std::collections::HashMap<String, (usize, String)>);
 pub(crate) type ApartIndexCache = (SchemaMapKey, std::collections::HashMap<String, (usize, usize)>);
-pub(crate) type SlotIndexCache = (SchemaMapKey, std::collections::HashMap<Slot, Vec<usize>>);
+pub(crate) type SlotIndexCache = (SchemaMapKey, std::rc::Rc<std::collections::HashMap<Slot, Vec<usize>>>);
+pub(crate) type ActivateCacheKey = (u64, usize, u64, u64, u8);
+pub(crate) type ActivateCache = (ActivateCacheKey, std::collections::HashMap<(usize, Slot, i64), Option<String>>);
+pub(crate) type TitleCacheKey = (u64, Mode, Option<(u64, u64)>, Option<(u64, u64)>, bool, bool, bool);
+pub(crate) type MemCardsCacheKey = (u64, usize, u64, u64, Vec<usize>, Vec<usize>, Option<String>, bool, bool, bool, Vec<(String, String)>);
+pub(crate) type DrillOwnersCache = (SchemaMapKey, std::collections::HashSet<Vec<String>>);
 pub(crate) type RecMediaIqCache = ((u64, usize, usize, bool), Option<usize>);
 pub(crate) type OptionCatsLast = (
     SchemaMapKey,
@@ -566,326 +572,17 @@ pub(crate) struct MatrixMetricsKey {
     pub(crate) applied_font: String,
     pub(crate) files_key: Vec<i64>,
 }
-pub(crate) type MatrixMetricsCache = (MatrixMetricsKey, Vec<RowInfo>, Vec<usize>, f32);
+pub(crate) type MatrixMetricsCache = (MatrixMetricsKey, std::rc::Rc<Vec<RowInfo>>, std::rc::Rc<Vec<usize>>, f32);
 
-struct App {
-    /// The camera definition the open file is read with (`Schema::default()`, no definition, before one is picked).
-    schema: Schema,
-    /// Every definition found, the shipped ones and the user's, to pick from per file.
-    defs: Definitions,
-    /// Add definition…: a definition whose file name the user's folder holds already (its path, and the name it
-    /// goes by), waiting for the answer to "Replace it?".
-    def_replace: Option<(PathBuf, String)>,
-    prefs: Prefs,
-    /// Font slug last loaded into `egui::Context::set_fonts` so runtime changes apply cleanly once.
-    applied_font: String,
-    /// Visual theme, density, and zoom bits last applied to `egui::Context` so idle frames avoid re-cloning `Style`.
-    applied_style: Option<(tone::ThemeId, u8, u32)>,
-    /// Desktop UI context captured on frame 1 so background worker threads can wake the window immediately on completion.
-    egui_ctx: Option<egui::Context>,
+struct DerivedCaches {
     /// Cached link filesystem snapshot (`creds_note`, managed probe status, outdated check) to avoid per-frame disk I/O.
     link_fs_cache: std::cell::RefCell<Option<camera::connect::LinkFsCache>>,
     /// Cached `runs/` proof-viewer discovery result `(checked_at, camera_key, value)`.
     proof_viewer_cache: std::cell::RefCell<Option<(std::time::Instant, String, Option<ProofViewer>)>>,
     /// Cached Base `CamSet` layout signature `(sections_ptr, sections_len, sig)`.
     base_sig_cache: std::cell::RefCell<Option<(usize, usize, String)>>,
-    show_settings: bool,
-    settings_tab: SettingsTab,
-    /// Pending inline confirmation in Settings > Appearance > Reset to defaults.
-    settings_reset_ask: Option<settings::ResetAsk>,
-    /// Settings comes over the other windows, unfolded, at its next frame (`open_about`, the status bar's version).
-    raise_settings: bool,
-    /// Snapshots of file A or file B before each edit (undo) and after each undo (redo), in chronological order.
-    undo: Vec<UndoEntry>,
-    redo: Vec<UndoEntry>,
-    /// Which file (A or B) plain `Action`s, `save_file_dialog`, `apply_one` and `confirmed_write` apply to right now.
-    undo_src: Src,
-    /// Which file (A or B) the Save/Write review window is inspecting.
-    review_src: Src,
-    /// Which file (A or B) `self.sent` was sent from, for `Verify` read-back and `retry_job`.
-    sent_src: Src,
-    /// Which file (A or B) `show_unchecked` ("Edit anyway…") applies to.
-    unchecked_src: Src,
-    /// Which file (A or B) `show_draft_unlock` ("Edit draft anyway…") applies to.
-    draft_unlock_src: Src,
-    focus: Focus,
-    /// The window before a save or a write (`Review`), with the edited values the camera may refuse.
-    pending: Option<(Review, Vec<Issue>)>,
-    camera_job: Option<CameraJob>,
-    /// Outcome of the last camera action, shown until dismissed.
-    camera_report: Option<CameraReport>,
-    /// Most recent camera report, kept for clicking the bottom status pill even when quiet-link hides popups.
-    last_camera_report: Option<CameraReport>,
-    /// Skip spawning a toast for the next `log_status` when a quiet camera failure was surfaced directly in the status bar.
-    suppress_toast_once: bool,
-    /// Observational Wi-Fi / LAN link health check for the configured camera IP.
-    net_health: Option<NetHealth>,
-    net_check: Option<NetCheckJob>,
-    show_connect: bool,
-    /// The setup steps ticked off (all set once a search finds a camera).
-    connect_checks: Vec<bool>,
-    /// The setup steps' card, the same in both windows that show the camera cards: open or folded, and the value of
-    /// `steps_open` it last followed. It follows that rule when the rule changes, opens after a search that finds
-    /// nothing, and otherwise stays as the person left it.
-    steps_shown: bool,
-    steps_rule: bool,
-    link_state: LinkState,
-    /// The camera's settings as last read (or read back), for the plain-language send summary.
-    last_camera: Option<(String, CamSet)>,
-    /// The Write window's read of the camera, made when it opens: what the write is compared with, and the copy kept
-    /// for "Put the camera back" (`JobKind::BeforeWrite`).
-    before_write: Option<BeforeWrite>,
-    /// The camera's settings read just before the last write (local stamp, file): "Put the camera back".
-    camera_backup: Option<(String, PathBuf)>,
-    show_history: bool,
-    show_backups: bool,
-    show_samples: bool,
-    show_sdk_setup: bool,
-    sdk_setup: SdkSetupState,
-    /// The window that turns editing on for a file from a firmware not checked.
-    show_unchecked: bool,
-    /// The window that turns editing on for settings from an unverified draft definition.
-    show_draft_unlock: bool,
-    /// Deferred click trigger from inside `detail_panel` to open `show_draft_unlock` for file A.
-    open_draft_unlock: std::cell::Cell<bool>,
-    /// The Backups window's list, read when it opens.
-    backups: Vec<Backup>,
-    discovered: Vec<Discovered>,
-    discover_msg: String,
-    /// The helper's own words about the last search when it found nothing or failed (shown in Expert mode).
-    discover_detail: String,
-    /// The helper's whole output from the last search, found rows included (shown in Expert mode only).
-    discover_text: String,
-    net_user: String,
-    net_pass: String,
-    /// The file last sent to the camera, for the read-back check after it restarts.
-    sent: Option<(PathBuf, CamSet)>,
-    /// The open file's revision when `sent` came from `send_with` (None for Put-the-camera-back), so retrying a
-    /// failed write refuses if the file was edited, closed or became blocked meanwhile.
-    sent_rev: Option<u64>,
-    /// A file from disk whose edits the camera's read-back confirmed (its opening, its state, the file sent): while it
-    /// stays in that state and nothing else is sent, its edits are on the camera but not saved to it (`edits_on_camera`).
-    on_camera: Option<(Src, u64, u64, PathBuf)>,
-    /// The question asked before unsaved edits would be lost (`guard`): what happens once they are dealt with.
-    unsaved_ask: Option<Replace>,
-    /// The next read opens as file B beside the edits ("Compare with what the camera holds"); `run_job` takes it.
-    read_as_b: bool,
-    /// The read-back after a write is tried again (`retry_job`): `run_job` reads at once, with no wait for a restart.
-    read_back_now: bool,
-    /// Save As was chosen in that question: what happens once the save has succeeded.
-    after_save: Option<Replace>,
-    /// Confirming `Review::Save` saves directly to `doc.path` instead of opening Save As.
-    review_in_place: bool,
-    /// Queued files to save sequentially (e.g., Save All across A and B in Compare mode).
-    save_queue: std::collections::VecDeque<Src>,
-    /// The window may close: the question was answered, or nothing would be lost.
-    close_ok: bool,
-    /// The file as the Write window checked it (`revision`): Write to camera refuses any other.
-    review_rev: Option<u64>,
-    /// Settings a copy left alone, by why (`copy_row`, `Left`); `apply` says how many.
-    copy_skipped: std::cell::Cell<Left>,
-    /// The keys of the rows a copy over rows goes over (`copying_over`), until `apply`: a fraction's part whose other part
-    /// is not among them is left (`copy_row`).
-    copy_shown: std::cell::RefCell<Option<std::collections::HashSet<String>>>,
-    /// The actions `apply` takes next are a copy of several rows at once (`pin_families`), from another file (`Some(None)`)
-    /// or from a set of file A (`Some(Some(set))`: a memory recalled or registered): only then does a Set to the value a
-    /// record holds pass the lock guard, and a refusal says what to do about the copy.
-    rows_copied: std::cell::Cell<Option<Option<usize>>>,
-    /// The places (set, slot) the rows of that copy set themselves, before `pin_families` pins the rest: a switch that
-    /// keeps copies apart, changed by the copy, asks first unless they set its whole family (`untick_ask`).
-    rows_set: std::cell::RefCell<Vec<(usize, Slot)>>,
-    /// What the last step `apply` made moved besides what it was asked, to keep two limits in order (`limit_moves`):
-    /// each place moved (set, setting index) and the words that say so, for the page's reply and its status line.
-    limits_moved: (Vec<(usize, usize)>, Option<String>),
-    /// The window's changes held back by the question before a switch that keeps copies apart is unticked
-    /// (`hold_untick`), until it is answered (`untick_window`), plus any queued follow-up prompt.
-    untick_pending: Option<UntickPending>,
-    untick_more: Vec<UntickPending>,
-    /// The last edit that the next may join (a value being dragged): its file, its slots and when, so a drag is one undo step.
-    last_edit: Option<LastEdit>,
-    /// When the window's size last changed, while that size is not saved yet (it is once it stays put a second).
-    window_changed: Option<std::time::Instant>,
-    /// The window's place from the last session, put back on one of the first frames (`restore_place`).
-    place_to_restore: Option<([f32; 2], u32)>,
-    /// Suppress overwriting `window` / `window_pos` right after resetting layout defaults.
-    window_save: WindowSave,
-    /// Windows title-bar drag subclass guard (removed cleanly on exit / window destroy).
-    win_drag: WinDragGuard,
-    /// Session tuple captured on "Reset all preferences" so session metadata stays cleared until navigation or file open.
-    session_reset_at: Option<(bool, usize, String)>,
-    doc: Option<Doc>,
-    compare: Option<Doc>,
-    /// Three-way compare: the file both A and B started from.
-    base: Option<(PathBuf, CamSet)>,
-    three_filter: ThreeFilter,
-    /// Compare view: the row the difference cursor is on (index into the rows shown), the focused
-    /// column index, the focused tab/group heading (`Some((tab, group_or_empty))` when a heading is
-    /// selected instead of a row), a row to scroll into view on the next frame, and a pending
-    /// Next/Previous difference step from the keyboard.
-    diff_cursor: Option<usize>,
-    cmp_col: usize,
-    cmp_head: Option<(String, String)>,
-    cmp_drag_col: Option<usize>,
-    scroll_to_row: Option<usize>,
-    diff_step: i32,
-    /// Compare view: 1-frame keyboard navigation step, cell activation, entry into matrix, and soft scroll flags.
-    cmp_nav_y: i32,
-    cmp_nav_activate: bool,
-    cmp_enter_matrix: bool,
-    cmp_scroll_soft: bool,
-    /// Compare view: active in-place value picker popup id and 1-frame Left/Right step inside numeric pickers.
-    cmp_picker_id: std::cell::Cell<Option<egui::Id>>,
-    cmp_picker_x_step: std::cell::Cell<i32>,
-    /// Compare's "Open in Edit" (`open_in_edit_from_compare`): where it went and the row it came from, while Edit
-    /// offers "← Back to Compare"; and the row (tab, setting key) that Back puts under the difference cursor.
-    from_compare: Option<FromCompare>,
-    compare_row_to: Option<(String, String)>,
-    /// The Compare row (tab, setting key) last changed with Compare's picker (`compare_picker`): kept shown while
-    /// "Only rows that differ" or the three-way filter would now leave it out, so the rows and the difference cursor
-    /// stay where they were; let go when one of those filters changes.
-    cmp_kept: Option<(String, String)>,
-    /// Compare view: one mark per row shown (for the minimap) and the rows currently on screen.
-    mm_rows: Vec<RowMark>,
-    mm_visible: Option<(usize, usize)>,
-    /// Compare view: the tabs (tab, "") and groups (tab, group) folded shut.
-    matrix_closed: std::collections::HashSet<(String, String)>,
-    /// Edit `All settings` view: tabs (tab, "") and groups (tab, group) folded shut, focused heading, 1-frame nav step, and scroll flag.
-    all_closed: std::collections::HashSet<(String, String)>,
-    all_head: Option<(String, String)>,
-    all_nav_y: i32,
-    all_scroll_to: bool,
-    /// The Memories page's active bank/comparison mode, selected slot, tab filter, and last edited row key.
-    mem_bank: memories::MemBank,
-    mem_selected_slot: Option<usize>,
-    mem_tab_filter: Option<String>,
-    mem_kept: Option<String>,
-    /// The Memories page's groups folded, by "tab > group" (all open to start with, as the page has always been drawn).
-    mem_closed: std::collections::HashSet<String>,
-    /// The search the Memories page last opened its hits' groups for (`memories_view`): a new one opens them again.
-    mem_search_seen: String,
-    /// The Memories group whose row control had egui's focus last frame, so a fold that hides it gives the focus to the
-    /// group's heading.
-    mem_focus_group: Option<String>,
-    /// The view in front's own folds (a family group's table, the record
-    /// map's records), all to fold (true) or all to open (false) as it is drawn this frame (`fold_all`, by the keys before
-    /// the panel, or a button above them); dropped after the central panel, so it never acts on a later view. Each keeps
-    /// its state where a click leaves it (egui's, the record map's).
-    head_fold: Option<bool>,
-    /// The control that had egui's focus when the fold keys were pressed, to have it back the next frame: egui moves the
-    /// focus with an arrow whatever the modifiers (`fold_keys`).
-    refocus: Option<egui::Id>,
-    target: usize,
-    mode: Mode,
-    view: View,
-    /// Compare mode: the Menu's entry shown, by its key (All settings, Main, My Menu, or a tab by its name), so a tab named
-    /// as the Main page or My Menu is never taken for them.
-    compare_entry: BarKey,
-    /// The camera's menu the window shows, as last picked (`set_menu`, a jump) for a set and an opening of the file;
-    /// None, or picked for another, the one the set edited opens on (`menu_shown`).
-    menu: Option<MenuChoice>,
     /// What is worked out per camera menu (`listed`, `rank_in`), kept until what it was worked out for changes.
     menus_cache: std::cell::RefCell<MenuCache>,
-    /// Main page: movie tiles instead of stills, and the tile last clicked.
-    main_set: usize,
-    main_focus: Option<String>,
-    /// Selected group and item in the menu columns (item = setting name within the group).
-    group: Option<String>,
-    item: Option<String>,
-    /// Which of the rows named `item` is meant when its group holds two of that name in different places on the
-    /// camera ("Fixed Speed REC" under Remote Zoom Speed and under Custom Key Z. Speed): a key of one of its
-    /// settings. Ignored when only one row bears the name, so a jump that sets `item` alone still lands.
-    item_key: Option<String>,
-    /// A row of the camera's menu that holds others, chosen in the items column in place of a setting (its labels, as
-    /// `fold_key` takes them): Up and Down stop on it, Enter or Space folds or shows what it holds, Left folds it and
-    /// Right shows it. Any setting chosen clears it (`select`).
-    item_head: Option<Vec<String>>,
-    /// A camera-only menu row (`Line::NoRecord`) currently chosen in the items column (shown with its context in
-    /// the detail panel): cleared when any setting or heading is chosen (`select`).
-    item_no_record: Option<(String, usize, i64)>,
-    /// The camera's rows folded in the "As on the camera" layout, by tab, group and labels (`fold_key`). A definition
-    /// starts with every opener folded (`all_fold_keys`), so each group opens as the camera's flush top rows; opening
-    /// one shows its rows indented under it, in place, and takes its key out.
-    folded: std::collections::HashSet<String>,
-    /// The sub-choice opened from a search, F3, All edits, Compare or the history while the rows are laid out as on
-    /// the camera (`menu_rows::beside_owner`): its owner's row is chosen and the detail panel marks its box, by key.
-    sub_focus: Option<String>,
-    /// The detail panel is still to scroll to `sub_focus`'s box (once, the frame it is drawn).
-    sub_scroll: std::cell::Cell<bool>,
-    /// The page an option's link asked to open ("Open the PP1 page", `option_choice_ui`), by a setting on it: opened
-    /// by `apply`, after the frame that drew the link (`open_page_of`).
-    open_page: std::cell::RefCell<Option<String>>,
-    /// Active drill-down sub-view inside the current tab & group (`GroupSubView`), in the camera layout.
-    sub_view: Option<GroupSubView>,
-    /// An option's parameter page queued by clicking `›` in the detail panel: `(owner_key, owner_name, option)`.
-    open_drill: std::cell::RefCell<Option<(String, String, String)>>,
-    /// Which drillable option's parameters are currently shown in the bottom half of the right inspector, keyed by owner setting key.
-    inspect_opt: std::cell::RefCell<std::collections::HashMap<String, String>>,
-    /// A family comparison table queued by clicking "Compare all in table" in the detail panel.
-    open_table: std::cell::RefCell<Option<String>>,
-    /// Persistent Back / Forward history stack in Edit mode (`nav_go_back` / `nav_go_forward`).
-    nav_back: Vec<NavEntry>,
-    nav_forward: Vec<NavEntry>,
-    nav_tracking: bool,
-    /// Keyboard cursor and activation state inside the right detail panel (`Focus::Detail`).
-    detail_cursor: std::cell::Cell<Option<usize>>,
-    detail_key_step: std::cell::Cell<i32>,
-    detail_key_activate: std::cell::Cell<bool>,
-    detail_scroll_cursor: std::cell::Cell<bool>,
-    detail_scrolled: std::cell::Cell<bool>,
-    detail_pane_sub: std::cell::Cell<bool>,
-    detail_sub_kind: std::cell::Cell<DetailSubKind>,
-    detail_key_x: std::cell::Cell<i32>,
-    detail_key_val_step: std::cell::Cell<i32>,
-    detail_sub_cursor: std::cell::Cell<Option<usize>>,
-    detail_sub_scroll: std::cell::Cell<bool>,
-    detail_next_focus: std::cell::Cell<Option<(Focus, bool)>>,
-    /// Horizontal option/filter strip & 2D grid navigation inside `Focus::Items`.
-    item_strip: Option<ItemStrip>,
-    items_horiz_step: i32,
-    items_activate: bool,
-    items_has_grid_row: std::cell::Cell<bool>,
-    cross_col: usize,
-    /// Scoped Expand all / Collapse all trigger for collapsible parameter groups in `hybrid_detail_panel`.
-    inline_fold_cmd: std::cell::Cell<Option<bool>>,
-    search: String,
-    only_changed: bool,
-    show_raw: bool,
-    allow_raw_edits: bool,
-    /// Offer values no proof on the camera established (`Setting::established`; the camera may refuse a file holding one).
-    allow_unobserved: bool,
-    status: String,
-    /// Compare view: columns (the first is the baseline) and whether to hide identical rows.
-    cols: Vec<Col>,
-    matrix_only_diff: bool,
-    matrix_only_same: bool,
-    /// Unified column picker mode filter (`None` = Active/Auto, `Some(i)` = menu `i`).
-    cmp_pick_mode: Option<usize>,
-    /// Live Modes session: which open file (`Src::A` or `Src::B`) is inspected.
-    live_mode_src: Src,
-    /// Shooting Modes session: include settings exclusive to a subset of modes when `Only rows that differ` is active.
-    live_mode_include_only: bool,
-    /// Beyond Compare shortcut (`Alt+Left` = -1 Copy Left, `Alt+Right` = +1 Copy Right on cursor row).
-    cmp_key_copy: i32,
-    /// Compare view: show every record in file order (mapped or not) instead of the settings list.
-    compare_records: bool,
-    /// Test hook: CAMSET_SCREENSHOT=out.png saves a screenshot of the window and quits.
-    screenshot: Option<(String, u32)>,
-    /// The web page's server while it is on, why it last failed to start, and a start waiting for
-    /// the first frame (it needs the window's context).
-    web: Option<web::WebServer>,
-    web_error: String,
-    web_start_pending: bool,
-    /// CLI-requested web server startup parameters (bind address, port, and whether to print the code link once).
-    web_cli: Option<WebCliStart>,
-    /// The web page's Write, from its read of the camera until it writes or the read ends it (`WebWrite`).
-    web_write: Option<WebWrite>,
-    /// File dialogs run on a helper thread (`ask`) and their answers come back here; one is open
-    /// while `dialog_open` is set, and further requests wait for it.
-    dialog_tx: std::sync::mpsc::Sender<(DialogKind, Option<PathBuf>)>,
-    dialog_rx: std::sync::mpsc::Receiver<(DialogKind, Option<PathBuf>)>,
-    dialog_open: bool,
-    /// Counts each change of camera definition, so what was worked out from one is not reused for another.
-    schema_gen: u64,
     /// Compare rows worked out for a (definition, search, tab, Expert mode), newest last: they are kept until one
     /// of those changes, not worked out again on every frame.
     rows_cache: std::cell::RefCell<Vec<(RowsKey, std::rc::Rc<Vec<Row>>)>>,
@@ -929,244 +626,23 @@ struct App {
     history_cache: std::cell::RefCell<Vec<(HistKey, std::rc::Rc<Vec<EditLine>>)>>,
     /// Whether the camera link program was found, and when it was last looked for (`have_helper`).
     helper_seen: std::cell::Cell<Option<(std::time::Instant, bool)>>,
-    /// The file from a camera no definition covers that the status line last spoke about (`note_foreign`).
-    foreign_noted: Option<PathBuf>,
-    /// The status line's last messages, oldest first (local time, text), at most `STATUS_LOG` of them, the last
-    /// one logged, and whether the window listing them is open. A message that matters also shows as a toast
-    /// for a while (`toast`, with when it came).
-    status_log: Vec<(String, String)>,
-    status_seen: String,
-    status_tone: status::StatusTone,
-    show_log: bool,
-    toast: Option<(String, std::time::Instant)>,
-    /// The journal of the open file's unsaved edits (`recovery`), kept while they are not saved.
-    journal: recovery::Journal,
-    journal_b: recovery::Journal,
-    /// Journals an earlier session left (it stopped with edits not saved), offered one at a time, newest first.
-    recovered: Vec<recovery::Found>,
-    /// Settings > About > Changes: the changelog's window is open.
-    show_changes: bool,
-    /// Open encrypted FTP transfer settings (`FTPSET.DAT`) document, selection, and modals.
-    ftp_doc: Option<camset_editor::ftpset::FtpDoc>,
-    ftp_server: usize,
-    ftp_reveal_all: bool,
-    ftp_revealed: std::collections::HashSet<(u16, usize)>,
-    ftp_live_revealed: std::collections::HashSet<(usize, String)>,
-    ftp_unlock: Option<pages::ftp::FtpUnlockModal>,
-    ftp_save_prompt: Option<pages::ftp::FtpSaveModal>,
-    ftp_save_pw: Option<String>,
-    ftp_write_confirm: bool,
-    ftp_job_pw: Option<String>,
-    ftp_job_servers: Vec<camset_editor::ftpset::LiveFtpServer>,
-    /// Uploaded CASE container bytes awaiting an unlock password from the Web UI: `(filename, bytes)`.
-    web_ftp_pending: Option<(String, Vec<u8>)>,
-    /// Failed Web FTP unlock attempt counter & timestamp for throttling brute-force guesses.
-    ftp_unlock_fails: (u32, Option<std::time::Instant>),
-    /// Last viewport title sent to the OS window (`ViewportCommand::Title`).
+    /// Cached `activate_blocked_why` verdicts per `(schema_gen, settings_len, doc_opened, doc_rev, flags)`.
+    activate_cache: std::cell::RefCell<Option<ActivateCache>>,
+    /// Cached `drill_pages_in` fast-path index `(schema_gen, settings_len) -> family owner row paths`.
+    drill_owners_cache: std::cell::RefCell<Option<DrillOwnersCache>>,
+    /// Cached `memory_summary_cards_refs` entries for the active doc state.
+    mem_cards_cache: std::cell::RefCell<Vec<(MemCardsCacheKey, Vec<pages::memories::MemorySummaryCard>)>>,
+    /// Last viewport title inputs and string sent to the OS window (`ViewportCommand::Title`).
+    last_title_key: Option<TitleCacheKey>,
     last_title: String,
 }
-
-impl App {
-    #[cfg(test)]
-    fn new(args: Vec<String>, prefs: Prefs) -> Self {
-        Self::new_with_cli(CliOptions { files: args, ..Default::default() }, prefs)
-    }
-
-    fn new_with_cli(cli: CliOptions, prefs: Prefs) -> Self {
-        let args = cli.files;
-        // no definition until a file picks one (`use_definition`)
-        let schema = Schema::default();
-        let first_tab = schema.tabs.first().cloned().unwrap_or_default();
-        let show_raw = prefs.show_raw;
-        let allow_raw_edits = prefs.expert && prefs.allow_raw_edits;
-        let allow_unobserved = prefs.expert && prefs.allow_unobserved;
-        let matrix_only_diff = prefs.matrix_only_diff;
-        let steps = steps_open(prefs.cameras.len(), 0);
-        let place_to_restore = prefs.window_pos.map(|p| (p, 0));
-        let cols = vec![Col::a(0)];   // the definition picked for a file names the rest (`start_cols`)
-        let (dialog_tx, dialog_rx) = std::sync::mpsc::channel();
-        let mut app = App {
-            schema,
-            defs: Self::find_definitions(),
-            def_replace: None,
-            prefs,
-            applied_font: String::new(),
-            applied_style: None,
-            egui_ctx: None,
+impl Default for DerivedCaches {
+    fn default() -> Self {
+        Self {
             link_fs_cache: Default::default(),
             proof_viewer_cache: Default::default(),
             base_sig_cache: Default::default(),
-            show_settings: false,
-            settings_tab: SettingsTab::Appearance,
-            settings_reset_ask: None,
-            raise_settings: false,
-            undo: Vec::new(),
-            redo: Vec::new(),
-            undo_src: Src::A,
-            review_src: Src::A,
-            sent_src: Src::A,
-            unchecked_src: Src::A,
-            draft_unlock_src: Src::A,
-            focus: Focus::Tabs,
-            pending: None,
-            camera_job: None,
-            camera_report: None,
-            last_camera_report: None,
-            suppress_toast_once: false,
-            net_health: None,
-            net_check: None,
-            show_connect: false,
-            connect_checks: Vec::new(),
-            steps_shown: steps,
-            steps_rule: steps,
-            link_state: LinkState::Untried,
-            last_camera: None,
-            before_write: None,
-            camera_backup: None,
-            show_history: false,
-            show_backups: false,
-            show_samples: false,
-            show_sdk_setup: false,
-            sdk_setup: SdkSetupState::default(),
-            show_unchecked: false,
-            show_draft_unlock: false,
-            open_draft_unlock: std::cell::Cell::new(false),
-            backups: Vec::new(),
-            discovered: Vec::new(),
-            discover_msg: String::new(),
-            discover_detail: String::new(),
-            discover_text: String::new(),
-            net_user: String::new(),
-            net_pass: String::new(),
-            sent: None,
-            sent_rev: None,
-            on_camera: None,
-            unsaved_ask: None,
-            read_as_b: false,
-            read_back_now: false,
-            after_save: None,
-            review_in_place: false,
-            save_queue: Default::default(),
-            close_ok: false,
-            review_rev: None,
-            copy_skipped: Default::default(),
-            copy_shown: Default::default(),
-            rows_copied: Default::default(),
-            rows_set: Default::default(),
-            limits_moved: Default::default(),
-            untick_pending: None,
-            untick_more: Vec::new(),
-            last_edit: None,
-            window_changed: None,
-            place_to_restore,
-            window_save: WindowSave::Track,
-            win_drag: WinDragGuard::none(),
-            session_reset_at: None,
-            doc: None,
-            compare: None,
-            base: None,
-            three_filter: ThreeFilter::All,
-            diff_cursor: None,
-            cmp_col: 0,
-            cmp_head: None,
-            cmp_drag_col: None,
-            scroll_to_row: None,
-            diff_step: 0,
-            cmp_nav_y: 0,
-            cmp_nav_activate: false,
-            cmp_enter_matrix: false,
-            cmp_scroll_soft: false,
-            cmp_picker_id: std::cell::Cell::new(None),
-            cmp_picker_x_step: std::cell::Cell::new(0),
-            from_compare: None,
-            compare_row_to: None,
-            cmp_kept: None,
-            mm_rows: Vec::new(),
-            mm_visible: None,
-            matrix_closed: Default::default(),
-            all_closed: Default::default(),
-            all_head: None,
-            all_nav_y: 0,
-            all_scroll_to: false,
-            mem_bank: Default::default(),
-            mem_selected_slot: None,
-            mem_tab_filter: None,
-            mem_kept: None,
-            mem_closed: Default::default(),
-            mem_search_seen: String::new(),
-            mem_focus_group: None,
-            head_fold: None,
-            refocus: None,
-            target: 0,
-            mode: Mode::Edit,
-            view: View::Tab(first_tab),
-            compare_entry: BarKey::All,
-            menu: None,
             menus_cache: Default::default(),
-            main_set: 0,
-            main_focus: None,
-            group: None,
-            item: None,
-            item_key: None,
-            item_head: None,
-            item_no_record: None,
-            folded: Default::default(),
-            sub_focus: None,
-            sub_scroll: Default::default(),
-            open_page: Default::default(),
-            sub_view: None,
-            open_drill: Default::default(),
-            inspect_opt: Default::default(),
-            open_table: Default::default(),
-            nav_back: Vec::new(),
-            nav_forward: Vec::new(),
-            nav_tracking: true,
-            detail_cursor: std::cell::Cell::new(None),
-            detail_key_step: std::cell::Cell::new(0),
-            detail_key_activate: std::cell::Cell::new(false),
-            detail_scroll_cursor: std::cell::Cell::new(false),
-            detail_scrolled: std::cell::Cell::new(false),
-            detail_pane_sub: std::cell::Cell::new(false),
-            detail_sub_kind: std::cell::Cell::new(DetailSubKind::None),
-            detail_key_x: std::cell::Cell::new(0),
-            detail_key_val_step: std::cell::Cell::new(0),
-            detail_sub_cursor: std::cell::Cell::new(None),
-            detail_sub_scroll: std::cell::Cell::new(false),
-            detail_next_focus: std::cell::Cell::new(None),
-            item_strip: None,
-            items_horiz_step: 0,
-            items_activate: false,
-            items_has_grid_row: std::cell::Cell::new(false),
-            cross_col: 0,
-            inline_fold_cmd: std::cell::Cell::new(None),
-            search: String::new(),
-            only_changed: false,
-            show_raw,
-            allow_raw_edits,
-            allow_unobserved,
-            status: String::new(),
-            cols,
-            matrix_only_diff,
-            matrix_only_same: false,
-            cmp_pick_mode: None,
-            live_mode_src: Src::A,
-            live_mode_include_only: false,
-            cmp_key_copy: 0,
-            compare_records: std::env::var("CAMSET_VIEW").is_ok_and(|v| v == "compare_records"),
-            screenshot: std::env::var("CAMSET_SCREENSHOT").ok().map(|p| (p, 0)),
-            web: None,
-            web_error: String::new(),
-            web_start_pending: false,
-            web_cli: cli.web.then(|| WebCliStart {
-                bind: web::WebBind::Addr(cli.web_bind.unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST))),
-                port: cli.web_port,
-                print_link: true,
-            }),
-            web_write: None,
-            dialog_tx,
-            dialog_rx,
-            dialog_open: false,
-            schema_gen: 0,
             rows_cache: Default::default(),
             rank_cache: Default::default(),
             placed_cache: Default::default(),
@@ -1188,7 +664,508 @@ impl App {
             issues_count_b: Default::default(),
             matrix_row_h: std::cell::Cell::new(22.0),
             history_cache: Default::default(),
-            helper_seen: std::cell::Cell::new(None),
+            helper_seen: Default::default(),
+            activate_cache: Default::default(),
+            drill_owners_cache: Default::default(),
+            mem_cards_cache: Default::default(),
+            last_title_key: None,
+            last_title: window_title(),
+        }
+    }
+}
+
+#[derive(Default)]
+struct FtpWorkspace {
+    /// Open encrypted FTP transfer settings (`FTPSET.DAT`) document, selection, and modals.
+    ftp_doc: Option<camset_editor::ftpset::FtpDoc>,
+    ftp_server: usize,
+    ftp_reveal_all: bool,
+    ftp_revealed: std::collections::HashSet<(u16, usize)>,
+    ftp_live_revealed: std::collections::HashSet<(usize, String)>,
+    ftp_unlock: Option<pages::ftp::FtpUnlockModal>,
+    ftp_save_prompt: Option<pages::ftp::FtpSaveModal>,
+    ftp_save_pw: Option<String>,
+    ftp_write_confirm: bool,
+    ftp_job_pw: Option<String>,
+    ftp_job_servers: Vec<camset_editor::ftpset::LiveFtpServer>,
+    /// Uploaded CASE container bytes awaiting an unlock password from the Web UI: `(filename, bytes)`.
+    web_ftp_pending: Option<(String, Vec<u8>)>,
+    /// Failed Web FTP unlock attempt counter & timestamp for throttling brute-force guesses.
+    ftp_unlock_fails: (u32, Option<std::time::Instant>),
+}
+
+#[derive(Default)]
+struct DetailKeyState {
+    /// Keyboard cursor and activation state inside the right detail panel (`Focus::Detail`).
+    detail_cursor: std::cell::Cell<Option<usize>>,
+    detail_key_step: std::cell::Cell<i32>,
+    detail_key_activate: std::cell::Cell<bool>,
+    detail_scroll_cursor: std::cell::Cell<bool>,
+    detail_scrolled: std::cell::Cell<bool>,
+    detail_pane_sub: std::cell::Cell<bool>,
+    detail_sub_kind: std::cell::Cell<DetailSubKind>,
+    detail_key_x: std::cell::Cell<i32>,
+    detail_key_val_step: std::cell::Cell<i32>,
+    detail_sub_cursor: std::cell::Cell<Option<usize>>,
+    detail_sub_scroll: std::cell::Cell<bool>,
+    detail_next_focus: std::cell::Cell<Option<(Focus, bool)>>,
+    /// Scoped Expand all / Collapse all trigger for collapsible parameter groups in `hybrid_detail_panel`.
+    inline_fold_cmd: std::cell::Cell<Option<bool>>,
+}
+
+#[derive(Default)]
+struct CopyTxnState {
+    /// Settings a copy left alone, by why (`copy_row`, `Left`); `apply` says how many.
+    copy_skipped: std::cell::Cell<Left>,
+    /// The keys of the rows a copy over rows goes over (`copying_over`), until `apply`: a fraction's part whose other part
+    /// is not among them is left (`copy_row`).
+    copy_shown: std::cell::RefCell<Option<std::collections::HashSet<String>>>,
+    /// The actions `apply` takes next are a copy of several rows at once (`pin_families`), from another file (`Some(None)`)
+    /// or from a set of file A (`Some(Some(set))`: a memory recalled or registered): only then does a Set to the value a
+    /// record holds pass the lock guard, and a refusal says what to do about the copy.
+    rows_copied: std::cell::Cell<Option<Option<usize>>>,
+    /// The places (set, slot) the rows of that copy set themselves, before `pin_families` pins the rest: a switch that
+    /// keeps copies apart, changed by the copy, asks first unless they set its whole family (`untick_ask`).
+    rows_set: std::cell::RefCell<Vec<(usize, Slot)>>,
+    /// What the last step `apply` made moved besides what it was asked, to keep two limits in order (`limit_moves`):
+    /// each place moved (set, setting index) and the words that say so, for the page's reply and its status line.
+    limits_moved: (Vec<(usize, usize)>, Option<String>),
+    /// The window's changes held back by the question before a switch that keeps copies apart is unticked
+    /// (`hold_untick`), until it is answered (`untick_window`), plus any queued follow-up prompt.
+    untick_pending: Option<UntickPending>,
+    untick_more: Vec<UntickPending>,
+    /// The last edit that the next may join (a value being dragged): its file, its slots and when, so a drag is one undo step.
+    last_edit: Option<LastEdit>,
+}
+
+struct CompareAndMemState {
+    three_filter: ThreeFilter,
+    /// Compare view: the row the difference cursor is on (index into the rows shown), the focused
+    /// column index, the focused tab/group heading (`Some((tab, group_or_empty))` when a heading is
+    /// selected instead of a row), a row to scroll into view on the next frame, and a pending
+    /// Next/Previous difference step from the keyboard.
+    diff_cursor: Option<usize>,
+    cmp_col: usize,
+    cmp_head: Option<(String, String)>,
+    cmp_drag_col: Option<usize>,
+    scroll_to_row: Option<usize>,
+    diff_step: i32,
+    /// Compare view: 1-frame keyboard navigation step, cell activation, entry into matrix, and soft scroll flags.
+    cmp_nav_y: i32,
+    cmp_nav_activate: bool,
+    cmp_enter_matrix: bool,
+    cmp_scroll_soft: bool,
+    /// Compare view: active in-place value picker popup id and 1-frame Left/Right step inside numeric pickers.
+    cmp_picker_id: std::cell::Cell<Option<egui::Id>>,
+    cmp_picker_x_step: std::cell::Cell<i32>,
+    /// Compare's "Open in Edit" (`open_in_edit_from_compare`): where it went and the row it came from, while Edit
+    /// offers "← Back to Compare"; and the row (tab, setting key) that Back puts under the difference cursor.
+    from_compare: Option<FromCompare>,
+    compare_row_to: Option<(String, String)>,
+    /// The Compare row (tab, setting key) last changed with Compare's picker (`compare_picker`): kept shown while
+    /// "Only rows that differ" or the three-way filter would now leave it out, so the rows and the difference cursor
+    /// stay where they were; let go when one of those filters changes.
+    cmp_kept: Option<(String, String)>,
+    /// Compare view: one mark per row shown (for the minimap) and the rows currently on screen.
+    mm_rows: Vec<RowMark>,
+    mm_visible: Option<(usize, usize)>,
+    /// Compare view: the tabs (tab, "") and groups (tab, group) folded shut.
+    matrix_closed: std::collections::HashSet<(String, String)>,
+    /// The Memories page's active bank/comparison mode, selected slot, tab filter, and last edited row key.
+    mem_bank: memories::MemBank,
+    mem_selected_slot: Option<usize>,
+    mem_tab_filter: Option<String>,
+    mem_kept: Option<String>,
+    /// The Memories page's groups folded, by "tab > group" (all open to start with, as the page has always been drawn).
+    mem_closed: std::collections::HashSet<String>,
+    /// The search the Memories page last opened its hits' groups for (`memories_view`): a new one opens them again.
+    mem_search_seen: String,
+    /// The Memories group whose row control had egui's focus last frame, so a fold that hides it gives the focus to the
+    /// group's heading.
+    mem_focus_group: Option<String>,
+    /// Compare mode: the Menu's entry shown, by its key (All settings, Main, My Menu, or a tab by its name), so a tab named
+    /// as the Main page or My Menu is never taken for them.
+    compare_entry: BarKey,
+    matrix_only_diff: bool,
+    matrix_only_same: bool,
+    /// Beyond Compare shortcut (`Alt+Left` = -1 Copy Left, `Alt+Right` = +1 Copy Right on cursor row).
+    cmp_key_copy: i32,
+    /// Compare view: show every record in file order (mapped or not) instead of the settings list.
+    compare_records: bool,
+}
+
+struct CameraLinkState {
+    /// Which file (A or B) `self.link_ui.sent` was sent from, for `Verify` read-back and `retry_job`.
+    sent_src: Src,
+    camera_job: Option<CameraJob>,
+    /// Outcome of the last camera action, shown until dismissed.
+    camera_report: Option<CameraReport>,
+    /// Most recent camera report, kept for clicking the bottom status pill even when quiet-link hides popups.
+    last_camera_report: Option<CameraReport>,
+    /// Skip spawning a toast for the next `log_status` when a quiet camera failure was surfaced directly in the status bar.
+    suppress_toast_once: bool,
+    /// Observational Wi-Fi / LAN link health check for the configured camera IP.
+    net_health: Option<NetHealth>,
+    net_check: Option<NetCheckJob>,
+    show_connect: bool,
+    /// The setup steps ticked off (all set once a search finds a camera).
+    connect_checks: Vec<bool>,
+    /// The setup steps' card, the same in both windows that show the camera cards: open or folded, and the value of
+    /// `steps_open` it last followed. It follows that rule when the rule changes, opens after a search that finds
+    /// nothing, and otherwise stays as the person left it.
+    steps_shown: bool,
+    steps_rule: bool,
+    link_state: LinkState,
+    /// The camera's settings as last read (or read back), for the plain-language send summary.
+    last_camera: Option<(String, CamSet)>,
+    /// The Write window's read of the camera, made when it opens: what the write is compared with, and the copy kept
+    /// for "Put the camera back" (`JobKind::BeforeWrite`).
+    before_write: Option<BeforeWrite>,
+    /// The camera's settings read just before the last write (local stamp, file): "Put the camera back".
+    camera_backup: Option<(String, PathBuf)>,
+    show_sdk_setup: bool,
+    sdk_setup: SdkSetupState,
+    discovered: Vec<Discovered>,
+    discover_msg: String,
+    /// The helper's own words about the last search when it found nothing or failed (shown in Expert mode).
+    discover_detail: String,
+    /// The helper's whole output from the last search, found rows included (shown in Expert mode only).
+    discover_text: String,
+    net_user: String,
+    net_pass: String,
+    /// The file last sent to the camera, for the read-back check after it restarts.
+    sent: Option<(PathBuf, CamSet)>,
+    /// The open file's revision when `sent` came from `send_with` (None for Put-the-camera-back), so retrying a
+    /// failed write refuses if the file was edited, closed or became blocked meanwhile.
+    sent_rev: Option<u64>,
+    /// A file from disk whose edits the camera's read-back confirmed (its opening, its state, the file sent): while it
+    /// stays in that state and nothing else is sent, its edits are on the camera but not saved to it (`edits_on_camera`).
+    on_camera: Option<(Src, u64, u64, PathBuf)>,
+    /// The next read opens as file B beside the edits ("Compare with what the camera holds"); `run_job` takes it.
+    read_as_b: bool,
+    /// The read-back after a write is tried again (`retry_job`): `run_job` reads at once, with no wait for a restart.
+    read_back_now: bool,
+}
+
+struct App {
+    /// The camera definition the open file is read with (`Schema::default()`, no definition, before one is picked).
+    schema: Schema,
+    /// Every definition found, the shipped ones and the user's, to pick from per file.
+    defs: Definitions,
+    /// Add definition…: a definition whose file name the user's folder holds already (its path, and the name it
+    /// goes by), waiting for the answer to "Replace it?".
+    def_replace: Option<(PathBuf, String)>,
+    prefs: Prefs,
+    /// Font slug last loaded into `egui::Context::set_fonts` so runtime changes apply cleanly once.
+    applied_font: String,
+    /// Visual theme, density, and zoom bits last applied to `egui::Context` so idle frames avoid re-cloning `Style`.
+    applied_style: Option<(tone::ThemeId, u8, u32)>,
+    /// Desktop UI context captured on frame 1 so background worker threads can wake the window immediately on completion.
+    egui_ctx: Option<egui::Context>,
+    show_settings: bool,
+    settings_tab: SettingsTab,
+    /// Pending inline confirmation in Settings > Appearance > Reset to defaults.
+    settings_reset_ask: Option<settings::ResetAsk>,
+    /// Settings comes over the other windows, unfolded, at its next frame (`open_about`, the status bar's version).
+    raise_settings: bool,
+    /// Snapshots of file A or file B before each edit (undo) and after each undo (redo), in chronological order.
+    undo: Vec<UndoEntry>,
+    redo: Vec<UndoEntry>,
+    /// Which file (A or B) plain `Action`s, `save_file_dialog`, `apply_one` and `confirmed_write` apply to right now.
+    undo_src: Src,
+    /// Which file (A or B) the Save/Write review window is inspecting.
+    review_src: Src,
+    /// Which file (A or B) `show_unchecked` ("Edit anyway…") applies to.
+    unchecked_src: Src,
+    /// Which file (A or B) `show_draft_unlock` ("Edit draft anyway…") applies to.
+    draft_unlock_src: Src,
+    focus: Focus,
+    /// The window before a save or a write (`Review`), with the edited values the camera may refuse.
+    pending: Option<(Review, Vec<Issue>)>,
+    show_history: bool,
+    show_backups: bool,
+    show_samples: bool,
+    /// The window that turns editing on for a file from a firmware not checked.
+    show_unchecked: bool,
+    /// The window that turns editing on for settings from an unverified draft definition.
+    show_draft_unlock: bool,
+    /// Deferred click trigger from inside `detail_panel` to open `show_draft_unlock` for file A.
+    open_draft_unlock: std::cell::Cell<bool>,
+    /// The Backups window's list, read when it opens.
+    backups: Vec<Backup>,
+    /// The question asked before unsaved edits would be lost (`guard`): what happens once they are dealt with.
+    unsaved_ask: Option<Replace>,
+    /// Save As was chosen in that question: what happens once the save has succeeded.
+    after_save: Option<Replace>,
+    /// Confirming `Review::Save` saves directly to `doc.path` instead of opening Save As.
+    review_in_place: bool,
+    /// Queued files to save sequentially (e.g., Save All across A and B in Compare mode).
+    save_queue: std::collections::VecDeque<Src>,
+    /// The window may close: the question was answered, or nothing would be lost.
+    close_ok: bool,
+    /// The file as the Write window checked it (`revision`): Write to camera refuses any other.
+    review_rev: Option<u64>,
+    /// When the window's size last changed, while that size is not saved yet (it is once it stays put a second).
+    window_changed: Option<std::time::Instant>,
+    /// The window's place from the last session, put back on one of the first frames (`restore_place`).
+    place_to_restore: Option<([f32; 2], u32)>,
+    /// Suppress overwriting `window` / `window_pos` right after resetting layout defaults.
+    window_save: WindowSave,
+    /// Windows title-bar drag subclass guard (removed cleanly on exit / window destroy).
+    win_drag: WinDragGuard,
+    /// Session tuple captured on "Reset all preferences" so session metadata stays cleared until navigation or file open.
+    session_reset_at: Option<(bool, usize, String)>,
+    doc: Option<Doc>,
+    compare: Option<Doc>,
+    /// Three-way compare: the file both A and B started from.
+    base: Option<(PathBuf, CamSet)>,
+    /// Edit `All settings` view: tabs (tab, "") and groups (tab, group) folded shut, focused heading, 1-frame nav step, and scroll flag.
+    all_closed: std::collections::HashSet<(String, String)>,
+    all_head: Option<(String, String)>,
+    all_nav_y: i32,
+    all_scroll_to: bool,
+    /// The view in front's own folds (a family group's table, the record
+    /// map's records), all to fold (true) or all to open (false) as it is drawn this frame (`fold_all`, by the keys before
+    /// the panel, or a button above them); dropped after the central panel, so it never acts on a later view. Each keeps
+    /// its state where a click leaves it (egui's, the record map's).
+    head_fold: Option<bool>,
+    /// The control that had egui's focus when the fold keys were pressed, to have it back the next frame: egui moves the
+    /// focus with an arrow whatever the modifiers (`fold_keys`).
+    refocus: Option<egui::Id>,
+    target: usize,
+    mode: Mode,
+    view: View,
+    /// The camera's menu the window shows, as last picked (`set_menu`, a jump) for a set and an opening of the file;
+    /// None, or picked for another, the one the set edited opens on (`menu_shown`).
+    menu: Option<MenuChoice>,
+    /// Main page: movie tiles instead of stills, and the tile last clicked.
+    main_set: usize,
+    main_focus: Option<String>,
+    /// Selected group and item in the menu columns (item = setting name within the group).
+    group: Option<String>,
+    item: Option<String>,
+    /// Which of the rows named `item` is meant when its group holds two of that name in different places on the
+    /// camera ("Fixed Speed REC" under Remote Zoom Speed and under Custom Key Z. Speed): a key of one of its
+    /// settings. Ignored when only one row bears the name, so a jump that sets `item` alone still lands.
+    item_key: Option<String>,
+    /// A row of the camera's menu that holds others, chosen in the items column in place of a setting (its labels, as
+    /// `fold_key` takes them): Up and Down stop on it, Enter or Space folds or shows what it holds, Left folds it and
+    /// Right shows it. Any setting chosen clears it (`select`).
+    item_head: Option<Vec<String>>,
+    /// A camera-only menu row (`Line::NoRecord`) currently chosen in the items column (shown with its context in
+    /// the detail panel): cleared when any setting or heading is chosen (`select`).
+    item_no_record: Option<(String, usize, i64)>,
+    /// The camera's rows folded in the "As on the camera" layout, by tab, group and labels (`fold_key`). A definition
+    /// starts with every opener folded (`all_fold_keys`), so each group opens as the camera's flush top rows; opening
+    /// one shows its rows indented under it, in place, and takes its key out.
+    folded: std::collections::HashSet<String>,
+    /// The sub-choice opened from a search, F3, All edits, Compare or the history while the rows are laid out as on
+    /// the camera (`menu_rows::beside_owner`): its owner's row is chosen and the detail panel marks its box, by key.
+    sub_focus: Option<String>,
+    /// The detail panel is still to scroll to `sub_focus`'s box (once, the frame it is drawn).
+    sub_scroll: std::cell::Cell<bool>,
+    /// The page an option's link asked to open ("Open the PP1 page", `option_choice_ui`), by a setting on it: opened
+    /// by `apply`, after the frame that drew the link (`open_page_of`).
+    open_page: std::cell::RefCell<Option<String>>,
+    /// Active drill-down sub-view inside the current tab & group (`GroupSubView`), in the camera layout.
+    sub_view: Option<GroupSubView>,
+    /// An option's parameter page queued by clicking `›` in the detail panel: `(owner_key, owner_name, option)`.
+    open_drill: std::cell::RefCell<Option<(String, String, String)>>,
+    /// Which drillable option's parameters are currently shown in the bottom half of the right inspector, keyed by owner setting key.
+    inspect_opt: std::cell::RefCell<std::collections::HashMap<String, String>>,
+    /// A family comparison table queued by clicking "Compare all in table" in the detail panel.
+    open_table: std::cell::RefCell<Option<String>>,
+    /// Persistent Back / Forward history stack in Edit mode (`nav_go_back` / `nav_go_forward`).
+    nav_back: Vec<NavEntry>,
+    nav_forward: Vec<NavEntry>,
+    nav_tracking: bool,
+    /// Horizontal option/filter strip & 2D grid navigation inside `Focus::Items`.
+    item_strip: Option<ItemStrip>,
+    items_horiz_step: i32,
+    items_activate: bool,
+    items_has_grid_row: std::cell::Cell<bool>,
+    cross_col: usize,
+    search: String,
+    only_changed: bool,
+    show_raw: bool,
+    allow_raw_edits: bool,
+    /// Offer values no proof on the camera established (`Setting::established`; the camera may refuse a file holding one).
+    allow_unobserved: bool,
+    status: String,
+    /// Compare view: columns (the first is the baseline) and whether to hide identical rows.
+    cols: Vec<Col>,
+    /// Test hook: CAMSET_SCREENSHOT=out.png saves a screenshot of the window and quits.
+    screenshot: Option<(String, u32)>,
+    /// The web page's server while it is on, why it last failed to start, and a start waiting for
+    /// the first frame (it needs the window's context).
+    web: Option<web::WebServer>,
+    web_error: String,
+    web_start_pending: bool,
+    /// CLI-requested web server startup parameters (bind address, port, and whether to print the code link once).
+    web_cli: Option<WebCliStart>,
+    /// The web page's Write, from its read of the camera until it writes or the read ends it (`WebWrite`).
+    web_write: Option<WebWrite>,
+    /// File dialogs run on a helper thread (`ask`) and their answers come back here; one is open
+    /// while `dialog_open` is set, and further requests wait for it.
+    dialog_tx: std::sync::mpsc::Sender<(DialogKind, Option<PathBuf>)>,
+    dialog_rx: std::sync::mpsc::Receiver<(DialogKind, Option<PathBuf>)>,
+    dialog_open: bool,
+    /// Counts each change of camera definition, so what was worked out from one is not reused for another.
+    schema_gen: u64,
+    /// The file from a camera no definition covers that the status line last spoke about (`note_foreign`).
+    foreign_noted: Option<PathBuf>,
+    /// The status line's last messages, oldest first (local time, text), at most `STATUS_LOG` of them, the last
+    /// one logged, and whether the window listing them is open. A message that matters also shows as a toast
+    /// for a while (`toast`, with when it came).
+    status_log: Vec<(String, String)>,
+    status_seen: String,
+    status_tone: status::StatusTone,
+    show_log: bool,
+    toast: Option<(String, std::time::Instant)>,
+    /// The journal of the open file's unsaved edits (`recovery`), kept while they are not saved.
+    journal: recovery::Journal,
+    journal_b: recovery::Journal,
+    /// Journals an earlier session left (it stopped with edits not saved), offered one at a time, newest first.
+    recovered: Vec<recovery::Found>,
+    /// Settings > About > Changes: the changelog's window is open.
+    show_changes: bool,
+    /// Derived read/layout caches (`Cell`/`RefCell`) invalidated by schema or document generation.
+    caches: DerivedCaches,
+    /// Open encrypted FTP transfer settings (`FTPSET.DAT`) workspace and modals.
+    ftp: FtpWorkspace,
+    /// Keyboard cursor and activation state inside the right detail panel.
+    detail_nav: DetailKeyState,
+    /// Transactional copy-batch and untick-confirmation state.
+    copy_txn: CopyTxnState,
+    /// Compare matrix and Memories page navigation/filter state.
+    cmp_mem: CompareAndMemState,
+    /// Camera link connection, discovery, backup, and SDK setup state.
+    link_ui: CameraLinkState,
+}
+
+impl App {
+    #[cfg(test)]
+    fn new(args: Vec<String>, prefs: Prefs) -> Self {
+        Self::new_with_cli(CliOptions { files: args, ..Default::default() }, prefs)
+    }
+
+    #[cfg(test)]
+    fn new_with_defs(args: Vec<String>, prefs: Prefs, defs: Definitions) -> Self {
+        Self::new_with_cli_and_defs(CliOptions { files: args, ..Default::default() }, prefs, Some(defs))
+    }
+
+    fn new_with_cli(cli: CliOptions, prefs: Prefs) -> Self {
+        Self::new_with_cli_and_defs(cli, prefs, None)
+    }
+
+    fn new_with_cli_and_defs(cli: CliOptions, prefs: Prefs, preloaded_defs: Option<Definitions>) -> Self {
+        let args = cli.files;
+        // no definition until a file picks one (`use_definition`)
+        let schema = Schema::default();
+        let first_tab = schema.tabs.first().cloned().unwrap_or_default();
+        let show_raw = prefs.show_raw;
+        let allow_raw_edits = prefs.expert && prefs.allow_raw_edits;
+        let allow_unobserved = prefs.expert && prefs.allow_unobserved;
+        let matrix_only_diff = prefs.matrix_only_diff;
+        let steps = steps_open(prefs.cameras.len(), 0);
+        let place_to_restore = prefs.window_pos.map(|p| (p, 0));
+        let cols = vec![Col::a(0)];   // the definition picked for a file names the rest (`start_cols`)
+        let (dialog_tx, dialog_rx) = std::sync::mpsc::channel();
+        let mut app = App {
+            schema,
+            defs: preloaded_defs.unwrap_or_else(Self::find_definitions),
+            def_replace: None,
+            prefs,
+            applied_font: String::new(),
+            applied_style: None,
+            egui_ctx: None,
+            show_settings: false,
+            settings_tab: SettingsTab::Appearance,
+            settings_reset_ask: None,
+            raise_settings: false,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            undo_src: Src::A,
+            review_src: Src::A,
+            unchecked_src: Src::A,
+            draft_unlock_src: Src::A,
+            focus: Focus::Tabs,
+            pending: None,
+            show_history: false,
+            show_backups: false,
+            show_samples: false,
+            show_unchecked: false,
+            show_draft_unlock: false,
+            open_draft_unlock: std::cell::Cell::new(false),
+            backups: Vec::new(),
+            unsaved_ask: None,
+            after_save: None,
+            review_in_place: false,
+            save_queue: Default::default(),
+            close_ok: false,
+            review_rev: None,
+            window_changed: None,
+            place_to_restore,
+            window_save: WindowSave::Track,
+            win_drag: WinDragGuard::none(),
+            session_reset_at: None,
+            doc: None,
+            compare: None,
+            base: None,
+            all_closed: Default::default(),
+            all_head: None,
+            all_nav_y: 0,
+            all_scroll_to: false,
+            head_fold: None,
+            refocus: None,
+            target: 0,
+            mode: Mode::Edit,
+            view: View::Tab(first_tab),
+            menu: None,
+            main_set: 0,
+            main_focus: None,
+            group: None,
+            item: None,
+            item_key: None,
+            item_head: None,
+            item_no_record: None,
+            folded: Default::default(),
+            sub_focus: None,
+            sub_scroll: Default::default(),
+            open_page: Default::default(),
+            sub_view: None,
+            open_drill: Default::default(),
+            inspect_opt: Default::default(),
+            open_table: Default::default(),
+            nav_back: Vec::new(),
+            nav_forward: Vec::new(),
+            nav_tracking: true,
+            item_strip: None,
+            items_horiz_step: 0,
+            items_activate: false,
+            items_has_grid_row: std::cell::Cell::new(false),
+            cross_col: 0,
+            search: String::new(),
+            only_changed: false,
+            show_raw,
+            allow_raw_edits,
+            allow_unobserved,
+            status: String::new(),
+            cols,
+            screenshot: std::env::var("CAMSET_SCREENSHOT").ok().map(|p| (p, 0)),
+            web: None,
+            web_error: String::new(),
+            web_start_pending: false,
+            web_cli: cli.web.then(|| WebCliStart {
+                bind: web::WebBind::Addr(cli.web_bind.unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST))),
+                port: cli.web_port,
+                print_link: true,
+            }),
+            web_write: None,
+            dialog_tx,
+            dialog_rx,
+            dialog_open: false,
+            schema_gen: 0,
             foreign_noted: None,
             status_log: Vec::new(),
             status_seen: String::new(),
@@ -1199,42 +1176,75 @@ impl App {
             journal_b: recovery::Journal::new(Self::recovery_dir()),
             recovered: recovery::list(&Self::recovery_dir(), &recovery::running),
             show_changes: false,
-            ftp_doc: None,
-            ftp_server: 0,
-            ftp_reveal_all: false,
-            ftp_revealed: Default::default(),
-            ftp_live_revealed: Default::default(),
-            ftp_unlock: None,
-            ftp_save_prompt: None,
-            ftp_save_pw: None,
-            ftp_write_confirm: false,
-            ftp_job_pw: None,
-            ftp_job_servers: Vec::new(),
-            web_ftp_pending: None,
-            ftp_unlock_fails: (0, None),
-            last_title: window_title(),
+            caches: Default::default(),
+            ftp: Default::default(),
+            detail_nav: Default::default(),
+            copy_txn: Default::default(),
+            cmp_mem: CompareAndMemState {
+                three_filter: ThreeFilter::All,
+                diff_cursor: None,
+                cmp_col: 0,
+                cmp_head: None,
+                cmp_drag_col: None,
+                scroll_to_row: None,
+                diff_step: 0,
+                cmp_nav_y: 0,
+                cmp_nav_activate: false,
+                cmp_enter_matrix: false,
+                cmp_scroll_soft: false,
+                cmp_picker_id: std::cell::Cell::new(None),
+                cmp_picker_x_step: std::cell::Cell::new(0),
+                from_compare: None,
+                compare_row_to: None,
+                cmp_kept: None,
+                mm_rows: Vec::new(),
+                mm_visible: None,
+                matrix_closed: Default::default(),
+                mem_bank: Default::default(),
+                mem_selected_slot: None,
+                mem_tab_filter: None,
+                mem_kept: None,
+                mem_closed: Default::default(),
+                mem_search_seen: String::new(),
+                mem_focus_group: None,
+                compare_entry: BarKey::All,
+                matrix_only_diff,
+                matrix_only_same: false,
+                cmp_key_copy: 0,
+                compare_records: std::env::var("CAMSET_VIEW").is_ok_and(|v| v == "compare_records"),
+            },
+            link_ui: CameraLinkState {
+                sent_src: Src::A,
+                camera_job: None,
+                camera_report: None,
+                last_camera_report: None,
+                suppress_toast_once: false,
+                net_health: None,
+                net_check: None,
+                show_connect: false,
+                connect_checks: Vec::new(),
+                steps_shown: steps,
+                steps_rule: steps,
+                link_state: LinkState::Untried,
+                last_camera: None,
+                before_write: None,
+                camera_backup: None,
+                show_sdk_setup: false,
+                sdk_setup: SdkSetupState::default(),
+                discovered: Vec::new(),
+                discover_msg: String::new(),
+                discover_detail: String::new(),
+                discover_text: String::new(),
+                net_user: String::new(),
+                net_pass: String::new(),
+                sent: None,
+                sent_rev: None,
+                on_camera: None,
+                read_as_b: false,
+                read_back_now: false,
+            },
         };
         app.web_start_pending = app.prefs.web_at_start || app.web_cli.is_some();
-        if let Ok(v) = std::env::var("CAMSET_VIEW") {
-            match v.as_str() {
-                "all" => app.view = View::All,
-                "main" => app.view = View::Main,
-                "changes" => app.view = View::Changes,
-                "unmapped" => app.view = View::Unmapped,
-                "records" => app.view = View::Records,
-                "memories" => app.view = View::Memories,
-                "mymenu" => app.view = View::MyMenu,
-                "settings" => app.show_settings = true,
-                "about" => app.open_about(),
-                "settings_definitions" => { app.show_settings = true; app.settings_tab = SettingsTab::Definitions; }
-                "settings_camera" => { app.show_settings = true; app.settings_tab = SettingsTab::Camera; }
-                "write" | "write_reading" | "history" | "backups" | "connect" | "statuslog" => app.view = View::Main,
-                "matrix" | "compare" | "compare_records" => app.mode = Mode::Compare,
-                t => app.view = View::Tab(t.to_string()),
-            }
-        }
-        if let Ok(t) = std::env::var("CAMSET_TARGET") { app.target = t.parse().unwrap_or(0); }
-        if let Ok(q) = std::env::var("CAMSET_SEARCH") { app.search = q; }
         if let Some(p) = args.first() {
             app.open(PathBuf::from(p));
         } else if app.prefs.reopen_last {
@@ -1258,6 +1268,24 @@ impl App {
                 }
             }
         }
+        if let Ok(v) = std::env::var("CAMSET_VIEW") {
+            match v.as_str() {
+                "all" => app.view = View::All,
+                "main" => app.view = View::Main,
+                "changes" => app.view = View::Changes,
+                "unmapped" => app.view = View::Unmapped,
+                "records" => app.view = View::Records,
+                "memories" => app.view = View::Memories,
+                "mymenu" => app.view = View::MyMenu,
+                "settings" => app.show_settings = true,
+                "about" => app.open_about(),
+                "settings_definitions" => { app.show_settings = true; app.settings_tab = SettingsTab::Definitions; }
+                "settings_camera" => { app.show_settings = true; app.settings_tab = SettingsTab::Camera; }
+                "write" | "write_reading" | "history" | "backups" | "connect" | "statuslog" => app.view = View::Main,
+                "matrix" | "compare" | "compare_records" => app.mode = Mode::Compare,
+                t => app.view = View::Tab(t.to_string()),
+            }
+        }
         if args.is_empty() || app.doc.is_some() {
             if let Some(p) = args.get(1) {
                 app.open_compare(PathBuf::from(p));
@@ -1279,7 +1307,7 @@ impl App {
             Ok("backups") => { app.show_backups = true; app.backups = Self::list_backups(); }
             Ok("samples") => app.show_samples = true,
             Ok("sdk_setup") => app.open_sdk_setup(),
-            Ok("connect") => app.show_connect = true,
+            Ok("connect") => app.link_ui.show_connect = true,
             Ok("statuslog") => {
                 app.log_status();
                 app.status = "Saved /Volumes/CARD/PRIVATE/SONY/CAMSET/CAMSET02.DAT with 4 change(s) (warning: 11 settings files in that folder; the camera lists only 10)".into();
@@ -1301,9 +1329,9 @@ impl App {
         self.review_rev = self.revision();
         if reading {
             let result = std::sync::Arc::new(std::sync::Mutex::new(None));
-            self.camera_job = Some(CameraJob { kind: JobKind::BeforeWrite, started: std::time::Instant::now(), result, backup: None, agreed: None, as_b: false, timing: self.job_timing(), target: self.current_write_target() });
+            self.link_ui.camera_job = Some(CameraJob { kind: JobKind::BeforeWrite, started: std::time::Instant::now(), result, backup: None, agreed: None, as_b: false, timing: self.job_timing(), target: self.current_write_target() });
         } else {
-            self.before_write = Some(BeforeWrite { came: std::time::Instant::now(), path, cam, target: self.current_write_target() });
+            self.link_ui.before_write = Some(BeforeWrite { came: std::time::Instant::now(), path, cam, target: self.current_write_target() });
         }
     }
 
@@ -1367,7 +1395,7 @@ impl App {
                     format!("Editing File A: {} — {base}", with_id(self.display_name_for(Src::A), self.doc_identity_tag(Src::A)))
                 } else if self.doc.is_some() {
                     format!("{} — {base}", with_id(self.display_name_for(Src::A), self.doc_identity_tag(Src::A)))
-                } else if self.ftp_doc.is_some() {
+                } else if self.ftp.ftp_doc.is_some() {
                     format!("FTP Settings — {base}")
                 } else {
                     base
@@ -1573,7 +1601,7 @@ impl eframe::App for App {
         // drag and drop: encrypted CASE files unlock into FTP Settings; otherwise first opens A, later compares B
         let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
         for p in dropped {
-            if self.ftp_doc.is_none() && matches!(self.maybe_open_ftp(&p), Ok(true)) {
+            if self.ftp.ftp_doc.is_none() && matches!(self.maybe_open_ftp(&p), Ok(true)) {
                 continue;
             }
             if camset_editor::schema::read_bytes_bounded(&p, camset_editor::schema::MAX_DAT_BYTES)
@@ -1615,10 +1643,10 @@ impl eframe::App for App {
                 i.modifiers.alt && !i.modifiers.shift && i.key_pressed(egui::Key::ArrowLeft),
                 i.modifiers.alt && !i.modifiers.shift && i.key_pressed(egui::Key::ArrowRight),
             ));
-            if next { self.diff_step = 1; }
-            if prev { self.diff_step = -1; }
-            if cp_left { self.cmp_key_copy = -1; }
-            if cp_right { self.cmp_key_copy = 1; }
+            if next { self.cmp_mem.diff_step = 1; }
+            if prev { self.cmp_mem.diff_step = -1; }
+            if cp_left { self.cmp_mem.cmp_key_copy = -1; }
+            if cp_right { self.cmp_mem.cmp_key_copy = 1; }
             if next || prev || cp_left || cp_right {
                 self.keep_focus(ctx);
             }
@@ -1743,7 +1771,7 @@ impl eframe::App for App {
         self.poll_sdk_setup();
         self.note_foreign();
         self.web_poll(ctx);
-        if self.camera_job.is_some() || self.net_check.is_some() || self.sdk_setup.is_busy() {
+        if self.link_ui.camera_job.is_some() || self.link_ui.net_check.is_some() || self.link_ui.sdk_setup.is_busy() {
             ctx.request_repaint_after(std::time::Duration::from_millis(300));
         }
 
@@ -1759,7 +1787,7 @@ impl eframe::App for App {
             ui.horizontal(|ui| {
                 let na = self.doc.as_ref().map(|d| d.changes_len()).unwrap_or(0);
                 let nb = self.compare.as_ref().map(|d| d.changes_len()).unwrap_or(0);
-                let nf = self.ftp_doc.as_ref().map(|f| f.changed_count()).unwrap_or(0);
+                let nf = self.ftp.ftp_doc.as_ref().map(|f| f.changed_count()).unwrap_or(0);
                 let status_edits = match (na, nb, nf) {
                     (0, 0, 0) => None,
                     (a, 0, 0) => Some(self.unsaved_words(a)),
@@ -1784,7 +1812,7 @@ impl eframe::App for App {
                         Focus::Items if self.item_strip.is_some() => "Pane: Items · ←/→ options · ↑/↓ move",
                         Focus::Items if self.items_has_grid_row.get() => "Pane: Items · ↑/↓/←/→ grid · → detail",
                         Focus::Items => "Pane: Items",
-                        Focus::Detail => match (self.detail_sub_kind.get(), self.detail_pane_sub.get()) {
+                        Focus::Detail => match (self.detail_nav.detail_sub_kind.get(), self.detail_nav.detail_pane_sub.get()) {
                             (DetailSubKind::HybridParams, false) => "Pane: Detail · ←/→/↑/↓ options · Enter select · Tab next pane",
                             (DetailSubKind::HybridParams, true) => "Pane: Parameters · ↑/↓ rows · Enter edit · −/+ step · ←/Esc options · Tab next pane",
                             (DetailSubKind::SubChoices, false) => "Pane: Detail · ↑/↓ move · Enter select · →/Tab sub-option",
@@ -1796,7 +1824,7 @@ impl eframe::App for App {
                     };
                     ui.label(RichText::new(pane_txt).small().color(tone::weak(ui.visuals())));
                     ui.separator();
-                } else if self.mode == Mode::Edit && (self.doc.is_some() || self.ftp_doc.is_some()) {
+                } else if self.mode == Mode::Edit && (self.doc.is_some() || self.ftp.ftp_doc.is_some()) {
                     let pane_txt = if self.focus == Focus::Tabs {
                         "Pane: Menu · ↑/↓ move · →/Tab page"
                     } else {
@@ -1804,13 +1832,13 @@ impl eframe::App for App {
                     };
                     ui.label(RichText::new(pane_txt).small().color(tone::weak(ui.visuals())));
                     ui.separator();
-                } else if self.mode == Mode::Compare && !self.compare_records && (self.doc.is_some() || self.compare.is_some()) {
-                    let picker_open = self.cmp_picker_id.get().is_some_and(|id| ctx.memory(|m| m.is_popup_open(id)));
+                } else if self.mode == Mode::Compare && !self.cmp_mem.compare_records && (self.doc.is_some() || self.compare.is_some()) {
+                    let picker_open = self.cmp_mem.cmp_picker_id.get().is_some_and(|id| ctx.memory(|m| m.is_popup_open(id)));
                     let pane_txt = if picker_open {
                         "Pane: Value · ↑/↓ choose · Enter apply · Esc cancel"
                     } else if self.focus == Focus::Tabs {
                         "Pane: Menu · ↑/↓ move · →/Tab matrix"
-                    } else if self.cmp_head.is_some() {
+                    } else if self.cmp_mem.cmp_head.is_some() {
                         "Pane: Matrix · ↑/↓ move · ←/→/Enter fold"
                     } else {
                         "Pane: Matrix · ↑/↓ rows · ←/→ cols · Enter edit · Alt+←/→ copy"
@@ -1834,14 +1862,14 @@ impl eframe::App for App {
         });
         // the Menu on the left, Edit's and Compare's (not beside Compare's record map)
         let has_compare_any = self.doc.is_some() || self.compare.is_some();
-        if (self.mode == Mode::Edit && (self.doc.is_some() || self.ftp_doc.is_some())) || (self.mode == Mode::Compare && !self.compare_records && has_compare_any) {
+        if (self.mode == Mode::Edit && (self.doc.is_some() || self.ftp.ftp_doc.is_some())) || (self.mode == Mode::Compare && !self.cmp_mem.compare_records && has_compare_any) {
             egui::SidePanel::left("tabs").resizable(true).default_width(190.0).show(ctx, |ui| match self.mode {
                 Mode::Edit => self.side_bar(ui),
                 Mode::Compare => self.compare_side_bar(ui),
             });
         }
         let show_compare_minimap = self.mode == Mode::Compare
-            && !self.compare_records
+            && !self.cmp_mem.compare_records
             && has_compare_any
             && self.cols.len() >= 2;
         if show_compare_minimap {
@@ -1851,7 +1879,7 @@ impl eframe::App for App {
         }
         let actions = egui::CentralPanel::default()
             .show(ctx, |ui| {
-                if let Some(job) = &self.camera_job {
+                if let Some(job) = &self.link_ui.camera_job {
                     let (title, line, bar) = job.progress();
                     let bg = tone::raised(&ctx.style().visuals);
                     egui::Frame::new().fill(bg).corner_radius(6).inner_margin(12).show(ui, |ui| {
@@ -1871,7 +1899,7 @@ impl eframe::App for App {
                     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.welcome_view(ui));
                     return Vec::new();
                 }
-                if self.mode == Mode::Edit && (self.view == View::Ftp || (self.doc.is_none() && self.ftp_doc.is_some())) {
+                if self.mode == Mode::Edit && (self.view == View::Ftp || (self.doc.is_none() && self.ftp.ftp_doc.is_some())) {
                     Self::with_pane_focus(ui, self.focus != Focus::Tabs, |ui| {
                         self.focus_items_on_click(ui);
                         egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| self.ftp_page(ui));
@@ -1880,7 +1908,7 @@ impl eframe::App for App {
                 }
                 match (self.mode, self.view.clone()) {
                     (Mode::Compare, _) => {
-                        if self.compare_records {
+                        if self.cmp_mem.compare_records {
                             egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| self.records_matrix(ui)).inner
                         } else {
                             Self::with_pane_focus(ui, self.focus != Focus::Tabs, |ui| {
@@ -1914,17 +1942,17 @@ impl eframe::App for App {
         self.head_fold = None;
         self.all_nav_y = 0;
         self.all_scroll_to = false;
-        self.cmp_key_copy = 0;
-        self.cmp_nav_y = 0;
-        self.cmp_nav_activate = false;
-        self.cmp_enter_matrix = false;
-        self.cmp_scroll_soft = false;
-        self.cmp_picker_x_step.set(0);
-        self.detail_key_step.set(0);
-        self.detail_key_x.set(0);
-        self.detail_key_activate.set(false);
-        self.detail_scroll_cursor.set(false);
-        self.inline_fold_cmd.set(None);
+        self.cmp_mem.cmp_key_copy = 0;
+        self.cmp_mem.cmp_nav_y = 0;
+        self.cmp_mem.cmp_nav_activate = false;
+        self.cmp_mem.cmp_enter_matrix = false;
+        self.cmp_mem.cmp_scroll_soft = false;
+        self.cmp_mem.cmp_picker_x_step.set(0);
+        self.detail_nav.detail_key_step.set(0);
+        self.detail_nav.detail_key_x.set(0);
+        self.detail_nav.detail_key_activate.set(false);
+        self.detail_nav.detail_scroll_cursor.set(false);
+        self.detail_nav.inline_fold_cmd.set(None);
         if self.open_draft_unlock.replace(false) {
             self.draft_unlock_src = Src::A;
             self.show_draft_unlock = true;
@@ -1933,10 +1961,22 @@ impl eframe::App for App {
         let actions = self.hold_untick(actions);
         self.apply(actions);
         self.journal_tick(ctx);
-        let title = self.current_window_title();
-        if title != self.last_title {
-            self.last_title = title.clone();
-            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
+        let title_key: TitleCacheKey = (
+            self.schema_gen,
+            self.mode,
+            self.doc.as_ref().map(|d| (d.opened, d.rev)),
+            self.compare.as_ref().map(|d| (d.opened, d.rev)),
+            self.base.is_some(),
+            self.prefs.show_raw,
+            self.prefs.expert,
+        );
+        if self.caches.last_title_key.as_ref() != Some(&title_key) {
+            self.caches.last_title_key = Some(title_key);
+            let title = self.current_window_title();
+            if title != self.caches.last_title {
+                self.caches.last_title = title.clone();
+                ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
+            }
         }
 
         if let Some((path, frames)) = &mut self.screenshot {

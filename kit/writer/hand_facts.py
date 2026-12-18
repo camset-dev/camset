@@ -64,7 +64,8 @@ PLAIN = ("SETTING_OVERRIDES", "GREY_RULES", "NEW_RECORDS", "NEW_LIKE", "NEW_WHOL
 # a table a prover, or the pass-2 report, reads for the camera it works on, which no pass of the writer reads
 PROVERS = {"ZONE": "kit/provers/framepos_run.py --zone-grid",
            "FRAME_STEPS": "kit/provers/framepos_run.py: focus-frame step sizes per press",
-           "SIDE_EFFECTS": "kit/proof_report.py: records a row's options move as a side effect, never credited to it"}
+           "SIDE_EFFECTS": "kit/proof_report.py: records a row's options move as a side effect, never credited to it",
+           "WRITTEN_BY": "kit/proof_report.py: records only matching option labels may credit"}
 # a table every comparison of a row's name reads on every camera, the passes' among them (camkit.row_names): nothing the
 # plain pass puts on the definition itself
 EVERYWHERE = {"ROW_NAMES": "an older row name and the camera's, one row wherever row names are compared"}
@@ -1058,21 +1059,22 @@ def checklist_setting(key: str, row: str, proved: dict, menu, tables, cs) -> dic
         return None
     on, off = tick_values(proved)
     box = next((lab.rsplit(": ", 1)[0] for lab in proved), "")
+    row_clean = row.split(" [")[0]
     if row.startswith("Reg. Custom Shoot Set"):
         if slot is None or slot > 2:
             return None
-        if row.count(" > ") == 1:
+        if row_clean.count(" > ") == 1:
             name = f"{box}: registered"
             values = sorted([[on, "Registered"], [off, "Not registered"]]) if on is not None and off is not None else []
         else:
             if len(set(proved.values())) < len(proved):
                 return None
-            name, values = row.split(" > ")[-1], sorted([v, clean(lab)] for lab, v in proved.items())
+            name, values = row_clean.split(" > ")[-1], sorted([v, clean(lab)] for lab, v in proved.items())
         return {"key": key, "area": "global", "id": rid, "index": slot, "name": name, "source": "Menu",
                 "tab": "Shooting", "group": f"Recall Custom hold {slot + 1}", "order": 1233, "values": values,
                 "note": "Reg. Custom Shoot Set", "in_sets": cs.get(1, rid) is not None, "scalar": True,
                 "size": rec.size, "count": rec.count, "modes": ""}
-    tab = menu_tab(menu, row) or ("" if menu else (row.split(" [")[0].split(" > ")[0] if " > " in row else ""))
+    tab = menu_tab(menu, row) or ("" if menu else (row_clean.split(" > ")[0] if " > " in row_clean else ""))
     radio = not any(lab.endswith((": ticked", ": unticked")) for lab in proved)
     if radio:
         values = sorted([v, clean(lab)] for lab, v in proved.items())
@@ -1080,8 +1082,8 @@ def checklist_setting(key: str, row: str, proved: dict, menu, tables, cs) -> dic
         words = ("Included in DISP cycle", "Not included") if row.startswith("DISP") else ("Ticked", "Not ticked")
         values = sorted([[on, words[0]], [off, words[1]]]) if on is not None and off is not None else []
     notes = getattr(tables, "DEFERRED_WRITE_NOTES", None) or {}
-    s = {"key": key, "area": "global", "id": rid, "name": tables.NEW_CHECK_NAMES.get(key, f"{row}: {box}"),
-         "source": "Menu", "tab": tab, "group": row.split(" > ")[0], "order": 9000, "values": values,
+    s = {"key": key, "area": "global", "id": rid, "name": tables.NEW_CHECK_NAMES.get(key, f"{row_clean}: {box}"),
+         "source": "Menu", "tab": tab, "group": row_clean.split(" > ")[0], "order": 9000, "values": values,
          "note": "One checkbox of this menu row." + notes.get(rid, ""),
          "in_sets": cs.get(1, rid) is not None, "scalar": True, "size": rec.size, "count": rec.count, "modes": ""}
     if slot is not None:

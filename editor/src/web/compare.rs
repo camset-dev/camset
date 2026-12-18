@@ -57,7 +57,6 @@ impl App {
     }
 
     pub(super) const MAX_WEB_COLS: usize = 64;
-    pub(super) const MAX_WEB_MODES: usize = 64;
     pub(super) const MAX_WEB_KEYS: usize = 4096;
 
     /// The columns the page asks for (`cols`: `[file, set]` or `[file, set, mode]` each, the first the baseline),
@@ -152,7 +151,6 @@ impl App {
         json!({
             "b": files["b"], "base": files["base"], "cols": cols,
             "only_diff_default": self.prefs.matrix_only_diff, "show_raw": self.show_raw,
-            "tabs": self.schema.tabs,
             // the window's line under the files when they were saved under different video systems; null when not
             "video_note": self.video_systems_note(),
             // the window's line when file B or the base is from another firmware of this camera (`firmware_note`)
@@ -182,19 +180,20 @@ impl App {
             .map(|s| json!([s, self.schema.camera.short_name(s), self.schema.camera.target_name(s)])).collect();
         let all_sections: Vec<Value> = all_sets.iter()
             .map(|&s| json!([s, self.schema.camera.short_name(s), self.schema.camera.target_name(s)])).collect();
-        let (_, raw_groups) = self.schema.camera.grouped_sections(&all_sets);
-        let section_groups: Vec<Value> = raw_groups.into_iter().map(|(mode_opt, secs)| {
-            let entries: Vec<Value> = secs.into_iter().map(|s| {
-                let lbl = mode_opt.map_or_else(|| self.schema.camera.short_name(s), |m| self.schema.camera.slot_in_mode_label(m, s));
-                json!([s, lbl])
-            }).collect();
-            json!({ "mode": mode_opt, "sections": entries })
+        let (standalone_live, mode_groups) = self.schema.camera.compare_mode_groups(&all_sets, self.menus(), true);
+        let section_groups: Vec<Value> = mode_groups.into_iter().map(|g| {
+            let entries: Vec<Value> = g.sections.into_iter().map(|(s, lbl)| json!([s, lbl])).collect();
+            json!({
+                "mode": g.label,
+                "live_menu": g.live_menu.as_ref().map(|(_, name)| name.as_str()),
+                "sections": entries,
+            })
         }).collect();
         let shown_src = if self.doc.is_some() { Src::A } else { Src::B };
         let dial: Vec<Value> = self.dial_sets_up_to(self.n_sections_for(shown_src)).into_iter().map(|s| json!([s, self.schema.camera.target_name(s)])).collect();
         // in the window's words; the page's own "Only the rows shown" box says when a copy is narrowed
         json!({ "cols": cols, "files": files, "sections": sections, "all_sections": all_sections,
-            "section_groups": section_groups, "modes": modes, "dial": dial,
+            "section_groups": section_groups, "standalone_live": standalone_live, "modes": modes, "dial": dial,
             "mixed_systems": self.video_systems_note().is_some(),
             "editable": self.editable(), "editable_a": self.editable(), "editable_b": self.editable_src(Src::B),
             "whole_sets": self.web_whole_sets(false) })
@@ -221,12 +220,12 @@ impl App {
     /// a row of a setting the camera keeps per-mode copies of says whose copy it shows (`"mode"`,
     /// `compare_mode_label`).
     /// Resolve the active Compare diff filter from `"diff_filter"` (`"all" | "diff" | "same"`),
-    /// falling back to legacy `"only_diff"` boolean and `self.matrix_only_diff`.
+    /// falling back to legacy `"only_diff"` boolean and `self.cmp_mem.matrix_only_diff`.
     pub(super) fn web_diff_filter(&self, body: &Value) -> DiffFilter {
         if let Some(f) = body["diff_filter"].as_str().and_then(DiffFilter::parse) {
             return f;
         }
-        if body["only_diff"].as_bool().unwrap_or(self.matrix_only_diff) {
+        if body["only_diff"].as_bool().unwrap_or(self.cmp_mem.matrix_only_diff) {
             DiffFilter::Diffs
         } else {
             DiffFilter::All
@@ -288,13 +287,15 @@ impl App {
                 "tags": tags, "filters": filters,
             });
         }
+        let row_subs = Self::resolve_rows_sub_sections(&rows);
         let kept = |s: &Setting| keep == Some(s.key.as_str());
-        let shown: Vec<&(String, String, Vec<Setting>)> = rows.iter()
-            .filter(|r| diff_filter.keeps(differs(&r.2[0])) || kept(&r.2[0]))
-            .filter(|r| three.is_none_or(|tc| three_filter.keeps(self.three_way(tc, &r.2[0]))) || kept(&r.2[0]))
+        let shown: Vec<(&Row, Option<&str>)> = rows.iter().enumerate()
+            .filter(|(_, r)| diff_filter.keeps(differs(&r.2[0])) || kept(&r.2[0]))
+            .filter(|(_, r)| three.is_none_or(|tc| three_filter.keeps(self.three_way(tc, &r.2[0]))) || kept(&r.2[0]))
+            .map(|(k, r)| (r, row_subs[k].as_deref()))
             .collect();
         let mut diffs = 0;
-        let list: Vec<Value> = shown.iter().map(|(t, g, linked)| {
+        let list: Vec<Value> = shown.iter().map(|((t, g, linked), sub_opt)| {
             let s = &linked[0];
             let info = &infos[s.key.as_str()];
             let class = three.map(|tc| self.three_way(tc, s));
@@ -420,6 +421,9 @@ impl App {
                 "where": self.where_kept(self.def_of(s)),
                 "three": class.map(word), "differs": d, "mark": mark, "arrows": arrows, "cells": cells,
             });
+            if let Some(sub) = sub_opt {
+                row["sub_group"] = json!(sub);
+            }
             if !s.help.is_empty() {
                 row["help"] = json!(s.help);
             }
@@ -442,166 +446,6 @@ impl App {
         out["diffs"] = json!(diffs);
         out["counts"] = json!(counts);
         out["rows"] = json!(list);
-        out
-    }
-
-    /// JSON payload for the side-by-side Live Modes compare session (`session: "live_modes"`).
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn web_compare_live_modes(
-        &mut self,
-        src: Src,
-        mode_cols: &[String],
-        slot: Option<usize>,
-        q: &str,
-        entry: &BarKey,
-        (only_diff, include_only, keep): (bool, bool, Option<&str>),
-        raw: bool,
-    ) -> Value {
-        let files = self.web_compare_files();
-        let all_modes: Vec<String> = self.menus().iter().map(|m| m.name.clone()).collect();
-        let set_options = self.mode_set_options(src);
-        let editable = src != Src::Base && self.editable_src(src);
-        let mode_secs: Vec<Option<usize>> = mode_cols.iter().map(|m| self.mode_section_for(src, m, slot)).collect();
-        let col_name = |m: &str, sec_opt: Option<usize>| match sec_opt {
-            Some(sec) if slot.is_some() => format!("{m} · {}", self.schema.camera.short_name(sec)),
-            _ => m.to_string(),
-        };
-        let entries: Vec<Value> = self.live_mode_bar(src, mode_cols, q, slot).into_iter().map(|e| json!({
-            "key": Self::web_entry_key(&e.key),
-            "name": e.label,
-            "color": e.color.map(css_color),
-            "count": e.count,
-            "differ": e.badge,
-            "title": e.hover,
-        })).collect();
-        let mut out = json!({
-            "session": "live_modes",
-            "src": Self::web_src(src),
-            "slot": slot,
-            "set_options": set_options.iter().map(|(o, l)| json!([o, l])).collect::<Vec<_>>(),
-            "editable": editable,
-            "files": files,
-            "all_modes": all_modes,
-            "cols": [],
-            "entries": entries,
-            "entry": Self::web_entry_key(entry),
-            "total": 0,
-            "shown": 0,
-            "diffs": 0,
-            "mode_only_count": 0,
-            "counts": [],
-            "rows": [],
-        });
-        if mode_cols.len() < 2 || self.set_for(src).is_none() {
-            out["cols"] = json!(mode_cols.iter().enumerate().map(|(ci, m)| json!({
-                "mode": m, "name": col_name(m, mode_secs[ci]), "section": mode_secs[ci], "editable": editable,
-            })).collect::<Vec<_>>());
-            return out;
-        }
-        let rows = self.live_mode_union_rows(entry, q, mode_cols, slot);
-        let evals: Vec<LiveModeRow> = rows.iter().map(|r| self.eval_live_mode_row(src, mode_cols, r, slot, raw)).collect();
-        let mode_only_count = evals.iter().filter(|e| e.mode_only && !e.differs).count();
-        let counts: Vec<usize> = (0..mode_cols.len()).map(|ci| evals.iter().filter(|e| e.cells[ci].differs).count()).collect();
-        let kept = |ev: &LiveModeRow| keep == Some(ev.linked[0].key.as_str());
-        let shown: Vec<(&Row, &LiveModeRow)> = rows.iter().zip(&evals)
-            .filter(|(_, ev)| !only_diff || ev.differs || (include_only && ev.mode_only) || kept(ev))
-            .collect();
-        let mut diffs = 0;
-        let json_rows: Vec<Value> = shown.iter().map(|(_, ev)| {
-            if ev.differs {
-                diffs += 1;
-            }
-            let first_cell = ev.cells.iter().find(|c| c.present);
-            let first_rec = first_cell.map(|c| &c.record).unwrap_or(&ev.linked[0]);
-            let first_sec = first_cell.map(|c| c.section).unwrap_or(0);
-            let first_mode = ev.cells.iter().zip(mode_cols).find(|(c, _)| c.present).map(|(_, m)| m.as_str());
-            let mark = match ev.mark {
-                RowMark::Edited => "edited",
-                RowMark::Conflict => "conflict",
-                RowMark::Differs => "differs",
-                RowMark::Same => "same",
-            };
-            let cells: Vec<Value> = ev.cells.iter().enumerate().map(|(ci, cell)| {
-                let cell_col = Col::with_mode(src, cell.section, None);
-                let mut cjson = json!({
-                    "present": cell.present,
-                    "section": cell.section,
-                    "key": cell.record.key,
-                    "text": cell.text,
-                    "differs": ci > 0 && cell.differs,
-                    "edited": cell.edited,
-                    "editable": cell.editable,
-                    "shared_with": cell.shared_with,
-                    "lock": cell.present && (self.locked_for(src, &cell.record, cell.section) || self.compare_why(&cell.record).is_some()),
-                });
-                if cell.edited {
-                    cjson["was"] = json!(cell.was);
-                }
-                if cell.text.chars().count() > 30 {
-                    cjson["text_full"] = json!(cell.text);
-                }
-                if cell.present {
-                    let why: Vec<String> = self.unnamed_why(&cell.record, cell.val).into_iter()
-                        .chain(self.locked_why_for(src, &cell.record, cell.section).map(|(w, _)| w))
-                        .chain(self.compare_why(&cell.record))
-                        .chain(self.fraction_words(&cell.record))
-                        .collect();
-                    if !why.is_empty() {
-                        cjson["why"] = json!(why.join("\n\n"));
-                    }
-                    if editable {
-                        if let Some((words, _)) = self.put_back_choice_for(&cell.linked, cell_col) {
-                            cjson["put_back"] = json!(words);
-                        }
-                    }
-                }
-                cjson
-            }).collect();
-            let arrows: Vec<Value> = ev.arrows.iter().map(|&(l, r)| json!([l, r])).collect();
-            let share_switch = self.share_switch_of_for(src, first_rec, first_sec).map(|sw| json!({
-                "key": sw.key,
-                "name": sw.name,
-                "separate": sw.separate,
-                "separate_val": sw.separate_val,
-                "shared_val": sw.shared_val,
-                "now_label": sw.now_label,
-                "next_label": sw.next_label,
-                "next_value": if sw.separate { sw.shared_val } else { sw.separate_val },
-                "editable": sw.editable,
-            }));
-            let mut row = json!({
-                "tab": ev.tab,
-                "group": ev.group,
-                "color": css_color(tab_color(&self.schema.camera, &ev.tab)),
-                "key": ev.linked[0].key,
-                "section": first_sec,
-                "name": ev.title,
-                "where": self.where_kept(self.def_of(first_rec)),
-                "differs": ev.differs,
-                "mode_only": ev.mode_only,
-                "mark": mark,
-                "arrows": arrows,
-                "cells": cells,
-                "first_mode": first_mode,
-                "share_switch": share_switch,
-            });
-            if !first_rec.help.is_empty() {
-                row["help"] = json!(first_rec.help);
-            }
-            if let Some(o) = row.as_object_mut() {
-                o.extend(self.compare_place(first_rec, first_sec, first_mode));
-            }
-            row
-        }).collect();
-        out["cols"] = json!(mode_cols.iter().enumerate().map(|(ci, m)| json!({
-            "mode": m, "name": col_name(m, mode_secs[ci]), "section": mode_secs[ci], "editable": editable, "count": counts[ci],
-        })).collect::<Vec<_>>());
-        out["total"] = json!(evals.len());
-        out["shown"] = json!(shown.len());
-        out["diffs"] = json!(diffs);
-        out["mode_only_count"] = json!(mode_only_count);
-        out["counts"] = json!(counts);
-        out["rows"] = json!(json_rows);
         out
     }
 
@@ -668,40 +512,6 @@ impl App {
     /// Compare shows, its search and its entry of the Menu in its camera's menu, only the rows that differ and the raw
     /// values as asked; named as the window names it.
     pub(super) fn web_csv(&mut self, target: usize, q: &str, body: &Value, from: &str) -> WebReply {
-        if body["live_modes"].as_bool() == Some(true) {
-            let src = match body["src"].as_str() {
-                Some("b") => Src::B,
-                Some("a") => Src::A,
-                _ => self.effective_live_mode_src(),
-            };
-            if self.set_for(src).is_none() {
-                return WebReply::error(409, if src == Src::B { "No file B is open." } else { "No file A is open." });
-            }
-            let modes: Vec<String> = match body["modes"].as_array() {
-                Some(a) => a.iter().filter_map(Value::as_str).filter(|m| self.menu_named(m).is_some()).map(str::to_string).collect(),
-                None => self.menus().iter().map(|m| m.name.clone()).collect(),
-            };
-            if modes.len() < 2 {
-                return WebReply::error(400, "Show at least two modes to export a Shooting Modes comparison.");
-            }
-            let set_options = self.mode_set_options(src);
-            let slot = match &body["slot"] {
-                Value::Null => None,
-                v => match v.as_u64() {
-                    Some(n) if set_options.iter().any(|(o, _)| *o == Some(n as usize)) => Some(n as usize),
-                    _ => return WebReply::error(400, "No such saved Memory slot here."),
-                },
-            };
-            let only_diff = body["only_diff"].as_bool().unwrap_or(self.matrix_only_diff);
-            let include_only = body["include_mode_only"].as_bool().unwrap_or(self.live_mode_include_only);
-            let raw = body["raw"].as_bool().unwrap_or(self.show_raw);
-            let entry = Self::web_entry(body);
-            let (text, n) = self.live_modes_csv_text(src, &modes, slot, &entry, q, only_diff, include_only, raw);
-            let stem = self.doc_for(src).and_then(|d| d.path.file_stem()).map_or_else(|| "CAMSET".into(), |s| s.to_string_lossy().to_string());
-            let name = format!("{stem}_live_modes.csv");
-            self.status = format!("Exported {n} rows as {name} {from}");
-            return WebReply { status: 200, content_type: "text/csv", body: text.into_bytes(), download: Some(safe_name(&name)), keep: false };
-        }
         let compare = body["compare"].as_bool().unwrap_or(false);
         let cols: Vec<Col> = match body["cols"].as_array() {
             Some(a) if compare => match a.iter().map(|v| self.col_from_json(v)).collect::<Option<Vec<Col>>>() {

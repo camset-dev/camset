@@ -7,11 +7,12 @@ use egui_extras::{Column, TableBuilder};
 /// (with an ellipsis). The settings matrix keeps its own floors (its name column and its copy-arrow gap column).
 const TEXT_MIN: f32 = 24.0;
 
-/// One navigable stop in the Compare matrix's vertical outline: a tab heading, a group heading, or a shown row.
+/// One navigable stop in the Compare matrix's vertical outline: a tab heading, a group heading, a sub-section heading, or a shown row.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum CmpStop {
     Tab(String),
     Group(String, String),
+    SubGroup(String, String, String),
     Row(usize),
 }
 
@@ -20,101 +21,156 @@ impl CmpStop {
         match self {
             CmpStop::Tab(t) => Some((t.clone(), String::new())),
             CmpStop::Group(t, g) => Some((t.clone(), g.clone())),
+            CmpStop::SubGroup(t, g, sub) => Some((t.clone(), format!("{g}\0{sub}"))),
             CmpStop::Row(_) => None,
         }
     }
 }
 
 impl App {
-    fn picker_toggle(&mut self, ui: &mut egui::Ui, src: Src, section: usize, short_lbl: &str) {
-        let c = Col::with_mode(src, section, self.cmp_pick_mode);
+    fn unpinned_live_menu_idx(&self) -> Option<usize> {
+        let menus = self.menus();
+        if menus.len() < 2 {
+            return None;
+        }
+        self.compare_menu()
+            .as_deref()
+            .and_then(|name| self.mode_index(name))
+            .or(Some(0))
+    }
+
+    fn all_modes_and_memories_cols(&self, all_secs: &[usize]) -> Vec<Col> {
+        let (standalone_live, groups) = self.schema.camera.compare_mode_groups(all_secs, self.menus(), !self.cmp_mem.compare_records);
+        let mut out = Vec::new();
+        if standalone_live {
+            out.push(Col::a(0));
+        }
+        for g in groups {
+            if let Some((mi, _)) = g.live_menu {
+                out.push(Col::with_mode(Src::A, 0, Some(mi)));
+            }
+            for (sec, _) in g.sections {
+                out.push(Col::a(sec));
+            }
+        }
+        out
+    }
+
+    fn picker_section_toggle(&mut self, ui: &mut egui::Ui, src: Src, section: usize, short_lbl: &str) {
+        let c = Col::with_mode(src, section, None);
         let mut on = self.cols.contains(&c);
         let tip = self.col_hover(c);
         let full_short = self.schema.camera.short_name(section);
-        let a11y = match self.col_mode_name(c) {
-            Some(m) => format!("{} {m} {full_short}", src.letter()),
-            None => format!("{} {full_short}", src.letter()),
-        };
+        let a11y = format!("{} {full_short}", src.letter());
         if named(ui.toggle_value(&mut on, short_lbl), &a11y).on_hover_text(tip).changed() {
-            if on { self.cols.push(c) } else { self.cols.retain(|x| *x != c) }
-            self.diff_cursor = None;
-            self.cmp_head = None;
+            if on { self.cols.push(c); } else { self.cols.retain(|x| *x != c); }
+            self.cmp_mem.diff_cursor = None;
+            self.cmp_mem.cmp_head = None;
         }
     }
 
-    /// Unified column picker: mode filter (`Auto` or any shooting-mode menu) + every section grouped by shooting mode
-    /// per open file, plus chips for any active mode-pinned columns.
+    fn picker_live_mode_toggle(
+        &mut self,
+        ui: &mut egui::Ui,
+        src: Src,
+        menu_idx: usize,
+        menu_name: &str,
+        unpinned_mi: Option<usize>,
+    ) {
+        let c = Col::with_mode(src, 0, Some(menu_idx));
+        let unpinned = Col::with_mode(src, 0, None);
+        let unpinned_match = unpinned_mi == Some(menu_idx);
+        let mut on = self.cols.contains(&c) || (unpinned_match && self.cols.contains(&unpinned));
+        let tip = self.col_hover(c);
+        let live_short = self.schema.camera.short_name(0);
+        let a11y = format!("{} {menu_name} {live_short}", src.letter());
+        if named(ui.toggle_value(&mut on, &live_short), &a11y).on_hover_text(tip).changed() {
+            if on {
+                if let Some(umi) = unpinned_mi {
+                    for col in &mut self.cols {
+                        if col.section == 0 && col.mode.is_none() {
+                            col.mode = Some(umi);
+                        }
+                    }
+                    let mut seen = Vec::new();
+                    self.cols.retain(|col| {
+                        let keep = !seen.contains(col);
+                        if keep {
+                            seen.push(*col);
+                        }
+                        keep
+                    });
+                }
+                if !self.cols.contains(&c) {
+                    self.cols.push(c);
+                }
+            } else {
+                self.cols.retain(|x| *x != c && !(unpinned_match && *x == unpinned));
+            }
+            self.cmp_mem.diff_cursor = None;
+            self.cmp_mem.cmp_head = None;
+        }
+    }
+
+    /// Unified column picker: per-mode Live toggles and memory sections grouped by shooting mode per open file,
+    /// plus removable chips only for any column outside those groups.
     fn column_picker(&mut self, ui: &mut egui::Ui) {
         self.prune_cols();
         let sections = self.all_compare_sections();
-        let menus: Vec<String> = self.menus().iter().map(|m| m.name.clone()).collect();
-        if menus.len() >= 2 {
-            let mode_label = self.cmp_pick_mode.and_then(|i| menus.get(i)).map_or("Auto", String::as_str);
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("Picker mode:").small().color(tone::weak(ui.visuals())));
-                egui::ComboBox::from_id_salt("cmp_pick_mode")
-                    .selected_text(mode_label)
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut self.cmp_pick_mode, None, "Auto")
-                            .on_hover_text("Add unpinned columns following each file/menu");
-                        for (mi, m) in menus.iter().enumerate() {
-                            ui.selectable_value(&mut self.cmp_pick_mode, Some(mi), m)
-                                .on_hover_text(format!("Pin added columns to {m} mode"));
-                        }
-                    })
-                    .response
-                    .on_hover_text("Choose whether section toggles add unpinned (Auto) or mode-pinned columns");
-            });
-        } else {
-            self.cmp_pick_mode = None;
-        }
         let mut sources = Vec::new();
         if self.base.is_some() { sources.push(Src::Base); }
         if self.doc.is_some() { sources.push(Src::A); }
         if self.compare.is_some() { sources.push(Src::B); }
+        let live_lbl = self.schema.camera.short_name(0);
+        let menus = self.menus().to_vec();
+        let per_mode_live = !self.cmp_mem.compare_records;
         for src in sources {
             let max_sec = self.n_sections_for(src);
             let avail: Vec<usize> = sections.iter().copied().filter(|&s| s < max_sec).collect();
-            let (has_live, groups_ref) = self.schema.camera.grouped_sections(&avail);
-            let live_lbl = has_live.then(|| self.schema.camera.short_name(0));
-            struct PickGroup {
-                mode: Option<String>,
-                items: Vec<(usize, String)>,
-            }
-            let groups: Vec<PickGroup> = groups_ref.into_iter().map(|(m, secs)| {
-                let items = secs.into_iter().map(|sec| {
-                    let lbl = m.map_or_else(|| self.schema.camera.short_name(sec), |mode| self.schema.camera.slot_in_mode_label(mode, sec));
-                    (sec, lbl)
-                }).collect();
-                PickGroup { mode: m.map(str::to_string), items }
-            }).collect();
+            let (standalone_live, groups) = self.schema.camera.compare_mode_groups(&avail, &menus, per_mode_live);
+            let unpinned_mi = if standalone_live { None } else { self.unpinned_live_menu_idx() };
+            let represented_menus: Vec<usize> = groups.iter().filter_map(|g| g.live_menu.as_ref().map(|(i, _)| *i)).collect();
+            let represented_secs: Vec<usize> = groups.iter().flat_map(|g| g.sections.iter().map(|(s, _)| *s)).collect();
+            let is_represented = |c: Col| -> bool {
+                if c.section == 0 {
+                    match c.mode {
+                        None => standalone_live || unpinned_mi.is_some_and(|u| represented_menus.contains(&u)),
+                        Some(mi) => !standalone_live && represented_menus.contains(&mi),
+                    }
+                } else {
+                    c.mode.is_none() && represented_secs.contains(&c.section)
+                }
+            };
             let file = self.file_name_of(src);
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(format!("{} {file}:", src.letter())).strong().color(src.tone(ui.visuals())));
-                if let Some(lbl) = &live_lbl {
-                    self.picker_toggle(ui, src, 0, lbl);
+                if standalone_live {
+                    self.picker_section_toggle(ui, src, 0, &live_lbl);
                 }
                 for g in &groups {
-                    match &g.mode {
+                    match &g.label {
                         Some(mode) => {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 3.0;
                                 ui.label(RichText::new("│").small().color(tone::weak(ui.visuals())));
                                 ui.label(RichText::new(format!("{mode}:")).small().color(tone::weak(ui.visuals())));
-                                for (section, slot_lbl) in &g.items {
-                                    self.picker_toggle(ui, src, *section, slot_lbl);
+                                if let Some((mi, m_name)) = &g.live_menu {
+                                    self.picker_live_mode_toggle(ui, src, *mi, m_name, unpinned_mi);
+                                }
+                                for (section, slot_lbl) in &g.sections {
+                                    self.picker_section_toggle(ui, src, *section, slot_lbl);
                                 }
                             });
                         }
                         None => {
-                            for (section, short) in &g.items {
-                                self.picker_toggle(ui, src, *section, short);
+                            for (section, short) in &g.sections {
+                                self.picker_section_toggle(ui, src, *section, short);
                             }
                         }
                     }
                 }
                 let extra: Vec<Col> = self.cols.iter().copied()
-                    .filter(|c| c.src == src && c.mode != self.cmp_pick_mode)
+                    .filter(|c| c.src == src && !is_represented(*c))
                     .collect();
                 for ec in extra {
                     let lbl = self.col_name(ec);
@@ -123,8 +179,8 @@ impl App {
                         .clicked()
                     {
                         self.cols.retain(|x| *x != ec);
-                        self.diff_cursor = None;
-                        self.cmp_head = None;
+                        self.cmp_mem.diff_cursor = None;
+                        self.cmp_mem.cmp_head = None;
                     }
                 }
             });
@@ -405,7 +461,7 @@ impl App {
     /// The change minimap beside the compare matrix: one tick per row shown, differences and edits
     /// coloured, the rows on screen framed, the difference cursor marked. Click to jump.
     pub(crate) fn minimap(&mut self, ui: &mut egui::Ui) {
-        let n = self.mm_rows.len();
+        let n = self.cmp_mem.mm_rows.len();
         let (resp, painter) = ui.allocate_painter(egui::vec2(ui.available_width(), ui.available_height()), egui::Sense::click_and_drag());
         let resp = as_button(resp, "Map of the differences: click to go to a row (F3 and Shift+F3 step through them)");
         let rect = resp.rect;
@@ -416,7 +472,7 @@ impl App {
         }
         let row_h = (rect.height() / n as f32).max(1.0);
         let y = |i: usize| rect.top() + rect.height() * i as f32 / n as f32;
-        for (i, m) in self.mm_rows.iter().enumerate() {
+        for (i, m) in self.cmp_mem.mm_rows.iter().enumerate() {
             let color = match m {
                 RowMark::Same => continue,
                 RowMark::Differs => tone::differs_mark(&v),
@@ -425,21 +481,21 @@ impl App {
             };
             painter.rect_filled(egui::Rect::from_min_size(egui::pos2(rect.left(), y(i)), egui::vec2(rect.width(), row_h)), 0.0, color);
         }
-        if let Some((a, b)) = self.mm_visible {
+        if let Some((a, b)) = self.cmp_mem.mm_visible {
             let r = egui::Rect::from_min_max(egui::pos2(rect.left(), y(a)), egui::pos2(rect.right(), y(b + 1).min(rect.bottom())));
             let t = v.strong_text_color();
             painter.rect_filled(r, 0.0, Color32::from_rgba_unmultiplied(t.r(), t.g(), t.b(), 28));
             painter.rect_stroke(r, 0.0, egui::Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(t.r(), t.g(), t.b(), 140)), egui::StrokeKind::Inside);
         }
-        if let Some(c) = self.diff_cursor.filter(|c| *c < n) {
+        if let Some(c) = self.cmp_mem.diff_cursor.filter(|c| *c < n) {
             painter.rect_filled(egui::Rect::from_min_size(egui::pos2(rect.left() - 2.0, y(c)), egui::vec2(rect.width() + 4.0, row_h.max(2.0))), 0.0, v.strong_text_color());
         }
         if resp.clicked() || resp.dragged() {
             if let Some(p) = resp.interact_pointer_pos() {
                 let i = (((p.y - rect.top()) / rect.height()) * n as f32).floor().clamp(0.0, (n - 1) as f32) as usize;
-                self.scroll_to_row = Some(i);
-                self.diff_cursor = Some(i);
-                self.cmp_head = None;
+                self.cmp_mem.scroll_to_row = Some(i);
+                self.cmp_mem.diff_cursor = Some(i);
+                self.cmp_mem.cmp_head = None;
             }
         }
         resp.on_hover_text("Change map: every row of the comparison, differences in pale amber, your edits orange, changes that clash red. Click to jump.");
@@ -448,9 +504,9 @@ impl App {
     /// "← Back to Compare" at the head of Edit's row, while Edit still shows the setting Compare opened; once the
     /// person goes elsewhere on their own (another setting, group, page or set) it is gone for good.
     pub(crate) fn back_to_compare_ui(&mut self, ui: &mut egui::Ui) {
-        let Some(f) = &self.from_compare else { return };
+        let Some(f) = &self.cmp_mem.from_compare else { return };
         if self.mode != Mode::Edit || self.view != f.view || self.group != f.group || self.item != f.item || self.target != f.target {
-            self.from_compare = None;
+            self.cmp_mem.from_compare = None;
             return;
         }
         if ui.button("← Back to Compare").on_hover_text("Return to Compare, on the row this setting was opened from").clicked() {
@@ -462,8 +518,8 @@ impl App {
     fn col_header_menu(&mut self, ui: &mut egui::Ui, c: Col, i: usize, cols: &[Col]) {
         if i > 0 && ui.button("Make baseline").on_hover_text("Compare the other columns with this column").clicked() {
             self.cols.swap(0, i);
-            self.diff_cursor = None;
-            self.cmp_head = None;
+            self.cmp_mem.diff_cursor = None;
+            self.cmp_mem.cmp_head = None;
             ui.close_menu();
         }
         if i > 0 && ui.button("Move left").on_hover_text("Move this column one position to the left").clicked() {
@@ -476,21 +532,21 @@ impl App {
         }
         if ui.button("Remove column").clicked() {
             self.cols.retain(|x| x != &c);
-            self.diff_cursor = None;
-            self.cmp_head = None;
+            self.cmp_mem.diff_cursor = None;
+            self.cmp_mem.cmp_head = None;
             ui.close_menu();
         }
     }
 
-    /// Quick 1-click preset chips for unified Compare (`Live vs Dial`, `Modes`, `All memories`, `A vs B`).
+    /// Quick 1-click preset chips for unified Compare (`Live vs Dial`, `Live modes`, `All modes & memories`, `A vs B`).
     fn compare_presets_bar(&mut self, ui: &mut egui::Ui) {
         let menus: Vec<String> = self.menus().iter().map(|m| m.name.clone()).collect();
         let all_secs = self.all_compare_sections();
         let dial_secs: Vec<usize> = self.dial_sets().into_iter().filter(|&s| s < self.n_sections()).collect();
         let has_modes = menus.len() >= 2;
-        let has_extra = all_secs.len() > dial_secs.len() + 1;
+        let has_all = all_secs.len() > dial_secs.len() + 1 || (has_modes && all_secs.len() > 1);
         let has_b = self.compare.is_some();
-        if dial_secs.is_empty() && !has_modes && !has_extra && !has_b {
+        if dial_secs.is_empty() && !has_modes && !has_all && !has_b {
             return;
         }
         ui.horizontal_wrapped(|ui| {
@@ -502,31 +558,36 @@ impl App {
                     .clicked()
                 {
                     self.cols = target;
-                    self.diff_cursor = None;
-        self.cmp_head = None;
+                    self.cmp_mem.diff_cursor = None;
+                    self.cmp_mem.cmp_head = None;
                 }
             }
             if has_modes {
                 let label = menus.join(" · ");
                 let target: Vec<Col> = (0..menus.len()).map(|mi| Col::with_mode(Src::A, 0, Some(mi))).collect();
-                if ui.selectable_label(self.cols == target, format!("Modes ({label})"))
-                    .on_hover_text("Compare live settings across all shooting modes side by side")
+                if ui.selectable_label(self.cols == target, format!("Live modes ({label})"))
+                    .on_hover_text("Compare live non-memory settings across shooting modes side by side")
                     .clicked()
                 {
                     self.cols = target;
-                    self.diff_cursor = None;
-        self.cmp_head = None;
+                    self.cmp_mem.diff_cursor = None;
+                    self.cmp_mem.cmp_head = None;
                 }
             }
-            if has_extra {
-                let target: Vec<Col> = all_secs.iter().copied().map(Col::a).collect();
-                if ui.selectable_label(self.cols == target, "All memories")
-                    .on_hover_text("Compare Live settings and every memory bank")
+            if has_all {
+                let (label, tip) = if has_modes {
+                    ("All modes & memories", "Compare every shooting mode's Live settings and all memory banks")
+                } else {
+                    ("All memories", "Compare Live settings and every memory bank")
+                };
+                let target = self.all_modes_and_memories_cols(&all_secs);
+                if ui.selectable_label(self.cols == target, label)
+                    .on_hover_text(tip)
                     .clicked()
                 {
                     self.cols = target;
-                    self.diff_cursor = None;
-        self.cmp_head = None;
+                    self.cmp_mem.diff_cursor = None;
+                    self.cmp_mem.cmp_head = None;
                 }
             }
             if has_b {
@@ -540,8 +601,8 @@ impl App {
                     .clicked()
                 {
                     self.cols = target;
-                    self.diff_cursor = None;
-        self.cmp_head = None;
+                    self.cmp_mem.diff_cursor = None;
+                    self.cmp_mem.cmp_head = None;
                 }
             }
         });
@@ -549,25 +610,39 @@ impl App {
     }
 
     /// Ordered vertical keyboard stops in the Compare matrix, matching visible headings and unfolded rows.
-    fn compare_nav_stops(&self, shown: &[&Row]) -> Vec<CmpStop> {
+    fn compare_nav_stops(&self, shown: &[&Row], shown_subs: &[Option<String>]) -> Vec<CmpStop> {
         let mut stops = Vec::new();
         let mut last_tab = String::new();
         let mut last_group = String::new();
-        for (ri, (tab, group, _)) in shown.iter().enumerate() {
+        let mut last_sub = String::new();
+        for (ri, ((tab, group, _), sub_opt)) in shown.iter().zip(shown_subs).enumerate() {
             if *tab != last_tab {
                 stops.push(CmpStop::Tab(tab.clone()));
                 last_tab = tab.clone();
                 last_group.clear();
+                last_sub.clear();
             }
-            if self.matrix_closed.contains(&(tab.clone(), String::new())) {
+            if self.cmp_mem.matrix_closed.contains(&(tab.clone(), String::new())) {
                 continue;
             }
             if *group != last_group {
                 stops.push(CmpStop::Group(tab.clone(), group.clone()));
                 last_group = group.clone();
+                last_sub.clear();
             }
-            if self.matrix_closed.contains(&(tab.clone(), group.clone())) {
+            if self.cmp_mem.matrix_closed.contains(&(tab.clone(), group.clone())) {
                 continue;
+            }
+            if let Some(sub) = sub_opt.as_deref() {
+                if sub != last_sub {
+                    stops.push(CmpStop::SubGroup(tab.clone(), group.clone(), sub.to_string()));
+                    last_sub = sub.to_string();
+                }
+                if self.cmp_mem.matrix_closed.contains(&(tab.clone(), format!("{group}\0{sub}"))) {
+                    continue;
+                }
+            } else {
+                last_sub.clear();
             }
             stops.push(CmpStop::Row(ri));
         }
@@ -575,49 +650,50 @@ impl App {
     }
 
     /// Resolve this frame's matrix entry or vertical keyboard step across visible Compare headings and rows.
-    fn apply_compare_nav(&mut self, shown: &[&Row], ncols: usize) {
-        self.cmp_col = self.cmp_col.min(ncols.saturating_sub(1));
-        if !self.cmp_enter_matrix && self.cmp_nav_y == 0 && self.cmp_head.is_none() {
+    fn apply_compare_nav(&mut self, shown: &[&Row], shown_subs: &[Option<String>], ncols: usize) {
+        self.cmp_mem.cmp_col = self.cmp_mem.cmp_col.min(ncols.saturating_sub(1));
+        if !self.cmp_mem.cmp_enter_matrix && self.cmp_mem.cmp_nav_y == 0 && self.cmp_mem.cmp_head.is_none() {
             return;
         }
-        let stops = self.compare_nav_stops(shown);
-        if let Some(hk) = &self.cmp_head {
+        let stops = self.compare_nav_stops(shown, shown_subs);
+        if let Some(hk) = &self.cmp_mem.cmp_head {
             if !stops.iter().any(|st| st.head_key().as_ref() == Some(hk)) {
-                self.cmp_head = None;
+                self.cmp_mem.cmp_head = None;
             }
         }
         if stops.is_empty() {
-            self.cmp_enter_matrix = false;
-            self.cmp_nav_y = 0;
+            self.cmp_mem.cmp_enter_matrix = false;
+            self.cmp_mem.cmp_nav_y = 0;
             return;
         }
         let find_pos = |app: &App| {
-            if let Some(hk) = &app.cmp_head {
+            if let Some(hk) = &app.cmp_mem.cmp_head {
                 stops.iter().position(|st| st.head_key().as_ref() == Some(hk))
             } else {
-                app.diff_cursor.and_then(|ri| stops.iter().position(|st| matches!(st, CmpStop::Row(r) if *r == ri)))
+                app.cmp_mem.diff_cursor.and_then(|ri| stops.iter().position(|st| matches!(st, CmpStop::Row(r) if *r == ri)))
             }
         };
-        if self.cmp_enter_matrix {
-            self.cmp_enter_matrix = false;
+        if self.cmp_mem.cmp_enter_matrix {
+            self.cmp_mem.cmp_enter_matrix = false;
             if find_pos(self).is_none() {
                 let first = stops.iter().position(|st| matches!(st, CmpStop::Row(_))).unwrap_or(0);
                 match &stops[first] {
-                    CmpStop::Tab(t) => self.cmp_head = Some((t.clone(), String::new())),
-                    CmpStop::Group(t, g) => self.cmp_head = Some((t.clone(), g.clone())),
+                    CmpStop::Tab(t) => self.cmp_mem.cmp_head = Some((t.clone(), String::new())),
+                    CmpStop::Group(t, g) => self.cmp_mem.cmp_head = Some((t.clone(), g.clone())),
+                    CmpStop::SubGroup(t, g, sub) => self.cmp_mem.cmp_head = Some((t.clone(), format!("{g}\0{sub}"))),
                     CmpStop::Row(ri) => {
-                        self.cmp_head = None;
-                        self.diff_cursor = Some(*ri);
-                        self.scroll_to_row = Some(*ri);
+                        self.cmp_mem.cmp_head = None;
+                        self.cmp_mem.diff_cursor = Some(*ri);
+                        self.cmp_mem.scroll_to_row = Some(*ri);
                     }
                 }
-            } else if self.cmp_head.is_none() {
-                self.scroll_to_row = self.diff_cursor;
+            } else if self.cmp_mem.cmp_head.is_none() {
+                self.cmp_mem.scroll_to_row = self.cmp_mem.diff_cursor;
             }
-            self.cmp_scroll_soft = true;
+            self.cmp_mem.cmp_scroll_soft = true;
         }
-        if self.cmp_nav_y != 0 {
-            let step = std::mem::take(&mut self.cmp_nav_y);
+        if self.cmp_mem.cmp_nav_y != 0 {
+            let step = std::mem::take(&mut self.cmp_mem.cmp_nav_y);
             let pos = find_pos(self);
             let to = match step {
                 i32::MIN => 0,
@@ -629,15 +705,16 @@ impl App {
                 },
             };
             match &stops[to] {
-                CmpStop::Tab(t) => self.cmp_head = Some((t.clone(), String::new())),
-                CmpStop::Group(t, g) => self.cmp_head = Some((t.clone(), g.clone())),
+                CmpStop::Tab(t) => self.cmp_mem.cmp_head = Some((t.clone(), String::new())),
+                CmpStop::Group(t, g) => self.cmp_mem.cmp_head = Some((t.clone(), g.clone())),
+                CmpStop::SubGroup(t, g, sub) => self.cmp_mem.cmp_head = Some((t.clone(), format!("{g}\0{sub}"))),
                 CmpStop::Row(ri) => {
-                    self.cmp_head = None;
-                    self.diff_cursor = Some(*ri);
-                    self.scroll_to_row = Some(*ri);
+                    self.cmp_mem.cmp_head = None;
+                    self.cmp_mem.diff_cursor = Some(*ri);
+                    self.cmp_mem.scroll_to_row = Some(*ri);
                 }
             }
-            self.cmp_scroll_soft = true;
+            self.cmp_mem.cmp_scroll_soft = true;
         }
     }
 
@@ -675,7 +752,7 @@ impl App {
             if left_dir { into_l.then_some((r, l)) } else { into_r.then_some((l, r)) }
         };
         let n_pairs = cols.len().saturating_sub(1);
-        [self.cmp_col.checked_sub(1), Some(self.cmp_col)]
+        [self.cmp_mem.cmp_col.checked_sub(1), Some(self.cmp_mem.cmp_col)]
             .into_iter()
             .flatten()
             .filter(|&wi| wi < n_pairs)
@@ -685,21 +762,21 @@ impl App {
 
     /// Advance `diff_cursor` and `scroll_to_row` by `diff_step` over `diff_rows`, clearing out-of-range cursors.
     fn step_diff_cursor(&mut self, shown_len: usize, diff_rows: &[usize]) {
-        if self.diff_step != 0 && !diff_rows.is_empty() {
-            let pos = match (self.diff_cursor, self.diff_step) {
+        if self.cmp_mem.diff_step != 0 && !diff_rows.is_empty() {
+            let pos = match (self.cmp_mem.diff_cursor, self.cmp_mem.diff_step) {
                 (Some(c), 1) => diff_rows.iter().position(|i| *i > c).unwrap_or(0),
                 (Some(c), _) => diff_rows.iter().rposition(|i| *i < c).unwrap_or(diff_rows.len() - 1),
                 (None, 1) => 0,
                 (None, _) => diff_rows.len() - 1,
             };
-            self.diff_cursor = Some(diff_rows[pos]);
-            self.cmp_head = None;
-            self.scroll_to_row = self.diff_cursor;
+            self.cmp_mem.diff_cursor = Some(diff_rows[pos]);
+            self.cmp_mem.cmp_head = None;
+            self.cmp_mem.scroll_to_row = self.cmp_mem.diff_cursor;
         }
-        self.diff_step = 0;
-        if self.diff_cursor.is_some_and(|c| c >= shown_len) {
-            self.diff_cursor = None;
-            self.cmp_head = None;
+        self.cmp_mem.diff_step = 0;
+        if self.cmp_mem.diff_cursor.is_some_and(|c| c >= shown_len) {
+            self.cmp_mem.diff_cursor = None;
+            self.cmp_mem.cmp_head = None;
         }
     }
 
@@ -736,12 +813,12 @@ impl App {
     /// Previous/Next difference navigation buttons shared between matrix views.
     fn diff_nav_buttons_ui(&mut self, ui: &mut egui::Ui, diff_rows: &[usize]) {
         ui.separator();
-        let at = self.diff_cursor.and_then(|c| diff_rows.iter().position(|i| *i == c));
+        let at = self.cmp_mem.diff_cursor.and_then(|c| diff_rows.iter().position(|i| *i == c));
         if ui.add_enabled(!diff_rows.is_empty(), egui::Button::new("⏶ Previous")).on_hover_text("Previous difference (Shift+F3 or Alt+Up)").clicked() {
-            self.diff_step = -1;
+            self.cmp_mem.diff_step = -1;
         }
         if ui.add_enabled(!diff_rows.is_empty(), egui::Button::new("⏷ Next")).on_hover_text("Next difference (F3 or Alt+Down)").clicked() {
-            self.diff_step = 1;
+            self.cmp_mem.diff_step = 1;
         }
         ui.label(match at {
             Some(k) => format!("difference {} of {}", k + 1, diff_rows.len()),
@@ -749,10 +826,13 @@ impl App {
         });
     }
 
-    /// Unfold the tab and group holding `scroll_to_row`, if any.
-    fn unfold_scroll_target(&mut self, tab: &str, group: &str) {
-        self.matrix_closed.remove(&(tab.to_string(), String::new()));
-        self.matrix_closed.remove(&(tab.to_string(), group.to_string()));
+    /// Unfold the tab, group, and optional sub-section holding `scroll_to_row`, if any.
+    fn unfold_scroll_target(&mut self, tab: &str, group: &str, sub: Option<&str>) {
+        self.cmp_mem.matrix_closed.remove(&(tab.to_string(), String::new()));
+        self.cmp_mem.matrix_closed.remove(&(tab.to_string(), group.to_string()));
+        if let Some(sub) = sub {
+            self.cmp_mem.matrix_closed.remove(&(tab.to_string(), format!("{group}\0{sub}")));
+        }
     }
 
     /// Accumulate shown and differing row counts per tab and per (tab, group) heading.
@@ -772,26 +852,25 @@ impl App {
     }
 
     /// Three-way summary counts, class filter, and merge/conflict buttons.
-    #[allow(clippy::too_many_arguments)]
     fn three_way_bar_ui(
         &mut self,
         ui: &mut egui::Ui,
         rows: &[Row],
         info: &[RowInfo],
         tc: (Col, Col, Col),
-        editable_a: bool,
-        editable_b: bool,
+        editable: (bool, bool),
         actions: &mut Vec<Action>,
     ) {
+        let (editable_a, editable_b) = editable;
         let (tb, ta, tbb) = tc;
         let count = |k: Three| info.iter().filter(|x| x.class == Some(k)).count();
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new("Three-way:").strong().color(Src::Base.tone(ui.visuals())));
             ui.label(format!("{} changed in A, {} in B, {} the same change, {} conflicts", count(Three::AOnly), count(Three::BOnly), count(Three::Both), count(Three::Conflict)))
                 .on_hover_text(format!("{} against {} and {}", self.col_name(tb), self.col_name(ta), self.col_name(tbb)));
-            let r = egui::ComboBox::from_id_salt("three_filter").selected_text(self.three_filter.label()).show_ui(ui, |ui| {
+            let r = egui::ComboBox::from_id_salt("three_filter").selected_text(self.cmp_mem.three_filter.label()).show_ui(ui, |ui| {
                 for f in [ThreeFilter::All, ThreeFilter::AOnly, ThreeFilter::BOnly, ThreeFilter::Both, ThreeFilter::Conflicts] {
-                    if ui.selectable_value(&mut self.three_filter, f, f.label()).changed() { self.diff_cursor = None; self.cmp_head = None; self.cmp_kept = None; }
+                    if ui.selectable_value(&mut self.cmp_mem.three_filter, f, f.label()).changed() { self.cmp_mem.diff_cursor = None; self.cmp_mem.cmp_head = None; self.cmp_mem.cmp_kept = None; }
                 }
             });
             named(r.response, "Rows shown in the three-way compare");
@@ -828,7 +907,6 @@ impl App {
     }
 
     /// Copy-all menu for standard column matrix view (columns).
-    #[allow(clippy::too_many_arguments)]
     fn copy_all_menu_ui(
         &mut self,
         ui: &mut egui::Ui,
@@ -884,10 +962,10 @@ impl App {
     pub(crate) fn matrix_view(&mut self, ui: &mut egui::Ui) -> Vec<Action> {
         let mut actions = Vec::new();
         // Compare is shown: an "Open in Edit" from before is over, whether ← Back to Compare or the Compare button came here
-        self.from_compare = None;
+        self.cmp_mem.from_compare = None;
         if self.primary_doc().is_none() {
             ui.label("No file open.");
-            self.mm_rows.clear();
+            self.cmp_mem.mm_rows.clear();
             return actions;
         }
         self.compare_presets_bar(ui);
@@ -896,8 +974,8 @@ impl App {
         ui.separator();
         if self.cols.len() < 2 {
             ui.label("Pick at least two columns.");
-            self.cmp_drag_col = None;
-            self.mm_rows.clear();
+            self.cmp_mem.cmp_drag_col = None;
+            self.cmp_mem.mm_rows.clear();
             return actions;
         }
         let cols = self.cols.clone();
@@ -922,92 +1000,94 @@ impl App {
             cmp_menu: cmp_menu.clone(),
             search: self.search.clone(),
             diff_filter,
-            three_filter: self.three_filter,
+            three_filter: self.cmp_mem.three_filter,
             flags: (
                 self.expert_mode_copies(),
                 self.expert_hidden_settings(),
                 self.allow_raw_edits,
                 self.camera_layout(),
             ),
-            cmp_kept: self.cmp_kept.clone(),
+            cmp_kept: self.cmp_mem.cmp_kept.clone(),
             body_size_bits: body_font.size.to_bits(),
             applied_font: self.applied_font.clone(),
             files_key: self.rows_files_key(&self.search),
         };
         let (info, counts, name_w) = {
-            let cached = self.matrix_metrics_cache.borrow();
+            let cached = self.caches.matrix_metrics_cache.borrow();
             if let Some((ref k, ref info, ref counts, nw)) = *cached {
                 if *k == metrics_key {
-                    (info.clone(), counts.clone(), nw)
+                    (std::rc::Rc::clone(info), std::rc::Rc::clone(counts), nw)
                 } else {
                     drop(cached);
-                    let info: Vec<RowInfo> = rows.iter().map(|r| self.row_info(&cols, three, &r.2[0])).collect();
-                    let counts: Vec<usize> = (0..cols.len()).map(|i| info.iter().filter(|x| x.differs_at(i)).count()).collect();
+                    let info = std::rc::Rc::new(rows.iter().map(|r| self.row_info(&cols, three, &r.2[0])).collect::<Vec<_>>());
+                    let counts = std::rc::Rc::new((0..cols.len()).map(|i| info.iter().filter(|x| x.differs_at(i)).count()).collect::<Vec<_>>());
                     let nw = ui.fonts(|f| {
                         rows.iter().enumerate()
                             .filter(|&(k, r)| {
-                                let kept_k = self.cmp_kept.as_ref().is_some_and(|(t, n)| r.0 == *t && r.2[0].key == *n);
+                                let kept_k = self.cmp_mem.cmp_kept.as_ref().is_some_and(|(t, n)| r.0 == *t && r.2[0].key == *n);
                                 (diff_filter.keeps(info[k].differs) || kept_k)
-                                    && (info[k].class.is_none_or(|c| self.three_filter.keeps(c)) || kept_k)
+                                    && (info[k].class.is_none_or(|c| self.cmp_mem.three_filter.keeps(c)) || kept_k)
                             })
                             .map(|(_, r)| f.layout_no_wrap(self.compare_title(r), body_font.clone(), Color32::WHITE).size().x)
                             .fold(130.0_f32, f32::max)
                     }).min(460.0) + 2.0;
-                    *self.matrix_metrics_cache.borrow_mut() = Some((metrics_key, info.clone(), counts.clone(), nw));
+                    *self.caches.matrix_metrics_cache.borrow_mut() = Some((metrics_key, std::rc::Rc::clone(&info), std::rc::Rc::clone(&counts), nw));
                     (info, counts, nw)
                 }
             } else {
                 drop(cached);
-                let info: Vec<RowInfo> = rows.iter().map(|r| self.row_info(&cols, three, &r.2[0])).collect();
-                let counts: Vec<usize> = (0..cols.len()).map(|i| info.iter().filter(|x| x.differs_at(i)).count()).collect();
+                let info = std::rc::Rc::new(rows.iter().map(|r| self.row_info(&cols, three, &r.2[0])).collect::<Vec<_>>());
+                let counts = std::rc::Rc::new((0..cols.len()).map(|i| info.iter().filter(|x| x.differs_at(i)).count()).collect::<Vec<_>>());
                 let nw = ui.fonts(|f| {
                     rows.iter().enumerate()
                         .filter(|&(k, r)| {
-                            let kept_k = self.cmp_kept.as_ref().is_some_and(|(t, n)| r.0 == *t && r.2[0].key == *n);
+                            let kept_k = self.cmp_mem.cmp_kept.as_ref().is_some_and(|(t, n)| r.0 == *t && r.2[0].key == *n);
                             (diff_filter.keeps(info[k].differs) || kept_k)
-                                && (info[k].class.is_none_or(|c| self.three_filter.keeps(c)) || kept_k)
+                                && (info[k].class.is_none_or(|c| self.cmp_mem.three_filter.keeps(c)) || kept_k)
                         })
                         .map(|(_, r)| f.layout_no_wrap(self.compare_title(r), body_font.clone(), Color32::WHITE).size().x)
                         .fold(130.0_f32, f32::max)
                 }).min(460.0) + 2.0;
-                *self.matrix_metrics_cache.borrow_mut() = Some((metrics_key, info.clone(), counts.clone(), nw));
+                *self.caches.matrix_metrics_cache.borrow_mut() = Some((metrics_key, std::rc::Rc::clone(&info), std::rc::Rc::clone(&counts), nw));
                 (info, counts, nw)
             }
         };
         // a row changed with Compare's picker stays shown until a filter changes (`cmp_kept`)
-        let kept = |k: usize| self.cmp_kept.as_ref().is_some_and(|(t, n)| rows[k].0 == *t && rows[k].2[0].key == *n);
+        let row_subs = Self::resolve_rows_sub_sections(&rows);
+        let kept = |k: usize| self.cmp_mem.cmp_kept.as_ref().is_some_and(|(t, n)| rows[k].0 == *t && rows[k].2[0].key == *n);
         let picked: Vec<usize> = (0..rows.len())
             .filter(|&k| diff_filter.keeps(info[k].differs) || kept(k))
-            .filter(|&k| info[k].class.is_none_or(|c| self.three_filter.keeps(c)) || kept(k))
+            .filter(|&k| info[k].class.is_none_or(|c| self.cmp_mem.three_filter.keeps(c)) || kept(k))
             .collect();
         let shown: Vec<&Row> = picked.iter().map(|&k| &rows[k]).collect();
         let shown_info: Vec<&RowInfo> = picked.iter().map(|&k| &info[k]).collect();
+        let shown_subs: Vec<Option<String>> = picked.iter().map(|&k| row_subs[k].clone()).collect();
         // back from Edit (← Back to Compare): the row the setting was opened from, under the cursor and in view
-        if let Some((tab, key)) = self.compare_row_to.take() {
+        if let Some((tab, key)) = self.cmp_mem.compare_row_to.take() {
             if let Some(i) = shown.iter().position(|r| r.0 == tab && r.2[0].key == key) {
-                self.diff_cursor = Some(i);
-                self.scroll_to_row = Some(i);
+                self.cmp_mem.diff_cursor = Some(i);
+                self.cmp_mem.scroll_to_row = Some(i);
             }
         }
         // three-way summary, filter and merge buttons
         if let Some(tc) = three {
-            self.three_way_bar_ui(ui, &rows, &info, tc, editable_a, editable_b, &mut actions);
+            self.three_way_bar_ui(ui, &rows, &info, tc, (editable_a, editable_b), &mut actions);
         }
         // difference cursor: Next / Previous over the rows shown that differ from the baseline, plus 2D matrix keyboard nav
         let diff_rows: Vec<usize> = shown_info.iter().enumerate().filter(|(_, x)| x.differs).map(|(i, _)| i).collect();
         self.step_diff_cursor(shown.len(), &diff_rows);
-        self.apply_compare_nav(&shown, cols.len());
+        self.apply_compare_nav(&shown, &shown_subs, cols.len());
         let editable_cols: Vec<bool> = cols.iter().map(|c| c.editable() && self.editable_src(c.src)).collect();
-        let is_filtered = diff_filter != DiffFilter::All || !self.search.trim().is_empty() || self.compare_entry != BarKey::All || self.three_filter != ThreeFilter::All;
+        let is_filtered = diff_filter != DiffFilter::All || !self.search.trim().is_empty() || self.cmp_mem.compare_entry != BarKey::All || self.cmp_mem.three_filter != ThreeFilter::All;
         let has_copy_all = editable_cols.iter().any(|&e| e);
-        let bc_cursor = self.diff_cursor.filter(|&i| i < shown.len());
+        let bc_cursor = self.cmp_mem.diff_cursor.filter(|&i| i < shown.len());
         let bc_left = bc_cursor.and_then(|ri| self.adjacent_copy_pair(&cols, &shown[ri].2[0], true));
         let bc_right = bc_cursor.and_then(|ri| self.adjacent_copy_pair(&cols, &shown[ri].2[0], false));
-        if self.cmp_key_copy < 0 {
+        if self.cmp_mem.cmp_key_copy < 0 {
             if let (Some(ri), Some((from, to))) = (bc_cursor, bc_left) {
                 actions.extend(self.copy_row(&shown[ri].2, from, to));
             }
-        } else if self.cmp_key_copy > 0 {
+        } else if self.cmp_mem.cmp_key_copy > 0 {
             if let (Some(ri), Some((from, to))) = (bc_cursor, bc_right) {
                 actions.extend(self.copy_row(&shown[ri].2, from, to));
             }
@@ -1056,21 +1136,24 @@ impl App {
             }
             self.diff_nav_buttons_ui(ui, &diff_rows);
         });
-        if self.diff_step != 0 { ui.ctx().request_repaint(); }
+        if self.cmp_mem.diff_step != 0 { ui.ctx().request_repaint(); }
         let matrix_focused = self.focus != Focus::Tabs;
         let cursor_color = if matrix_focused { ui.visuals().strong_text_color() } else { tone::weak(ui.visuals()) };
         let head_stroke = egui::Stroke::new(1.5_f32, if matrix_focused { ui.visuals().selection.stroke.color } else { tone::weak(ui.visuals()) });
-        let soft_scroll = self.cmp_scroll_soft;
-        if let Some((t, g)) = self.scroll_to_row.and_then(|i| shown.get(i).copied()).map(|(t, g, _)| (t.clone(), g.clone())) {
-            self.unfold_scroll_target(&t, &g);
+        let soft_scroll = self.cmp_mem.cmp_scroll_soft;
+        if let Some(i) = self.cmp_mem.scroll_to_row {
+            if let Some((t, g, _)) = shown.get(i).copied() {
+                let sub = shown_subs.get(i).and_then(|s| s.as_deref());
+                self.unfold_scroll_target(t, g, sub);
+            }
         }
-        let mut scroll_to = self.scroll_to_row.take();
-        if self.cmp_nav_activate && self.cmp_head.is_none() {
-            if let Some(ri) = self.diff_cursor {
+        let mut scroll_to = self.cmp_mem.scroll_to_row.take();
+        if self.cmp_mem.cmp_nav_activate && self.cmp_mem.cmp_head.is_none() {
+            if let Some(ri) = self.cmp_mem.diff_cursor {
                 scroll_to = scroll_to.or(Some(ri));
             }
         }
-        let cursor = self.diff_cursor;
+        let cursor = self.cmp_mem.diff_cursor;
         // each tab's and group's settings shown, and how many of them differ, for the headings
         let tally = Self::build_matrix_tally(shown.iter().zip(&shown_info).map(|((t, g, _), x)| (t.as_str(), g.as_str(), x.differs)));
         // the change map's marks: every row shown, folded or not
@@ -1092,7 +1175,7 @@ impl App {
         let full_h = ui.spacing().interact_size.y.max(body_h + 4.0).max(Self::ARROW.y + 2.0);
         let group_h = full_h.max(btn_h);
         // a row's height as last drawn (at least `full_h`), for the rows off screen, which only keep their place
-        let row_h = self.matrix_row_h.get().max(full_h);
+        let row_h = self.caches.matrix_row_h.get().max(full_h);
         let mut drawn_h = 0.0_f32;
         // a setting to open in Edit (its name clicked, or Open in Edit on a value of file A), in its mode & section
         let mut open_edit: Option<(Setting, Option<String>, usize)> = None;
@@ -1106,7 +1189,7 @@ impl App {
         let gap_w = |i: usize| Self::transfer_gutter_w(editable_cols[i - 1], editable_cols[i]);
         let mut col_rects: Vec<egui::Rect> = Vec::with_capacity(cols.len());
         let mut drag_start: Option<usize> = None;
-        let active_drag = self.cmp_drag_col.filter(|&i| i < cols.len());
+        let active_drag = self.cmp_mem.cmp_drag_col.filter(|&i| i < cols.len());
         egui::ScrollArea::both().id_salt("cmp_matrix_scroll").auto_shrink([false, false]).show(ui, |ui| {
         let clip = ui.clip_rect();
         ui.scope(|ui| {
@@ -1167,19 +1250,28 @@ impl App {
                 }
             })
                 .body(|mut body| {
-                    // Pre-group shown rows once in O(N) so each group header's `Copy group` action list avoids O(G * N) scans.
+                    // Pre-group shown rows once in O(N) so each group/sub-section header's Copy action list avoids O(G * N) scans.
                     let mut by_group: std::collections::HashMap<(&str, &str), Vec<&Row>> = Default::default();
-                    for &r in &shown {
+                    let mut by_sub: std::collections::HashMap<(&str, &str, &str), Vec<&Row>> = Default::default();
+                    let mut sub_tally: std::collections::HashMap<(&str, &str, &str), (usize, usize)> = Default::default();
+                    for ((&r, x), sub_opt) in shown.iter().zip(&shown_info).zip(&shown_subs) {
                         by_group.entry((r.0.as_str(), r.1.as_str())).or_default().push(r);
+                        if let Some(sub) = sub_opt.as_deref() {
+                            by_sub.entry((r.0.as_str(), r.1.as_str(), sub)).or_default().push(r);
+                            let e = sub_tally.entry((r.0.as_str(), r.1.as_str(), sub)).or_default();
+                            e.0 += 1;
+                            e.1 += usize::from(x.differs);
+                        }
                     }
-                    // tab and group headings fold what is under them (a click opens or closes one)
+                    // tab, group and sub-section headings fold what is under them (a click opens or closes one)
                     let mut last_group = (String::new(), String::new());
-                    for (ri, ((tab, group, linked), x)) in shown.iter().zip(&shown_info).enumerate() {
+                    let mut last_sub = String::new();
+                    for (ri, (((tab, group, linked), x), sub_opt)) in shown.iter().zip(&shown_info).zip(&shown_subs).enumerate() {
                         let tab_key = (tab.clone(), String::new());
                         if *tab != last_group.0 {
-                            let closed = self.matrix_closed.contains(&tab_key);
+                            let closed = self.cmp_mem.matrix_closed.contains(&tab_key);
                             let (n, d) = tally.get(&tab_key).copied().unwrap_or_default();
-                            let on_head = self.cmp_head.as_ref() == Some(&tab_key);
+                            let on_head = self.cmp_mem.cmp_head.as_ref() == Some(&tab_key);
                             let mut head_rect: Option<egui::Rect> = None;
                             body.row(group_h, |mut tr| {
                                 tr.col(|ui| {
@@ -1191,9 +1283,9 @@ impl App {
                                             r.scroll_to_me(None);
                                         }
                                         if r.clicked() {
-                                            if closed { self.matrix_closed.remove(&tab_key); } else { self.matrix_closed.insert(tab_key.clone()); }
+                                            if closed { self.cmp_mem.matrix_closed.remove(&tab_key); } else { self.cmp_mem.matrix_closed.insert(tab_key.clone()); }
                                             self.focus = Focus::Items;
-                                            self.cmp_head = Some(tab_key.clone());
+                                            self.cmp_mem.cmp_head = Some(tab_key.clone());
                                         }
                                     });
                                 });
@@ -1213,14 +1305,15 @@ impl App {
                                 }
                             }
                             last_group = (tab.clone(), String::new());
+                            last_sub.clear();
                         }
-                        let tab_closed = self.matrix_closed.contains(&tab_key);
+                        let tab_closed = self.cmp_mem.matrix_closed.contains(&tab_key);
                         let group_key = (tab.clone(), group.clone());
                         if !tab_closed && *group != last_group.1 {
-                            let closed = self.matrix_closed.contains(&group_key);
+                            let closed = self.cmp_mem.matrix_closed.contains(&group_key);
                             let (n, d) = tally.get(&group_key).copied().unwrap_or_default();
                             let grp_rows = by_group.get(&(tab.as_str(), group.as_str())).map(Vec::as_slice).unwrap_or(&[]);
-                            let on_head = self.cmp_head.as_ref() == Some(&group_key);
+                            let on_head = self.cmp_mem.cmp_head.as_ref() == Some(&group_key);
                             let mut head_rect: Option<egui::Rect> = None;
                             body.row(group_h, |mut tr| {
                                 tr.col(|ui| {
@@ -1232,9 +1325,9 @@ impl App {
                                             r.scroll_to_me(None);
                                         }
                                         if r.clicked() {
-                                            if closed { self.matrix_closed.remove(&group_key); } else { self.matrix_closed.insert(group_key.clone()); }
+                                            if closed { self.cmp_mem.matrix_closed.remove(&group_key); } else { self.cmp_mem.matrix_closed.insert(group_key.clone()); }
                                             self.focus = Focus::Items;
-                                            self.cmp_head = Some(group_key.clone());
+                                            self.cmp_mem.cmp_head = Some(group_key.clone());
                                         }
                                     });
                                 });
@@ -1272,23 +1365,90 @@ impl App {
                                 }
                             }
                             last_group.1 = group.clone();
+                            last_sub.clear();
+                        }
+                        let group_closed = self.cmp_mem.matrix_closed.contains(&group_key);
+                        let mut sub_closed = false;
+                        if !tab_closed && !group_closed {
+                            if let Some(sub) = sub_opt.as_deref() {
+                                let sub_key = (tab.clone(), format!("{group}\0{sub}"));
+                                sub_closed = self.cmp_mem.matrix_closed.contains(&sub_key);
+                                if sub != last_sub {
+                                    let (sn, sd) = sub_tally.get(&(tab.as_str(), group.as_str(), sub)).copied().unwrap_or_default();
+                                    let sub_rows = by_sub.get(&(tab.as_str(), group.as_str(), sub)).map(Vec::as_slice).unwrap_or(&[]);
+                                    let on_head = self.cmp_mem.cmp_head.as_ref() == Some(&sub_key);
+                                    let mut head_rect: Option<egui::Rect> = None;
+                                    body.row(group_h, |mut tr| {
+                                        tr.col(|ui| {
+                                            ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), group_h), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                                let head = RichText::new(format!("      {} {sub}", if sub_closed { "⏵" } else { "⏷" })).strong().color(tab_ink(ui.visuals(), &self.schema.camera, tab));
+                                                let r = ui.add(egui::Label::new(head).sense(egui::Sense::click())).on_hover_text("Click to fold or open this section");
+                                                head_rect = Some(r.rect);
+                                                if soft_scroll && on_head {
+                                                    r.scroll_to_me(None);
+                                                }
+                                                if r.clicked() {
+                                                    if sub_closed { self.cmp_mem.matrix_closed.remove(&sub_key); } else { self.cmp_mem.matrix_closed.insert(sub_key.clone()); }
+                                                    self.focus = Focus::Items;
+                                                    self.cmp_mem.cmp_head = Some(sub_key.clone());
+                                                }
+                                            });
+                                        });
+                                        if three.is_some() { tr.col(|_| {}); }
+                                        tr.col(|ui| {
+                                            ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), group_h), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                                ui.label(RichText::new(format!("{sn} · {sd} differ")).small().color(tone::weak(ui.visuals())));
+                                                if has_copy_all && !sub_rows.is_empty() {
+                                                    ui.menu_button("Copy section ▾", |ui| {
+                                                        ui.set_min_width(220.0);
+                                                        for from in &cols {
+                                                            for (ti, to) in cols.iter().enumerate() {
+                                                                if !editable_cols[ti] || from == to {
+                                                                    continue;
+                                                                }
+                                                                let (fnm, tnm) = (self.col_name(*from), self.col_name(*to));
+                                                                if ui.button(format!("{fnm} → {tnm}")).clicked() {
+                                                                    let copied = self.copy_group_rows(sub_rows, *from, *to, &mut actions);
+                                                                    self.status = format!("{copied} row(s) in {sub} copied from {fnm} into {tnm}");
+                                                                    ui.close_menu();
+                                                                }
+                                                            }
+                                                        }
+                                                    }).response.on_hover_text(format!("Copy all shown rows in {sub} from one column to another"));
+                                                }
+                                            });
+                                        });
+                                        for _ in 0..ncols.saturating_sub(2 + usize::from(three.is_some())) { tr.col(|_| {}); }
+                                    });
+                                    if on_head {
+                                        if let Some(hr) = head_rect {
+                                            let ui = body.ui_mut();
+                                            let row = egui::Rect::from_min_max(egui::pos2(hr.left() - 4.0, hr.top() - 2.0), egui::pos2(ui.max_rect().right(), hr.bottom() + 2.0));
+                                            ui.painter().rect_stroke(row, 3.0, head_stroke, egui::StrokeKind::Outside);
+                                        }
+                                    }
+                                    last_sub = sub.to_string();
+                                }
+                            } else {
+                                last_sub.clear();
+                            }
                         }
                         let s = &linked[0];
                         // a folded row is not drawn; its mark stays, so the change map and the difference cursor still count it
-                        if tab_closed || self.matrix_closed.contains(&group_key) {
+                        if tab_closed || group_closed || sub_closed {
                             continue;
                         }
                         // a row off screen only keeps its place (its height as last drawn), unless scrolled to or holding the active picker
                         let top = body.ui_mut().cursor().top();
                         let on_screen = top <= clip.bottom() + row_h && top + row_h >= clip.top() - row_h;
-                        let row_has_picker = self.cmp_picker_id.get().is_some_and(|pid| {
+                        let row_has_picker = self.cmp_mem.cmp_picker_id.get().is_some_and(|pid| {
                             cursor == Some(ri) || cols.iter().any(|c| Self::picker_id(self.col_record(&cols, *c, s), *c) == pid)
                         });
                         if !on_screen && scroll_to != Some(ri) && !row_has_picker {
                             body.row(row_h, |mut tr| { for _ in 0..ncols { tr.col(|_| {}); } });
                             continue;
                         }
-                        let on_cursor = cursor == Some(ri) && self.cmp_head.is_none();
+                        let on_cursor = cursor == Some(ri) && self.cmp_mem.cmp_head.is_none();
                         let title = self.compare_title(shown[ri]);
                         let mode_chip = (!any_mode).then(|| self.compare_mode_label(s, cmp_menu.as_deref())).flatten();
                         let name = if on_cursor { RichText::new(title).strong().color(cursor_color) } else { RichText::new(title) };
@@ -1350,10 +1510,12 @@ impl App {
                                     let (v, stored, edited) = (x.vals[i], x.stored[i], x.edited[i]);
                                     let cell_s_owned = self.col_record(&cols, *c, s).clone();
                                     let cell_s = &cell_s_owned;
-                                    let cell_linked: Vec<Setting> = if any_mode {
-                                        linked.iter().map(|l| self.col_record(&cols, *c, l).clone()).collect()
+                                    let cell_linked_owned: Vec<Setting>;
+                                    let cell_linked: &[Setting] = if any_mode {
+                                        cell_linked_owned = linked.iter().map(|l| self.col_record(&cols, *c, l).clone()).collect();
+                                        &cell_linked_owned
                                     } else {
-                                        linked.to_vec()
+                                        linked
                                     };
                                     let frac = self.combined_fraction(s);
                                     let shown_text = self.format_compare_cell(&cols, *c, cell_s, v, stored, frac.as_ref());
@@ -1364,11 +1526,11 @@ impl App {
                                     let r = Self::value_cell_w(ui, text, differs_here, edited, Some(w)).interact(egui::Sense::click());
                                     if r.clicked() {
                                         self.focus = Focus::Items;
-                                        self.cmp_head = None;
-                                        self.diff_cursor = Some(ri);
-                                        self.cmp_col = i;
+                                        self.cmp_mem.cmp_head = None;
+                                        self.cmp_mem.diff_cursor = Some(ri);
+                                        self.cmp_mem.cmp_col = i;
                                     }
-                                    if on_cursor && i == self.cmp_col {
+                                    if on_cursor && i == self.cmp_mem.cmp_col {
                                         let cell_stroke = if matrix_focused {
                                             egui::Stroke::new(2.0_f32, ui.visuals().selection.stroke.color)
                                         } else {
@@ -1378,73 +1540,83 @@ impl App {
                                     }
                                     drawn_h = drawn_h.max(r.rect.height());
                                     if !stored {
-                                        if on_cursor && i == self.cmp_col && self.cmp_nav_activate {
-                                            self.cmp_nav_activate = false;
+                                        if on_cursor && i == self.cmp_mem.cmp_col && self.cmp_mem.cmp_nav_activate {
+                                            self.cmp_mem.cmp_nav_activate = false;
                                             self.status = self.readonly_cell_why(*c, cell_s, false);
                                         }
-                                        if let Some(m) = self.col_mode_name(*c) {
-                                            r.on_hover_text(format!("Not kept in {m} / {}", self.schema.camera.target_name(c.section)));
+                                        if r.hovered() {
+                                            if let Some(m) = self.col_mode_name(*c) {
+                                                r.on_hover_text(format!("Not kept in {m} / {}", self.schema.camera.target_name(c.section)));
+                                            }
                                         }
                                         return;
                                     }
-                                    let other_sys = if self.video_systems_note().is_some() {
-                                        v.and_then(|vv| self.set_for(c.src)?.video_system()?.1.as_deref().and_then(|sys| cell_s.other_system(vv, Some(sys))))
-                                    } else {
-                                        None
-                                    };
-                                    let r = if let Some(osys) = other_sys {
-                                        r.on_hover_text(format!("This value is offered under {osys}, not this file's video system"))
-                                    } else {
-                                        r
-                                    };
-                                    // a number with no name yet says why on hover
-                                    let r = match self.unnamed_why(cell_s, v) { Some(why) => r.on_hover_text(why), None => r };
-                                    // an edit says what it was on hover, as Edit's row does
-                                    let r = if edited { r.on_hover_text(format!("was {}", self.col_was(*c, cell_s))) } else { r };
-                                    let shared_cols: Vec<String> = if any_mode {
-                                        cols.iter().enumerate()
-                                            .filter(|&(j, oc)| j != i && self.col_present(&cols, *oc, s) && self.same_storage(&cols, *c, *oc, s))
-                                            .map(|(_, oc)| self.col_name(*oc))
-                                            .collect()
-                                    } else {
-                                        Vec::new()
-                                    };
-                                    let r = if !shared_cols.is_empty() {
-                                        r.on_hover_text(format!("Uses the same camera record as {}", shared_cols.join(", ")))
-                                    } else {
-                                        r
-                                    };
-                                    // a value of file A that is view only outside Expert mode says why it takes none (`locked_why`), and
-                                    // one the camera keeps in more than one record what changing it changes (`copy_note`)
-                                    let r = match self.locked_why_for(c.src, cell_s, c.section).filter(|_| c.editable()) { Some((why, _)) => r.on_hover_text(why), None => r };
-                                    // one of My Menu's places says where it is changed instead (`place_why`)
-                                    let r = match self.compare_why(cell_s).filter(|_| c.editable()) { Some(why) => r.on_hover_text(why), None => r };
-                                    // a fraction's part says it goes with its other part (`fraction_words`)
-                                    let r = match self.fraction_words(cell_s).filter(|_| c.editable()) { Some(why) => r.on_hover_text(why), None => r };
-                                    // the other menus named as Compare binds their rows (`Bind::Menu`)
-                                    let r = match self.copy_note_bound_for(c.src, cell_s, c.section, &Bind::Menu).filter(|_| c.editable()) { Some((note, _)) => r.on_hover_text(note), None => r };
-                                    // a value of file A that can change opens Compare's picker on a click (or the menu's "Change…",
-                                    // the frame after its menu closes)
                                     let col_editable = c.editable() && self.editable_src(c.src);
-                                    let changeable = self.cell_editable(*c, &cell_linked);
+                                    let changeable = self.cell_editable(*c, cell_linked);
                                     let pick_id = Self::picker_id(cell_s, *c);
-                                    let r = if changeable { r.on_hover_text("Click to change this value").on_hover_cursor(egui::CursorIcon::PointingHand) } else { r };
+                                    let mut r = if changeable { r.on_hover_cursor(egui::CursorIcon::PointingHand) } else { r };
+                                    if r.hovered() {
+                                        let mut hover_parts: Vec<String> = Vec::new();
+                                        let other_sys = if self.video_systems_note().is_some() {
+                                            v.and_then(|vv| self.set_for(c.src)?.video_system()?.1.as_deref().and_then(|sys| cell_s.other_system(vv, Some(sys))))
+                                        } else {
+                                            None
+                                        };
+                                        if let Some(osys) = other_sys {
+                                            hover_parts.push(format!("This value is offered under {osys}, not this file's video system"));
+                                        }
+                                        if let Some(why) = self.unnamed_why(cell_s, v) {
+                                            hover_parts.push(why);
+                                        }
+                                        if edited {
+                                            hover_parts.push(format!("was {}", self.col_was(*c, cell_s)));
+                                        }
+                                        if any_mode {
+                                            let shared_cols: Vec<String> = cols.iter().enumerate()
+                                                .filter(|&(j, oc)| j != i && self.col_present(&cols, *oc, s) && self.same_storage(&cols, *c, *oc, s))
+                                                .map(|(_, oc)| self.col_name(*oc))
+                                                .collect();
+                                            if !shared_cols.is_empty() {
+                                                hover_parts.push(format!("Uses the same camera record as {}", shared_cols.join(", ")));
+                                            }
+                                        }
+                                        if c.editable() {
+                                            if let Some((why, _)) = self.locked_why_for(c.src, cell_s, c.section) {
+                                                hover_parts.push(why);
+                                            }
+                                            if let Some(why) = self.compare_why(cell_s) {
+                                                hover_parts.push(why);
+                                            }
+                                            if let Some(why) = self.fraction_words(cell_s) {
+                                                hover_parts.push(why);
+                                            }
+                                            if let Some((note, _)) = self.copy_note_bound_for(c.src, cell_s, c.section, &Bind::Menu) {
+                                                hover_parts.push(note);
+                                            }
+                                        }
+                                        if changeable {
+                                            hover_parts.push("Click to change this value".into());
+                                        }
+                                        if !hover_parts.is_empty() {
+                                            r = r.on_hover_text(hover_parts.join("\n"));
+                                        }
+                                    }
                                     let pending = changeable && ui.data_mut(|d| d.remove_temp::<bool>(pick_id.with("pending"))).is_some();
-                                    let key_open = on_cursor && i == self.cmp_col && self.cmp_nav_activate;
+                                    let key_open = on_cursor && i == self.cmp_mem.cmp_col && self.cmp_mem.cmp_nav_activate;
                                     if key_open {
-                                        self.cmp_nav_activate = false;
+                                        self.cmp_mem.cmp_nav_activate = false;
                                     }
                                     if changeable && (r.clicked() || pending || key_open) {
                                         Self::open_compare_picker(ui, pick_id, r.clicked());
-                                        self.cmp_picker_id.set(Some(pick_id));
-                                        self.detail_cursor.set(None);
-                                        self.detail_scroll_cursor.set(true);
+                                        self.cmp_mem.cmp_picker_id.set(Some(pick_id));
+                                        self.detail_nav.detail_cursor.set(None);
+                                        self.detail_nav.detail_scroll_cursor.set(true);
                                         ui.data_mut(|d| d.insert_temp(pick_id.with("focus_input"), true));
                                     } else if key_open && !changeable {
                                         self.status = self.readonly_cell_why(*c, cell_s, stored);
                                     }
-                                    if changeable && self.compare_picker(ui, pick_id, &r, *c, &cell_linked, &mut actions) {
-                                        self.cmp_kept = Some((tab.clone(), s.key.clone()));
+                                    if changeable && self.compare_picker(ui, pick_id, &r, *c, cell_linked, &mut actions) {
+                                        self.cmp_mem.cmp_kept = Some((tab.clone(), s.key.clone()));
                                     }
                                     let targets = self.copy_targets(*c, s);
                                     let can_copy = !targets.is_empty();
@@ -1487,14 +1659,14 @@ impl App {
                                             ui.close_menu();
                                         }
                                         if edited {
-                                            let (words, acts) = self.cell_revert_for(&cell_linked, *c);
+                                            let (words, acts) = self.cell_revert_for(cell_linked, *c);
                                             if ui.button(words).clicked() {
                                                 actions.extend(acts);
                                                 ui.close_menu();
                                             }
                                         }
                                         if col_editable {
-                                            if let Some((words, fix)) = self.put_back_choice_for(&cell_linked, *c) {
+                                            if let Some((words, fix)) = self.put_back_choice_for(cell_linked, *c) {
                                                 if ui.button(words).clicked() { actions.extend(fix); ui.close_menu(); }
                                             }
                                         }
@@ -1527,12 +1699,12 @@ impl App {
         });
         });
         if let Some(i) = drag_start {
-            self.cmp_drag_col = Some(i);
+            self.cmp_mem.cmp_drag_col = Some(i);
         }
         if ui.input(|inp| inp.key_pressed(egui::Key::Escape)) {
-            self.cmp_drag_col = None;
+            self.cmp_mem.cmp_drag_col = None;
         }
-        if let Some(from) = self.cmp_drag_col {
+        if let Some(from) = self.cmp_mem.cmp_drag_col {
             if from < cols.len() && col_rects.len() == cols.len() {
                 let ctx = ui.ctx().clone();
                 let pos = ctx.pointer_interact_pos().or_else(|| ctx.pointer_latest_pos());
@@ -1564,22 +1736,22 @@ impl App {
                     if target != from {
                         self.move_col(from, target);
                     }
-                    self.cmp_drag_col = None;
+                    self.cmp_mem.cmp_drag_col = None;
                 }
             } else {
-                self.cmp_drag_col = None;
+                self.cmp_mem.cmp_drag_col = None;
             }
         }
-        if drawn_h > 0.0 { self.matrix_row_h.set(drawn_h); }
-        self.mm_rows = marks;
-        self.mm_visible = visible;
+        if drawn_h > 0.0 { self.caches.matrix_row_h.set(drawn_h); }
+        self.cmp_mem.mm_rows = marks;
+        self.cmp_mem.mm_visible = visible;
         if let Some((s, mode_opt, section)) = open_edit {
-            let ret_tab = self.diff_cursor.and_then(|i| shown.get(i)).map(|r| r.0.clone());
+            let ret_tab = self.cmp_mem.diff_cursor.and_then(|i| shown.get(i)).map(|r| r.0.clone());
             if let Some(m) = mode_opt {
                 self.set_menu(&m);
             }
             self.open_in_edit_from_compare(&s, section);
-            if let (Some(t), Some(fc)) = (ret_tab, self.from_compare.as_mut()) {
+            if let (Some(t), Some(fc)) = (ret_tab, self.cmp_mem.from_compare.as_mut()) {
                 fc.row.0 = t;
             }
         }
@@ -1616,15 +1788,19 @@ impl App {
         let n = actions.len();
         let (cur, orig) = (doc.value(section, s.slot()), doc.original_value(section, s.slot()));
         if ui.memory(|m| m.is_popup_open(id)) {
-            self.cmp_picker_id.set(Some(id));
-        } else if self.cmp_picker_id.get() == Some(id) {
-            self.cmp_picker_id.set(None);
+            self.cmp_mem.cmp_picker_id.set(Some(id));
+        } else if self.cmp_mem.cmp_picker_id.get() == Some(id) {
+            self.cmp_mem.cmp_picker_id.set(None);
         }
         let mut close = false;
         egui::popup_below_widget(ui, id, cell, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
             let want_focus = ui.data_mut(|d| d.remove_temp::<bool>(id.with("focus_input"))).is_some();
-            ui.set_min_width(240.0);
-            ui.set_max_width(420.0);
+            let is_cat = s.text.is_none()
+                && self.edit_range_for(c.src, section, s).is_none()
+                && s.values.len() >= 2
+                && self.has_categorized_picker(c.src, section, s, cur);
+            ui.set_min_width(if is_cat { 480.0 } else { 240.0 });
+            ui.set_max_width(if is_cat { 580.0 } else { 420.0 });
             ui.label(RichText::new(&s.name).strong());
             ui.label(RichText::new(format!("{} · {}", c.src.letter(), self.schema.camera.target_name(section))).small().color(tone::weak(ui.visuals())));
             self.unnamed_line(ui, s, cur);
@@ -1677,8 +1853,8 @@ impl App {
                 let key = id.with("num");
                 let mut v = ui.data(|d| d.get_temp::<(Option<i64>, i64)>(key)).filter(|(over, _)| *over == cur).map_or(now, |(_, v)| v);
                 if !typing(ui.ctx()) {
-                    let d = self.detail_key_step.replace(0);
-                    let dx = self.cmp_picker_x_step.replace(0);
+                    let d = self.detail_nav.detail_key_step.replace(0);
+                    let dx = self.cmp_mem.cmp_picker_x_step.replace(0);
                     let delta = (-d) + dx;
                     if delta != 0 {
                         let next = (v as i128).saturating_add((delta as i128) * (step as i128));
@@ -1703,7 +1879,7 @@ impl App {
                         apply = ui.button("OK").clicked() || (resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
                     });
                 });
-                if !typing(ui.ctx()) && self.detail_key_activate.replace(false) {
+                if !typing(ui.ctx()) && self.detail_nav.detail_key_activate.replace(false) {
                     apply = true;
                 }
                 ui.label(RichText::new(range_words(s, lo, hi, step)).small().color(tone::weak(ui.visuals())));
@@ -1721,14 +1897,23 @@ impl App {
                     ui.label(RichText::new(super::detail::hidden_words(hidden)).small().color(tone::weak(ui.visuals())));
                 }
                 self.not_offered_ui(ui, s);
-                egui::ScrollArea::vertical().id_salt(id.with("list")).max_height(360.0).show(ui, |ui| {
-                    if let Some((v, last)) = self.option_choice_ui_for(ui, c.src, section, s, (cur, orig), true, false) {
+                if is_cat {
+                    if let Some((v, last)) = self.option_choice_ui_for(ui, c.src, section, s, crate::pages::detail::ChoiceOpts { cur, orig, can_edit: true, weak: false }) {
                         if Some(v) != cur {
                             actions.push(wrap(Action::Set(section, s.slot(), v)));
                         }
                         close = last;
                     }
-                });
+                } else {
+                    egui::ScrollArea::vertical().id_salt(id.with("list")).max_height(360.0).show(ui, |ui| {
+                        if let Some((v, last)) = self.option_choice_ui_for(ui, c.src, section, s, crate::pages::detail::ChoiceOpts { cur, orig, can_edit: true, weak: false }) {
+                            if Some(v) != cur {
+                                actions.push(wrap(Action::Set(section, s.slot(), v)));
+                            }
+                            close = last;
+                        }
+                    });
+                }
             }
             if changed {
                 ui.separator();
@@ -1749,8 +1934,8 @@ impl App {
         });
         if close {
             ui.memory_mut(|m| m.close_popup());
-            self.cmp_picker_id.set(None);
-            self.detail_cursor.set(None);
+            self.cmp_mem.cmp_picker_id.set(None);
+            self.detail_nav.detail_cursor.set(None);
         }
         actions.len() > n
     }
@@ -2063,7 +2248,7 @@ pub(crate) mod screen_reader_tests {
         app.open_sample_now();
         app.prefs.camera_ip = "192.168.1.20".into();
         app.prefs.camera_mac = "AA:BB:CC:DD:EE:FF".into();
-        app.net_user = "someone@example.com".into();
+        app.link_ui.net_user = "someone@example.com".into();
         let d = app.about_details();
         let lines: Vec<&str> = d.lines().collect();
         assert_eq!(lines.len(), 4, "{d}");
@@ -2105,7 +2290,7 @@ pub(crate) mod screen_reader_tests {
         app.open_sample_now();
         app.mode = Mode::Compare;
         app.cols = vec![Col::a(0), Col::a(1)];
-        app.matrix_only_diff = false;
+        app.cmp_mem.matrix_only_diff = false;
         let rows = app.matrix_rows();
         let at = rows.iter().position(|r| r.2[0].in_sets && app.schema.camera.families.iter().all(|f| f.prefix.is_empty() || !r.1.starts_with(&f.prefix))).unwrap();
         let s = rows[at].2[0].clone();
@@ -2118,19 +2303,19 @@ pub(crate) mod screen_reader_tests {
         assert_eq!((app.group.as_deref(), app.item.as_deref()), (Some(s.group.as_str()), Some(s.name.as_str())));
         let said = spoken(&mut app);
         assert!(has(&said, Role::Button, "← Back to Compare"), "{said:?}");
-        assert!(app.from_compare.is_some() && app.item.as_deref() == Some(s.name.as_str()), "Edit kept the setting it was given");
+        assert!(app.cmp_mem.from_compare.is_some() && app.item.as_deref() == Some(s.name.as_str()), "Edit kept the setting it was given");
         // back: Compare, with the row under the cursor
         app.back_to_compare();
         let _ = spoken(&mut app);
-        assert!(app.mode == Mode::Compare && app.from_compare.is_none() && app.compare_row_to.is_none());
-        assert_eq!(app.diff_cursor, Some(at));
+        assert!(app.mode == Mode::Compare && app.cmp_mem.from_compare.is_none() && app.cmp_mem.compare_row_to.is_none());
+        assert_eq!(app.cmp_mem.diff_cursor, Some(at));
         // gone once the person goes elsewhere on their own, and not back when they return
         app.open_in_edit_from_compare(&s, 0);
         let other = rows.iter().find(|r| r.0 == s.tab && r.1 == s.group && r.2[0].name != s.name).map(|r| r.2[0].name.clone());
         if let Some(other) = other {
             app.item = Some(other);
             let _ = spoken(&mut app);
-            assert!(app.from_compare.is_none());
+            assert!(app.cmp_mem.from_compare.is_none());
             app.item = Some(s.name.clone());
             let said = spoken(&mut app);
             assert!(!has(&said, Role::Button, "← Back to Compare"));
@@ -2147,7 +2332,7 @@ pub(crate) mod screen_reader_tests {
             app.open_in_edit_from_compare(&m, 0);
             assert_eq!(app.group.as_deref(), Some(f.as_str()));
             let _ = spoken(&mut app);
-            assert!(app.from_compare.is_some() && app.group.as_deref() == Some(f.as_str()), "Edit shows the family's table");
+            assert!(app.cmp_mem.from_compare.is_some() && app.group.as_deref() == Some(f.as_str()), "Edit shows the family's table");
         }
     }
 
@@ -2164,7 +2349,7 @@ pub(crate) mod screen_reader_tests {
         app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
         app.mode = Mode::Compare;
         app.cols = vec![Col::a(0), Col::b(0)];
-        app.matrix_only_diff = false;
+        app.cmp_mem.matrix_only_diff = false;
         let rows = app.matrix_rows();
         // a row of named values with no option tree, among the first on screen, kept in several records when one is
         let fits = |r: &&(String, String, Vec<Setting>)| {
@@ -2206,28 +2391,28 @@ pub(crate) mod screen_reader_tests {
         assert!(app.row_info(&app.cols.clone(), None, &s).edited[0], "marked as an edit");
         assert_eq!(app.col_value(Col::b(0), &s), was, "file B unchanged");
         assert!(!ctx.memory(|m| m.is_popup_open(id)), "a final choice closes the picker");
-        assert_eq!(app.cmp_kept, Some((tab.clone(), s.key.clone())));
+        assert_eq!(app.cmp_mem.cmp_kept, Some((tab.clone(), s.key.clone())));
         // undone and redone as any edit
         app.undo();
         assert_eq!(app.doc.as_ref().unwrap().value(0, s.slot()), was);
         app.redo();
         assert_eq!(app.doc.as_ref().unwrap().value(0, s.slot()), Some(other));
         // only the rows that differ: this one, then still this one once Revert in the picker puts it back
-        app.matrix_only_diff = true;
+        app.cmp_mem.matrix_only_diff = true;
         let _ = run(&mut app, vec![]);
-        assert_eq!(app.mm_rows.len(), 1);
+        assert_eq!(app.cmp_mem.mm_rows.len(), 1);
         ctx.memory_mut(|m| m.open_popup(id));
         let said = run(&mut app, vec![]);
         let _ = run(&mut app, click(&said, "Revert"));
         let _ = run(&mut app, vec![]);
         assert!(linked.iter().all(|l| { let d = app.doc.as_ref().unwrap(); d.value(0, l.slot()) == d.original_value(0, l.slot()) }), "reverted");
-        assert_eq!(app.mm_rows.len(), 1, "the row changed in Compare stays where it was");
-        app.cmp_kept = None;
+        assert_eq!(app.cmp_mem.mm_rows.len(), 1, "the row changed in Compare stays where it was");
+        app.cmp_mem.cmp_kept = None;
         let _ = run(&mut app, vec![]);
-        assert!(app.mm_rows.is_empty(), "it was kept for that");
+        assert!(app.cmp_mem.mm_rows.is_empty(), "it was kept for that");
         // a column of file B draws the picker and changes file B in place; a view-only file B never does
         app.cols = vec![Col::b(0), Col::a(1)];
-        app.matrix_only_diff = false;
+        app.cmp_mem.matrix_only_diff = false;
         let id_b = App::picker_id(&s, Col::b(0));
         let _ = run(&mut app, vec![]);
         ctx.memory_mut(|m| m.open_popup(id_b));

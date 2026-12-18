@@ -72,6 +72,8 @@ class ClassList {
   toggle(k, on) { const s = this.set; const want = on === undefined ? !s.has(k) : !!on; if (want) s.add(k); else s.delete(k); this.write(s); return want; }
 }
 
+let activeDoc = null;
+let activeBody = null;
 class Element {
   constructor(tag) {
     this.tagName = String(tag).toUpperCase();
@@ -165,8 +167,27 @@ class Element {
   // the same button that was not prevented (`spaceDown`)
   dispatchEvent(ev) {
     ev.target ||= this;
-    const e = { currentTarget: this, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {}, ...ev };
-    for (const f of this.listeners[ev.type] || []) f.call(this, e);
+    let stopped = false;
+    const e = {
+      currentTarget: this,
+      defaultPrevented: false,
+      preventDefault() { this.defaultPrevented = true; },
+      stopPropagation() { stopped = true; },
+      ...ev,
+    };
+    const origStop = ev.stopPropagation;
+    if (origStop) {
+      e.stopPropagation = () => { stopped = true; origStop.call(ev); };
+    }
+    const bubbles = ev.bubbles !== false && ev.type !== "focus" && ev.type !== "blur";
+    let cur = this;
+    while (cur) {
+      e.currentTarget = cur;
+      for (const f of cur.listeners[ev.type] || []) f.call(cur, e);
+      if (stopped || !bubbles) break;
+      cur = cur.parentNode;
+      if (cur && !(cur instanceof Element)) break;
+    }
     if (this.tagName === "BUTTON" && ev.key === " " && (ev.type === "keydown" || ev.type === "keyup")) {
       const armed = this.spaceDown;
       this.spaceDown = ev.type === "keydown" && !e.defaultPrevented;
@@ -178,11 +199,11 @@ class Element {
   // as a browser's: focus fires focus on the element, then focusin (the page tells from it how the focus was reached),
   // and blur gives it to the body
   focus() {
-    doc.activeElement = this;
+    if (activeDoc) activeDoc.activeElement = this;
     this.dispatchEvent({ type: "focus" });
-    for (const f of doc.listeners.focusin || []) f({ type: "focusin", target: this });
+    for (const f of (activeDoc && activeDoc.listeners.focusin) || []) f({ type: "focusin", target: this });
   }
-  blur() { if (doc.activeElement === this) doc.activeElement = body; }
+  blur() { if (activeDoc && activeDoc.activeElement === this) activeDoc.activeElement = activeBody; }
   select() {}
   scrollIntoView() { this.scrolledTo = true; }
   getBoundingClientRect() { return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; }
@@ -197,88 +218,162 @@ class Element {
   close() { this.open = false; }
 }
 
-/** The document: the page's elements by id are made on first ask and kept, so a test can look at what was drawn. */
-const byId = new Map();
-const pageTags = new Map();
-const root = new Element("html");
-const body = new Element("body");
-root.append(body);
-const doc = {
-  documentElement: root,
-  body,
-  activeElement: null,
-  hidden: false,
-  listeners: {},
-  // of the tag index.html gives it (a button is a BUTTON, a list a SELECT), a DIV for an id the page does not have
-  getElementById(id) {
-    if (!byId.has(id)) { const e = new Element(pageTags.get(id) || "div"); e.id = id; body.append(e); byId.set(id, e); }
-    return byId.get(id);
-  },
-  createElement: (t) => new Element(t),
-  createElementNS: (_, t) => new Element(t),
-  createTextNode: (s) => new Text(s),
-  createDocumentFragment: () => new Element("#fragment"),
-  querySelectorAll: (sel) => root.querySelectorAll(sel),
-  querySelector: (sel) => root.querySelector(sel),
-  contains: (n) => root.contains(n),
-  addEventListener(t, f) { (this.listeners[t] ||= []).push(f); },
-  removeEventListener() {},
-};
-
-const kept = new Map();
-const fetches = [];
-const sandbox = {
-  console,
-  document: doc,
-  localStorage: {
-    get length() { return kept.size; },
-    key: (i) => Array.from(kept.keys())[i] ?? null,
-    getItem: (k) => (kept.has(k) ? kept.get(k) : null),
-    setItem: (k, v) => kept.set(k, String(v)),
-    removeItem: (k) => kept.delete(k),
-  },
-  location: { hash: "", pathname: "/", search: "", origin: "http://localhost", href: "http://localhost/", reload() {} },
-  history: { replaceState() {} },
-  navigator: { userAgent: "node", clipboard: { writeText: async () => {} } },
-  matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
-  getComputedStyle: () => ({ display: "block", getPropertyValue: () => "" }),
-  requestAnimationFrame: (f) => setTimeout(f, 0),
-  ResizeObserver: class { observe() {} disconnect() {} },
-  MutationObserver: class { observe() {} disconnect() {} },
-  IntersectionObserver: class { observe() {} disconnect() {} },
-  CSS: { escape: (s) => String(s).replace(/["\\]/g, "\\$&") },
-  innerWidth: 1280,
-  innerHeight: 800,
-  setTimeout, clearTimeout, setInterval, clearInterval,
-  URL, URLSearchParams, Blob: globalThis.Blob || class {}, FormData: class { append() {} }, TextEncoder, TextDecoder,
-  atob: globalThis.atob || ((s) => Buffer.from(String(s), "base64").toString("binary")),
-  btoa: globalThis.btoa || ((s) => Buffer.from(String(s), "binary").toString("base64")),
-  sessionStorage: {
-    getItem: (k) => (kept.has(`__ss_${k}`) ? kept.get(`__ss_${k}`) : null),
-    setItem: (k, v) => kept.set(`__ss_${k}`, String(v)),
-    removeItem: (k) => kept.delete(`__ss_${k}`),
-  },
-  DecompressionStream: globalThis.DecompressionStream, CompressionStream: globalThis.CompressionStream, Response: globalThis.Response,
-  // the editor answers nothing: a test that needs an answer puts its own fetch in place
-  fetch: (url, init) => { fetches.push([String(url), init]); return new Promise(() => {}); },
-  __fetches: fetches,
-  __Element: Element,
-  addEventListener() {},
-  removeEventListener() {},
-};
-sandbox.window = sandbox;
-sandbox.self = sandbox;
-vm.createContext(sandbox);
-
-const args = process.argv.slice(2);
-const test = args.pop();
-const apps = args;
 const path = require("path");
-// the tag of each element of index.html (beside the script, or its parent), by id
-const firstDir = path.dirname(apps[0]);
-const pageFile = [path.join(firstDir, "index.html"), path.join(path.dirname(firstDir), "index.html")].find((p) => fs.existsSync(p));
-for (const m of (pageFile ? fs.readFileSync(pageFile, "utf8") : "").matchAll(/<([a-zA-Z][\w-]*)\b[^>]*?\sid="([^"]+)"/g)) pageTags.set(m[2], m[1]);
-for (const app of apps) vm.runInContext(fs.readFileSync(app, "utf8"), sandbox, { filename: app });
-const done = vm.runInContext(fs.readFileSync(test, "utf8"), sandbox, { filename: test });
-// a test that awaits returns its promise; the process ends when it settles, whatever timers the page left
-Promise.resolve(done).then(() => process.exit(0), (e) => { console.error(e && e.stack || e); process.exit(1); });
+const readline = require("readline");
+
+/** Build a fresh DOM + sandbox context for one test run, tracking timers so worker mode clears them on teardown. */
+function makeSandbox(pageTags, outChunks, errChunks) {
+  class ScopedElement extends Element {}
+  const byId = new Map();
+  const root = new ScopedElement("html");
+  const body = new ScopedElement("body");
+  root.append(body);
+  const doc = {
+    documentElement: root,
+    body,
+    activeElement: null,
+    hidden: false,
+    listeners: {},
+    // of the tag index.html gives it (a button is a BUTTON, a list a SELECT), a DIV for an id the page does not have
+    getElementById(id) {
+      if (!byId.has(id)) { const e = new ScopedElement(pageTags.get(id) || "div"); e.id = id; body.append(e); byId.set(id, e); }
+      return byId.get(id);
+    },
+    createElement: (t) => new ScopedElement(t),
+    createElementNS: (_, t) => new ScopedElement(t),
+    createTextNode: (s) => new Text(s),
+    createDocumentFragment: () => new ScopedElement("#fragment"),
+    querySelectorAll: (sel) => root.querySelectorAll(sel),
+    querySelector: (sel) => root.querySelector(sel),
+    contains: (n) => root.contains(n),
+    addEventListener(t, f) { (this.listeners[t] ||= []).push(f); },
+    removeEventListener() {},
+  };
+  activeDoc = doc;
+  activeBody = body;
+
+  const kept = new Map();
+  const fetches = [];
+  const timeouts = new Set();
+  const intervals = new Set();
+  const trackedSetTimeout = (fn, ms, ...rest) => {
+    const h = setTimeout((...a) => { timeouts.delete(h); fn(...a); }, ms, ...rest);
+    timeouts.add(h);
+    return h;
+  };
+  const trackedClearTimeout = (h) => { timeouts.delete(h); clearTimeout(h); };
+  const trackedSetInterval = (fn, ms, ...rest) => {
+    const h = setInterval(fn, ms, ...rest);
+    intervals.add(h);
+    return h;
+  };
+  const trackedClearInterval = (h) => { intervals.delete(h); clearInterval(h); };
+  const cleanup = () => {
+    for (const h of timeouts) clearTimeout(h);
+    for (const h of intervals) clearInterval(h);
+    timeouts.clear();
+    intervals.clear();
+  };
+  const fmt = (a) => a.map((x) => (typeof x === "string" ? x : String(x))).join(" ");
+  const con = outChunks
+    ? {
+        ...console,
+        log: (...a) => outChunks.push(fmt(a) + "\n"),
+        error: (...a) => errChunks.push(fmt(a) + "\n"),
+        warn: (...a) => errChunks.push(fmt(a) + "\n"),
+      }
+    : console;
+  const sandbox = {
+    console: con,
+    document: doc,
+    localStorage: {
+      get length() { return kept.size; },
+      key: (i) => Array.from(kept.keys())[i] ?? null,
+      getItem: (k) => (kept.has(k) ? kept.get(k) : null),
+      setItem: (k, v) => kept.set(k, String(v)),
+      removeItem: (k) => kept.delete(k),
+    },
+    location: { hash: "", pathname: "/", search: "", origin: "http://localhost", href: "http://localhost/", reload() {} },
+    history: { replaceState() {} },
+    navigator: { userAgent: "node", clipboard: { writeText: async () => {} } },
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    getComputedStyle: () => ({ display: "block", getPropertyValue: () => "" }),
+    requestAnimationFrame: (f) => trackedSetTimeout(f, 0),
+    ResizeObserver: class { observe() {} disconnect() {} },
+    MutationObserver: class { observe() {} disconnect() {} },
+    IntersectionObserver: class { observe() {} disconnect() {} },
+    CSS: { escape: (s) => String(s).replace(/["\\]/g, "\\$&") },
+    innerWidth: 1280,
+    innerHeight: 800,
+    setTimeout: trackedSetTimeout,
+    clearTimeout: trackedClearTimeout,
+    setInterval: trackedSetInterval,
+    clearInterval: trackedClearInterval,
+    URL, URLSearchParams, Blob: globalThis.Blob || class {}, FormData: class { append() {} }, TextEncoder, TextDecoder,
+    atob: globalThis.atob || ((s) => Buffer.from(String(s), "base64").toString("binary")),
+    btoa: globalThis.btoa || ((s) => Buffer.from(String(s), "binary").toString("base64")),
+    sessionStorage: {
+      getItem: (k) => (kept.has(`__ss_${k}`) ? kept.get(`__ss_${k}`) : null),
+      setItem: (k, v) => kept.set(`__ss_${k}`, String(v)),
+      removeItem: (k) => kept.delete(`__ss_${k}`),
+    },
+    DecompressionStream: globalThis.DecompressionStream, CompressionStream: globalThis.CompressionStream, Response: globalThis.Response,
+    // the editor answers nothing: a test that needs an answer puts its own fetch in place
+    fetch: (url, init) => { fetches.push([String(url), init]); return new Promise(() => {}); },
+    __fetches: fetches,
+    __Element: ScopedElement,
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  sandbox.window = sandbox;
+  sandbox.self = sandbox;
+  vm.createContext(sandbox);
+  return { sandbox, cleanup };
+}
+
+function loadPageTags(firstApp) {
+  const pageTags = new Map();
+  const firstDir = path.dirname(firstApp);
+  const pageFile = [path.join(firstDir, "index.html"), path.join(path.dirname(firstDir), "index.html")].find((p) => fs.existsSync(p));
+  for (const m of (pageFile ? fs.readFileSync(pageFile, "utf8") : "").matchAll(/<([a-zA-Z][\w-]*)\b[^>]*?\sid="([^"]+)"/g)) pageTags.set(m[2], m[1]);
+  return pageTags;
+}
+
+const rawArgs = process.argv.slice(2);
+if (rawArgs[0] === "--worker") {
+  const apps = rawArgs.slice(1);
+  const pageTags = loadPageTags(apps[0]);
+  const compiled = apps.map((app) => new vm.Script(fs.readFileSync(app, "utf8"), { filename: app }));
+  const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+  let chain = Promise.resolve();
+  rl.on("line", (line) => {
+    if (!line.trim()) return;
+    chain = chain.then(async () => {
+      const req = JSON.parse(line);
+      const outChunks = [];
+      const errChunks = [];
+      const { sandbox, cleanup } = makeSandbox(pageTags, outChunks, errChunks);
+      let ok = true;
+      try {
+        for (const s of compiled) s.runInContext(sandbox);
+        const done = vm.runInContext(req.code, sandbox, { filename: req.filename || "test.js" });
+        await Promise.resolve(done);
+      } catch (e) {
+        ok = false;
+        errChunks.push(String(e && e.stack || e) + "\n");
+      } finally {
+        cleanup();
+      }
+      process.stdout.write(JSON.stringify({ id: req.id, ok, stdout: outChunks.join(""), stderr: errChunks.join("") }) + "\n");
+    });
+  });
+} else {
+  const test = rawArgs.pop();
+  const apps = rawArgs;
+  const pageTags = loadPageTags(apps[0]);
+  const { sandbox } = makeSandbox(pageTags, null, null);
+  for (const app of apps) vm.runInContext(fs.readFileSync(app, "utf8"), sandbox, { filename: app });
+  const done = vm.runInContext(fs.readFileSync(test, "utf8"), sandbox, { filename: test });
+  // a test that awaits returns its promise; the process ends when it settles, whatever timers the page left
+  Promise.resolve(done).then(() => process.exit(0), (e) => { console.error(e && e.stack || e); process.exit(1); });
+}

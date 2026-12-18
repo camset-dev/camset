@@ -229,6 +229,17 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # the stable branch: the current stable Rust
       - name: Linux libraries (windowing; the file dialogs use the desktop portal)
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libwayland-dev
+      - name: Cargo cache (the crates downloaded and the MSRV check target)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            editor/target/
+          key: editor-msrv-${{ runner.os }}-${{ hashFiles('editor/Cargo.toml', 'editor/Cargo.lock') }}
+          restore-keys: |
+            editor-msrv-${{ runner.os }}-
       - name: Check MSRV from editor/Cargo.toml (rust-version)
         run: |
           msrv=$(sed -n 's/^rust-version = "\([^"]*\)".*/\1/p' Cargo.toml | head -1)

@@ -3,6 +3,7 @@
 // and verifies it offline on every OS alongside camset_probe.
 #pragma once
 
+#include <atomic>
 #include <cctype>
 #include <cstdint>
 #include <istream>
@@ -16,9 +17,12 @@ constexpr uint8_t kServiceTypeFtp = 1;
 constexpr size_t kMaxFtpServers = 9;
 
 inline void wipeStr(std::string* s) {
-    if (!s || s->empty()) return;
-    volatile char* p = &(*s)[0];
-    for (size_t i = 0; i < s->size(); ++i) p[i] = 0;
+    if (!s) return;
+    if (!s->empty()) {
+        volatile char* p = &(*s)[0];
+        for (size_t i = 0; i < s->size(); ++i) p[i] = '\0';
+        std::atomic_signal_fence(std::memory_order_seq_cst);
+    }
     s->clear();
 }
 
@@ -42,6 +46,12 @@ struct FtpServerItem {
         wipeStr(&userName);
         wipeStr(&password);
     }
+    FtpServerItem() = default;
+    FtpServerItem(const FtpServerItem&) = default;
+    FtpServerItem& operator=(const FtpServerItem&) = default;
+    FtpServerItem(FtpServerItem&&) = default;
+    FtpServerItem& operator=(FtpServerItem&&) = default;
+    ~FtpServerItem() { wipe(); }
 };
 
 namespace detail {

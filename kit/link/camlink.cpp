@@ -157,6 +157,7 @@
 // lut_file.h (the checks before a user LUT is imported, and the camera's state it needs)
 #include "camera_net.h"
 #include "sdk_session.h"
+#include "sdk_connect.h"
 #include "callback_wait.h"
 #include "never_touch.h"
 #include "remote.h"
@@ -237,7 +238,7 @@ public:
     }
     void OnError(CrInt32u e) override {
         event(Obj().s("event", "error").i("code", e).s("text", errorText(e)));
-        g_wait.finish("connect", false, errorText(e));
+        g_wait.failAny(errorText(e));
     }
     void OnCompleteDownload(CrChar* filename, CrInt32u) override {
         const std::string got = sdk_session::fromCr(filename);
@@ -355,83 +356,40 @@ static bool waitConnected(std::string* why) {
 }
 
 static bool connectLan(const std::string& ip, const std::string& modelName, std::string* why) {
-    unsigned b[4];
-    if (!ipv4Bytes(ip, b)) {         // camera_net.h: four numbers 0-255, nothing else (300.1.1.1 and 1.2.3.4.5 are not)
-        g_cause = "bad_address";
-        *why = "not an IPv4 address: " + ip;
+    const sdk_connect::LanPrepared prep = sdk_connect::prepareLan(
+        ip, modelName, 3, false, true, &g_enum,
+        [](const SCRSDK::ICrCameraObjectInfo*) {},
+        [](const sdk_connect::LanPrepared& p) {
+            g_login = p.login.from.empty() ? "none" : p.login.from;
+            g_loginUnder = p.login.under;
+        },
+        [](bool, std::string*) { return true; },
+        note,
+        [](const sdk_connect::LanPrepared&) {});
+    g_made = prep.made;
+    if (!prep.ok) {
+        g_cause = prep.cause;
+        *why = prep.error;
         return false;
-    }
-    // a login file other users can read is not used (the header)
-    const fs::path dir = camsetDir();
-    const Credentials creds = readCredentials(dir);
-    if (creds.open) {
-        g_cause = "credentials_file_open";
-        *why = openToOthersText(creds.file);
-        return false;
-    }
-    SCRSDK::ICrCameraObjectInfo* info = sdk_session::searchAt(&g_enum, 3, ip, [](const SCRSDK::ICrCameraObjectInfo*) {});
-    // the login (the header): the entry for the MAC address the SDK names for the camera it found at the address, else
-    // for the one this computer's neighbour table holds for the address, else for CAMSET_MAC, else the default pair
-    const std::string envMac = macKey(envText("CAMSET_MAC"));
-    const std::string sdkMac = macKey(sdkMacText(info)), seenMac = neighbourMac(ip);
-    const Login login = chooseLogin(creds.text, sdkMac, seenMac, envMac);
-    g_login = login.from.empty() ? "none" : login.from;
-    g_loginUnder = login.under;
-    const bool ssh = !login.user.empty();
-    if (!info) {
-        // made from the address: the body named by --model or CAMSET_MODEL (the header)
-        SCRSDK::CrError err = SCRSDK::CrError_None;
-        g_made = sdk_session::makeAt(b, ip, modelName, envMac, ssh, note, &err);
-        if (!g_made) { g_cause = "connect_failed"; *why = "camera object: " + CrErrorString(err); return false; }
-        info = g_made;
-    }
-    // the login goes only to the camera it was saved for (the header): its fingerprint against the one kept for it,
-    // under every MAC address it carries now (the neighbour table is read again: the camera has just answered)
-    const fs::path trustedFile = dir / "known_cameras.json";
-    sdk_session::Fingerprint fp;
-    if (ssh) {
-        if (info == g_made && !tcpReachable(ip, 22, 3000)) {
-            g_cause = "no_answer";
-            *why = "camera did not answer at " + ip + " within 3 s";
-            return false;
-        }
-        if (const SCRSDK::CrError err = sdk_session::readFingerprint(info, &fp)) {
-            g_cause = "no_answer";              // nothing answered (a restart): no trust was checked
-            *why = "fingerprint: " + CrErrorString(err);
-            return false;
-        }
-        Trusted trusted;
-        std::string trustErr;
-        if (!loadTrustedFile(trustedFile, &trusted, &trustErr)) {
-            g_cause = "known_cameras_unreadable";
-            *why = trustedUnreadableText(trustedFile) + " (" + trustErr + ")";
-            return false;
-        }
-        const TrustCheck trust = checkTrust(trusted, fp.text(), {sdkMac, seenMac, neighbourMac(ip), envMac}, ip);
-        if (trust.verdict == "changed") {
-            g_cause = "camera_changed";
-            *why = cameraChangedText(ip, trustedFile);
-            return false;
-        }
     }
     g_wait.arm("connect");
-    if (const SCRSDK::CrError err = sdk_session::connectTo(info, &g_cb, &g_dev, login, fp)) {
+    if (const SCRSDK::CrError err = sdk_session::connectTo(prep.info, &g_cb, &g_dev, prep.login, prep.fp)) {
         g_cause = "connect_failed";
         *why = "connect: " + CrErrorString(err);
         return false;
     }
     if (!waitConnected(why)) { g_cause = "no_answer"; return false; }
-    g_model = sdk_session::fromCr(info->GetModel());
+    g_model = sdk_session::fromCr(prep.info->GetModel());
     g_connection = "lan " + ip;
     // the camera's MAC address (the header); the neighbour table is read again, now that the camera has answered
     const std::string seen = neighbourMac(ip);
-    g_mac = macKey(sdkMacText(info));
-    if (g_mac.empty() && info == g_made) g_mac = seen;
-    if (g_mac.empty()) g_mac = envMac;
+    g_mac = macKey(sdkMacText(prep.info));
+    if (g_mac.empty() && prep.info == g_made) g_mac = seen;
+    if (g_mac.empty()) g_mac = prep.envMac;
     if (!seen.empty() && seen != g_mac) g_neighbourMac = seen;
     // connected: the camera's fingerprint is kept (again) under its MAC addresses and its address
-    if (ssh && !dir.empty() && !keepTrusted(trustedFile, fp.text(), {sdkMac, seen}, ip))
-        note("the camera's fingerprint could not be kept in " + trustedFile.u8string());
+    if (prep.ssh && !prep.dir.empty() && !keepTrusted(prep.trustedFile, prep.fp.text(), {prep.sdkMac, seen}, ip))
+        note("the camera's fingerprint could not be kept in " + prep.trustedFile.u8string());
     return true;
 }
 
@@ -439,12 +397,7 @@ static bool connectUsb(std::string* why) {
     constexpr int attempts = 6;
     bool everFoundUsb = false;
     for (int attempt = 1; attempt <= attempts; ++attempt) {
-        sdk_session::releaseFromMacCameraService(300ms);
-        if (g_enum) { g_enum->Release(); g_enum = nullptr; }
-        const CrInt8u enumSec = (attempt == 1) ? 1 : 2;
-        auto* info = (SCRSDK::EnumCameraObjects(&g_enum, enumSec) == SCRSDK::CrError_None)
-                         ? sdk_session::firstUsbCamera(g_enum)
-                         : nullptr;
+        auto* info = sdk_connect::findUsbAttempt(attempt, &g_enum).info;
         if (!info) {
             g_cause = "no_usb_camera";
             *why = "no USB camera found";
@@ -665,6 +618,10 @@ static void uploadFileCmd(const std::string& path, const std::string& expected, 
     const settings_file::ToSend s = checkCamset ? settings_file::toSend(file, expected)
                                                 : settings_file::toSendRaw(file, expected);
     if (!s.problem.empty()) return s.cause.empty() ? replyError(s.problem) : replyCause(s.problem, s.cause);
+    if (!checkCamset) {
+        if (const std::string bad = settings_file::caseProblem(s.bytes); !bad.empty())
+            return replyCause("not sent: " + bad, "not_a_settings_file");
+    }
     SCRSDK::CrDeviceProperty st;
     if (sdk_session::fetch(g_dev, enableProp, &st) && st.GetCurrentValue() != enableValue)
         return replyCause(refusedMsg, "upload_refused");
@@ -800,7 +757,7 @@ static void cmdImportLut(const std::string& path, const std::string& placeText, 
 
 // One command line's command, its arguments still in `in` (kit/link/protocol.h). A malformed argument throws, and
 // the caller answers "bad arguments".
-static void runCommand(const std::string& cmd, std::istringstream& in) {
+static void runCommand(const std::string& cmd, std::istream& in) {
     auto rest = [&]() { return protocol::rest(in); };
     auto word = [&]() { std::string w; protocol::word(in, w); return w; };
     if (g_picture && (cmd == "dial" || cmd == "set" || cmd == "setstr"))
@@ -913,7 +870,13 @@ static void serve() {
             std::string& s;
             ~LineWiper() { wipeString(s); }
         } wipeLine{line};
-        std::istringstream in(line);
+        struct LineViewBuf final : std::streambuf {
+            explicit LineViewBuf(std::string& s) {
+                char* p = s.empty() ? nullptr : &s[0];
+                setg(p, p, p + s.size());
+            }
+        } lineBuf(line);
+        std::istream in(&lineBuf);
         std::string cmd;
         g_id = protocol::command(in, cmd);   // "@N" first: the reply echoes it as "id"
         if (g_signal) break;              // a command read as the signal came: it is answered below, with its id, not run

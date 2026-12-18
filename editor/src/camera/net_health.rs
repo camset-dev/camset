@@ -305,7 +305,7 @@ pub(crate) fn probe_net_health(ip_raw: &str) -> NetHealth {
 impl App {
     /// Start a background observational network / Wi-Fi health check for `ip`.
     pub(crate) fn start_net_check(&mut self, ip: impl Into<String>) {
-        if self.net_check.is_some() {
+        if self.link_ui.net_check.is_some() {
             return;
         }
         let ip = ip.into().trim().to_string();
@@ -315,7 +315,7 @@ impl App {
         let result = Arc::new(Mutex::new(None));
         let into = result.clone();
         let wake_ctx = self.egui_ctx.clone();
-        self.net_check = Some(NetCheckJob { result });
+        self.link_ui.net_check = Some(NetCheckJob { result });
         if std::thread::Builder::new()
             .name("camset-net-check".into())
             .spawn(move || {
@@ -329,19 +329,19 @@ impl App {
             })
             .is_err()
         {
-            self.net_check = None;
+            self.link_ui.net_check = None;
         }
     }
 
     /// Collect completed background network check if ready.
     pub(crate) fn poll_net_check(&mut self) {
-        let Some(job) = &self.net_check else { return };
+        let Some(job) = &self.link_ui.net_check else { return };
         let done = job.result.lock().ok().and_then(|mut g| g.take());
         let Some(health) = done else { return };
-        self.net_check = None;
+        self.link_ui.net_check = None;
         // Keep only if it still matches the configured camera IP.
         if health.ip == self.prefs.camera_ip.trim() {
-            self.net_health = Some(health);
+            self.link_ui.net_health = Some(health);
         }
     }
 }
@@ -432,19 +432,19 @@ Approximate round trip times in milli-seconds:
         let mut app = App::new(vec![], Prefs::default());
         app.prefs.camera_ip = "192.0.2.10".into();
         let res = Arc::new(Mutex::new(Some(grade_net_health("192.0.2.10", 3, 3, Some(2.0), true))));
-        app.net_check = Some(NetCheckJob { result: res });
+        app.link_ui.net_check = Some(NetCheckJob { result: res });
         app.poll_net_check();
-        assert!(app.net_check.is_none());
-        assert_eq!(app.net_health.as_ref().map(|h| h.ip.as_str()), Some("192.0.2.10"));
+        assert!(app.link_ui.net_check.is_none());
+        assert_eq!(app.link_ui.net_health.as_ref().map(|h| h.ip.as_str()), Some("192.0.2.10"));
 
         // Stale reply for an older IP must be discarded if prefs.camera_ip moved on.
-        app.net_health = None;
+        app.link_ui.net_health = None;
         app.prefs.camera_ip = "192.0.2.20".into();
         let stale = Arc::new(Mutex::new(Some(grade_net_health("192.0.2.10", 3, 0, None, false))));
-        app.net_check = Some(NetCheckJob { result: stale });
+        app.link_ui.net_check = Some(NetCheckJob { result: stale });
         app.poll_net_check();
-        assert!(app.net_check.is_none());
-        assert!(app.net_health.is_none());
+        assert!(app.link_ui.net_check.is_none());
+        assert!(app.link_ui.net_health.is_none());
     }
 
     #[test]
@@ -468,8 +468,8 @@ Antwort von 192.168.1.50: Bytes=32 Zeit<1ms TTL=64
 
         let mut app = App::new(vec![], Prefs::default());
         let sentinel = Arc::new(Mutex::new(Some(grade_net_health("192.0.2.99", 3, 3, Some(1.0), true))));
-        app.net_check = Some(NetCheckJob { result: sentinel.clone() });
+        app.link_ui.net_check = Some(NetCheckJob { result: sentinel.clone() });
         app.start_net_check("192.0.2.10");
-        assert!(Arc::ptr_eq(&app.net_check.as_ref().unwrap().result, &sentinel), "existing check must remain single-flight");
+        assert!(Arc::ptr_eq(&app.link_ui.net_check.as_ref().unwrap().result, &sentinel), "existing check must remain single-flight");
     }
 }

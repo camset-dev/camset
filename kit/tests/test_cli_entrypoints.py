@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 from concurrent.futures import ThreadPoolExecutor
+from functools import cache
 import os
 from pathlib import Path
 import subprocess
@@ -24,6 +25,7 @@ def _cli_entrypoints() -> list[Path]:
     return out
 
 
+@cache
 def _run_help(py: Path) -> tuple[str, int, str]:
     env = {**os.environ, "PYTHONUTF8": "1"}
     r = subprocess.run([sys.executable, str(py), "--help"], capture_output=True, text=True, timeout=25, cwd=ROOT, env=env)

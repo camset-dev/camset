@@ -310,11 +310,11 @@ impl App {
             }
         }
         let expected_rev = self.ask_rev();
-        let (copied, rows_set, skipped) = (self.rows_copied.get(), self.rows_set.borrow().clone(), self.copy_skipped.get());
+        let (copied, rows_set, skipped) = (self.copy_txn.rows_copied.get(), self.copy_txn.rows_set.borrow().clone(), self.copy_txn.copy_skipped.get());
         let clear = |app: &mut Self| {
-            app.rows_copied.take();
-            app.rows_set.take();
-            app.copy_skipped.take();
+            app.copy_txn.rows_copied.take();
+            app.copy_txn.rows_set.take();
+            app.copy_txn.copy_skipped.take();
         };
         let plan_a = if !a.is_empty() {
             match self.web_untick_plan(a, body, Some(&expected_rev)) {
@@ -343,9 +343,9 @@ impl App {
         }
         if let Some(p) = plan_b {
             if copied.is_some() {
-                self.rows_copied.set(copied);
-                *self.rows_set.borrow_mut() = rows_set;
-                self.copy_skipped.set(skipped);
+                self.copy_txn.rows_copied.set(copied);
+                *self.copy_txn.rows_set.borrow_mut() = rows_set;
+                self.copy_txn.copy_skipped.set(skipped);
             }
             self.with_active_src(Src::B, |app| app.web_untick_exec(p))?;
         }
@@ -396,11 +396,11 @@ impl App {
             c.sections.iter().map(|s| s.records.len()).collect::<Vec<_>>().hash(&mut h);
         }
         self.base.is_some().hash(&mut h);
-        if let Some(ftp) = &self.ftp_doc {
+        if let Some(ftp) = &self.ftp.ftp_doc {
             ftp.path.hash(&mut h);
             ftp.rev.hash(&mut h);
         }
-        self.ftp_doc.is_some().hash(&mut h);
+        self.ftp.ftp_doc.is_some().hash(&mut h);
         format!("{:x}", h.finish())
     }
 
@@ -442,6 +442,44 @@ impl App {
     /// and edits (`edit_entries`), the sets the Editing row offers in it (`menu_sets`, each a button of its own outside
     /// Expert mode), and the menus to pick one of (`menus`: each name and hover, `menu_hover`), the one shown, the
     /// selector's words and the opening of the file the choice is kept for (`opened`). Without menus every key as before.
+    /// Lightweight digest covering everything `web_state_in` emits, so idle polls can pass `since_rev` and skip
+    /// recomputing `edit_lines`, `write_issues`, `web_about`, and `proof_viewer` when nothing changed.
+    pub(super) fn web_poll_sig(&self, target: usize, menu: Option<&str>) -> String {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        self.web_rev().hash(&mut h);
+        target.hash(&mut h);
+        menu.hash(&mut h);
+        self.status.hash(&mut h);
+        std::mem::discriminant(&self.link_ui.link_state).hash(&mut h);
+        self.link_ui.camera_job.is_some().hash(&mut h);
+        self.link_ui.camera_report.is_some().hash(&mut h);
+        self.link_ui.last_camera_report.is_some().hash(&mut h);
+        self.undo.len().hash(&mut h);
+        self.redo.len().hash(&mut h);
+        self.defs.list.len().hash(&mut h);
+        self.defs.rejected.len().hash(&mut h);
+        self.schema.help_src.hash(&mut h);
+        self.web.as_ref().map(|w| w.url.as_str()).hash(&mut h);
+        self.cols.hash(&mut h);
+        self.cmp_mem.compare_entry.hash(&mut h);
+        self.prefs.matrix_only_diff.hash(&mut h);
+        std::mem::discriminant(&self.cmp_mem.three_filter).hash(&mut h);
+        self.prefs.theme.hash(&mut h);
+        self.prefs.font.hash(&mut h);
+        self.prefs.zoom.to_bits().hash(&mut h);
+        self.ftp.ftp_doc.as_ref().map(|f| f.changed_count()).hash(&mut h);
+        self.recent_sig().hash(&mut h);
+        format!("{:x}", h.finish())
+    }
+
+    fn recent_sig(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        self.prefs.recent.hash(&mut h);
+        h.finish()
+    }
+
     pub(super) fn web_state_in(&mut self, target: usize, menu: Option<&str>) -> Value {
         let compare = self.web_compare_state();
         let menu = menu.filter(|m| self.menu_named(m).is_some());
@@ -537,17 +575,17 @@ impl App {
         let all_count: usize = tab_info.iter().filter_map(|t| t["count"].as_u64()).sum::<u64>() as usize;
         let all_edited: usize = tab_info.iter().filter_map(|t| t["edited"].as_u64()).sum::<u64>() as usize;
         let main_sets: Vec<&str> = self.schema.camera.main_tiles.as_ref().map(|m| m.0.iter().map(|s| s.name.as_str()).collect()).unwrap_or_default();
-        let job = self.camera_job.as_ref().map(|j| {
+        let job = self.link_ui.camera_job.as_ref().map(|j| {
             let (title, line, progress) = j.progress();
             json!({ "title": title, "line": line, "progress": progress })
         });
-        let put_back = |r: &CameraReport| self.camera_backup.as_ref().filter(|_| r.put_back).map(|(at, _)| when_words(at));
+        let put_back = |r: &CameraReport| self.link_ui.camera_backup.as_ref().filter(|_| r.put_back).map(|(at, _)| when_words(at));
         // as the window's report, how often it retried, and the ways on: Change connection, Switch to USB and read, Put
         // back. The link's own words (they name the camera's address, serial number and MAC address) are not in it:
         // in Expert mode `camera_report` gives them, else a line says where they are. What only the desktop app does
         // (enter the login, forget a camera so it is trusted again) is said in a line of its own, with no button.
         let expert = self.expert_tech_details();
-        let report = self.camera_report.as_ref().map(|r| {
+        let report = self.link_ui.camera_report.as_ref().map(|r| {
             let cause = probe_cause(&r.probe);
             let mut lines = r.lines.clone();
             let desktop = match cause {
@@ -565,9 +603,9 @@ impl App {
                 "retry": r.retry.as_ref().is_some_and(|(k, _)| *k != JobKind::BeforeWrite), "put_back": put_back(r), "offer_usb": r.offer_usb,
                 "in_desktop": desktop })
         });
-        let link_warn = matches!(self.link_state, LinkState::Up { .. })
-            && self.last_camera_report.as_ref().is_some_and(|r| !r.ok);
-        let (up, state, why) = match &self.link_state {
+        let link_warn = matches!(self.link_ui.link_state, LinkState::Up { .. })
+            && self.link_ui.last_camera_report.as_ref().is_some_and(|r| !r.ok);
+        let (up, state, why) = match &self.link_ui.link_state {
             LinkState::Up { at } => (Some(true), format!("read {}", when_words(at)), None),
             LinkState::Down { why } => (Some(false), "disconnected".to_string(), Some(why.as_str())),
             LinkState::Untried => (None, "not checked".to_string(), None),
@@ -645,16 +683,15 @@ impl App {
             "definition": self.schema.origin.path().map(|p| file_name_of(&p.to_string_lossy())).unwrap_or_default(),
             // the help file by its name alone: `help_src` is "path (the file's own source line)", and that line can hold a path too
             "help_src": if self.schema.help_src.is_empty() { String::new() } else { self.schema.help_file_name() },
-            "save_load_path": self.schema.camera.text.save_load_path,
             "works_with": self.defs.works_with(),
             "compare": compare,
         });
-        let ftp_edits = self.ftp_doc.as_ref().map_or(0, |f| f.changed_count());
+        let ftp_edits = self.ftp.ftp_doc.as_ref().map_or(0, |f| f.changed_count());
         out["link"]["warn"] = json!(link_warn);
         out["link"]["why"] = json!(why);
         out["link"]["has_helper"] = json!(self.have_helper());
         out["status_tone"] = json!(status_tone);
-        out["has_last_report"] = json!(self.last_camera_report.is_some());
+        out["has_last_report"] = json!(self.link_ui.last_camera_report.is_some());
         out["ftp"] = self.web_ftp_summary();
         out["places"] = json!(self.places());
         out["all_settings"] = json!({ "count": all_count, "edited": all_edited });

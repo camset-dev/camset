@@ -4,30 +4,7 @@
 
 use crate::*;
 
-/// Row indent matching `menu_view::ROW_INDENT`.
-const INDENT: f32 = 14.0;
-
-fn heading_span(lines: &[Line], start_li: usize) -> Option<usize> {
-    let Line::Heading { depth: head_depth, .. } = lines.get(start_li)? else {
-        return None;
-    };
-    let mut end_li = start_li + 1;
-    while end_li < lines.len() {
-        match &lines[end_li] {
-            Line::More | Line::Mode(_) => break,
-            Line::Heading { depth, .. }
-            | Line::Row { depth, .. }
-            | Line::Screen { depth, .. }
-            | Line::NoRecord { depth, .. }
-                if *depth <= *head_depth =>
-            {
-                break;
-            }
-            _ => end_li += 1,
-        }
-    }
-    Some(end_li)
-}
+use crate::pages::menu_view::{heading_span, ROW_INDENT as INDENT};
 
 fn leading_rows_span(lines: &[Line], start_li: usize) -> Option<usize> {
     let Line::Heading { depth: head_depth, .. } = lines.get(start_li)? else {
@@ -760,24 +737,45 @@ pub(crate) fn playback_filter_block(lines: &[Line], rows: &[Vec<Setting>], start
     ))
 }
 
+struct CheckboxCell<'a> {
+    row_idx: usize,
+    label: &'a str,
+    on_val: i64,
+    off_val: i64,
+    editable_override: Option<bool>,
+    foreign_override: Option<bool>,
+    force_disabled_title: Option<&'a str>,
+}
+
+impl<'a> CheckboxCell<'a> {
+    fn new(row_idx: usize, label: &'a str, on_val: i64, off_val: i64) -> Self {
+        Self { row_idx, label, on_val, off_val, editable_override: None, foreign_override: None, force_disabled_title: None }
+    }
+    fn access(mut self, editable: bool, foreign: bool) -> Self {
+        self.editable_override = Some(editable);
+        self.foreign_override = Some(foreign);
+        self
+    }
+    fn disabled_title(mut self, title: Option<&'a str>) -> Self {
+        self.force_disabled_title = title;
+        self
+    }
+}
+
 impl App {
-    #[allow(clippy::too_many_arguments)]
     fn draw_checkbox_cell(
         &mut self,
         ui: &mut egui::Ui,
-        row_idx: usize,
-        label: &str,
-        on_val: i64,
-        off_val: i64,
-        editable: bool,
-        foreign: bool,
-        current: Option<usize>,
-        moved: bool,
-        force_disabled_title: Option<&str>,
-        active_rows: &[Vec<Setting>],
-        actions: &mut Vec<Action>,
-        pick_item: &mut Option<(String, String)>,
+        cell: CheckboxCell<'_>,
+        ctx: &mut MenuPanelCtx<'_>,
     ) {
+        let CheckboxCell { row_idx, label, on_val, off_val, editable_override, foreign_override, force_disabled_title } = cell;
+        let editable = editable_override.unwrap_or(ctx.editable);
+        let foreign = foreign_override.unwrap_or(ctx.foreign);
+        let MenuPanelCtx { current, moved, active_rows, actions, pick_item, .. } = &mut *ctx;
+        let (current, moved) = (*current, *moved);
+        let actions: &mut Vec<Action> = actions;
+        let pick_item: &mut Option<(String, String)> = pick_item;
         let row = &active_rows[row_idx];
         let s = &row[0];
         let cur = self.doc.as_ref().and_then(|d| d.value(self.target, s.slot()));
@@ -814,18 +812,18 @@ impl App {
         });
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn draw_compact_row_control(
         &mut self,
         ui: &mut egui::Ui,
         id_tag: (&str, usize),
         row_idx: usize,
         dimmed: bool,
-        editable: bool,
-        active_rows: &[Vec<Setting>],
-        actions: &mut Vec<Action>,
-        pick_item: &mut Option<(String, String)>,
+        ctx: &mut MenuPanelCtx<'_>,
     ) {
+        let MenuPanelCtx { editable, active_rows, actions, pick_item, .. } = &mut *ctx;
+        let editable = *editable;
+        let actions: &mut Vec<Action> = actions;
+        let pick_item: &mut Option<(String, String)> = pick_item;
         let s = &active_rows[row_idx][0];
         let cur = self.doc.as_ref().and_then(|d| d.value(self.target, s.slot()));
         let can_edit = editable && self.shape_ok(s) && self.locked_why(s, self.target).is_none();
@@ -876,17 +874,17 @@ impl App {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn draw_star_bar_inline(
         &mut self,
         ui: &mut egui::Ui,
         items: &[StarRatingItem],
         dimmed: bool,
-        editable: bool,
-        active_rows: &[Vec<Setting>],
-        actions: &mut Vec<Action>,
-        pick_item: &mut Option<(String, String)>,
+        ctx: &mut MenuPanelCtx<'_>,
     ) {
+        let MenuPanelCtx { editable, active_rows, actions, pick_item, .. } = &mut *ctx;
+        let editable = *editable;
+        let actions: &mut Vec<Action> = actions;
+        let pick_item: &mut Option<(String, String)> = pick_item;
         let v = ui.visuals().clone();
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
@@ -922,18 +920,13 @@ impl App {
         });
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn render_extra_lines(
         &mut self,
         ui: &mut egui::Ui,
         extra_lines: &[usize],
         lines: &[Line],
         tag: &str,
-        current: Option<usize>,
-        editable: bool,
-        active_rows: &[Vec<Setting>],
-        actions: &mut Vec<Action>,
-        pick_item: &mut Option<(String, String)>,
+        ctx: &mut MenuPanelCtx<'_>,
     ) {
         if extra_lines.is_empty() {
             return;
@@ -941,44 +934,33 @@ impl App {
         ui.add_space(2.0);
         for &li in extra_lines {
             if let Line::Row { index, .. } = lines[li] {
-                let s = &active_rows[index][0];
+                let s = &ctx.active_rows[index][0];
                 ui.horizontal(|ui| {
-                    if ui.selectable_label(current == Some(index), &s.name).clicked() {
-                        *pick_item = Some((s.name.clone(), s.key.clone()));
+                    if ui.selectable_label(ctx.current == Some(index), &s.name).clicked() {
+                        *ctx.pick_item = Some((s.name.clone(), s.key.clone()));
                         self.focus = Focus::Items;
                     }
-                    self.draw_compact_row_control(ui, (tag, index), index, false, editable, active_rows, actions, pick_item);
+                    self.draw_compact_row_control(ui, (tag, index), index, false, ctx);
                 });
             }
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn menu_star_rating_ui(
         &mut self,
         ui: &mut egui::Ui,
-        label: &str,
-        depth: usize,
-        path: &[String],
-        at: &[i64],
+        heading: HeadingSpec<'_>,
         block: &StarRatingBlock,
         lines: &[Line],
-        tab: &str,
-        gname: &str,
-        active_rows: &[Vec<Setting>],
-        current: Option<usize>,
-        moved: bool,
-        editable: bool,
-        actions: &mut Vec<Action>,
-        fold: &mut Option<Vec<String>>,
-        pick_item: &mut Option<(String, String)>,
+        ctx: &mut MenuPanelCtx<'_>,
     ) {
+        let HeadingSpec { label, depth, .. } = heading;
         let on_cnt = block.items.iter().filter(|it| {
-            let s = &active_rows[it.row_idx][0];
+            let s = &ctx.active_rows[it.row_idx][0];
             self.doc.as_ref().and_then(|d| d.value(self.target, s.slot())) == Some(it.on_val)
         }).count();
         let summary = format!("{on_cnt} of {} active", block.items.len());
-        if !self.menu_collapsible_heading_with_summary_ui(ui, label, Some((&summary, on_cnt > 0)), depth, path, at, tab, gname, moved, fold) {
+        if !self.menu_collapsible_heading_with_summary_ui(ui, heading, Some((&summary, on_cnt > 0)), ctx) {
             return;
         }
         let indent = INDENT * (depth + 1) as f32;
@@ -988,40 +970,29 @@ impl App {
                 if label == "Copy" {
                     ui.label(RichText::new("Target Img (Rating)").small().weak());
                 }
-                self.draw_star_bar_inline(ui, &block.items, false, editable, active_rows, actions, pick_item);
-                self.render_extra_lines(ui, &block.extra_lines, lines, "star_ext", current, editable, active_rows, actions, pick_item);
+                self.draw_star_bar_inline(ui, &block.items, false, ctx);
+                self.render_extra_lines(ui, &block.extra_lines, lines, "star_ext", ctx);
             });
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn menu_checklist_ui(
         &mut self,
         ui: &mut egui::Ui,
-        label: &str,
-        depth: usize,
-        path: &[String],
-        at: &[i64],
+        heading: HeadingSpec<'_>,
         block: &ChecklistBlock,
         lines: &[Line],
-        tab: &str,
-        gname: &str,
-        active_rows: &[Vec<Setting>],
-        current: Option<usize>,
-        moved: bool,
-        editable: bool,
-        foreign: bool,
-        actions: &mut Vec<Action>,
-        fold: &mut Option<Vec<String>>,
-        pick_item: &mut Option<(String, String)>,
+        ctx: &mut MenuPanelCtx<'_>,
     ) {
+        let HeadingSpec { depth, path, at, .. } = heading;
         let on_cnt = block.items.iter().filter(|it| {
-            let s = &active_rows[it.row_idx][0];
+            let s = &ctx.active_rows[it.row_idx][0];
             self.doc.as_ref().and_then(|d| d.value(self.target, s.slot())) == Some(it.on_val)
         }).count();
         let summary = format!("{on_cnt} of {} {}", block.items.len(), block.summary_word);
-        if !self.menu_collapsible_heading_with_summary_ui(ui, label, Some((&summary, false)), depth, path, at, tab, gname, moved, fold) {
+        if !self.menu_collapsible_heading_with_summary_ui(ui, heading, Some((&summary, false)), ctx) {
             return;
         }
+        let (tab, gname) = (ctx.tab, ctx.gname);
         let fold_id = menu_rows::fold_id(path, at);
         let indent = INDENT * (depth + 1) as f32;
         egui::Frame::new()
@@ -1038,49 +1009,38 @@ impl App {
                     .show(ui, |ui| {
                         for ri in 0..mid {
                             let left = &block.items[ri];
-                            self.draw_checkbox_cell(ui, left.row_idx, &left.label, left.on_val, left.off_val, editable, foreign, current, moved, None, active_rows, actions, pick_item);
+                            self.draw_checkbox_cell(ui, CheckboxCell::new(left.row_idx, &left.label, left.on_val, left.off_val), ctx);
                             if let Some(right) = block.items.get(ri + mid) {
-                                self.draw_checkbox_cell(ui, right.row_idx, &right.label, right.on_val, right.off_val, editable, foreign, current, moved, None, active_rows, actions, pick_item);
+                                self.draw_checkbox_cell(ui, CheckboxCell::new(right.row_idx, &right.label, right.on_val, right.off_val), ctx);
                             } else {
                                 ui.label("");
                             }
                             ui.end_row();
                         }
                     });
-                self.render_extra_lines(ui, &block.extra_lines, lines, "chk_ext", current, editable, active_rows, actions, pick_item);
+                self.render_extra_lines(ui, &block.extra_lines, lines, "chk_ext", ctx);
             });
         ui.add_space(4.0);
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn menu_disp_block_ui(
         &mut self,
         ui: &mut egui::Ui,
-        label: &str,
-        depth: usize,
-        path: &[String],
-        at: &[i64],
+        heading: HeadingSpec<'_>,
         block: &DispBlock,
         lines: &[Line],
-        tab: &str,
-        gname: &str,
-        active_rows: &[Vec<Setting>],
-        current: Option<usize>,
-        moved: bool,
-        editable: bool,
-        foreign: bool,
-        actions: &mut Vec<Action>,
-        fold: &mut Option<Vec<String>>,
-        pick_item: &mut Option<(String, String)>,
+        ctx: &mut MenuPanelCtx<'_>,
     ) {
+        let HeadingSpec { depth, path, at, .. } = heading;
         let on_cnt = block.entries.iter().filter(|e| {
-            let s = &active_rows[e.row_idx][0];
+            let s = &ctx.active_rows[e.row_idx][0];
             self.doc.as_ref().and_then(|d| d.value(self.target, s.slot())) == Some(e.on_val)
         }).count();
         let summary = format!("{on_cnt} of {} screens", block.entries.len());
-        if !self.menu_collapsible_heading_with_summary_ui(ui, label, Some((&summary, false)), depth, path, at, tab, gname, moved, fold) {
+        if !self.menu_collapsible_heading_with_summary_ui(ui, heading, Some((&summary, false)), ctx) {
             return;
         }
+        let (tab, gname, active_rows, editable, foreign) = (ctx.tab, ctx.gname, ctx.active_rows, ctx.editable, ctx.foreign);
         let fold_id = menu_rows::fold_id(path, at);
         let indent = INDENT * (depth + 1) as f32;
         let mut scope_counts: std::collections::HashMap<DispScopeKind, usize> = Default::default();
@@ -1098,7 +1058,7 @@ impl App {
                     let s = &active_rows[sel_idx][0];
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(if block.multi_scope { s.name.as_str() } else { "Active screen:" }).small().strong());
-                        self.draw_compact_row_control(ui, ("disp_act", sel_idx), sel_idx, false, editable, active_rows, actions, pick_item);
+                        self.draw_compact_row_control(ui, ("disp_act", sel_idx), sel_idx, false, ctx);
                     });
                 }
                 egui::Grid::new(("menu_disp_grid", tab, gname, &fold_id, self.target))
@@ -1111,50 +1071,38 @@ impl App {
                             let is_checked = self.doc.as_ref().and_then(|d| d.value(self.target, s.slot())) == Some(e.on_val);
                             let sc_cnt = scope_counts.get(&e.scope).copied().unwrap_or(0);
                             let lock_last = if sc_cnt <= 1 { Some(guard_tip) } else { None };
-                            self.draw_checkbox_cell(ui, e.row_idx, &e.label, e.on_val, e.off_val, editable, foreign, current, moved, lock_last, active_rows, actions, pick_item);
+                            self.draw_checkbox_cell(ui, CheckboxCell::new(e.row_idx, &e.label, e.on_val, e.off_val).disabled_title(lock_last), ctx);
                             if e.timeout_row.is_none() && e.custom_toggles.is_empty() {
                                 ui.label("");
                             } else {
                                 ui.horizontal_wrapped(|ui| {
                                     if let Some((ti, _, _)) = e.timeout_row {
-                                        self.draw_compact_row_control(ui, ("disp_to", e.row_idx), ti, !is_checked, editable, active_rows, actions, pick_item);
+                                        self.draw_compact_row_control(ui, ("disp_to", e.row_idx), ti, !is_checked, ctx);
                                     }
                                     for &(si, part, ov, fv) in &e.custom_toggles {
-                                        self.draw_checkbox_cell(ui, si, part, ov, fv, editable && is_checked, foreign || !is_checked, current, moved, None, active_rows, actions, pick_item);
+                                        self.draw_checkbox_cell(ui, CheckboxCell::new(si, part, ov, fv).access(editable && is_checked, foreign || !is_checked), ctx);
                                     }
                                 });
                             }
                             ui.end_row();
                         }
                     });
-                self.render_extra_lines(ui, &block.extra_lines, lines, "disp_ext", current, editable, active_rows, actions, pick_item);
+                self.render_extra_lines(ui, &block.extra_lines, lines, "disp_ext", ctx);
             });
         ui.add_space(4.0);
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn menu_playback_filter_ui(
         &mut self,
         ui: &mut egui::Ui,
-        label: &str,
-        depth: usize,
-        path: &[String],
-        at: &[i64],
+        heading: HeadingSpec<'_>,
         block: &PlaybackFilterBlock,
-        tab: &str,
-        gname: &str,
-        active_rows: &[Vec<Setting>],
-        current: Option<usize>,
-        moved: bool,
-        editable: bool,
-        foreign: bool,
-        actions: &mut Vec<Action>,
-        fold: &mut Option<Vec<String>>,
-        pick_item: &mut Option<(String, String)>,
+        ctx: &mut MenuPanelCtx<'_>,
     ) {
+        let HeadingSpec { depth, path, at, .. } = heading;
         let active_cnt = block.criteria.iter().filter(|c| {
             c.enable.is_some_and(|(ri, on_v, _)| {
-                let s = &active_rows[ri][0];
+                let s = &ctx.active_rows[ri][0];
                 self.doc.as_ref().and_then(|d| d.value(self.target, s.slot())) == Some(on_v)
             })
         }).count();
@@ -1163,9 +1111,10 @@ impl App {
         } else {
             format!("{active_cnt} active")
         };
-        if !self.menu_collapsible_heading_with_summary_ui(ui, label, Some((&summary, active_cnt > 0)), depth, path, at, tab, gname, moved, fold) {
+        if !self.menu_collapsible_heading_with_summary_ui(ui, heading, Some((&summary, active_cnt > 0)), ctx) {
             return;
         }
+        let (tab, gname, active_rows) = (ctx.tab, ctx.gname, ctx.active_rows);
         let fold_id = menu_rows::fold_id(path, at);
         let indent = INDENT * (depth + 1) as f32;
         egui::Frame::new()
@@ -1181,7 +1130,7 @@ impl App {
                                 Some((ri, on_v, off_v)) => {
                                     let s = &active_rows[ri][0];
                                     let on = self.doc.as_ref().and_then(|d| d.value(self.target, s.slot())) == Some(on_v);
-                                    self.draw_checkbox_cell(ui, ri, c.label, on_v, off_v, editable, foreign, current, moved, None, active_rows, actions, pick_item);
+                                    self.draw_checkbox_cell(ui, CheckboxCell::new(ri, c.label, on_v, off_v), ctx);
                                     on
                                 }
                                 None => {
@@ -1190,19 +1139,19 @@ impl App {
                                 }
                             };
                             if !c.star_items.is_empty() {
-                                self.draw_star_bar_inline(ui, &c.star_items, !enabled_crit, editable, active_rows, actions, pick_item);
+                                self.draw_star_bar_inline(ui, &c.star_items, !enabled_crit, ctx);
                             } else if !c.value_rows.is_empty() {
                                 ui.horizontal_wrapped(|ui| {
                                     for &vi in &c.value_rows {
-                                        self.draw_compact_row_control(ui, ("pfc_val", ci * 100 + vi), vi, !enabled_crit, editable, active_rows, actions, pick_item);
+                                        self.draw_compact_row_control(ui, ("pfc_val", ci * 100 + vi), vi, !enabled_crit, ctx);
                                     }
                                 });
                             } else if let Some(arr_idx) = c.card_array_idx {
                                 let s = &active_rows[arr_idx][0];
-                                let r = ui.selectable_label(current == Some(arr_idx), RichText::new("Selected on camera card").small().weak())
+                                let r = ui.selectable_label(ctx.current == Some(arr_idx), RichText::new("Selected on camera card").small().weak())
                                     .on_hover_text("Camera-selected card dates/folders; click to inspect raw slots");
                                 if r.clicked() {
-                                    *pick_item = Some((s.name.clone(), s.key.clone()));
+                                    *ctx.pick_item = Some((s.name.clone(), s.key.clone()));
                                     self.focus = Focus::Items;
                                 }
                             } else {
@@ -1212,7 +1161,7 @@ impl App {
                         }
                         if !block.custom_key_stars.is_empty() {
                             ui.label(RichText::new("Custom Key Rating Set").small().weak());
-                            self.draw_star_bar_inline(ui, &block.custom_key_stars, false, editable, active_rows, actions, pick_item);
+                            self.draw_star_bar_inline(ui, &block.custom_key_stars, false, ctx);
                             ui.end_row();
                         }
                     });
@@ -1227,15 +1176,16 @@ impl App {
                     ui.add_space(4.0);
                     egui::CollapsingHeader::new(RichText::new(format!("Additional edited filter records ({})", edited_flags.len())).small())
                         .id_salt(("pfc_extra", tab, gname, self.target))
+                        .open(if tab.starts_with("__detail:") { self.detail_nav.inline_fold_cmd.get() } else { None })
                         .show(ui, |ui| {
                             for ri in edited_flags {
                                 let s = &active_rows[ri][0];
                                 ui.horizontal(|ui| {
-                                    if ui.selectable_label(current == Some(ri), RichText::new(&s.name).small()).clicked() {
-                                        *pick_item = Some((s.name.clone(), s.key.clone()));
+                                    if ui.selectable_label(ctx.current == Some(ri), RichText::new(&s.name).small()).clicked() {
+                                        *ctx.pick_item = Some((s.name.clone(), s.key.clone()));
                                         self.focus = Focus::Items;
                                     }
-                                    self.draw_compact_row_control(ui, ("pfc_ext", ri), ri, false, editable, active_rows, actions, pick_item);
+                                    self.draw_compact_row_control(ui, ("pfc_ext", ri), ri, false, ctx);
                                 });
                             }
                         });

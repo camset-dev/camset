@@ -131,7 +131,7 @@ mod menus_window_tests {
         let mut b = app.doc.as_ref().unwrap().original.clone();
         other_value(&app, &mut b, &changed);
         app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
-        (app.mode, app.cols, app.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false);
+        (app.mode, app.cols, app.cmp_mem.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false);
         let (drawn, said) = w.settle(&mut app);
         assert!(!drawn.contains(&label), "no selector");
         assert!(!said.iter().any(|(_, r, l, _)| *r == Role::ComboBox || l == "Tab compared"), "no list of tabs: the Menu picks");
@@ -155,7 +155,7 @@ mod menus_window_tests {
         let mut want: Vec<String> = app.schema.settings.iter().filter(|s| s.area == "global" && (!App::expert_only(s) || app.is_mymenu_place(s))).map(|s| s.key.clone()).collect();
         want.sort();
         assert_eq!((n, &records), (want.len(), &want), "every live setting once");
-        assert_eq!(app.mm_rows.len(), rows.len() + tiles.len());
+        assert_eq!(app.cmp_mem.mm_rows.len(), rows.len() + tiles.len());
         let cols = app.cols.clone();
         let entries = app.compare_bar(None, "", &|s| app.row_differs(&cols, s));
         assert_eq!(entries.iter().map(|e| e.key.clone()).collect::<Vec<_>>(), edit, "Compare and Edit share the Menu bar keys, All settings first");
@@ -286,7 +286,7 @@ mod menus_window_tests {
         let mut b = app.doc.as_ref().unwrap().original.clone();
         other_value(&app, &mut b, &first);
         app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
-        (app.mode, app.cols, app.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false);
+        (app.mode, app.cols, app.cmp_mem.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false);
         let mut w = Window::new();
         let (drawn, said) = w.settle(&mut app);
         let cols = app.cols.clone();
@@ -311,13 +311,13 @@ mod menus_window_tests {
         let BarKey::Tab(t) = &tab else { unreachable!() };
         let rows = app.compare_rows(Some(&menu), &tab, "");
         assert_eq!(names(&app.matrix_rows()), names(&rows));
-        assert!(rows.iter().all(|r| r.0 == *t) && app.mm_rows.len() == rows.len());
+        assert!(rows.iter().all(|r| r.0 == *t) && app.cmp_mem.mm_rows.len() == rows.len());
         // each menu its own rows: a row of Movie mode's menus only, placed in S&Q's otherwise than in Movie's
         let lists = |m: &str| app.compare_rows(Some(m), &BarKey::All, "").iter().any(|r| r.2.iter().any(|s| s.key == "global:0x02e9"));
         let modes_menus: Vec<String> = app.menus().iter().map(|m| m.name.clone()).collect();
         assert_eq!(modes_menus.iter().map(|m| lists(m)).collect::<Vec<_>>(), [false, true, true], "{modes_menus:?}");
         // an entry the menu shown no longer lists gives way to All settings
-        app.compare_entry = BarKey::Tab("A tab of no menu".into());
+        app.cmp_mem.compare_entry = BarKey::Tab("A tab of no menu".into());
         let _ = w.settle(&mut app);
         assert_eq!(app.compare_key(), BarKey::All);
         done(&dir, &user);
@@ -360,7 +360,7 @@ mod menus_window_tests {
             assert!(app.row_differs(&cols, &row_of(&app, m).2[0]), "{m}: the columns differ on it now");
         }
         // the window draws that menu's rows so: the copy's row, in both columns
-        (app.mode, app.cols, app.matrix_only_diff) = (Mode::Compare, cols, true);
+        (app.mode, app.cols, app.cmp_mem.matrix_only_diff) = (Mode::Compare, cols, true);
         app.set_menu(&other);
         let mut w = Window::new();
         let _ = w.settle(&mut app);
@@ -454,7 +454,7 @@ mod menus_window_tests {
     fn jumps_open_the_menu_that_shows_the_setting() {
         let (mut app, dir, user) = sample_app("e2_jumps", Some(stub_menus));
         let (iso, _, other, copy) = iso_and_its_copy(&app);
-        (app.mode, app.cols, app.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::a(1)], false);
+        (app.mode, app.cols, app.cmp_mem.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::a(1)], false);
         app.set_menu(&other);
         // the Compare row is bound to the copy of the mode the sample was saved in
         // (Stills), whichever menu is shown - whereas the `other` menu's Edit row shows its own mode's copy
@@ -466,14 +466,14 @@ mod menus_window_tests {
         app.open_in_edit_from_compare(&bound, 0);
         assert!(app.mode == Mode::Edit);
         assert_eq!((app.menu_shown().as_deref(), app.item_key.as_deref()), (Some(other.as_str()), Some(copy.key.as_str())));
-        assert_eq!(app.from_compare.as_ref().map(|f| f.row.clone()), Some((row.0.clone(), bound.key.clone())));
+        assert_eq!(app.cmp_mem.from_compare.as_ref().map(|f| f.row.clone()), Some((row.0.clone(), bound.key.clone())));
         let mut w = Window::new();
         let _ = w.settle(&mut app);
-        assert!(app.from_compare.is_some(), "Edit shows the setting it was given");
+        assert!(app.cmp_mem.from_compare.is_some(), "Edit shows the setting it was given");
         app.back_to_compare();
         let _ = w.settle(&mut app);
         let at = app.compare_rows(Some(&other), &BarKey::All, "").iter().position(|r| r.2[0].key == bound.key);
-        assert!(app.mode == Mode::Compare && app.diff_cursor == at, "back on its row");
+        assert!(app.mode == Mode::Compare && app.cmp_mem.diff_cursor == at, "back on its row");
         // the search: a setting only Movie mode's menus list, from Still's, opens the menu of the file's mode or the
         // first that lists it
         app.mode = Mode::Edit;
@@ -1266,7 +1266,7 @@ mod menus_window_tests {
                 assert_eq!(tone::palette_of(&w.ctx.style().visuals).panel, id.palette().panel, "active panel mismatch for {slug}");
             }
             app.show_settings = false;
-            (app.mode, app.cols, app.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false);
+            (app.mode, app.cols, app.cmp_mem.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false);
             let _ = w.settle(&mut app);
 
             empty_app.prefs.set_theme(slug);
@@ -1290,7 +1290,7 @@ mod menus_window_tests {
         let b = app.doc.as_ref().unwrap().edited.clone();
         let base_cam = b.clone();
         app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
-        (app.mode, app.cols, app.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false);
+        (app.mode, app.cols, app.cmp_mem.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false);
 
         for (theme, density, with_base) in [
             ("one-dark", 0_u8, false),
@@ -1386,7 +1386,7 @@ mod menus_window_tests {
         app.recovered.clear();
         let b = app.doc.as_ref().unwrap().edited.clone();
         app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
-        (app.mode, app.cols, app.matrix_only_diff, app.focus) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false, Focus::Tabs);
+        (app.mode, app.cols, app.cmp_mem.matrix_only_diff, app.focus) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false, Focus::Tabs);
 
         let mut w = Window::new();
         let press = |w: &mut Window, app: &mut App, key: egui::Key, modifiers: egui::Modifiers| -> egui::FullOutput {
@@ -1419,55 +1419,55 @@ mod menus_window_tests {
         // 1. Right enters Matrix pane on first setting row; pane highlight moves to Matrix.
         let out_mat = press(&mut w, &mut app, egui::Key::ArrowRight, egui::Modifiers::NONE);
         assert_eq!(app.focus, Focus::Items);
-        assert!(app.diff_cursor.is_some() && app.cmp_head.is_none());
+        assert!(app.cmp_mem.diff_cursor.is_some() && app.cmp_mem.cmp_head.is_none());
         let mat_bars = accent_bars(&out_mat, accent);
         assert!(mat_bars.iter().any(|r| r.width() > 400.0), "matrix accent bar missing in Matrix focus: {mat_bars:?}");
         assert!(!mat_bars.iter().any(|r| r.left() < 200.0 && r.width() < 260.0), "sidebar bar should be inactive in Matrix focus: {mat_bars:?}");
         assert!(texts(&out_mat.shapes).iter().any(|t| t.contains("Pane: Matrix")));
 
         // 2. Step Up onto Group heading, then Tab heading; fold/unfold with Left/Right/Enter; Left on folded Tab returns to Menu.
-        let first_ri = app.diff_cursor.unwrap();
+        let first_ri = app.cmp_mem.diff_cursor.unwrap();
         press(&mut w, &mut app, egui::Key::ArrowUp, egui::Modifiers::NONE);
-        assert!(matches!(app.cmp_head.as_ref(), Some((_, g)) if !g.is_empty()), "expected Group heading, got {:?}", app.cmp_head);
-        let grp_key = app.cmp_head.clone().unwrap();
+        assert!(matches!(app.cmp_mem.cmp_head.as_ref(), Some((_, g)) if !g.is_empty()), "expected Group heading, got {:?}", app.cmp_mem.cmp_head);
+        let grp_key = app.cmp_mem.cmp_head.clone().unwrap();
         press(&mut w, &mut app, egui::Key::Enter, egui::Modifiers::NONE);
-        assert!(app.matrix_closed.contains(&grp_key), "Enter folds focused Group heading");
+        assert!(app.cmp_mem.matrix_closed.contains(&grp_key), "Enter folds focused Group heading");
         press(&mut w, &mut app, egui::Key::Space, egui::Modifiers::NONE);
-        assert!(!app.matrix_closed.contains(&grp_key), "Space unfolds focused Group heading");
+        assert!(!app.cmp_mem.matrix_closed.contains(&grp_key), "Space unfolds focused Group heading");
 
         press(&mut w, &mut app, egui::Key::ArrowUp, egui::Modifiers::NONE);
-        let tab_key = app.cmp_head.clone().expect("expected Tab heading above first Group");
+        let tab_key = app.cmp_mem.cmp_head.clone().expect("expected Tab heading above first Group");
         assert!(tab_key.1.is_empty(), "expected Tab heading key: {tab_key:?}");
         press(&mut w, &mut app, egui::Key::ArrowLeft, egui::Modifiers::NONE);
-        assert!(app.matrix_closed.contains(&tab_key) && app.focus == Focus::Items, "Left folds open Tab heading");
+        assert!(app.cmp_mem.matrix_closed.contains(&tab_key) && app.focus == Focus::Items, "Left folds open Tab heading");
         press(&mut w, &mut app, egui::Key::ArrowLeft, egui::Modifiers::NONE);
         assert_eq!(app.focus, Focus::Tabs, "Left on folded Tab heading returns to Menu pane");
         press(&mut w, &mut app, egui::Key::ArrowRight, egui::Modifiers::NONE);
         assert_eq!(app.focus, Focus::Items);
         press(&mut w, &mut app, egui::Key::ArrowRight, egui::Modifiers::NONE);
-        assert!(!app.matrix_closed.contains(&tab_key), "Right unfolds folded Tab heading");
+        assert!(!app.cmp_mem.matrix_closed.contains(&tab_key), "Right unfolds folded Tab heading");
         press(&mut w, &mut app, egui::Key::ArrowRight, egui::Modifiers::NONE);
-        assert_eq!(app.cmp_head.as_ref(), Some(&grp_key), "Right on open Tab steps into first Group");
+        assert_eq!(app.cmp_mem.cmp_head.as_ref(), Some(&grp_key), "Right on open Tab steps into first Group");
         press(&mut w, &mut app, egui::Key::ArrowDown, egui::Modifiers::NONE);
-        assert!(app.cmp_head.is_none() && app.diff_cursor == Some(first_ri), "Down returns to first row");
+        assert!(app.cmp_mem.cmp_head.is_none() && app.cmp_mem.diff_cursor == Some(first_ri), "Down returns to first row");
 
         // 3. PageDown/End/Home move vertically, and Left/Right step horizontally across columns.
         press(&mut w, &mut app, egui::Key::End, egui::Modifiers::NONE);
-        let last_ri = app.diff_cursor.expect("End selects last row");
+        let last_ri = app.cmp_mem.diff_cursor.expect("End selects last row");
         assert!(last_ri > first_ri);
         press(&mut w, &mut app, egui::Key::Home, egui::Modifiers::NONE);
-        assert_eq!(app.cmp_head.as_ref(), Some(&tab_key), "Home returns to top Tab heading");
+        assert_eq!(app.cmp_mem.cmp_head.as_ref(), Some(&tab_key), "Home returns to top Tab heading");
         press(&mut w, &mut app, egui::Key::PageDown, egui::Modifiers::NONE);
-        assert!(app.diff_cursor.is_some());
+        assert!(app.cmp_mem.diff_cursor.is_some());
 
-        app.cmp_head = None;
-        app.diff_cursor = Some(first_ri);
-        app.cmp_col = 0;
+        app.cmp_mem.cmp_head = None;
+        app.cmp_mem.diff_cursor = Some(first_ri);
+        app.cmp_mem.cmp_col = 0;
         let _ = step_empty(&mut w, &mut app);
         press(&mut w, &mut app, egui::Key::ArrowRight, egui::Modifiers::NONE);
-        assert_eq!(app.cmp_col, 1, "Right moves from column 0 to column 1");
+        assert_eq!(app.cmp_mem.cmp_col, 1, "Right moves from column 0 to column 1");
         press(&mut w, &mut app, egui::Key::ArrowLeft, egui::Modifiers::NONE);
-        assert_eq!(app.cmp_col, 0, "Left moves back to column 0");
+        assert_eq!(app.cmp_mem.cmp_col, 0, "Left moves back to column 0");
         press(&mut w, &mut app, egui::Key::ArrowLeft, egui::Modifiers::NONE);
         assert_eq!(app.focus, Focus::Tabs, "Left from column 0 returns to Menu pane");
         press(&mut w, &mut app, egui::Key::ArrowRight, egui::Modifiers::NONE);
@@ -1493,26 +1493,26 @@ mod menus_window_tests {
             egui::Key::ArrowUp
         };
 
-        (app.cmp_head, app.diff_cursor, app.cmp_col, app.scroll_to_row) = (None, Some(enum_ri), 0, Some(enum_ri));
+        (app.cmp_mem.cmp_head, app.cmp_mem.diff_cursor, app.cmp_mem.cmp_col, app.cmp_mem.scroll_to_row) = (None, Some(enum_ri), 0, Some(enum_ri));
         let _ = step_empty(&mut w, &mut app);
         let out_pick = press(&mut w, &mut app, egui::Key::Enter, egui::Modifiers::NONE);
-        assert!(app.cmp_picker_id.get().is_some(), "Enter opens Compare value picker on editable cell");
+        assert!(app.cmp_mem.cmp_picker_id.get().is_some(), "Enter opens Compare value picker on editable cell");
         assert!(texts(&out_pick.shapes).iter().any(|t| t.contains("Pane: Value")));
         press(&mut w, &mut app, enum_step, egui::Modifiers::NONE);
         press(&mut w, &mut app, egui::Key::Escape, egui::Modifiers::NONE);
-        assert!(app.cmp_picker_id.get().is_none(), "Escape closes Compare picker");
+        assert!(app.cmp_mem.cmp_picker_id.get().is_none(), "Escape closes Compare picker");
         assert_eq!(app.col_value(Col::a(0), &enum_s), before_a, "Escape cancels without committing");
 
         press(&mut w, &mut app, egui::Key::Enter, egui::Modifiers::NONE);
         press(&mut w, &mut app, enum_step, egui::Modifiers::NONE);
         press(&mut w, &mut app, egui::Key::Enter, egui::Modifiers::NONE);
-        assert!(app.cmp_picker_id.get().is_none(), "Enter commits enum option and closes picker");
+        assert!(app.cmp_mem.cmp_picker_id.get().is_none(), "Enter commits enum option and closes picker");
         assert_ne!(app.col_value(Col::a(0), &enum_s), before_a, "File A value edited via keyboard");
 
         // Edit File B on the same row after moving to column 1.
         let before_b = app.col_value(Col::b(0), &enum_s);
         press(&mut w, &mut app, egui::Key::ArrowRight, egui::Modifiers::NONE);
-        assert_eq!(app.cmp_col, 1);
+        assert_eq!(app.cmp_mem.cmp_col, 1);
         press(&mut w, &mut app, egui::Key::Enter, egui::Modifiers::NONE);
         press(&mut w, &mut app, enum_step, egui::Modifiers::NONE);
         press(&mut w, &mut app, egui::Key::Enter, egui::Modifiers::NONE);
@@ -1521,7 +1521,7 @@ mod menus_window_tests {
         // Alt+ArrowDown difference step + Alt+ArrowLeft copy still work seamlessly.
         let _ = step_empty(&mut w, &mut app);
         press(&mut w, &mut app, egui::Key::ArrowLeft, egui::Modifiers::NONE);
-        assert_eq!(app.cmp_col, 0);
+        assert_eq!(app.cmp_mem.cmp_col, 0);
         if let Some(num_ri) = rows.iter().position(|r| {
             let s = &r.2[0];
             app.cell_editable(Col::a(0), &r.2) && s.text.is_none() && app.edit_range(s).is_some_and(|(lo, hi)| hi > lo)
@@ -1530,34 +1530,34 @@ mod menus_window_tests {
             let (lo, hi) = app.edit_range(&num_s).unwrap();
             let cur_n = app.col_value(Col::a(0), &num_s).unwrap();
             let n_key = if cur_n < hi { egui::Key::ArrowUp } else if cur_n > lo { egui::Key::ArrowDown } else { egui::Key::ArrowUp };
-            (app.cmp_head, app.diff_cursor, app.cmp_col, app.scroll_to_row) = (None, Some(num_ri), 0, Some(num_ri));
+            (app.cmp_mem.cmp_head, app.cmp_mem.diff_cursor, app.cmp_mem.cmp_col, app.cmp_mem.scroll_to_row) = (None, Some(num_ri), 0, Some(num_ri));
             let _ = step_empty(&mut w, &mut app);
             press(&mut w, &mut app, egui::Key::Enter, egui::Modifiers::NONE);
-            assert!(app.cmp_picker_id.get().is_some(), "numeric picker opened");
+            assert!(app.cmp_mem.cmp_picker_id.get().is_some(), "numeric picker opened");
             press(&mut w, &mut app, n_key, egui::Modifiers::NONE);
             press(&mut w, &mut app, egui::Key::Enter, egui::Modifiers::NONE);
-            assert!(app.cmp_picker_id.get().is_none(), "Enter commits numeric picker");
+            assert!(app.cmp_mem.cmp_picker_id.get().is_none(), "Enter commits numeric picker");
             assert_ne!(app.col_value(Col::a(0), &num_s), Some(cur_n), "numeric range value changed via keyboard");
         }
 
         if let Some(txt_ri) = rows.iter().position(|r| app.cell_editable(Col::a(0), &r.2) && r.2[0].text.is_some()) {
-            (app.cmp_head, app.diff_cursor, app.cmp_col, app.scroll_to_row) = (None, Some(txt_ri), 0, Some(txt_ri));
+            (app.cmp_mem.cmp_head, app.cmp_mem.diff_cursor, app.cmp_mem.cmp_col, app.cmp_mem.scroll_to_row) = (None, Some(txt_ri), 0, Some(txt_ri));
             let _ = step_empty(&mut w, &mut app);
             press(&mut w, &mut app, egui::Key::Enter, egui::Modifiers::NONE);
-            assert!(app.cmp_picker_id.get().is_some(), "text picker opened");
+            assert!(app.cmp_mem.cmp_picker_id.get().is_some(), "text picker opened");
             assert!(crate::window::keys::typing(&w.ctx), "opening text picker focuses its TextEdit");
             press(&mut w, &mut app, egui::Key::Escape, egui::Modifiers::NONE);
-            assert!(app.cmp_picker_id.get().is_none(), "Escape closes text picker cleanly");
+            assert!(app.cmp_mem.cmp_picker_id.get().is_none(), "Escape closes text picker cleanly");
         }
 
         // Alt+ArrowDown difference step & Alt+ArrowLeft copy still work without disturbing Focus.
         app.focus = Focus::Items;
-        (app.cmp_head, app.diff_cursor, app.cmp_col) = (None, Some(enum_ri), 0);
+        (app.cmp_mem.cmp_head, app.cmp_mem.diff_cursor, app.cmp_mem.cmp_col) = (None, Some(enum_ri), 0);
         let _ = step_empty(&mut w, &mut app);
         press(&mut w, &mut app, egui::Key::ArrowRight, egui::Modifiers::ALT);
         assert_eq!(app.focus, Focus::Items);
         press(&mut w, &mut app, egui::Key::ArrowDown, egui::Modifiers::ALT);
-        assert!(app.diff_cursor.is_some() && app.cmp_head.is_none());
+        assert!(app.cmp_mem.diff_cursor.is_some() && app.cmp_mem.cmp_head.is_none());
 
         done(&dir, &user);
     }
@@ -1574,7 +1574,7 @@ mod menus_window_tests {
         let s0 = first_rows[0].2[0].clone();
         other_value(&app, &mut b, &s0);
         app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
-        (app.mode, app.cols, app.matrix_only_diff, app.focus) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false, Focus::Items);
+        (app.mode, app.cols, app.cmp_mem.matrix_only_diff, app.focus) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false, Focus::Items);
 
         let mut w = Window::new();
         let run_view = |w: &mut Window, app: &mut App, events: Vec<egui::Event>| -> egui::FullOutput {
@@ -1593,7 +1593,7 @@ mod menus_window_tests {
         assert!(!drawn0.iter().any(|t| t == "Copy all text" || t == "Copy text"), "bottom copy buttons must be removed");
 
         // Stepping down with ArrowDown from row 0 onto row 1 still updates diff_cursor cleanly without any bottom dock.
-        app.diff_cursor = Some(0);
+        app.cmp_mem.diff_cursor = Some(0);
         let _ = run_view(&mut w, &mut app, vec![]);
         let mut out1 = out0;
         for _ in 0..4 {
@@ -1604,11 +1604,11 @@ mod menus_window_tests {
                 repeat: false,
                 modifiers: egui::Modifiers::NONE,
             }]);
-            if app.diff_cursor == Some(1) && app.cmp_head.is_none() {
+            if app.cmp_mem.diff_cursor == Some(1) && app.cmp_mem.cmp_head.is_none() {
                 break;
             }
         }
-        assert_eq!(app.diff_cursor, Some(1));
+        assert_eq!(app.cmp_mem.diff_cursor, Some(1));
         assert!(!texts(&out1.shapes).iter().any(|t| t.contains("Selected row:")));
 
         done(&dir, &user);
@@ -1620,7 +1620,7 @@ mod menus_window_tests {
         app.recovered.clear();
         let b = app.doc.as_ref().unwrap().edited.clone();
         app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
-        (app.mode, app.cols, app.matrix_only_diff, app.focus) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false, Focus::Items);
+        (app.mode, app.cols, app.cmp_mem.matrix_only_diff, app.focus) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false, Focus::Items);
 
         let mut w = Window::new();
         let run_view = |w: &mut Window, app: &mut App, events: Vec<egui::Event>| -> egui::FullOutput {
@@ -1732,7 +1732,7 @@ mod menus_window_tests {
                 assert!((wpair[0].0 - wpair[1].0).abs() < 0.01 && (wpair[0].1 - wpair[1].1).abs() < 0.01, "focus change shifted Edit layout: {edit_head_ys:?}");
             }
 
-            (app.mode, app.cols, app.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false);
+            (app.mode, app.cols, app.cmp_mem.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false);
             let mut cmp_head_ys: Vec<(f32, f32)> = Vec::new();
             for focus in [Focus::Tabs, Focus::Items] {
                 app.focus = focus;
@@ -1853,7 +1853,7 @@ mod menus_window_tests {
         app.recovered.clear();
         assert_eq!(app.section_tooltip(4), "Movie Memory 1");
 
-        (app.mode, app.cols, app.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::a(1)], false);
+        (app.mode, app.cols, app.cmp_mem.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::a(1)], false);
         let mut w = Window::new();
         let (drawn_cmp, said_cmp) = w.settle(&mut app);
         for hdr in ["Stills:", "Movie:", "S&Q:", "Time-lapse:"] {
@@ -1892,7 +1892,7 @@ mod menus_window_tests {
         app.open_compare_now(p_b).unwrap();
 
         (app.mode, app.cols, app.focus) = (Mode::Compare, vec![Col::a(0), Col::b(0)], Focus::Items);
-        app.matrix_closed.clear();
+        app.cmp_mem.matrix_closed.clear();
         let cols_ab = vec![Col::a(0), Col::b(0)];
         let qualifies = |app: &App, x: &Setting| x.area == "global" && x.scalar && x.range.is_none() && x.text.is_none()
             && x.copies.is_empty() && x.copy_of.is_none() && !x.expert
@@ -1913,8 +1913,8 @@ mod menus_window_tests {
                 seen.len() >= 2
             })
             .expect("expected a Compare tab with at least two editable global live settings");
-        app.compare_entry = BarKey::Tab(chosen_tab);
-        let tab_rows = app.compare_rows_in(app.compare_menu().as_deref(), &app.compare_entry, "", &cols_ab);
+        app.cmp_mem.compare_entry = BarKey::Tab(chosen_tab);
+        let tab_rows = app.compare_rows_in(app.compare_menu().as_deref(), &app.cmp_mem.compare_entry, "", &cols_ab);
         let mut picked = Vec::new();
         for r in tab_rows.iter() {
             if qualifies(&app, &r.2[0]) {
@@ -1985,8 +1985,8 @@ mod menus_window_tests {
 
         // Select Diffs row 0 (`s_diff`) and click Copy Right → toolbar button to copy A -> B
         app.set_diff_filter(DiffFilter::Diffs);
-        app.diff_cursor = Some(0);
-        app.cmp_col = 0;
+        app.cmp_mem.diff_cursor = Some(0);
+        app.cmp_mem.cmp_col = 0;
         let out_sel = run_view(&mut w, &mut app, vec![]);
         let cp_right_id = out_sel.platform_output.accesskit_update.as_ref()
             .and_then(|u| u.nodes.iter().find(|(_, n)| n.role() == Role::Button && n.label() == Some("Copy Right →")))
@@ -2012,10 +2012,10 @@ mod menus_window_tests {
 
         // Drag-reorder column helper `move_col` shifts columns cleanly
         app.cols = vec![Col::a(0), Col::a(1), Col::b(0)];
-        app.cmp_col = 1;
+        app.cmp_mem.cmp_col = 1;
         assert!(app.move_col(2, 0));
         assert_eq!(app.cols, vec![Col::b(0), Col::a(0), Col::a(1)]);
-        assert_eq!(app.cmp_col, 2, "focused column tracks moved slice");
+        assert_eq!(app.cmp_mem.cmp_col, 2, "focused column tracks moved slice");
 
         done(&dir, &user);
     }
@@ -2084,9 +2084,9 @@ mod menus_window_tests {
             .cloned().unwrap();
         let cur_val = save_app.col_value(Col::a(0), &pick).unwrap();
         let alt_val = pick.offered(false).into_iter().map(|(v, _)| v).find(|v| *v != cur_val).unwrap();
-        save_app.last_edit = None;
+        save_app.copy_txn.last_edit = None;
         assert!(save_app.apply(vec![Action::Set(0, pick.slot(), alt_val)]).is_none());
-        save_app.last_edit = None;
+        save_app.copy_txn.last_edit = None;
         assert!(save_app.apply(vec![Action::For(Src::B, Box::new(Action::Set(0, pick.slot(), alt_val)))]).is_none());
         assert!(save_app.can_quick_save_for(Src::A) && save_app.can_quick_save_for(Src::B));
         let mut sw = Window::new();
@@ -2216,8 +2216,8 @@ mod menus_window_tests {
         let _ = sized_settle(&mut w, &mut app);
         let out_top = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
         assert_eq!(app.focus, Focus::Detail, "Right enters Detail pane");
-        assert!(!app.detail_pane_sub.get(), "Detail starts in top pill pane");
-        assert_eq!(app.detail_sub_kind.get(), DetailSubKind::HybridParams);
+        assert!(!app.detail_nav.detail_pane_sub.get(), "Detail starts in top pill pane");
+        assert_eq!(app.detail_nav.detail_sub_kind.get(), DetailSubKind::HybridParams);
         assert!(
             !texts(&out_top.shapes).iter().any(|t| t.contains("Tab: switch to params") || t.contains("Params focused")),
             "inline Tab/Params hint should not clutter Detail header"
@@ -2229,7 +2229,7 @@ mod menus_window_tests {
 
         let out_bot = sized_key(&mut w, &mut app, egui::Key::Tab);
         assert_eq!(app.focus, Focus::Detail);
-        assert!(app.detail_pane_sub.get(), "Tab moves focus to bottom Parameters box");
+        assert!(app.detail_nav.detail_pane_sub.get(), "Tab moves focus to bottom Parameters box");
         assert!(
             !texts(&out_bot.shapes).iter().any(|t| t.contains("Params focused") || t.contains("Tab: options")),
             "inline Params focused hint should not clutter Detail header"
@@ -2265,23 +2265,23 @@ mod menus_window_tests {
 
         let out_esc = sized_key(&mut w, &mut app, egui::Key::Escape);
         assert_eq!(app.focus, Focus::Detail, "Esc returns to Detail top pane first");
-        assert!(!app.detail_pane_sub.get(), "Esc exits bottom Parameters box");
+        assert!(!app.detail_nav.detail_pane_sub.get(), "Esc exits bottom Parameters box");
         let (bars_back, _) = collect_test_focus_bars(&out_esc.shapes, accent);
         assert_eq!(bars_back.len(), 1);
         assert!((bars_back[0].top() - top_bar.top()).abs() < 1.0, "top focus bar restored cleanly");
 
-        app.detail_cursor.set(Some(0));
+        app.detail_nav.detail_cursor.set(Some(0));
         let _ = sized_settle(&mut w, &mut app);
         let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
         assert_eq!(app.focus, Focus::Items, "ArrowLeft from first pill returns to Items");
 
         // Linear Tab / Shift+Tab pane navigation (no focus trap inside Detail)
         let _ = sized_key(&mut w, &mut app, egui::Key::Tab);
-        assert_eq!((app.focus, app.detail_pane_sub.get()), (Focus::Detail, false));
+        assert_eq!((app.focus, app.detail_nav.detail_pane_sub.get()), (Focus::Detail, false));
         let _ = sized_key(&mut w, &mut app, egui::Key::Tab);
-        assert_eq!((app.focus, app.detail_pane_sub.get()), (Focus::Detail, true));
+        assert_eq!((app.focus, app.detail_nav.detail_pane_sub.get()), (Focus::Detail, true));
         let _ = sized_key(&mut w, &mut app, egui::Key::Tab);
-        assert_eq!((app.focus, app.detail_pane_sub.get()), (Focus::Tabs, false), "Tab exits Detail bottom to Tabs");
+        assert_eq!((app.focus, app.detail_nav.detail_pane_sub.get()), (Focus::Tabs, false), "Tab exits Detail bottom to Tabs");
         let _ = sized_key(&mut w, &mut app, egui::Key::Tab);
         assert_eq!(app.focus, Focus::Groups);
         let _ = sized_key(&mut w, &mut app, egui::Key::Tab);
@@ -2308,11 +2308,11 @@ mod menus_window_tests {
         shift_tab(&mut w, &mut app);
         assert_eq!(app.focus, Focus::Tabs, "Shift+Tab returns from Groups to Tabs");
         shift_tab(&mut w, &mut app);
-        assert_eq!((app.focus, app.detail_pane_sub.get()), (Focus::Detail, true), "Shift+Tab wraps from Tabs into Detail bottom");
+        assert_eq!((app.focus, app.detail_nav.detail_pane_sub.get()), (Focus::Detail, true), "Shift+Tab wraps from Tabs into Detail bottom");
         shift_tab(&mut w, &mut app);
-        assert_eq!((app.focus, app.detail_pane_sub.get()), (Focus::Detail, false), "Shift+Tab moves from Detail bottom to Detail top");
+        assert_eq!((app.focus, app.detail_nav.detail_pane_sub.get()), (Focus::Detail, false), "Shift+Tab moves from Detail bottom to Detail top");
         shift_tab(&mut w, &mut app);
-        assert_eq!((app.focus, app.detail_pane_sub.get()), (Focus::Items, false), "Shift+Tab exits Detail top to Items");
+        assert_eq!((app.focus, app.detail_nav.detail_pane_sub.get()), (Focus::Items, false), "Shift+Tab exits Detail top to Items");
 
         done(&dir, &user);
     }
@@ -2360,8 +2360,8 @@ mod menus_window_tests {
             out_top = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
         }
         assert_eq!(app.focus, Focus::Detail);
-        assert_eq!(app.detail_sub_kind.get(), DetailSubKind::SubChoices);
-        assert!(!app.detail_pane_sub.get());
+        assert_eq!(app.detail_nav.detail_sub_kind.get(), DetailSubKind::SubChoices);
+        assert!(!app.detail_nav.detail_pane_sub.get());
         let accent = w.ctx.style().visuals.selection.stroke.color;
         let (bars_top, _) = collect_test_focus_bars(&out_top.shapes, accent);
         assert_eq!(bars_top.len(), 1);
@@ -2369,7 +2369,7 @@ mod menus_window_tests {
 
         let out_bot = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
         assert_eq!(app.focus, Focus::Detail);
-        assert!(app.detail_pane_sub.get(), "Right moves into bottom SubChoices box");
+        assert!(app.detail_nav.detail_pane_sub.get(), "Right moves into bottom SubChoices box");
         let (bars_bot, txt_bot) = collect_test_focus_bars(&out_bot.shapes, accent);
         assert_eq!(bars_bot.len(), 1, "single focus bar on bottom SubChoices box");
         let bot_bar = bars_bot[0];
@@ -2389,13 +2389,13 @@ mod menus_window_tests {
         assert_ne!(app.doc.as_ref().unwrap().value(0, sub.slot()), sub_before, "step key updated sub-choice value");
 
         let _ = sized_key(&mut w, &mut app, egui::Key::ArrowUp);
-        assert!(!app.detail_pane_sub.get(), "ArrowUp from first sub-choice returns to top options");
+        assert!(!app.detail_nav.detail_pane_sub.get(), "ArrowUp from first sub-choice returns to top options");
         assert_eq!(app.focus, Focus::Detail);
 
         let _ = sized_key(&mut w, &mut app, egui::Key::Tab);
-        assert!(app.detail_pane_sub.get(), "Tab re-enters SubChoices box");
+        assert!(app.detail_nav.detail_pane_sub.get(), "Tab re-enters SubChoices box");
         let _ = sized_key(&mut w, &mut app, egui::Key::Escape);
-        assert!(!app.detail_pane_sub.get(), "Escape steps back to top options");
+        assert!(!app.detail_nav.detail_pane_sub.get(), "Escape steps back to top options");
         assert_eq!(app.focus, Focus::Detail);
 
         let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
@@ -2476,17 +2476,17 @@ mod menus_window_tests {
             let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
         }
         assert_eq!(app.focus, Focus::Detail, "Right past last surface enters Detail");
-        assert_eq!(app.detail_sub_kind.get(), DetailSubKind::Categorized);
-        assert!(!app.detail_pane_sub.get());
+        assert_eq!(app.detail_nav.detail_sub_kind.get(), DetailSubKind::Categorized);
+        assert!(!app.detail_nav.detail_pane_sub.get());
         let out_cat = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
         let (cat_bars, _) = collect_test_focus_bars(&out_cat.shapes, accent);
         assert_eq!(cat_bars.len(), 1);
         let out_opts = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
-        assert!(app.detail_pane_sub.get(), "Right moves from Categories column to Options column");
+        assert!(app.detail_nav.detail_pane_sub.get(), "Right moves from Categories column to Options column");
         let (opt_bars, _) = collect_test_focus_bars(&out_opts.shapes, accent);
         assert_eq!(opt_bars.len(), 1);
         let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
-        assert!(!app.detail_pane_sub.get(), "Left returns from Options column to Categories column");
+        assert!(!app.detail_nav.detail_pane_sub.get(), "Left returns from Options column to Categories column");
         let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
         assert_eq!(app.focus, Focus::Items, "Left from Categories exits back to Items");
 
@@ -2965,15 +2965,24 @@ mod menus_window_tests {
             "Inactive codec suffix should stay hidden by default: {sq_txt:?}"
         );
 
-        // 3. Dial-less body (ILCE-7M5, main_tiles == None) still populates HUD cards via exposure + in_sets fallback.
+        // 3. ILCE-7M5 now has main_tiles; verify HUD cards both with main_tiles and with main_tiles == None fallback.
         app.open_sample_by_camera_now("ILCE-7M5", "2.00");
-        assert!(!app.has_main_page(), "ILCE-7M5 must keep main_tiles == None");
+        assert!(app.has_main_page(), "ILCE-7M5 should expose main_tiles");
         let m5_cards = app.memory_summary_cards(&[1, 2, 3], &[0, 0, 0], Some("Stills"), &[]);
         assert_eq!(m5_cards.len(), 3);
         for c in &m5_cards {
             assert!(c.shoot_mode.is_some(), "ILCE-7M5 {} missing shoot_mode badge", c.name);
             assert_eq!(c.exposure.len(), 4, "ILCE-7M5 {} missing 4-cell exposure strip", c.name);
             assert!(!c.hud.is_empty(), "ILCE-7M5 {} missing HUD parameters", c.name);
+        }
+        app.schema.camera.main_tiles = None;
+        assert!(!app.has_main_page(), "clearing main_tiles exercises the fallback path");
+        let m5_fallback = app.memory_summary_cards(&[1, 2, 3], &[0, 0, 0], Some("Stills"), &[]);
+        assert_eq!(m5_fallback.len(), 3);
+        for c in &m5_fallback {
+            assert!(c.shoot_mode.is_some(), "ILCE-7M5 fallback {} missing shoot_mode badge", c.name);
+            assert_eq!(c.exposure.len(), 4, "ILCE-7M5 fallback {} missing 4-cell exposure strip", c.name);
+            assert!(!c.hud.is_empty(), "ILCE-7M5 fallback {} missing HUD parameters", c.name);
         }
 
         done(&dir, &user);
@@ -3226,9 +3235,9 @@ mod menus_window_tests {
         assert_eq!(app.focus, Focus::Items, "Tab in View::All skips Groups and moves from Menu to All settings");
         let _ = sized_key(&mut w, &mut app, egui::Key::Tab);
         assert_eq!(app.focus, Focus::Detail, "Tab moves from All settings row into Detail");
-        if app.detail_sub_kind.get() != DetailSubKind::None {
+        if app.detail_nav.detail_sub_kind.get() != DetailSubKind::None {
             let _ = sized_key(&mut w, &mut app, egui::Key::Tab);
-            assert!(app.detail_pane_sub.get(), "Tab reaches Detail bottom sub-pane when split");
+            assert!(app.detail_nav.detail_pane_sub.get(), "Tab reaches Detail bottom sub-pane when split");
         }
         let _ = sized_key(&mut w, &mut app, egui::Key::Tab);
         assert_eq!(app.focus, Focus::Tabs, "Tab wraps linearly back to Menu without trapping inside Detail");
@@ -3249,7 +3258,7 @@ mod menus_window_tests {
             modifiers: egui::Modifiers::SHIFT,
         }]);
         let _ = sized_settle(&mut w, &mut app);
-        if app.detail_sub_kind.get() != DetailSubKind::None {
+        if app.detail_nav.detail_sub_kind.get() != DetailSubKind::None {
             assert_eq!(app.focus, Focus::Detail);
             let _ = sized_step(&mut w, &mut app, vec![egui::Event::Key {
                 key: egui::Key::Tab,
@@ -4156,17 +4165,8 @@ mod menus_window_tests {
     }
 
     fn walk_clipped_shapes(shapes: &[egui::epaint::ClippedShape]) -> ClippedShapes {
-        #[allow(clippy::too_many_arguments)]
-        fn walk_one(
-            seq: &mut usize,
-            clip: egui::Rect,
-            s: &egui::Shape,
-            next_tid: &mut usize,
-            txts: &mut Vec<ClippedTextRow>,
-            clashes: &mut Vec<String>,
-            rects: &mut Vec<(usize, egui::Rect, egui::Color32)>,
-            occluders: &mut Vec<(usize, egui::Rect)>,
-        ) {
+        fn walk_one(seq: &mut usize, clip: egui::Rect, s: &egui::Shape, next_tid: &mut usize, out: &mut ClippedShapes) {
+            let ClippedShapes { txts, clashes, rects, occluders } = out;
             match s {
                 egui::Shape::Text(t) => {
                     let cur_seq = *seq;
@@ -4208,7 +4208,7 @@ mod menus_window_tests {
                 }
                 egui::Shape::Vec(v) => {
                     for c in v {
-                        walk_one(seq, clip, c, next_tid, txts, clashes, rects, occluders);
+                        walk_one(seq, clip, c, next_tid, out);
                     }
                 }
                 _ => {
@@ -4219,14 +4219,11 @@ mod menus_window_tests {
 
         let mut seq = 0usize;
         let mut next_tid = 0usize;
-        let mut txts = Vec::new();
-        let mut clashes = Vec::new();
-        let mut rects = Vec::new();
-        let mut occluders = Vec::new();
+        let mut out = ClippedShapes { txts: Vec::new(), clashes: Vec::new(), rects: Vec::new(), occluders: Vec::new() };
         for cs in shapes {
-            walk_one(&mut seq, cs.clip_rect, &cs.shape, &mut next_tid, &mut txts, &mut clashes, &mut rects, &mut occluders);
+            walk_one(&mut seq, cs.clip_rect, &cs.shape, &mut next_tid, &mut out);
         }
-        ClippedShapes { txts, clashes, rects, occluders }
+        out
     }
 
     fn settle_check_clashes(w: &mut Window, app: &mut App, size: egui::Vec2, label: &str) -> egui::FullOutput {
@@ -4653,7 +4650,7 @@ mod menus_window_tests {
 
             // Opened verified sample across views + representative unfolded custom panels
             app.folded.clear();
-            app.matrix_closed.clear();
+            app.cmp_mem.matrix_closed.clear();
             app.prefs.flat_list = false;
             app.prefs.expert = false;
             app.sync_expert_state();
@@ -4726,7 +4723,7 @@ mod menus_window_tests {
             let s = &app.defs.list[i];
             s.is_unverified_draft().then(|| (s.model.clone(), s.firmware().to_string()))
         }) {
-            app.suppress_toast_once = true;
+            app.link_ui.suppress_toast_once = true;
             app.open_sample_by_camera_now(&draft_model, &draft_fw);
             app.toast = None;
             app.mode = Mode::Edit;
@@ -4962,14 +4959,14 @@ mod menus_window_tests {
         let _ = run_until_quiescent(&mut w, &mut app, size, &mut sim_time, 30);
 
         // Verify cache pointer retention across consecutive idle frames on Edit tab.
-        let listed_before = app.menus_cache.borrow().listed.last().map(|(_, r)| std::rc::Rc::clone(r)).expect("listed cache");
-        let tabs_before = app.menus_cache.borrow().tab_groups.last().map(|(_, r)| std::rc::Rc::clone(r)).expect("tab_groups cache");
+        let listed_before = app.caches.menus_cache.borrow().listed.last().map(|(_, r)| std::rc::Rc::clone(r)).expect("listed cache");
+        let tabs_before = app.caches.menus_cache.borrow().tab_groups.last().map(|(_, r)| std::rc::Rc::clone(r)).expect("tab_groups cache");
         let doc_changes_before = app.doc.as_ref().unwrap().changes_rc();
         let edit_lines_before = app.doc_edit_lines(app.doc.as_ref().unwrap());
         let (passes_after_idle, _) = run_until_quiescent(&mut w, &mut app, size, &mut sim_time, 2);
         assert_eq!(passes_after_idle, 1, "already-settled view must remain quiescent in 1 frame");
-        let listed_after = app.menus_cache.borrow().listed.last().map(|(_, r)| std::rc::Rc::clone(r)).unwrap();
-        let tabs_after = app.menus_cache.borrow().tab_groups.last().map(|(_, r)| std::rc::Rc::clone(r)).unwrap();
+        let listed_after = app.caches.menus_cache.borrow().listed.last().map(|(_, r)| std::rc::Rc::clone(r)).unwrap();
+        let tabs_after = app.caches.menus_cache.borrow().tab_groups.last().map(|(_, r)| std::rc::Rc::clone(r)).unwrap();
         let doc_changes_after = app.doc.as_ref().unwrap().changes_rc();
         let edit_lines_after = app.doc_edit_lines(app.doc.as_ref().unwrap());
         assert!(std::rc::Rc::ptr_eq(&listed_before, &listed_after), "listed cache must stay Rc-identical across idle frames");
@@ -5511,6 +5508,355 @@ mod menus_window_tests {
         let copy_path = dir.join("CAMSET02.DAT");
         app.save_to(copy_path.clone());
         assert_eq!(std::fs::read(&copy_path).unwrap(), b_bytes);
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn all_16_definitions_unify_fn_menu_playback_and_render_tabs() {
+        let mut app = App::new(vec![], Prefs::default());
+        let samples: Vec<(String, String)> = app.defs.samples().into_iter()
+            .map(|(i, _)| {
+                let d = &app.defs.list[i];
+                (d.model.clone(), d.firmware().to_string())
+            })
+            .collect();
+        assert_eq!(samples.len(), 16, "expected 16 shipped samples");
+
+        let mut three_tab_bodies = 0usize;
+        let mut two_tab_bodies = 0usize;
+
+        for (model, fw) in &samples {
+            app.open_sample_by_camera_now(model, fw);
+            app.prefs.expert = false;
+            app.sync_expert_state();
+
+            let (_, _, op_rows) = app.tab_groups("Setup").into_iter()
+                .find(|(g, fam, _)| !*fam && g == "Operation Customize")
+                .unwrap_or_else(|| panic!("{model}: missing Setup > Operation Customize"));
+            let op_lines = app.group_lines(&op_rows);
+
+            let mut fn_grids = Vec::new();
+            let mut li = 0usize;
+            while li < op_lines.len() {
+                if let Line::Heading { .. } = &op_lines[li] {
+                    if let Some((end_li, grid)) = crate::pages::customize::fn_menu_grid(&op_lines, &op_rows, li) {
+                        fn_grids.push(grid);
+                        li = end_li;
+                        continue;
+                    }
+                }
+                li += 1;
+            }
+            assert_eq!(fn_grids.len(), 1, "{model}: expected 1 coalesced Fn Menu Settings grid, got {}", fn_grids.len());
+            let tabs: Vec<&str> = fn_grids[0].groups.iter().map(|g| g.short_label.as_str()).collect();
+            if matches!(model.as_str(), "ILME-FX3" | "ILME-FX3A" | "ILME-FX30") {
+                assert_eq!(tabs, vec!["Still", "Movie"], "{model}: Cinema Line bodies lack Playback Fn Menu");
+                two_tab_bodies += 1;
+            } else {
+                assert_eq!(tabs, vec!["Still", "Movie", "Playback"], "{model}: expected Still/Movie/Playback Fn Menu tabs");
+                let pb = &fn_grids[0].groups[2];
+                assert!(
+                    pb.upper.iter().chain(&pb.lower).any(Option::is_some),
+                    "{model}: Playback Fn Menu tab has no populated slots"
+                );
+                three_tab_bodies += 1;
+            }
+
+            if matches!(model.as_str(), "ILCE-7M5" | "ILCE-1M2") {
+                let pb_slot = fn_grids[0].groups[2].upper.iter().chain(&fn_grids[0].groups[2].lower).flatten().next().copied().unwrap();
+                let pb_s = &op_rows[pb_slot][0];
+                app.fold_all(true);
+                app.select(Some(View::Tab("Setup".into())), Some("Operation Customize".into()), Some((&pb_s.name, &pb_s.key)));
+                let mut w = Window::new();
+                let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 900.0));
+                let _ = w.ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, &mut w.frame));
+                let out = w.ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, &mut w.frame));
+                let drawn = texts(&out.shapes);
+                assert!(drawn.iter().any(|t| t == "⏷ Fn Menu Settings"), "{model}: missing unified Fn Menu Settings heading in {drawn:?}");
+                for tab_lbl in ["Fn set:", "Still", "Movie", "Playback"] {
+                    assert!(drawn.iter().any(|t| t == tab_lbl), "{model}: missing '{tab_lbl}' in rendered Operation Customize panel");
+                }
+            }
+        }
+        assert_eq!(two_tab_bodies, 3);
+        assert_eq!(three_tab_bodies, 13);
+    }
+
+    #[test]
+    fn photographer_formatting_and_context_complete_flat_titles() {
+        let mut app = App::new(vec![], Prefs::default());
+        app.open_sample_now();
+        app.prefs.show_raw = false;
+        app.show_raw = false;
+        app.prefs.show_record_ids = false;
+
+        let ab_s = app.schema.settings.iter()
+            .find(|s| crate::pages::detail::wb_fine_tune_axis(&s.name) == Some("A-B"))
+            .expect("WB A-B setting")
+            .clone();
+        assert_eq!(App::describe(&ab_s, Some(-3500)), "B3.5");
+        assert_eq!(App::describe(&ab_s, Some(2500)), "A2.5");
+        assert_eq!(App::describe(&ab_s, Some(0)), "0");
+
+        let gm_s = app.schema.settings.iter()
+            .find(|s| crate::pages::detail::wb_fine_tune_axis(&s.name) == Some("G-M"))
+            .expect("WB G-M setting")
+            .clone();
+        assert_eq!(App::describe(&gm_s, Some(-2000)), "M2");
+        assert_eq!(App::describe(&gm_s, Some(1500)), "G1.5");
+
+        let iv_s = app.schema.settings.iter()
+            .find(|s| s.row.first().map(String::as_str) == Some("Interval Shoot Func.")
+                && s.name.contains("Shooting Interval")
+                && s.under_option.is_none())
+            .expect("Interval Rec Shooting Interval setting")
+            .clone();
+        assert_eq!(App::describe(&iv_s, Some(90)), "01:30 (90 sec)");
+        assert_eq!(App::describe(&iv_s, Some(45)), "45 sec");
+        assert_eq!(App::describe(&iv_s, Some(5)), "5 sec");
+
+        let interval_val = app.doc.as_ref().unwrap().value(0, iv_s.slot()).unwrap();
+        let shown_pretty = app.row_value(&iv_s);
+        assert_eq!(shown_pretty, App::describe(&iv_s, Some(interval_val)));
+        app.prefs.show_raw = true;
+        app.show_raw = true;
+        let shown_raw = app.row_value(&iv_s);
+        assert!(shown_raw.contains(&format!("[{interval_val}]")), "expected raw code in {shown_raw}");
+        app.prefs.show_raw = false;
+        app.show_raw = false;
+
+        assert_eq!(App::humanize_flat_name("Focus Area remembered (horizontal)"), "Focus Area (Horizontal)");
+        assert_eq!(App::humanize_flat_name("Custom area remembered (vertical)"), "Registered AF Area (Vertical)");
+
+        assert_eq!(app.flat_setting_title(&iv_s.group, &iv_s), "Interval Shoot Func. › Shooting Interval");
+        assert_eq!(app.setting_title(&iv_s), iv_s.name);
+
+        let vf_bright = app.schema.settings.iter()
+            .find(|s| s.row.as_slice() == ["Viewfinder Bright.", "Brightness Setup"] && s.under_option.is_none())
+            .expect("Viewfinder Bright. › Brightness Setup setting");
+        assert_eq!(app.flat_setting_title(&vf_bright.group, vf_bright), "Viewfinder Bright. › Brightness Setup");
+
+        let rec_media = app.schema.settings.iter()
+            .find(|s| s.row.as_slice() == ["Rec. Media Settings", "Recording Media"] && s.name == "Recording Media")
+            .expect("Recording Media setting");
+        assert_eq!(app.flat_setting_title(&rec_media.group, rec_media), "Recording Media");
+    }
+
+    #[test]
+    fn right_detail_expand_collapse_3rd_level_folds_and_all_settings_context_cards() {
+        let (mut app, dir, user) = sample_app("mv_detail_all_fold", None);
+        app.recovered.clear();
+        let mut w = Window::new();
+
+        // 1. Right-pane Expand options / Collapse options + Focus::Detail keyboard fold on nested option_tree (`Focus Area`).
+        let fa = app.schema.settings.iter()
+            .find(|s| {
+                !s.not_on_camera()
+                    && s.option_tree().is_some_and(|t| t.iter().filter(|n| n.is_nest()).count() >= 2)
+            })
+            .expect("setting with nested option_tree branches")
+            .clone();
+        app.mode = Mode::Edit;
+        app.view = View::Tab(fa.tab.clone());
+        app.select(Some(View::Tab(fa.tab.clone())), Some(fa.group.clone()), Some((&fa.name, &fa.key)));
+        let _ = sized_settle(&mut w, &mut app);
+
+        let cur_val = app.doc.as_ref().and_then(|d| d.value(0, fa.slot())).unwrap_or(0);
+        let other_nested_child = fa.option_tree().unwrap()
+            .iter()
+            .filter(|n| n.is_nest() && !n.values().any(|v| v == cur_val))
+            .flat_map(|n| n.options.iter())
+            .filter(|(v, _)| fa.offerable(*v) && (fa.established(*v) || app.allow_unobserved))
+            .map(|(_, l)| l.clone())
+            .find(|l| {
+                !fa.option_tree().unwrap().iter()
+                    .filter(|n| n.value.is_some() || n.values().any(|v| v == cur_val))
+                    .any(|n| n.label == *l || n.options.iter().any(|(_, ol)| ol == l))
+            })
+            .expect("non-active nested branch option label");
+        let has_opt_text = |out: &egui::FullOutput, lbl: &str| {
+            let pfx = format!("{lbl} ");
+            texts(&out.shapes).iter().any(|t| t == lbl || t.starts_with(&pfx))
+        };
+
+        let find_detail_btn = |out: &egui::FullOutput, label: &str| -> NodeId {
+            out.platform_output.accesskit_update.as_ref()
+                .and_then(|t| {
+                    t.nodes.iter().find_map(|(id, n)| {
+                        (n.role() == Role::Button && n.label() == Some(label)).then_some(*id)
+                    })
+                })
+                .unwrap_or_else(|| panic!("expected button `{label}`"))
+        };
+
+        let out0 = sized_settle(&mut w, &mut app);
+        assert!(
+            !has_opt_text(&out0, &other_nested_child),
+            "inactive nested branch `{other_nested_child}` starts hidden"
+        );
+        let id_expand = find_detail_btn(&out0, "Expand options");
+        let _ = sized_step(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest {
+            action: Ak::Click,
+            target: id_expand,
+            data: None,
+        })]);
+        let out_exp = sized_settle(&mut w, &mut app);
+        assert!(
+            has_opt_text(&out_exp, &other_nested_child),
+            "Expand options reveals `{other_nested_child}`"
+        );
+        let id_collapse = find_detail_btn(&out_exp, "Collapse options");
+        let _ = sized_step(&mut w, &mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest {
+            action: Ak::Click,
+            target: id_collapse,
+            data: None,
+        })]);
+        let out_col = sized_settle(&mut w, &mut app);
+        assert!(
+            !has_opt_text(&out_col, &other_nested_child),
+            "Collapse options hides `{other_nested_child}`"
+        );
+
+        app.focus = Focus::Detail;
+        let _ = sized_step(&mut w, &mut app, vec![egui::Event::Key {
+            key: KEY_EXPAND_ALL.logical_key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: KEY_EXPAND_ALL.modifiers,
+        }]);
+        let out_key_exp = sized_settle(&mut w, &mut app);
+        assert!(
+            has_opt_text(&out_key_exp, &other_nested_child),
+            "Focus::Detail KEY_EXPAND_ALL expands option_tree"
+        );
+
+        // 2. 3rd-level SubHead / SubGroup collapse in View::All and Mode::Compare.
+        app.mode = Mode::Edit;
+        app.view = View::All;
+        let _ = sized_settle(&mut w, &mut app);
+        app.fold_all(true);
+        assert!(
+            app.all_closed.iter().any(|(_, g)| g.contains('\0')),
+            "View::All Collapse all must include 3rd-level SubHead keys"
+        );
+        app.fold_all(false);
+        assert!(app.all_closed.is_empty());
+
+        let mut b = app.doc.as_ref().unwrap().original.clone();
+        let diff_s = app.schema.settings.iter()
+            .find(|s| s.placed() && !s.not_on_camera() && s.row.len() >= 2 && s.values.len() >= 2)
+            .expect("setting for Compare diff");
+        other_value(&app, &mut b, diff_s);
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
+        app.mode = Mode::Compare;
+        app.cmp_mem.compare_records = false;
+        let _ = sized_settle(&mut w, &mut app);
+        app.fold_all(true);
+        assert!(!app.cmp_mem.matrix_closed.is_empty(), "Compare Collapse all closes groups");
+        app.fold_all(false);
+        assert!(app.cmp_mem.matrix_closed.is_empty());
+
+        // 3. View::All contextual photographer-friendly card in Detail + narrow right-pane horizontal scrolling.
+        app.compare = None;
+        app.mode = Mode::Edit;
+        app.view = View::All;
+        app.all_head = None;
+        app.prefs.detail_width = None;
+        let groups = app.all_edit_groups_shared();
+        let fn_target = groups.iter().find_map(|g| {
+            g.rows.iter().find_map(|r| {
+                r[0].name.contains("Upper 1").then(|| (g.group.clone(), r[0].clone()))
+            })
+        });
+        let (fn_grp, fn_s) = fn_target.expect("Fn Menu Upper 1 slot in All settings");
+        app.select(Some(View::All), Some(fn_grp), Some((&fn_s.name, &fn_s.key)));
+        let out_ctx = sized_settle(&mut w, &mut app);
+        let drawn = texts(&out_ctx.shapes);
+        assert!(
+            drawn.iter().any(|t| t == "Section context") && drawn.iter().any(|t| t == "Fn set:"),
+            "View::All right Detail pane renders Section context card: {drawn:?}"
+        );
+
+        app.prefs.detail_width = Some(220.0);
+        let mut narrow_w = Window::new();
+        let out_narrow = sized_settle(&mut narrow_w, &mut app);
+        assert!(
+            texts(&out_narrow.shapes).iter().any(|t| t == &fn_s.name),
+            "narrow right pane renders `{}` cleanly without panic",
+            fn_s.name
+        );
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn compare_per_mode_live_toggles_and_unified_presets_have_no_extra_chips() {
+        // Every multi-menu shipped definition represents all of its menus inline inside `compare_mode_groups`.
+        let defs_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("definitions");
+        let mut checked_defs = 0usize;
+        for entry in std::fs::read_dir(&defs_dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().and_then(|e| e.to_str()) != Some("json") {
+                continue;
+            }
+            let schema = camset_editor::schema::Schema::from_file(&path).unwrap();
+            let menus = schema.camera.menu_list();
+            if menus.len() >= 2 && !schema.camera.section_counts.is_empty() {
+                let secs: Vec<usize> = (0..schema.camera.section_counts.len()).collect();
+                let (standalone_live, groups) = schema.camera.compare_mode_groups(&secs, menus, true);
+                assert!(!standalone_live, "{}: expected inline per-mode Live toggles", path.display());
+                let covered_menus: Vec<usize> = groups.iter().filter_map(|g| g.live_menu.as_ref().map(|(i, _)| *i)).collect();
+                assert_eq!(covered_menus, (0..menus.len()).collect::<Vec<_>>(), "{}: every menu must map 1-to-1", path.display());
+                let labels: Vec<&str> = groups.iter().filter_map(|g| g.label.as_deref()).collect();
+                let uniq: std::collections::HashSet<&str> = labels.iter().copied().collect();
+                assert_eq!(labels.len(), uniq.len(), "{}: duplicate group labels in {labels:?}", path.display());
+            }
+            checked_defs += 1;
+        }
+        assert!(checked_defs > 0);
+
+        let (mut app, dir, user) = sample_app("cmp_per_mode_live", None);
+        app.mode = Mode::Compare;
+        app.cmp_mem.compare_records = false;
+        let mut w = Window::new();
+        let (drawn0, said0) = w.settle(&mut app);
+
+        assert!(!drawn0.iter().any(|t| t == "Picker mode:"), "legacy Picker mode ComboBox should be removed: {drawn0:?}");
+        assert!(drawn0.iter().any(|t| t == "Live modes (Still · Movie · S&Q)"), "missing Live modes preset: {drawn0:?}");
+        assert!(drawn0.iter().any(|t| t == "All modes & memories"), "missing All modes & memories preset: {drawn0:?}");
+        assert!(!drawn0.iter().any(|t| t == "All memories"), "legacy All memories preset should be renamed when multiple menus exist");
+        assert!(!said0.iter().any(|(_, _, l, _)| l.contains('×')), "unexpected extra × pill at initial state: {said0:?}");
+        assert_eq!(buttons(&said0, "A Still Live"), vec![Some(Toggled::True)]);
+        assert_eq!(buttons(&said0, "A Movie Live"), vec![Some(Toggled::False)]);
+        assert_eq!(buttons(&said0, "A S&Q Live"), vec![Some(Toggled::False)]);
+
+        // Clicking Movie Live upgrades unpinned Live (following active Still menu) into Still · Live + Movie · Live.
+        let (_, said1) = w.click(&mut app, &said0, Role::Button, "A Movie Live");
+        assert_eq!(
+            app.cols,
+            vec![Col::with_mode(Src::A, 0, Some(0)), Col::a(1), Col::a(2), Col::a(3), Col::with_mode(Src::A, 0, Some(1))]
+        );
+        assert_eq!(buttons(&said1, "A Still Live"), vec![Some(Toggled::True)]);
+        assert_eq!(buttons(&said1, "A Movie Live"), vec![Some(Toggled::True)]);
+        assert!(!said1.iter().any(|(_, _, l, _)| l.contains('×')), "no × pills after upgrading unpinned Live: {said1:?}");
+
+        // Clicking Live modes preset selects all 3 Live modes with zero × pills.
+        let (_, said2) = w.click(&mut app, &said1, Role::Button, "Live modes (Still · Movie · S&Q)");
+        assert_eq!(
+            app.cols,
+            vec![Col::with_mode(Src::A, 0, Some(0)), Col::with_mode(Src::A, 0, Some(1)), Col::with_mode(Src::A, 0, Some(2))]
+        );
+        assert!(!said2.iter().any(|(_, _, l, _)| l.contains('×')), "no × pills under Live modes preset: {said2:?}");
+
+        // Clicking All modes & memories selects every mode's Live plus all 12 memories, all lit inline with zero × pills.
+        let (_, said3) = w.click(&mut app, &said2, Role::Button, "All modes & memories");
+        assert_eq!(buttons(&said3, "A Still Live"), vec![Some(Toggled::True)]);
+        assert_eq!(buttons(&said3, "A Movie Live"), vec![Some(Toggled::True)]);
+        assert_eq!(buttons(&said3, "A S&Q Live"), vec![Some(Toggled::True)]);
+        assert!(app.cols.contains(&Col::a(1)) && app.cols.contains(&Col::a(12)));
+        assert!(!said3.iter().any(|(_, _, l, _)| l.contains('×')), "no × pills under All modes & memories: {said3:?}");
 
         done(&dir, &user);
     }

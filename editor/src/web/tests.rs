@@ -84,7 +84,7 @@ fn columns_and_rows_for_the_page() {
     let (tab, word) = (rows[0].0.clone(), rows[0].2[0].name.split(' ').next().unwrap().to_uppercase());
     let all = names(rows);
     assert_eq!(names(app.matrix_rows()), all, "the window's rows with no search and every tab");
-    (app.search, app.compare_entry) = (word.clone(), BarKey::Tab(tab.clone()));
+    (app.search, app.cmp_mem.compare_entry) = (word.clone(), BarKey::Tab(tab.clone()));
     let some = names(app.matrix_rows_for(&word, Some(&tab)));
     assert!(!some.is_empty() && some.len() < all.len());
     assert!(some.iter().all(|(t, _, _)| *t == tab));
@@ -212,7 +212,7 @@ fn compare_rows_as_the_window_has_them() {
     // the rows the window's Compare shows with the same columns, entry and search (`matrix_rows`)
     let keys = |j: &Value| j["rows"].as_array().unwrap().iter().map(|r| r["key"].as_str().unwrap().to_string()).collect::<Vec<_>>();
     let window = |app: &mut App, entry: BarKey, q: &str| {
-        (app.mode, app.cols, app.compare_entry, app.search) = (Mode::Compare, vec![Col::a(0), Col::b(0)], entry, q.to_string());
+        (app.mode, app.cols, app.cmp_mem.compare_entry, app.search) = (Mode::Compare, vec![Col::a(0), Col::b(0)], entry, q.to_string());
         app.matrix_rows().iter().map(|r| r.2[0].key.clone()).collect::<Vec<_>>()
     };
     let all = ask(&mut app, "compare", json!({ "cols": cols, "only_diff": false }));
@@ -1797,7 +1797,7 @@ fn camera_cards_from_the_page() {
     let stand_in = dir.join("not_a_program");
     std::fs::write(&stand_in, "").unwrap();
     app.prefs.probe_path = Some(stand_in.display().to_string());
-    app.helper_seen.set(None);
+    app.caches.helper_seen.set(None);
     let c = ask(&mut app, "state", json!({}))["camera"].clone();
     assert_eq!((&c["link"], &c["button"]["text"]), (&json!(""), &json!("📷 Set up the camera…")), "the window's words");
     let c = ask(&mut app, "camera_cards", json!({}))["camera"].clone();
@@ -1835,7 +1835,7 @@ fn camera_cards_from_the_page() {
     assert_eq!(answer(&mut app, "camera_check", json!({ "index": 99, "value": true })).status, 400);
     assert_eq!(ask(&mut app, "camera_steps", json!({ "open": false }))["camera"]["steps_open"], false);
     ask(&mut app, "camera_link", json!({ "link": "usb" }));
-    assert!(app.connect_checks.is_empty(), "another link: its own steps, none ticked");
+    assert!(app.link_ui.connect_checks.is_empty(), "another link: its own steps, none ticked");
     assert_eq!(answer(&mut app, "camera_link", json!({ "link": "pigeon" })).status, 400);
     assert_eq!(answer(&mut app, "camera_link", json!({ "link": "network", "ip": "192.0.2.1; x" })).status, 400);
     // named and taken off the list from the page (its login and the trust in it stay: the desktop app's Forget)
@@ -1865,7 +1865,7 @@ fn camera_cards_from_the_page() {
     }
     // the camera's login is entered in the desktop app only: the page has no request that takes one
     assert_ne!(answer(&mut app, "camera_login", json!({ "user": "u", "password": "p" })).status, 200);
-    assert!(app.net_user.is_empty() && app.net_pass.is_empty());
+    assert!(app.link_ui.net_user.is_empty() && app.link_ui.net_pass.is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1875,7 +1875,7 @@ fn camera_cards_from_the_page() {
 #[test]
 fn report_as_the_window_has_it() {
     let mut app = App::new(vec![], Prefs::default());
-    app.camera_report = Some(CameraReport { title: "✖ Test".into(), ok: false, lines: vec![("A line.".into(), true)],
+    app.link_ui.camera_report = Some(CameraReport { title: "✖ Test".into(), ok: false, lines: vec![("A line.".into(), true)],
         probe: "cause: credentials_rejected\nmac: 02:00:00:00:00:01\n".into(), retry: None, offer_usb: true, put_back: false });
     let r = ask(&mut app, "state", json!({}))["report"].clone();
     assert_eq!((r.get("probe"), &r["note"], &r["has_probe"]), (None, &json!(EXPERT_LINK_NOTE), &json!(false)));
@@ -1887,10 +1887,10 @@ fn report_as_the_window_has_it() {
     assert_eq!((s["report"].get("probe"), &s["report"]["has_probe"]), (None, &json!(true)));
     assert!(!s.to_string().contains("02:00:00:00:00:01"), "the state carries the link's words");
     assert_eq!(ask(&mut app, "camera_report", json!({}))["probe"], "cause: credentials_rejected\nmac: 02:00:00:00:00:01");
-    app.camera_report.as_mut().unwrap().probe = "cause: camera_changed\n".into();
+    app.link_ui.camera_report.as_mut().unwrap().probe = "cause: camera_changed\n".into();
     assert_eq!(ask(&mut app, "state", json!({}))["report"]["in_desktop"], WEB_FORGET_IN_DESKTOP);
     ask(&mut app, "dismiss", json!({}));
-    assert!(app.camera_report.is_none());
+    assert!(app.link_ui.camera_report.is_none());
 }
 
 /// The files sent up from the page are kept for the latest twenty; one open now stays whatever its age.
@@ -2587,7 +2587,7 @@ fn the_pages_compare_in_each_camera_menu() {
     ask_upload(&mut app, "open_b", &b, "wsa_menus_B.DAT");
     let cols = json!([["a", 0], ["b", 0]]);
     // the window in Compare with the same columns, in each menu in turn
-    (app.mode, app.cols, app.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false);
+    (app.mode, app.cols, app.cmp_mem.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false);
     let ctx = egui::Context::default();
     let mut frame = eframe::Frame::_new_kittest();
     for m in &names {
@@ -2960,13 +2960,6 @@ fn upgraded_memories_opener_and_net_check_api() {
     let small_row = op_grp["rows"].as_array().unwrap().iter().find(|r| r["options"].as_array().is_some_and(|o| o.len() < 10)).unwrap();
     assert!(small_row["categories"].is_null());
 
-    let cmp = ask(&mut app, "memories", json!({ "bank": "compare:Stills:Movie", "slot": 0, "only_diff": false }));
-    assert_eq!(cmp["mode"], "compare");
-    assert_eq!(cmp["cols"].as_array().unwrap().len(), 2);
-    let first_pair_row = cmp["groups"].as_array().unwrap()[0]["rows"].as_array().unwrap()[0].clone();
-    assert!(first_pair_row["pairs"].is_array());
-    assert!(first_pair_row["live"]["editable"].is_boolean());
-
     // Pair copy transfers Stills slot 1 -> Movie slot 1 while keeping non-pair 1->2 rejected (400)
     let copyable = app.web_memory_rows("").into_iter().map(|r| r.2[0].clone())
         .find(|s| s.scalar && s.range.is_none() && s.text.is_none() && s.offered(false).len() >= 2 && app.shape_ok_in(s, 1) && app.shape_ok_in(s, 4) && !app.locked(s, 4))
@@ -2983,7 +2976,7 @@ fn upgraded_memories_opener_and_net_check_api() {
     assert_eq!(answer(&mut app, "camera_net_check", json!({})).status, 400);
     app.prefs.link = "network".into();
     app.prefs.camera_ip = "192.168.1.50".into();
-    app.net_health = Some(crate::camera::grade_net_health("192.168.1.50", 3, 2, Some(140.0), false));
+    app.link_ui.net_health = Some(crate::camera::grade_net_health("192.168.1.50", 3, 2, Some(140.0), false));
     let cards = ask(&mut app, "camera_cards", json!({}));
     assert_eq!(cards["camera"]["net_health"]["grade"], "weak");
 }
@@ -3036,13 +3029,13 @@ fn granular_expert_web_prefs_and_guards() {
 }
 
 #[test]
-fn compare_copy_rows_all_and_live_modes_api() {
+fn compare_copy_rows_all_api() {
     use crate::test_support::{done, sample_app, stub_menus};
-    let (mut app, dir, user) = sample_app("web_live_modes", Some(stub_menus));
+    let (mut app, dir, user) = sample_app("web_copy_rows_all", Some(stub_menus));
     let b = app.doc.as_ref().unwrap().edited.clone();
     app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
 
-    // 1. copy_rows with all: true succeeds across files even without explicit keys array
+    // copy_rows with all: true succeeds across files even without explicit keys array
     let s = app.schema.settings.iter()
         .find(|s| s.area == "global" && s.scalar && s.range.is_none() && s.text.is_none() && s.copies.is_empty() && s.copy_of.is_none() && !s.expert && s.offered(false).len() >= 2 && !app.locked(s, 0) && app.shape_ok_in(s, 0))
         .cloned().unwrap();
@@ -3055,49 +3048,6 @@ fn compare_copy_rows_all_and_live_modes_api() {
     assert_eq!(app.col_value(Col::a(0), &s), Some(vb));
     app.undo();
     assert_eq!(app.col_value(Col::a(0), &s), Some(va));
-
-    // 2. compare_live_modes returns session, slot, set_options, cols, entries, and evaluated rows
-    let modes: Vec<String> = app.menus().iter().map(|m| m.name.clone()).collect();
-    let lm = ask(&mut app, "compare_live_modes", json!({ "src": "a", "modes": modes, "only_diff": false }));
-    assert_eq!(lm["session"], "live_modes");
-    assert!(lm["slot"].is_null());
-    let set_opts = lm["set_options"].as_array().unwrap();
-    assert!(set_opts.len() >= 2 && set_opts[0] == json!([null, "Live"]));
-    assert_eq!(lm["cols"].as_array().unwrap().len(), modes.len());
-    assert!(lm["total"].as_u64().unwrap() > 100);
-    assert!(!lm["entries"].as_array().unwrap().is_empty());
-
-    // 3. bulk copy_live_mode with all: true succeeds without false in-step copy pinning errors
-    let bulk = answer(&mut app, "copy_live_mode", json!({
-        "src": "a", "from_mode": modes[1], "to_mode": modes[0], "all": true, "modes": modes,
-    }));
-    assert_eq!(bulk.status, 200, "{}", String::from_utf8_lossy(&bulk.body));
-    app.undo();
-
-    // 4. compare_live_modes & copy_live_mode & csv work for Memory 1 (slot: 0) and reject invalid slot
-    let lm_m1 = ask(&mut app, "compare_live_modes", json!({ "src": "a", "slot": 0, "modes": modes, "only_diff": false }));
-    assert_eq!(lm_m1["slot"], 0);
-    assert!(lm_m1["cols"][0]["section"].as_u64().unwrap() > 0);
-    assert!(lm_m1["total"].as_u64().unwrap() > 0);
-    let bulk_m1 = answer(&mut app, "copy_live_mode", json!({
-        "src": "a", "slot": 0, "from_mode": modes[0], "to_mode": modes[1], "all": true, "modes": modes,
-    }));
-    assert_eq!(bulk_m1.status, 200, "{}", String::from_utf8_lossy(&bulk_m1.body));
-    app.undo();
-    let bad_slot = answer(&mut app, "copy_live_mode", json!({
-        "src": "a", "slot": 999, "from_mode": modes[0], "to_mode": modes[1], "all": true, "modes": modes,
-    }));
-    assert_eq!(bad_slot.status, 400);
-
-    // 5. csv export with live_modes: true produces CSV header naming all modes (Live and Memory 1)
-    let csv_rep = answer(&mut app, "csv", json!({ "live_modes": true, "src": "a", "modes": modes }));
-    assert_eq!(csv_rep.status, 200);
-    let first_line = String::from_utf8(csv_rep.body).unwrap().lines().next().unwrap().to_string();
-    for m in &modes {
-        assert!(first_line.contains(m), "{first_line} missing {m}");
-    }
-    let csv_m1 = answer(&mut app, "csv", json!({ "live_modes": true, "src": "a", "slot": 0, "modes": modes }));
-    assert_eq!(csv_m1.status, 200);
     done(&dir, &user);
 }
 
@@ -3199,14 +3149,14 @@ mod safety_tests {
         let rev = app.write_rev();
         let r = request(&mut app, "send", json!({ "rev": rev }), None);
         assert_eq!(r.status, 409);
-        assert!(app.sent.is_none());
+        assert!(app.link_ui.sent.is_none());
         // another model, even with "Edit anyway" forced on
         assert_eq!(request(&mut app, "open", json!({}), Some((&other_model().to_bytes(), false))).status, 200);
         app.doc.as_mut().unwrap().unchecked_ok = true;
         let rev = app.write_rev();
         let r = request(&mut app, "send", json!({ "rev": rev }), None);
         assert!(r.status == 409 && said(&r).contains("ILCE-0TEST"), "{}", said(&r));
-        assert!(app.sent.is_none());
+        assert!(app.link_ui.sent.is_none());
         // the sample sent up from the page: a file on the editor's computer, which it can edit but never writes
         assert_eq!(request(&mut app, "open", json!({}), Some((SAMPLE, false))).status, 200);
         assert!(app.editable());
@@ -3214,14 +3164,14 @@ mod safety_tests {
         assert!(r.status == 409 && said(&r) == SAMPLE_NOT_WRITTEN, "{}", said(&r));
         let rev = app.write_rev();
         assert_eq!(request(&mut app, "send", json!({ "rev": rev }), None).status, 409);
-        assert!(app.sent.is_none());
+        assert!(app.link_ui.sent.is_none());
         // a checked file: the camera is read first (below), and the file is written only as the Write window saw it
         assert_eq!(request(&mut app, "open", json!({}), Some((&camera_file(), false))).status, 200);
         let dir = std::env::temp_dir().join(format!("camset_web_write_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let copy = dir.join("before_write_page.DAT");
         std::fs::write(&copy, SAMPLE).unwrap();
-        app.camera_job = Some(CameraJob::finished(JobKind::BeforeWrite, Ok((copy.clone(), "Camera: USB\n".into())), None));
+        app.link_ui.camera_job = Some(CameraJob::finished(JobKind::BeforeWrite, Ok((copy.clone(), "Camera: USB\n".into())), None));
         app.poll_camera_job();
         app.web_write = Some(WebWrite::Read);
         let check = json_of(&request(&mut app, "send_check", json!({}), None));
@@ -3232,11 +3182,11 @@ mod safety_tests {
         app.apply(vec![Action::Set(0, s.slot(), v)]);
         let r = request(&mut app, "send", json!({ "rev": rev }), None);
         assert!(r.status == 409 && said(&r).contains("changed"), "{}", said(&r));
-        assert!(app.sent.is_none(), "nothing written");
+        assert!(app.link_ui.sent.is_none(), "nothing written");
         assert_eq!(request(&mut app, "send", json!({}), None).status, 409, "no Write window, no write");
         let rev = json_of(&request(&mut app, "send_check", json!({}), None))["rev"].as_str().unwrap().to_string();
         assert_eq!(request(&mut app, "send", json!({ "rev": rev }), None).status, 200);
-        assert!(app.sent.is_some(), "the file the window checked goes to the camera");
+        assert!(app.link_ui.sent.is_some(), "the file the window checked goes to the camera");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -3253,8 +3203,8 @@ mod safety_tests {
         assert_eq!(request(&mut app, "open", json!({}), Some((&camera_file(), false))).status, 200);
         // without the camera link program nothing starts: the report's words say why
         let r = request(&mut app, "send_check", json!({ "read": true }), None);
-        assert!(r.status == 409 && app.camera_job.is_none() && app.web_write.is_none(), "{}", said(&r));
-        app.camera_report = None;
+        assert!(r.status == 409 && app.link_ui.camera_job.is_none() && app.web_write.is_none(), "{}", said(&r));
+        app.link_ui.camera_report = None;
         // a stand-in for the camera link program that cannot run: the jobs below talk to no camera
         let stand_in = dir.join("not_a_program");
         std::fs::write(&stand_in, "").unwrap();
@@ -3267,10 +3217,10 @@ mod safety_tests {
         app.apply(vec![Action::Set(0, s.slot(), v)]);
         let rev = app.write_rev();
         let r = request(&mut app, "send", json!({ "rev": rev }), None);
-        assert!(r.status == 409 && app.sent.is_none(), "no write without the read: {}", said(&r));
+        assert!(r.status == 409 && app.link_ui.sent.is_none(), "no write without the read: {}", said(&r));
         // Write: the read starts, and the state says the editor is busy with the camera until it is done
         assert_eq!(json_of(&request(&mut app, "send_check", json!({ "read": true }), None))["reading"], true);
-        assert_eq!(app.camera_job.as_ref().map(|j| j.kind), Some(JobKind::BeforeWrite));
+        assert_eq!(app.link_ui.camera_job.as_ref().map(|j| j.kind), Some(JobKind::BeforeWrite));
         assert!(!app.web_state(0)["job"].is_null(), "busy");
         assert_eq!(json_of(&request(&mut app, "send_check", json!({}), None))["reading"], true, "still reading");
         assert_eq!(request(&mut app, "send_check", json!({ "read": true }), None).status, 409, "one job at a time");
@@ -3278,9 +3228,9 @@ mod safety_tests {
         // the read comes back: the window lists what the write changes against the camera now
         let copy = dir.join("before_write_page.DAT");
         std::fs::write(&copy, SAMPLE).unwrap();
-        app.camera_job = Some(CameraJob::finished(JobKind::BeforeWrite, Ok((copy.clone(), "Camera: USB\n".into())), None));
+        app.link_ui.camera_job = Some(CameraJob::finished(JobKind::BeforeWrite, Ok((copy.clone(), "Camera: USB\n".into())), None));
         app.poll_camera_job();
-        assert!(app.web_state(0)["job"].is_null() && app.camera_report.is_none());
+        assert!(app.web_state(0)["job"].is_null() && app.link_ui.camera_report.is_none());
         assert!(app.pending.is_none(), "the desktop's Write window stays closed");
         let j = json_of(&request(&mut app, "send_check", json!({}), None));
         let first = j["summary"][0][0].as_str().unwrap();
@@ -3289,13 +3239,13 @@ mod safety_tests {
         // Write to camera: that read is the copy from just before, and the write does not read again
         let rev = j["rev"].as_str().unwrap().to_string();
         assert_eq!(request(&mut app, "send", json!({ "rev": rev }), None).status, 200);
-        let job = app.camera_job.as_ref().unwrap();
+        let job = app.link_ui.camera_job.as_ref().unwrap();
         assert_eq!((job.kind, job.backup.clone()), (JobKind::Send, Some(copy.clone())));
-        assert!(app.sent.is_some() && app.before_write.is_none() && app.web_write.is_none());
+        assert!(app.link_ui.sent.is_some() && app.link_ui.before_write.is_none() && app.web_write.is_none());
         // a read that fails: the write ends there, with the report in plain words, and nothing is written
-        (app.camera_job, app.sent) = (None, None);
+        (app.link_ui.camera_job, app.link_ui.sent) = (None, None);
         assert_eq!(json_of(&request(&mut app, "send_check", json!({ "read": true }), None))["reading"], true);
-        app.camera_job = Some(CameraJob::finished(JobKind::BeforeWrite, Err("cause: no_usb_camera\n".into()), None));
+        app.link_ui.camera_job = Some(CameraJob::finished(JobKind::BeforeWrite, Err("cause: no_usb_camera\n".into()), None));
         app.poll_camera_job();
         let r = request(&mut app, "send_check", json!({}), None);
         assert!(r.status == 409 && said(&r).contains("could not be read first"), "{}", said(&r));
@@ -3303,15 +3253,15 @@ mod safety_tests {
         assert_eq!(report["title"], "✖ Nothing written");
         assert!(report["lines"].as_array().unwrap().iter().any(|l| l[0].as_str().unwrap().contains("No camera was found on USB")), "{report}");
         assert_eq!(report["retry"], false, "Try again is Write again");
-        assert!(app.sent.is_none() && app.web_write.is_none());
+        assert!(app.link_ui.sent.is_none() && app.web_write.is_none());
         // Cancel while the camera is read: the read goes on, and its end is only said in the status line
-        app.camera_report = None;
+        app.link_ui.camera_report = None;
         assert_eq!(json_of(&request(&mut app, "send_check", json!({ "read": true }), None))["reading"], true);
         assert_eq!(request(&mut app, "send_cancel", json!({}), None).status, 200);
-        app.camera_job = Some(CameraJob::finished(JobKind::BeforeWrite, Err("cause: no_usb_camera\n".into()), None));
+        app.link_ui.camera_job = Some(CameraJob::finished(JobKind::BeforeWrite, Err("cause: no_usb_camera\n".into()), None));
         app.poll_camera_job();
-        assert!(app.camera_report.is_none() && app.status.contains("nothing was written"), "{}", app.status);
-        assert!(app.sent.is_none());
+        assert!(app.link_ui.camera_report.is_none() && app.status.contains("nothing was written"), "{}", app.status);
+        assert!(app.link_ui.sent.is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -3328,7 +3278,7 @@ mod safety_tests {
         let mut app = App::new(vec![], Prefs { link: "usb".into(), camera_ip: "192.0.2.10".into(), camera_mac: "02:00:00:00:00:01".into(), ..Prefs::default() });
         assert_eq!(request(&mut app, "open", json!({}), Some((&camera_file(), false))).status, 200);
         assert_eq!(request(&mut app, "open_b", json!({}), Some((&camera_file(), false))).status, 200);
-        app.camera_job = Some(CameraJob::finished(JobKind::BeforeWrite, Ok((copy.clone(), "Camera: USB\n".into())), None));
+        app.link_ui.camera_job = Some(CameraJob::finished(JobKind::BeforeWrite, Ok((copy.clone(), "Camera: USB\n".into())), None));
         app.poll_camera_job();
         assert!(app.fresh_before_write().is_some());
 
@@ -3348,15 +3298,15 @@ mod safety_tests {
         let rev = check["rev"].as_str().unwrap().to_string();
         let mismatch = request(&mut app, "send", json!({ "rev": rev, "src": "b" }), None);
         assert_eq!(mismatch.status, 409);
-        assert!(app.camera_job.is_none());
+        assert!(app.link_ui.camera_job.is_none());
 
         assert_eq!(request(&mut app, "camera_link", json!({ "link": "network" }), None).status, 200);
-        assert!(app.before_write.is_none());
-        app.camera_job = Some(CameraJob::finished(JobKind::BeforeWrite, Ok((copy.clone(), "Camera: Network\n".into())), None));
+        assert!(app.link_ui.before_write.is_none());
+        app.link_ui.camera_job = Some(CameraJob::finished(JobKind::BeforeWrite, Ok((copy.clone(), "Camera: Network\n".into())), None));
         app.poll_camera_job();
-        assert!(app.before_write.is_some());
+        assert!(app.link_ui.before_write.is_some());
         assert_eq!(request(&mut app, "switch_usb", json!({}), None).status, 200);
-        assert!(app.before_write.is_none());
+        assert!(app.link_ui.before_write.is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -3391,7 +3341,7 @@ mod safety_tests {
             assert!(r.status == 409 && said(&r).contains("unsaved edits"), "{name}: {} {}", r.status, said(&r));
         }
         assert_eq!(app.unsaved(), 1, "the edit is still there");
-        assert!(app.camera_job.is_none() && app.prefs.link == link, "no read started, the link left as it was");
+        assert!(app.link_ui.camera_job.is_none() && app.prefs.link == link, "no read started, the link left as it was");
         // the person agreed on the page
         assert_eq!(request(&mut app, "open_recent", json!({ "index": 0, "discard": true }), None).status, 200);
         assert_eq!(app.doc.as_ref().unwrap().path, kept);
@@ -3492,7 +3442,7 @@ mod safety_tests {
         std::fs::create_dir_all(&dir).unwrap();
         let copy = dir.join("before_write_lent.DAT");
         std::fs::write(&copy, camera_file()).unwrap();
-        app.camera_job = Some(CameraJob::finished(JobKind::BeforeWrite, Ok((copy.clone(), "Camera: USB\n".into())), None));
+        app.link_ui.camera_job = Some(CameraJob::finished(JobKind::BeforeWrite, Ok((copy.clone(), "Camera: USB\n".into())), None));
         app.poll_camera_job();
         app.web_write = Some(WebWrite::Read);
         app.apply(vec![Action::Set(0, s.slot(), other)]);
@@ -3556,14 +3506,14 @@ mod safety_tests {
         app.prefs.probe_path = None;
         app.prefs.link = "network".into();
         app.prefs.camera_ip.clear();
-        app.camera_report = Some(CameraReport { title: "✖ Nothing read".into(), ok: false, lines: vec![], probe: String::new(), retry: Some((JobKind::Read, None)), offer_usb: false, put_back: false });
+        app.link_ui.camera_report = Some(CameraReport { title: "✖ Nothing read".into(), ok: false, lines: vec![], probe: String::new(), retry: Some((JobKind::Read, None)), offer_usb: false, put_back: false });
         let r_retry = request(&mut app, "retry", json!({}), None);
         assert_eq!(r_retry.status, 200);
-        assert!(app.camera_report.as_ref().is_some_and(|c| c.title == "✖ No camera address" || c.title == "✖ Camera link program not found"), "synchronous report preserved: {:?}", app.camera_report.as_ref().map(|c| &c.title));
-        app.camera_report = Some(CameraReport { title: "✖ Write failed".into(), ok: false, lines: vec![], probe: String::new(), retry: Some((JobKind::Send, Some(dir.join("missing.DAT")))), offer_usb: false, put_back: false });
+        assert!(app.link_ui.camera_report.as_ref().is_some_and(|c| c.title == "✖ No camera address" || c.title == "✖ Camera link program not found"), "synchronous report preserved: {:?}", app.link_ui.camera_report.as_ref().map(|c| &c.title));
+        app.link_ui.camera_report = Some(CameraReport { title: "✖ Write failed".into(), ok: false, lines: vec![], probe: String::new(), retry: Some((JobKind::Send, Some(dir.join("missing.DAT")))), offer_usb: false, put_back: false });
         let r_err = request(&mut app, "retry", json!({}), None);
         assert_eq!(r_err.status, 409);
-        assert!(app.camera_report.as_ref().is_some_and(|c| c.title == "✖ Write failed"), "previous report restored on Err");
+        assert!(app.link_ui.camera_report.as_ref().is_some_and(|c| c.title == "✖ Write failed"), "previous report restored on Err");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
@@ -3616,10 +3566,10 @@ mod odd_file_tests {
             }
             app.mode = Mode::Compare;
             for records in [false, true] {
-                app.compare_records = records;
+                app.cmp_mem.compare_records = records;
                 frame_of(app, &format!("Compare (records {records}, Expert {expert})"));
             }
-            (app.compare_records, app.mode) = (false, Mode::Edit);
+            (app.cmp_mem.compare_records, app.mode) = (false, Mode::Edit);
             for &target in &targets {
                 app.target = target;
                 for (name, body) in [
@@ -3713,7 +3663,7 @@ mod odd_file_tests {
                     for r in recs.iter_mut().step_by(20) {
                         let (size, count) = [(1, 1), (2, 1), (4, 1), (8, 1), (1, 3), (2, 7), (3, 1), (0, 0), (2, 0), (16, 2)][(next() % 10) as usize];
                         (r.elem_size, r.count) = (size, count);
-                        r.value = (0..size as usize * count as usize).map(|_| next() as u8).collect();
+                        r.value = (0..size as usize * count as usize).map(|_| next() as u8).collect::<Vec<u8>>().into();
                     }
                     *s = camset::Section::new(recs);
                 }
@@ -3878,11 +3828,11 @@ fn ftp_web_api_unlock_edit_and_download() {
     let mut port_bytes = vec![0u8; 4 * 9];
     port_bytes[0..4].copy_from_slice(&21u32.to_le_bytes());
     ftp_set.sections = vec![Section::new(vec![
-        Record { id: 0x0b98, elem_size: 17, count: 9, value: name_bytes },
-        Record { id: 0x0ba1, elem_size: 257, count: 9, value: host_bytes },
-        Record { id: 0x0baa, elem_size: 4, count: 9, value: port_bytes },
-        Record { id: 0x0e38, elem_size: 1, count: 9, value: vec![1; 9] },
-        Record { id: 0x03e2, elem_size: 1, count: 1, value: vec![0] },
+        Record { id: 0x0b98, elem_size: 17, count: 9, value: name_bytes.into() },
+        Record { id: 0x0ba1, elem_size: 257, count: 9, value: host_bytes.into() },
+        Record { id: 0x0baa, elem_size: 4, count: 9, value: port_bytes.into() },
+        Record { id: 0x0e38, elem_size: 1, count: 9, value: vec![1; 9].into() },
+        Record { id: 0x03e2, elem_size: 1, count: 1, value: vec![0].into() },
     ])];
     let enc = encrypt_case(&ftp_set.to_bytes(), "secret-pw").unwrap();
 
@@ -3920,7 +3870,7 @@ fn ftp_web_api_unlock_edit_and_download() {
     assert_eq!(&parsed.sections[0].get(0x0b98).unwrap().value[17..34], &[0u8; 17]);
 
     ask(&mut app, "ftp_close", json!({}));
-    assert!(app.ftp_doc.is_none());
+    assert!(app.ftp.ftp_doc.is_none());
     assert!(app.web_state(0)["ftp"].is_null());
 }
 
@@ -3932,10 +3882,10 @@ fn ftp_live_servers_web_api_edits_reverts_validates_and_never_leaks_password() {
     let mut app = App::new(vec![], Prefs::default());
     let mut ftp_set = test_parse(include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT")).unwrap();
     ftp_set.sections = vec![Section::new(vec![
-        Record { id: 0x0b98, elem_size: 17, count: 2, value: vec![0; 34] },
-        Record { id: 0x0ba1, elem_size: 257, count: 2, value: vec![0xaa; 514] },
-        Record { id: 0x16f9, elem_size: 257, count: 1, value: vec![0xbb; 257] },
-        Record { id: 0x03e2, elem_size: 1, count: 1, value: vec![0] },
+        Record { id: 0x0b98, elem_size: 17, count: 2, value: vec![0; 34].into() },
+        Record { id: 0x0ba1, elem_size: 257, count: 2, value: vec![0xaa; 514].into() },
+        Record { id: 0x16f9, elem_size: 257, count: 1, value: vec![0xbb; 257].into() },
+        Record { id: 0x03e2, elem_size: 1, count: 1, value: vec![0].into() },
     ])];
 
     // Disk backup view exposes camera-encrypted records as kind "encrypted" without leaking hex bytes.
@@ -4064,7 +4014,7 @@ fn quiet_link_web_pref_and_open_last_report() {
     assert!(app.expert_quiet_link());
 
     app.status = "Camera: nothing read (see the Camera link window)".into();
-    app.link_state = LinkState::Down { why: "not reached".into() };
+    app.link_ui.link_state = LinkState::Down { why: "not reached".into() };
     app.set_camera_report(CameraReport {
         title: "✖ Nothing was read from the camera".into(),
         ok: false,
@@ -4187,13 +4137,14 @@ fn web_memory_modes_and_compare_section_groups() {
     );
 
     let cmp = ask(&mut app, "compare", json!({ "cols": [["a", 0], ["a", 1]] }));
+    assert_eq!(cmp["standalone_live"], json!(false));
     assert_eq!(
         cmp["section_groups"],
         json!([
-            { "mode": "Stills", "sections": [[1, "1"], [2, "2"], [3, "3"]] },
-            { "mode": "Movie", "sections": [[4, "1"], [5, "2"], [6, "3"]] },
-            { "mode": "S&Q", "sections": [[7, "1"], [8, "2"], [9, "3"]] },
-            { "mode": "Time-lapse", "sections": [[10, "1"], [11, "2"], [12, "3"]] }
+            { "mode": "Stills", "live_menu": "Still", "sections": [[1, "1"], [2, "2"], [3, "3"]] },
+            { "mode": "Movie", "live_menu": "Movie", "sections": [[4, "1"], [5, "2"], [6, "3"]] },
+            { "mode": "S&Q", "live_menu": "S&Q", "sections": [[7, "1"], [8, "2"], [9, "3"]] },
+            { "mode": "Time-lapse", "live_menu": null, "sections": [[10, "1"], [11, "2"], [12, "3"]] }
         ])
     );
     let secs = cmp["all_sections"].as_array().unwrap();
@@ -4285,8 +4236,8 @@ fn web_reset_display_prefs_resets_only_web_allowed_switches() {
     app.prefs.show_no_record = false;
     app.prefs.search_all_tabs = false;
     app.prefs.matrix_only_diff = false;
-    app.matrix_only_diff = false;
-    app.matrix_only_same = true;
+    app.cmp_mem.matrix_only_diff = false;
+    app.cmp_mem.matrix_only_same = true;
     app.prefs.all_memory_cols = true;
     app.prefs.expert_all_memories = false;
     app.prefs.expert_hidden_settings = false;
@@ -4320,7 +4271,7 @@ fn web_reset_display_prefs_resets_only_web_allowed_switches() {
     assert_eq!(app.prefs.flat_list, d.flat_list);
     assert_eq!(app.prefs.show_no_record, d.show_no_record);
     assert_eq!(app.prefs.search_all_tabs, d.search_all_tabs);
-    assert_eq!((app.prefs.matrix_only_diff, app.matrix_only_diff, app.matrix_only_same), (d.matrix_only_diff, d.matrix_only_diff, false));
+    assert_eq!((app.prefs.matrix_only_diff, app.cmp_mem.matrix_only_diff, app.cmp_mem.matrix_only_same), (d.matrix_only_diff, d.matrix_only_diff, false));
     assert_eq!(app.prefs.all_memory_cols, d.all_memory_cols);
     assert_eq!(app.prefs.expert_all_memories, d.expert_all_memories);
     assert_eq!(app.prefs.expert_hidden_settings, d.expert_hidden_settings);
@@ -4622,9 +4573,9 @@ fn web_wave1_compare_mode_cell_set_memories_and_primary_guards() {
     // 4. ftp_set returns 409 on read-only EncryptedBlob record.
     let mut ftp_set = test_parse(include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT")).unwrap();
     ftp_set.sections = vec![Section::new(vec![
-        Record { id: 0x0b98, elem_size: 17, count: 1, value: vec![0; 17] },
-        Record { id: 0x0ba1, elem_size: 257, count: 1, value: vec![0xaa; 257] },
-        Record { id: 0x16f9, elem_size: 257, count: 1, value: vec![0xbb; 257] },
+        Record { id: 0x0b98, elem_size: 17, count: 1, value: vec![0; 17].into() },
+        Record { id: 0x0ba1, elem_size: 257, count: 1, value: vec![0xaa; 257].into() },
+        Record { id: 0x16f9, elem_size: 257, count: 1, value: vec![0xbb; 257].into() },
     ])];
     app.open_ftp_plain_bytes(PathBuf::from("FTPSET.DAT"), &ftp_set.to_bytes(), FtpSource::Disk).unwrap();
     assert_eq!(answer(&mut app, "ftp_set", json!({ "server": 0, "record": 0x0ba1, "slot": 0, "text": "x" })).status, 409);
@@ -4822,12 +4773,13 @@ fn web_wave4_contract_fixes() {
     let mem1 = targets.iter().find(|t| t[0] == json!(1)).expect("Memory 1 target");
     assert_eq!(mem1[2], json!(true), "dial-less Memory Preset stays primary button: {targets:?}");
 
-    // 3. `compare_live_modes` `share_switch` includes `separate_val` and `shared_val`.
+    // 3. `compare` `share_switch` includes `separate_val` and `shared_val`.
     app.prefs.flat_list = false;
     app.open_sample_by_camera_now("ILCE-1M2", "4.00");
     let modes: Vec<String> = app.menus().iter().map(|m| m.name.clone()).collect();
     if modes.len() >= 2 {
-        let lm = ask(&mut app, "compare_live_modes", json!({ "src": "a", "modes": modes, "only_diff": false }));
+        let cols: Vec<Value> = modes.iter().map(|m| json!(["a", 0, m])).collect();
+        let lm = ask(&mut app, "compare", json!({ "cols": cols, "only_diff": false }));
         let sw_row = lm["rows"].as_array().unwrap().iter().find(|r| !r["share_switch"].is_null());
         if let Some(r) = sw_row {
             let sw = &r["share_switch"];
@@ -4916,8 +4868,8 @@ fn web_group3_revert_close_reload_ftp_lifecycle_and_camera_guards() {
     //    ftp_set -> ftp_revert_all -> ftp_download (decrypts cleanly) -> ftp_close.
     let mut ftp_set = test_parse(include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT")).unwrap();
     ftp_set.sections = vec![Section::new(vec![
-        Record { id: 0x0b98, elem_size: 17, count: 2, value: vec![0; 34] },
-        Record { id: 0x0ba1, elem_size: 257, count: 2, value: vec![0xaa; 514] },
+        Record { id: 0x0b98, elem_size: 17, count: 2, value: vec![0; 34].into() },
+        Record { id: 0x0ba1, elem_size: 257, count: 2, value: vec![0xaa; 514].into() },
     ])];
     let enc_case = encrypt_case(&ftp_set.to_bytes(), "InitialPass!").unwrap();
 
@@ -4925,7 +4877,7 @@ fn web_group3_revert_close_reload_ftp_lifecycle_and_camera_guards() {
     assert_eq!(locked_reply["ftp_locked"], json!(true));
     assert_eq!(locked_reply["name"], json!("FTPSET.DAT"));
     ask(&mut app, "ftp_unlock_cancel", json!({}));
-    assert!(app.web_ftp_pending.is_none());
+    assert!(app.ftp.web_ftp_pending.is_none());
     assert_eq!(answer(&mut app, "ftp_unlock", json!({ "password": "InitialPass!" })).status, 409);
 
     ask_upload(&mut app, "open", &enc_case, "FTPSET.DAT");
@@ -4947,7 +4899,7 @@ fn web_group3_revert_close_reload_ftp_lifecycle_and_camera_guards() {
     assert!(reparsed.sections[0].get(0x0b98).unwrap().value[17..].starts_with(b"EditedFTP\0"));
 
     ask(&mut app, "ftp_close", json!({}));
-    assert!(app.ftp_doc.is_none());
+    assert!(app.ftp.ftp_doc.is_none());
     assert_eq!(answer(&mut app, "ftp_close", json!({})).status, 409);
 
     // 4. Camera actions without helper return clean errors/reports without leaving read_as_b stuck.
@@ -4955,21 +4907,21 @@ fn web_group3_revert_close_reload_ftp_lifecycle_and_camera_guards() {
     assert_eq!(answer(&mut app, "ftp_read", json!({})).status, 409);
 
     assert_eq!(ask(&mut app, "read_b", json!({}))["ok"], json!(true));
-    assert!(app.camera_job.is_none());
-    assert!(!app.read_as_b, "read_as_b must reset when run_job aborts early");
-    assert!(app.camera_report.as_ref().is_some_and(|r| r.title.contains("not found")));
+    assert!(app.link_ui.camera_job.is_none());
+    assert!(!app.link_ui.read_as_b, "read_as_b must reset when run_job aborts early");
+    assert!(app.link_ui.camera_report.as_ref().is_some_and(|r| r.title.contains("not found")));
 
     let search = ask(&mut app, "camera_search", json!({}));
     assert_eq!(search["ok"], json!(true));
-    assert!(app.camera_job.is_none());
-    assert!(app.camera_report.as_ref().is_some_and(|r| r.title.contains("not found")));
+    assert!(app.link_ui.camera_job.is_none());
+    assert!(app.link_ui.camera_report.as_ref().is_some_and(|r| r.title.contains("not found")));
 }
 
 #[test]
 fn multi_slot_arrays_preset_focus_zoom_orientations_and_video_system() {
     use camset_editor::camset::Record;
 
-    let mut multi_str = Record { id: 0x167c, elem_size: 16, count: 6, value: vec![0; 96] };
+    let mut multi_str = Record { id: 0x167c, elem_size: 16, count: 6, value: vec![0; 96].into() };
     multi_str.value[..11].copy_from_slice(b"FE 50mm GM\0");
     multi_str.value[16..26].copy_from_slice(b"FE 85mm\0\0\0");
     assert_eq!(multi_str.slot_text(0).as_deref(), Some("FE 50mm GM"));

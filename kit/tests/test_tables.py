@@ -419,6 +419,9 @@ def test_the_october_walks_cells_reach_every_option_on_their_own_frames(monkeypa
             self.at = (self.at + (1 if key == "down" else -1)) % len(self.frames)
             self.show()
     jobs = [j for j in tables.table_jobs() if j["opens"] == "list" and j.get("screen", "table") == "table"]
+    shots_dir = walked.parent / "shots"
+    if any(not (shots_dir / fn).is_file() for j in jobs for fn in j["frames"]):
+        pytest.skip("the a1 II's kit2_tables transit frames are not on disk")
     reached = []
     for j in jobs:
         cur = 0

@@ -23481,5 +23481,14 @@
       "set:0x0f3a": "Zone",
       "set:0x0f3c": "Zone"
     }
+  },
+  "WRITTEN_BY": {
+    "global:0x0bf1": "^Cont\\. Shooting",
+    "global:0x0e74": "^Tracking:",
+    "global:0x0e76": "^Tracking:",
+    "global:0x0e78": "^Tracking:",
+    "global:0x0f8c": "^Tracking:",
+    "global:0x0f8e": "^Tracking:",
+    "global:0x0f90": "^Tracking:"
   }
 }

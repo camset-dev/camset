@@ -42,35 +42,6 @@ impl Col {
     pub(crate) fn editable(self) -> bool { matches!(self.src, Src::A | Src::B) }
 }
 
-/// One cell of a Shooting Modes comparison row (resolved for a camera menu's live or memory section).
-#[derive(Clone)]
-pub(crate) struct LiveModeCell {
-    pub(crate) present: bool,
-    pub(crate) section: usize,
-    pub(crate) record: Setting,
-    pub(crate) linked: Vec<Setting>,
-    pub(crate) val: Option<i64>,
-    pub(crate) text: String,
-    pub(crate) differs: bool,
-    pub(crate) edited: bool,
-    pub(crate) was: String,
-    pub(crate) editable: bool,
-    pub(crate) shared_with: Vec<String>,
-}
-
-/// One logical live setting row compared across camera shooting-mode menus.
-pub(crate) struct LiveModeRow {
-    pub(crate) tab: String,
-    pub(crate) group: String,
-    pub(crate) title: String,
-    pub(crate) linked: Vec<Setting>,
-    pub(crate) cells: Vec<LiveModeCell>,
-    pub(crate) arrows: Vec<(bool, bool)>,
-    pub(crate) differs: bool,
-    pub(crate) mode_only: bool,
-    pub(crate) mark: RowMark,
-}
-
 /// Compare's "Open in Edit": where it put Edit (the page, group and setting shown, and the set edited) and the
 /// Compare row it came from (the Menu entry or tab it is under, setting key). Edit offers "← Back to Compare" while it
 /// still shows that setting.
@@ -229,9 +200,17 @@ pub(crate) type RowsKey = (
 const ROWS_KEPT: usize = 48;
 
 impl App {
-    /// Columns kept to the `n` sections a file holds, without doubles.
+    /// Columns kept to the `n` sections a file holds and valid menu indices, without doubles.
     pub(crate) fn fit_cols(&mut self, n: usize) {
-        for col in &mut self.cols { col.section = col.section.min(n.saturating_sub(1)); }
+        let n_menus = self.schema.camera.menu_list().len();
+        for col in &mut self.cols {
+            col.section = col.section.min(n.saturating_sub(1));
+            if let Some(mi) = col.mode {
+                if n_menus < 2 || mi >= n_menus {
+                    col.mode = None;
+                }
+            }
+        }
         let mut seen: Vec<Col> = Vec::new();
         self.cols.retain(|c| if seen.contains(c) { false } else { seen.push(*c); true });
     }
@@ -280,12 +259,16 @@ impl App {
         if let Some(why) = self.compare.as_ref().and_then(|d| self.compare_refusal(&d.edited, "file B")) {
             self.compare = None;
             self.drop_history_for(Src::B);
-            if self.unchecked_src == Src::B { self.show_unchecked = false; }
-            if self.draft_unlock_src == Src::B { self.show_draft_unlock = false; }
+            self.clear_doc_transients(Src::B);
             self.status = format!("{} {why}", self.status).trim_start().to_string();
         }
         if let Some(why) = self.base.as_ref().and_then(|(_, c)| self.compare_refusal(c, "the base file")) {
             self.base = None;
+            self.cmp_mem.three_filter = ThreeFilter::All;
+            self.cmp_mem.diff_cursor = None;
+            self.cmp_mem.cmp_col = 0;
+            self.cmp_mem.cmp_head = None;
+            self.cmp_mem.cmp_kept = None;
             self.status = format!("{} {why}", self.status).trim_start().to_string();
         }
         if let Some(note) = self.firmware_note() {
@@ -358,10 +341,10 @@ impl App {
     pub(crate) fn drop_history_for(&mut self, src: Src) {
         self.undo.retain(|e| e.src != src);
         self.redo.retain(|e| e.src != src);
-        if self.last_edit.as_ref().is_some_and(|(s, _, _)| *s == src) {
-            self.last_edit = None;
+        if self.copy_txn.last_edit.as_ref().is_some_and(|(s, _, _)| *s == src) {
+            self.copy_txn.last_edit = None;
         }
-        self.history_cache.borrow_mut().clear();
+        self.caches.history_cache.borrow_mut().clear();
     }
 
     pub(crate) fn open_compare(&mut self, path: PathBuf) {
@@ -406,6 +389,7 @@ impl App {
                 doc.source = source;
                 doc.how = o.how;
                 self.drop_history_for(Src::B);
+                self.clear_doc_transients(Src::B);
                 self.compare = Some(doc);
                 let n_sec = self.doc.as_ref().or(self.compare.as_ref()).map_or(1, |d| d.edited.sections.len());
                 self.target = self.target.min(n_sec.saturating_sub(1));
@@ -414,11 +398,11 @@ impl App {
                 if self.doc.is_some() { cols.push(Col::a(self.target)); }
                 cols.push(Col::b(self.target));
                 self.cols = cols;
-                self.matrix_only_diff = self.prefs.matrix_only_diff;
-                self.matrix_only_same = false;
+                self.cmp_mem.matrix_only_diff = self.prefs.matrix_only_diff;
+                self.cmp_mem.matrix_only_same = false;
                 self.mode = Mode::Compare;
-                self.diff_cursor = None;
-        self.cmp_head = None;
+                self.cmp_mem.diff_cursor = None;
+        self.cmp_mem.cmp_head = None;
                 // another firmware of the same camera: what that means, as Compare's line says it
                 if let Some(note) = self.firmware_note() {
                     self.status = format!("{}. {note}", self.status);
@@ -452,12 +436,12 @@ impl App {
                 self.cols.insert(0, Col::base(section));
                 if self.doc.is_some() && !self.cols.iter().any(|c| c.src == Src::A) { self.cols.push(Col::a(section)); }
                 if self.compare.is_some() && !self.cols.iter().any(|c| c.src == Src::B) { self.cols.push(Col::b(section)); }
-                self.matrix_only_diff = self.prefs.matrix_only_diff;
-                self.matrix_only_same = false;
+                self.cmp_mem.matrix_only_diff = self.prefs.matrix_only_diff;
+                self.cmp_mem.matrix_only_same = false;
                 self.mode = Mode::Compare;
-                self.compare_records = false;
-                self.diff_cursor = None;
-        self.cmp_head = None;
+                self.cmp_mem.compare_records = false;
+                self.cmp_mem.diff_cursor = None;
+        self.cmp_mem.cmp_head = None;
                 if let Some(note) = self.firmware_note() {
                     self.status = format!("{}. {note}", self.status);
                 }
@@ -470,7 +454,7 @@ impl App {
     pub(crate) fn close_base(&mut self) {
         self.base = None;
         self.cols.retain(|c| c.src != Src::Base);
-        self.three_filter = ThreeFilter::All;
+        self.cmp_mem.three_filter = ThreeFilter::All;
         self.remember_session();
     }
 
@@ -710,17 +694,16 @@ impl App {
         for c in &mut self.cols {
             c.src = flip(c.src);
         }
-        if let Some((s, _, _)) = &mut self.last_edit {
+        if let Some((s, _, _)) = &mut self.copy_txn.last_edit {
             *s = flip(*s);
         }
-        if let Some((s, ..)) = &mut self.on_camera {
+        if let Some((s, ..)) = &mut self.link_ui.on_camera {
             *s = flip(*s);
         }
-        self.live_mode_src = flip(self.live_mode_src);
-        if let Some(p) = &mut self.untick_pending {
+        if let Some(p) = &mut self.copy_txn.untick_pending {
             p.src = flip(p.src);
         }
-        for p in &mut self.untick_more {
+        for p in &mut self.copy_txn.untick_more {
             p.src = flip(p.src);
         }
         for s in &mut self.save_queue {
@@ -733,14 +716,17 @@ impl App {
             self.after_save = Some(flip_replace(r));
         }
         self.review_src = flip(self.review_src);
-        self.sent_src = flip(self.sent_src);
+        self.link_ui.sent_src = flip(self.link_ui.sent_src);
         self.unchecked_src = flip(self.unchecked_src);
         self.draft_unlock_src = flip(self.draft_unlock_src);
-        self.history_cache.borrow_mut().clear();
-        self.diff_cursor = None;
-        self.cmp_head = None;
-        self.cmp_kept = None;
-        self.from_compare = None;
+        std::mem::swap(&mut self.caches.issues_count, &mut self.caches.issues_count_b);
+        self.nav_back.clear();
+        self.nav_forward.clear();
+        self.caches.history_cache.borrow_mut().clear();
+        self.cmp_mem.diff_cursor = None;
+        self.cmp_mem.cmp_head = None;
+        self.cmp_mem.cmp_kept = None;
+        self.cmp_mem.from_compare = None;
         let need_repick = self.doc.as_ref().is_some_and(|d| {
             d.edited.model() != self.schema.model
                 || d.override_def.is_some()
@@ -752,6 +738,7 @@ impl App {
         }
         let n_sec = self.doc.as_ref().map_or(1, |d| d.edited.sections.len().max(1));
         self.target = self.target.min(n_sec - 1);
+        self.fit_cols(n_sec);
         self.remember_session();
         self.status = if had_a {
             format!("Swapped File A ({}) and File B ({})", self.display_name_for(Src::A), self.display_name_for(Src::B))
@@ -761,10 +748,20 @@ impl App {
         true
     }
 
-    /// Drop columns whose file is not open any more.
+    /// Drop columns whose file is not open any more, and clear out-of-range menu pins.
     pub(crate) fn prune_cols(&mut self) {
         let (a, b, base) = (self.doc.is_some(), self.compare.is_some(), self.base.is_some());
+        let n_menus = self.schema.camera.menu_list().len();
         self.cols.retain(|c| match c.src { Src::A => a, Src::B => b, Src::Base => base });
+        for col in &mut self.cols {
+            if let Some(mi) = col.mode {
+                if n_menus < 2 || mi >= n_menus {
+                    col.mode = None;
+                }
+            }
+        }
+        let mut seen: Vec<Col> = Vec::new();
+        self.cols.retain(|c| if seen.contains(c) { false } else { seen.push(*c); true });
     }
 
     /// Three-way standing of a row, when a Base, an A and a B column are all shown.
@@ -875,9 +872,9 @@ impl App {
 
     /// Current Compare row filter (`All`, `Diffs`, or `Same`).
     pub(crate) fn diff_filter(&self) -> DiffFilter {
-        if self.matrix_only_diff {
+        if self.cmp_mem.matrix_only_diff {
             DiffFilter::Diffs
-        } else if self.matrix_only_same {
+        } else if self.cmp_mem.matrix_only_same {
             DiffFilter::Same
         } else {
             DiffFilter::All
@@ -886,11 +883,11 @@ impl App {
 
     /// Switch Compare row filter and reset kept row / selection state cleanly.
     pub(crate) fn set_diff_filter(&mut self, f: DiffFilter) {
-        self.matrix_only_diff = f == DiffFilter::Diffs;
-        self.matrix_only_same = f == DiffFilter::Same;
-        self.cmp_kept = None;
-        self.diff_cursor = None;
-        self.cmp_head = None;
+        self.cmp_mem.matrix_only_diff = f == DiffFilter::Diffs;
+        self.cmp_mem.matrix_only_same = f == DiffFilter::Same;
+        self.cmp_mem.cmp_kept = None;
+        self.cmp_mem.diff_cursor = None;
+        self.cmp_mem.cmp_head = None;
     }
 
     /// Move column `from` to `to` (drag-and-drop column reordering), keeping cursor column aligned.
@@ -898,15 +895,15 @@ impl App {
         if from < self.cols.len() && to < self.cols.len() && from != to {
             let col = self.cols.remove(from);
             self.cols.insert(to, col);
-            if self.cmp_col == from {
-                self.cmp_col = to;
-            } else if from < to && (from + 1..=to).contains(&self.cmp_col) {
-                self.cmp_col -= 1;
-            } else if to < from && (to..from).contains(&self.cmp_col) {
-                self.cmp_col += 1;
+            if self.cmp_mem.cmp_col == from {
+                self.cmp_mem.cmp_col = to;
+            } else if from < to && (from + 1..=to).contains(&self.cmp_mem.cmp_col) {
+                self.cmp_mem.cmp_col -= 1;
+            } else if to < from && (to..from).contains(&self.cmp_mem.cmp_col) {
+                self.cmp_mem.cmp_col += 1;
             }
-            self.diff_cursor = None;
-            self.cmp_head = None;
+            self.cmp_mem.diff_cursor = None;
+            self.cmp_mem.cmp_head = None;
             true
         } else {
             false
@@ -918,8 +915,8 @@ impl App {
         let to = i as isize + delta;
         if i < self.cols.len() && to >= 0 && (to as usize) < self.cols.len() && to as usize != i {
             self.cols.swap(i, to as usize);
-            self.diff_cursor = None;
-            self.cmp_head = None;
+            self.cmp_mem.diff_cursor = None;
+            self.cmp_mem.cmp_head = None;
             true
         } else {
             false
@@ -1263,7 +1260,7 @@ impl App {
     /// A copy over rows: the rows it goes over as shown (every record of each), so that a fraction's part whose other
     /// part is not among them is left, and counted (`copy_row`). Kept until the step is applied (`apply`).
     pub(crate) fn copying_over<'a>(&self, rows: impl IntoIterator<Item = &'a Row>) {
-        *self.copy_shown.borrow_mut() = Some(rows.into_iter().flat_map(|r| r.2.iter().map(|s| self.def_of(s).key.clone())).collect());
+        *self.copy_txn.copy_shown.borrow_mut() = Some(rows.into_iter().flat_map(|r| r.2.iter().map(|s| self.def_of(s).key.clone())).collect());
     }
 
     #[cfg(test)]
@@ -1436,11 +1433,11 @@ impl App {
                     let src = self.set_for(from.src);
                     let whole = held.iter().all(|(a, b)| a.is_some() && b.is_some())
                         && parts.iter().all(|p| !self.locked_for(to.src, p, to.section) && self.shape_ok_for_src(p, to.section, to.src) && src.is_some_and(|c| shape_ok_for(c, from.section, p)));
-                    let shown = self.copy_shown.borrow().as_ref().is_none_or(|keys| parts.iter().all(|p| keys.contains(&p.key)));
+                    let shown = self.copy_txn.copy_shown.borrow().as_ref().is_none_or(|keys| parts.iter().all(|p| keys.contains(&p.key)));
                     if !whole || !shown {
-                        let mut left = self.copy_skipped.get();
+                        let mut left = self.copy_txn.copy_skipped.get();
                         left.fraction += 1;
-                        self.copy_skipped.set(left);
+                        self.copy_txn.copy_skipped.set(left);
                         return Vec::new();
                     }
                     with_other = linked.to_vec();
@@ -1448,23 +1445,23 @@ impl App {
                     &with_other
                 }
             };
-            let covered = |places: &mut dyn Iterator<Item = Slot>| self.rows_set.borrow_mut().extend(places.map(|slot| (to.section, slot)));
+            let covered = |places: &mut dyn Iterator<Item = Slot>| self.copy_txn.rows_set.borrow_mut().extend(places.map(|slot| (to.section, slot)));
             let check_guards = |checks: &[&Setting], from_src: Option<&CamSet>| -> bool {
-                let mut left = self.copy_skipped.get();
+                let mut left = self.copy_txn.copy_skipped.get();
                 if linked.iter().any(|l| self.place_why(l).is_some()) {
                     left.places += 1;
-                    self.copy_skipped.set(left);
+                    self.copy_txn.copy_skipped.set(left);
                     return false;
                 }
                 if linked.iter().any(|l| self.expert_why(l).is_some()) {
                     left.expert += 1;
-                    self.copy_skipped.set(left);
+                    self.copy_txn.copy_skipped.set(left);
                     return false;
                 }
                 let shaped = checks.iter().all(|l| from_src.is_some_and(|c| shape_ok_for(c, from.section, l)) && self.shape_ok_for_src(l, to.section, to.src));
                 if !shaped {
                     left.shape += 1;
-                    self.copy_skipped.set(left);
+                    self.copy_txn.copy_skipped.set(left);
                     return false;
                 }
                 true
@@ -1497,9 +1494,9 @@ impl App {
                         covered(&mut std::iter::once(l.slot()));
                     }
                 }
-                let mut left = self.copy_skipped.get();
+                let mut left = self.copy_txn.copy_skipped.get();
                 left.locked += usize::from(locked);
-                self.copy_skipped.set(left);
+                self.copy_txn.copy_skipped.set(left);
                 return out;
             }
             let pairs: Vec<(&Setting, i64, i64)> = linked.iter().filter_map(|l| Some((l, self.col_value(from, l)?, self.col_value(to, l)?))).collect();
@@ -1512,7 +1509,7 @@ impl App {
             if !check_guards(&checks, src) {
                 return Vec::new();
             }
-            let mut left = self.copy_skipped.get();
+            let mut left = self.copy_txn.copy_skipped.get();
             let sys = self.system_in_src(to.src, to.section);
             let (mut locked, mut other) = (false, false);
             let mut out = Vec::new();
@@ -1529,7 +1526,7 @@ impl App {
             }
             left.locked += usize::from(locked);
             left.other_system += usize::from(other);
-            self.copy_skipped.set(left);
+            self.copy_txn.copy_skipped.set(left);
             return out;
         }
         // Cross-mode or mixed-column copy path: resolve each column's own record per mode/section.
@@ -1557,11 +1554,11 @@ impl App {
                         && self.shape_ok_for_src(sr, from.section, from.src)
                         && self.shape_ok_for_src(dr, to.section, to.src)
                 });
-                let shown = self.copy_shown.borrow().as_ref().is_none_or(|keys| frac_parts.iter().all(|p| keys.contains(&p.key)));
+                let shown = self.copy_txn.copy_shown.borrow().as_ref().is_none_or(|keys| frac_parts.iter().all(|p| keys.contains(&p.key)));
                 if !whole || !shown {
-                    let mut left = self.copy_skipped.get();
+                    let mut left = self.copy_txn.copy_skipped.get();
                     left.fraction += 1;
-                    self.copy_skipped.set(left);
+                    self.copy_txn.copy_skipped.set(left);
                     return Vec::new();
                 }
                 with_other = linked.to_vec();
@@ -1570,7 +1567,7 @@ impl App {
             }
         };
         let mut actions = Vec::new();
-        let mut left = self.copy_skipped.get();
+        let mut left = self.copy_txn.copy_skipped.get();
         let sys = self.system_in_src(to.src, to.section);
         let (mut locked_hit, mut other_hit) = (false, false);
         for part in parts {
@@ -1603,13 +1600,13 @@ impl App {
                     locked_hit = true;
                 } else {
                     actions.push(wrap(Action::SetText(to.section, dr.id, st)));
-                    self.rows_set.borrow_mut().push((to.section, dr.slot()));
+                    self.copy_txn.rows_set.borrow_mut().push((to.section, dr.slot()));
                 }
                 continue;
             }
             let (Some(sv), Some(dv)) = (self.col_value(from, sr), self.col_value(to, dr)) else { continue };
             if sv == dv {
-                self.rows_set.borrow_mut().push((to.section, dr.slot()));
+                self.copy_txn.rows_set.borrow_mut().push((to.section, dr.slot()));
                 continue;
             }
             if self.locked_for(to.src, dr, to.section) {
@@ -1618,12 +1615,12 @@ impl App {
                 other_hit = true;
             } else {
                 actions.push(wrap(Action::Set(to.section, dr.slot(), sv)));
-                self.rows_set.borrow_mut().push((to.section, dr.slot()));
+                self.copy_txn.rows_set.borrow_mut().push((to.section, dr.slot()));
             }
         }
         left.locked += usize::from(locked_hit);
         left.other_system += usize::from(other_hit);
-        self.copy_skipped.set(left);
+        self.copy_txn.copy_skipped.set(left);
         actions
     }
 
@@ -1656,7 +1653,7 @@ impl App {
     /// The window's Compare entry of the Menu (`compare_entry`): a key, so a tab named as the Main page or My Menu is
     /// never taken for them.
     pub(crate) fn compare_key(&self) -> BarKey {
-        self.compare_entry.clone()
+        self.cmp_mem.compare_entry.clone()
     }
 
     /// Compare's rows of Menu entry `entry` in the camera's menu `menu`, for the search `q`: the one list the window
@@ -1709,11 +1706,11 @@ impl App {
             None,
             Some((mode_cols.clone(), all_mem, has_mem)),
         );
-        if let Some((_, rows)) = self.rows_cache.borrow().iter().find(|(k, _)| *k == key) {
+        if let Some((_, rows)) = self.caches.rows_cache.borrow().iter().find(|(k, _)| *k == key) {
             return rows.clone();
         }
         let rows = std::rc::Rc::new(self.unified_mode_union_rows(entry, q, &mode_cols, all_mem, has_mem));
-        let mut cache = self.rows_cache.borrow_mut();
+        let mut cache = self.caches.rows_cache.borrow_mut();
         if cache.len() >= ROWS_KEPT { cache.remove(0); }
         cache.push((key, rows.clone()));
         rows
@@ -1775,7 +1772,7 @@ impl App {
             self.compare_saved_mode(),
             None,
         );
-        if let Some((_, rows)) = self.rows_cache.borrow().iter().find(|(k, _)| *k == key) {
+        if let Some((_, rows)) = self.caches.rows_cache.borrow().iter().find(|(k, _)| *k == key) {
             return rows.clone();
         }
         let under = |s: &Setting, t: &str| self.entry_here(s) == t;
@@ -1802,7 +1799,7 @@ impl App {
         };
         let rows = self.collapse_fraction_rows(rows);
         let rows = std::rc::Rc::new(rows);
-        let mut cache = self.rows_cache.borrow_mut();
+        let mut cache = self.caches.rows_cache.borrow_mut();
         if cache.len() >= ROWS_KEPT { cache.remove(0); }
         cache.push((key, rows.clone()));
         rows
@@ -1900,15 +1897,116 @@ impl App {
         out
     }
 
-    /// A Compare row's title, the window's and the page's: its setting's (`setting_title`), and under Main the tile's
-    /// label first where that title does not begin with it ("Slot 1: File Format (Slot 1)"; "Shutter speed: numerator"
-    /// already does), so a row says what it is part of.
+    /// Candidate 3rd-level sub-section heading for a setting inside a multi-panel group (`Compare` & `All settings`).
+    pub(crate) fn candidate_sub_section(group: &str, s: &Setting) -> Option<String> {
+        if let Some((pfx, _, _)) = crate::pages::customize::parse_fn_slot(&s.name, "Fn Menu Settings") {
+            let mode = if let (Some(a), Some(b)) = (pfx.rfind('('), pfx.rfind(')')) {
+                if a < b { pfx[a + 1..b].trim() } else { "" }
+            } else {
+                pfx.strip_prefix("Fn Menu Settings")
+                    .or_else(|| pfx.strip_prefix("Fn Menu"))
+                    .unwrap_or(pfx.as_str())
+                    .trim()
+            };
+            if !mode.is_empty() && !mode.eq_ignore_ascii_case("Fn Menu") && !mode.eq_ignore_ascii_case("Fn Menu Settings") {
+                return Some(format!("Fn Menu ({mode})"));
+            }
+        }
+        if !s.row.is_empty() {
+            let r0_raw = crate::menu_rows::drawn(&s.row[0]);
+            let r0 = crate::menu_rows::with_words(&s.row[0], s.row_words(0));
+            if r0_raw.eq_ignore_ascii_case("Custom Key Setting") && s.name.starts_with("Custom Key (Playback):") {
+                return Some("Custom Key Setting (Playback)".to_string());
+            }
+            if !r0_raw.is_empty()
+                && !r0_raw.eq_ignore_ascii_case(group)
+                && (s.row.len() >= 2 || s.row_words(0).is_some() || !r0_raw.eq_ignore_ascii_case(&s.name))
+            {
+                return Some(r0);
+            }
+        }
+        if let Some((pfx, _)) = s.name.split_once(": ") {
+            let clean_pfx = pfx.split(" [").next().unwrap_or(pfx).trim();
+            if !clean_pfx.is_empty()
+                && !clean_pfx.eq_ignore_ascii_case(group)
+                && clean_pfx.chars().filter(|&c| c == '(').count()
+                    == clean_pfx.chars().filter(|&c| c == ')').count()
+            {
+                return Some(clean_pfx.to_string());
+            }
+        }
+        None
+    }
+
+    /// Resolve collapsible sub-section labels for one group's settings, gating to genuinely large multi-panel groups
+    /// (`>= 12` rows with `>= 2` distinct sections of `>= 4` items) and enforcing contiguous unique section runs.
+    pub(crate) fn resolve_group_sub_sections(group: &str, settings: &[&Setting]) -> Vec<Option<String>> {
+        if settings.len() < 12 {
+            return vec![None; settings.len()];
+        }
+        let mut raw: Vec<Option<String>> = settings.iter().map(|s| Self::candidate_sub_section(group, s)).collect();
+        let mut counts: std::collections::HashMap<String, usize> = Default::default();
+        for sub in raw.iter().flatten() {
+            *counts.entry(sub.clone()).or_default() += 1;
+        }
+        let major_count = counts.values().filter(|&&c| c >= 4).count();
+        if major_count < 2 {
+            return vec![None; settings.len()];
+        }
+        for item in &mut raw {
+            if let Some(sub) = item.as_ref() {
+                if counts.get(sub).copied().unwrap_or(0) < 3 {
+                    *item = None;
+                }
+            }
+        }
+        let mut last: Option<String> = None;
+        let mut finished: std::collections::HashSet<String> = Default::default();
+        for item in &mut raw {
+            if *item != last {
+                if let Some(prev) = last.take() {
+                    finished.insert(prev);
+                }
+            }
+            if let Some(cur) = item {
+                if finished.contains(cur.as_str()) {
+                    *item = None;
+                } else {
+                    last = Some(cur.clone());
+                }
+            }
+        }
+        raw
+    }
+
+    /// Resolve sub-section headings across a full ordered `Row` slice per `(tab, group)` before diff filtering.
+    pub(crate) fn resolve_rows_sub_sections(rows: &[Row]) -> Vec<Option<String>> {
+        let mut out = vec![None; rows.len()];
+        let mut by_tg: std::collections::HashMap<(&str, &str), Vec<usize>> = Default::default();
+        for (i, (t, g, _)) in rows.iter().enumerate() {
+            by_tg.entry((t.as_str(), g.as_str())).or_default().push(i);
+        }
+        for ((_, group), idxs) in by_tg {
+            if idxs.len() < 12 {
+                continue;
+            }
+            let leads: Vec<&Setting> = idxs.iter().map(|&i| &rows[i].2[0]).collect();
+            let resolved = Self::resolve_group_sub_sections(group, &leads);
+            for (i, sub) in idxs.into_iter().zip(resolved) {
+                out[i] = sub;
+            }
+        }
+        out
+    }
+
+    /// A Compare row's title, the window's and the page's: its context-complete flat title (`flat_setting_title`), and
+    /// under Main the tile's label first where that title does not begin with it, so a row says what it is part of.
     pub(crate) fn compare_title(&self, row: &Row) -> String {
         if let Some((_, _, caption)) = self.combined_fraction(&row.2[0]) {
             return caption;
         }
-        let title = self.setting_title(&row.2[0]);
         if self.is_mymenu_place(&row.2[0]) {
+            let title = self.setting_title(&row.2[0]);
             let prefix = format!("{}: ", row.1);
             if let Some(rest) = title.strip_prefix(&prefix) {
                 let mut chs = rest.chars();
@@ -1916,12 +2014,17 @@ impl App {
                     return format!("{}{}", first.to_uppercase(), chs.as_str());
                 }
             }
+            return title;
         }
-        if row.0 == self.schema.camera.text.main_title() && !title.to_lowercase().starts_with(&row.1.to_lowercase()) {
-            format!("{}: {title}", row.1)
-        } else {
-            title
+        if row.0 == self.schema.camera.text.main_title() {
+            let title = self.setting_title(&row.2[0]);
+            return if !title.to_lowercase().starts_with(&row.1.to_lowercase()) {
+                format!("{}: {title}", row.1)
+            } else {
+                title
+            };
         }
+        self.flat_setting_title(&row.1, &row.2[0])
     }
 
     /// Whether a row differs between the columns `cols` (the first the baseline): a later column that keeps the setting
@@ -2095,7 +2198,7 @@ impl App {
         if self.only_changed && !self.changed(s) {
             self.only_changed = false;
         }
-        self.from_compare = Some(FromCompare { view: self.view.clone(), group: self.group.clone(), item: self.item.clone(), target: self.target, row: (row, s.key.clone()) });
+        self.cmp_mem.from_compare = Some(FromCompare { view: self.view.clone(), group: self.group.clone(), item: self.item.clone(), target: self.target, row: (row, s.key.clone()) });
         self.status = if self.letters_in_use() {
             format!("{} opened in Edit — File A ({}), {}. ← Back to Compare returns to its row.", s.name, self.display_name_for(Src::A), self.schema.camera.target_name(self.target))
         } else {
@@ -2105,9 +2208,9 @@ impl App {
 
     /// "← Back to Compare": Compare again, the row the setting was opened from under the difference cursor and in view.
     pub(crate) fn back_to_compare(&mut self) {
-        if let Some(f) = self.from_compare.take() {
+        if let Some(f) = self.cmp_mem.from_compare.take() {
             self.mode = Mode::Compare;
-            self.compare_row_to = Some(f.row);
+            self.cmp_mem.compare_row_to = Some(f.row);
         }
     }
 
@@ -2197,5 +2300,187 @@ impl App {
             else if differs { RowMark::Differs }
             else { RowMark::Same };
         RowInfo { vals, stored, edited, col_differs, base, differs, class, mark }
+    }
+
+    // --- Shooting-mode record resolution & row union ---
+
+    /// Saved shooting mode string in `section` of file `src`, read via `camera.live_mode` / `camera.mode_sets`.
+    pub(crate) fn set_mode_in(&self, src: Src, section: usize) -> Option<String> {
+        self.set_for(src).and_then(|c| self.modes().of(c, section))
+    }
+
+    /// Resolve which record in `section` holds menu `menu`'s setting `s` inside file `src`.
+    pub(crate) fn mode_record_in<'a>(&'a self, src: Src, section: usize, s: &'a Setting, menu: &str) -> &'a Setting {
+        let bind = match self.set_mode_in(src, section) {
+            Some(m) => Bind::Set(Some(m)),
+            None => Bind::Menu,
+        };
+        self.row_record(s, menu, &bind)
+    }
+
+    /// Collect main-tile canonical setting keys for `BarKey::Main` in Shooting Modes across active menus.
+    fn live_mode_tile_keys(&self, mode_cols: &[String]) -> std::collections::HashSet<String> {
+        let mut out = std::collections::HashSet::new();
+        let Some(sets) = self.schema.camera.main_tiles.as_ref() else { return out };
+        for (idx, set) in sets.0.iter().enumerate() {
+            let wanted = set.name.is_empty()
+                || mode_cols.iter().any(|m| self.menu_tile_set(m) == Some(idx));
+            if !wanted {
+                continue;
+            }
+            for tile in &set.tiles {
+                for k in tile.keys.iter().chain(&tile.memory_keys).chain(&tile.numerator_key).chain(&tile.denominator_key) {
+                    if let Some(i) = self.index_of_key(k) {
+                        let s = &self.schema.settings[i];
+                        out.insert(self.main_of(s).unwrap_or(s).key.clone());
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Build the union of rows across `mode_cols`, ordered canonically and filtered by `entry`, `q`, and visible `mode_cols`.
+    pub(crate) fn unified_mode_union_rows(
+        &self,
+        entry: &BarKey,
+        q: &str,
+        mode_cols: &[String],
+        only_in_sets: bool,
+        include_set_area: bool,
+    ) -> Vec<Row> {
+        let q = Self::query(q);
+        let has_my_menu = self.has_mymenu_page();
+        let my_menu = self.schema.camera.text.my_menu_name();
+        let tab_idx: std::collections::HashMap<&str, usize> = self.schema.tabs.iter().enumerate().map(|(i, t)| (t.as_str(), i + 1)).collect();
+        let tab_idx = |t: &str| if has_my_menu && t == my_menu { 0 } else { tab_idx.get(t).copied().unwrap_or(99) };
+        let shown = |s: &&Setting| {
+            let area_ok = if only_in_sets {
+                s.in_sets
+            } else {
+                s.area == "global" || (include_set_area && s.area == "set")
+            };
+            area_ok
+                && self.main_of(s).is_none()
+                && (self.expert_hidden_settings() || !Self::expert_only(s) || self.is_mymenu_place(s))
+        };
+        let rank = self.camera_layout().then(|| self.menu_rank());
+        let at = |s: &Setting| rank.as_ref().and_then(|r| r.get(&s.key).copied()).unwrap_or(s.order);
+        let mm_records: &[u16] = self.schema.camera.my_menu.as_ref().map_or(&[], |m| m.records.as_slice());
+        let mm_pos = |s: &Setting| {
+            if self.is_mymenu_place(s) {
+                (0u8, mm_records.iter().position(|&r| r == s.id).unwrap_or(usize::MAX), s.index.unwrap_or(0))
+            } else {
+                (1u8, 0, 0)
+            }
+        };
+
+        let mut list: Vec<&Setting> = self.schema.settings.iter().filter(shown).collect();
+        list.sort_by_key(|s| (
+            tab_idx(if self.is_mymenu_place(s) { my_menu } else { s.tab.as_str() }),
+            mm_pos(s),
+            at(s),
+        ));
+
+        let mut by_name: std::collections::HashMap<&str, Vec<&Setting>> = Default::default();
+        for s in &list {
+            by_name.entry(s.name.as_str()).or_default().push(*s);
+        }
+        let mut seen: std::collections::HashSet<&str> = Default::default();
+        let mut rows: Vec<Row> = Vec::new();
+        for s in list {
+            if seen.contains(s.key.as_str()) {
+                continue;
+            }
+            let mut linked: Vec<Setting> = vec![s.clone()];
+            seen.insert(s.key.as_str());
+            for o in by_name.get(s.name.as_str()).into_iter().flatten() {
+                if !seen.contains(o.key.as_str()) && self.same_row(s, o) {
+                    seen.insert(o.key.as_str());
+                    linked.push((*o).clone());
+                }
+            }
+            rows.push((s.tab.clone(), s.group.clone(), linked));
+        }
+
+        // Include tile records (e.g. Shutter Speed fraction parts) not already present in the base list.
+        let held: std::collections::HashSet<String> = rows.iter().flat_map(|r| r.2.iter().map(|s| s.key.clone())).collect();
+        for s in self.tile_records("") {
+            let keep = if only_in_sets { s.in_sets } else { s.area == "global" || (include_set_area && s.area == "set") };
+            if !keep || self.main_of(&s).is_some() || held.contains(&s.key) {
+                continue;
+            }
+            let at_i = rows.iter().rposition(|r| r.0 == s.tab && r.1 == s.group)
+                .or_else(|| rows.iter().rposition(|r| r.0 == s.tab))
+                .map_or(rows.len(), |i| i + 1);
+            rows.insert(at_i, (s.tab.clone(), s.group.clone(), vec![s]));
+        }
+        let rows = self.collapse_fraction_rows(rows);
+
+        let my_menu_name = self.schema.camera.text.my_menu_name().to_string();
+        let tile_keys = matches!(entry, BarKey::Main).then(|| self.live_mode_tile_keys(mode_cols));
+        let matches_search = |s: &Setting| -> bool {
+            if q.is_empty() {
+                return true;
+            }
+            if self.is_mymenu_place(s) {
+                return self.place_found(s, &q);
+            }
+            if Self::matches_query(s, &q) {
+                return true;
+            }
+            if mode_cols.iter().any(|m| Self::matches_query(&s.place_in(m), &q)) {
+                return true;
+            }
+            s.copies.iter().filter_map(|k| self.index_of_key(k)).map(|i| &self.schema.settings[i])
+                .any(|c| Self::matches_query(c, &q))
+        };
+
+        let mut filtered: Vec<Row> = Vec::new();
+        for (_, _, mut linked) in rows {
+            let lead = &linked[0];
+            let rm = self.menus_of(lead);
+            let matching_menu = mode_cols.iter().find(|m| rm.is_empty() || rm.iter().any(|x| x == *m)).cloned();
+            let Some(m) = matching_menu else { continue };
+            if !linked.iter().any(&matches_search) {
+                continue;
+            }
+            let (canon_tab, canon_group) = if self.is_mymenu_place(lead) {
+                (my_menu_name.clone(), self.place_page(lead))
+            } else {
+                let placed = lead.place_in(&m);
+                (self.entry_here(&placed), self.group_here(&placed))
+            };
+            let in_entry = match entry {
+                BarKey::All => !(mode_cols.len() >= 2 && (self.is_mymenu_place(lead) || canon_tab == my_menu_name)),
+                BarKey::Main => tile_keys.as_ref().is_some_and(|tk| linked.iter().any(|p| tk.contains(&p.key))),
+                BarKey::MyMenu => self.is_mymenu_place(lead) || canon_tab == my_menu_name,
+                BarKey::Tab(t) => canon_tab == *t,
+            };
+            if !in_entry {
+                continue;
+            }
+            for item in &mut linked {
+                if item.shown_in.is_none() {
+                    *item = item.place_in(&m);
+                }
+            }
+            let out_tab = if matches!(entry, BarKey::Main) {
+                self.schema.camera.text.main_title().to_string()
+            } else {
+                canon_tab
+            };
+            filtered.push((out_tab, canon_group, linked));
+        }
+
+        let mut first: std::collections::HashMap<(String, String), usize> = Default::default();
+        for (i, r) in filtered.iter().enumerate() {
+            first.entry((r.0.clone(), r.1.clone())).or_insert(i);
+        }
+        let mut keyed: Vec<((usize, usize), Row)> = filtered.into_iter()
+            .map(|r| ((tab_idx(&r.0), first[&(r.0.clone(), r.1.clone())]), r))
+            .collect();
+        keyed.sort_by_key(|(k, _)| *k);
+        keyed.into_iter().map(|(_, r)| r).collect()
     }
 }

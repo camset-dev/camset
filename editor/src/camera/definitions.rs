@@ -6,10 +6,29 @@ use crate::*;
 impl App {
     /// The camera definitions: the set shipped beside the program (under test, the repository's editor/definitions)
     /// and the user's folder, `definitions/` beside the preferences.
+    #[cfg(test)]
+    pub(crate) fn cached_shipped_definitions() -> &'static Definitions {
+        static SHIPPED: std::sync::OnceLock<Definitions> = std::sync::OnceLock::new();
+        SHIPPED.get_or_init(|| {
+            let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("definitions");
+            let looked_in = vec![dir.clone()];
+            let shipped = dir.is_dir().then(|| std::fs::canonicalize(&dir).unwrap_or(dir));
+            let empty_user = std::env::temp_dir().join(format!("camset_empty_user_defs_{}", std::process::id()));
+            Definitions::load(shipped, looked_in, empty_user, &[])
+        })
+    }
+
     pub(crate) fn find_definitions() -> Definitions {
-        let looked_in = if cfg!(test) { vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("definitions")] } else { camset_editor::schema::shipped_dirs() };
-        let shipped = looked_in.iter().find(|d| d.is_dir()).map(|d| std::fs::canonicalize(d).unwrap_or_else(|_| d.clone()));
-        Definitions::load(shipped, looked_in, Self::user_definitions_dir(), &Schema::help_dirs())
+        #[cfg(test)]
+        {
+            Self::cached_shipped_definitions().clone_with_user_dir(Self::user_definitions_dir(), &Schema::help_dirs())
+        }
+        #[cfg(not(test))]
+        {
+            let looked_in = camset_editor::schema::shipped_dirs();
+            let shipped = looked_in.iter().find(|d| d.is_dir()).map(|d| std::fs::canonicalize(d).unwrap_or_else(|_| d.clone()));
+            Definitions::load(shipped, looked_in, Self::user_definitions_dir(), &Schema::help_dirs())
+        }
     }
 
     /// The user's own definitions: `definitions/` beside the preferences, the only folder of definitions the editor
@@ -113,9 +132,40 @@ impl App {
                 self.view = View::Tab(self.schema.tabs.first().cloned().unwrap_or_default());
             }
         }
+        match &self.cmp_mem.compare_entry {
+            BarKey::Tab(t) if !self.schema.tabs.contains(t) => self.cmp_mem.compare_entry = BarKey::All,
+            BarKey::MyMenu if !self.has_mymenu_page() => self.cmp_mem.compare_entry = BarKey::All,
+            BarKey::Main if self.schema.camera.main_tiles.is_none() => self.cmp_mem.compare_entry = BarKey::All,
+            _ => {}
+        }
+        if let crate::pages::memories::MemBank::Mode(ref m) = self.cmp_mem.mem_bank {
+            if !self.schema.camera.modes().iter().any(|(name, _)| *name == m) {
+                self.cmp_mem.mem_bank = crate::pages::memories::MemBank::Dial;
+            }
+        }
+        if let Some(ref tf) = self.cmp_mem.mem_tab_filter {
+            if !self.schema.tabs.contains(tf) {
+                self.cmp_mem.mem_tab_filter = None;
+            }
+        }
+        if another {
+            self.clear_nav_transients();
+            self.cmp_mem.from_compare = None;
+        }
         // another camera's definition: Compare starts with the columns it names (file A's only; B's stay)
         if another && self.cols.iter().all(|c| c.src == Src::A) {
             self.cols = self.start_cols();
+        } else {
+            let n_menus = self.schema.camera.menu_list().len();
+            for col in &mut self.cols {
+                if let Some(mi) = col.mode {
+                    if n_menus < 2 || mi >= n_menus {
+                        col.mode = None;
+                    }
+                }
+            }
+            let mut seen: Vec<Col> = Vec::new();
+            self.cols.retain(|c| if seen.contains(c) { false } else { seen.push(*c); true });
         }
     }
 
@@ -520,9 +570,8 @@ pub(crate) mod definitions_tests {
 
     /// An app whose own definitions folder is `user` (a test's, never the one the other tests share).
     pub(crate) fn app_with(user: &Path) -> App {
-        let mut app = App::new(vec![], Prefs::default());
-        app.defs = Definitions::load(Some(shipped()), vec![shipped()], user.to_path_buf(), &[]);
-        app
+        let defs = App::cached_shipped_definitions().clone_with_user_dir(user.to_path_buf(), &[]);
+        App::new_with_defs(vec![], Prefs::default(), defs)
     }
 
     /// Add definition… refusing a file says in plain words what is wrong with it; the reader's own text ("missing field

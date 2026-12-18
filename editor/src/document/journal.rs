@@ -142,6 +142,7 @@ impl App {
         let mut closed = String::new();
         if into_b {
             self.drop_history_for(Src::B);
+            self.clear_doc_transients(Src::B);
             self.compare = Some(new_doc);
             if let Some(b) = &self.compare {
                 let cols_n = b.edited.sections.len();
@@ -152,6 +153,8 @@ impl App {
         } else {
             self.adopt(o.def);
             self.drop_history_for(Src::A);
+            self.clear_doc_transients(Src::A);
+            self.clear_nav_transients();
             self.target = self.target.min(new_doc.edited.sections.len().saturating_sub(1));
             self.fit_cols(new_doc.edited.sections.len());
             self.doc = Some(new_doc);
@@ -404,7 +407,7 @@ pub(crate) mod recovery_tests {
         assert!(!recovery::baseline_path(&App::recovery_dir(), &base).exists(), "no Save As yet: the file as opened is the file first opened");
         first.save_to(dir.join("CAMSET42.DAT"));
         let (s, v) = crate::write::safety_tests::changeable(&first);
-        first.last_edit = None;
+        first.copy_txn.last_edit = None;
         first.apply(vec![Action::Set(0, s.slot(), v)]);
         journal_written(&mut first);
         let base = first.journal.base().expect("a journal").to_string();
@@ -451,12 +454,12 @@ pub(crate) mod recovery_tests {
         let edited = d.edited.clone();
         let sent = dir.join("SEND.DAT");
         std::fs::write(&sent, edited.to_bytes()).unwrap();
-        app.sent = Some((sent, edited.clone()));
+        app.link_ui.sent = Some((sent, edited.clone()));
         let back = dir.join("verify_recovered.DAT");
         std::fs::write(&back, edited.to_bytes()).unwrap();
-        app.camera_job = Some(CameraJob::finished(JobKind::Verify, Ok((back.clone(), String::new())), None));
+        app.link_ui.camera_job = Some(CameraJob::finished(JobKind::Verify, Ok((back.clone(), String::new())), None));
         app.poll_camera_job();
-        assert_eq!(app.camera_report.as_ref().map(|r| r.title.as_str()), Some("✔ Camera confirmed"));
+        assert_eq!(app.link_ui.camera_report.as_ref().map(|r| r.title.as_str()), Some("✔ Camera confirmed"));
         let d = app.doc.as_ref().unwrap();
         assert_eq!((d.path.as_path(), d.recovered, app.unsaved()), (back.as_path(), 0, 0), "file A is what the camera holds");
         assert!(app.can_save_as(), "camera read can be saved to a .DAT file");
@@ -571,20 +574,20 @@ pub(crate) mod recovery_tests {
         app.apply(vec![Action::For(Src::B, Box::new(Action::Set(0, s.slot(), v)))]);
         let b_opened = app.doc_for(Src::B).unwrap().opened;
         let b_rev = app.doc_for(Src::B).unwrap().rev;
-        app.on_camera = Some((Src::B, b_opened, b_rev, src_b.clone()));
+        app.link_ui.on_camera = Some((Src::B, b_opened, b_rev, src_b.clone()));
         journal_written(&mut app);
         app.journal_b.finish();
         let base_b = app.journal_b.base().expect("file B journal written").to_string();
 
         // swap_a_b flips on_camera from B -> A and back; close_a_now keeps B's on_camera intact.
         assert!(app.swap_a_b());
-        assert_eq!(app.on_camera.as_ref().map(|x| x.0), Some(Src::A));
+        assert_eq!(app.link_ui.on_camera.as_ref().map(|x| x.0), Some(Src::A));
         assert!(app.swap_a_b());
-        assert_eq!(app.on_camera.as_ref().map(|x| x.0), Some(Src::B));
+        assert_eq!(app.link_ui.on_camera.as_ref().map(|x| x.0), Some(Src::B));
 
         // undo() pops File B behind a view-only File A on the undo stack.
         let (s2, v2) = crate::write::safety_tests::changeable(&app);
-        app.last_edit = None;
+        app.copy_txn.last_edit = None;
         app.apply(vec![Action::Set(0, s2.slot(), v2)]);
         assert!(app.doc_for(Src::B).unwrap().value(0, s.slot()) == Some(v));
         app.doc.as_mut().unwrap().edited.sections.truncate(1); // breaks knows() so File A becomes view-only while File B remains editable
@@ -592,7 +595,7 @@ pub(crate) mod recovery_tests {
         assert_eq!(app.doc_for(Src::B).unwrap().value(0, s.slot()), Some(app.doc_for(Src::B).unwrap().original_value(0, s.slot()).unwrap()));
 
         app.close_a_now();
-        assert_eq!(app.on_camera.as_ref().map(|x| x.0), Some(Src::B));
+        assert_eq!(app.link_ui.on_camera.as_ref().map(|x| x.0), Some(Src::B));
         drop(app);
 
         // Fresh session sees recovered Meta with slot == "b" and opens it directly into File B when File A is open.

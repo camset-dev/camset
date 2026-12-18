@@ -3,4 +3,5 @@ pub mod camset;
 pub mod ftpset;
 pub mod menu_rows;
 pub mod schema;
+#[cfg(test)]
 pub mod stops;

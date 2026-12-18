@@ -322,6 +322,11 @@ int main() {
              }) {
             CHECK(parseMacArpOutput(badArp, "192.168.1.50").empty());
         }
+        // Wave 1: pickLogin rejects corrupt JSON and unpaired UTF-16 surrogates cleanly.
+        CHECK(pickLogin("{\"user\":\"alice\",\"password\":\"pw\"", "").user.empty());
+        CHECK(pickLogin("{\"user\":\"bad\\uD800\",\"password\":\"pw\"}", "").user.empty());
+        CHECK(pickLogin("{\"user\":\"bad\\uDC00\",\"password\":\"pw\"}", "").user.empty());
+        CHECK(pickLogin("{\"user\":\"ok\\uD83D\\uDE00\",\"password\":\"pw\"}", "").from == "default");
     }
 
     if (failures) { std::cerr << failures << " check(s) failed\n"; return 1; }

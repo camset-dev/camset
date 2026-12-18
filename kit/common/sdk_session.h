@@ -103,8 +103,11 @@ inline bool fetch(SCRSDK::CrDeviceHandle dev, uint32_t code, SCRSDK::CrDevicePro
 inline std::string text(const SCRSDK::CrDeviceProperty& p) {
     std::string out;
     if (p.GetValueType() != SCRSDK::CrDataType_STR) return out;
-    if (const CrInt16u* s = p.GetCurrentStr())
-        for (int k = 1; k < s[0] && s[k]; ++k) out += s[k] < 128 ? static_cast<char>(s[k]) : '?';
+    const CrInt32u units = p.GetValueSize() / static_cast<CrInt32u>(sizeof(CrInt16u));
+    if (const CrInt16u* s = p.GetCurrentStr(); s && units >= 1) {
+        const CrInt32u len = s[0] < units ? s[0] : units;
+        for (CrInt32u k = 1; k < len && s[k]; ++k) out += s[k] < 128 ? static_cast<char>(s[k]) : '?';
+    }
     return out;
 }
 

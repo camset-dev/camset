@@ -108,7 +108,7 @@ impl App {
     /// one. Looked up in a map made once per definition.
     fn setting_index_of(&self, in_set: bool, id: u16) -> Option<usize> {
         let generation = self.schema_gen;
-        let mut cache = self.setting_index.borrow_mut();
+        let mut cache = self.caches.setting_index.borrow_mut();
         if cache.as_ref().map(|c| c.0) != Some(generation) {
             let mut m = std::collections::HashMap::new();
             let settings = || self.schema.settings.iter().enumerate();
@@ -129,7 +129,7 @@ impl App {
     pub(crate) fn record_rows(&self) -> std::rc::Rc<Vec<RecordRow>> {
         let Some(doc) = &self.doc else { return Default::default() };
         let key = (doc.rev, self.target, self.schema_gen);
-        if let Some((k, rows)) = self.records_cache.borrow().as_ref() {
+        if let Some((k, rows)) = self.caches.records_cache.borrow().as_ref() {
             if *k == key { return rows.clone(); }
         }
         let in_set = self.target != 0;
@@ -151,7 +151,7 @@ impl App {
             }
         }).collect()).unwrap_or_default();
         let rows = std::rc::Rc::new(rows);
-        *self.records_cache.borrow_mut() = Some((key, rows.clone()));
+        *self.caches.records_cache.borrow_mut() = Some((key, rows.clone()));
         rows
     }
 
@@ -159,7 +159,7 @@ impl App {
     /// or the memory sets (`in_set`), worked out once per definition.
     fn record_fields(&self, in_set: bool) -> std::rc::Rc<RecordFields> {
         let key = (self.schema_gen, in_set);
-        if let Some((k, f)) = self.fields_cache.borrow().as_ref() {
+        if let Some((k, f)) = self.caches.fields_cache.borrow().as_ref() {
             if *k == key { return f.clone(); }
         }
         let mut fields = RecordFields::new();
@@ -171,7 +171,7 @@ impl App {
             }
         }
         let fields = std::rc::Rc::new(fields);
-        *self.fields_cache.borrow_mut() = Some((key, fields.clone()));
+        *self.caches.fields_cache.borrow_mut() = Some((key, fields.clone()));
         fields
     }
 
@@ -179,11 +179,11 @@ impl App {
     pub(crate) fn issue_count(&self) -> usize {
         let Some(doc) = &self.doc else { return 0 };
         let key = (doc.rev, self.schema_gen);
-        match self.issues_count.get() {
+        match self.caches.issues_count.get() {
             Some((k, n)) if k == key => n,
             _ => {
                 let n = self.acceptance_issues().len();
-                self.issues_count.set(Some((key, n)));
+                self.caches.issues_count.set(Some((key, n)));
                 n
             }
         }
@@ -196,11 +196,11 @@ impl App {
             Src::B => {
                 let Some(doc) = &self.compare else { return 0 };
                 let key = (doc.rev, self.schema_gen);
-                match self.issues_count_b.get() {
+                match self.caches.issues_count_b.get() {
                     Some((k, n)) if k == key => n,
                     _ => {
                         let n = self.with_active_src(Src::B, |app| app.acceptance_issues().len());
-                        self.issues_count_b.set(Some((key, n)));
+                        self.caches.issues_count_b.set(Some((key, n)));
                         n
                     }
                 }

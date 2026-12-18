@@ -259,8 +259,8 @@ impl App {
             }
             "matrix_only_diff" => {
                 self.prefs.matrix_only_diff = v;
-                self.matrix_only_diff = v;
-                self.matrix_only_same = false;
+                self.cmp_mem.matrix_only_diff = v;
+                self.cmp_mem.matrix_only_same = false;
                 "Compare starts with only the differences"
             }
             "all_memory_cols" => {
@@ -305,8 +305,8 @@ impl App {
         self.set_show_no_record(d.show_no_record);
         self.set_search_all_tabs(d.search_all_tabs);
         self.prefs.matrix_only_diff = d.matrix_only_diff;
-        self.matrix_only_diff = d.matrix_only_diff;
-        self.matrix_only_same = false;
+        self.cmp_mem.matrix_only_diff = d.matrix_only_diff;
+        self.cmp_mem.matrix_only_same = false;
         self.prefs.all_memory_cols = d.all_memory_cols;
         if self.doc.is_some() && self.cols.iter().all(|c| c.src == Src::A) {
             self.cols = self.start_cols();
@@ -315,7 +315,7 @@ impl App {
         self.prefs.expert_hidden_settings = d.expert_hidden_settings;
         self.prefs.expert_record_pages = d.expert_record_pages;
         self.prefs.expert_quiet_link = d.expert_quiet_link;
-        self.rows_cache.borrow_mut().clear();
+        self.caches.rows_cache.borrow_mut().clear();
         self.sync_expert_state();
         self.prefs.save();
         "Display preferences reset to defaults".into()
@@ -468,7 +468,7 @@ impl App {
     /// naming the camera by the person's name for it, never by its address.
     pub(super) fn web_camera_button(&self) -> Value {
         let p = &self.prefs;
-        let (state, up) = match &self.link_state {
+        let (state, up) = match &self.link_ui.link_state {
             LinkState::Up { at } => (format!("last read {}", when_words(at)), Some(true)),
             LinkState::Down { .. } => ("disconnected".to_string(), Some(false)),
             LinkState::Untried => ("not checked".to_string(), None),
@@ -477,7 +477,7 @@ impl App {
         let text = self.camera_button_text(false);
         let which = p.current_camera().and_then(|i| camera_words(&p.cameras[i].name, Some(&self.defs.model_words(&p.cameras[i].model)))).map(|w| format!("{w}\n")).unwrap_or_default();
         json!({
-            "link": p.link, "busy": self.camera_job.is_some(),
+            "link": p.link, "busy": self.link_ui.camera_job.is_some(),
             "button": { "text": text, "up": up, "tip": format!("{which}{text} · {state}\nClick to open Connect to the camera") },
         })
     }
@@ -489,10 +489,11 @@ impl App {
     pub(super) fn web_camera(&self) -> Value {
         let (p, expert) = (&self.prefs, self.expert_tech_details());
         let cams = &p.cameras;
-        let found: Vec<Value> = self.discovered.iter().enumerate().map(|(i, d)| {
+        let found: Vec<Value> = self.link_ui.discovered.iter().enumerate().map(|(i, d)| {
             let k = known_index(cams, d);
             let (link, second) = d.link_lines();
-            let serial = if d.serial().is_empty() { k.map(|i| cams[i].serial.clone()).unwrap_or_default() } else { d.serial().to_string() };
+            let known_ser = k.map(|i| cams[i].serial.as_str()).unwrap_or("");
+            let serial = preferred_serial(known_ser, d.serial());
             let mac = Some(norm_mac(&d.mac)).filter(|m| !m.is_empty()).or_else(|| k.map(|i| norm_mac(&cams[i].mac))).unwrap_or_default();
             json!({ "index": i, "model": d.model, "own_name": d.name.trim(), "link": link, "link_note": second, "link_hover": d.link_hover(),
                 "name": k.map(|i| cams[i].name.clone()).unwrap_or_default(),
@@ -504,9 +505,9 @@ impl App {
             "mac": k.mac, "ip": k.ip, "link": k.link_text(), "last_seen": when_words(&k.last_seen) })).collect();
         let found_line = self.found_line();
         let (steps, note) = self.setup_steps();
-        let checks: Vec<bool> = (0..steps.len()).map(|i| self.connect_checks.get(i).copied().unwrap_or(false)).collect();
+        let checks: Vec<bool> = (0..steps.len()).map(|i| self.link_ui.connect_checks.get(i).copied().unwrap_or(false)).collect();
         // the steps follow their rule when it changes (`follow_steps_rule`), else stay as they were left
-        let rule = steps_open(cams.len(), self.discovered.len());
+        let rule = steps_open(cams.len(), self.link_ui.discovered.len());
         let helper = match (&p.probe_path, self.probe_path()) {
             (Some(chosen), _) => file_name_of(chosen),
             (None, Some(f)) => format!("(found) {}", file_name_of(&f.display().to_string())),
@@ -520,7 +521,7 @@ impl App {
             (false, false) => "No user name and password are saved yet. They are entered in the desktop app, on the computer that runs the editor.",
         };
         // the top bar's camera button, its colour and its hover text
-        let (state, said, up) = match &self.link_state {
+        let (state, said, up) = match &self.link_ui.link_state {
             LinkState::Up { at } => (format!("last read {}", when_words(at)), format!("The camera answered at {}", self.stamp_words(at)), Some(true)),
             LinkState::Down { why } => ("disconnected".to_string(), format!("Camera action failed: {why}"), Some(false)),
             LinkState::Untried => ("not checked".to_string(), "No camera action yet this session".to_string(), None),
@@ -529,23 +530,23 @@ impl App {
         let which = p.current_camera().and_then(|i| camera_words(&cams[i].name, Some(&self.defs.model_words(&cams[i].model)))).map(|w| format!("{w}\n")).unwrap_or_default();
         let mut out = json!({
             "link": p.link, "ip": p.camera_ip, "address_hint": self.schema.camera.text.address_hint.as_deref().filter(|h| !h.is_empty()),
-            "busy": self.camera_job.is_some(), "msg": self.discover_msg, "search_tip": search_tip(),
-            "detail": if expert && self.discover_detail != self.discover_text { self.discover_detail.as_str() } else { "" },
-            "detail_note": (!expert && !self.discover_detail.is_empty()).then_some(EXPERT_LINK_NOTE),
-            "text": if expert { self.discover_text.as_str() } else { "" },
+            "busy": self.link_ui.camera_job.is_some(), "msg": self.link_ui.discover_msg, "search_tip": search_tip(),
+            "detail": if expert && self.link_ui.discover_detail != self.link_ui.discover_text { self.link_ui.discover_detail.as_str() } else { "" },
+            "detail_note": (!expert && !self.link_ui.discover_detail.is_empty()).then_some(EXPERT_LINK_NOTE),
+            "text": if expert { self.link_ui.discover_text.as_str() } else { "" },
             "found": found,
             "found_line": found_line,
             "known": known, "learned": LEARNED_ON_CONNECT, "steps": steps, "steps_note": note.filter(|n| !n.is_empty()), "checks": checks,
-            "steps_open": if rule != self.steps_rule { rule } else { self.steps_shown },
+            "steps_open": if rule != self.link_ui.steps_rule { rule } else { self.link_ui.steps_shown },
             "helper": helper,
             "credentials_note": (p.link == "network").then_some(login_note),
             "login_saved": own || default,
             "button": { "text": text, "up": up, "tip": format!("{which}{text} · {state}\n{said}\nClick to open Connect to the camera") },
         });
         let ip = p.camera_ip.trim();
-        out["net_checking"] = json!(self.net_check.is_some());
+        out["net_checking"] = json!(self.link_ui.net_check.is_some());
         if p.link == "network" {
-            if let Some(h) = self.net_health.as_ref().filter(|h| h.ip == ip) {
+            if let Some(h) = self.link_ui.net_health.as_ref().filter(|h| h.ip == ip) {
                 out["net_health"] = json!({
                     "ip": h.ip,
                     "grade": h.grade.as_str(),

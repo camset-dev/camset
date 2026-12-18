@@ -415,12 +415,133 @@ pub fn firmware_number(fw: &str) -> Option<u32> {
     major.parse::<u32>().ok()?.checked_mul(100)?.checked_add(minor.parse::<u32>().ok()?)
 }
 
+/// Inline-first byte buffer for camera record payloads: stores up to 22 bytes inline in the same 24 bytes a `Vec<u8>`
+/// uses on 64-bit platforms, avoiding per-record heap allocations when parsing or cloning a `CamSet`.
+pub enum RecordBytes {
+    Inline { len: u8, data: [u8; 22] },
+    Heap(Box<[u8]>),
+}
+
+impl RecordBytes {
+    #[inline]
+    pub fn from_slice(src: &[u8]) -> Self {
+        if src.len() <= 22 {
+            let mut data = [0u8; 22];
+            data[..src.len()].copy_from_slice(src);
+            Self::Inline { len: src.len() as u8, data }
+        } else {
+            Self::Heap(src.into())
+        }
+    }
+
+    #[inline]
+    pub fn as_slice(&self) -> &[u8] {
+        match self {
+            Self::Inline { len, data } => &data[..*len as usize],
+            Self::Heap(b) => b,
+        }
+    }
+
+    #[inline]
+    pub fn as_mut_slice(&mut self) -> &mut [u8] {
+        match self {
+            Self::Inline { len, data } => &mut data[..*len as usize],
+            Self::Heap(b) => b,
+        }
+    }
+
+    #[inline]
+    pub fn to_vec(&self) -> Vec<u8> {
+        self.as_slice().to_vec()
+    }
+
+    pub fn truncate(&mut self, new_len: usize) {
+        if new_len < self.len() {
+            *self = Self::from_slice(&self.as_slice()[..new_len]);
+        }
+    }
+}
+
+impl Clone for RecordBytes {
+    #[inline]
+    fn clone(&self) -> Self {
+        match self {
+            Self::Inline { len, data } => Self::Inline { len: *len, data: *data },
+            Self::Heap(b) => Self::Heap(b.clone()),
+        }
+    }
+}
+
+impl std::fmt::Debug for RecordBytes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Debug::fmt(self.as_slice(), f)
+    }
+}
+
+impl serde::Serialize for RecordBytes {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.as_slice().serialize(serializer)
+    }
+}
+
+impl PartialEq for RecordBytes {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.as_slice() == other.as_slice()
+    }
+}
+
+impl Eq for RecordBytes {}
+
+impl PartialEq<Vec<u8>> for RecordBytes {
+    #[inline]
+    fn eq(&self, other: &Vec<u8>) -> bool {
+        self.as_slice() == other.as_slice()
+    }
+}
+
+impl PartialEq<[u8]> for RecordBytes {
+    #[inline]
+    fn eq(&self, other: &[u8]) -> bool {
+        self.as_slice() == other
+    }
+}
+
+impl std::ops::Deref for RecordBytes {
+    type Target = [u8];
+    #[inline]
+    fn deref(&self) -> &[u8] {
+        self.as_slice()
+    }
+}
+
+impl std::ops::DerefMut for RecordBytes {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut [u8] {
+        self.as_mut_slice()
+    }
+}
+
+impl From<Vec<u8>> for RecordBytes {
+    #[inline]
+    fn from(v: Vec<u8>) -> Self {
+        Self::from_slice(&v)
+    }
+}
+
+impl From<&[u8]> for RecordBytes {
+    #[inline]
+    fn from(s: &[u8]) -> Self {
+        Self::from_slice(s)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Record {
     pub id: u16,
     pub elem_size: u16,
     pub count: u16,
-    pub value: Vec<u8>,
+    pub value: RecordBytes,
 }
 
 impl Record {
@@ -440,6 +561,7 @@ impl Record {
     }
 
     /// Unsigned reading, which is how the mapping tools print single bytes.
+    #[cfg(test)]
     pub fn as_uint(&self) -> Option<u64> {
         if self.count != 1 {
             return None;
@@ -763,8 +885,8 @@ impl CamSet {
                     .checked_mul(count as usize)
                     .filter(|&l| off.checked_add(8).and_then(|o| o.checked_add(l)).is_some_and(|e| e <= end))
                     .ok_or(CamSetError::Truncated(off))?;
-                let value = d.get(off + 8..off + 8 + len).ok_or(CamSetError::Truncated(off))?.to_vec();
-                records.push(Record { id, elem_size, count, value });
+                let slice = d.get(off + 8..off + 8 + len).ok_or(CamSetError::Truncated(off))?;
+                records.push(Record { id, elem_size, count, value: RecordBytes::from_slice(slice) });
                 off += 8 + len;
             }
             sections.push(Section::new(records));
@@ -952,7 +1074,7 @@ pub(crate) mod tests {
 
     #[test]
     fn byte_offset_fields() {
-        let mut r = Record { id: 0x0180, elem_size: 320, count: 1, value: vec![0; 320] };
+        let mut r = Record { id: 0x0180, elem_size: 320, count: 1, value: vec![0; 320].into() };
         r.value[288..290].copy_from_slice(&400u16.to_le_bytes());
         assert_eq!(r.get(Some(FIELD | 288)), Some(400));
         r.put(Some(FIELD | 292), 500).unwrap();
@@ -965,7 +1087,7 @@ pub(crate) mod tests {
     fn short_record_accessors_never_panic() {
         for elem_size in [1u16, 2, 4, 8] {
             for len in 0..(elem_size as usize) {
-                let r = Record { id: 1, elem_size, count: 1, value: vec![0x7f; len] };
+                let r = Record { id: 1, elem_size, count: 1, value: vec![0x7f; len].into() };
                 assert_eq!(r.as_int(), None);
                 assert_eq!(r.as_uint(), None);
                 let _ = r.display_value();
@@ -1142,7 +1264,7 @@ pub(crate) mod tests {
         let gone = live.records[3].id;
         let kept = live.records[10].id;
         live.records.retain(|r| r.id != gone);
-        live.records.push(Record { id: 0xfffe, elem_size: 1, count: 1, value: vec![7] });
+        live.records.push(Record { id: 0xfffe, elem_size: 1, count: 1, value: vec![7].into() });
         assert!(live.get(gone).is_none());
         assert_eq!(live.get(kept).map(|r| r.id), Some(kept));
         assert_eq!(live.get_mut(0xfffe).and_then(|r| r.as_int()), Some(7));
@@ -1150,7 +1272,7 @@ pub(crate) mod tests {
 
     #[test]
     fn set_int_range_checks() {
-        let mut r = Record { id: 1, elem_size: 1, count: 1, value: vec![0] };
+        let mut r = Record { id: 1, elem_size: 1, count: 1, value: vec![0].into() };
         assert!(r.set_int(300).is_err());
         r.set_int(255).unwrap();
         assert_eq!(r.as_uint(), Some(255));
@@ -1168,7 +1290,7 @@ pub(crate) mod tests {
 
     #[test]
     fn elem_eight_byte_array() {
-        let mut r = Record { id: 2, elem_size: 8, count: 2, value: vec![0; 16] };
+        let mut r = Record { id: 2, elem_size: 8, count: 2, value: vec![0; 16].into() };
         r.set_elem(0, -123_456_789_012).unwrap();
         r.set_elem(1, 987_654_321_098).unwrap();
         assert_eq!(r.elem(0), Some(-123_456_789_012));
@@ -1454,7 +1576,7 @@ pub(crate) mod tests {
 
     #[test]
     fn set_int_short_buffer_and_reversed_trailer_over_are_rejected() {
-        let mut short = Record { id: 1, elem_size: 4, count: 1, value: vec![0, 0] };
+        let mut short = Record { id: 1, elem_size: 4, count: 1, value: vec![0, 0].into() };
         assert!(matches!(short.set_int(42), Err(CamSetError::Truncated(_))));
 
         let mut rev = a1_block_json();
@@ -1498,7 +1620,7 @@ pub(crate) mod tests {
                             _ => old ^ 1,
                         };
                         rec.set_int(val).unwrap();
-                        expected.push((sec_i, rec.id, rec.elem_size, rec.value.clone()));
+                        expected.push((sec_i, rec.id, rec.elem_size, rec.value.to_vec()));
                         if expected.len() >= 12 { break; }
                     }
                 }

@@ -391,8 +391,11 @@ inline bool str(const std::string& s, size_t& i, std::string& o) {
                 unsigned hi = 0, lo = 0;
                 if (!hex4(s, i + 1, &hi)) return false;
                 i += 4;
-                if (hi >= 0xD800 && hi < 0xDC00 && i + 2 < s.size() && s[i + 1] == '\\' && s[i + 2] == 'u' &&
-                    hex4(s, i + 3, &lo) && lo >= 0xDC00 && lo < 0xE000) {
+                if (hi >= 0xD800 && hi < 0xE000) {
+                    if (hi >= 0xDC00 || i + 2 >= s.size() || s[i + 1] != '\\' || s[i + 2] != 'u' ||
+                        !hex4(s, i + 3, &lo) || lo < 0xDC00 || lo >= 0xE000) {
+                        return false;
+                    }
                     hi = 0x10000 + ((hi - 0xD800) << 10) + (lo - 0xDC00);
                     i += 6;
                 }
@@ -465,7 +468,7 @@ inline Login pickLogin(const std::string& text, const std::string& mac) {
         }
     } wipeGuard{f};
     size_t i = 0;
-    creds::value(text, i, "", f);
+    if (!creds::value(text, i, "", f)) return {};
     if (const std::string want = macKey(mac); !want.empty())
         for (auto& [k, v] : f) {
             auto a = k.find('\n'), b = k.rfind('\n');   // "cameras\n<MAC>\nuser"

@@ -331,7 +331,7 @@ impl App {
             if matches!(self.view, View::Unmapped | View::Records) {
                 self.view = View::Main;
             }
-            self.compare_records = false;
+            self.cmp_mem.compare_records = false;
         }
         if !self.expert_tech_details() && self.doc.as_ref().is_some_and(|d| d.override_def.is_some()) {
             self.override_definition(None);
@@ -349,7 +349,7 @@ impl App {
     /// definition chosen by hand for the open file (the file is read with the one its header picks again).
     pub(crate) fn expert_off(&mut self) {
         if matches!(self.view, View::Unmapped | View::Records) { self.view = View::Main; }
-        self.compare_records = false;
+        self.cmp_mem.compare_records = false;
         if self.doc.as_ref().is_some_and(|d| d.override_def.is_some()) {
             self.override_definition(None);
         }
@@ -380,19 +380,19 @@ impl App {
 
     fn apply_post_reset_runtime(&mut self, ctx: &egui::Context) {
         self.show_raw = self.prefs.show_raw;
-        self.matrix_only_diff = self.prefs.matrix_only_diff;
-        self.matrix_only_same = false;
+        self.cmp_mem.matrix_only_diff = self.prefs.matrix_only_diff;
+        self.cmp_mem.matrix_only_same = false;
         self.sync_expert_state();
         self.folded = self.all_fold_keys();
-        self.matrix_closed.clear();
+        self.cmp_mem.matrix_closed.clear();
         self.all_closed.clear();
         self.all_head = None;
-        self.mem_closed.clear();
+        self.cmp_mem.mem_closed.clear();
         self.inspect_opt.borrow_mut().clear();
         self.item_strip = None;
-        self.detail_pane_sub.set(false);
+        self.detail_nav.detail_pane_sub.set(false);
         self.sub_view = None;
-        self.rows_cache.borrow_mut().clear();
+        self.caches.rows_cache.borrow_mut().clear();
         *self.open_page.borrow_mut() = None;
         *self.open_drill.borrow_mut() = None;
         *self.open_table.borrow_mut() = None;
@@ -698,8 +698,8 @@ impl App {
                             SettingsTab::Editing => {
                                 Self::settings_card(ui, "Compare and Memories", |ui| {
                                     if ui.checkbox(&mut self.prefs.matrix_only_diff, "Compare starts with only the rows that differ").changed() {
-                                        self.matrix_only_diff = self.prefs.matrix_only_diff;
-                                        self.matrix_only_same = false;
+                                        self.cmp_mem.matrix_only_diff = self.prefs.matrix_only_diff;
+                                        self.cmp_mem.matrix_only_same = false;
                                         changed = true;
                                     }
                                     // the first two shooting modes the definition names (Stills, Movie, …)
@@ -1065,7 +1065,7 @@ impl App {
         }
         if reload {
             self.reload_definitions();
-            *self.proof_viewer_cache.borrow_mut() = None;
+            *self.caches.proof_viewer_cache.borrow_mut() = None;
             self.status = self.definitions_loaded();
         }
         if changed {

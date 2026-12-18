@@ -158,13 +158,70 @@ pub(crate) fn norm_mac(m: &str) -> String {
     if ok && s != "00:00:00:00:00:00" { s } else { String::new() }
 }
 
-/// Two serial numbers name the same body: equal but for case and leading zeros, or the one the end of the other
-/// (a USB id that pads the body's serial number).
+/// Return `true` if `s` looks like a canonical decimal body serial number (6..=10 ASCII digits, non-zero).
+pub(crate) fn is_decimal_serial(s: &str) -> bool {
+    let t = s.trim();
+    (6..=10).contains(&t.len())
+        && t.bytes().all(|b| b.is_ascii_digit())
+        && t.parse::<u64>().is_ok_and(|n| n > 0)
+}
+
+/// Return `true` if `s` looks like an SDK USB hex device ID (8..=16 hex chars, not a decimal body serial).
+pub(crate) fn is_usb_hex_serial(s: &str) -> bool {
+    let t = s.trim();
+    (8..=16).contains(&t.len())
+        && t.bytes().all(|b| b.is_ascii_hexdigit())
+        && !is_decimal_serial(t)
+        && (t.len() == 12 || t.bytes().any(|b| matches!(b, b'a'..=b'f' | b'A'..=b'F')))
+}
+
+fn hex_matches_decimal_serial(hex: &str, dec: &str) -> bool {
+    if !is_usb_hex_serial(hex) || !is_decimal_serial(dec) {
+        return false;
+    }
+    let Ok(dec_val) = dec.trim().parse::<u64>() else { return false };
+    let h = hex.trim();
+    if u64::from_str_radix(h, 16) == Ok(dec_val) {
+        return true;
+    }
+    if h.len() == 12 {
+        if dec_val <= 0xFF_FFFF && u64::from_str_radix(&h[6..12], 16) == Ok(dec_val) {
+            return true;
+        }
+        if dec_val > 0xFF_FFFF && dec_val <= 0xFFFF_FFFF && u64::from_str_radix(&h[4..12], 16) == Ok(dec_val) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Choose the cleaner canonical serial between `existing` and `incoming`, preferring decimal body serials over USB hex IDs.
+pub(crate) fn preferred_serial(existing: &str, incoming: &str) -> String {
+    let (a, b) = (existing.trim(), incoming.trim());
+    if b.is_empty() {
+        return a.to_string();
+    }
+    if a.is_empty() {
+        return b.to_string();
+    }
+    if is_decimal_serial(a) && is_usb_hex_serial(b) {
+        return a.to_string();
+    }
+    if is_decimal_serial(b) && is_usb_hex_serial(a) {
+        return b.to_string();
+    }
+    b.to_string()
+}
+
+/// Two serial numbers name the same body: equal but for case and leading zeros, the one the end of the other
+/// (a USB id that pads the body's serial number), or a 12-hex USB id matching the decimal body serial.
 fn same_serial(a: &str, b: &str) -> bool {
     let n = |s: &str| s.trim().trim_start_matches('0').to_ascii_uppercase();
-    let (a, b) = (n(a), n(b));
-    let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };
-    !short.is_empty() && (short == long || (short.len() >= 6 && long.ends_with(&short)))
+    let (na, nb) = (n(a), n(b));
+    let (short, long) = if na.len() <= nb.len() { (&na, &nb) } else { (&nb, &na) };
+    (!short.is_empty() && (short == long || (short.len() >= 6 && long.ends_with(short.as_str()))))
+        || hex_matches_decimal_serial(a, b)
+        || hex_matches_decimal_serial(b, a)
 }
 
 /// Add what was just learned about a camera to the known cameras: into the entry it matches, with every other entry
@@ -183,7 +240,8 @@ pub(crate) fn remember_camera(cams: &mut Vec<KnownCamera>, seen: &KnownCamera) -
         let other = cams.remove(j);
         let other_macs = other.all_macs();
         let k = &mut cams[first];
-        for (mine, theirs) in [(&mut k.name, other.name), (&mut k.model, other.model), (&mut k.serial, other.serial),
+        k.serial = preferred_serial(&k.serial, &other.serial);
+        for (mine, theirs) in [(&mut k.name, other.name), (&mut k.model, other.model),
                                (&mut k.mac, other.mac), (&mut k.ip, other.ip), (&mut k.link, other.link)] {
             if mine.trim().is_empty() { *mine = theirs; }
         }
@@ -192,13 +250,28 @@ pub(crate) fn remember_camera(cams: &mut Vec<KnownCamera>, seen: &KnownCamera) -
     }
     let k = &mut cams[first];
     k.add_mac(&k.mac.clone());
+    k.serial = preferred_serial(&k.serial, &seen.serial);
     let mac = norm_mac(&seen.mac);
-    for (mine, new) in [(&mut k.name, &seen.name), (&mut k.model, &seen.model), (&mut k.serial, &seen.serial),
+    for (mine, new) in [(&mut k.name, &seen.name), (&mut k.model, &seen.model),
                         (&mut k.mac, &mac), (&mut k.ip, &seen.ip), (&mut k.link, &seen.link), (&mut k.last_seen, &seen.last_seen)] {
         if !new.trim().is_empty() { *mine = new.trim().to_string(); }
     }
     for m in seen.all_macs() { k.add_mac(&m); }
     first
+}
+
+/// Merge any duplicate `KnownCamera` entries (such as a 12-hex USB entry and a decimal-serial network entry for the same body).
+pub(crate) fn coalesce_known_cameras(cams: &mut Vec<KnownCamera>) {
+    if cams.len() <= 1 {
+        return;
+    }
+    let mut ordered = std::mem::take(cams);
+    ordered.sort_by(|a, b| a.last_seen.cmp(&b.last_seen));
+    let mut merged = Vec::with_capacity(ordered.len());
+    for cam in ordered {
+        remember_camera(&mut merged, &cam);
+    }
+    *cams = merged;
 }
 
 /// The known camera a row of the found-cameras table is, if any. A row answered at its address that matches none is
@@ -451,7 +524,7 @@ impl App {
         let path = Self::credentials_path();
         let saved = Self::read_credentials().map_err(|e| self.own_file_problem(&path, &e, false))
             .and_then(|mut old| {
-                let res = credentials_with_macs(&old, &save_macs, &name, self.net_user.trim(), &self.net_pass);
+                let res = credentials_with_macs(&old, &save_macs, &name, self.link_ui.net_user.trim(), &self.link_ui.net_pass);
                 camset_editor::ftpset::wipe_string(&mut old);
                 res
             })
@@ -462,16 +535,16 @@ impl App {
             });
         self.status = match saved {
             Ok(()) if save_macs.is_empty() => {
-                *self.link_fs_cache.borrow_mut() = None;
+                *self.caches.link_fs_cache.borrow_mut() = None;
                 "Camera login saved, for every camera without its own".into()
             }
             Ok(()) => {
-                *self.link_fs_cache.borrow_mut() = None;
+                *self.caches.link_fs_cache.borrow_mut() = None;
                 format!("Camera login saved for {}", label.unwrap_or_else(|| format!("the camera {mac}")))
             }
             Err(why) => format!("The camera login was not saved: {why}"),
         };
-        camset_editor::ftpset::wipe_string(&mut self.net_pass);
+        camset_editor::ftpset::wipe_string(&mut self.link_ui.net_pass);
     }
 
     /// Which pair the chosen camera gets, under the user name and password fields.
@@ -491,8 +564,8 @@ impl App {
     /// The person's name for the camera found, for the "found" line: the chosen camera when it is among those
     /// found, else the only one found; empty when it has no name.
     pub(crate) fn found_name(&self) -> String {
-        let found: Vec<usize> = self.discovered.iter().filter_map(|d| known_index(&self.prefs.cameras, d)).collect();
-        let only = (self.discovered.len() == 1).then(|| found.first().copied()).flatten();
+        let found: Vec<usize> = self.link_ui.discovered.iter().filter_map(|d| known_index(&self.prefs.cameras, d)).collect();
+        let only = (self.link_ui.discovered.len() == 1).then(|| found.first().copied()).flatten();
         self.named(self.prefs.current_camera().filter(|c| found.contains(c)).or(only))
     }
 
@@ -509,7 +582,7 @@ impl App {
 
     /// Summary line under the found-cameras table.
     pub(crate) fn found_line(&self) -> String {
-        if self.discovered.iter().any(|d| self.active_matches_discovered(d)) {
+        if self.link_ui.discovered.iter().any(|d| self.active_matches_discovered(d)) {
             let named = self.found_name();
             if named.is_empty() { "Camera found: the setup is complete.".to_string() } else { format!("{named} found: the setup is complete.") }
         } else {
@@ -520,17 +593,17 @@ impl App {
     /// A row picked with "Use this one": the link, the address and the chosen camera, which the known cameras keep.
     pub(crate) fn use_found_camera(&mut self, d: &Discovered) {
         if d.is_network() {
-            if self.prefs.link != "network" || self.prefs.camera_ip.trim() != d.ip.trim() { self.net_health = None; }
+            if self.prefs.link != "network" || self.prefs.camera_ip.trim() != d.ip.trim() { self.link_ui.net_health = None; }
             self.prefs.link = "network".into();
             self.prefs.camera_ip = d.ip.clone();
         } else {
             self.prefs.link = "usb".into();
-            self.net_health = None;
+            self.link_ui.net_health = None;
         }
         let seen = found_as_known(&self.prefs.cameras, d, &local_stamp());
         let i = remember_camera(&mut self.prefs.cameras, &seen);
         self.prefs.camera_mac = norm_mac(&self.prefs.cameras[i].mac);
-        self.before_write = None;
+        self.link_ui.before_write = None;
         self.status = format!("Camera link set to {} ({})", d.link_text(), self.prefs.cameras[i].label());
         self.prefs.save();
     }
@@ -567,12 +640,12 @@ impl App {
         }
         if k.has_mac(&self.prefs.camera_mac) {
             self.prefs.camera_mac.clear();
-            self.before_write = None;
+            self.link_ui.before_write = None;
         }
         if !k.ip.trim().is_empty() && self.prefs.camera_ip.trim() == k.ip.trim() {
             self.prefs.camera_ip.clear();
-            self.net_health = None;
-            self.before_write = None;
+            self.link_ui.net_health = None;
+            self.link_ui.before_write = None;
         }
         if !macs.is_empty() {
             if let Some(mut text) = Self::read_credentials().ok().and_then(|mut t| {
@@ -651,21 +724,21 @@ pub(crate) mod camera_link_tests {
     #[test]
     fn steps_fold_and_reopen() {
         let mut app = App::new(vec![], Prefs::default());
-        assert!(app.steps_shown);
+        assert!(app.link_ui.steps_shown);
         app.follow_steps_rule();
-        assert!(app.steps_shown);
+        assert!(app.link_ui.steps_shown);
         app.prefs.cameras.push(KnownCamera { model: "ILCE-1M2".into(), mac: "00:11:22:33:44:55".into(), ..Default::default() });
         app.follow_steps_rule();
-        assert!(!app.steps_shown);
-        app.steps_shown = true;
+        assert!(!app.link_ui.steps_shown);
+        app.link_ui.steps_shown = true;
         app.follow_steps_rule();
-        assert!(app.steps_shown, "opened by hand, they stay open");
-        app.steps_shown = false;
-        app.camera_job = Some(CameraJob::finished(JobKind::Discover, Ok((PathBuf::new(), "found 0 cameras\n".to_string())), None));
+        assert!(app.link_ui.steps_shown, "opened by hand, they stay open");
+        app.link_ui.steps_shown = false;
+        app.link_ui.camera_job = Some(CameraJob::finished(JobKind::Discover, Ok((PathBuf::new(), "found 0 cameras\n".to_string())), None));
         app.poll_camera_job();
-        assert!(app.discovered.is_empty());
-        assert!(app.steps_shown, "a search that finds nothing opens them");
-        assert!(!App::new(vec![], Prefs { cameras: app.prefs.cameras.clone(), ..Prefs::default() }).steps_shown, "folded at start once a camera is known");
+        assert!(app.link_ui.discovered.is_empty());
+        assert!(app.link_ui.steps_shown, "a search that finds nothing opens them");
+        assert!(!App::new(vec![], Prefs { cameras: app.prefs.cameras.clone(), ..Prefs::default() }).link_ui.steps_shown, "folded at start once a camera is known");
     }
     #[test]
     fn stamps() {
@@ -961,21 +1034,21 @@ pub(crate) mod camera_link_tests {
     fn search_output_kept() {
         let mut app = App::new(vec![], Prefs::default());
         let run = |app: &mut App, res: Result<(PathBuf, String), String>| {
-            app.camera_job = Some(CameraJob::finished(JobKind::Discover, res, None));
+            app.link_ui.camera_job = Some(CameraJob::finished(JobKind::Discover, res, None));
             app.poll_camera_job();
         };
         let text = "{\"model\":\"ILCE-0000\",\"connection\":\"USB\",\"ip\":\"\",\"mac\":\"\",\"id\":\"\",\"id_hex\":\"0001ff\",\"id_type\":0}\nfound 1 camera(s)\n";
         run(&mut app, Ok((PathBuf::new(), text.to_string())));
-        assert_eq!(app.discovered.len(), 1);
-        assert_eq!((app.discovered[0].serial(), app.discovered[0].id_hex.as_str()), ("", "0001ff"));
-        assert_eq!(app.discover_text, text.trim());
-        assert!(app.discover_detail.is_empty(), "a search that found a camera has no short words");
+        assert_eq!(app.link_ui.discovered.len(), 1);
+        assert_eq!((app.link_ui.discovered[0].serial(), app.link_ui.discovered[0].id_hex.as_str()), ("", "0001ff"));
+        assert_eq!(app.link_ui.discover_text, text.trim());
+        assert!(app.link_ui.discover_detail.is_empty(), "a search that found a camera has no short words");
         let none = "direct check of 192.168.1.50: CrError_Connect_TimeOut (check)\nfound 0 camera(s)\n";
         run(&mut app, Ok((PathBuf::new(), none.to_string())));
-        assert_eq!(app.discover_detail, "direct check of 192.168.1.50: CrError_Connect_TimeOut (check)");
-        assert_eq!(app.discover_text, none.trim());
+        assert_eq!(app.link_ui.discover_detail, "direct check of 192.168.1.50: CrError_Connect_TimeOut (check)");
+        assert_eq!(app.link_ui.discover_text, none.trim());
         run(&mut app, Err("could not run /x/camset_probe: not found\n".into()));
-        assert_eq!((app.discover_detail.as_str(), app.discover_text.as_str()), ("could not run /x/camset_probe: not found", "could not run /x/camset_probe: not found"));
+        assert_eq!((app.link_ui.discover_detail.as_str(), app.link_ui.discover_text.as_str()), ("could not run /x/camset_probe: not found", "could not run /x/camset_probe: not found"));
     }
 
     #[test]
@@ -1375,16 +1448,16 @@ pub(crate) mod camera_link_tests {
         app.prefs.link = "network".into();
         app.prefs.camera_ip = "192.0.2.243".into();
         let text = "{\"model\":\"ILCE-1M2\",\"connection\":\"IP\",\"ip\":\"192.0.2.9\",\"mac\":\"0A:1B:2C:3D:4E:5F\",\"ssh\":true,\"id_type\":2,\"found\":\"search\"}\nfound 1 camera(s)\n";
-        app.camera_job = Some(CameraJob::finished(JobKind::Discover, Ok((PathBuf::new(), text.into())), None));
+        app.link_ui.camera_job = Some(CameraJob::finished(JobKind::Discover, Ok((PathBuf::new(), text.into())), None));
         app.poll_camera_job();
         assert_eq!(app.prefs.camera_ip, "192.0.2.9");
         assert_eq!(app.prefs.camera_mac, "0A:1B:2C:3D:4E:5F");
-        assert!(app.discover_msg.contains("switched to Network 192.0.2.9"), "{}", app.discover_msg);
+        assert!(app.link_ui.discover_msg.contains("switched to Network 192.0.2.9"), "{}", app.link_ui.discover_msg);
         assert!(app.found_line().contains("the setup is complete"), "{}", app.found_line());
 
         // When multiple cameras are found and none matches active IP, found_line prompts to pick one.
         let two = "{\"model\":\"ILCE-1M2\",\"connection\":\"IP\",\"ip\":\"192.0.2.10\",\"mac\":\"00:11:22:33:44:55\",\"ssh\":true,\"id_type\":2,\"found\":\"search\"}\n{\"model\":\"ILCE-1M2\",\"connection\":\"IP\",\"ip\":\"192.0.2.11\",\"mac\":\"0A:1B:2C:3D:4E:5F\",\"ssh\":true,\"id_type\":2,\"found\":\"search\"}\nfound 2 camera(s)\n";
-        app.camera_job = Some(CameraJob::finished(JobKind::Discover, Ok((PathBuf::new(), two.into())), None));
+        app.link_ui.camera_job = Some(CameraJob::finished(JobKind::Discover, Ok((PathBuf::new(), two.into())), None));
         app.poll_camera_job();
         assert_eq!(app.prefs.camera_ip, "192.0.2.9");
         assert!(app.found_line().contains("Use this one"), "{}", app.found_line());
@@ -1400,5 +1473,62 @@ pub(crate) mod camera_link_tests {
         assert!(parsed["by_address"].get("192.0.2.10").is_none());
         assert_eq!(parsed["by_mac"]["0A:1B:2C:3D:4E:5F"], "SHA256:beta");
         assert_eq!(parsed["by_address"]["192.0.2.20"], "SHA256:beta");
+    }
+
+    #[test]
+    fn hex_and_decimal_serials_match_and_coalesce_to_canonical_decimal() {
+        assert!(same_serial("1234567", "00000012D687"));
+        assert!(same_serial("1234567", "054C0012D687"));
+        assert!(same_serial("1234567", "000001234567"));
+        assert!(!same_serial("1234567", "054C0096B43F"));
+
+        assert_eq!(preferred_serial("054C0012D687", "1234567"), "1234567");
+        assert_eq!(preferred_serial("1234567", "054C0012D687"), "1234567");
+
+        let usb = KnownCamera {
+            name: String::new(),
+            model: "Camera-X".into(),
+            serial: "054C0012D687".into(),
+            mac: String::new(),
+            macs: Vec::new(),
+            ip: String::new(),
+            link: "usb".into(),
+            last_seen: "20261201_100000".into(),
+        };
+        let net = KnownCamera {
+            name: "Studio Body".into(),
+            model: "Camera-X".into(),
+            serial: "1234567".into(),
+            mac: "00:11:22:33:44:55".into(),
+            macs: vec!["00:11:22:33:44:55".into()],
+            ip: "192.0.2.44".into(),
+            link: "network".into(),
+            last_seen: "20261201_100500".into(),
+        };
+
+        let mut usb_first = Vec::new();
+        assert_eq!(remember_camera(&mut usb_first, &usb), 0);
+        assert_eq!(remember_camera(&mut usb_first, &net), 0);
+        assert_eq!(usb_first.len(), 1);
+        assert_eq!(usb_first[0].serial, "1234567");
+        assert_eq!(usb_first[0].name, "Studio Body");
+        assert_eq!(usb_first[0].ip, "192.0.2.44");
+        assert_eq!(usb_first[0].mac, "00:11:22:33:44:55");
+
+        let mut net_first = Vec::new();
+        assert_eq!(remember_camera(&mut net_first, &net), 0);
+        assert_eq!(remember_camera(&mut net_first, &usb), 0);
+        assert_eq!(net_first.len(), 1);
+        assert_eq!(net_first[0].serial, "1234567");
+        assert_eq!(net_first[0].name, "Studio Body");
+        assert_eq!(net_first[0].ip, "192.0.2.44");
+
+        let mut dups = vec![usb, net];
+        coalesce_known_cameras(&mut dups);
+        assert_eq!(dups.len(), 1);
+        assert_eq!(dups[0].serial, "1234567");
+        assert_eq!(dups[0].name, "Studio Body");
+        assert_eq!(dups[0].ip, "192.0.2.44");
+        assert_eq!(dups[0].mac, "00:11:22:33:44:55");
     }
 }

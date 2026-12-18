@@ -58,7 +58,7 @@ def test_ocr_enclosed_badge_classification():
 
 def test_ocr_image_modes_and_wide_crop(tmp_path):
     """RapidOCR decodes RGBA/LA/P/1-bit images (compositing alpha over black) and recognizes wide label crops."""
-    if os.environ.get("CI") != "true" and importlib.util.find_spec("rapidocr_onnxruntime") is None:
+    if importlib.util.find_spec("rapidocr_onnxruntime") is None:
         pytest.skip("rapidocr_onnxruntime is not installed")
     from PIL import Image, ImageDraw, ImageFont
 

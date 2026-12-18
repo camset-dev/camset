@@ -1101,6 +1101,14 @@
       "type": "string",
       "pattern": "^0x[0-9a-f]{4}$"
      }
+    },
+    "known_left": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "pattern": "^(global|set[0-9]*):0x[0-9a-f]{4}$"
+     },
+     "description": "Records a settings file never sets back (for example, Recall Custom's working copy or reset-only records)."
     }
    }
   },

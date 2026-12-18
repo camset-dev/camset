@@ -759,15 +759,23 @@ def test_the_three_loose_rows_of_the_a1_ii_scans_read_on_their_own_frames(monkey
         pytest.skip(f"{root} does not hold the a1 II's page scans")
     if ocr.engine() not in ocr.available():
         pytest.skip(f"no {ocr.engine()} OCR on this computer")
+    scans: dict[str, tuple] = {}
+    for scan in ("kit2_page_scan_1118p", "kit2_page_scan_movie_1118"):
+        cycle, model = load_scan(root / scan)
+        paths_menu = [root / scan / "shots" / p["frame"] for p in cycle if p["kind"] == "menu"]
+        cached_ocr = ocr.read(paths_menu)
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(ocr, "read", lambda ps, c=cached_ocr: {p: c[p] for p in ps})
+            bars = {i: lit_text(load(root / scan / "shots" / p["frame"]).image, root / scan / "shots" / p["frame"])
+                    for i, p in enumerate(cycle) if p["kind"] == "menu"}
+        scans[scan] = (cycle, model, bars)
     for scan, label in (("kit2_page_scan_1118p", "Camera Set. Memory"), ("kit2_page_scan_1118p", "Memory/Recall Media"),
                         ("kit2_page_scan_movie_1118", "after still img crt")):
-        cycle, model = load_scan(root / scan)
+        cycle, model, bars = scans[scan]
         j, loose, _ = crawl_run.target_of(cycle, model, label)
         row = model[cycle[j]["page"]]["rows"][cycle[j]["row"]]
         entry = {"readings": [row.get("label") or "", *row_readings(row)]}
         known = label_readings(model)
-        bars = {i: lit_text(load(root / scan / "shots" / p["frame"]).image, root / scan / "shots" / p["frame"])
-                for i, p in enumerate(cycle) if p["kind"] == "menu"}
         assert loose and crawl_run.bar_reads_row(bars[j], label, entry, known), (scan, label, bars[j])
         assert not [i for i, b in bars.items() if (cycle[i]["page"], cycle[i]["row"]) != (cycle[j]["page"], cycle[j]["row"])
                     and b and crawl_run.bar_reads_row(b, label, entry, known)], (scan, label)

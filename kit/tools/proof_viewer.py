@@ -111,6 +111,7 @@ import base64
 import collections
 import datetime
 import functools
+import hashlib
 import html
 import json
 import re
@@ -1575,10 +1576,208 @@ def _parse_args() -> tuple:
     return ap, ap.parse_args()
 
 
+def dedup_evidence(ev: dict, here: Path, doc: dict) -> dict:
+    """Deduplicate identical and value-blind proof frames/entries before writing viewer data."""
+    sha_cache: dict[str, str | None] = {}
+    local_cache: dict[str, bool] = {}
+
+    def sha_of(link: str) -> str | None:
+        if link not in sha_cache:
+            p = Path(link) if Path(link).is_absolute() else (here / link)
+            try:
+                sha_cache[link] = hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else None
+            except OSError:
+                sha_cache[link] = None
+        return sha_cache[link]
+
+    def is_local_run(run_name: str | None) -> bool:
+        if not run_name:
+            return False
+        if run_name not in local_cache:
+            local_cache[run_name] = bool(
+                RUN_ROOT is not None and (RUN_ROOT / run_name).exists() and local_only(RUN_ROOT / run_name)
+            )
+        return local_cache[run_name]
+
+    non_local_by_sha: dict[str, str] = {}
+    for entries in ev.values():
+        if not isinstance(entries, list):
+            continue
+        for e in entries:
+            if not isinstance(e, dict) or is_local_run(e.get("run")):
+                continue
+            for lk, _ in e.get("frames") or ():
+                sh = sha_of(lk)
+                if sh is not None and sh not in non_local_by_sha:
+                    non_local_by_sha[sh] = lk
+
+    doc_row_of = {
+        s["key"]: list(s.get("row") or [])
+        for s in (doc.get("settings") or [])
+        if isinstance(s, dict) and s.get("key")
+    }
+
+    def frame_sig(frames) -> tuple[str, ...]:
+        return tuple(sha_of(lk) or lk for lk, _ in frames)
+
+    def is_proof_complete(e: dict) -> bool:
+        steps = {st for _, st in (e.get("frames") or ())}
+        return ("after OK" in steps and "option lit" in steps) or (bool(e.get("blind_row")) and "option lit" in steps)
+
+    def proof_sort_key(idx_entry: tuple[int, dict]) -> tuple:
+        idx, e = idx_entry
+        return (
+            0 if is_proof_complete(e) else 1,
+            -len(e.get("frames") or ()),
+            0 if e.get("seen") else 1,
+            1 if is_local_run(e.get("run")) else 0,
+            idx,
+        )
+
+    def nonproof_pick_key(idx_entry: tuple[int, dict]) -> tuple:
+        idx, e = idx_entry
+        return (
+            0 if is_local_run(e.get("run")) else 1,
+            len(e.get("frames") or ()),
+            1 if (e.get("label") or e.get("before") is not None) else 0,
+            -idx,
+        )
+
+    out = collections.defaultdict(list) if isinstance(ev, collections.defaultdict) else {}
+    for sk, entries in ev.items():
+        if not isinstance(entries, list):
+            out[sk] = entries
+            continue
+
+        norm_entries: list[dict] = []
+        for e in entries:
+            if not isinstance(e, dict):
+                continue
+            ne = dict(e)
+            is_loc = is_local_run(ne.get("run"))
+            frames = [
+                [non_local_by_sha.get(sha_of(lk), lk) if (is_loc and sha_of(lk) in non_local_by_sha) else lk, st]
+                for lk, st in (ne.get("frames") or ())
+            ]
+            how = ne.get("how")
+            if how == "edge":
+                seen_shas = set()
+                collapsed = []
+                for lk, st in frames:
+                    sh = sha_of(lk)
+                    if sh is not None:
+                        if sh in seen_shas:
+                            continue
+                        seen_shas.add(sh)
+                    collapsed.append([lk, st])
+                frames = collapsed
+            elif how in ("drive", "event", "hand"):
+                orig_len = len(frames)
+                collapsed = []
+                prev_sh = None
+                prev_st = None
+                for lk, st in frames:
+                    sh = sha_of(lk)
+                    if collapsed and sh is not None and sh == prev_sh and (st == prev_st or orig_len > 2):
+                        continue
+                    collapsed.append([lk, st])
+                    prev_sh = sh
+                    prev_st = st
+                frames = collapsed
+            ne["frames"] = frames
+            norm_entries.append(ne)
+
+        if len(doc_row_of.get(sk, ())) >= 2:
+            after_vals: dict[str, set] = collections.defaultdict(set)
+            for ne in norm_entries:
+                if ne.get("how") != "proof":
+                    continue
+                for lk, st in ne["frames"]:
+                    if st == "after OK":
+                        sh = sha_of(lk)
+                        if sh is not None:
+                            after_vals[sh].add(ne.get("v"))
+            blind_shas = {sh for sh, vals in after_vals.items() if len(vals) >= 3}
+            if blind_shas:
+                for ne in norm_entries:
+                    if ne.get("how") != "proof":
+                        continue
+                    if any(st == "option lit" for _, st in ne["frames"]) and any(
+                        st == "after OK" and sha_of(lk) in blind_shas for lk, st in ne["frames"]
+                    ):
+                        ne["frames"] = [
+                            [lk, st]
+                            for lk, st in ne["frames"]
+                            if not (st == "after OK" and sha_of(lk) in blind_shas)
+                        ]
+                        ne["blind_row"] = True
+
+        by_v: dict = collections.defaultdict(list)
+        v_order: list = []
+        for idx, ne in enumerate(norm_entries):
+            v = ne.get("v")
+            vk = v if isinstance(v, (type(None), int, str, bool)) else json.dumps(v, sort_keys=True)
+            if vk not in by_v:
+                v_order.append(vk)
+            by_v[vk].append((idx, ne))
+
+        kept_all: list[tuple[int, dict]] = []
+        for vk in v_order:
+            group = by_v[vk]
+            proofs = [(i, ne) for i, ne in group if ne.get("how") == "proof"]
+            others = [(i, ne) for i, ne in group if ne.get("how") != "proof"]
+
+            # 1. Proofs: dedup per (run, blind_row, (step, sha)), then cap to at most 2 distinct signatures per (sk, v)
+            by_run_sig: dict[tuple, list[tuple[int, dict]]] = collections.defaultdict(list)
+            for i, ne in proofs:
+                sig = (
+                    str(ne.get("run") or ""),
+                    bool(ne.get("blind_row")),
+                    tuple((st, sha_of(lk) or lk) for lk, st in ne["frames"]),
+                )
+                by_run_sig[sig].append((i, ne))
+            per_run = [min(items, key=proof_sort_key) for items in by_run_sig.values()]
+            by_visual: dict[tuple, list[tuple[int, dict]]] = collections.defaultdict(list)
+            for item in per_run:
+                _, ne = item
+                vsig = (
+                    bool(ne.get("blind_row")),
+                    tuple((st, sha_of(lk) or lk) for lk, st in ne["frames"]),
+                    str(ne.get("run") or ""),
+                )
+                by_visual[vsig].append(item)
+            surv_proofs = [min(items, key=proof_sort_key) for items in by_visual.values()]
+            surv_proofs.sort(key=proof_sort_key)
+            kept_all.extend(surv_proofs[:2])
+
+            # 2. Non-proofs: dedup exact frame-hash signature per how, and drop 1-frame subsets of multi-frame entries
+            by_how: dict[str, list[tuple[int, dict]]] = collections.defaultdict(list)
+            for i, ne in others:
+                by_how[str(ne.get("how") or "")].append((i, ne))
+            for how, items in by_how.items():
+                if how in ("edge", "drive", "event", "hand"):
+                    by_sig: dict[tuple[str, ...], list[tuple[int, dict]]] = collections.defaultdict(list)
+                    for i, ne in items:
+                        by_sig[frame_sig(ne["frames"])].append((i, ne))
+                    deduped = [(sig, max(cands, key=nonproof_pick_key)) for sig, cands in by_sig.items()]
+                    multi_hashes = {sh for sig, _ in deduped if len(sig) >= 2 for sh in sig}
+                    for sig, item in deduped:
+                        if len(sig) == 1 and sig[0] in multi_hashes:
+                            continue
+                        kept_all.append(item)
+                else:
+                    kept_all.extend(items)
+
+        kept_all.sort(key=lambda item: item[0])
+        out[sk] = [ne for _, ne in kept_all]
+    return out
+
+
 def _build_local_data(doc: dict, values: Path | None, out: Path) -> tuple[dict, list, int]:
     raw = unmapped(doc, values)
     full = dict(doc, settings=doc["settings"] + raw)       # the unmapped records get their frames too
     ev = collect(full["settings"], out.parent)
+    ev = dedup_evidence(ev, out.parent, full)
     recs = records(full, ev)
     cur = current_values(values, {s["key"] for s in doc["settings"] if s.get("text")}) if values else {}
     guides = guide_reads(out.parent)

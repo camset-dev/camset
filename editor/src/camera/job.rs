@@ -648,10 +648,12 @@ pub(crate) fn tmux_attributed() -> bool {
     #[cfg(target_os = "macos")]
     {
         // an app opened from Finder or `open` has launchd (pid 1) as its parent, whatever env it inherited
-        return std::env::var_os("TMUX").is_some() && unsafe { libc::getppid() } != 1;
+        std::env::var_os("TMUX").is_some() && unsafe { libc::getppid() } != 1
     }
-    #[allow(unreachable_code)]
-    false
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
 }
 
 /// Append one probe run to the camera folder's probe.log, so a failed camera action can be read afterwards.
@@ -786,7 +788,7 @@ impl App {
 
     /// The `BeforeWrite` snapshot only if it is fresh and matches the current link/address/camera target.
     pub(crate) fn fresh_before_write(&self) -> Option<&BeforeWrite> {
-        let bw = self.before_write.as_ref()?;
+        let bw = self.link_ui.before_write.as_ref()?;
         (bw.came.elapsed() < BEFORE_WRITE_FRESH && bw.target == self.current_write_target()).then_some(bw)
     }
 
@@ -820,7 +822,7 @@ impl App {
             "usb" => "USB".to_string(),
             _ => "Set up the camera…".to_string(),
         };
-        let state = match &self.link_state {
+        let state = match &self.link_ui.link_state {
             _ if !helper => String::new(),
             LinkState::Up { at } => format!(" · read {}", when_words(at)),
             LinkState::Down { .. } => " · not reached".to_string(),
@@ -832,11 +834,11 @@ impl App {
     /// Whether the camera link program is there (looked for again every few seconds, not on every frame). Without
     /// it the window offers files only: Read and Write are not shown, and the camera button says how to set it up.
     pub(crate) fn have_helper(&self) -> bool {
-        match self.helper_seen.get() {
+        match self.caches.helper_seen.get() {
             Some((at, found)) if at.elapsed() < std::time::Duration::from_secs(3) => found,
             _ => {
                 let found = self.probe_path().is_some();
-                self.helper_seen.set(Some((std::time::Instant::now(), found)));
+                self.caches.helper_seen.set(Some((std::time::Instant::now(), found)));
                 found
             }
         }
@@ -849,11 +851,11 @@ impl App {
     /// Write back the camera's settings read just before the last write (the camera restarts).
     pub(crate) fn put_camera_back(&mut self) {
         if self.link_busy() { return; }
-        let Some((at, p)) = self.camera_backup.clone() else { return };
+        let Some((at, p)) = self.link_ui.camera_backup.clone() else { return };
         match self.read_file(&p) {
             Ok(c) => {
-                self.sent = Some((p.clone(), c));
-                self.sent_rev = None;
+                self.link_ui.sent = Some((p.clone(), c));
+                self.link_ui.sent_rev = None;
                 self.start_camera_job(Some(p));
                 self.status = format!("Putting the camera back as it was at {}…", when_words(&at));
             }
@@ -869,10 +871,10 @@ impl App {
 
     /// True (and says so) while a camera job runs: one camera action at a time.
     fn link_busy(&mut self) -> bool {
-        if self.camera_job.is_some() {
+        if self.link_ui.camera_job.is_some() {
             self.status = "The camera link is busy: wait for the current camera action to finish, then try again.".into();
         }
-        self.camera_job.is_some()
+        self.link_ui.camera_job.is_some()
     }
 
     /// Start a camera job, one at a time. A read that would replace unsaved edits asks first (`guard`).
@@ -891,7 +893,7 @@ impl App {
             self.guard(Replace::ReadB);
             return;
         }
-        self.read_as_b = true;
+        self.link_ui.read_as_b = true;
         self.run_job(JobKind::Read, None, None, None);
     }
 
@@ -904,10 +906,10 @@ impl App {
             if let (JobKind::WriteFtp, Some(f)) = (kind, &upload) {
                 let _ = std::fs::remove_file(f);
             }
-            if let Some(mut pw) = self.ftp_job_pw.take() {
+            if let Some(mut pw) = self.ftp.ftp_job_pw.take() {
                 camset_editor::ftpset::wipe_string(&mut pw);
             }
-            self.ftp_job_servers.clear();
+            self.ftp.ftp_job_servers.clear();
             self.set_camera_report(CameraReport { title: "✖ Camera link program not found".into(), ok: false,
                 lines: vec![("Choose the camera link program under ⚙ Settings. Nothing was read or written.".into(), true)], probe: String::new(), retry: None, offer_usb: false, put_back: false });
             self.status = "Camera link program not found: choose it in Settings".into();
@@ -919,16 +921,16 @@ impl App {
         let mac = if network && kind != JobKind::Discover { norm_mac(&self.prefs.camera_mac) } else { String::new() };
         let job_target = self.current_write_target();
         // a write checks the camera's copy and the file with the container block the file was read with
-        let format = self.sent.as_ref().map(|(_, c)| c.format().clone());
+        let format = self.link_ui.sent.as_ref().map(|(_, c)| c.format().clone());
         let model = if ip.is_empty() { String::new() } else { self.prefs.camera_model() };
         if network && ip.is_empty() && kind != JobKind::Discover {
             if let (JobKind::WriteFtp, Some(f)) = (kind, &upload) {
                 let _ = std::fs::remove_file(f);
             }
-            if let Some(mut pw) = self.ftp_job_pw.take() {
+            if let Some(mut pw) = self.ftp.ftp_job_pw.take() {
                 camset_editor::ftpset::wipe_string(&mut pw);
             }
-            self.ftp_job_servers.clear();
+            self.ftp.ftp_job_servers.clear();
             self.set_camera_report(CameraReport { title: "✖ No camera address".into(), ok: false,
                 lines: vec![("The link is set to Network but no address is given. Open Connect to the camera, search for the camera or type its address.".into(), true)], probe: String::new(), retry: None, offer_usb: false, put_back: false });
             self.status = "Camera: no address set".into();
@@ -947,7 +949,7 @@ impl App {
         let result = std::sync::Arc::new(std::sync::Mutex::new(None));
         // a read-back tried again (`read_back_now`) reads at once: the camera restarted long ago
         let timing = match self.job_timing() {
-            t if kind == JobKind::Verify && self.read_back_now => LinkTiming { restart_s: 0, ..t },
+            t if kind == JobKind::Verify && self.link_ui.read_back_now => LinkTiming { restart_s: 0, ..t },
             t => t,
         };
         // how long one run of the helper may take before it is stopped: no job runs until the editor quits
@@ -969,8 +971,8 @@ impl App {
             JobKind::Verify => "Waiting for the camera to restart, then reading back what it holds…",
             JobKind::Discover => "Searching for cameras on USB and the network…",
         }.to_string();
-        let mut ftp_job_pw = self.ftp_job_pw.take();
-        let mut ftp_job_servers = std::mem::take(&mut self.ftp_job_servers);
+        let mut ftp_job_pw = self.ftp.ftp_job_pw.take();
+        let mut ftp_job_servers = std::mem::take(&mut self.ftp.ftp_job_servers);
         std::thread::spawn(move || {
             let mut run_in = |args: Vec<std::ffi::OsString>, stdin_data: Option<&[u8]>| -> (Option<i32>, String) {
                 let mut cmd = std::process::Command::new(&probe);
@@ -1061,8 +1063,8 @@ impl App {
             if let Some(ctx) = wake_ctx { ctx.request_repaint(); }
         });
         self.status = what;
-        let as_b = kind == JobKind::Read && std::mem::take(&mut self.read_as_b);
-        self.camera_job = Some(CameraJob { kind, started: std::time::Instant::now(), result, backup, agreed, as_b, timing, target: job_target });
+        let as_b = kind == JobKind::Read && std::mem::take(&mut self.link_ui.read_as_b);
+        self.link_ui.camera_job = Some(CameraJob { kind, started: std::time::Instant::now(), result, backup, agreed, as_b, timing, target: job_target });
     }
 
     /// "Try again" on a camera report: the job again; a read before a write opens the Write window again; the
@@ -1073,12 +1075,12 @@ impl App {
             return Ok(());
         }
         if kind == JobKind::Send {
-            if let Some(expected_rev) = self.sent_rev {
-                if let Some(why) = self.send_blocked_for(self.sent_src) {
+            if let Some(expected_rev) = self.link_ui.sent_rev {
+                if let Some(why) = self.send_blocked_for(self.link_ui.sent_src) {
                     self.status = why.clone();
                     return Err(why);
                 }
-                if self.revision_for(self.sent_src) != Some(expected_rev) {
+                if self.revision_for(self.link_ui.sent_src) != Some(expected_rev) {
                     let why = "The open file changed since this write was started. Open Write to camera again to check what it will send.".to_string();
                     self.status = why.clone();
                     return Err(why);
@@ -1090,9 +1092,9 @@ impl App {
                 return Err(why);
             }
         }
-        self.read_back_now = kind == JobKind::Verify;
+        self.link_ui.read_back_now = kind == JobKind::Verify;
         self.start_job(kind, upload);
-        self.read_back_now = false;
+        self.link_ui.read_back_now = false;
         Ok(())
     }
 
@@ -1211,13 +1213,13 @@ mod link_timing_tests {
         app.prefs.link = "usb".into();
         for s in [8.6, 9.2, 9.0] { app.prefs.note_read("usb", s); }
         app.prefs.probe_path = Some(dir.join("CAMSET01.DAT").display().to_string());   // cannot run: no camera is reached
-        app.sent = Some((dir.join("SEND.DAT"), test_parse(include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT")).unwrap()));
-        app.camera_job = Some(CameraJob::finished(JobKind::Send, Ok((dir.join("SEND.DAT"), "Camera: USB\nUpload accepted.\n".into())), Some(Wrote::Confirmed)));
+        app.link_ui.sent = Some((dir.join("SEND.DAT"), test_parse(include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT")).unwrap()));
+        app.link_ui.camera_job = Some(CameraJob::finished(JobKind::Send, Ok((dir.join("SEND.DAT"), "Camera: USB\nUpload accepted.\n".into())), Some(Wrote::Confirmed)));
         app.poll_camera_job();
-        let r = app.camera_report.as_ref().unwrap();
+        let r = app.link_ui.camera_report.as_ref().unwrap();
         assert_eq!(r.title, "✔ Written, now checking");
         assert!(r.lines.iter().any(|(l, _)| l == "It is usually back in about 30 seconds; the editor then reads its settings back and compares them with what was written, about 39 seconds from now."), "{:?}", r.lines);
-        let job = app.camera_job.as_ref().unwrap();
+        let job = app.link_ui.camera_job.as_ref().unwrap();
         assert_eq!((job.kind, job.timing, job.progress().0), (JobKind::Verify, LinkTiming { read_s: 9, ..app.link_timing() }, "Camera restarting…"));
         assert_eq!(app.status, "Waiting for the camera to restart, then reading back what it holds…");
         done(&dir, &user);
@@ -1258,7 +1260,7 @@ mod link_timing_tests {
         // a read that brought its file back over USB: its time is kept for that link
         let job = CameraJob::finished(JobKind::Read, Err(String::new()), None);
         *job.result.lock().unwrap() = Some(JobDone { res: Err("no camera\n".into()), wrote: None, took: Some(("usb", 6.4)), ftp_bytes: None, ftp_servers: None });
-        app.camera_job = Some(job);
+        app.link_ui.camera_job = Some(job);
         app.poll_camera_job();
         assert_eq!(app.prefs.read_times["usb"], vec![6.4]);
         app.prefs.link = "usb".into();
@@ -1274,15 +1276,15 @@ mod link_timing_tests {
         app.prefs.link = "usb".into();
         app.prefs.probe_path = Some(dir.join("CAMSET01.DAT").display().to_string());   // cannot run: no camera is reached
         app.start_job(JobKind::Verify, None);
-        let job = app.camera_job.take().unwrap();
+        let job = app.link_ui.camera_job.take().unwrap();
         assert_eq!((job.timing.restart_s, job.progress().0), (30, "Camera restarting…"));
         app.retry_job(JobKind::Verify, None).unwrap();
-        let job = app.camera_job.take().unwrap();
+        let job = app.link_ui.camera_job.take().unwrap();
         assert_eq!((job.timing.restart_s, job.progress().0), (0, "Checking what the camera holds…"));
         assert_eq!(app.status, "Reading back what the camera holds…");
-        assert!(!app.read_back_now, "only that job");
+        assert!(!app.link_ui.read_back_now, "only that job");
         app.start_job(JobKind::Verify, None);
-        assert_eq!(app.camera_job.take().map(|j| j.timing.restart_s), Some(30));
+        assert_eq!(app.link_ui.camera_job.take().map(|j| j.timing.restart_s), Some(30));
         done(&dir, &user);
     }
 }
@@ -1313,18 +1315,18 @@ mod helper_limit_tests {
         // a read
         let mut app = App::new(vec![], Prefs::default());
         app.prefs.link = "usb".into();
-        app.camera_job = Some(CameraJob::finished(JobKind::Read, Err(said.clone()), None));
+        app.link_ui.camera_job = Some(CameraJob::finished(JobKind::Read, Err(said.clone()), None));
         app.poll_camera_job();
-        let r = app.camera_report.as_ref().unwrap();
+        let r = app.link_ui.camera_report.as_ref().unwrap();
         assert_eq!((r.title.as_str(), r.lines[0].clone()), ("✖ Nothing was read from the camera", (plain.to_string(), true)));
         assert!(r.lines.iter().all(|(l, _)| !l.contains(HELPER_TIMEOUT) && !l.contains("could not be reached")), "{:?}", r.lines);
         assert!(r.probe.contains(HELPER_TIMEOUT));
         let page = app.web_state(0)["report"].clone();
         assert_eq!((&page["has_probe"], &page["note"]), (&serde_json::json!(false), &serde_json::json!(EXPERT_LINK_NOTE)), "{page}");
         // a search
-        app.camera_job = Some(CameraJob::finished(JobKind::Discover, Err(said.clone()), None));
+        app.link_ui.camera_job = Some(CameraJob::finished(JobKind::Discover, Err(said.clone()), None));
         app.poll_camera_job();
-        assert_eq!(app.discover_msg, plain);
+        assert_eq!(app.link_ui.discover_msg, plain);
         // a write the helper did not finish: it may have reached the camera, so no "try again" before the check
         let dir = crate::definitions::definitions_tests::scratch("helper_limit_write");
         let stand_in = dir.join("not_a_program");
@@ -1332,15 +1334,15 @@ mod helper_limit_tests {
         app.prefs.probe_path = Some(stand_in.display().to_string());   // cannot run: the check started below talks to no camera
         let sent = dir.join("SEND.DAT");
         std::fs::write(&sent, include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT")).unwrap();
-        app.sent = Some((sent.clone(), test_parse(include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT")).unwrap()));
+        app.link_ui.sent = Some((sent.clone(), test_parse(include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT")).unwrap()));
         assert_eq!(upload_outcome(None, &said), Wrote::Unconfirmed, "a helper stopped during the upload");
-        app.camera_job = Some(CameraJob::finished(JobKind::Send, Err(said.clone()), Some(Wrote::Unconfirmed)));
+        app.link_ui.camera_job = Some(CameraJob::finished(JobKind::Send, Err(said.clone()), Some(Wrote::Unconfirmed)));
         app.poll_camera_job();
-        let r = app.camera_report.as_ref().unwrap();
+        let r = app.link_ui.camera_report.as_ref().unwrap();
         assert_eq!(r.title, "⚠ The file may have been written");
         assert_eq!(r.lines[0], ("The camera helper did not answer within 360 s, so the editor stopped it: the camera may have lost its link.".to_string(), true));
         assert!(r.lines[1].0.contains("did not confirm that it took SEND.DAT"), "{:?}", r.lines);
-        assert_eq!(app.camera_job.take().map(|j| j.kind), Some(JobKind::Verify), "the check starts");
+        assert_eq!(app.link_ui.camera_job.take().map(|j| j.kind), Some(JobKind::Verify), "the check starts");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1440,19 +1442,19 @@ mod helper_limit_tests {
         let t = std::time::Instant::now();
         app.start_camera_job(None);
         TEST_HELPER_LIMIT.with(|l| l.set(None));
-        assert_eq!(app.camera_job.as_ref().map(|j| j.kind), Some(JobKind::Read));
-        while app.camera_job.is_some() && t.elapsed() < std::time::Duration::from_secs(20) {
+        assert_eq!(app.link_ui.camera_job.as_ref().map(|j| j.kind), Some(JobKind::Read));
+        while app.link_ui.camera_job.is_some() && t.elapsed() < std::time::Duration::from_secs(20) {
             std::thread::sleep(std::time::Duration::from_millis(50));
             app.poll_camera_job();
         }
-        assert!(app.camera_job.is_none() && t.elapsed() < std::time::Duration::from_secs(10), "the job ended at the limit: {:?}", t.elapsed());
-        let r = app.camera_report.as_ref().expect("a report");
+        assert!(app.link_ui.camera_job.is_none() && t.elapsed() < std::time::Duration::from_secs(10), "the job ended at the limit: {:?}", t.elapsed());
+        let r = app.link_ui.camera_report.as_ref().expect("a report");
         assert_eq!(r.title, "✖ Nothing was read from the camera");
         assert_eq!(r.lines[0], ("The camera helper did not answer within 1 s: the camera may have lost its link. Check it, then try again.".to_string(), true));
         assert!(r.lines.iter().all(|(l, _)| !l.contains("started") && !l.contains("waiting") && !l.contains(HELPER_TIMEOUT)), "the helper's own words are not in the plain lines: {:?}", r.lines);
         assert!(r.probe.contains("started\n") && r.probe.contains("waiting\n") && r.probe.contains(HELPER_TIMEOUT), "{:?}", r.probe);
         assert_eq!(app.status, "Camera: nothing read (see the Camera link window)");
-        assert!(matches!(app.link_state, LinkState::Down { .. }));
+        assert!(matches!(app.link_ui.link_state, LinkState::Down { .. }));
         assert_eq!(r.retry.as_ref().map(|(k, _)| *k), Some(JobKind::Read), "Try again");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1542,7 +1544,7 @@ mod helper_limit_tests {
         assert!(done.res.is_ok());
 
         let mut app = App::new(vec![], Prefs::default());
-        app.camera_job = Some(CameraJob {
+        app.link_ui.camera_job = Some(CameraJob {
             kind: JobKind::ReadFtp,
             started: std::time::Instant::now(),
             result: std::sync::Arc::new(std::sync::Mutex::new(Some(done))),
@@ -1553,11 +1555,11 @@ mod helper_limit_tests {
             target: WriteTarget::default(),
         });
         app.poll_camera_job();
-        assert!(app.camera_job.is_none());
-        let r = app.camera_report.as_ref().unwrap();
+        assert!(app.link_ui.camera_job.is_none());
+        let r = app.link_ui.camera_report.as_ref().unwrap();
         assert!(r.ok && r.title.contains("FTP settings read"), "{}", r.title);
         assert!(app.view == View::Ftp);
-        let ftp = app.ftp_doc.as_ref().unwrap();
+        let ftp = app.ftp.ftp_doc.as_ref().unwrap();
         assert!(ftp.has_live_servers());
         assert!(ftp.live_servers.iter().any(|s| s.display_name == "Studio NAS"));
 
@@ -1645,12 +1647,12 @@ mod helper_limit_tests {
             camset_editor::ftpset::FtpSource::Camera { link: "USB".into(), read_at: "20261213_000000".into() },
             vec![srv],
         ).unwrap();
-        app.ftp_doc.as_mut().unwrap().set_live_server_field(0, "display_name", Some("NAS 2"), None, None).unwrap();
-        assert_eq!(app.ftp_doc.as_ref().unwrap().changed_count(), 1);
-        app.camera_job = Some(CameraJob::finished(JobKind::WriteFtp, ok_srv.res, None));
+        app.ftp.ftp_doc.as_mut().unwrap().set_live_server_field(0, "display_name", Some("NAS 2"), None, None).unwrap();
+        assert_eq!(app.ftp.ftp_doc.as_ref().unwrap().changed_count(), 1);
+        app.link_ui.camera_job = Some(CameraJob::finished(JobKind::WriteFtp, ok_srv.res, None));
         app.poll_camera_job();
-        assert_eq!(app.ftp_doc.as_ref().unwrap().changed_count(), 0);
-        assert!(app.camera_report.as_ref().unwrap().ok);
+        assert_eq!(app.ftp.ftp_doc.as_ref().unwrap().changed_count(), 0);
+        assert!(app.link_ui.camera_report.as_ref().unwrap().ok);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1692,17 +1694,17 @@ exit 1
         let mut app = App::new(vec![], Prefs::default());
         app.prefs.link = "usb".into();
         app.prefs.probe_path = Some(probe.display().to_string());
-        app.ftp_job_pw = Some("secret123".into());
+        app.ftp.ftp_job_pw = Some("secret123".into());
         app.run_job(JobKind::WriteFtp, Some(upload_tmp.clone()), None, None);
-        assert_eq!(app.camera_job.as_ref().map(|j| j.kind), Some(JobKind::WriteFtp));
+        assert_eq!(app.link_ui.camera_job.as_ref().map(|j| j.kind), Some(JobKind::WriteFtp));
 
         let t0 = std::time::Instant::now();
-        while app.camera_job.is_some() && t0.elapsed() < std::time::Duration::from_secs(10) {
+        while app.link_ui.camera_job.is_some() && t0.elapsed() < std::time::Duration::from_secs(10) {
             std::thread::sleep(std::time::Duration::from_millis(25));
             app.poll_camera_job();
         }
-        assert!(app.camera_job.is_none());
-        let r = app.camera_report.as_ref().unwrap();
+        assert!(app.link_ui.camera_job.is_none());
+        let r = app.link_ui.camera_report.as_ref().unwrap();
         assert!(r.ok && r.title == "✔ FTP settings written to camera", "{:?} {:?}", r.title, r.probe);
         assert!(!upload_tmp.exists());
         let _ = std::fs::remove_dir_all(&dir);

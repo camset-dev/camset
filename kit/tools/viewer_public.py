@@ -369,8 +369,24 @@ def public_data(doc, where: Path) -> dict:
         data["menu"] = public_menu(doc, expert=True)
     if cam.get("live_mode"):
         lm = dict(cam["live_mode"])
-        if default := live_mode(doc):
+        default = live_mode(doc)
+        if default:
             lm["default"] = default
+            menu_defs = menu_rows.menu_list(doc)
+            alt_modes = sorted(set((lm.get("modes") or {}).values()) - {default})
+            if menu_defs and alt_modes:
+                menu_obj = menu_rows.Menu(doc)
+                swaps = {}
+                for md in alt_modes:
+                    by_m = {}
+                    for m in menu_defs:
+                        base = menu_obj.listed(m["name"], default)
+                        alt = menu_obj.listed(m["name"], md)
+                        diff = {b["key"]: a["key"] for b, a in zip(base, alt, strict=False) if b["key"] != a["key"]}
+                        if diff:
+                            by_m[m["name"]] = diff
+                    swaps[md] = by_m
+                lm["swaps"] = swaps
         data["live_mode"] = lm
     return data
 
@@ -416,11 +432,40 @@ def site_url() -> str:
     return m.group(1) if m else ""
 
 
+def _strip_tree_ids(tabs: list | None) -> list | None:
+    """Return a copy of menu `tabs` with pre-order sequential node IDs omitted (restored by proof_viewer.html)."""
+    if not tabs:
+        return tabs
+    def strip_node(x: dict) -> dict:
+        out = {k: v for k, v in x.items() if k != "id"}
+        if x.get("kids"):
+            out["kids"] = [strip_node(k) for k in x["kids"]]
+        return out
+    return [
+        {**t, "groups": [{**g, "rows": [strip_node(x) for x in g.get("rows") or []]} for g in t.get("groups") or []]}
+        for t in tabs
+    ]
+
+
+def _compact_for_gzip(data):
+    """Strip regenerable pre-order node IDs before gzip so shifted IDs across mode menus do not break LZ77."""
+    if not isinstance(data, dict):
+        return data
+    out = dict(data)
+    if out.get("menus"):
+        out["menus"] = [{**b, "tabs": _strip_tree_ids(b.get("tabs"))} for b in out["menus"]]
+    if out.get("menu_expert"):
+        out["menu_expert"] = _strip_tree_ids(out["menu_expert"])
+    if out.get("menu"):
+        out["menu"] = _strip_tree_ids(out["menu"])
+    return out
+
+
 def data_script(key: str, data, *, compress: bool = False) -> str:
     """A camera's data as a script that fills window[VIEWER_GLOBAL], which the page loads with a <script> tag (from a
     site or from disk alike) or holds inline (--single, gzip-compressed for compact single-file distribution)."""
     if compress:
-        raw_bytes = page_json(data).encode("utf-8")
+        raw_bytes = page_json(_compact_for_gzip(data)).encode("utf-8")
         gz_b64 = base64.b64encode(gzip.compress(raw_bytes, compresslevel=9, mtime=0)).decode("ascii")
         payload = page_json({"gz": gz_b64})
     else:

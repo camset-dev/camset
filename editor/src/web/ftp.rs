@@ -48,7 +48,7 @@ fn live_choices_json() -> Value {
 impl App {
     /// Summary metadata for `state.ftp`, or `null` when no FTP file is open.
     pub(super) fn web_ftp_summary(&self) -> Value {
-        let Some(ftp) = &self.ftp_doc else {
+        let Some(ftp) = &self.ftp.ftp_doc else {
             return Value::Null;
         };
         json!({
@@ -64,7 +64,7 @@ impl App {
 
     /// Full FTP settings page payload for `server_slot`.
     pub(super) fn web_ftp_payload(&self, server_slot: usize) -> Value {
-        let Some(ftp) = &self.ftp_doc else {
+        let Some(ftp) = &self.ftp.ftp_doc else {
             return json!({ "open": false });
         };
         let defs = self.ftp_record_defs(ftp);
@@ -139,7 +139,7 @@ impl App {
             "general_fields": general_fields,
             "record_ids": self.shows_record_ids(),
             "has_helper": self.have_helper(),
-            "busy": self.camera_job.is_some(),
+            "busy": self.link_ui.camera_job.is_some(),
         })
     }
 
@@ -160,11 +160,11 @@ impl App {
         let raw_name = percent_decode(&r.file_name);
         let name = safe_name(&raw_name);
         let name = if name.is_empty() { "FTPSET.DAT".to_string() } else { name };
-        if let Some((_, mut prev)) = self.web_ftp_pending.take() {
+        if let Some((_, mut prev)) = self.ftp.web_ftp_pending.take() {
             wipe_bytes(&mut prev);
         }
-        self.ftp_unlock_fails = (0, None);
-        self.web_ftp_pending = Some((name.clone(), r.body.clone()));
+        self.ftp.ftp_unlock_fails = (0, None);
+        self.ftp.web_ftp_pending = Some((name.clone(), r.body.clone()));
         Some(WebReply::json(json!({ "ftp_locked": true, "name": name })))
     }
 
@@ -175,7 +175,7 @@ impl App {
         let slot = body["server"].as_u64().unwrap_or(0) as usize;
         match action {
             "ftp_unlock" => {
-                if let (fails, Some(last)) = self.ftp_unlock_fails {
+                if let (fails, Some(last)) = self.ftp.ftp_unlock_fails {
                     if fails >= 5 && last.elapsed() < std::time::Duration::from_secs(2) {
                         return WebReply::error(429, "Too many wrong FTP passwords; wait a moment and try again.");
                     }
@@ -183,33 +183,33 @@ impl App {
                 let Some(pw) = body["password"].as_str() else {
                     return WebReply::error(400, "Enter the password for the encrypted FTP file.");
                 };
-                let Some((name, mut bytes)) = self.web_ftp_pending.take() else {
+                let Some((name, mut bytes)) = self.ftp.web_ftp_pending.take() else {
                     return WebReply::error(409, "No encrypted FTP file is waiting to be unlocked.");
                 };
                 match self.unlock_ftp_bytes(PathBuf::from(&name), &bytes, pw, FtpSource::Disk) {
                     Ok(()) => {
                         wipe_bytes(&mut bytes);
-                        self.ftp_unlock_fails = (0, None);
+                        self.ftp.ftp_unlock_fails = (0, None);
                         self.status = format!("{} {from}", self.status);
                         WebReply::json(json!({ "ok": true, "ftp": self.web_ftp_payload(0) }))
                     }
                     Err(why) => {
-                        let fails = self.ftp_unlock_fails.0.saturating_add(1);
-                        self.ftp_unlock_fails = (fails, Some(std::time::Instant::now()));
+                        let fails = self.ftp.ftp_unlock_fails.0.saturating_add(1);
+                        self.ftp.ftp_unlock_fails = (fails, Some(std::time::Instant::now()));
                         if fails >= 10 {
                             wipe_bytes(&mut bytes);
                             return WebReply::error(429, "Too many wrong FTP passwords; open the encrypted FTP file again.");
                         }
-                        self.web_ftp_pending = Some((name, bytes));
+                        self.ftp.web_ftp_pending = Some((name, bytes));
                         WebReply::error(400, &why)
                     }
                 }
             }
             "ftp_unlock_cancel" => {
-                if let Some((_, mut pending)) = self.web_ftp_pending.take() {
+                if let Some((_, mut pending)) = self.ftp.web_ftp_pending.take() {
                     wipe_bytes(&mut pending);
                 }
-                self.ftp_unlock_fails = (0, None);
+                self.ftp.ftp_unlock_fails = (0, None);
                 WebReply::json(json!({ "ok": true }))
             }
             "ftp_state" => WebReply::json(self.web_ftp_payload(slot)),
@@ -218,7 +218,7 @@ impl App {
                     return WebReply::error(400, "Name a record number.");
                 };
                 let rec_slot = body["slot"].as_u64().unwrap_or(0) as usize;
-                let Some(ftp) = &self.ftp_doc else {
+                let Some(ftp) = &self.ftp.ftp_doc else {
                     return WebReply::error(409, "No FTP settings file is open.");
                 };
                 let defs = self.ftp_record_defs(ftp);
@@ -229,7 +229,7 @@ impl App {
                 if ro {
                     return WebReply::error(409, "This FTP field is read-only here.");
                 }
-                let Some(ftp) = &mut self.ftp_doc else {
+                let Some(ftp) = &mut self.ftp.ftp_doc else {
                     return WebReply::error(409, "No FTP settings file is open.");
                 };
                 let res = if let Some(text) = body["text"].as_str() {
@@ -249,7 +249,7 @@ impl App {
                 let Some(field) = body["field"].as_str() else {
                     return WebReply::error(400, "Name a field to update.");
                 };
-                let Some(ftp) = &mut self.ftp_doc else {
+                let Some(ftp) = &mut self.ftp.ftp_doc else {
                     return WebReply::error(409, "No FTP settings file is open.");
                 };
                 if let Err(why) = ftp.set_live_server_field(
@@ -268,7 +268,7 @@ impl App {
                     return WebReply::error(400, "Name a record number.");
                 };
                 let rec_slot = body["slot"].as_u64().unwrap_or(0) as usize;
-                let Some(ftp) = &mut self.ftp_doc else {
+                let Some(ftp) = &mut self.ftp.ftp_doc else {
                     return WebReply::error(409, "No FTP settings file is open.");
                 };
                 if ftp.revert_field(record_id, rec_slot) {
@@ -278,7 +278,7 @@ impl App {
             }
             "ftp_revert_server" => {
                 let server_slot = body["slot"].as_u64().or_else(|| body["server"].as_u64()).unwrap_or(slot as u64) as usize;
-                let Some(ftp) = &mut self.ftp_doc else {
+                let Some(ftp) = &mut self.ftp.ftp_doc else {
                     return WebReply::error(409, "No FTP settings file is open.");
                 };
                 let changed = match body["field"].as_str() {
@@ -291,7 +291,7 @@ impl App {
                 WebReply::json(json!({ "ok": true, "ftp": self.web_ftp_payload(server_slot) }))
             }
             "ftp_revert_all" => {
-                let Some(ftp) = &mut self.ftp_doc else {
+                let Some(ftp) = &mut self.ftp.ftp_doc else {
                     return WebReply::error(409, "No FTP settings file is open.");
                 };
                 ftp.revert_all();
@@ -299,7 +299,7 @@ impl App {
                 WebReply::json(json!({ "ok": true, "ftp": self.web_ftp_payload(slot) }))
             }
             "ftp_close" => {
-                if self.ftp_doc.is_none() {
+                if self.ftp.ftp_doc.is_none() {
                     return WebReply::error(409, "No FTP settings file is open.");
                 }
                 self.close_ftp();
@@ -310,7 +310,7 @@ impl App {
                 let Some(pw) = body["password"].as_str() else {
                     return WebReply::error(400, "Enter a password to encrypt the downloaded FTP file.");
                 };
-                let Some(ftp) = &self.ftp_doc else {
+                let Some(ftp) = &self.ftp.ftp_doc else {
                     return WebReply::error(409, "No FTP settings file is open.");
                 };
                 let bytes = match ftp.encrypt_to_bytes(pw) {
@@ -332,14 +332,14 @@ impl App {
                 if !self.have_helper() {
                     return WebReply::error(409, "Camera link program not found.");
                 }
-                if self.camera_job.is_some() {
+                if self.link_ui.camera_job.is_some() {
                     return WebReply::error(409, "The editor is busy with the camera; wait for it to finish.");
                 }
                 self.start_read_ftp();
                 WebReply::json(json!({ "ok": true }))
             }
             "ftp_write" => {
-                let Some(ftp) = &self.ftp_doc else {
+                let Some(ftp) = &self.ftp.ftp_doc else {
                     return WebReply::error(409, "No FTP settings file is open.");
                 };
                 if ftp.has_live_servers() {
@@ -353,7 +353,7 @@ impl App {
                 if !self.have_helper() {
                     return WebReply::error(409, "Camera link program not found.");
                 }
-                if self.camera_job.is_some() {
+                if self.link_ui.camera_job.is_some() {
                     return WebReply::error(409, "The editor is busy with the camera; wait for it to finish.");
                 }
                 self.start_write_ftp();

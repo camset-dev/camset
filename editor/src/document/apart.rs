@@ -140,7 +140,7 @@ impl App {
         let fam = if s.copies.is_empty() { self.main_of(s)? } else { s };
         let sig = (self.schema_gen, self.schema.settings.len());
         let hit = {
-            let borrow = self.apart_index.borrow();
+            let borrow = self.caches.apart_index.borrow();
             borrow.as_ref().filter(|(k, _)| *k == sig).map(|(_, map)| match map.get(&fam.key) {
                 None => Some(None),
                 Some(&(sw_i, ka_i)) => self
@@ -162,7 +162,7 @@ impl App {
                     }
                 }
                 let out = map.get(&fam.key).copied();
-                *self.apart_index.borrow_mut() = Some((sig, map));
+                *self.caches.apart_index.borrow_mut() = Some((sig, map));
                 out
             }
         };
@@ -224,8 +224,8 @@ impl App {
     /// settings is view only here, or one of them does not take the value (`takes_value`).
     pub(crate) fn untick_ask(&self, actions: &[Action]) -> Option<UntickAsk> {
         let d = self.doc.as_ref()?;
-        let copied = self.rows_copied.get().is_some();
-        let rows_set = self.rows_set.borrow();
+        let copied = self.copy_txn.rows_copied.get().is_some();
+        let rows_set = self.copy_txn.rows_set.borrow();
         // each switch these actions change: its set, the switch, the value to come
         let mut changes: Vec<(usize, &Setting, i64)> = Vec::new();
         for a in actions {
@@ -300,15 +300,15 @@ impl App {
         if like_camera {
             if let Some(why) = &ask.blocked {
                 // nothing is made: what a copy of several rows at once told `apply` is let go with it
-                self.rows_copied.take();
-                self.rows_set.take();
-                self.copy_skipped.take();
+                self.copy_txn.rows_copied.take();
+                self.copy_txn.rows_set.take();
+                self.copy_txn.copy_skipped.take();
                 self.status = why.clone();
                 return Some(why.clone());
             }
             actions.extend(ask.camera_actions());
         }
-        self.last_edit = None;
+        self.copy_txn.last_edit = None;
         let before = self.doc.as_ref()?.edited.clone();
         let (redo, first) = (self.redo.clone(), (self.undo.len() >= UNDO_LIMIT).then(|| self.undo[0].clone()));
         if let Some(why) = self.apply(actions) {
@@ -329,7 +329,7 @@ impl App {
         d.edited = before;
         d.rev = next_open();
         self.redo = redo;
-        self.last_edit = None;
+        self.copy_txn.last_edit = None;
         let why = format!("Not changed: the editor could not make every change setting {} to {} makes on the camera, so it kept none of them.", ask.switch, ask.to_label);
         self.status = why.clone();
         Some(why)
@@ -343,9 +343,9 @@ impl App {
         if !has_b {
             let Some(ask) = self.untick_ask(&actions) else { return actions };
             let rev = self.doc.as_ref().map_or(0, |d| d.rev);
-            let (copied, rows_set, skipped) = (self.rows_copied.take(), self.rows_set.take(), self.copy_skipped.take());
-            self.copy_shown.take();
-            self.untick_pending = Some(UntickPending { src: self.undo_src, ask, actions, rev, copied, rows_set, skipped });
+            let (copied, rows_set, skipped) = (self.copy_txn.rows_copied.take(), self.copy_txn.rows_set.take(), self.copy_txn.copy_skipped.take());
+            self.copy_txn.copy_shown.take();
+            self.copy_txn.untick_pending = Some(UntickPending { src: self.undo_src, ask, actions, rev, copied, rows_set, skipped });
             return Vec::new();
         }
         let (mut a_acts, mut b_acts) = (Vec::new(), Vec::new());
@@ -357,39 +357,39 @@ impl App {
                 other => a_acts.push(other),
             }
         }
-        let (copied, rows_set, skipped) = (self.rows_copied.get(), self.rows_set.borrow().clone(), self.copy_skipped.get());
+        let (copied, rows_set, skipped) = (self.copy_txn.rows_copied.get(), self.copy_txn.rows_set.borrow().clone(), self.copy_txn.copy_skipped.get());
         let ask_a = (!a_acts.is_empty()).then(|| self.untick_ask(&a_acts)).flatten();
         let ask_b = (!b_acts.is_empty()).then(|| {
-            self.rows_copied.set(copied);
-            *self.rows_set.borrow_mut() = rows_set.clone();
+            self.copy_txn.rows_copied.set(copied);
+            *self.copy_txn.rows_set.borrow_mut() = rows_set.clone();
             self.with_active_src(Src::B, |app| app.untick_ask(&b_acts))
         }).flatten();
-        self.rows_copied.set(copied);
-        *self.rows_set.borrow_mut() = rows_set.clone();
-        self.copy_skipped.set(skipped);
+        self.copy_txn.rows_copied.set(copied);
+        *self.copy_txn.rows_set.borrow_mut() = rows_set.clone();
+        self.copy_txn.copy_skipped.set(skipped);
         match (ask_a, ask_b) {
             (Some(qa), Some(qb)) => {
                 let (rev_a, rev_b) = (self.doc.as_ref().map_or(0, |d| d.rev), self.doc_for(Src::B).map_or(0, |d| d.rev));
-                self.rows_copied.take();
-                self.rows_set.take();
-                self.copy_skipped.take();
-                self.copy_shown.take();
-                self.untick_pending = Some(UntickPending { src: Src::A, ask: qa, actions: a_acts, rev: rev_a, copied, rows_set: rows_set.clone(), skipped });
-                self.untick_more.push(UntickPending { src: Src::B, ask: qb, actions: b_acts, rev: rev_b, copied, rows_set, skipped: Left::default() });
+                self.copy_txn.rows_copied.take();
+                self.copy_txn.rows_set.take();
+                self.copy_txn.copy_skipped.take();
+                self.copy_txn.copy_shown.take();
+                self.copy_txn.untick_pending = Some(UntickPending { src: Src::A, ask: qa, actions: a_acts, rev: rev_a, copied, rows_set: rows_set.clone(), skipped });
+                self.copy_txn.untick_more.push(UntickPending { src: Src::B, ask: qb, actions: b_acts, rev: rev_b, copied, rows_set, skipped: Left::default() });
                 Vec::new()
             }
             (Some(qa), None) => {
                 let rev = self.doc.as_ref().map_or(0, |d| d.rev);
-                let (copied, rows_set, skipped) = (self.rows_copied.take(), self.rows_set.take(), self.copy_skipped.take());
-                self.copy_shown.take();
-                self.untick_pending = Some(UntickPending { src: Src::A, ask: qa, actions: a_acts, rev, copied, rows_set, skipped });
+                let (copied, rows_set, skipped) = (self.copy_txn.rows_copied.take(), self.copy_txn.rows_set.take(), self.copy_txn.copy_skipped.take());
+                self.copy_txn.copy_shown.take();
+                self.copy_txn.untick_pending = Some(UntickPending { src: Src::A, ask: qa, actions: a_acts, rev, copied, rows_set, skipped });
                 b_acts.into_iter().map(|a| Action::For(Src::B, Box::new(a))).collect()
             }
             (None, Some(qb)) => {
                 let rev = self.doc_for(Src::B).map_or(0, |d| d.rev);
-                let (copied, rows_set, skipped) = (self.rows_copied.take(), self.rows_set.take(), self.copy_skipped.take());
-                self.copy_shown.take();
-                self.untick_pending = Some(UntickPending { src: Src::B, ask: qb, actions: b_acts, rev, copied, rows_set, skipped });
+                let (copied, rows_set, skipped) = (self.copy_txn.rows_copied.take(), self.copy_txn.rows_set.take(), self.copy_txn.copy_skipped.take());
+                self.copy_txn.copy_shown.take();
+                self.copy_txn.untick_pending = Some(UntickPending { src: Src::B, ask: qb, actions: b_acts, rev, copied, rows_set, skipped });
                 a_acts
             }
             (None, None) => a_acts.into_iter().chain(b_acts.into_iter().map(|a| Action::For(Src::B, Box::new(a)))).collect(),
@@ -397,11 +397,11 @@ impl App {
     }
 
     pub(crate) fn answer_untick(&mut self, camera: Option<bool>) {
-        let Some(p) = self.untick_pending.take() else { return };
+        let Some(p) = self.copy_txn.untick_pending.take() else { return };
         let src = p.src;
         self.with_active_src(src, |app| app.answer_untick_inner(p, camera));
-        if self.untick_pending.is_none() && !self.untick_more.is_empty() {
-            self.untick_pending = Some(self.untick_more.remove(0));
+        if self.copy_txn.untick_pending.is_none() && !self.copy_txn.untick_more.is_empty() {
+            self.copy_txn.untick_pending = Some(self.copy_txn.untick_more.remove(0));
         }
     }
 
@@ -416,12 +416,12 @@ impl App {
         };
         if like_camera && p.ask.blocked.is_some() {
             self.status = p.ask.blocked.clone().unwrap_or_default();
-            self.untick_pending = Some(p);
+            self.copy_txn.untick_pending = Some(p);
             return;
         }
-        self.rows_copied.set(p.copied);
-        *self.rows_set.borrow_mut() = p.rows_set;
-        self.copy_skipped.set(p.skipped);
+        self.copy_txn.rows_copied.set(p.copied);
+        *self.copy_txn.rows_set.borrow_mut() = p.rows_set;
+        self.copy_txn.copy_skipped.set(p.skipped);
         if self.apply_untick(p.actions, &p.ask, like_camera).is_none() {
             self.status = format!("{} set to {}{}", p.ask.switch, p.ask.to_label, if like_camera { ", as on the camera" } else { "; the other values stay as they were" });
         }
@@ -431,7 +431,7 @@ impl App {
     /// change did on the camera, and the two ways to go on, or Cancel. "Do as the camera does" is greyed out, saying
     /// why on hover, where it cannot be made here.
     pub(crate) fn untick_window(&mut self, ctx: &egui::Context) {
-        let Some(p) = &self.untick_pending else { return };
+        let Some(p) = &self.copy_txn.untick_pending else { return };
         let (title, words) = (p.ask.title.clone(), p.ask.words.clone());
         let (camera_hover, alone_hover, cancel_hover) = (p.ask.camera_hover.clone(), p.ask.alone_hover.clone(), p.ask.cancel_hover.clone());
         let blocked = p.ask.blocked.clone();
@@ -573,16 +573,16 @@ mod apart_tests {
         assert_eq!((ask.keys.clone(), ask.blocked.is_none()), (vec![MAIN.to_string(), STILLS.to_string(), MOVIE.to_string()], true));
         // the window: held back, nothing changed, until the answer
         assert!(app.hold_untick(vec![Action::Set(0, sw.slot(), off)]).is_empty());
-        assert!(app.untick_pending.is_some() && app.undo.is_empty() && switch_now(&app, &sw) == Some(on));
+        assert!(app.copy_txn.untick_pending.is_some() && app.undo.is_empty() && switch_now(&app, &sw) == Some(on));
         let said = window_controls(&mut app);
         for b in [UNTICK_AS_CAMERA, UNTICK_THIS_ONLY, "Cancel"] {
             assert!(said.iter().any(|(l, r, off)| l == b && *r == Role::Button && !off), "{b}: {said:?}");
         }
-        assert!(app.untick_pending.is_some(), "drawing it answers nothing");
+        assert!(app.copy_txn.untick_pending.is_some(), "drawing it answers nothing");
         // as the camera does: the switch and the family, one step
         app.answer_untick(Some(true));
         assert_eq!((switch_now(&app, &sw), held(&app, &three, 0)), (Some(off), [Some(0); 3]));
-        assert_eq!((app.undo.len(), app.untick_pending.is_none()), (1, true));
+        assert_eq!((app.undo.len(), app.copy_txn.untick_pending.is_none()), (1, true));
         assert_eq!(app.status, format!("{} set to {}, as on the camera", sw.name, named(&sw, off)));
         assert_eq!(held(&app, &three, 1), [Some(3), Some(3), Some(5)], "a memory set keeps its own");
         app.undo();
@@ -631,7 +631,7 @@ mod apart_tests {
     fn an_answer_is_never_joined_to_the_edit_before_it() {
         let (mut app, three, sw, (off, on)) = with_switch(3, 3, 5, false);
         app.apply(vec![Action::Set(0, sw.slot(), on)]);
-        assert!(app.last_edit.is_some(), "an edit the next of the same place could join");
+        assert!(app.copy_txn.last_edit.is_some(), "an edit the next of the same place could join");
         app.hold_untick(vec![Action::Set(0, sw.slot(), off)]);
         app.answer_untick(Some(false));
         assert_eq!((switch_now(&app, &sw), app.undo.len()), (Some(off), 2));
@@ -657,7 +657,7 @@ mod apart_tests {
         assert_eq!(j["ask"]["cancel"], json!(format!("Leaves {} at {}: nothing is changed.", sw.name, named(&sw, on))));
         assert_eq!((j["row"]["key"].clone(), j["value"].clone()), (json!(sw.key), json!(on)), "the row as it still is, for the page to put its control back");
         assert_eq!((switch_now(&app, &sw), app.undo.len()), (Some(on), 0), "nothing changed");
-        assert!(app.untick_pending.is_none(), "the window asks nothing of a question the page asked");
+        assert!(app.copy_txn.untick_pending.is_none(), "the window asks nothing of a question the page asked");
         // an answer with no state, or another's, is refused
         let mut stale = set.clone();
         stale["untick"] = json!("camera");
@@ -705,7 +705,7 @@ mod apart_tests {
         assert!(said.iter().any(|(l, _, off)| l == UNTICK_THIS_ONLY && !off));
         app.answer_untick(Some(true));
         assert_eq!((switch_now(&app, &sw), held(&app, &three, 0), app.undo.len()), (Some(on), [Some(3), Some(3), Some(5)], 0));
-        assert_eq!((app.status.as_str(), app.untick_pending.is_some()), (why.as_str(), true), "the question stays open");
+        assert_eq!((app.status.as_str(), app.copy_txn.untick_pending.is_some()), (why.as_str(), true), "the question stays open");
         app.answer_untick(Some(false));
         assert_eq!((switch_now(&app, &sw), held(&app, &three, 0)), (Some(off), [Some(3), Some(3), Some(5)]));
         app.undo();
@@ -736,10 +736,10 @@ mod apart_tests {
         let r = answer(&mut app, "copy_rows", rows(&[&sw.key]));
         assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
         assert_eq!((body(&r.body)["ask"]["text"].clone(), switch_now(&app, &sw), app.undo.len()), (json!(words(&sw, &three, off)), Some(on), 0));
-        assert!(app.rows_copied.get().is_none() && app.rows_set.borrow().is_empty(), "nothing left for the next step");
+        assert!(app.copy_txn.rows_copied.get().is_none() && app.copy_txn.rows_set.borrow().is_empty(), "nothing left for the next step");
         assert_eq!(answered(&mut app, "copy_rows", rows(&[&sw.key]), "camera").0, 200);
         assert_eq!((switch_now(&app, &sw), held(&app, &three, 0), app.undo.len()), (Some(off), [Some(0); 3], 1));
-        assert!(app.rows_set.borrow().is_empty(), "the step made lets go of what the copy covered");
+        assert!(app.copy_txn.rows_set.borrow().is_empty(), "the step made lets go of what the copy covered");
         app.undo();
         // some of the family's rows only: asks
         assert!(body(&answer(&mut app, "copy_rows", rows(&[&sw.key, MOVIE])).body).get("ask").is_some());
@@ -751,7 +751,7 @@ mod apart_tests {
         // the window: the same copy, made by its views, waits for the answer, and the answer makes it as a copy
         let mut acts = app.copy_row(std::slice::from_ref(&sw), Col::b(0), Col::a(0));
         app.pin_families(None, 0, &mut acts);
-        assert!(app.hold_untick(acts).is_empty() && app.untick_pending.is_some());
+        assert!(app.hold_untick(acts).is_empty() && app.copy_txn.untick_pending.is_some());
         app.apply(Vec::new());
         app.answer_untick(Some(false));
         assert_eq!((switch_now(&app, &sw), held(&app, &three, 0), app.undo.len()), (Some(off), [Some(7), Some(7), Some(5)], 1));
@@ -849,7 +849,7 @@ mod apart_tests {
         let recall = json!({ "memory": m, "shown": true, "q": sw.name });
         let r = answer(&mut app, "recall", recall.clone());
         assert_eq!((r.status, body(&r.body)["ask"]["text"].clone(), switch_now(&app, &sw)), (200, json!(words(&sw, &three, off)), Some(on)));
-        assert!(app.rows_copied.get().is_none() && app.rows_set.borrow().is_empty(), "nothing left for the next step");
+        assert!(app.copy_txn.rows_copied.get().is_none() && app.copy_txn.rows_set.borrow().is_empty(), "nothing left for the next step");
         assert_eq!(answered(&mut app, "recall", recall, "camera").0, 200);
         assert_eq!((switch_now(&app, &sw), held(&app, &three, 0)), (Some(off), [Some(0); 3]));
     }
@@ -901,8 +901,8 @@ mod apart_tests {
         let ask = app.untick_ask(&[Action::SetRecord(0, before.clone())]).expect("the window asks");
         assert_eq!(ask.to, (0, sw.slot(), off));
         app.history_revert(vec![Action::SetRecord(0, before.clone())]);
-        assert!(app.untick_pending.is_some() && switch_now(&app, &sw) == Some(on), "the History window's Revert waits for the answer");
-        app.untick_pending = None;
+        assert!(app.copy_txn.untick_pending.is_some() && switch_now(&app, &sw) == Some(on), "the History window's Revert waits for the answer");
+        app.copy_txn.untick_pending = None;
         let revert = json!({ "step": 0, "section": 0, "id": sw.id });
         let r = answer(&mut app, "revert_history", revert.clone());
         assert_eq!((r.status, body(&r.body)["ask"]["text"].clone()), (200, json!(words(&sw, &three, off))));
@@ -911,7 +911,7 @@ mod apart_tests {
         app.undo();
         // the history moves between the question and the answer: refused, nothing changed
         let j = body(&answer(&mut app, "revert_history", revert.clone()).body);
-        app.last_edit = None;
+        app.copy_txn.last_edit = None;
         app.apply(vec![Action::Set(0, three[0].slot(), 4)]);
         let steps = app.undo.len();
         let mut late = revert;
@@ -955,7 +955,7 @@ mod apart_tests {
             app.hold_untick(vec![Action::Set(0, sw.slot(), off)]);
             app.answer_untick(Some(true));
             assert_eq!((switch_now(&app, &sw), held(&app, &three, 0), app.undo.len()), (Some(on), [Some(3), Some(3), Some(5)], 0));
-            app.untick_pending = None;
+            app.copy_txn.untick_pending = None;
             let (status, _) = answered(&mut app, "set", json!({ "target": 0, "key": sw.key, "value": off }), "camera");
             assert_eq!((status, held(&app, &three, 0), app.undo.len()), (409, [Some(3), Some(3), Some(5)], 0));
         }
@@ -974,7 +974,7 @@ mod apart_tests {
         assert!(shortfall(&mut app, &sw, off).is_some());
         assert_eq!((app.doc.as_ref().unwrap().edited.to_bytes() == before, app.undo.len(), app.redo.len()), (true, 0, redo));
         assert!(app.status.starts_with("Not changed: the editor could not make every change"), "{}", app.status);
-        assert!(app.last_edit.is_none(), "nothing for the next edit to join");
+        assert!(app.copy_txn.last_edit.is_none(), "nothing for the next edit to join");
         app.redo();
         assert_eq!(held(&app, &three, 0), [Some(3), Some(3), Some(6)], "the redo is the person's");
         // at the undo history's limit
@@ -1109,7 +1109,7 @@ mod apart_tests {
         app.doc_for_mut(Src::B).unwrap().unchecked_ok = true;
 
         app.hold_untick(vec![Action::For(Src::B, Box::new(Action::Set(0, sw.slot(), off)))]);
-        assert!(app.untick_pending.as_ref().is_some_and(|p| p.src == Src::B));
+        assert!(app.copy_txn.untick_pending.as_ref().is_some_and(|p| p.src == Src::B));
         app.answer_untick(Some(true));
 
         assert_eq!((switch_now(&app, &sw), held(&app, &three, 0)), (Some(on), [Some(3), Some(3), Some(5)]));
@@ -1137,15 +1137,15 @@ mod apart_tests {
             Action::For(Src::B, Box::new(Action::Set(0, sw.slot(), off))),
         ];
         assert!(app.hold_untick(both.clone()).is_empty());
-        assert_eq!(app.untick_pending.as_ref().map(|p| p.src), Some(Src::A));
-        assert_eq!(app.untick_more.len(), 1);
-        assert_eq!(app.untick_more[0].src, Src::B);
+        assert_eq!(app.copy_txn.untick_pending.as_ref().map(|p| p.src), Some(Src::A));
+        assert_eq!(app.copy_txn.untick_more.len(), 1);
+        assert_eq!(app.copy_txn.untick_more[0].src, Src::B);
         app.answer_untick(Some(true));
         assert_eq!(switch_now(&app, &sw), Some(off));
-        assert_eq!(app.untick_pending.as_ref().map(|p| p.src), Some(Src::B));
-        assert!(app.untick_more.is_empty());
+        assert_eq!(app.copy_txn.untick_pending.as_ref().map(|p| p.src), Some(Src::B));
+        assert!(app.copy_txn.untick_more.is_empty());
         app.answer_untick(Some(true));
-        assert!(app.untick_pending.is_none());
+        assert!(app.copy_txn.untick_pending.is_none());
         assert_eq!(app.doc_for(Src::B).unwrap().value(0, sw.slot()), Some(off));
         assert_eq!(held(&app, &three, 0), [Some(0), Some(0), Some(0)]);
 

@@ -14,9 +14,6 @@ function cmpFilter() {
   if (typeof cmp.only === "boolean") return cmp.only ? "diff" : "all";
   return state && state.compare && state.compare.only_diff_default ? "diff" : "all";
 }
-function cmpOnly() {
-  return cmpFilter() === "diff";
-}
 function cmpRaw() {
   return cmp.raw ?? !!(state && state.compare && state.compare.show_raw);
 }
@@ -50,6 +47,8 @@ function drawCompareAnswer(j) {
     if (i >= 0) {
       const r = j.rows[i];
       for (const k of foldKeys(r)) cmp.folded.delete(k);
+      const sk = subFoldKey(r);
+      if (sk) cmp.folded.delete(sk);
       cmp.cursor = i;
       requestAnimationFrame(() => cmpJump(i));
     }
@@ -98,7 +97,6 @@ function cmpSync(s) {
     if (files.base) cmp.cols.push(["base", t]);
     if (files.a) cmp.cols.push(["a", t]);
     cmp.cols.push(["b", t]);
-    cmp.pickMode = null;
     cmp.only = null;
     cmp.filter = null;
     cmp.cursor = null;
@@ -107,7 +105,6 @@ function cmpSync(s) {
     cmp.cols = [["base", sec], ...cmp.cols.filter(([src]) => src !== "base")];
     if (files.a && !cmp.cols.some(([src]) => src === "a")) cmp.cols.push(["a", sec]);
     if (files.b && !cmp.cols.some(([src]) => src === "b")) cmp.cols.push(["b", sec]);
-    cmp.pickMode = null;
     cmp.only = null;
     cmp.filter = null;
     cmp.records = false;
@@ -373,27 +370,104 @@ function cmpSecTip(sec, longName) {
   return expOpt(state && state.prefs, "expert_tech_details") ? `${longName} (section ${sec})` : longName;
 }
 
-/** The unified column picker: optional shooting-mode filter row + open files' sections (including extra memories). */
-function cmpPicker(j) {
+function cmpModeMenus(j) {
+  return Array.isArray(j && j.modes) ? j.modes : ((state && state.menus) || []).map((m) => m.name);
+}
+
+function cmpDefaultLiveMenu(j) {
+  const menus = cmpModeMenus(j);
+  if (menus.length < 2) return null;
+  const cur = curMenu();
+  if (cur && menus.includes(cur)) return cur;
+  return menus[0] || null;
+}
+
+function cmpModeGroups(j, allSecs, perModeLive = true) {
+  const hasLive = allSecs.some(([s]) => s === 0);
+  const menus = cmpModeMenus(j);
+  const hasGroups = Array.isArray(j.section_groups) && j.section_groups.length > 0;
+  const usePerMode = hasLive && perModeLive && menus.length >= 2;
+  if (hasGroups) {
+    if (usePerMode && j.standalone_live === false) {
+      return {
+        standaloneLive: false,
+        groups: j.section_groups.map((g) => ({
+          mode: g.mode ?? null,
+          liveMenu: g.live_menu || null,
+          sections: g.sections || [],
+        })),
+      };
+    }
+    if (!usePerMode) {
+      const groups = j.section_groups
+        .map((g) => ({ mode: g.mode ?? null, liveMenu: null, sections: g.sections || [] }))
+        .filter((g) => g.sections.length > 0);
+      return { standaloneLive: hasLive, groups };
+    }
+  }
+  const raw = hasGroups
+    ? j.section_groups.map((g) => ({ mode: g.mode ?? null, liveMenu: g.live_menu || null, sections: g.sections || [] }))
+    : (allSecs.filter(([s]) => s !== 0).length
+      ? [{ mode: null, liveMenu: null, sections: allSecs.filter(([s]) => s !== 0).map(([s, short]) => [s, short]) }]
+      : []);
+  if (!usePerMode) {
+    return { standaloneLive: hasLive, groups: raw.filter((g) => g.sections.length > 0).map((g) => ({ ...g, liveMenu: null })) };
+  }
+  const used = new Set(raw.map((g) => g.liveMenu).filter(Boolean));
+  const groups = raw.map((g) => {
+    if (g.liveMenu || !g.mode) return g;
+    const m = menus.find((name) => !used.has(name) && (name.toLowerCase() === g.mode.toLowerCase() || g.mode.toLowerCase().startsWith(name.toLowerCase())));
+    if (m) { used.add(m); return { ...g, liveMenu: m }; }
+    return g;
+  });
+  const unclaimed = menus.filter((m) => !used.has(m)).map((m) => ({ mode: m, liveMenu: m, sections: [] }));
+  const merged = [];
+  for (const m of menus) {
+    const match = groups.find((g) => g.liveMenu === m) || unclaimed.find((g) => g.liveMenu === m);
+    if (match) merged.push(match);
+  }
+  for (const g of groups) {
+    if (!g.liveMenu) merged.push(g);
+  }
+  return { standaloneLive: false, groups: merged };
+}
+
+function cmpAllModesAndMemoriesCols(j, src, allSecs) {
+  const { standaloneLive, groups } = cmpModeGroups(j, allSecs, true);
+  const out = [];
+  if (standaloneLive) out.push([src, 0]);
+  for (const g of groups) {
+    if (g.liveMenu) out.push([src, 0, g.liveMenu]);
+    for (const [sec] of g.sections) out.push([src, sec]);
+  }
+  return out;
+}
+
+/** The unified column picker: per-mode Live toggles and memory sections grouped by shooting mode per open file,
+ *  plus removable chips only for any column outside those groups. */
+function cmpPicker(j, perModeLive = true) {
   const c = state.compare || {};
   const f = state.file;
-  const modes = (j.modes && j.modes.length ? j.modes : ((state && state.menus) || []).map((m) => m.name));
-  if (modes.length < 2 || (cmp.pickMode && !modes.includes(cmp.pickMode))) cmp.pickMode = null;
   const secs = j.all_sections || j.sections || [];
   const secMap = new Map(secs.map(([sec, short, long]) => [sec, [short, long]]));
-  const hasGroups = Array.isArray(j.section_groups) && j.section_groups.length > 0;
+  const { standaloneLive, groups } = cmpModeGroups(j, secs, perModeLive);
+  const unpinnedMenu = standaloneLive ? null : cmpDefaultLiveMenu(j);
+  const representedMenus = new Set(groups.map((g) => g.liveMenu).filter(Boolean));
+  const representedSecs = new Set(groups.flatMap((g) => g.sections.map(([s]) => s)));
+  const isRepresented = (col) => {
+    if (col.section === 0) {
+      if (!col.mode) return standaloneLive || (!!unpinnedMenu && representedMenus.has(unpinnedMenu));
+      return !standaloneLive && representedMenus.has(col.mode);
+    }
+    return !col.mode && representedSecs.has(col.section);
+  };
   const files = [["base", "Base", c.base && c.base.name], ["a", "A", f && f.name], ["b", "B", c.b && c.b.name]].filter(([, , name]) => !!name);
-  const modeRow = modes.length >= 2 ? el("div", { class: "cmp-pick", "data-ctl": "cmp-mode-pick" },
-    el("strong", {}, "Mode:"),
-    selButton(cmp.pickMode === null, "Auto", () => { cmp.pickMode = null; redrawCompare(); }),
-    ...modes.map((m) => selButton(cmp.pickMode === m, m, () => { cmp.pickMode = m; redrawCompare(); }))) : null;
-  const mkBtn = (src, letter, sec, short, long, displayLbl) => {
-    const targetCol = cmp.pickMode ? [src, sec, cmp.pickMode] : [src, sec];
+  const mkSecBtn = (src, letter, sec, short, long, displayLbl) => {
+    const targetCol = [src, sec];
     const on = (cmp.cols || []).some((x) => cmpColEq(x, targetCol));
-    const secTip = cmpSecTip(sec, long);
-    const title = cmp.pickMode ? `${cmp.pickMode} · ${secTip}` : secTip;
-    const ariaLabel = cmp.pickMode ? `${letter} ${cmp.pickMode} ${short}` : `${letter} ${short}`;
-    const dataCol = cmpColId({ src, section: sec, mode: cmp.pickMode });
+    const title = cmpSecTip(sec, long);
+    const ariaLabel = `${letter} ${short}`;
+    const dataCol = cmpColId({ src, section: sec, mode: null });
     return el("button", { class: "sel" + (on ? " on" : ""), title, "aria-label": ariaLabel, "aria-pressed": String(on), "data-col": dataCol, onclick: () => {
       cmp.cols = on ? cmp.cols.filter((x) => !cmpColEq(x, targetCol)) : [...cmp.cols, targetCol];
       cmp.cursor = null;
@@ -401,34 +475,71 @@ function cmpPicker(j) {
       maybeDraw();
     } }, displayLbl);
   };
-  const fileRows = files.map(([src, letter, name]) => {
-    const extra = (j.cols || []).filter((col) => col.src === src && (col.mode || null) !== cmp.pickMode);
-    let toggles;
-    if (hasGroups) {
-      toggles = [];
-      if (secMap.has(0)) {
-        const [short, long] = secMap.get(0);
-        toggles.push(mkBtn(src, letter, 0, short, long, short));
+  const mkLiveBtn = (src, letter, menuName) => {
+    const [liveShort, liveLong] = secMap.get(0) || ["Live", "Live settings"];
+    const targetCol = [src, 0, menuName];
+    const unpinnedCol = [src, 0];
+    const unpinnedMatch = unpinnedMenu === menuName;
+    const on = (cmp.cols || []).some((x) => cmpColEq(x, targetCol) || (unpinnedMatch && cmpColEq(x, unpinnedCol)));
+    const title = `${menuName} · ${cmpSecTip(0, liveLong)}`;
+    const ariaLabel = `${letter} ${menuName} ${liveShort}`;
+    const dataCol = cmpColId({ src, section: 0, mode: menuName });
+    return el("button", { class: "sel" + (on ? " on" : ""), title, "aria-label": ariaLabel, "aria-pressed": String(on), "data-col": dataCol, onclick: () => {
+      if (on) {
+        cmp.cols = (cmp.cols || []).filter((x) => !cmpColEq(x, targetCol) && !(unpinnedMatch && cmpColEq(x, unpinnedCol)));
+      } else {
+        let next = (cmp.cols || []).slice();
+        if (unpinnedMenu) {
+          next = next.map((x) => {
+            const t = cmpColTuple(x);
+            return (t[1] === 0 && !t[2]) ? [t[0], 0, unpinnedMenu] : x;
+          });
+          const seen = new Set();
+          next = next.filter((x) => {
+            const t = cmpColTuple(x);
+            const id = `${t[0]}:${t[1]}:${t[2] || ""}`;
+            if (seen.has(id)) return false;
+            seen.add(id);
+            return true;
+          });
+        }
+        if (!next.some((x) => cmpColEq(x, targetCol))) next.push(targetCol);
+        cmp.cols = next;
       }
-      for (const g of j.section_groups) {
+      cmp.cursor = null;
+      drawSide();
+      maybeDraw();
+    } }, liveShort);
+  };
+  const fileRows = files.map(([src, letter, name]) => {
+    const extra = (j.cols || []).filter((col) => col.src === src && !isRepresented(col));
+    let toggles;
+    if (groups.length) {
+      toggles = [];
+      if (standaloneLive && secMap.has(0)) {
+        const [short, long] = secMap.get(0);
+        toggles.push(mkSecBtn(src, letter, 0, short, long, short));
+      }
+      for (const g of groups) {
         const items = (g.sections || []).filter(([sec]) => secMap.has(sec));
-        if (!items.length) continue;
+        if (!g.liveMenu && !items.length) continue;
         if (g.mode) {
           toggles.push(el("span", { class: "cmp-pick-grp" },
             el("span", { class: "cmp-pick-mode" }, `${g.mode}:`),
+            g.liveMenu ? mkLiveBtn(src, letter, g.liveMenu) : null,
             ...items.map(([sec, slotLbl]) => {
               const [short, long] = secMap.get(sec);
-              return mkBtn(src, letter, sec, short, long, slotLbl);
+              return mkSecBtn(src, letter, sec, short, long, slotLbl);
             })));
         } else {
           for (const [sec] of items) {
             const [short, long] = secMap.get(sec);
-            toggles.push(mkBtn(src, letter, sec, short, long, short));
+            toggles.push(mkSecBtn(src, letter, sec, short, long, short));
           }
         }
       }
     } else {
-      toggles = secs.map(([sec, short, long]) => mkBtn(src, letter, sec, short, long, short));
+      toggles = secs.map(([sec, short, long]) => mkSecBtn(src, letter, sec, short, long, short));
     }
     return el("div", { class: "cmp-pick" },
       el("strong", { class: "cmp-src-" + src }, `${letter} ${name || ""}:`),
@@ -440,7 +551,7 @@ function cmpPicker(j) {
         maybeDraw();
       } }, `${ec.name} ×`)));
   });
-  return el("div", {}, modeRow, ...fileRows);
+  return el("div", {}, ...fileRows);
 }
 
 /** The rows the difference cursor steps over: the rows shown that differ from the baseline. */
@@ -453,6 +564,11 @@ function cmpDiffRows() {
 /** The keys a row's tab and group are folded under in `cmp.folded`. */
 function foldKeys(r) {
   return ["t\u0000" + r.tab, "g\u0000" + r.tab + "\u0000" + r.group];
+}
+
+/** Optional 3rd-level sub-section fold key in `cmp.folded` when a multi-panel group splits into sub-sections. */
+function subFoldKey(r) {
+  return r && r.sub_group ? `s\u0000${r.tab}\u0000${r.group}\u0000${r.sub_group}` : null;
 }
 
 /** The lock beside the name of a read-only column (Base, or a view-only file). */
@@ -530,20 +646,26 @@ function cmpGroupCopyItems(j, grpRows, group) {
 
 /** Structural 1-click preset chips for unified Compare. */
 function cmpPresetsBar(j) {
-  const menus = (j.modes && j.modes.length ? j.modes : ((state && state.menus) || []).map((m) => m.name));
+  const menus = cmpModeMenus(j);
   const dial = j.dial || [];
   const allSecs = j.all_sections || j.sections || [];
   const files = j.files || {};
   const primary = files.a ? "a" : (files.b ? "b" : null);
+  const hasModes = menus.length >= 2;
+  const hasAll = allSecs.length > dial.length + 1 || (hasModes && allSecs.length > 1);
   const presets = [];
   if (primary && dial.length) {
     presets.push(["Live vs Dial", "Compare Live settings against the Dial memories", [[primary, 0], ...dial.map(([sec]) => [primary, sec])]]);
   }
-  if (primary && menus.length >= 2) {
-    presets.push([`Modes (${menus.join(" · ")})`, "Compare live settings across all shooting modes side by side", menus.map((m) => [primary, 0, m])]);
+  if (primary && hasModes) {
+    presets.push([`Live modes (${menus.join(" · ")})`, "Compare live non-memory settings across shooting modes side by side", menus.map((m) => [primary, 0, m])]);
   }
-  if (primary && allSecs.length > dial.length + 1) {
-    presets.push(["All memories", "Compare Live settings and every memory bank", allSecs.map(([sec]) => [primary, sec])]);
+  if (primary && hasAll) {
+    if (hasModes) {
+      presets.push(["All modes & memories", "Compare every shooting mode's Live settings and all memory banks", cmpAllModesAndMemoriesCols(j, primary, allSecs)]);
+    } else {
+      presets.push(["All memories", "Compare Live settings and every memory bank", allSecs.map(([sec]) => [primary, sec])]);
+    }
   }
   if (files.a && files.b) {
     if (files.base) presets.push(["Base vs A vs B", "Compare open files' Live settings side by side", [["base", 0], ["a", 0], ["b", 0]]]);
@@ -630,22 +752,25 @@ function showCmpPop(span, fullText) {
   placeAt(pop, r.left, r.bottom + 4);
   _cmpPop = pop;
 }
-function wireCmpOverflowPop(table) {
-  table.addEventListener("mouseover", (e) => {
-    const span = e.target.closest(".cmp-v > span");
+function wireCmpOverflowPop(root = document) {
+  if (root._overflowPopWired) return;
+  root._overflowPopWired = true;
+  const sel = ".cmp-v > span, [data-full], .mem-val > span";
+  root.addEventListener("mouseover", (e) => {
+    const span = e.target.closest && e.target.closest(sel);
     if (!span) return;
     if (_cmpPop && _cmpPopAnchor === span) {
       clearTimeout(_cmpPopTimer);
       return;
     }
     const full = span.dataset.full || span.textContent;
-    if (span.scrollWidth > span.clientWidth + 1 || (span.dataset.full && span.dataset.full !== span.textContent)) {
+    if (full && (span.scrollWidth > span.clientWidth + 1 || (span.dataset.full && span.dataset.full !== span.textContent))) {
       clearTimeout(_cmpPopTimer);
       showCmpPop(span, full);
     }
   });
-  table.addEventListener("mouseout", (e) => {
-    if (e.target.closest(".cmp-v > span")) _cmpPopTimer = setTimeout(hideCmpPop, 150);
+  root.addEventListener("mouseout", (e) => {
+    if (e.target.closest && e.target.closest(sel)) _cmpPopTimer = setTimeout(hideCmpPop, 150);
   });
 }
 
@@ -794,6 +919,7 @@ function buildCmpTable({ j, cols, gripKey, threeCol, headCell, renderRow, headMe
       }, headCell(c, i))]));
   const tally = new Map();
   const groupRows = new Map();
+  const subRows = new Map();
   const add = (k, d) => { const t = tally.get(k) || [0, 0]; t[0] += 1; t[1] += d; tally.set(k, t); };
   for (const r of j.rows) {
     const [tk, gk] = foldKeys(r);
@@ -802,6 +928,13 @@ function buildCmpTable({ j, cols, gripKey, threeCol, headCell, renderRow, headMe
     const list = groupRows.get(gk) || [];
     list.push(r);
     groupRows.set(gk, list);
+    const sk = subFoldKey(r);
+    if (sk) {
+      add(sk, r.differs ? 1 : 0);
+      const slist = subRows.get(sk) || [];
+      slist.push(r);
+      subRows.set(sk, slist);
+    }
   }
   const canGroupCopy = !cmp.records && cols.length >= 2 && cols.some((c) => c.editable);
   const heading = (cls, key, text, counts, color, what, extra = null) => el("tr", { class: cls }, el("td", { colspan: span },
@@ -810,7 +943,7 @@ function buildCmpTable({ j, cols, gripKey, threeCol, headCell, renderRow, headMe
     el("span", { class: "small weak" }, `   ${counts}`),
     extra));
   const body = [], marks = [];
-  let lastTab = null, lastGroup = "";
+  let lastTab = null, lastGroup = "", lastSub = "";
   j.rows.forEach((r, i) => {
     const [tk, gk] = foldKeys(r);
     if (r.tab !== lastTab) {
@@ -818,6 +951,7 @@ function buildCmpTable({ j, cols, gripKey, threeCol, headCell, renderRow, headMe
       body.push(heading("cmp-tabhead", tk, r.tab, `${n} settings · ${d} differ`, r.color, "tab"));
       lastTab = r.tab;
       lastGroup = "";
+      lastSub = "";
     }
     const tabClosed = cmp.folded.has(tk);
     if (!tabClosed && r.group !== lastGroup) {
@@ -836,8 +970,32 @@ function buildCmpTable({ j, cols, gripKey, threeCol, headCell, renderRow, headMe
       }, "Copy group ▾") : null;
       body.push(heading("cmp-grouphead", gk, r.group, `${n} · ${d} differ`, r.color, "group", grpBtn));
       lastGroup = r.group;
+      lastSub = "";
     }
-    if (tabClosed || cmp.folded.has(gk)) {
+    const groupClosed = cmp.folded.has(gk);
+    const sk = subFoldKey(r);
+    if (!tabClosed && !groupClosed) {
+      if (sk && r.sub_group !== lastSub) {
+        const [sn, sd] = tally.get(sk);
+        const subBtn = canGroupCopy ? el("button", {
+          class: "small cmp-group-copy cmp-subgroup-copy",
+          type: "button",
+          "aria-haspopup": "menu",
+          "aria-expanded": "false",
+          title: `Copy all shown rows in ${r.sub_group} from one column to another`,
+          onclick: (e) => {
+            e.stopPropagation();
+            const items = cmpGroupCopyItems(j, subRows.get(sk) || [], r.sub_group);
+            if (items.length) openCmpTriggerMenu(e.currentTarget, items);
+          },
+        }, "Copy section ▾") : null;
+        body.push(heading("cmp-subhead", sk, r.sub_group, `${sn} · ${sd} differ`, r.color, "section", subBtn));
+        lastSub = r.sub_group;
+      } else if (!sk) {
+        lastSub = "";
+      }
+    }
+    if (tabClosed || groupClosed || (sk && cmp.folded.has(sk))) {
       // a folded row is not drawn but keeps its mark, so the change map and the cursor still count it
       marks.push(foldedMark(r));
       return;
@@ -863,8 +1021,27 @@ function buildCmpTable({ j, cols, gripKey, threeCol, headCell, renderRow, headMe
     }
     return true;
   };
-  table.addEventListener("click", fold);
-  table.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && fold(e)) e.preventDefault(); });
+  const activateCell = (td, isKey) => {
+    const tr = td.closest("tr[data-i]");
+    if (!tr || td.dataset.c === undefined) return false;
+    const i = Number(tr.dataset.i), ci = Number(td.dataset.c);
+    if (!Number.isInteger(i) || !Number.isInteger(ci) || !j.rows[i]) return false;
+    if (!isKey) cmpSelectCursor(j, i);
+    if (td.classList.contains("take")) cmpPick(j, j.rows[i], ci, td);
+    return true;
+  };
+  table.addEventListener("click", (e) => {
+    if (fold(e)) return;
+    if (e.target.closest(".cmp-arrow, button, a, input, select")) return;
+    const td = e.target.closest("td.cmp-v[data-c]");
+    if (td) activateCell(td, false);
+  });
+  table.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    if (fold(e)) { e.preventDefault(); return; }
+    const td = e.target.closest("td.cmp-v.take[data-c]");
+    if (td && e.target === td) { e.preventDefault(); activateCell(td, true); }
+  });
   cmpMenus(table, (target) => {
     const th = target.closest("th[data-c]");
     if (th) return headMenu(Number(th.dataset.c));
@@ -934,9 +1111,9 @@ function cmpRow(j, r, i) {
     if (c.text_full) span.dataset.full = c.text_full;
     const td = el("td", { class: "cmp-v" + (c.edited ? " edited" : c.differs ? " diff" : "") + (c.editable ? " take" : ""), "data-c": String(ci), "data-ctl": "c" + ci, "data-cell-key": r.key, "data-col": cmpColId(colMeta) },
       span, c.other_system ? el("span", { class: "cmp-sys-chip warn", title: otherSysNote }, c.other_system) : null);
-    td.addEventListener("click", () => cmpSelectCursor(j, i));
     if (c.editable) {
-      pressable(td, () => cmpPick(j, r, ci, td));
+      td.setAttribute("role", "button");
+      td.setAttribute("tabindex", "0");
       td.setAttribute("aria-label", `${r.name}, ${colMeta.name}: ${c.text}. Change`);
     }
     tr.append(td);
@@ -1047,6 +1224,88 @@ async function cmpPick(j, r, ci, td) {
 
 let cmpPickSeq = 0;
 
+/** Build an inline 2-column searchable + categorized option browser for high-option cells in Compare. */
+function buildCmpFuncBrowser(r) {
+  const options = r.options || [];
+  const cats = r.categories || [];
+  let activeCat = null;
+  let query = "";
+
+  const searchIn = el("input", {
+    type: "search",
+    class: "fp-search-in",
+    placeholder: "Filter functions…",
+    "aria-label": "Filter functions",
+  });
+  const countEl = el("span", { class: "small weak fp-count" }, "");
+  const railEl = el("div", { class: "fp-rail" });
+  const listEl = el("div", { class: "fp-list" });
+  const wrap = el("div", { class: "cmp-picker-browser" },
+    el("div", { class: "fp-search" }, searchIn, countEl),
+    el("div", { class: "fp-body" }, railEl, listEl));
+
+  const renderRail = () => {
+    const mkBtn = (catName, color, labelTxt, count, hasCur) => {
+      const on = activeCat === catName;
+      return el("button", {
+        class: "small fp-cat-btn" + (on ? " on" : ""),
+        type: "button",
+        "aria-pressed": String(on),
+        onclick: () => { activeCat = catName; renderRail(); renderList(); },
+      },
+      color ? el("span", { class: "mem-tab-dot", style: { "--c": color } }) : null,
+      el("span", { class: "fp-cat-name" }, `${labelTxt} (${count})`),
+      hasCur ? el("span", { class: "fp-cat-cur", title: "Contains current value" }, "●") : null);
+    };
+    railEl.replaceChildren(
+      mkBtn(null, null, "All", options.length, false),
+      ...cats.map((c) => mkBtn(c.name, c.color, c.name, c.values.length, c.values.includes(r.value))));
+  };
+
+  const renderList = () => {
+    const allowed = activeCat ? new Set((cats.find((c) => c.name === activeCat) || {}).values || []) : null;
+    const q = query.trim().toLowerCase();
+    const matched = options.filter(([v, lbl]) => {
+      if (allowed && !allowed.has(v)) return false;
+      return !q || String(lbl || "").toLowerCase().includes(q);
+    });
+    setText(countEl, `${matched.length} of ${options.length}`);
+    if (!matched.length) {
+      listEl.replaceChildren(el("div", { class: "small weak", style: { padding: "8px" } }, "No matching options."));
+      return;
+    }
+    const btns = matched.map(([v, label, seen, help]) => {
+      const isCur = v === r.value;
+      const [text, title] = optionWords(r, v, label, seen === false && !isCur, help);
+      return el("button", {
+        class: "fp-opt" + (isCur ? " current" : "") + (seen === false && !isCur ? " unseen" : ""),
+        type: "button",
+        disabled: !r.editable,
+        title,
+        onclick: async () => {
+          if (r.editable && v !== r.value) await cmpPickSet(r, { value: v });
+          else cmpPickClose();
+        },
+      }, text);
+    });
+    listEl.replaceChildren(...btns);
+  };
+
+  searchIn.addEventListener("input", () => { query = searchIn.value; renderList(); });
+  wrap.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    const opts = [...listEl.querySelectorAll("button.fp-opt:not(:disabled)")];
+    if (!opts.length) return;
+    e.preventDefault();
+    const i = opts.indexOf(document.activeElement);
+    const next = e.key === "ArrowDown" ? (i < 0 ? 0 : (i + 1) % opts.length) : (i <= 0 ? opts.length - 1 : i - 1);
+    opts[next].focus({ preventScroll: true });
+  });
+  renderRail();
+  renderList();
+  return wrap;
+}
+
 /** The picker drawn again from the setting as it is now; closed when the editor no longer offers it. */
 async function cmpPickRefresh() {
   const p = cmp.pick;
@@ -1075,16 +1334,24 @@ async function cmpPickRefresh() {
   }
   if (seq !== cmpPickSeq || cmp.pick !== p || !j || !j.row) return;
   const mark = focusMark(p.box);
-  const row = drawRow({ ...j.row, col: p.col });
+  const rowWithCol = { ...j.row, col: p.col };
+  const row = drawRow(rowWithCol);
+  const inlineCat = !!(j.row.editable && j.row.kind === "choice" && !j.row.tree
+    && Array.isArray(j.row.categories) && j.row.categories.length >= 2
+    && Array.isArray(j.row.options) && j.row.options.length >= 15);
+  p.box.classList.toggle("cmp-picker-cat", inlineCat);
+  const browser = inlineCat ? buildCmpFuncBrowser(rowWithCol) : null;
   // why a value is not in the choice, as the window's in-place choice says it: the values held back (hidden_words, in
   // Expert mode) and those the menus never offer (not_offered_lines)
   const held = expOpt(state.prefs, "expert_tech_details") && j.row.hidden_words ? [el("div", { class: "small weak" }, j.row.hidden_words)] : [];
   const why = [...held, ...(j.row.not_offered || []).map((n) => el("div", { class: "small note", title: n.title || undefined }, n.text))];
-  p.box.replaceChildren(el("div", { class: "small weak" }, p.name), row, ...why);
+  p.box.replaceChildren(el("div", { class: "small weak" }, p.name), row, browser, ...why);
   placeAt(p.box, p.x, p.y);
   if (mark) focusAgain(p.box, mark);
   else if (p.keys && !p.focused) {
-    const first = p.box.querySelector('[data-ctl="value"]') || p.box.querySelector(FOCUSABLE);
+    const first = (inlineCat && p.box.querySelector(".cmp-picker-browser .fp-search-in"))
+      || p.box.querySelector('[data-ctl="value"]')
+      || p.box.querySelector(FOCUSABLE);
     if (first) first.focus({ preventScroll: true });
   }
   p.focused = true;
@@ -1095,6 +1362,7 @@ function cmpPickClose() {
   const p = cmp.pick;
   cmp.pick = null;
   if (!p) return;
+  if (typeof closeFuncPicker === "function") closeFuncPicker(false);
   const inside = p.box.contains(document.activeElement);
   p.box.remove();
   if (inside) {
@@ -1329,10 +1597,12 @@ function cmpJump(i) {
   const r = cmp.last && cmp.last.rows && cmp.last.rows[i];
   if (!r || cmp.records) return;
   const [tk, gk] = foldKeys(r);
+  const sk = subFoldKey(r);
   cmp.cursor = i;
-  if (cmp.folded.has(tk) || cmp.folded.has(gk)) {
+  if (cmp.folded.has(tk) || cmp.folded.has(gk) || (sk && cmp.folded.has(sk))) {
     cmp.folded.delete(tk);
     cmp.folded.delete(gk);
+    if (sk) cmp.folded.delete(sk);
     redrawCompare();
   } else {
     for (const x of document.querySelectorAll("#content tr.cmp-cursor")) x.classList.remove("cmp-cursor");
@@ -1370,11 +1640,31 @@ function cmpMap(marks) {
     return;
   }
   const n = marks.length;
-  const kids = [];
-  marks.forEach((k, i) => {
-    if (k !== "same") kids.push(el("i", { class: k, style: { top: `${(i / n) * 100}%`, height: `max(1px, ${100 / n}%)` } }));
-  });
-  m.replaceChildren(...kids, el("span", { hidden: true }));
+  let cv = m.querySelector("canvas");
+  if (!cv) cv = el("canvas", { style: { position: "absolute", inset: "0", width: "100%", height: "100%", pointerEvents: "none" } });
+  const frame = m.querySelector("span") || el("span", { hidden: true });
+  m.replaceChildren(cv, frame);
+  const ctx = cv.getContext && cv.getContext("2d");
+  if (ctx && n > 0) {
+    const cs = getComputedStyle(m);
+    const colors = {
+      differs: cs.getPropertyValue("--cmp-map-diff").trim() || "#be8228",
+      edited: cs.getPropertyValue("--cmp-map-edit").trim() || "#ffa500",
+      conflict: cs.getPropertyValue("--cmp-map-conflict").trim() || "#f06e64",
+    };
+    const w = Math.max(10, m.clientWidth || 14);
+    const h = Math.max(40, Math.min(2048, m.clientHeight || 400));
+    cv.width = w;
+    cv.height = h;
+    ctx.clearRect(0, 0, w, h);
+    const rowH = Math.max(1, h / n);
+    for (let i = 0; i < n; i++) {
+      const k = marks[i];
+      if (k === "same") continue;
+      ctx.fillStyle = colors[k] || colors.differs;
+      ctx.fillRect(0, (i / n) * h, w, rowH);
+    }
+  }
   cmpMapCursor();
   cmpPlaceMap();
 }
@@ -1443,7 +1733,7 @@ function cmpWatch(table) {
 function drawCompareRecords() {
   const j = cmp.last;
   cmpMap(null);
-  const out = [cmpPicker(j),
+  const out = [cmpPicker(j, false),
     el("p", { class: "small weak" }, "Records in file order of the first column (the baseline); cells that differ from it are highlighted; unmapped records in amber. Click a setting to open it."),
     el("hr")];
   if (!j.cols.length) return [...out, el("p", {}, "Pick at least one column.")];

@@ -239,8 +239,15 @@ async function poll() {
   if ($("app").hidden) return;
   const n = ++polls;
   try {
-    const s = await api("state", { target: view.target });
+    const req = state && state.poll_sig ? { target: view.target, since_rev: state.poll_sig } : { target: view.target };
+    const s = await api("state", req);
     if (n !== polls) return;
+    if (s && s.unchanged) {
+      away.slow = false;
+      $("status").classList.remove("bad");
+      schedule();
+      return;
+    }
     // a file opened since the camera's menu was picked opens on its own menu, as in the window: asked for again so
     if (s.opened !== xp.opened) {
       const was = xp.opened;

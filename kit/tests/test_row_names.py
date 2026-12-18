@@ -537,8 +537,10 @@ def test_the_a1_iis_six_rows_fit_against_its_records_and_its_shoot_mode_pair_doe
     if not runs.exists():
         pytest.skip(f"{runs} not present")
     tree = datafiles.menu_tree_file(paths.A1II)
-    assert row_names.standing(row_names.read(SIX), runs, tree) == []
-    pair = row_names.standing(row_names.read({"S&Q Shoot Mode": "Shoot Mode"}), runs, tree)
+    combined = row_names.standing(row_names.read({**SIX, "S&Q Shoot Mode": "Shoot Mode"}), runs, tree)
+    six_keys = set(SIX)
+    assert [e for e in combined if row_names.SEP.join(e[0]) in six_keys] == []
+    pair = [e for e in combined if row_names.SEP.join(e[0]) == "S&Q Shoot Mode"]
     assert pair and any(where == "kit2_diffset_movie_scan's page model, page 8/59" for _, _, where in pair)
 
 

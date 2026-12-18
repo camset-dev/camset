@@ -978,6 +978,8 @@ def menu_refused_enter(kind, image, path) -> str:
     except Exception as e:
         return f"the {kind} screen cannot be read ({type(e).__name__}), so whether it asks cannot be told"
     lone = safety.lone_ok(lit, [(ln.text, ln.x, ln.y, ln.w, ln.h) for ln in lines], box)
+    if not lone and _stacked_button_above(image, box, lines):
+        lone = "an unlit button appears stacked directly above the lit button"
     return safety.enter_refused(kind, ocr.text_in(lines, (0, 0, 640, 480)), lit,
                                 ocr.text_in(lines, (0, 0, 640, FOOTER_TOP)), MENU_REFUSED, lone)
 
@@ -2445,7 +2447,15 @@ class LiveCamera:
         self.rest(f"{tag}-rest")
         self._seen = self._moves()
         self._inside_after()
+        self._release_secret_on_safe_screen()
         return self.screen
+
+    def _release_secret_on_safe_screen(self) -> None:
+        kind = getattr(self.screen, "kind", None)
+        if kind in ROW_SCREENS | frozenset({"tiles", "shooting", "playback"}):
+            self.release_secret()
+            if kind in ("shooting", "playback") and not getattr(self, "identity_open", None) and not getattr(self, "address_open", None):
+                vlm.HELD = None
 
     def rest(self, tag: str, tries: int = 3) -> screen.Screen:
         """A menu page caught while it slides in or across reads as a menu with no focus (the rows panel between
@@ -2467,6 +2477,7 @@ class LiveCamera:
         for _ in range(tries):
             if self.screen.kind in ("menu", "tiles", "shooting", "playback"):
                 self._inside_after()
+                self._release_secret_on_safe_screen()
                 return True
             t = time.monotonic()
             self.link.press("menu", cleanup=True)
@@ -2475,7 +2486,9 @@ class LiveCamera:
             self.frame, self.screen = f, self.reading(f)
             self._seen = self._moves()
             self._inside_after()                # judged on the read right after this MENU (network_left spends it)
+            self._release_secret_on_safe_screen()
         self._inside_after()
+        self._release_secret_on_safe_screen()
         return self.screen.kind in ("menu", "tiles", "shooting", "playback")
 
 
@@ -2678,6 +2691,13 @@ def close(cam, link):
                 getattr(cam, "menu_went_out", lambda: None)()       # a network row's lock may end on the shooting screen
                 time.sleep(1.0)
             if cam.refresh("closing").kind in ("shooting", "playback"):
+                if hasattr(cam, "_release_secret_on_safe_screen"):
+                    cam._release_secret_on_safe_screen()
+                else:
+                    if hasattr(cam, "release_secret"):
+                        cam.release_secret()
+                    if not getattr(cam, "identity_open", None) and not getattr(cam, "address_open", None):
+                        vlm.HELD = None
                 return
         except LinkError as e:
             print(f"closing: {withheld_on(cam, e)}; trying again", flush=True)

@@ -632,7 +632,7 @@ function cameraCards(where) {
     // the page picks among the addresses the editor has met a camera at; a new one is typed in the desktop app, or
     // found with Search, so the page cannot send the camera's login to an address of its choosing
     const curIp = String(c.ip || "").trim();
-    const met = [...new Set([curIp, ...(c.addresses || []), ...(c.known || []).map((k) => k.ip)].map((x) => String(x || "").trim()).filter(Boolean))];
+    const met = [...new Set([curIp, ...(c.known || []).map((k) => k.ip)].map((x) => String(x || "").trim()).filter(Boolean))];
     let ip;
     if (met.length > 1 || (met.length === 1 && met[0] !== curIp)) {
       ip = el("select", { "aria-label": "Camera IP address", onchange: () => act("camera_link", { link: "network", ip: ip.value }) },

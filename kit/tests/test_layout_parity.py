@@ -198,41 +198,55 @@ def test_group_order_in_the_settings_array_matches_the_camera_list(tab):
 
 # ---------------------------------------------------------------- a group's item order, on the three faces
 
-@pytest.mark.parametrize("tab,group", PAIRS)
+# Groups in the camera menu list whose rows hold no CAMSET record (camera-only menus).
+CAMERA_ONLY_GROUPS = {
+    ("Network", "FTP Transfer"),
+    ("Network", "Creators' Cloud"),
+    ("Network", "Tethering Connection"),
+    ("Setup", "Area/Date"),
+    ("Setup", "Reset/Save Settings"),
+}
+PLACED_PAIRS = [p for p in PAIRS if p not in CAMERA_ONLY_GROUPS]
+
+
+def test_camera_only_groups_have_no_placed_rows():
+    """The five camera-only groups excluded from item-order checks hold no placed CAMSET records."""
+    for tab, group in sorted(CAMERA_ONLY_GROUPS):
+        assert placed_rows(tab, group) == [], f"{tab} > {group} now has placed rows; move it to PLACED_PAIRS"
+
+
+@pytest.mark.parametrize("tab,group", PLACED_PAIRS)
 def test_item_order_as_on_the_camera_matches_the_camera_list(tab, group):
     """Within one group the rows come in the camera's order in the "As on the camera" layout (row_at, the
     order lay_out draws them), kept to the rows both sides hold - test_menu_parity.py's test_c reading,
     widened from its four groups to every group of the camera's list. This holds on the definition as it
     stands; it is pinned so the order fix cannot regress it."""
     rows = placed_rows(tab, group)
-    if not rows:
-        pytest.skip(f"the definition places no row of {tab} > {group} yet")
+    assert rows, f"the definition places no row of {tab} > {group}"
     rows = sorted(rows, key=lambda s: (s["row_at"], s["order"], s["name"]))
     got, want = common_order(row_labels(rows), guide_items(tab, group))
     assert got == want, f"{tab}/{group}: the camera layout lists {got}, the camera {want}"
 
 
-@pytest.mark.parametrize("tab,group", PAIRS)
+@pytest.mark.parametrize("tab,group", PLACED_PAIRS)
 def test_item_order_in_the_definitions_numbering_matches_the_camera_list(tab, group):
     """Within one group the rows come in the camera's order in the definition's own numbering (sorted by
     `order`): the order the Search and Compare fallback and the flat list's group keys read. Today rows
     the menu[] numbering does not reach (a page's rows, a Movie-only row) sit on the 9000 fallback after
     every numbered row of the group - ISO before BULB Timer Settings in Exposure."""
     rows = placed_rows(tab, group)
-    if not rows:
-        pytest.skip(f"the definition places no row of {tab} > {group} yet")
+    assert rows, f"the definition places no row of {tab} > {group}"
     got, want = common_order(row_labels(sorted(rows, key=lambda s: s["order"])), guide_items(tab, group))
     assert got == want, f"{tab}/{group}: the definition's numbering lists {got}, the camera {want}"
 
 
-@pytest.mark.parametrize("tab,group", PAIRS)
+@pytest.mark.parametrize("tab,group", PLACED_PAIRS)
 def test_item_order_in_the_settings_array_matches_the_camera_list(tab, group):
     """Within one group the rows come in the camera's order in the settings[] array itself: the flat list
     draws a group's rows as the array holds them (pages/menu.rs group_lines lays no order on them), so the
     array is what the owner reads there."""
     rows = placed_rows(tab, group)
-    if not rows:
-        pytest.skip(f"the definition places no row of {tab} > {group} yet")
+    assert rows, f"the definition places no row of {tab} > {group}"
     got, want = common_order(row_labels(rows), guide_items(tab, group))
     assert got == want, f"{tab}/{group}: the settings array lists {got}, the camera {want}"
 

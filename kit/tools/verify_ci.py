@@ -487,9 +487,10 @@ def run_steps(steps: list[tuple[str, list[list[str]]]], root: Path = ROOT) -> in
             continue
         t0 = time.monotonic()
         print(f"==> {name} ({len(cmds)} command{'s' if len(cmds) != 1 else ''})", flush=True)
+        step_env = {**env, "CAMSET_REQUIRE_BROWSER": "1"} if name == "web_live_contract" else env
         for cmd in cmds:
             print(f"    $ {' '.join(cmd)}", flush=True)
-            res = subprocess.run(cmd, cwd=root, env=env, check=False)
+            res = subprocess.run(cmd, cwd=root, env=step_env, check=False)
             if res.returncode != 0:
                 dt = time.monotonic() - t0
                 print(f"[FAIL] {name} exited {res.returncode} after {dt:.1f}s", file=sys.stderr)

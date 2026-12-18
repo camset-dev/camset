@@ -722,8 +722,8 @@ function contentKey() {
 /** More that a page's content depends on beyond `view`: Compare is fetched again when its columns or filters change
  *  (its folds and cursor are drawn from the last answer). */
 function extraKey() {
-  if (view.mode === "compare") return JSON.stringify([cmp.cols, cmp.q, cmp.entry, cmpFilter(), cmpRaw(), cmp.three, cmp.pickMode]);
-  if (pageName() === "memories") return JSON.stringify([memView.bank, memView.slot, memView.selected, memView.tab, memView.all, memView.only, memView.q]);
+  if (view.mode === "compare") return JSON.stringify([cmp.cols, cmp.q, cmp.entry, cmpFilter(), cmpRaw(), cmp.three]);
+  if (pageName() === "memories") return JSON.stringify([memView.bank, memView.selected, memView.tab, memView.all, memView.only, memView.q]);
   if (pageName() === "ftp") return JSON.stringify([ftpView.slot, ftpView.revealAll, [...ftpView.revealed].sort()]);
   return "";
 }
@@ -807,7 +807,7 @@ const pages = {
   search: { load: () => api("tab", { target: view.target, tab: searchTabCtx(), q: view.q }), draw: (j) => drawSearch(j.groups, j), patch: (a, b) => a.memory_note === b.memory_note && a.all_tabs === b.all_tabs && patchGroups(a.groups, b.groups) },
   edits: { load: () => api("changes"), draw: (j) => drawChanges(j.changes) },
   memories: { load: () => api("memories", { q: memView.q, ...(memView.all === null ? {} : { all: memView.all }), ...(memView.only === null ? {} : { only_diff: memView.only }),
-    ...(memView.bank === null ? {} : { bank: memView.bank }), ...(memView.slot === null ? {} : { slot: memView.slot }),
+    ...(memView.bank === null ? {} : { bank: memView.bank }),
     ...(memView.selected === null ? {} : { selected: memView.selected }), ...(memView.tab === null ? {} : { tab: memView.tab }),
     ...(memView.kept ? { keep: memView.kept } : {}) }),
     draw: (j) => drawMemories(j) },

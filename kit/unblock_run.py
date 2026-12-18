@@ -68,65 +68,9 @@ BLOCKERS = [
     # Focus Area proved with the camera level should change only the horizontal records.
     {"row": ["Switch V/H AF Area"], "to": "AF Point + AF Area", "prove": ["Focus Area"],
      "context": "Switch V/H AF Area = AF Point + AF Area, camera level", "on_request": True},
-    # switched by a file: "set" records go into the start file, which is uploaded and
-    # checked; "walk" may name several top-level rows
-    # Zoom opens the zoom itself (nothing to prove) and Zoom Range was proved before;
-    # HLG Still Image also wants JPEG/HEIF Switch on HEIF (its notice once File Format was HEIF)
-    {"row": ["File Format"], "to": "HEIF (both slots, JPEG/HEIF Switch HEIF 4:2:0)",
-     "set": {0x01d8: 1, 0x01e6: 2, 0x01f2: 2}, "walk": ["HLG Still Image"]},
-    # Shoot Mode A with the mode dial set from the menu: what the menu's Shoot Mode writes (0x10b6,
-    # 0x13e0; shootmode_run.py), with Mode Dial Control Set's menu value
-    {"row": ["Shoot Mode"], "to": "Aperture Priority (dial set with the menu)",
-     "set": {0x13ad: 1, 0x10b6: 2, 0x13e0: 3}, "walk": ["ISO AUTO Min. SS", "Interval Shoot Func."]},
-    # HDMI-side blockers: run with the OSD eyes (CAMSET_EYES=osd), since the HDMI feed changes
-    {"row": ["HDMI Info. Display"], "to": "Off", "set": {0x049c: 1},
-     "walk": ["Aspect Marker Level", "Touch Panel Settings"]},
-    {"row": ["HDMI Output Settings", "Rec. Media dur HDMI Output"], "to": "Off (HDMI only)", "set": {0x0492: 1},
-     "walk": ["HDMI Output Settings"]},
-    # Movie mode (load start_reg_movie_2026-10-30.DAT first): each movie file format has its own
-    # Record Setting and Rec Frame Rate records; XAVC S 4K's were proved in the Movie batch. Rec Frame
-    # Rate is OSD-only in the scope (it changes the HDMI signal) and the OSD needs a Movie scan of its
-    # own; the S-I formats grey Record Setting out; XAVC HS 8K (0x0200 = 5) does not load from a file
-    *[{"row": ["Movie File Format", name], "to": name, "set": {0x0200: code, 0x16ae: 1 if "HD" in name else 8},
-       "walk": ["Movie Settings"], "scan": "kit2_page_scan_movie_dm", "run": f"kit2_pass3_mv{code}",
-       "context": f"Movie mode, File Format {name}", "rows": ["Movie Settings > Record Setting"]}
-      for code, name in ((6, "XAVC HS 4K"), (8, "XAVC S HD"))],
-    # over the OSD (run with CAMSET_EYES=osd; the scans are OSD scans: page keys differ between eyes).
-    # "OSD stills" wants the stills start loaded, "OSD movie" Movie mode (start_reg_movie_2026-10-30.DAT)
-    {"row": ["OSD stills", "HDMI Info. Display"], "to": "Off", "set": {0x049c: 1},
-     "walk": ["Aspect Marker Level", "Touch Panel Settings"], "scan": "kit2_page_scan_osd",
-     "run": "kit2_pass3_osd", "prove_eyes": "osd-all"},
-    *[{"row": ["OSD movie", f"Movie File Format {name}"], "to": name,
-       "set": {0x0200: code, 0x16ae: 1 if "HD" in name else 8}, "walk": ["Movie Settings"],
-       "scan": "kit2_page_scan_movie_dm_osd", "run": f"kit2_pass3_osd_mv{code}",
-       "context": f"Movie mode, File Format {name}", "rows": ["Movie Settings > Rec Frame Rate"],
-       "prove_eyes": "osd-all"}
-      for code, name in ((6, "XAVC HS 4K"), (8, "XAVC S HD"), (9, "XAVC S-I 4K"), (10, "XAVC S-I HD"))],
-    # S&Q's Record Setting per movie file format: 0x0256 was proved with XAVC S 4K, and
-    # 0x0254 (unproved) shares XAVC S 4K's codes; Movie mode loaded first, as above
-    *[{"row": ["S&Q formats", f"Movie File Format {name}"], "to": name,
-       "set": {0x0200: code, 0x16ae: 1 if "HD" in name else 8}, "walk": ["S&Q Settings"],
-       "scan": "kit2_page_scan_movie_dm", "run": f"kit2_pass3_sq{code}",
-       "context": f"Movie mode, File Format {name}", "rows": ["S&Q Settings > Record Setting"]}
-      for code, name in ((6, "XAVC HS 4K"), (8, "XAVC S HD"))],
-    # S&Q keeps a Record Setting record per File Format and S&Q Rec Frame Rate (XAVC S 4K: 60p 0x0256,
-    # 24p 0x0258): the rest of the grid, each switched by a file
-    *[{"name": f"S&Q grid {fname} {rname}", "row": ["S&Q grid", f"{fname} at {rname}"], "to": rname,
-       "set": {0x0200: code, 0x16ae: 1 if "HD" in fname else 8, 0x0240: rc}, "walk": ["S&Q Settings"],
-       "scan": "kit2_page_scan_movie_dm", "run": f"kit2_pass3_sq{code}_{rc}",
-       "context": f"Movie mode, File Format {fname}, S&Q Rec Frame Rate {rname}",
-       "rows": ["S&Q Settings > Record Setting"], "on_request": True}
-      for code, fname in ((6, "XAVC HS 4K"), (7, "XAVC S 4K"), (8, "XAVC S HD"))
-      for rc, rname in ((0, "60p"), (2, "30p"), (4, "24p"), (5, "120p"))
-      if (code, rc) != (7, 4)],
-    # Movie mode's Record Setting the same way: per File Format and its Rec Frame Rate (XAVC S 4K at
-    # 30p offers 60M, which 0x0218, its 60p record, does not). 0x190c, the rate in use,
-    # is set with it (60p 1, 30p 3, 24p 5, 120p 7)
-    # A file that changes only the frame rate is refused (its Record Setting may not exist at the new
-    # rate), so the chain loads the File Format by a file and the rate is chosen in the menu, where
-    # the camera picks a Record Setting that fits
-    # 24p puts HDMI out at 24p, which the capture dongle cannot take: those run over the OSD
-    # (CAMSET_EYES=osd, the OSD movie scan), as 8K does
+    # Movie mode: each movie file format and frame rate is chosen in the menu, where the camera picks a Record Setting
+    # that fits. 24p puts HDMI out at 24p, which the capture dongle cannot take: those run over the OSD (CAMSET_EYES=osd,
+    # the OSD movie scan), as 8K does. Retired "set": entries (docs/decisions/0006) live in history only.
     *[{"name": f"Movie grid {fname} {rname}", "row": ["Movie Settings", "Rec Frame Rate"], "to": rname,
        "map": "kit2_crawl_movie/map.json", "expect": {0x0200: code},
        "labels": ["60p", "24p", "120p"] if fname == "XAVC HS 4K" else ["60p", "30p", "24p", "120p"],
@@ -180,44 +124,6 @@ BLOCKERS = [
        "rows": ["Movie Settings > Rec Frame Rate"], "on_request": True}
       for code, fname, rate in ((7, "XAVC S 4K", "25p"), (6, "XAVC HS 4K", "100p"), (8, "XAVC S HD", "25p"),
                                 (9, "XAVC S-I 4K", "25p"), (10, "XAVC S-I HD", "25p"))],
-    # Log Shooting On opens the rows it greys (Select LUT, Display LUT, the rest of Log Shooting
-    # Setting)
-    {"name": "Movie Log", "row": ["Log Shooting Setting", "Log Shooting"], "to": "On (Flexible ISO)",
-     "map": "kit2_crawl_movie/map.json", "set": {0x101f: 1},
-     "walk": ["Log Shooting Setting", "Select LUT", "Display LUT"], "scan": "kit2_page_scan_movie_dm",
-     "run": "kit2_pass3_log", "context": "Movie mode, Log Shooting On"},
-    # Auto/Manual Swt. Set.'s rows answer "not available: Exposure Ctrl Type P/A/S/M Mode"
-    {"name": "Movie Flexible", "row": ["Exposure Ctrl Type"], "to": "Flexible Exp. Mode",
-     "map": "kit2_crawl_movie/map.json", "set": {0x02b0: 1},
-     "walk": ["Auto/Manual Swt. Set."], "scan": "kit2_page_scan_movie_dm",
-     "run": "kit2_pass3_flex", "context": "Movie mode, Exposure Ctrl Type Flexible Exp. Mode"},
-    # the finder rows stay greyed with VF(Manual) while HDMI shows the info display (frame 25181): with
-    # HDMI Info. Display Off the camera's own screen is in use, VF(Manual) puts it in the finder, and
-    # the SDK's OSD grab is the eyes (run with CAMSET_EYES=osd; user's idea)
-    {"name": "Finder", "row": ["Select Finder/Monitor"], "to": "VF(Manual)", "set": {0x049c: 1, 0x047a: 6},
-     "walk": ["Viewfinder Bright.", "Finder Color Temp.", "Finder Frame Rate"], "scan": "kit2_page_scan_osd",
-     "run": "kit2_pass3_finder", "prove_eyes": "osd-all",
-     "context": "HDMI Info. Display Off, Select Finder/Monitor VF(Manual)"},
-    # Auto Framing Settings > Framing Oper. Mode answers a notice with Auto Framing Off, and with it On
-    # "not available as follows: Recognition Target Auto", so Human (1) is set too.
-    # Auto Framing On blanks HDMI, so it runs over the OSD (CAMSET_EYES=osd, the OSD movie scan)
-    {"name": "Movie Auto Framing", "row": ["Auto Framing Settings", "Auto Framing"], "to": "On",
-     "map": "kit2_crawl_movie/map.json", "set": {0x116e: 0, 0x03a7: 1},
-     "walk": ["Auto Framing Settings"], "scan": "kit2_page_scan_movie_dm_osd", "prove_eyes": "osd-all",
-     "run": "kit2_pass3_autoframe2", "context": "Movie mode, Auto Framing On, Recognition Target Human",
-     "rows": ["Auto Framing Settings > Framing Oper. Mode"]},
-    # Proxy Rec. Settings is greyed with Proxy Recording Off
-    {"name": "Movie Proxy", "row": ["Proxy Settings", "Proxy Recording"], "to": "On",
-     "map": "kit2_crawl_movie/map.json", "set": {0x0280: 0, 0x0282: 0},
-     "walk": ["Proxy Settings"], "scan": "kit2_page_scan_movie_dm",
-     "run": "kit2_pass3_proxy", "context": "Movie mode, Proxy Recording On, Proxy File Format XAVC HS HD"},
-    # S&Q's Record Setting at another Rec Frame Rate: does 0x0254 move?
-    {"name": "S&Q 24p", "row": ["S&Q Settings", "Frame Rate Settings", "Rec Frame Rate"], "to": "24p",
-     "map": "kit2_crawl_movie/map.json", "set": {0x0240: 4},
-     "walk": ["S&Q Settings"], "scan": "kit2_page_scan_movie_dm", "run": "kit2_pass3_sq24",
-     "context": "Movie mode, S&Q Rec Frame Rate 24p", "rows": ["S&Q Settings > Record Setting"]},
-    {"row": ["Recognition Target"], "to": "Human", "set": {0x03a7: 1},
-     "walk": ["Face Priority in Mul...", "Soft Skin Effect", "Right/Left Eye Select", "Regist. Face Priority"]},
 ]
 
 

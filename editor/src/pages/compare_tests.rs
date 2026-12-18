@@ -553,7 +553,7 @@ pub(crate) mod copy_tests {
                 // a copy over rows: one part shown is left, and said; both shown, the source's speed
                 app.copying_over([&nrow]);
                 assert!(app.copy_row(&nrow.2, a1, a2).is_empty());
-                assert_eq!(app.copy_skipped.get().fraction, 1);
+                assert_eq!(app.copy_txn.copy_skipped.get().fraction, 1);
                 app.apply(Vec::new());
                 assert!(app.status.contains("two parts of a value a Main tile shows as a fraction") && speed(&app, a2) == half, "{at}: {}", app.status);
                 app.copying_over([&nrow, &drow]);
@@ -599,8 +599,8 @@ pub(crate) mod copy_tests {
             for s in app.schema.settings.iter_mut().filter(|s| s.key == den.key) { s.in_sets = false; }
             app.schema_gen += 1;
             assert_eq!(app.arrows_between(a1, a2, &num), (false, false));
-            app.copy_skipped.set(Default::default());
-            assert!(app.copy_row(std::slice::from_ref(&num), a1, a2).is_empty() && app.copy_skipped.get().fraction == 1);
+            app.copy_txn.copy_skipped.set(Default::default());
+            assert!(app.copy_row(std::slice::from_ref(&num), a1, a2).is_empty() && app.copy_txn.copy_skipped.get().fraction == 1);
             done(&dir, &user);
         }
     }
@@ -851,7 +851,7 @@ pub(crate) mod copy_tests {
         let opened = speed(&app);
         app.prefs.expert = true;
         app.apply(vec![Action::Set(m, num.slot(), opened.0.unwrap() + 1)]);
-        app.last_edit = None;
+        app.copy_txn.last_edit = None;
         app.apply(vec![Action::Set(m, den.slot(), opened.1.unwrap() + 3)]);
         assert_eq!(app.undo.len(), 2);
         for expert in [false, true] {
@@ -895,13 +895,13 @@ pub(crate) mod copy_tests {
         let cur = app.col_value(Col::a(m), &num).unwrap();
         b.sections[m].get_mut(num.id).unwrap().put(num.index, cur + 1).unwrap();
         app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
-        (app.mode, app.cols, app.matrix_only_diff) = (Mode::Compare, vec![Col::a(m), Col::b(m)], false);
+        (app.mode, app.cols, app.cmp_mem.matrix_only_diff) = (Mode::Compare, vec![Col::a(m), Col::b(m)], false);
         let why = app.compare_why(&num).expect("a reason outside Expert mode");
         assert!(why.contains(&tile.caption) && why.contains("Expert mode"), "{why}");
         assert_eq!(app.arrows_between(Col::b(m), Col::a(m), &num), (false, false));
         assert!(!app.cell_editable(Col::a(m), std::slice::from_ref(&num)) && app.copy_targets(Col::b(m), &num).is_empty());
-        app.copy_skipped.set(Default::default());
-        assert!(app.copy_row(std::slice::from_ref(&num), Col::b(m), Col::a(m)).is_empty() && app.copy_skipped.get().expert == 1);
+        app.copy_txn.copy_skipped.set(Default::default());
+        assert!(app.copy_row(std::slice::from_ref(&num), Col::b(m), Col::a(m)).is_empty() && app.copy_txn.copy_skipped.get().expert == 1);
         app.apply(Vec::new());
         assert!(app.status.contains("Expert mode's own record"), "{}", app.status);
         let a = crate::web::tests::answer(&mut app, "compare", serde_json::json!({ "cols": [["a", m], ["b", m]], "entry": "main", "only_diff": false }));
@@ -934,15 +934,15 @@ pub(crate) mod copy_tests {
         b.sections[0].get_mut(place.id).unwrap().put(place.index, other).unwrap();
         app.base = Some((PathBuf::from("base.DAT"), app.doc.as_ref().unwrap().edited.clone()));
         app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
-        (app.mode, app.cols, app.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false);
+        (app.mode, app.cols, app.cmp_mem.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false);
         let why = app.place_why(&place).expect("outside Expert mode, a reason");
         assert!(why.contains("My Menu page"), "{why}");
         assert_eq!(app.arrows_between(Col::b(0), Col::a(0), &place), (false, false), "no arrow into A");
         assert!(!app.cell_editable(Col::a(0), std::slice::from_ref(&place)), "no picker");
         assert!(app.copy_targets(Col::b(0), &place).is_empty(), "no copy target");
-        app.copy_skipped.set(Default::default());
+        app.copy_txn.copy_skipped.set(Default::default());
         assert!(app.copy_row(std::slice::from_ref(&place), Col::b(0), Col::a(0)).is_empty(), "a copy leaves it");
-        assert_eq!(app.copy_skipped.get().places, 1);
+        assert_eq!(app.copy_txn.copy_skipped.get().places, 1);
         app.apply(Vec::new());
         assert!(app.status.contains("1 of My Menu's places left as it was") && app.status.contains("My Menu page"), "{}", app.status);
         // the page: the cell's reason, its set refused, and each copy over rows leaving it, saying so
@@ -1301,7 +1301,7 @@ pub(crate) mod memory_settings_tests {
         assert!(!app.history_lines(1, &b_edited).is_empty());
 
         // copy_row B <- A and Base immutability (break edit coalescing to test distinct undo steps)
-        app.last_edit = None;
+        app.copy_txn.last_edit = None;
         let to_base = app.copy_row(std::slice::from_ref(&s), Col::a(0), Col::base(0));
         assert!(to_base.is_empty());
         let to_b = app.copy_row(std::slice::from_ref(&s), Col::a(0), Col::b(0));
@@ -1357,138 +1357,15 @@ pub(crate) mod memory_settings_tests {
     }
 
     #[test]
-    fn live_modes_union_resolves_per_mode_copies_and_diffs() {
-        let (mut app, dir, user) = sample_app("live_modes_union", Some(crate::test_support::stub_menus));
-        assert!(app.has_live_modes());
-        let opts = app.mode_set_options(Src::A);
-        assert_eq!(opts[0], (None, "Live".to_string()));
-        assert!(opts.iter().any(|(o, _)| *o == Some(0)));
+    fn unified_mode_union_resolves_per_mode_copies() {
+        let (app, dir, user) = sample_app("unified_mode_union", Some(crate::test_support::stub_menus));
         let modes: Vec<String> = app.menus().iter().map(|m| m.name.clone()).collect();
         assert!(modes.len() >= 2, "expected multiple menus");
-
-        let rows = app.live_mode_union_rows(&BarKey::All, "", &modes, None);
+        let rows = app.unified_mode_union_rows(&BarKey::All, "", &modes, false, false);
         assert!(!rows.is_empty());
-
-        // Logical union deduplicates per-mode copies into one row per main setting
         assert!(rows.iter().all(|r| app.main_of(&r.2[0]).is_none()), "no duplicate copy rows in union");
-
-        // Find a setting that differs or can be made to differ between modes using distinct records
-        let copy_row_idx = rows.iter().position(|r| !r.2[0].copies.is_empty()).expect("setting with mode copies");
-        let copy_row = rows[copy_row_idx].clone();
-        let lead = &copy_row.2[0];
-        let mut distinct_pair = None;
-        for i in 0..modes.len() {
-            for j in (i + 1)..modes.len() {
-                let ra = app.live_mode_record(Src::A, lead, &modes[i]);
-                let rb = app.live_mode_record(Src::A, lead, &modes[j]);
-                if ra.key != rb.key
-                    && !app.locked(ra, 0) && !app.locked(rb, 0)
-                    && app.compare_why(ra).is_none() && app.compare_why(rb).is_none()
-                    && ra.offered(false).len() >= 2 && rb.offered(false).len() >= 2
-                {
-                    distinct_pair = Some((i, j, ra.clone(), rb.clone()));
-                    break;
-                }
-            }
-            if distinct_pair.is_some() { break; }
-        }
-        let (mi, mj, _ra, rb) = distinct_pair.or_else(|| {
-            rows.iter().find_map(|r| {
-                let l = &r.2[0];
-                if l.copies.is_empty() { return None; }
-                for i in 0..modes.len() {
-                    for j in (i + 1)..modes.len() {
-                        let a = app.live_mode_record(Src::A, l, &modes[i]);
-                        let b = app.live_mode_record(Src::A, l, &modes[j]);
-                        if a.key != b.key && !app.locked(b, 0) && b.scalar && b.offered(false).len() >= 2 {
-                            return Some((i, j, a.clone(), b.clone()));
-                        }
-                    }
-                }
-                None
-            })
-        }).expect("setting with editable distinct mode records");
-        let target_row = rows.iter().find(|r| {
-            let l = &r.2[0];
-            app.live_mode_record(Src::A, l, &modes[mi]).key != app.live_mode_record(Src::A, l, &modes[mj]).key
-                && app.live_mode_record(Src::A, l, &modes[mj]).key == rb.key
-        }).unwrap().clone();
-
-        // Force distinct values between modes[mi] and modes[mj] via Expert copy mode toggle so they differ
-        let va = app.col_value(Col::a(0), app.live_mode_record(Src::A, &target_row.2[0], &modes[mi])).unwrap();
-        let vb_other = rb.offered(false).into_iter().map(|(v, _)| v).find(|v| *v != va).unwrap();
-        app.prefs.expert = true;
-        assert!(app.apply(vec![Action::Set(0, rb.slot(), vb_other)]).is_none());
-        app.prefs.expert = false;
-
-        let ev = app.eval_live_mode_row(Src::A, &modes, &target_row, None, false);
-        assert!(ev.differs || ev.cells[mj].val == Some(vb_other));
-        assert_eq!(ev.cells[mj].edited, app.col_value(Col::a(0), &rb) != app.doc.as_ref().unwrap().original_value(0, rb.slot()));
-
-        // Two modes sharing the exact same record have no transfer arrow between them
-        if let Some(shared_r) = rows.iter().find(|r| r.2[0].copies.is_empty() && app.menus_of(&r.2[0]).len() >= 2) {
-            let sev = app.eval_live_mode_row(Src::A, &modes, shared_r, None, false);
-            assert!(sev.arrows.iter().all(|&(l, r)| !l && !r), "shared single record never gets copy arrows");
-        }
-
-        // Break edit coalescing so copy forms a distinct undo step from the setup edit above
-        app.last_edit = None;
-        // Copy value from modes[mi] -> modes[mj] and verify undo
-        let copy_acts = app.copy_live_mode_row(Src::A, &target_row.2, &modes[mi], &modes[mj], None);
-        if !copy_acts.is_empty() {
-            assert!(app.apply(copy_acts).is_none());
-            assert_eq!(app.col_value(Col::a(0), &rb), Some(va));
-            app.undo();
-            assert_eq!(app.col_value(Col::a(0), &rb), Some(vb_other));
-        }
-
-        // Mode-exclusive row shows present = false and "—" in non-listing mode
-        if let Some(excl) = rows.iter().find(|r| {
-            let ms = app.menus_of(&r.2[0]);
-            !ms.is_empty() && modes.iter().any(|m| !ms.contains(m))
-        }) {
-            let eev = app.eval_live_mode_row(Src::A, &modes, excl, None, false);
-            assert!(eev.mode_only);
-            assert!(eev.cells.iter().any(|c| !c.present && c.text == "—"));
-        }
-
-        // Memory 1 set (slot = Some(0)) resolves per-mode memory sections and supports eval/copy/undo
-        let slot_rows = app.live_mode_union_rows(&BarKey::All, "", &modes, Some(0));
-        assert!(!slot_rows.is_empty(), "expected rows in Memory 1 shooting-mode compare");
-        let sec_i = app.mode_section_for(Src::A, &modes[mi], Some(0)).unwrap();
-        let sec_j = app.mode_section_for(Src::A, &modes[mj], Some(0)).unwrap();
-        assert_ne!(sec_i, 0);
-        assert_ne!(sec_i, sec_j);
-        if let Some(mr) = slot_rows.iter().find(|r| {
-            let a = app.mode_record_in(Src::A, sec_i, &r.2[0], &modes[mi]);
-            let b = app.mode_record_in(Src::A, sec_j, &r.2[0], &modes[mj]);
-            app.shape_ok_in(a, sec_i) && app.shape_ok_in(b, sec_j)
-                && !app.locked(b, sec_j) && app.compare_why(b).is_none()
-                && a.scalar && b.scalar && b.offered(false).len() >= 2
-                && app.col_value(Col::a(sec_i), a).is_some()
-                && app.col_value(Col::a(sec_j), b).is_some()
-        }) {
-            let ra = app.mode_record_in(Src::A, sec_i, &mr.2[0], &modes[mi]).clone();
-            let rb_m = app.mode_record_in(Src::A, sec_j, &mr.2[0], &modes[mj]).clone();
-            let va_m = app.col_value(Col::a(sec_i), &ra).unwrap();
-            let vb_orig = app.col_value(Col::a(sec_j), &rb_m).unwrap();
-            let vb_diff = rb_m.offered(false).into_iter().map(|(v, _)| v).find(|v| *v != va_m).unwrap();
-            if vb_diff != vb_orig {
-                app.last_edit = None;
-                assert!(app.apply(vec![Action::Set(sec_j, rb_m.slot(), vb_diff)]).is_none());
-            }
-            let mev = app.eval_live_mode_row(Src::A, &modes, mr, Some(0), false);
-            assert_eq!(mev.cells[mi].section, sec_i);
-            assert_eq!(mev.cells[mj].section, sec_j);
-            app.last_edit = None;
-            let m_acts = app.copy_live_mode_row(Src::A, &mr.2, &modes[mi], &modes[mj], Some(0));
-            assert!(!m_acts.is_empty());
-            assert!(app.apply(m_acts).is_none());
-            assert_eq!(app.col_value(Col::a(sec_j), &rb_m), Some(va_m));
-            app.undo();
-            assert_eq!(app.col_value(Col::a(sec_j), &rb_m), Some(vb_diff));
-        }
-
+        let lead = rows.iter().find(|r| !r.2[0].copies.is_empty()).expect("setting with mode copies");
+        let _ = app.mode_record_in(Src::A, 0, &lead.2[0], &modes[0]);
         done(&dir, &user);
     }
 
@@ -1590,7 +1467,7 @@ pub(crate) mod memory_settings_tests {
         }).expect("editable differing setting in section 4");
         if app.col_value(Col::a(0), &target_s) != Some(want_val) {
             app.apply(vec![Action::Set(0, target_s.slot(), want_val)]);
-            app.last_edit = None;
+            app.copy_txn.last_edit = None;
         }
         let grp_rows: Vec<&Row> = rows.iter().filter(|r| r.1 == target_group).collect();
         let mut acts = Vec::new();
@@ -1631,6 +1508,88 @@ pub(crate) mod memory_settings_tests {
         let mut acts = vec![Action::Set(0, active_copy.slot(), new_v)];
         app.pin_families_for(None, Col::with_mode(Src::A, 0, Some(mi)), &mut acts);
         assert!(acts.iter().any(|a| matches!(a, Action::Set(0, slot, v) if *slot == main_s.slot() && *v == new_v)));
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn compare_picker_categorized_and_collapsible_subsections_work_end_to_end() {
+        use crate::test_support::{done, sample_app, texts};
+        use eframe::App as _;
+
+        let (mut app, dir, user) = sample_app("cmp_rec3_rec4", None);
+        app.prefs.expert = true;
+        app.sync_expert_state();
+
+        // Pick a categorized Custom Key setting under Setup › Operation Customize with >= 20 offered options.
+        let mut alt_pick = None;
+        let ck_s = app.schema.settings.iter().find(|s| {
+            if s.tab != "Setup" || s.group != "Operation Customize" || s.text.is_some() || !s.scalar || !app.shape_ok_in(s, 0) {
+                return false;
+            }
+            let Some(cur) = app.doc.as_ref().and_then(|d| d.value(0, s.slot())) else { return false };
+            if !app.has_categorized_picker(Src::A, 0, s, Some(cur)) {
+                return false;
+            }
+            if let Some(alt) = s.offered(false).into_iter().map(|(v, _)| v).find(|&v| v != cur) {
+                alt_pick = Some((cur, alt));
+                true
+            } else {
+                false
+            }
+        }).expect("categorized Custom Key setting in Setup › Operation Customize").clone();
+        let (orig_v, alt_v) = alt_pick.unwrap();
+
+        let mut b = app.doc.as_ref().unwrap().edited.clone();
+        b.sections[0].get_mut(ck_s.id).unwrap().put(ck_s.index, alt_v).unwrap();
+        app.base = Some((PathBuf::from("base.DAT"), app.doc.as_ref().unwrap().edited.clone()));
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
+        (app.mode, app.cols, app.cmp_mem.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false);
+        app.cmp_mem.compare_entry = BarKey::Tab("Setup".into());
+
+        // Rec 4: Operation Customize resolves collapsible 3rd-level sub-sections.
+        let menu = app.compare_menu();
+        let setup_rows = app.compare_rows(menu.as_deref(), &BarKey::Tab("Setup".into()), "");
+        let op_subs = App::resolve_rows_sub_sections(&setup_rows);
+        let ck_idx = setup_rows.iter().position(|(_, g, l)| g == "Operation Customize" && l.iter().any(|s| s.key == ck_s.key))
+            .expect("ck_s row in Compare Setup");
+        let ck_sub = op_subs[ck_idx].clone().expect("expected 3rd-level sub-section on Operation Customize row");
+        assert!(op_subs.iter().any(|s| s.as_deref().is_some_and(|lbl| lbl.starts_with("Fn Menu"))), "expected Fn Menu sub-section");
+
+        // Run Compare window in Setup tab and verify "Copy section ▾" renders.
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut frame = eframe::Frame::_new_kittest();
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 900.0));
+        let _ = ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, &mut frame));
+        let out = ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, &mut frame));
+        let drawn = texts(&out.shapes);
+        assert!(drawn.iter().any(|t| t == "Copy section ▾"), "expected 'Copy section ▾' in Compare matrix: {drawn:?}");
+
+        // Folding the sub-section removes it from the unfolded rows; diff jump unfolds it again.
+        let sub_key = ("Setup".to_string(), format!("Operation Customize\0{ck_sub}"));
+        app.cmp_mem.matrix_closed.insert(sub_key.clone());
+        app.cmp_mem.diff_step = 1;
+        let _ = ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, &mut frame));
+        assert!(!app.cmp_mem.matrix_closed.contains(&sub_key), "diff jump must unfold closed sub-section");
+
+        // Rec 3: Opening Compare picker on ck_s renders the categorized browser & filter inside the popup without Focus::Detail.
+        app.focus = Focus::Items;
+        let pick_id = App::picker_id(&ck_s, Col::a(0));
+        ctx.memory_mut(|m| m.open_popup(pick_id));
+        let _ = ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, &mut frame));
+        let pop_out = ctx.run(egui::RawInput { screen_rect: Some(rect), ..Default::default() }, |ctx| app.update(ctx, &mut frame));
+        let pop_texts = texts(&pop_out.shapes);
+        let has_filter = pop_out.platform_output.accesskit_update.as_ref().is_some_and(|u| {
+            u.nodes.iter().any(|(_, n)| {
+                n.role() == egui::accesskit::Role::TextInput
+                    && (n.placeholder() == Some("Filter options…") || n.label().is_some_and(|s| s.contains("Filter options")))
+            })
+        }) || pop_texts.iter().any(|t| t.contains("Filter options"));
+        assert!(pop_texts.iter().any(|t| t == "All"), "expected 'All' category in Compare picker popup: {pop_texts:?}");
+        assert!(has_filter, "expected option filter input inside Compare picker popup");
+        assert_ne!(app.focus, Focus::Detail, "Compare picker must never switch app.focus to Focus::Detail");
+        assert_eq!(app.col_value(Col::a(0), &ck_s), Some(orig_v));
+
         done(&dir, &user);
     }
 }

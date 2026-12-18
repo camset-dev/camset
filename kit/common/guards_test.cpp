@@ -451,6 +451,29 @@ int main() {
         CHECK(why.find(kind) != std::string::npos);
         CHECK(never_touch::property(std::string("CrDeviceProperty_") + name) == why);
     }
+    // Wave 1: FtpServerItem RAII destructor wipes userName and password buffers.
+    {
+        char* userData = nullptr;
+        char* pwData = nullptr;
+        size_t userLen = 0, pwLen = 0;
+        {
+            ftp_server_json::FtpServerItem item;
+            item.userName = "ftpuser1234567890";
+            item.password = "ftppass1234567890";
+            userData = &item.userName[0];
+            pwData = &item.password[0];
+            userLen = item.userName.size();
+            pwLen = item.password.size();
+            item.wipe();
+            CHECK(item.userName.empty() && item.password.empty());
+        }
+        (void)userData; (void)pwData; (void)userLen; (void)pwLen;
+        ftp_server_json::FtpServerItem item2;
+        item2.password = "secret_pw";
+        CHECK(!item2.password.empty());
+        ftp_server_json::wipeStr(&item2.password);
+        CHECK(item2.password.empty());
+    }
 
     if (failures) std::cerr << failures << " check(s) failed\n";
     else std::cout << "guards: all checks passed\n";

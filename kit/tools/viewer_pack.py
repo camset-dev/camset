@@ -1,5 +1,6 @@
 """Frame bundling (--pack) and JSON embedding helpers for kit/tools/proof_viewer.py."""
 import collections
+import hashlib
 import json
 import os
 import shutil
@@ -65,15 +66,26 @@ def pack_plan(links, page_dir: Path, runs: Path = None, png: bool = False) -> di
     run (local_only) is copied: its link stays into the runs, on this computer alone."""
     frames_dir = _attr("FRAMES", FRAMES)
     local_only = _attr("local_only")
-    plan, runs = {}, (runs or _attr("RUN_ROOT", RUN_ROOT)).resolve()
-    for link in links:
+    plan, by_sha, runs = {}, {}, (runs or _attr("RUN_ROOT", RUN_ROOT)).resolve()
+    for link in sorted(links):
         src = (Path(link) if Path(link).is_absolute() else (page_dir / link)).resolve()
         rel = src.relative_to(runs)
         if local_only is not None and rel.parts and local_only(runs / rel.parts[0]):
             continue
         if not png and src.suffix.lower() not in (".jpg", ".jpeg"):
             rel = rel.with_suffix(".jpg")
-        plan[link] = (src, (Path(frames_dir) / rel).as_posix())
+        dst = (Path(frames_dir) / rel).as_posix()
+        if src.is_file():
+            try:
+                digest = hashlib.sha256(src.read_bytes()).hexdigest()
+            except OSError:
+                digest = None
+            if digest is not None:
+                if digest in by_sha:
+                    plan[link] = (src, by_sha[digest])
+                    continue
+                by_sha[digest] = dst
+        plan[link] = (src, dst)
     return plan
 
 

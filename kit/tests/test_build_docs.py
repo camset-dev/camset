@@ -156,8 +156,9 @@ def test_draft_status_md_and_ilce_7m5_tabs_and_model_appendix(monkeypatch):
     m5 = definitions.load_public("ILCE-7M5_fw2.00")
     s_m5 = build_docs.status_md(m5)
     assert "| DISP (Screen Display) |" not in s_m5
-    for tab in ("Shooting", "Exposure/Color", "Focus", "Playback", "Network", "Setup", "My Menu", "Other"):
+    for tab in ("Shooting", "Exposure/Color", "Focus", "Playback", "Network", "Setup", "My Menu"):
         assert f"| {tab} |" in s_m5
+    assert "| Other |" not in s_m5
     m_m5 = model_appendix.measured(m5, m5["layouts"][0])
     assert "Ignored as volatile" in m_m5 and "global:0x0c41" in m_m5
     monkeypatch.setattr(model_appendix.camset, "volatile", lambda *a, **kw: set())

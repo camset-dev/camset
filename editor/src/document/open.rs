@@ -275,6 +275,8 @@ impl App {
                 let signature = c.layout_signature();
                 self.adopt(o.def);
                 self.drop_history_for(Src::A);
+                self.clear_doc_transients(Src::A);
+                self.clear_nav_transients();
                 self.prefs.remember(&path);
                 self.status = self.opened_words(&path.display().to_string(), &c, &signature, &o.how);
                 let note = self.mirror_note(&c);
@@ -338,6 +340,8 @@ impl App {
                 let label = format!("Sample: {} (fw {})", self.defs.list[i].model_words(), self.defs.list[i].firmware());
                 self.adopt(o.def);
                 self.drop_history_for(Src::A);
+                self.clear_doc_transients(Src::A);
+                self.clear_nav_transients();
                 self.status = if self.schema.is_unverified_draft() {
                     "Draft sample opened (view-only by default): use \"Edit draft anyway…\" to try editing; it is not your camera, so it cannot be written to one.".into()
                 } else if self.schema.is_mixed_draft() {
@@ -411,7 +415,7 @@ impl App {
     }
 
     pub(crate) fn edits_on_camera_for(&self, src: Src) -> bool {
-        match (&self.on_camera, self.doc_for(src), &self.sent) {
+        match (&self.link_ui.on_camera, self.doc_for(src), &self.link_ui.sent) {
             (Some((on_src, opened, rev, sent)), Some(d), Some((p, _))) if *on_src == src => d.opened == *opened && d.rev == *rev && p == sent && !d.changes().is_empty(),
             _ => false,
         }
@@ -438,12 +442,12 @@ impl App {
 
     /// Unsaved field edits in an open encrypted FTP settings file.
     pub(crate) fn ftp_unsaved(&self) -> usize {
-        self.ftp_doc.as_ref().map_or(0, |f| f.changed_count())
+        self.ftp.ftp_doc.as_ref().map_or(0, |f| f.changed_count())
     }
 
     /// A write to the camera, or the read-back check after it, is running.
     pub(crate) fn writing(&self) -> bool {
-        self.camera_job.as_ref().is_some_and(|j| matches!(j.kind, JobKind::Send | JobKind::Verify))
+        self.link_ui.camera_job.as_ref().is_some_and(|j| matches!(j.kind, JobKind::Send | JobKind::Verify))
     }
 
     /// The one guard before file A or file B is replaced, closed, or the window closes: go ahead when nothing would
@@ -474,12 +478,12 @@ impl App {
             Replace::Read => {
                 // the edits stay until the read is done; it replaces them only if they are still these
                 let agreed = self.edits_hash();
-                self.read_as_b = false;
+                self.link_ui.read_as_b = false;
                 self.run_job(JobKind::Read, None, agreed, None);
             }
             Replace::ReadB => {
                 let agreed = self.edits_hash_for(Src::B);
-                self.read_as_b = true;
+                self.link_ui.read_as_b = true;
                 self.run_job(JobKind::Read, None, agreed, None);
             }
             Replace::ReadDone { path, text, name, serial, at } => self.finish_read(path, text, name, serial, at),
@@ -498,7 +502,7 @@ impl App {
     /// A camera read opened beside the edits: file A keeps them, the read is file B in Compare (and what the camera
     /// holds now, for the Write window).
     pub(crate) fn compare_with_read(&mut self, path: PathBuf, name: String, serial: String, at: String) {
-        if let Ok(c) = self.read_file(&path) { self.last_camera = Some((at.clone(), c)); }
+        if let Ok(c) = self.read_file(&path) { self.link_ui.last_camera = Some((at.clone(), c)); }
         let link = self.prefs.link.clone();
         let src = Source::Camera { link, read_at: at, camera_name: name, serial };
         if self.unsaved_for(Src::B) == 0 {
@@ -516,11 +520,11 @@ impl App {
         match then {
             Replace::ReadDone { path, at, .. } => {
                 // the camera's settings were read all the same: kept under Backups, and what the Write window compares with
-                if let Ok(c) = self.read_file(&path) { self.last_camera = Some((at, c)); }
+                if let Ok(c) = self.read_file(&path) { self.link_ui.last_camera = Some((at, c)); }
                 self.status = "Your edits stay open. The camera's settings just read are kept under 📂 Backups.".into();
             }
             Replace::ReadDoneB { path, at, .. } => {
-                if let Ok(c) = self.read_file(&path) { self.last_camera = Some((at, c)); }
+                if let Ok(c) = self.read_file(&path) { self.link_ui.last_camera = Some((at, c)); }
                 self.status = "Your edits to file B stay open. The camera's settings just read are kept under 📂 Backups.".into();
             }
             Replace::Quit => self.status = "The editor stays open.".into(),
@@ -645,9 +649,9 @@ impl App {
             match self.unsaved_ask.take() {
                 Some(Replace::ReadDone { path, name, serial, at, .. }) => self.compare_with_read(path, name, serial, at),
                 Some(_) => {
-                    self.read_as_b = true;
+                    self.link_ui.read_as_b = true;
                     self.run_job(JobKind::Read, None, None, None);
-                    self.read_as_b = false;
+                    self.link_ui.read_as_b = false;
                 }
                 None => {}
             }
@@ -975,8 +979,8 @@ impl App {
 
     /// Close all open files (File > Close file / Compare > Close all files, Cmd/Ctrl+W). Never throws edits away.
     pub(crate) fn close_file(&mut self) {
-        if self.doc.is_none() && self.compare.is_none() && self.base.is_none() && self.ftp_doc.is_none() { return; }
-        if self.camera_job.is_some() {
+        if self.doc.is_none() && self.compare.is_none() && self.base.is_none() && self.ftp.ftp_doc.is_none() { return; }
+        if self.link_ui.camera_job.is_some() {
             self.status = "Not closed while the camera is being read or written.".into();
             return;
         }
@@ -985,7 +989,7 @@ impl App {
 
     pub(crate) fn close_a(&mut self) {
         if self.doc.is_none() { return; }
-        if self.camera_job.is_some() {
+        if self.link_ui.camera_job.is_some() {
             self.status = "Not closed while the camera is being read or written.".into();
             return;
         }
@@ -994,34 +998,91 @@ impl App {
 
     pub(crate) fn close_b(&mut self) {
         if self.compare.is_none() { return; }
-        if self.camera_job.is_some() {
+        if self.link_ui.camera_job.is_some() {
             self.status = "Not closed while the camera is being read or written.".into();
             return;
         }
         self.guard(Replace::CloseB);
     }
 
+    /// Clear modal, write-guard, and cross-view transient hooks belonging to `src` when opening or closing a file.
+    pub(crate) fn clear_doc_transients(&mut self, src: Src) {
+        if self.link_ui.on_camera.as_ref().is_some_and(|(s, ..)| *s == src) {
+            self.link_ui.on_camera = None;
+        }
+        self.copy_txn.untick_more.retain(|p| p.src != src);
+        if self.copy_txn.untick_pending.as_ref().is_some_and(|p| p.src == src) {
+            self.copy_txn.untick_pending = (!self.copy_txn.untick_more.is_empty()).then(|| self.copy_txn.untick_more.remove(0));
+        }
+        if self.review_src == src {
+            self.pending = None;
+        }
+        if self.unchecked_src == src {
+            self.show_unchecked = false;
+        }
+        if self.draft_unlock_src == src {
+            self.show_draft_unlock = false;
+        }
+        self.save_queue.retain(|s| *s != src);
+        if matches!(
+            (src, self.after_save.as_ref()),
+            (Src::A, Some(Replace::Open(_) | Replace::Read | Replace::ReadDone { .. } | Replace::CloseA))
+                | (Src::B, Some(Replace::OpenB(_) | Replace::ReadB | Replace::ReadDoneB { .. } | Replace::CloseB))
+        ) {
+            self.after_save = None;
+        }
+        if src == Src::A {
+            self.link_ui.before_write = None;
+        }
+        self.cmp_mem.from_compare = None;
+    }
+
+    /// Clear edit navigation history, drill-down sub-views, and stale row selections across file/model changes.
+    pub(crate) fn clear_nav_transients(&mut self) {
+        self.nav_back.clear();
+        self.nav_forward.clear();
+        self.sub_view = None;
+        self.inspect_opt.borrow_mut().clear();
+        *self.open_page.borrow_mut() = None;
+        *self.open_drill.borrow_mut() = None;
+        *self.open_table.borrow_mut() = None;
+        self.item_head = None;
+        self.item_no_record = None;
+        self.sub_focus = None;
+        self.item_strip = None;
+        self.main_set = 0;
+        self.cmp_mem.diff_cursor = None;
+        self.cmp_mem.cmp_head = None;
+        self.cmp_mem.cmp_kept = None;
+    }
+
     /// Close all open files now (the guard asked first).
     pub(crate) fn close_file_now(&mut self) {
         let mut names: Vec<String> = [Src::A, Src::B].into_iter().filter(|s| self.doc_for(*s).is_some()).map(|s| self.file_name_of(s)).collect();
-        if self.ftp_doc.is_some() {
+        if self.ftp.ftp_doc.is_some() {
             names.push("FTP Settings".into());
             self.close_ftp();
         }
         self.doc = None;
         self.compare = None;
         self.base = None;
+        self.cmp_mem.three_filter = ThreeFilter::All;
         self.prune_cols();
         self.undo.clear();
         self.redo.clear();
-        self.last_edit = None;
+        self.copy_txn.last_edit = None;
         self.pending = None;
-        self.on_camera = None;
-        self.untick_pending = None;
-        self.untick_more.clear();
+        self.link_ui.on_camera = None;
+        self.link_ui.before_write = None;
+        self.save_queue.clear();
+        self.after_save = None;
+        self.copy_txn.untick_pending = None;
+        self.copy_txn.untick_more.clear();
         self.show_history = false;
         self.show_unchecked = false;
         self.show_draft_unlock = false;
+        self.clear_nav_transients();
+        self.cmp_mem.from_compare = None;
         self.remember_session();
         self.status = if names.is_empty() { "Closed".into() } else { format!("Closed {}", names.join(" and ")) };
     }
@@ -1031,16 +1092,8 @@ impl App {
         let name = d.path.file_name().unwrap_or_default().to_string_lossy().to_string();
         self.doc = None;
         self.drop_history_for(Src::A);
-        if self.on_camera.as_ref().is_some_and(|(s, ..)| *s == Src::A) {
-            self.on_camera = None;
-        }
-        self.untick_more.retain(|p| p.src != Src::A);
-        if self.untick_pending.as_ref().is_some_and(|p| p.src == Src::A) {
-            self.untick_pending = (!self.untick_more.is_empty()).then(|| self.untick_more.remove(0));
-        }
-        if self.review_src == Src::A { self.pending = None; }
-        if self.unchecked_src == Src::A { self.show_unchecked = false; }
-        if self.draft_unlock_src == Src::A { self.show_draft_unlock = false; }
+        self.clear_doc_transients(Src::A);
+        self.clear_nav_transients();
         self.prune_cols();
         if self.compare.is_none() { self.show_history = false; }
         self.remember_session();
@@ -1052,16 +1105,7 @@ impl App {
         let name = d.path.file_name().unwrap_or_default().to_string_lossy().to_string();
         self.compare = None;
         self.drop_history_for(Src::B);
-        if self.on_camera.as_ref().is_some_and(|(s, ..)| *s == Src::B) {
-            self.on_camera = None;
-        }
-        self.untick_more.retain(|p| p.src != Src::B);
-        if self.untick_pending.as_ref().is_some_and(|p| p.src == Src::B) {
-            self.untick_pending = (!self.untick_more.is_empty()).then(|| self.untick_more.remove(0));
-        }
-        if self.review_src == Src::B { self.pending = None; }
-        if self.unchecked_src == Src::B { self.show_unchecked = false; }
-        if self.draft_unlock_src == Src::B { self.show_draft_unlock = false; }
+        self.clear_doc_transients(Src::B);
         self.prune_cols();
         if self.doc.is_none() { self.show_history = false; }
         self.remember_session();
@@ -1241,7 +1285,7 @@ pub(crate) mod file_menu_tests {
             .cloned().unwrap();
         let v0 = app.col_value(Col::a(0), &s).unwrap();
         let v1 = s.offered(false).into_iter().map(|(v, _)| v).find(|v| *v != v0).unwrap();
-        app.last_edit = None;
+        app.copy_txn.last_edit = None;
         assert!(app.apply(vec![Action::Set(0, s.slot(), v1)]).is_none());
         assert!(app.can_quick_save_for(Src::A));
         app.save_for(Src::A, &ctx);
@@ -1253,16 +1297,16 @@ pub(crate) mod file_menu_tests {
         app.open_compare_now(orig_b.clone()).unwrap();
         let vb0 = app.col_value(Col::b(0), &s).unwrap();
         let vb1 = s.offered(false).into_iter().map(|(v, _)| v).find(|v| *v != vb0).unwrap();
-        app.last_edit = None;
+        app.copy_txn.last_edit = None;
         assert!(app.apply(vec![Action::For(Src::B, Box::new(Action::Set(0, s.slot(), vb1)))]).is_none());
         let saved_b = dir.join("CAMSET12.DAT");
         app.save_to_for(Src::B, saved_b.clone());
         assert_eq!(app.unsaved_for(Src::B), 0);
 
         // Make A and B both dirty again; verify Review::Save in_place for Src::B writes B (not A!).
-        app.last_edit = None;
+        app.copy_txn.last_edit = None;
         assert!(app.apply(vec![Action::Set(0, s.slot(), v0)]).is_none());
-        app.last_edit = None;
+        app.copy_txn.last_edit = None;
         assert!(app.apply(vec![Action::For(Src::B, Box::new(Action::Set(0, s.slot(), vb0)))]).is_none());
         assert!(app.unsaved_for(Src::A) > 0 && app.unsaved_for(Src::B) > 0);
         app.review_src = Src::B;
@@ -1281,7 +1325,7 @@ pub(crate) mod file_menu_tests {
         assert!(app.unsaved_for(Src::A) > 0, "File A must stay dirty");
 
         // Re-dirty File B, trigger close guard (Replace::Quit), and run Save All before closing.
-        app.last_edit = None;
+        app.copy_txn.last_edit = None;
         assert!(app.apply(vec![Action::For(Src::B, Box::new(Action::Set(0, s.slot(), vb1)))]).is_none());
         app.close_ok = false;
         app.guard(Replace::Quit);
@@ -1301,11 +1345,43 @@ pub(crate) mod file_menu_tests {
         );
         let ftp_rid = ftp.records().iter().find(|r| r.elem_size == 1 && r.count >= 1).map(|r| (r.id, r.value[0])).unwrap();
         ftp.set_uint(ftp_rid.0, 0, u64::from(ftp_rid.1 ^ 1)).unwrap();
-        app.ftp_doc = Some(ftp);
+        app.ftp.ftp_doc = Some(ftp);
         assert!(app.ftp_unsaved() > 0);
         app.guard(Replace::Quit);
         assert!(!app.close_ok && matches!(app.unsaved_ask, Some(Replace::Quit)));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn lifecycle_resets_clear_stale_modals_nav_and_mode_pins() {
+        let (mut app, dir, user) = crate::test_support::sample_app("wave1_lifecycle_resets", None);
+        app.pending = Some((crate::Review::Save, vec![]));
+        app.review_src = Src::A;
+        app.cmp_mem.from_compare = Some(crate::FromCompare { view: View::All, group: Some("g".into()), item: Some("k".into()), target: 0, row: ("t".into(), "k".into()) });
+        app.nav_back.push(crate::NavEntry { view: View::All, group: Some("g".into()), item_key: Some("k".into()), item: Some("n".into()), sub_view: None, menu: None });
+        app.sub_view = Some(crate::GroupSubView::OptionPage { tab: "t".into(), group: "g".into(), owner_key: "k".into(), owner_name: "n".into(), option: "o".into() });
+        app.cols = vec![Col::with_mode(Src::A, 0, Some(99)), Col::a(1)];
+        app.fit_cols(app.n_sections());
+        assert_eq!(app.cols, vec![Col::a(0), Col::a(1)], "out-of-range mode pin must be cleared and deduped");
+
+        app.cmp_mem.compare_entry = BarKey::Tab("NonexistentTab".into());
+        app.cmp_mem.mem_bank = crate::pages::memories::MemBank::Mode("NonexistentMode".into());
+        app.cmp_mem.mem_tab_filter = Some("NonexistentTab".into());
+        let same_schema = app.schema.clone();
+        app.use_definition(same_schema);
+        assert_eq!(app.cmp_mem.compare_entry, BarKey::All);
+        assert!(matches!(app.cmp_mem.mem_bank, crate::pages::memories::MemBank::Dial));
+        assert!(app.cmp_mem.mem_tab_filter.is_none());
+
+        app.cmp_mem.three_filter = ThreeFilter::Conflicts;
+        app.close_file_now();
+        assert!(app.pending.is_none());
+        assert!(app.cmp_mem.from_compare.is_none());
+        assert!(app.nav_back.is_empty());
+        assert!(app.sub_view.is_none());
+        assert!(matches!(app.cmp_mem.three_filter, ThreeFilter::All));
+
+        crate::test_support::done(&dir, &user);
     }
 }

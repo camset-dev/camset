@@ -495,7 +495,7 @@ pub(crate) mod facts_tests {
                 if s.key == hi.key && !flat {
                     assert!(!app.folded.contains(&speeds), "the jump unfolds the heading holding the setting's row");
                 }
-                assert_eq!(app.from_compare.is_some(), from_compare, "{}: ← Back to Compare", s.name);
+                assert_eq!(app.cmp_mem.from_compare.is_some(), from_compare, "{}: ← Back to Compare", s.name);
             }
         }
         app.set_flat_list(false);
@@ -945,7 +945,7 @@ pub(crate) mod facts_tests {
         let first = keys(&app);
         app.set_menu("Movie");
         assert_eq!(keys(&app), first, "asked again with Movie's menu shown");
-        app.rows_cache.borrow_mut().clear();
+        app.caches.rows_cache.borrow_mut().clear();
         assert_eq!(keys(&app), first, "worked out afresh with Movie's menu shown");
         assert_eq!(app.matrix_rows_for("", None).iter().map(|r| r.2[0].key.clone()).collect::<Vec<_>>(), first);
         done(&dir, &user);
@@ -1043,7 +1043,7 @@ pub(crate) mod facts_tests {
         std::fs::write(&f, c.to_bytes()).unwrap();
         app.open(f);
         assert_eq!(app.opening_menu(0).as_deref(), Some("Movie"), "a file saved in Movie");
-        (app.mode, app.cols, app.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::a(1)], false);
+        (app.mode, app.cols, app.cmp_mem.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::a(1)], false);
         app.set_menu("Movie");
         let iso = setting(&app, "global:0x0334");
         let bound = app.row_record(&iso, "Movie", &Bind::Menu).key.clone();
@@ -1207,17 +1207,17 @@ pub(crate) mod facts_tests {
         // Compare: its tabs, by the keys as by the button
         let b = app.doc.as_ref().unwrap().original.clone();
         app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
-        (app.mode, app.cols, app.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false);
+        (app.mode, app.cols, app.cmp_mem.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false);
         let _ = w.run(&mut app, vec![]);
         w.key_with(&mut app, egui::Key::ArrowUp, cs);
-        let closed = app.matrix_closed.clone();
+        let closed = app.cmp_mem.matrix_closed.clone();
         assert!(!closed.is_empty(), "Compare: every tab folded");
         assert!(closed.iter().any(|(t, g)| !t.is_empty() && g.is_empty()), "Compare: tabs folded");
         assert!(closed.iter().any(|(t, g)| !t.is_empty() && !g.is_empty()), "Compare: sub-groups folded too");
         w.key_with(&mut app, egui::Key::ArrowDown, cs);
-        assert!(app.matrix_closed.is_empty());
+        assert!(app.cmp_mem.matrix_closed.is_empty());
         w.click(&mut app, Role::Button, "Collapse all");
-        assert_eq!(app.matrix_closed, closed, "the button leaves what the keys leave");
+        assert_eq!(app.cmp_mem.matrix_closed, closed, "the button leaves what the keys leave");
         done(&dir, &user);
     }
 
@@ -1232,15 +1232,15 @@ pub(crate) mod facts_tests {
         app.view = View::Memories;
         let groups: std::collections::HashSet<String> = app.matrix_rows_shared("", None).iter().filter(|r| r.2[0].in_sets).map(|(t, g, _)| format!("{t} > {g}")).collect();
         let _ = w.run(&mut app, vec![]);
-        assert!(app.mem_closed.is_empty() && groups.len() > 1, "all open to start with");
+        assert!(app.cmp_mem.mem_closed.is_empty() && groups.len() > 1, "all open to start with");
         w.key_with(&mut app, egui::Key::ArrowUp, cs);
-        assert_eq!(app.mem_closed, groups, "Collapse all by the keys");
+        assert_eq!(app.cmp_mem.mem_closed, groups, "Collapse all by the keys");
         w.key_with(&mut app, egui::Key::ArrowDown, cs);
-        assert!(app.mem_closed.is_empty(), "Expand all by the keys");
+        assert!(app.cmp_mem.mem_closed.is_empty(), "Expand all by the keys");
         w.click(&mut app, Role::Button, "Collapse all");
-        assert_eq!(app.mem_closed, groups, "the button leaves what the keys leave");
+        assert_eq!(app.cmp_mem.mem_closed, groups, "the button leaves what the keys leave");
         w.click(&mut app, Role::Button, "Expand all");
-        assert!(app.mem_closed.is_empty());
+        assert!(app.cmp_mem.mem_closed.is_empty());
         // one heading, the first drawn: by a click, then by Space with the focus on it
         let _ = w.run(&mut app, vec![]);
         let said = w.run(&mut app, vec![]);
@@ -1249,14 +1249,14 @@ pub(crate) mod facts_tests {
         let click = egui::accesskit::ActionRequest { action: egui::accesskit::Action::Click, target: id, data: None };
         let _ = w.run(&mut app, vec![egui::Event::AccessKitActionRequest(click)]);
         let _ = w.run(&mut app, vec![]);
-        assert!(app.mem_closed.contains(&first) && app.mem_closed.len() == 1, "a click folds that group alone");
+        assert!(app.cmp_mem.mem_closed.contains(&first) && app.cmp_mem.mem_closed.len() == 1, "a click folds that group alone");
         let _ = w.run(&mut app, vec![]);
         let said = w.run(&mut app, vec![]);
         let (id, ..) = *said.iter().find(|(_, r, l)| *r == Role::Label && *l == format!("⏵ {first}")).expect("the heading, folded");
         let focus = egui::accesskit::ActionRequest { action: egui::accesskit::Action::Focus, target: id, data: None };
         let _ = w.run(&mut app, vec![egui::Event::AccessKitActionRequest(focus)]);
         w.key(&mut app, egui::Key::Space);
-        assert!(app.mem_closed.is_empty(), "Space with the focus on it shows it again");
+        assert!(app.cmp_mem.mem_closed.is_empty(), "Space with the focus on it shows it again");
         done(&dir, &user);
     }
 
@@ -1391,13 +1391,13 @@ pub(crate) mod facts_tests {
         let settle = |w: &mut Win, app: &mut App| for _ in 0..3 { let _ = w.run(app, vec![]); };
         settle(&mut w, &mut app);
         w.key_with(&mut app, egui::Key::ArrowUp, cs);
-        assert!(app.mem_closed.contains(&g), "every group folded");
+        assert!(app.cmp_mem.mem_closed.contains(&g), "every group folded");
         app.search = s.name.clone();
         settle(&mut w, &mut app);
-        assert!(!app.mem_closed.contains(&g), "the search opened its hit's group");
-        app.mem_closed.insert(g.clone());
+        assert!(!app.cmp_mem.mem_closed.contains(&g), "the search opened its hit's group");
+        app.cmp_mem.mem_closed.insert(g.clone());
         settle(&mut w, &mut app);
-        assert!(app.mem_closed.contains(&g), "folded during the same search, it stays folded");
+        assert!(app.cmp_mem.mem_closed.contains(&g), "folded during the same search, it stays folded");
         // the row's arrow focused, then every group folded by the keys: the heading has the focus
         w.key_with(&mut app, egui::Key::ArrowDown, cs);
         let back = App::arrow_words(&app.col_name(Col::a(1)), &app.col_name(Col::a(0)));
@@ -1589,18 +1589,18 @@ pub(crate) mod facts_tests {
         // Compare: from its Menu and from a control with the focus
         let b = app.doc.as_ref().unwrap().original.clone();
         app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
-        (app.mode, app.cols, app.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false);
+        (app.mode, app.cols, app.cmp_mem.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false);
         let _ = w.run(&mut app, vec![]);
         for pane in [Focus::Tabs, Focus::Items] {
             app.focus = pane;
             w.key_with(&mut app, egui::Key::ArrowUp, cs);
-            assert!(!app.matrix_closed.is_empty(), "Compare, {pane:?}: Collapse all");
+            assert!(!app.cmp_mem.matrix_closed.is_empty(), "Compare, {pane:?}: Collapse all");
             w.key_with(&mut app, egui::Key::ArrowDown, cs);
-            assert!(app.matrix_closed.is_empty(), "Compare, {pane:?}: Expand all");
+            assert!(app.cmp_mem.matrix_closed.is_empty(), "Compare, {pane:?}: Expand all");
         }
         tab_to_control(&mut w, &mut app);
         w.key_with(&mut app, egui::Key::ArrowUp, cs);
-        assert!(!app.matrix_closed.is_empty(), "Compare, a control focused: Collapse all");
+        assert!(!app.cmp_mem.matrix_closed.is_empty(), "Compare, a control focused: Collapse all");
         done(&dir, &user);
     }
 
@@ -2205,12 +2205,12 @@ mod tests {
         assert_eq!(fx3.menu_sets(Some("S&Q")), vec![0, 1, 2, 3]);
         let _ = std::fs::remove_dir_all(&user);
 
-        let user = scratch("m5_no_main_user");
+        let user = scratch("m5_main_tiles_user");
         let mut m5 = app_with(&user);
         m5.open_sample_by_camera_now("ILCE-7M5", "2.00");
-        assert!(!m5.has_main_page());
-        assert!(!m5.bar_keys(false, 0, None, "", false).contains(&BarKey::Main));
-        assert_eq!(m5.shown_view(View::Main), View::Tab("Shooting".into()));
+        assert!(m5.has_main_page());
+        assert!(m5.bar_keys(false, 0, None, "", false).contains(&BarKey::Main));
+        assert_eq!(m5.shown_view(View::Main), View::Main);
         let _ = std::fs::remove_dir_all(&user);
     }
 

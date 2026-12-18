@@ -16,6 +16,8 @@ pub(crate) const SCRIPTS: &[(&str, &str)] = &[
     ("/js/api.js", include_str!("../../web/js/api.js")),
     ("/js/frame.js", include_str!("../../web/js/frame.js")),
     ("/js/menu.js", include_str!("../../web/js/menu.js")),
+    ("/js/detail.js", include_str!("../../web/js/detail.js")),
+    ("/js/panels.js", include_str!("../../web/js/panels.js")),
     ("/js/pages.js", include_str!("../../web/js/pages.js")),
     ("/js/compare.js", include_str!("../../web/js/compare.js")),
     ("/js/windows.js", include_str!("../../web/js/windows.js")),

@@ -103,7 +103,7 @@ impl App {
 
     /// Keep a new status message in the log (the last `STATUS_LOG`), and show it as a toast when it matters.
     pub(crate) fn log_status(&mut self) {
-        let quiet_toast = std::mem::take(&mut self.suppress_toast_once);
+        let quiet_toast = std::mem::take(&mut self.link_ui.suppress_toast_once);
         if self.status == self.status_seen { return; }
         self.status_seen = self.status.clone();
         self.status_tone = classify_status(&self.status);
@@ -118,7 +118,7 @@ impl App {
     /// Clickable bottom-bar camera link pill following WCAG 1.4.1 (symbol + short text + semantic color).
     pub(crate) fn camera_status_pill(&mut self, ui: &mut egui::Ui) {
         let has_helper = self.have_helper();
-        if !has_helper && matches!(self.link_state, LinkState::Untried) && self.last_camera_report.is_none() {
+        if !has_helper && matches!(self.link_ui.link_state, LinkState::Untried) && self.link_ui.last_camera_report.is_none() {
             return;
         }
         let v = ui.visuals();
@@ -127,9 +127,9 @@ impl App {
             "usb" => "USB",
             _ => "Camera",
         };
-        let has_warn = matches!(self.link_state, LinkState::Up { .. })
-            && self.last_camera_report.as_ref().is_some_and(|r| !r.ok);
-        let (color, label, state_desc) = if let Some(job) = &self.camera_job {
+        let has_warn = matches!(self.link_ui.link_state, LinkState::Up { .. })
+            && self.link_ui.last_camera_report.as_ref().is_some_and(|r| !r.ok);
+        let (color, label, state_desc) = if let Some(job) = &self.link_ui.camera_job {
             let active = match job.kind {
                 JobKind::Read => "Reading…",
                 JobKind::BeforeWrite => "Reading before write…",
@@ -141,13 +141,13 @@ impl App {
             };
             (tone::caution(v), format!("{link_word} · {active}"), active.to_string())
         } else if has_warn {
-            let at = match &self.link_state {
+            let at = match &self.link_ui.link_state {
                 LinkState::Up { at } => format!("The camera answered at {} with warnings", self.stamp_words(at)),
                 _ => "Connected with warnings".into(),
             };
             (tone::caution(v), format!("▲ {link_word} · warning"), at)
         } else {
-            match &self.link_state {
+            match &self.link_ui.link_state {
                 LinkState::Up { at } => (
                     tone::ok(v),
                     format!("● {link_word} · {}", when_words(at)),
@@ -168,11 +168,11 @@ impl App {
         let cam_line = self.prefs.current_camera().map(|i| &self.prefs.cameras[i])
             .and_then(|k| camera_words(&k.name, Some(&self.defs.model_words(&k.model))))
             .unwrap_or_default();
-        let report_line = self.last_camera_report.as_ref().map(|r| {
+        let report_line = self.link_ui.last_camera_report.as_ref().map(|r| {
             let detail = r.lines.first().map(|(l, _)| l.as_str()).unwrap_or("");
             if detail.is_empty() { r.title.clone() } else { format!("{}\n{detail}", r.title) }
         });
-        let action_hint = if self.last_camera_report.is_some() {
+        let action_hint = if self.link_ui.last_camera_report.is_some() {
             "Click to open the last Camera link report (details / retry)"
         } else {
             "Click to open Connect to the camera"
@@ -184,8 +184,8 @@ impl App {
         tip_parts.push(action_hint.to_string());
         let hover = tip_parts.join("\n");
 
-        let busy = self.camera_job.is_some();
-        let stroke_col = if matches!(self.link_state, LinkState::Untried) && !busy {
+        let busy = self.link_ui.camera_job.is_some();
+        let stroke_col = if matches!(self.link_ui.link_state, LinkState::Untried) && !busy {
             tone::palette_of(v).sep
         } else {
             color
@@ -318,7 +318,7 @@ pub(crate) mod status_log_tests {
         assert_eq!(classify_status("Opened CAMSET01.DAT"), StatusTone::Neutral);
 
         let mut app = App::new(vec![], Prefs::default());
-        app.suppress_toast_once = true;
+        app.link_ui.suppress_toast_once = true;
         app.status = "Camera: nothing read: No camera found — click camera status for details".into();
         app.log_status();
         assert!(app.toast.is_none(), "quiet link suppresses warning toast while keeping status_log");

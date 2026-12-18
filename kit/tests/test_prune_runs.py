@@ -154,3 +154,90 @@ def test_cli_preserves_multiple_camera_flags_across_camkit_import(tmp_path):
     assert r.returncode != 0
     assert "missing runs folder:" in r.stderr and "ILCE-7M5_fw2.00" in r.stderr
 
+
+def test_prune_runs_tables_transit_stale_viewer_and_hardlink_dedup(tmp_path):
+    """Unreferenced transit PNGs from tables.json/options.jsonl/rows.jsonl prune, stale _viewer/frames cleans up, and identical PNGs hardlink."""
+    cam = "ILCE-1M2_fw4.00"
+    def_path = definitions.path(cam)
+    run_root = tmp_path / "runs" / cam
+    priv = tmp_path / "private"
+    data = tmp_path / "data" / cam
+    data.mkdir(parents=True)
+
+    run_a = run_root / "kit2_tables"
+    run_b = run_root / "kit2_crawl"
+    viewer = run_root / "_viewer"
+
+    def png_color(path: Path, rgb: tuple[int, int, int]) -> Path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (6, 6), rgb).save(path)
+        return path
+
+    # Unreferenced transit PNGs named only in tables.json / options.jsonl / rows.jsonl.
+    p_table = png_color(run_a / "shots" / "t001.png", (1, 2, 3))
+    p_opt = png_color(run_b / "shots" / "o001.png", (4, 5, 6))
+    p_row = png_color(run_b / "shots" / "r001.png", (7, 8, 9))
+    (run_a / "tables.json").write_text(json.dumps({"Drive Mode": {"frame": "t001.png"}}), encoding="utf-8")
+    _jsonl(run_b / "options.jsonl", [{"frame": "o001.png", "label": "Single"}])
+    _jsonl(run_b / "rows.jsonl", [{"frame": "r001.png", "label": "Drive Mode"}])
+
+    # Kept PNGs across runs: two identical RGB bytes and one distinct RGB byte.
+    k_same_1 = png_color(run_a / "shots" / "k_same_1.png", (50, 60, 70))
+    k_same_2 = png_color(run_b / "shots" / "k_same_2.png", (50, 60, 70))
+    k_diff = png_color(run_b / "shots" / "k_diff.png", (80, 90, 100))
+    _jsonl(run_a / "proofs.jsonl", [
+        {"path": ["Drive Mode"], "label": "Single", "row_frame": "k_same_1.png",
+         "changes": [{"key": "global:0x02b5", "before": 0, "after": 1}]},
+        {"path": ["Drive Mode"], "label": "Cont", "chosen_frame": "kit2_crawl/k_same_2.png",
+         "row_frame": "kit2_crawl/k_diff.png",
+         "changes": [{"key": "global:0x02b5", "before": 1, "after": 2}]},
+    ])
+
+    # Stale unpacked _viewer/frames copy.
+    viewer.mkdir(parents=True)
+    (viewer / "index.html").write_text("<html><body>../kit2_tables/shots/k_same_1.png</body></html>", encoding="utf-8")
+    stale = viewer / "frames" / "kit2_tables" / "shots" / "old.jpg"
+    stale.parent.mkdir(parents=True)
+    stale.write_bytes(b"oldjpg")
+
+    applied = prune_runs.prune_camera(
+        cam, run_root, apply=True, private_root=priv, data_root=data, def_path=def_path, tests_root=tmp_path / "tests",
+    )
+    assert applied["prune_count"] == 3
+    assert applied["stale_viewer_count"] == 1
+    assert applied["dedup_count"] == 1
+    assert not p_table.exists() and not p_opt.exists() and not p_row.exists()
+    assert not (viewer / "frames").exists()
+    assert os.stat(k_same_1).st_ino == os.stat(k_same_2).st_ino
+    assert os.stat(k_diff).st_ino != os.stat(k_same_1).st_ino
+
+    # Packed viewer referencing "frames/" keeps its _viewer/frames directory intact.
+    stale_kept = viewer / "frames" / "kit2_tables" / "shots" / "old.jpg"
+    stale_kept.parent.mkdir(parents=True)
+    stale_kept.write_bytes(b"keepjpg")
+    (viewer / "index.html").write_text('<html><body>"frames/kit2_tables/shots/old.jpg"</body></html>', encoding="utf-8")
+    stale_c, _ = prune_runs.clean_stale_viewer_pack(run_root, apply=True)
+    assert stale_c == 0 and stale_kept.is_file()
+
+
+def test_prune_runs_protects_read_by_the_kit(tmp_path):
+    """Runs named in `conftest.READ_BY_THE_KIT` keep all `.png` frames even when unreferenced by logs."""
+    cam = "ILCE-1M2_fw4.00"
+    def_path = definitions.path(cam)
+    run_root = tmp_path / "runs" / cam
+    tests_dir = tmp_path / "tests"
+    tests_dir.mkdir(parents=True)
+    (tests_dir / "conftest.py").write_text('READ_BY_THE_KIT = ("fn_run1",)\n', encoding="utf-8")
+    protected_png = run_root / "fn_run1" / "shots" / "unreferenced_keep.png"
+    protected_png.parent.mkdir(parents=True)
+    Image.new("RGB", (6, 6), (11, 22, 33)).save(protected_png)
+    other_png = run_root / "scratch_run" / "shots" / "unreferenced_drop.png"
+    other_png.parent.mkdir(parents=True)
+    Image.new("RGB", (6, 6), (44, 55, 66)).save(other_png)
+    res = prune_runs.prune_camera(
+        cam, run_root, apply=True, private_root=tmp_path / "priv", data_root=tmp_path / "data",
+        def_path=def_path, tests_root=tests_dir,
+    )
+    assert res["kept_count"] == 1 and res["prune_count"] == 1
+    assert protected_png.is_file() and not other_png.exists()
+

@@ -35,11 +35,13 @@ the public file is in place: a write cut short is exactly one whose marker is st
 naming kit/definition_update.py --finish-write (cut_short), which writes the public file the marker names, projected from
 the evidence, only when its hash matches (finish_write).
 """
+import copy
 import hashlib
 import json
 import os
 import re
 import sys
+from collections import OrderedDict
 from pathlib import Path
 
 from . import ROOT, atomic, paths
@@ -98,14 +100,33 @@ def evidence_path(p) -> Path:
     return p.with_name(p.stem + ".evidence.json")
 
 
+_JSON_CACHE: "OrderedDict[tuple[str, int, int], dict]" = OrderedDict()
+_JSON_CACHE_MAX = 64
+
+
+def _read_json_cached(p: Path) -> dict:
+    resolved = str(p.resolve())
+    st = p.stat()
+    key = (resolved, st.st_mtime_ns, st.st_size)
+    hit = _JSON_CACHE.get(key)
+    if hit is not None:
+        _JSON_CACHE.move_to_end(key)
+        return copy.deepcopy(hit)
+    data = json.loads(p.read_text(encoding="utf-8"))
+    _JSON_CACHE[key] = data
+    if len(_JSON_CACHE) > _JSON_CACHE_MAX:
+        _JSON_CACHE.popitem(last=False)
+    return copy.deepcopy(data)
+
+
 def load(where, evidence: bool = True) -> dict:
     """A definition by its camera's key or its path, whole: the public file with its private evidence put back
     (merge), when the evidence file is there. evidence=False: the public file alone (load_public)."""
     p = _where(where)
-    doc = json.loads(p.read_text(encoding="utf-8"))
+    doc = _read_json_cached(p)
     ev = evidence_path(p)
     if evidence and ev.exists():
-        doc = merge(doc, json.loads(ev.read_text(encoding="utf-8")), ev)
+        doc = merge(doc, _read_json_cached(ev), ev)
     return doc
 
 

@@ -103,8 +103,14 @@ pub(crate) fn discovered_grid(ui: &mut egui::Ui, id: &str, found: &[Discovered],
                                 out.name_done |= r.lost_focus();
                             });
                             tr.col(|ui| {
-                                let serial = if d.serial().is_empty() { k.map(|i| cams[i].serial.clone()).unwrap_or_default() } else { d.serial().to_string() };
-                                id_cell(ui, &serial, &serial_why(d, expert));
+                                let known_ser = k.map(|i| cams[i].serial.as_str()).unwrap_or("");
+                                let serial = preferred_serial(known_ser, d.serial());
+                                if !serial.is_empty() && expert && !d.serial().is_empty() && d.serial() != serial {
+                                    ui.add(egui::Label::new(RichText::new(&serial).monospace().small()).truncate())
+                                        .on_hover_text(format!("Body serial number (USB search id: {})", d.serial()));
+                                } else {
+                                    id_cell(ui, &serial, &serial_why(d, expert));
+                                }
                             });
                             tr.col(|ui| {
                                 let mac = Some(norm_mac(&d.mac)).filter(|m| !m.is_empty()).or_else(|| k.map(|i| norm_mac(&cams[i].mac))).unwrap_or_default();
@@ -168,7 +174,7 @@ impl App {
         let link = self.prefs.link.clone();
         let probe_pref = self.prefs.probe_path.clone();
         let macs = self.prefs.active_macs();
-        if let Some(ref c) = *self.link_fs_cache.borrow() {
+        if let Some(ref c) = *self.caches.link_fs_cache.borrow() {
             if c.checked_at.elapsed() < std::time::Duration::from_secs(2)
                 && c.link == link
                 && c.probe_pref == probe_pref
@@ -191,7 +197,7 @@ impl App {
             probe_path,
             probe_outdated,
         };
-        *self.link_fs_cache.borrow_mut() = Some(snap.clone());
+        *self.caches.link_fs_cache.borrow_mut() = Some(snap.clone());
         snap
     }
 
@@ -231,10 +237,10 @@ impl App {
     /// mode a failed search's words are its whole output, shown under Details from the camera link
     /// (`discover_text_ui`), and not twice.
     fn discover_detail_ui(&self, ui: &mut egui::Ui) {
-        if self.discover_detail.is_empty() { return; }
+        if self.link_ui.discover_detail.is_empty() { return; }
         if self.expert_tech_details() {
-            if self.discover_detail != self.discover_text {
-                ui.add(egui::Label::new(RichText::new(&self.discover_detail).monospace().small().color(tone::weak(ui.visuals()))).wrap());
+            if self.link_ui.discover_detail != self.link_ui.discover_text {
+                ui.add(egui::Label::new(RichText::new(&self.link_ui.discover_detail).monospace().small().color(tone::weak(ui.visuals()))).wrap());
             }
         } else {
             ui.label(RichText::new(EXPERT_LINK_NOTE).small().color(tone::weak(ui.visuals())));
@@ -244,10 +250,10 @@ impl App {
     /// The helper's whole output from the last search, every row it sent included (the raw `id_hex` the serial
     /// number is read from): in Expert mode only, folded under the found table.
     fn discover_text_ui(&self, ui: &mut egui::Ui) {
-        if !self.expert_tech_details() || self.discover_text.is_empty() { return; }
+        if !self.expert_tech_details() || self.link_ui.discover_text.is_empty() { return; }
         egui::CollapsingHeader::new("Details from the camera link").id_salt("discover_text").show(ui, |ui| {
             egui::ScrollArea::vertical().id_salt("discover_text_scroll").max_height(240.0).show(ui, |ui| {
-                ui.add(egui::Label::new(RichText::new(&self.discover_text).monospace().small().color(tone::weak(ui.visuals()))).wrap());
+                ui.add(egui::Label::new(RichText::new(&self.link_ui.discover_text).monospace().small().color(tone::weak(ui.visuals()))).wrap());
             });
         });
     }
@@ -255,10 +261,10 @@ impl App {
     /// The setup steps follow `steps_open` when its value changes (a camera found or known folds them, none left opens
     /// them); otherwise they stay as they are.
     pub(crate) fn follow_steps_rule(&mut self) {
-        let rule = steps_open(self.prefs.cameras.len(), self.discovered.len());
-        if rule != self.steps_rule {
-            self.steps_rule = rule;
-            self.steps_shown = rule;
+        let rule = steps_open(self.prefs.cameras.len(), self.link_ui.discovered.len());
+        if rule != self.link_ui.steps_rule {
+            self.link_ui.steps_rule = rule;
+            self.link_ui.steps_shown = rule;
         }
     }
 
@@ -266,9 +272,9 @@ impl App {
     /// box to tick.
     fn setup_steps_ui(&mut self, ui: &mut egui::Ui) {
         let (steps, note) = self.setup_steps();
-        if self.connect_checks.len() < steps.len() { self.connect_checks.resize(steps.len(), false); }
+        if self.link_ui.connect_checks.len() < steps.len() { self.link_ui.connect_checks.resize(steps.len(), false); }
         for (i, step) in steps.iter().enumerate() {
-            ui.checkbox(&mut self.connect_checks[i], step.as_str());
+            ui.checkbox(&mut self.link_ui.connect_checks[i], step.as_str());
         }
         if let Some(n) = note.filter(|n| !n.is_empty()) {
             ui.label(RichText::new(n).small().color(tone::weak(ui.visuals())));
@@ -302,7 +308,7 @@ impl App {
     /// what they did with `camera_cards_done`.
     pub(crate) fn camera_cards(&mut self, ui: &mut egui::Ui) -> CameraCardsOutcome {
         let mut out = CameraCardsOutcome::default();
-        let busy = self.camera_job.is_some();
+        let busy = self.link_ui.camera_job.is_some();
         if !self.have_helper() {
             Self::settings_card(ui, "First: the camera link program", |ui| self.helper_howto_ui(ui));
         }
@@ -314,9 +320,9 @@ impl App {
                 if ui.radio_value(&mut net, false, "USB cable").clicked() { out.changed = true; }
                 if ui.radio_value(&mut net, true, "Network (wired LAN or Wi-Fi)").clicked() { out.changed = true; }
                 if net != was {
-                    self.connect_checks.clear();
-                    self.net_health = None;
-                    self.before_write = None;
+                    self.link_ui.connect_checks.clear();
+                    self.link_ui.net_health = None;
+                    self.link_ui.before_write = None;
                 }
                 self.prefs.link = if net { "network".into() } else { "usb".into() };
             });
@@ -327,7 +333,7 @@ impl App {
                 }
                 if self.prefs.link == "network" {
                     let ip = self.prefs.camera_ip.trim();
-                    let checking = self.net_check.is_some();
+                    let checking = self.link_ui.net_check.is_some();
                     if ui.add_enabled(!checking && !ip.is_empty(), egui::Button::new("Check Wi-Fi / LAN"))
                         .on_disabled_hover_text(if ip.is_empty() { "Enter the camera IP address below first" } else { "Checking the camera's Wi-Fi / LAN link…" })
                         .on_hover_text("Check Wi-Fi/LAN latency, packet loss, and whether the camera remote control port answers (without changing any setting)").clicked()
@@ -340,7 +346,7 @@ impl App {
             });
             if self.prefs.link == "network" {
                 let ip = self.prefs.camera_ip.trim();
-                if let Some(h) = self.net_health.as_ref().filter(|h| h.ip == ip) {
+                if let Some(h) = self.link_ui.net_health.as_ref().filter(|h| h.ip == ip) {
                     let c = match h.grade {
                         NetGrade::Good => tone::ok(ui.visuals()),
                         NetGrade::Weak | NetGrade::ServiceDown => tone::caution(ui.visuals()),
@@ -358,18 +364,18 @@ impl App {
                         });
                 }
             }
-            if !self.discover_msg.is_empty() {
-                ui.add(egui::Label::new(RichText::new(&self.discover_msg).small().color(tone::weak(ui.visuals()))).wrap());
+            if !self.link_ui.discover_msg.is_empty() {
+                ui.add(egui::Label::new(RichText::new(&self.link_ui.discover_msg).small().color(tone::weak(ui.visuals()))).wrap());
             }
             self.discover_detail_ui(ui);
-            if !self.discovered.is_empty() {
+            if !self.link_ui.discovered.is_empty() {
                 ui.add_space(4.0);
                 let expert_tech = self.expert_tech_details();
-                let g = discovered_grid(ui, "discovered", &self.discovered, &mut self.prefs.cameras, expert_tech);
+                let g = discovered_grid(ui, "discovered", &self.link_ui.discovered, &mut self.prefs.cameras, expert_tech);
                 out.changed |= g.renamed;
                 out.names_done |= g.name_done;
                 out.picked = g.pick;
-                let matched = self.discovered.iter().any(|d| self.active_matches_discovered(d));
+                let matched = self.link_ui.discovered.iter().any(|d| self.active_matches_discovered(d));
                 let color = if matched { tone::ok(ui.visuals()) } else { tone::caution(ui.visuals()) };
                 ui.label(RichText::new(self.found_line()).color(color));
             }
@@ -377,9 +383,9 @@ impl App {
         });
 
         self.follow_steps_rule();
-        let mut shown = self.steps_shown;
+        let mut shown = self.link_ui.steps_shown;
         Self::settings_card_folding(ui, "Set the camera up like this", &mut shown, |ui| self.setup_steps_ui(ui));
-        self.steps_shown = shown;
+        self.link_ui.steps_shown = shown;
 
         Self::settings_card(ui, "Known cameras", |ui| {
             if self.prefs.cameras.is_empty() {
@@ -450,8 +456,8 @@ impl App {
                     ui.label("Camera IP address:");
                     if named(ui.add(egui::TextEdit::singleline(&mut self.prefs.camera_ip).hint_text(RichText::new("192.168.1.50").color(tone::weak(ui.visuals()))).desired_width(160.0)), "Camera IP address").changed() {
                         self.prefs.address_typed();
-                        self.net_health = None;
-                        self.before_write = None;
+                        self.link_ui.net_health = None;
+                        self.link_ui.before_write = None;
                         out.changed = true;
                     }
                     if let Some(h) = self.schema.camera.text.address_hint.as_deref().filter(|h| !h.is_empty()) {
@@ -461,9 +467,9 @@ impl App {
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     ui.label("Camera login:").on_hover_text("The user name and password set on the camera (Access Authen. Settings)");
-                    named(ui.add(egui::TextEdit::singleline(&mut self.net_user).hint_text(RichText::new("user").color(tone::weak(ui.visuals()))).desired_width(110.0)), "Camera user name");
-                    named(ui.add(egui::TextEdit::singleline(&mut self.net_pass).password(true).hint_text(RichText::new("password").color(tone::weak(ui.visuals()))).desired_width(130.0)), "Camera password");
-                    if ui.add_enabled(!self.net_user.trim().is_empty() && !self.net_pass.is_empty(), egui::Button::new("Save")).clicked() {
+                    named(ui.add(egui::TextEdit::singleline(&mut self.link_ui.net_user).hint_text(RichText::new("user").color(tone::weak(ui.visuals()))).desired_width(110.0)), "Camera user name");
+                    named(ui.add(egui::TextEdit::singleline(&mut self.link_ui.net_pass).password(true).hint_text(RichText::new("password").color(tone::weak(ui.visuals()))).desired_width(130.0)), "Camera password");
+                    if ui.add_enabled(!self.link_ui.net_user.trim().is_empty() && !self.link_ui.net_pass.is_empty(), egui::Button::new("Save")).clicked() {
                         out.save_creds = true;
                     }
                 });
@@ -502,8 +508,8 @@ impl App {
                     }
                     if self.prefs.probe_path.is_some() && ui.button("Find it by itself").on_hover_text("Forget the program chosen and look in the app folder, managed setup folder, and kit").clicked() {
                         self.prefs.probe_path = None;
-                        self.helper_seen.set(None);
-                        *self.link_fs_cache.borrow_mut() = None;
+                        self.caches.helper_seen.set(None);
+                        *self.caches.link_fs_cache.borrow_mut() = None;
                         out.changed = true;
                     }
                 });
@@ -529,11 +535,11 @@ impl App {
     /// Connect to the camera: the camera cards, the same as in Settings > Camera, and a button that connects and
     /// reads.
     pub(crate) fn connect_window(&mut self, ctx: &egui::Context) {
-        if !self.show_connect { return; }
+        if !self.link_ui.show_connect { return; }
         let mut open = true;
         let mut read = false;
         let mut cards = CameraCardsOutcome::default();
-        let busy = self.camera_job.is_some();
+        let busy = self.link_ui.camera_job.is_some();
         egui::Window::new("Connect to the camera").open(&mut open).resizable(true).default_width(860.0).min_width(660.0).show(ctx, |ui| {
             egui::ScrollArea::vertical().max_height(520.0).auto_shrink([false, true]).show(ui, |ui| {
                 cards = self.camera_cards(ui);
@@ -547,10 +553,10 @@ impl App {
             });
         });
         self.camera_cards_done(cards);
-        if read { self.show_connect = false; self.start_camera_job(None); }
+        if read { self.link_ui.show_connect = false; self.start_camera_job(None); }
         if !open {
-            self.show_connect = false;
-            camset_editor::ftpset::wipe_string(&mut self.net_pass);
+            self.link_ui.show_connect = false;
+            camset_editor::ftpset::wipe_string(&mut self.link_ui.net_pass);
         }
     }
 }

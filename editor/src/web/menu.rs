@@ -218,8 +218,17 @@ impl App {
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn web_normal_group(&self, target: usize, menu: Option<&str>, name: &str, mut rows: Vec<Vec<Setting>>, tab: &str, camera: bool, with_layout: bool) -> Value {
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct NormalGroupOpts {
+    pub(super) camera: bool,
+    pub(super) with_layout: bool,
+}
+
+impl App {
+    pub(super) fn web_normal_group(&self, target: usize, menu: Option<&str>, name: &str, mut rows: Vec<Vec<Setting>>, tab: &str, opts: NormalGroupOpts) -> Value {
+        let NormalGroupOpts { camera, with_layout } = opts;
         let group_fams = if camera && with_layout { self.group_families(&rows) } else { Vec::new() };
         let fam_summaries: Vec<Value> = group_fams.iter().map(|(title, pp)| {
             let edited = pp.iter().filter(|s| self.changed_in(target, s)).count();
@@ -320,7 +329,7 @@ impl App {
                     self.web_family(target, menu, &name, &pp)
                 } else {
                     let grp_tab = rows.first().map(|r| self.layout_tab(&r[0]).to_string()).unwrap_or_else(|| tab.to_string());
-                    self.web_normal_group(target, menu, &name, rows, &grp_tab, camera, true)
+                    self.web_normal_group(target, menu, &name, rows, &grp_tab, NormalGroupOpts { camera, with_layout: true })
                 };
                 g["menu_tab"] = json!(tab);
                 g["tab_color"] = json!(css_color(tab_color(&self.schema.camera, tab)));
@@ -540,7 +549,7 @@ impl App {
         }
         let groups: Vec<Value> = groups.into_iter().map(|((_, _, name), rows)| {
             let tab = tab_of.get(&name).cloned().unwrap_or_default();
-            self.web_normal_group(target, None, &name, rows, &tab, camera, q.is_empty())
+            self.web_normal_group(target, None, &name, rows, &tab, NormalGroupOpts { camera, with_layout: q.is_empty() })
         }).collect();
         let groups: Vec<Value> = families.into_iter().chain(groups).collect();
         // "places": the definition says where its settings sit on the camera, so the page offers the layout switch
@@ -720,10 +729,15 @@ impl App {
             "changed": row_changed,
             "label": label_str, "original": orig_str,
         });
-        // in a camera's menu, the row is titled as the camera draws it: the setting's own name, for its details
+        // in a camera's menu, the row is titled as the camera draws it: the setting's own name, for its details;
+        // flat lists show parent submenu context + humanized name when different (`flat_name`).
         let full = self.full_name(s);
         if full != s.name {
             row["full_name"] = json!(full);
+        }
+        let flat = Self::flat_setting_name(menu_rows::camera_group(s), s);
+        if flat != s.name {
+            row["flat_name"] = json!(flat);
         }
         // what puts it back where the camera keeps it, where the plain Revert changes nothing, in the window's words
         // (`put_back_choice`) and with its hover (`put_back_hover`), for the page's button ("restore")
@@ -1382,7 +1396,7 @@ impl App {
             // definition's own setting (`def_of`): a menu's row is the setting as that menu lays it out, which no record
             // of the definition is a twin of
             message = self.twins_left(self.def_of(s), v, target);
-            if let Some(m) = &self.limits_moved.1 {
+            if let Some(m) = &self.copy_txn.limits_moved.1 {
                 message = Some(message.map_or_else(|| m.clone(), |t| format!("{t} {m}")));
             }
         }
@@ -1425,7 +1439,7 @@ impl App {
             }
         }
         // every limit moved to keep two in order (`limit_moves`), with its copies
-        for &(si, i) in &self.limits_moved.0 {
+        for &(si, i) in &self.copy_txn.limits_moved.0 {
             let m = &self.schema.settings[i];
             for k in std::iter::once(&m.key).chain(&m.copies) {
                 if si == target && !keys.contains(k) && !linked.iter().any(|l| &l.key == k) {
@@ -1496,9 +1510,9 @@ impl App {
             UntickPlan::Resolved { acts, ask, like_camera } => self.apply_untick(acts, &ask, like_camera),
         };
         if let Some(why) = made {
-            self.rows_copied.take();
-            self.rows_set.take();
-            self.copy_skipped.take();
+            self.copy_txn.rows_copied.take();
+            self.copy_txn.rows_set.take();
+            self.copy_txn.copy_skipped.take();
             return Err(Err(why));
         }
         Ok(())
@@ -1512,9 +1526,9 @@ impl App {
         let plan = match self.web_untick_plan(acts, body, None) {
             Ok(p) => p,
             Err(e) => {
-                self.rows_copied.take();
-                self.rows_set.take();
-                self.copy_skipped.take();
+                self.copy_txn.rows_copied.take();
+                self.copy_txn.rows_set.take();
+                self.copy_txn.copy_skipped.take();
                 return Err(e);
             }
         };

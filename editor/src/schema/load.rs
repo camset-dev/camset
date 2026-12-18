@@ -55,6 +55,10 @@ pub struct Schema {
     pub overrides: bool,
     #[serde(skip)]
     pub overridden: bool,
+    #[serde(skip)]
+    pub proved_count: usize,
+    #[serde(skip)]
+    pub unverified_count: usize,
 }
 
 /// The definition layout this editor reads. A definition of a newer format is refused with a clear message instead
@@ -253,6 +257,65 @@ impl Definitions {
         d
     }
 
+    /// Reuse an already-loaded shipped-only `Definitions`, reading only `user_dir` and applying `help_dirs` when needed.
+    pub fn clone_with_user_dir(&self, user_dir: PathBuf, help_dirs: &[PathBuf]) -> Definitions {
+        let mut list = self.list.clone();
+        let mut rejected = self.rejected.clone();
+        let mut misnamed = self.misnamed.clone();
+        let shipped = list.len();
+        let has_user = std::fs::read_dir(&user_dir).is_ok_and(|mut it| {
+            it.any(|e| e.ok().is_some_and(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("json"))))
+        });
+        let has_help = !help_dirs.is_empty() && help_dirs.iter().any(|d| d.is_dir());
+        if !has_user && !has_help {
+            return Definitions {
+                list,
+                rejected,
+                misnamed,
+                shipped_dir: self.shipped_dir.clone(),
+                looked_in: self.looked_in.clone(),
+                user_dir,
+                sample_marks: self.sample_marks.clone(),
+                cached_samples: self.cached_samples.clone(),
+            };
+        }
+        if has_user {
+            Self::read_folder(&user_dir, false, &mut list, &mut rejected, &mut misnamed);
+            for i in shipped..list.len() {
+                let key = (list[i].model.clone(), list[i].firmware().to_string());
+                for j in 0..shipped {
+                    if (list[j].model.as_str(), list[j].firmware()) == (key.0.as_str(), key.1.as_str()) {
+                        list[j].overridden = true;
+                        list[i].overrides = true;
+                    }
+                }
+            }
+        }
+        if has_help {
+            for s in &mut list {
+                s.apply_help(help_dirs);
+            }
+        }
+        if has_user {
+            Self::intern_value_tables(&mut list);
+        }
+        let cached_samples = if has_user { Self::collect_samples(&list) } else { self.cached_samples.clone() };
+        let mut out = Definitions {
+            list,
+            rejected,
+            misnamed,
+            shipped_dir: self.shipped_dir.clone(),
+            looked_in: self.looked_in.clone(),
+            user_dir,
+            sample_marks: self.sample_marks.clone(),
+            cached_samples,
+        };
+        if has_user {
+            out.sample_marks = out.read_sample_marks();
+        }
+        out
+    }
+
     /// Read both folders again (a definition may have been changed, added or removed).
     pub fn reload(&mut self, help_dirs: &[PathBuf]) {
         let (mut list, mut rejected, mut misnamed) = (Vec::new(), Vec::new(), Vec::new());
@@ -300,9 +363,15 @@ impl Definitions {
     /// The model and save time in each sample's header (`sample_marks`), read with its own definition's block; a
     /// sample that cannot be read, or that the block does not describe, names none.
     fn read_sample_marks(&self) -> Vec<(String, String)> {
+        use std::io::Read;
         let mut out: Vec<(String, String)> = Vec::new();
         for (i, p) in self.samples() {
-            let (Some(block), Ok(d)) = (self.list[i].camera.file.as_ref(), read_bytes_bounded(&p, MAX_DAT_BYTES)) else { continue };
+            let Some(block) = self.list[i].camera.file.as_ref() else { continue };
+            let Ok(f) = std::fs::File::open(&p) else { continue };
+            let mut d = Vec::with_capacity(256);
+            if f.take(256).read_to_end(&mut d).is_err() {
+                continue;
+            }
             if !block.magic_matches(&d) {
                 continue;
             }
@@ -595,11 +664,26 @@ impl Schema {
     /// A definition read from its text, checked: the format first (a newer one is refused with what to do), then
     /// the typed reading (its message names the line and column), then `check`.
     pub fn from_text(text: &str) -> Result<Schema, String> {
-        let v: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("{NOT_JSON} ({e})"))?;
-        if !v.is_object() || v.get("settings").is_none() {
+        #[derive(serde::Deserialize)]
+        struct RawHeader {
+            definition_format: Option<serde_json::Value>,
+            settings: Option<serde::de::IgnoredAny>,
+        }
+        let header: RawHeader = match serde_json::from_str(text) {
+            Ok(h) => h,
+            Err(e) => {
+                // Distinguish non-object JSON (e.g. `[]`, `"x"`) from syntax errors without double-parsing valid files.
+                return match serde_json::from_str::<serde_json::Value>(text) {
+                    Ok(v) if !v.is_object() => Err("not a camera definition (it has no settings list)".into()),
+                    Ok(_) => Err(format!("{NOT_A_DEFINITION}: {e}")),
+                    Err(je) => Err(format!("{NOT_JSON} ({je})")),
+                };
+            }
+        };
+        if header.settings.is_none() {
             return Err("not a camera definition (it has no settings list)".into());
         }
-        match v.get("definition_format") {
+        match header.definition_format {
             None => return Err("no definition_format: written for an older Camset Editor, or not by the kit".into()),
             Some(f) => match f.as_u64() {
                 Some(n) if n > DEFINITION_FORMAT as u64 => {
@@ -612,7 +696,6 @@ impl Schema {
                 _ => return Err(format!("its definition_format is {f}, which is not a format this editor knows (it reads {})", formats_read())),
             },
         }
-        drop(v);
         let mut s: Schema = serde_json::from_str(text).map_err(|e| format!("{NOT_A_DEFINITION}: {e}"))?;
         if s.provenance.as_ref().is_some_and(|p| p.evidence_tier == "unverified") {
             for st in &mut s.settings {
@@ -624,6 +707,7 @@ impl Schema {
             }
         }
         s.check()?;
+        s.refresh_counts();
         Ok(s)
     }
 
@@ -838,14 +922,31 @@ impl Schema {
         format!("{}_fw{}.json", self.model, self.firmware())
     }
 
+    /// Recompute cached `proved_count` and `unverified_count` after loading or mutating `settings`.
+    pub fn refresh_counts(&mut self) {
+        let mut proved = 0usize;
+        let mut unverified = 0usize;
+        for s in &self.settings {
+            if let Some(p) = &s.proved {
+                if p.is_unverified() {
+                    unverified += 1;
+                } else {
+                    proved += 1;
+                }
+            }
+        }
+        self.proved_count = proved;
+        self.unverified_count = unverified;
+    }
+
     /// How many settings were proved on the camera (excluding unverified draft entries).
     pub fn proved(&self) -> usize {
-        self.settings.iter().filter(|s| s.proved.as_ref().is_some_and(|p| !p.is_unverified())).count()
+        self.proved_count
     }
 
     /// How many settings have unverified draft entries (`evidence_tier: "unverified"`).
     pub fn unverified_count(&self) -> usize {
-        self.settings.iter().filter(|s| s.proved.as_ref().is_some_and(|p| p.is_unverified())).count()
+        self.unverified_count
     }
 
     /// Where help files are looked for, in order: $CAMSET_HELP_DIR; private/help in the working folder

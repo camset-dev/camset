@@ -13,12 +13,91 @@ import json
 import re
 from pathlib import Path
 
-from camkit import option_tree, row_names
-from proof_report import (box_number, carried_over, element_changes, linear, num, row_name, rows_of,
+from camkit import jsonl, option_tree, row_names
+from proof_report import (box_number, carried_over, element_changes, linear, num, proof_runs, row_name, rows_of,
                           sampled_from_start, scale_number, stood_on)
 
 from .labels import clean, squashed, value_order
 from .notes import add_evidence
+
+
+def blocked(run: Path) -> dict:
+    """record-independent: row name -> [(label, reason)] of options the menu refused and that no
+    later proof of the same option applied."""
+    from camkit.coverage import reader_alone
+    from .fromdata import plain_reason
+    last = {}
+    for part in proof_runs(Path(run)):
+        for r in jsonl.read(part / "proofs.jsonl"):
+            if r["kind"] in ("list", "dialog", "sidelist", "submenu") and not reader_alone(r):
+                idx = tuple(r["index"]) if isinstance(r.get("index"), list) else r.get("index")
+                last[(" > ".join(r["path"]), idx)] = r
+    out = collections.defaultdict(list)
+    for (row, _), r in last.items():
+        if r.get("applied") is False and not str(r.get("via") or "").startswith("SDK ") and "kept" not in r:
+            why = re.sub(r"\s+", " ", (r.get("notice") or {}).get("text") or "").replace(" •OK", "").strip()
+            why = plain_reason(why)
+            b = r.get("blocker") if isinstance(r.get("blocker"), dict) else {}
+            if not why and isinstance(b.get("row") or b.get("equipment"), str):
+                why = (f"This operation or setting not available as follows {b['row']}" if isinstance(b.get("row"), str)
+                       else f"Needs {b['equipment']}")
+            out[row].append((clean(r["label"]), why))
+    return out
+
+
+def plan_keys(lines: list, planned: set) -> list:
+    """For each picker proof line (in order), the job key of prove_run's plan it is, or None."""
+    import prove_run as P
+    from camkit import match
+
+    def parts(r):
+        row, _, col = r["option"].rpartition(" / ") if " / " in r["option"] else (r["option"], "", "")
+        return row, col
+    rows = collections.defaultdict(list)
+    for r in lines:
+        if r.get("screen") == "table" and isinstance(r.get("option"), str) and isinstance(r.get("cell"), list):
+            rows[(tuple(r["path"]), r.get("nth", 0), r["cell"][1])].append(parts(r)[0])
+    out = []
+    for r in lines:
+        own = P.job_key(r) if "option" in r else ""
+        if own in planned:
+            out.append(own)
+            continue
+        got = None
+        if r.get("screen") == "table" and isinstance(r.get("option"), str) and isinstance(r.get("cell"), list):
+            row = match.table_row_label(rows[(tuple(r["path"]), r.get("nth", 0), r["cell"][1])])
+            name = f"{row} / {parts(r)[1]}".strip(" /")
+            key = P.job_key({**r, "option": name})
+            got = key if key in planned else None
+        out.append(got)
+    return out
+
+
+def picker_groups(run: Path) -> dict:
+    """Record of a slot proved in full -> the records of the slots sampled against it (prove_run --picker-sample)."""
+    import prove_run as P
+    jobs = [j for j in P.sample_pickers(P.table_jobs(None)) if j.get("opens") == "picker"]
+    lines = [r for part in proof_runs(Path(run)) for r in jsonl.read(part / "proofs.jsonl")
+             if r.get("kind") == "table" and r.get("opens") == "picker" and r["changes"]]
+    firsts = collections.defaultdict(collections.Counter)
+    for r, job in zip(lines, plan_keys(lines, {P.job_key(j) for j in jobs}), strict=True):
+        c = r["changes"][0]
+        if isinstance(c["after"], list):
+            slot = next((i for i, (a, b) in enumerate(zip(c["before"], c["after"], strict=True)) if a != b), None)
+            key = f"{c['key']}[{slot}]"
+        else:
+            key = c["key"]
+        firsts[job or (P.job_key(r) if "option" in r else "")][key] += 1
+    rec_of = {job: n.most_common(1)[0][0] for job, n in firsts.items()}
+    groups, firsts = collections.defaultdict(set), []
+    for j in jobs:
+        where = (" > ".join(j["path"]), j.get("screen"), j.get("nth", 0))
+        full = next((f for w, f in firsts if w == where and P.same_functions(f["labels"], j["labels"])), None)
+        if full is None:
+            firsts.append((where, j))
+        elif P.job_key(full) in rec_of and P.job_key(j) in rec_of:
+            groups[rec_of[P.job_key(full)]].add(rec_of[P.job_key(j)])
+    return groups
 
 
 def box_numbers(e: dict, r: dict) -> bool:

@@ -15,18 +15,22 @@ kit/tests/page_harness.js loads the whole script as the browser does, in a small
 it, then runs each test's script in the same context; the tests stub the page's own drawing and requests by name and
 look at the elements the page made. The rows, tabs and menus are made up; nothing talks to the editor or a camera.
 """
+import atexit
 import json
+import contextlib
 import os
+import queue
 import re
 import shutil
 import subprocess
+import threading
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 WEB_JS = ROOT / "editor" / "web" / "js"
-APP_SCRIPTS = [WEB_JS / f"{name}.js" for name in ("state", "api", "frame", "menu", "pages", "compare", "windows", "boot")]
+APP_SCRIPTS = [WEB_JS / f"{name}.js" for name in ("state", "api", "frame", "menu", "detail", "panels", "pages", "compare", "windows", "boot")]
 HARNESS = Path(__file__).with_name("page_harness.js")
 
 
@@ -60,14 +64,81 @@ state = { rev: 1, file: { editable: true }, prefs: {}, targets: [[0, "Live"], [3
 """
 
 
+_WORKER = None
+_WORKER_Q = None
+_WORKER_SEQ = 0
+
+
+def _stop_worker():
+    global _WORKER, _WORKER_Q
+    proc = _WORKER
+    _WORKER = None
+    _WORKER_Q = None
+    if proc is not None and proc.poll() is None:
+        with contextlib.suppress(OSError):
+            proc.stdin.close()
+        try:
+            proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=3)
+
+
+atexit.register(_stop_worker)
+
+
+def _drain_stdout(stream, out_q):
+    try:
+        for line in stream:
+            out_q.put(line)
+    finally:
+        out_q.put(None)
+
+
+def _get_worker():
+    global _WORKER, _WORKER_Q
+    if _WORKER is None or _WORKER.poll() is not None:
+        _stop_worker()
+        proc = subprocess.Popen(
+            ["node", str(HARNESS), "--worker", *(str(p) for p in APP_SCRIPTS)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            bufsize=1,
+        )
+        out_q: queue.Queue = queue.Queue()
+        t = threading.Thread(target=_drain_stdout, args=(proc.stdout, out_q), daemon=True)
+        t.start()
+        _WORKER, _WORKER_Q = proc, out_q
+    return _WORKER, _WORKER_Q
+
+
 def run(tmp_path, code):
     """The page's script loaded, then `code` run beside it; what it printed, as JSON. The test's own names are kept
     in a block, so none of them hides a name of the page's (a script's top-level const would, for the page too)."""
+    global _WORKER_SEQ
+    src = "{" + COMMON + code + "}\n"
     test = tmp_path / "test.js"
-    test.write_text("{" + COMMON + code + "}\n", encoding="utf-8")
-    r = subprocess.run(["node", str(HARNESS), *(str(p) for p in APP_SCRIPTS), str(test)], capture_output=True, text=True, timeout=60)
-    assert r.returncode == 0, r.stderr
-    return json.loads(r.stdout)
+    test.write_text(src, encoding="utf-8")
+    proc, out_q = _get_worker()
+    _WORKER_SEQ += 1
+    req = json.dumps({"id": _WORKER_SEQ, "filename": str(test), "code": src})
+    proc.stdin.write(req + "\n")
+    proc.stdin.flush()
+    try:
+        line = out_q.get(timeout=60)
+    except queue.Empty:
+        _stop_worker()
+        raise AssertionError("page_harness.js worker timed out after 60s") from None
+    if line is None:
+        err = proc.stderr.read() if proc.stderr else ""
+        _stop_worker()
+        raise AssertionError(f"page_harness.js worker exited unexpectedly: {err}")
+    res = json.loads(line)
+    assert res["ok"], res["stderr"]
+    return json.loads(res["stdout"])
 
 
 @needs_node
@@ -3252,10 +3323,10 @@ console.log(JSON.stringify({
 
 @needs_node
 def test_compare_copy_all_menu_and_live_modes_session(tmp_path):
-    """Unified Compare uses `.cmp-presets` (`Live vs Dial`, `Modes (...)`, `All memories`), a `Mode:` picker supporting
-    3-tuple mode+section columns (`["a", section, mode]`), header-menu column reordering (without duplicate inline
-    `◀`/`▶` buttons), Beyond Compare `← Copy Left` / `Copy Right →` toolbar buttons, per-group `Copy group ▾`, and
-    compact `Copy all ▾` menus; Memories uses plain `Entire memory (all settings):`."""
+    """Unified Compare uses `.cmp-presets` (`Live vs Dial`, `Live modes (...)`, `All modes & memories`), inline per-mode
+    `[Live]` toggles supporting 3-tuple mode+section columns without extra `×` pills or a `Mode:` filter bar,
+    header-menu column reordering (without duplicate inline `◀`/`▶` buttons), Beyond Compare `← Copy Left` / `Copy Right →`
+    toolbar buttons, per-group `Copy group ▾`, and compact `Copy all ▾` menus; Memories uses plain `Entire memory (all settings):`."""
     got = run(tmp_path, MENUS + """
 act = pageAct;
 const settle = async () => { for (let i = 0; i < 6; i++) await tick(); };
@@ -3274,6 +3345,12 @@ const filesPayload = {
   files: { a: { name: "CAMSET01.DAT" }, b: null, base: null },
   sections: [[0, "Live", "Live"], [1, "M1", "Memory 1"]],
   all_sections: [[0, "Live", "Live"], [1, "M1", "Memory 1"], [4, "S4", "Memory S4"]],
+  section_groups: [
+    { mode: "Stills", live_menu: "Still", sections: [[1, "1"]] },
+    { mode: "Movie", live_menu: "Movie", sections: [] },
+    { mode: "S&Q", live_menu: "S&Q", sections: [[4, "1"]] },
+  ],
+  standalone_live: false,
   modes: ["Still", "Movie", "S&Q"],
   dial: [[1, "Memory 1"]],
   editable: true, editable_a: true, editable_b: false,
@@ -3293,7 +3370,7 @@ const filesPayload = {
 const mkModesPayload = (colsReq) => {
   const cols = colsReq.map(([src, sec, mode]) => ({
     src, section: sec, mode: mode || null,
-    name: mode ? `${mode} · ${sec === 0 ? "Live" : sec === 1 ? "M1" : "S4"}` : (sec === 0 ? "Live" : "M1"),
+    name: mode ? `${mode} · ${sec === 0 ? "Live" : sec === 1 ? "M1" : "S4"}` : (sec === 0 ? "Live" : sec === 1 ? "M1" : "S4"),
     editable: true,
   }));
   const counts = cols.map((_, ci) => (ci === 0 ? 0 : 1));
@@ -3302,6 +3379,12 @@ const mkModesPayload = (colsReq) => {
     files: { a: { name: "CAMSET01.DAT" }, b: null, base: null },
     sections: [[0, "Live", "Live"], [1, "M1", "Memory 1"]],
     all_sections: [[0, "Live", "Live"], [1, "M1", "Memory 1"], [4, "S4", "Memory S4"]],
+    section_groups: [
+      { mode: "Stills", live_menu: "Still", sections: [[1, "1"]] },
+      { mode: "Movie", live_menu: "Movie", sections: [] },
+      { mode: "S&Q", live_menu: "S&Q", sections: [[4, "1"]] },
+    ],
+    standalone_live: false,
     modes: ["Still", "Movie", "S&Q"],
     dial: [[1, "Memory 1"]],
     editable: true, editable_a: true, editable_b: false,
@@ -3366,24 +3449,44 @@ replies.recall = () => ({ ok: true, n: 2, left: 0, message: "" });
   document.querySelector(".cmp-menu button").click();
   await settle();
 
-  // Click Modes preset -> 3-tuple mode columns and hides sidebar menu selector
-  $("content").querySelectorAll(".cmp-presets button").find((b) => b.textContent.startsWith("Modes")).click();
+  const extraInit = $("content").querySelectorAll(".cmp-extra-col").length;
+  const stillLiveInitPressed = $("content").querySelector('button[data-col="a:0:Still"]')?.getAttribute("aria-pressed");
+  const movieLiveInitPressed = $("content").querySelector('button[data-col="a:0:Movie"]')?.getAttribute("aria-pressed");
+
+  // Click Live modes preset -> 3-tuple mode columns, hides sidebar menu selector, and leaves no extra pills or Mode filter
+  $("content").querySelectorAll(".cmp-presets button").find((b) => b.textContent.startsWith("Live modes")).click();
   await settle();
+  const hasModeFilter = !!$("content").querySelector('[data-ctl="cmp-mode-pick"]');
+  const extraAfterLiveModes = $("content").querySelectorAll(".cmp-extra-col").length;
   const sideHasMenuSel = !!$("side").querySelector(".menus");
   const modeCols = $("content").querySelectorAll("button.cmp-head").map((b) => b.textContent);
   const arrowsCount = $("content").querySelectorAll("button.cmp-arrow").length;
 
-  // Switch Mode pill in column picker to Still and toggle S4 memory column, then reorder columns via header menu
-  $("content").querySelectorAll('[data-ctl="cmp-mode-pick"] button').find((b) => b.textContent === "Still").click();
-  $("content").querySelector('button[data-col="a:4:Still"]').click();
+  // Toggle S4 memory column directly in its mode group (no Mode filter pill needed), then reorder columns via header menu
+  $("content").querySelector('button[data-col="a:4"]').click();
   await settle();
   const colsWithS4 = cmp.cols.slice();
+  const extraAfterS4 = $("content").querySelectorAll(".cmp-extra-col").length;
   const inlineMoveBtns = $("content").querySelectorAll("button.cmp-move").length;
   $("content").querySelector('th[data-c="1"] button.cmp-head').click();
   const moveLeftBtn = [...document.querySelectorAll(".cmp-menu button")].find((b) => b.textContent === "Move left");
   if (moveLeftBtn) moveLeftBtn.click();
   await settle();
   const reorderedCols = cmp.cols.slice();
+
+  // Click All modes & memories preset -> selects every mode's Live and every memory bank with zero extra pills
+  $("content").querySelectorAll(".cmp-presets button").find((b) => b.textContent === "All modes & memories").click();
+  await settle();
+  const allModesAndMemCols = cmp.cols.slice();
+  const extraAfterAll = $("content").querySelectorAll(".cmp-extra-col").length;
+
+  // Start from Live vs Dial (unpinned Live) and toggle Movie Live -> upgrades unpinned Live into Still Live + adds Movie Live
+  $("content").querySelectorAll(".cmp-presets button").find((b) => b.textContent === "Live vs Dial").click();
+  await settle();
+  $("content").querySelector('button[data-col="a:0:Movie"]').click();
+  await settle();
+  const upgradedCols = cmp.cols.slice();
+  const extraAfterUpgrade = $("content").querySelectorAll(".cmp-extra-col").length;
 
   // Check Memories Revamp A: Live (Reference) + selectable slot cards + per-card actions + Compare ↗ + focused 2-col table
   let compareOpened = false;
@@ -3432,14 +3535,16 @@ replies.recall = () => ({ ok: true, n: 2, left: 0, message: "" });
   console.log(JSON.stringify({
     presetTabs, hasOldSessionBar, inlineWholeSets, headChevCount, inlineMoveBtns, copyMenuItems,
     copyReqs: sentTo("copy"), copyRowsReqs: sentTo("copy_rows"), groupCopyItems,
-    sideHasMenuSel, modeCols, arrowsCount, colsWithS4, reorderedCols,
+    sideHasMenuSel, hasModeFilter, extraInit, stillLiveInitPressed, movieLiveInitPressed,
+    extraAfterLiveModes, modeCols, arrowsCount, colsWithS4, extraAfterS4, reorderedCols,
+    allModesAndMemCols, extraAfterAll, upgradedCols, extraAfterUpgrade,
     hasLiveRefCard, slotCardCount: slotCards.length, selCardName, tableHeaders,
     recallMem: recallSent && recallSent[1] && recallSent[1].memory,
     compareOpened, handoffCols,
   }));
 })();
 """)
-    assert got["presetTabs"] == ["Live vs Dial", "Modes (Still · Movie · S&Q)", "All memories"]
+    assert got["presetTabs"] == ["Live vs Dial", "Live modes (Still · Movie · S&Q)", "All modes & memories"]
     assert not got["hasOldSessionBar"]
     assert not got["inlineWholeSets"]
     assert got["headChevCount"] == 2
@@ -3450,11 +3555,17 @@ replies.recall = () => ({ ok: true, n: 2, left: 0, message: "" });
     assert got["copyReqs"][0]["from"] == ["a", 0] and got["copyReqs"][0]["to"] == ["a", 1]
     assert "Live → Memory 1" in got["groupCopyItems"]
     assert len(got["copyRowsReqs"]) == 1
+    assert not got["hasModeFilter"], "Mode filter bar is removed in favor of per-mode Live toggles"
+    assert got["extraInit"] == 0 and got["stillLiveInitPressed"] == "true" and got["movieLiveInitPressed"] == "false"
+    assert got["extraAfterLiveModes"] == 0
     assert not got["sideHasMenuSel"], "Mode-pinned columns hide single-mode switcher in sidebar"
     assert len(got["modeCols"]) == 3
     assert got["arrowsCount"] == 2, "Only distinct records get transfer arrows; shared Movie/S&Q gets none"
-    assert ["a", 4, "Still"] in got["colsWithS4"]
+    assert ["a", 4] in got["colsWithS4"] and got["extraAfterS4"] == 0
     assert got["reorderedCols"][0] == ["a", 0, "Movie"] and got["reorderedCols"][1] == ["a", 0, "Still"]
+    assert got["allModesAndMemCols"] == [["a", 0, "Still"], ["a", 1], ["a", 0, "Movie"], ["a", 0, "S&Q"], ["a", 4]]
+    assert got["extraAfterAll"] == 0
+    assert got["upgradedCols"] == [["a", 0, "Still"], ["a", 1], ["a", 0, "Movie"]] and got["extraAfterUpgrade"] == 0
     assert got["hasLiveRefCard"] and got["slotCardCount"] == 2
     assert "Memory 1" in got["selCardName"] and "Selected" in got["selCardName"]
     assert got["tableHeaders"] == ["Setting", "Live", "⇄", "Memory 1"]
@@ -6146,7 +6257,133 @@ console.log(JSON.stringify({ codecResult, hasFnGrid, hasCompactCkPanel, iq1, rf,
     assert len(got["memBtnTexts"]) == 2 and all("Open Memories 1, 2, 3" in t for t in got["memBtnTexts"]), got
 
 
+@needs_node
+def test_fn_playback_coalesce_compare_cat_picker_and_subsections(tmp_path) -> None:
+    """Verify Web JS fixes for:
+    1) Consecutive sibling Fn Menu headings (Still+Movie then Playback) coalesce into one card with all 3 tabs.
+    2) High-option (>=15) categorized cell in cmpPick renders .cmp-picker-browser with rail + search and commits picks.
+    3) Compare rows with sub_group render tr.cmp-subhead fold/unfold + Copy section ▾ menu."""
+    got = run(tmp_path, """
+state.file = { name: "A.DAT", opened: 1, editable: true };
+state.menus = [];
+state.menu = "Still";
 
+// 1. Two-heading Fn Menu Settings (Still/Movie + Playback) coalesces into 1 grid with 3 tabs and unified heading
+const mkFn = (key, name, label) => ({ key, name, kind: "choice", label: label || "ISO", editable: true, options: [[0, "ISO", true, null], [1, "AF", true, null]] });
+const fn2Rows = [];
+const fn2Layout = [{ head: "Fn Menu Settings (Still)", depth: 0, path: ["Fn Menu Settings"], at: [8] }];
+for (const bank of ["Still", "Movie"]) {
+  for (const half of ["Upper", "Lower"]) {
+    for (let s = 1; s <= 6; s++) {
+      const k = `g:fn_${bank}_${half}_${s}`;
+      fn2Rows.push(mkFn(k, `Fn Menu Settings / ${bank} ${half} / ${s}`, `${bank} ${s}`));
+      fn2Layout.push({ key: k, depth: 1 });
+    }
+  }
+}
+fn2Layout.push({ head: "Fn Menu Settings (Playback)", depth: 0, path: ["Fn Menu Settings"], at: [9] });
+for (const half of ["Upper", "Lower"]) {
+  for (let s = 1; s <= 6; s++) {
+    const k = `g:fn_pb_${half}_${s}`;
+    fn2Rows.push(mkFn(k, `Fn Menu Settings / Playback ${half} / ${s}`, `Pb ${s}`));
+    fn2Layout.push({ key: k, depth: 1 });
+  }
+}
+$("content").replaceChildren(...drawGroups([{ name: "Operation Customize", color: "#ba0", clean_mode: true, rows: fn2Rows, layout: fn2Layout }], "Setup", true));
+const fnWraps = $("content").querySelectorAll(".fn-grid-wrap").length;
+const fnTabs = [...$("content").querySelectorAll(".fn-tabs button.sel")].map((b) => b.textContent);
+const fnHeads = [...$("content").querySelectorAll(".rowhead .name")].map((n) => n.textContent);
+const pbTabBtn = [...$("content").querySelectorAll(".fn-tabs button.sel")].find((b) => b.textContent === "Playback");
+if (pbTabBtn) pbTabBtn.click();
+const pbTileVal = $("content").querySelector('.fn-tile[data-key="g:fn_pb_Upper_1"] .fn-val')?.textContent || "";
 
+// 2. Compare sub-headings + Copy section + inline categorized browser inside cmpPick
+const bigOpts = Array.from({ length: 18 }, (_, i) => [i, i < 6 ? `FocusOpt ${i}` : i < 12 ? `ExpOpt ${i}` : `SetupOpt ${i}`, true, null]);
+const bigCats = [
+  { name: "Focus", color: "#4a9", values: [0, 1, 2, 3, 4, 5] },
+  { name: "Exposure/Color", color: "#c44", values: [6, 7, 8, 9, 10, 11] },
+  { name: "Setup", color: "#ba0", values: [12, 13, 14, 15, 16, 17] },
+];
+const cmpJ = {
+  editable: true,
+  cols: [
+    { src: "a", section: 0, name: "A Live", editable: true },
+    { src: "a", section: 1, name: "A Mem 1", editable: true },
+  ],
+  counts: [0, 1],
+  total: 2,
+  shown: 2,
+  diffs: 1,
+  entry: "all",
+  entries: [],
+  sections: [[0, "Live"], [1, "Memory 1"]],
+  rows: [
+    {
+      tab: "Setup", group: "Operation Customize", sub_group: "Custom Key/Dial Set. (Still)", color: "#ba0",
+      key: "g:ck1", name: "Custom Key (Still): Custom Button 1", differs: true, mark: "differs",
+      arrows: [[true, true]],
+      cells: [{ text: "FocusOpt 0", stored: true, present: true, editable: true, key: "g:ck1" }, { text: "ExpOpt 6", stored: true, present: true, editable: true, key: "s:ck1", differs: true }],
+    },
+    {
+      tab: "Setup", group: "Operation Customize", sub_group: "Fn Menu (Playback)", color: "#ba0",
+      key: "g:fn1", name: "Fn Menu Settings / Playback Upper / 1", differs: false, mark: "same",
+      arrows: [[false, false]],
+      cells: [{ text: "AF", stored: true, present: true, editable: true, key: "g:fn1" }, { text: "AF", stored: true, present: true, editable: true, key: "s:fn1" }],
+    },
+  ],
+};
+cmp.last = cmpJ;
+view.mode = "compare";
+const { table } = cmpTable(cmpJ);
+$("content").replaceChildren(table);
+const subHeadsBefore = [...table.querySelectorAll("tr.cmp-subhead .cmp-fold")].map((x) => x.textContent);
+const hasCopySectionBtn = [...table.querySelectorAll("tr.cmp-subhead button")].some((b) => b.textContent === "Copy section ▾");
+const firstSubFold = table.querySelector("tr.cmp-subhead .cmp-fold");
+if (firstSubFold) table.dispatchEvent({ type: "click", target: firstSubFold });
+const rowsAfterSubFold = document.querySelectorAll('#content tr[data-key="g:ck1"]').length;
+const rowsSiblingKept = document.querySelectorAll('#content tr[data-key="g:fn1"]').length;
 
+// Open cmpPick on a high-option categorized cell
+const calls = [];
+api = async (name, body) => {
+  calls.push({ name, body });
+  if (name === "compare_cell") {
+    return {
+      row: {
+        key: "g:ck1", name: "Custom Key (Still): Custom Button 1", kind: "choice", value: 0, label: "FocusOpt 0",
+        editable: true, categories: bigCats, options: bigOpts,
+      },
+    };
+  }
+  return { ok: true };
+};
+const tdCell = document.querySelector('#content tr[data-key="g:fn1"] td.cmp-v');
+(async () => {
+  await cmpPick(cmpJ, cmpJ.rows[0], 0, tdCell);
+  const hasBrowser = !!document.querySelector(".cmp-picker.cmp-picker-cat .cmp-picker-browser");
+  const catBtn = [...document.querySelectorAll(".cmp-picker-browser .fp-cat-btn")].find((b) => b.textContent.includes("Exposure/Color"));
+  if (catBtn) catBtn.click();
+  const expCountAfterCat = document.querySelectorAll(".cmp-picker-browser .fp-opt").length;
+  const searchIn = document.querySelector(".cmp-picker-browser .fp-search-in");
+  if (searchIn) { searchIn.value = "ExpOpt 8"; searchIn.dispatchEvent({ type: "input" }); }
+  const matchAfterSearch = [...document.querySelectorAll(".cmp-picker-browser .fp-opt")].map((b) => b.textContent);
+  const pickBtn = document.querySelector(".cmp-picker-browser .fp-opt");
+  if (pickBtn) await pickBtn.click();
+  const setCall = (sent.find(([w]) => w === "set") || [])[1];
+
+  console.log(JSON.stringify({
+    fnWraps, fnTabs, fnHeads, pbTileVal,
+    subHeadsBefore, hasCopySectionBtn, rowsAfterSubFold, rowsSiblingKept,
+    hasBrowser, expCountAfterCat, matchAfterSearch, setVal: setCall ? setCall.value : null,
+  }));
+})();
+""")
+    assert got["fnWraps"] == 1, got
+    assert got["fnTabs"] == ["Still", "Movie", "Playback"], got
+    assert got["fnHeads"] == ["Fn Menu Settings"], got
+    assert got["pbTileVal"] == "Pb 1", got
+    assert len(got["subHeadsBefore"]) == 2 and got["hasCopySectionBtn"], got
+    assert got["rowsAfterSubFold"] == 0 and got["rowsSiblingKept"] == 1, got
+    assert got["hasBrowser"] and got["expCountAfterCat"] == 6, got
+    assert got["matchAfterSearch"] == ["ExpOpt 8"] and got["setVal"] == 8, got
 

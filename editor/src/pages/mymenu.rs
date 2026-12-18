@@ -841,7 +841,7 @@ mod tests {
         let rec = app.doc.as_mut().unwrap().edited.sections[0].get_mut(rec_id).unwrap();
         rec.elem_size = 1;
         rec.count = 1;
-        rec.value = vec![0];
+        rec.value = vec![0].into();
         assert!(app.mymenu_pages().is_none(), "corrupt My Menu record shape returns None");
         let item = app.mymenu_items().first().unwrap().code;
         assert!(app.mymenu_set(0, 0, item).is_err());

@@ -1560,11 +1560,11 @@ mod tests {
         let mut port_bytes = vec![0u8; 4 * 9];
         port_bytes[0..4].copy_from_slice(&21u32.to_le_bytes());
         ftp_set.sections = vec![Section::new(vec![
-            Record { id: 0x0b98, elem_size: 17, count: 9, value: name_bytes },
-            Record { id: 0x0ba1, elem_size: 257, count: 9, value: host_bytes },
-            Record { id: 0x0baa, elem_size: 4, count: 9, value: port_bytes },
-            Record { id: 0x0e38, elem_size: 1, count: 9, value: vec![1; 9] },
-            Record { id: 0x03e2, elem_size: 1, count: 1, value: vec![0] },
+            Record { id: 0x0b98, elem_size: 17, count: 9, value: name_bytes.into() },
+            Record { id: 0x0ba1, elem_size: 257, count: 9, value: host_bytes.into() },
+            Record { id: 0x0baa, elem_size: 4, count: 9, value: port_bytes.into() },
+            Record { id: 0x0e38, elem_size: 1, count: 9, value: vec![1; 9].into() },
+            Record { id: 0x03e2, elem_size: 1, count: 1, value: vec![0].into() },
         ])];
         let mut doc = FtpDoc::from_camset(PathBuf::from("FTPSET.DAT"), FtpSource::Disk, ftp_set);
         assert_eq!(doc.server_count(), 9);
@@ -1609,9 +1609,9 @@ mod tests {
         let mut user_blob = vec![0u8; 256 * 9];
         user_blob[0..3].copy_from_slice(b"abc");
         ftp_set.sections = vec![Section::new(vec![
-            Record { id: 0x0ba1, elem_size: 257, count: 9, value: host_blob },
-            Record { id: 0x0bbc, elem_size: 256, count: 9, value: user_blob },
-            Record { id: 0x03e2, elem_size: 1, count: 1, value: vec![0] },
+            Record { id: 0x0ba1, elem_size: 257, count: 9, value: host_blob.into() },
+            Record { id: 0x0bbc, elem_size: 256, count: 9, value: user_blob.into() },
+            Record { id: 0x03e2, elem_size: 1, count: 1, value: vec![0].into() },
         ])];
 
         let mut defs = BTreeMap::new();
@@ -1732,7 +1732,7 @@ mod tests {
             id: 0x0ba5,
             elem_size: 64,
             count: 1,
-            value: pw_val,
+            value: pw_val.into(),
         }])];
         let mut defs = BTreeMap::new();
         defs.insert(

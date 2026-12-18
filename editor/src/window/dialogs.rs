@@ -133,7 +133,7 @@ impl App {
                 if let Some(p) = path {
                     self.prefs.probe_path = Some(p.display().to_string());
                     self.prefs.save();
-                    self.helper_seen.set(None);
+                    self.caches.helper_seen.set(None);
                 }
             }
             DialogKind::SdkZip => {
@@ -175,7 +175,7 @@ impl App {
                 }
             }
             DialogKind::SaveFtp => {
-                let pw = self.ftp_save_pw.take();
+                let pw = self.ftp.ftp_save_pw.take();
                 match (path, pw) {
                     (Some(p), Some(mut pw)) => {
                         let res = self.save_ftp_to(&p, &pw);
@@ -218,7 +218,7 @@ impl App {
         let card = || mounted_cards(&self.card_folder()).into_iter().next();
         match kind {
             DialogKind::OpenA | DialogKind::OpenB | DialogKind::OpenBase | DialogKind::OpenFtp => card().or_else(last),
-            DialogKind::SaveFtp => self.ftp_doc.as_ref().and_then(|d| d.path.parent()).filter(|d| d.is_dir() && !Self::is_own_folder(d)).map(Path::to_path_buf).or_else(card).or_else(last),
+            DialogKind::SaveFtp => self.ftp.ftp_doc.as_ref().and_then(|d| d.path.parent()).filter(|d| d.is_dir() && !Self::is_own_folder(d)).map(Path::to_path_buf).or_else(card).or_else(last),
             DialogKind::SaveAs(_, from) => from.parent().filter(|d| d.is_dir() && !Self::is_own_folder(d)).map(Path::to_path_buf).or_else(card).or_else(last),
             DialogKind::SdkZip | DialogKind::SdkFolder => camset_editor::schema::home_dir()
                 .map(|h| h.join("Downloads"))

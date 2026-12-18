@@ -16,13 +16,6 @@ function memOpen() {
 /** "Only the rows shown" beside Recall, Register and Whole sets: off unless ticked, so a whole set copies the whole set. */
 const wholeSets = { onlyShown: false };
 
-/** A dial memory's Recall and Register buttons (the Whole sets of Compare and of the Memories page), in the window's
- *  words and with its hover texts. */
-function wholeSetButtons(b, filter, disabled = false) {
-  return [el("button", { disabled, title: b.recall_tip, onclick: () => copySet("recall", b.section, b.recall, filter) }, plain(b.recall)),
-    el("button", { disabled, title: b.register_tip, onclick: () => copySet("register", b.section, b.register, filter) }, plain(b.register))];
-}
-
 /** Recall a memory into the live settings, or register them into it; then say what was copied, with Undo. */
 async function copySet(what, memory, label, filter) {
   const only = wholeSets.onlyShown && !!filter;
@@ -125,7 +118,6 @@ function drawMemories(j) {
     for (const b of j.banks) {
       bankBar.append(selButton(!!b.active, b.label, () => {
         memView.bank = b.id;
-        memView.slot = null;
         memView.selected = (b.sections && b.sections[0]) || null;
         memView.kept = null;
         redraw();

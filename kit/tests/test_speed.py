@@ -63,13 +63,15 @@ def test_a_submenu_views_labels_are_read_once_and_are_the_same_as_read_fresh(mon
     once per view of the page (its rows as OCR reads them) instead of once per frame; a scroll is a new view. The calls
     and hits are logged."""
     frames = frames_in("kit2_breadth_crawl", 356, 439, kind="submenu")
+    pre_ocr = ocr.read([f.path for f in frames])
+    by_bytes = {f.path.read_bytes(): f for f in frames}
     asked = []
 
     def ask_role(role, image, prompt, timeout):         # the reader names each row as OCR reads it on that frame
-        f = next(f for f in frames if f.path.read_bytes() == image)
+        f = by_bytes[image]
         s = screen.read(f)
         asked.append(f.path.name)
-        return {"rows": [{"label": t.upper()} for t in live.submenu_texts(ocr.read([f.path])[f.path], s)]}
+        return {"rows": [{"label": t.upper()} for t in live.submenu_texts(pre_ocr[f.path], s)]}
     monkeypatch.setattr(live, "ask_role", ask_role)
     cam = Replay(frames)
     fresh = []
@@ -83,7 +85,7 @@ def test_a_submenu_views_labels_are_read_once_and_are_the_same_as_read_fresh(mon
     for i in range(len(frames)):
         cam.show(i)
         assert reader(cam)[1] == fresh[i], frames[i].path.name
-    views = {(screen.page_key(f.image), tuple(live.submenu_texts(ocr.read([f.path])[f.path], screen.read(f))))
+    views = {(screen.page_key(f.image), tuple(live.submenu_texts(pre_ocr[f.path], screen.read(f))))
              for f in frames}
     assert per_frame == len(frames) and len(asked) == len(views) < len(frames) // 3
     assert len({v[1][0] for v in views}) >= 3, "the scrolled views (first row Auto, Human, Animal/Bird) are apart"

@@ -5,30 +5,7 @@
 
 use crate::*;
 
-/// Row indent matching `menu_view::ROW_INDENT`.
-const INDENT: f32 = 14.0;
-
-fn heading_span(lines: &[Line], start_li: usize) -> Option<usize> {
-    let Line::Heading { depth: head_depth, .. } = lines.get(start_li)? else {
-        return None;
-    };
-    let mut end_li = start_li + 1;
-    while end_li < lines.len() {
-        match &lines[end_li] {
-            Line::More | Line::Mode(_) => break,
-            Line::Heading { depth, .. }
-            | Line::Row { depth, .. }
-            | Line::Screen { depth, .. }
-            | Line::NoRecord { depth, .. }
-                if *depth <= *head_depth =>
-            {
-                break;
-            }
-            _ => end_li += 1,
-        }
-    }
-    Some(end_li)
-}
+use crate::pages::menu_view::{heading_span, ROW_INDENT as INDENT};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum IqCol {
@@ -732,32 +709,21 @@ impl App {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn menu_image_quality_ui(
         &mut self,
         ui: &mut egui::Ui,
-        label: &str,
-        depth: usize,
-        path: &[String],
-        at: &[i64],
+        heading: HeadingSpec<'_>,
         block: &ImageQualityBlock,
         lines: &[Line],
-        tab: &str,
-        gname: &str,
-        active_rows: &[Vec<Setting>],
-        current: Option<usize>,
-        moved: bool,
-        editable: bool,
-        foreign: bool,
-        actions: &mut Vec<Action>,
-        fold: &mut Option<Vec<String>>,
-        pick_item: &mut Option<(String, String)>,
+        ctx: &mut MenuPanelCtx<'_>,
     ) {
-        let summary = self.image_quality_summary(block, active_rows);
+        let HeadingSpec { depth, path, at, .. } = heading;
+        let summary = self.image_quality_summary(block, ctx.active_rows);
         let summary_ref = summary.as_ref().map(|(t, a)| (t.as_str(), *a));
-        if !self.menu_collapsible_heading_with_summary_ui(ui, label, summary_ref, depth, path, at, tab, gname, moved, fold) {
+        if !self.menu_collapsible_heading_with_summary_ui(ui, heading, summary_ref, ctx) {
             return;
         }
+        let (tab, gname, active_rows, current, moved, editable, foreign) = (ctx.tab, ctx.gname, ctx.active_rows, ctx.current, ctx.moved, ctx.editable, ctx.foreign);
         let fold_id = menu_rows::fold_id(path, at);
         let all_id = egui::Id::new(("iq_show_all", tab, gname, &fold_id, self.target));
         let mut show_all = ui.ctx().data(|d| d.get_temp::<bool>(all_id)).unwrap_or(false);
@@ -799,7 +765,7 @@ impl App {
                             });
                             if next_rm != cur_rm {
                                 if let Some(val) = next_rm {
-                                    actions.push(Action::Set(self.target, rm.slot(), val));
+                                    ctx.actions.push(Action::Set(self.target, rm.slot(), val));
                                 }
                             }
                         }
@@ -872,7 +838,7 @@ impl App {
                                 let lbl_r = ui.selectable_label(sel, RichText::new(&r.label).small())
                                     .on_hover_text(&active_rows[fi][0].name);
                                 if lbl_r.clicked() {
-                                    *pick_item = Some((active_rows[fi][0].name.clone(), active_rows[fi][0].key.clone()));
+                                    *ctx.pick_item = Some((active_rows[fi][0].name.clone(), active_rows[fi][0].key.clone()));
                                     self.focus = Focus::Items;
                                 }
                                 if sel && moved {
@@ -888,7 +854,7 @@ impl App {
                                 };
                                 let (_, raw_ok, jh_ok) = cols[ci];
                                 let gated_off = foreign || (is_raw_row && !raw_ok) || (is_jh_row && !jh_ok);
-                                self.draw_compact_iq_cell(ui, ("iq_c", ri, ci), ri, gated_off, editable, active_rows, actions, pick_item);
+                                self.draw_compact_iq_cell(ui, ("iq_c", ri, ci), ri, gated_off, ctx);
                             }
                             ui.end_row();
                         }
@@ -898,43 +864,32 @@ impl App {
                     ui.add_space(4.0);
                     ui.label(RichText::new("Expert mode copies").small().weak());
                     for &ri in &block.expert_rows {
-                        self.draw_compact_row_line(ui, ("iq_exp", ri), ri, editable, current, active_rows, actions, pick_item);
+                        self.draw_compact_row_line(ui, ("iq_exp", ri), ri, ctx);
                     }
                 }
                 for &li in &block.extra_lines {
                     if let Line::Row { index, .. } = lines[li] {
-                        self.draw_compact_row_line(ui, ("iq_ext", index), index, editable, current, active_rows, actions, pick_item);
+                        self.draw_compact_row_line(ui, ("iq_ext", index), index, ctx);
                     }
                 }
             });
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn menu_codec_settings_ui(
         &mut self,
         ui: &mut egui::Ui,
-        label: &str,
-        depth: usize,
-        path: &[String],
-        at: &[i64],
+        heading: HeadingSpec<'_>,
         block: &CodecSettingsBlock,
         lines: &[Line],
-        tab: &str,
-        gname: &str,
-        active_rows: &[Vec<Setting>],
-        current: Option<usize>,
-        moved: bool,
-        editable: bool,
-        foreign: bool,
-        actions: &mut Vec<Action>,
-        fold: &mut Option<Vec<String>>,
-        pick_item: &mut Option<(String, String)>,
+        ctx: &mut MenuPanelCtx<'_>,
     ) {
-        let sum = block.collapsed_summary(self, active_rows);
+        let HeadingSpec { depth, path, at, .. } = heading;
+        let sum = block.collapsed_summary(self, ctx.active_rows);
         let sum_ref = sum.as_ref().map(|(t, a)| (t.as_str(), *a));
-        if !self.menu_collapsible_heading_with_summary_ui(ui, label, sum_ref, depth, path, at, tab, gname, moved, fold) {
+        if !self.menu_collapsible_heading_with_summary_ui(ui, heading, sum_ref, ctx) {
             return;
         }
+        let (tab, gname, active_rows, current, moved, foreign) = (ctx.tab, ctx.gname, ctx.active_rows, ctx.current, ctx.moved, ctx.foreign);
         let fold_id = menu_rows::fold_id(path, at);
         let all_id = egui::Id::new(("codec_show_all", tab, gname, &fold_id, self.target));
         let mut show_all = ui.ctx().data(|d| d.get_temp::<bool>(all_id)).unwrap_or(false);
@@ -1006,13 +961,13 @@ impl App {
                                 }
                                 let r = ui.selectable_label(sel, rt).on_hover_text(&s.name);
                                 if r.clicked() {
-                                    *pick_item = Some((s.name.clone(), s.key.clone()));
+                                    *ctx.pick_item = Some((s.name.clone(), s.key.clone()));
                                     self.focus = Focus::Items;
                                 }
                                 if sel && moved {
                                     r.scroll_to_me(None);
                                 }
-                                self.draw_compact_iq_cell(ui, ("codec_c", ri, 0), ri, foreign, editable, active_rows, actions, pick_item);
+                                self.draw_compact_iq_cell(ui, ("codec_c", ri, 0), ri, foreign, ctx);
                                 ui.end_row();
                             }
                         });
@@ -1020,29 +975,29 @@ impl App {
                 if self.expert_hidden_settings() && !block.expert_rows.is_empty() {
                     ui.add_space(4.0);
                     for &ri in &block.expert_rows {
-                        self.draw_compact_row_line(ui, ("codec_exp", ri), ri, editable, current, active_rows, actions, pick_item);
+                        self.draw_compact_row_line(ui, ("codec_exp", ri), ri, ctx);
                     }
                 }
                 for &li in &block.extra_lines {
                     if let Line::Row { index, .. } = lines[li] {
-                        self.draw_compact_row_line(ui, ("codec_ext", index), index, editable, current, active_rows, actions, pick_item);
+                        self.draw_compact_row_line(ui, ("codec_ext", index), index, ctx);
                     }
                 }
             });
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn draw_compact_iq_cell(
         &mut self,
         ui: &mut egui::Ui,
         id_tag: (&str, usize, usize),
         row_idx: usize,
         dimmed: bool,
-        editable: bool,
-        active_rows: &[Vec<Setting>],
-        actions: &mut Vec<Action>,
-        pick_item: &mut Option<(String, String)>,
+        ctx: &mut MenuPanelCtx<'_>,
     ) {
+        let MenuPanelCtx { editable, active_rows, actions, pick_item, .. } = &mut *ctx;
+        let editable = *editable;
+        let actions: &mut Vec<Action> = actions;
+        let pick_item: &mut Option<(String, String)> = pick_item;
         let row = &active_rows[row_idx];
         let s = &row[0];
         let cur = self.doc.as_ref().and_then(|d| d.value(self.target, s.slot()));
@@ -1097,25 +1052,20 @@ impl App {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn draw_compact_row_line(
         &mut self,
         ui: &mut egui::Ui,
         id_tag: (&str, usize),
         row_idx: usize,
-        editable: bool,
-        current: Option<usize>,
-        active_rows: &[Vec<Setting>],
-        actions: &mut Vec<Action>,
-        pick_item: &mut Option<(String, String)>,
+        ctx: &mut MenuPanelCtx<'_>,
     ) {
-        let s = &active_rows[row_idx][0];
+        let s = &ctx.active_rows[row_idx][0];
         ui.horizontal(|ui| {
-            if ui.selectable_label(current == Some(row_idx), RichText::new(&s.name).small()).clicked() {
-                *pick_item = Some((s.name.clone(), s.key.clone()));
+            if ui.selectable_label(ctx.current == Some(row_idx), RichText::new(&s.name).small()).clicked() {
+                *ctx.pick_item = Some((s.name.clone(), s.key.clone()));
                 self.focus = Focus::Items;
             }
-            self.draw_compact_iq_cell(ui, (id_tag.0, id_tag.1, 0), row_idx, false, editable, active_rows, actions, pick_item);
+            self.draw_compact_iq_cell(ui, (id_tag.0, id_tag.1, 0), row_idx, false, ctx);
         });
     }
 }

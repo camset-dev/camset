@@ -197,8 +197,266 @@
     "memories_title": "Memories {list}",
     "memories_intro": "The camera's mode-dial memories. Each holds a copy of the shooting settings registered into it.",
     "save_load_path": "MENU > Setup > Reset/Save Settings > Save/Load Settings > Save",
-    "max_settings_files_on_card": 10
+    "max_settings_files_on_card": 10,
+    "connect_network_steps": [
+      "Unplug any USB cable between the camera and a computer: while one is in, the camera does not answer on the network.",
+      "Wi-Fi: MENU > Network > Wi-Fi > Wi-Fi Connect: On, joined to the same network as this computer.",
+      "MENU > Network > Cnct./Remote Sht. > Remote Shoot Function: On.",
+      "MENU > Network > Network Option > Access Authen. Settings: On, with a user name and password. Enter the same pair once in the desktop app's Connect to the camera; it is kept in a private file on that computer, never in the settings file.",
+      "Leave the camera on the shooting screen: it refuses while in playback, in a menu dialog, or with the mode dial on 1, 2 or 3."
+    ],
+    "connect_network_note": "Careful: loading a settings file in which Wi-Fi Connect is Off drops the camera off the network. The editor warns before sending such a file.",
+    "connect_usb_steps": [
+      "MENU > Setup > USB > USB Connection Mode: PC Remote (with Sel. When Connect, choose PC Remote on the camera's screen when the cable goes in). Mass Storage and MTP do not work.",
+      "A memory card must be in the camera.",
+      "Connect the cable; the camera shows the remote-shooting screen. Quit Image Capture, Photos, Lightroom or anything else that may hold the camera.",
+      "Leave the camera on the shooting screen: it refuses while in playback or with the mode dial on 1, 2 or 3."
+    ],
+    "address_hint": "MENU > Network > Wi-Fi > Display Wi-Fi Info.",
+    "read_failed_usb": "Check the camera is on, USB Connection Mode is PC Remote (or Sel. When Connect with PC Remote chosen), a card is in, and it is on the shooting screen (not playback, not with the mode dial on 1, 2 or 3). Quit Photos, Image Capture, Lightroom or anything else that holds the camera. The steps are in Connect to the camera.",
+    "read_failed_network": "Check the camera is on and on the same network as this computer, with Wi-Fi Connect on, Remote Shoot Function on and Access Authen. Settings set, on the shooting screen (not with the mode dial on 1, 2 or 3), and with no USB cable to a computer: while one is in, the camera does not answer on the network. The steps are in Connect to the camera.",
+    "volatile_note": "Only the {n} load toggle flag(s) differ, which flip on every load: the camera holds what was written.",
+    "modes_source": "Camera menu scan and proofs"
   },
+  "link_timing": {
+    "read_s": 5,
+    "restart_s": 30,
+    "poll_s": 8,
+    "timeout_s": 180
+  },
+  "save_name": {
+    "stem_chars": 6,
+    "suffix": "E1.DAT"
+  },
+  "link_records": [
+    {
+      "record": 4830,
+      "name": "Wi-Fi Connect",
+      "link": "network",
+      "ok_values": [
+        0
+      ],
+      "message": "\u26a0 This file turns Wi-Fi Connect off. After the restart the camera will be off the network, and the read-back will fail until you switch Wi-Fi Connect on at the camera."
+    }
+  ],
+  "main_tiles": [
+    {
+      "name": "Stills",
+      "tiles": [
+        {
+          "caption": "Shutter Speed",
+          "kind": "fraction",
+          "numerator_key": "set:0x017c@290",
+          "denominator_key": "set:0x017c@292",
+          "live_text": "on the camera"
+        },
+        {
+          "caption": "Aperture",
+          "kind": "live_or_memory",
+          "keys": [],
+          "memory_keys": [
+            "set:0x017c@288"
+          ],
+          "live_text": "on the camera"
+        },
+        {
+          "caption": "Exposure Comp.",
+          "kind": "keys",
+          "keys": [
+            "global:0x033c"
+          ]
+        },
+        {
+          "caption": "ISO",
+          "kind": "keys",
+          "keys": [
+            "global:0x0330"
+          ]
+        },
+        {
+          "caption": "Slot 1",
+          "kind": "keys",
+          "keys": [
+            "global:0x01e2",
+            "global:0x01e4"
+          ]
+        },
+        {
+          "caption": "Slot 2",
+          "kind": "keys",
+          "keys": [
+            "global:0x01ee",
+            "global:0x01f2",
+            "global:0x01f6"
+          ]
+        },
+        {
+          "caption": "Aspect Ratio",
+          "kind": "keys",
+          "keys": [
+            "global:0x01fa"
+          ]
+        },
+        {
+          "caption": "Recording Media",
+          "kind": "keys",
+          "keys": [
+            "global:0x0294"
+          ]
+        },
+        {
+          "caption": "Shoot Mode",
+          "kind": "live_or_memory",
+          "keys": [
+            "global:0x1c3b"
+          ],
+          "memory_keys": [
+            "set:0x125d"
+          ]
+        },
+        {
+          "caption": "Focus Area",
+          "kind": "keys",
+          "keys": [
+            "global:0x0f67"
+          ]
+        },
+        {
+          "caption": "Flash Mode",
+          "kind": "keys",
+          "keys": [
+            "global:0x0353"
+          ]
+        },
+        {
+          "caption": "Flash Comp.",
+          "kind": "keys",
+          "keys": [
+            "global:0x0355"
+          ]
+        },
+        {
+          "caption": "Wireless Flash",
+          "kind": "keys",
+          "keys": [
+            "global:0x0359"
+          ]
+        },
+        {
+          "caption": "White Balance",
+          "kind": "keys",
+          "keys": [
+            "global:0x0363"
+          ]
+        },
+        {
+          "caption": "Focus Mode",
+          "kind": "keys",
+          "keys": [
+            "global:0x0377"
+          ]
+        },
+        {
+          "caption": "Drive Mode",
+          "kind": "keys",
+          "keys": [
+            "global:0x02b1"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Movie",
+      "tiles": [
+        {
+          "caption": "Rec Frame Rate",
+          "kind": "keys",
+          "keys": [
+            "global:0x1a52"
+          ]
+        },
+        {
+          "caption": "Shutter Speed",
+          "kind": "fraction",
+          "numerator_key": "set:0x017c@290",
+          "denominator_key": "set:0x017c@292",
+          "live_text": "on the camera"
+        },
+        {
+          "caption": "Aperture",
+          "kind": "live_or_memory",
+          "keys": [],
+          "memory_keys": [
+            "set:0x017c@288"
+          ],
+          "live_text": "on the camera"
+        },
+        {
+          "caption": "ISO",
+          "kind": "keys",
+          "keys": [
+            "global:0x0330"
+          ]
+        },
+        {
+          "caption": "White Balance",
+          "kind": "keys",
+          "keys": [
+            "global:0x0363"
+          ]
+        },
+        {
+          "caption": "Picture Profile",
+          "kind": "keys",
+          "keys": [
+            "global:0x0053"
+          ]
+        },
+        {
+          "caption": "File Format",
+          "kind": "keys",
+          "keys": [
+            "global:0x01fc"
+          ]
+        },
+        {
+          "caption": "Record Setting",
+          "kind": "keys",
+          "keys": [
+            "global:0x021c"
+          ]
+        },
+        {
+          "caption": "Gamma Disp. Assist",
+          "kind": "keys",
+          "keys": [
+            "global:0x047e"
+          ]
+        },
+        {
+          "caption": "Proxy Recording",
+          "kind": "keys",
+          "keys": [
+            "global:0x027c"
+          ]
+        },
+        {
+          "caption": "Audio Rec Level",
+          "kind": "keys",
+          "keys": [
+            "global:0x0018"
+          ]
+        },
+        {
+          "caption": "SteadyShot",
+          "kind": "keys",
+          "keys": [
+            "global:0x02f5"
+          ]
+        }
+      ]
+    }
+  ],
   "picture_profile_in_use": {
     "live": "0x0053",
     "stills": "0x0e33",

@@ -39,6 +39,19 @@ pub enum Line {
     NoRecord { label: String, depth: usize, at: i64 },
 }
 
+impl Line {
+    /// Indentation depth of a camera menu line (`0` for `More` and `Mode` headings).
+    pub fn depth(&self) -> usize {
+        match self {
+            Line::Heading { depth, .. }
+            | Line::Row { depth, .. }
+            | Line::Screen { depth, .. }
+            | Line::NoRecord { depth, .. } => *depth,
+            Line::More | Line::Mode(_) => 0,
+        }
+    }
+}
+
 /// The words of `Line::More`.
 pub const MORE: &str = "More settings in this group";
 
@@ -429,10 +442,7 @@ pub fn lay_out(rows: &[Vec<Setting>], menu: &[MenuRow], show_no_record: bool) ->
 /// themselves), and an unclaimed one becomes its `Line::NoRecord` where the walk stands. The blocks none claimed,
 /// then the mode and More sections, stay after, as they were.
 fn line_depth(l: &Line) -> usize {
-    match l {
-        Line::Heading { depth, .. } | Line::Row { depth, .. } | Line::Screen { depth, .. } | Line::NoRecord { depth, .. } => *depth,
-        _ => 0,
-    }
+    l.depth()
 }
 
 fn child_top_label(block: &[Line], hpath: &[String], rows: &[Vec<Setting>]) -> String {

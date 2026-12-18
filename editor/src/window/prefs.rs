@@ -236,7 +236,9 @@ impl Prefs {
         if let Some(Err(_)) = &parsed {
             let _ = std::fs::rename(path, path.with_extension("json.bad"));
         }
-        parsed.and_then(Result::ok).unwrap_or_default()
+        let mut prefs = parsed.and_then(Result::ok).unwrap_or_default();
+        coalesce_known_cameras(&mut prefs.cameras);
+        prefs
     }
 
     pub(crate) fn load() -> Prefs {
@@ -697,7 +699,7 @@ pub(crate) mod prefs_tests {
         assert!(app.show_raw);
         assert!(app.allow_unobserved);
         assert!(app.allow_raw_edits);
-        assert!(!app.matrix_only_diff);
+        assert!(!app.cmp_mem.matrix_only_diff);
         assert_eq!(app.cols.len(), 7, "the definition's default columns and the Movie memories (0..=6)");
 
         // Non-expert disables raw edits and unobserved values
@@ -864,10 +866,10 @@ pub(crate) mod prefs_tests {
 
         // sync_expert_state closes Record map / Unmapped when expert_record_pages is false
         app.view = View::Unmapped;
-        app.compare_records = true;
+        app.cmp_mem.compare_records = true;
         app.sync_expert_state();
         assert_eq!(app.view, View::Main);
-        assert!(!app.compare_records);
+        assert!(!app.cmp_mem.compare_records);
     }
 
     #[test]

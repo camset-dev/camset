@@ -469,6 +469,15 @@ pub type SectionGroup<'a> = (Option<&'a str>, Vec<usize>);
 /// Partitioned sections: `(has_live_section_0, grouped_non_live_sections)`.
 pub type GroupedSections<'a> = (bool, Vec<SectionGroup<'a>>);
 
+/// One shooting-mode cluster in Compare's unified column picker: optional group header (`"Stills"`, `"Movie"`, ...),
+/// optional per-mode Live menu `(menu_index, menu_name)`, and member memory sections `(section_idx, slot_label)`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CompareModeGroup {
+    pub label: Option<String>,
+    pub live_menu: Option<(usize, String)>,
+    pub sections: Vec<(usize, String)>,
+}
+
 impl Camera {
     pub fn dial(&self) -> &[usize] {
         self.memory_sets.as_ref().map_or(&[], |m| m.dial.as_slice())
@@ -539,6 +548,112 @@ impl Camera {
             groups.push((None, rest));
         }
         (has_live, groups)
+    }
+
+    /// Unified Compare column-picker layout for `sections`: returns `(standalone_live, groups)`.
+    /// When `per_mode_live` is true and `menus.len() >= 2`, Live (`0`) moves inline into each shooting-mode cluster
+    /// (`live_menu = Some((menu_idx, menu.name))`) and any menus without memory sections still appear in order so
+    /// every mode's Live view stays toggleable without extra-column pills.
+    pub fn compare_mode_groups(
+        &self,
+        sections: &[usize],
+        menus: &[MenuDef],
+        per_mode_live: bool,
+    ) -> (bool, Vec<CompareModeGroup>) {
+        let (has_live, raw_groups) = self.grouped_sections(sections);
+        let use_per_mode = has_live && per_mode_live && menus.len() >= 2;
+        if !use_per_mode {
+            let groups = raw_groups
+                .into_iter()
+                .map(|(mode_opt, secs)| CompareModeGroup {
+                    label: mode_opt.map(str::to_string),
+                    live_menu: None,
+                    sections: secs
+                        .into_iter()
+                        .map(|s| {
+                            let lbl = mode_opt
+                                .map_or_else(|| self.short_name(s), |m| self.slot_in_mode_label(m, s));
+                            (s, lbl)
+                        })
+                        .collect(),
+                })
+                .collect();
+            return (has_live, groups);
+        }
+
+        let mut used_menus = vec![false; menus.len()];
+        let claim_menu = |mode_name: &str, used: &mut [bool]| -> Option<(usize, String)> {
+            // Exact match on menu's primary mode (`modes[0]`) or menu `name` (case-insensitive)
+            // so a secondary mode listed under another menu does not claim that menu a second time.
+            let idx = menus.iter().enumerate().position(|(i, m)| {
+                !used[i]
+                    && (m.modes.first().is_some_and(|first| first == mode_name)
+                        || m.name.eq_ignore_ascii_case(mode_name))
+            });
+            idx.map(|i| {
+                used[i] = true;
+                (i, menus[i].name.clone())
+            })
+        };
+
+        let mut labeled_groups: Vec<CompareModeGroup> = Vec::new();
+        let mut ungrouped_sections: Vec<(usize, String)> = Vec::new();
+        for (mode_opt, secs) in raw_groups {
+            match mode_opt {
+                Some(mode) => {
+                    let live_menu = claim_menu(mode, &mut used_menus);
+                    let items = secs
+                        .into_iter()
+                        .map(|s| (s, self.slot_in_mode_label(mode, s)))
+                        .collect();
+                    labeled_groups.push(CompareModeGroup {
+                        label: Some(mode.to_string()),
+                        live_menu,
+                        sections: items,
+                    });
+                }
+                None => {
+                    ungrouped_sections.extend(secs.into_iter().map(|s| (s, self.short_name(s))));
+                }
+            }
+        }
+
+        let mut unclaimed_groups: Vec<CompareModeGroup> = Vec::new();
+        for (i, m) in menus.iter().enumerate() {
+            if !used_menus[i] {
+                let lbl = m.modes.first().filter(|x| !x.is_empty()).cloned().unwrap_or_else(|| m.name.clone());
+                unclaimed_groups.push(CompareModeGroup {
+                    label: Some(lbl),
+                    live_menu: Some((i, m.name.clone())),
+                    sections: Vec::new(),
+                });
+            }
+        }
+
+        let mut out: Vec<CompareModeGroup> = Vec::new();
+        if labeled_groups.is_empty() {
+            out.extend(unclaimed_groups);
+        } else {
+            let mut by_menu: std::collections::BTreeMap<usize, CompareModeGroup> = std::collections::BTreeMap::new();
+            let mut tail: Vec<CompareModeGroup> = Vec::new();
+            for g in labeled_groups.into_iter().chain(unclaimed_groups) {
+                if let Some((mi, _)) = &g.live_menu {
+                    by_menu.insert(*mi, g);
+                } else {
+                    tail.push(g);
+                }
+            }
+            out.extend(by_menu.into_values());
+            out.extend(tail);
+        }
+        if !ungrouped_sections.is_empty() {
+            out.push(CompareModeGroup {
+                label: None,
+                live_menu: None,
+                sections: ungrouped_sections,
+            });
+        }
+        (false, out)
     }
 
     /// Compact slot label inside a labeled shooting-mode group (`"Still 1"` -> `"1"`, fallback to 1-based mode index).

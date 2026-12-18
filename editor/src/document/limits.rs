@@ -269,7 +269,7 @@ impl App {
     /// `said`, with what the last step moved to keep two limits in order (`limits_moved`), when it moved anything: for
     /// the page's handlers, which say what they did after `apply`.
     pub(crate) fn with_moved(&self, said: String) -> String {
-        match &self.limits_moved.1 {
+        match &self.copy_txn.limits_moved.1 {
             Some(m) => format!("{said} {m}"),
             None => said,
         }
@@ -351,13 +351,13 @@ pub(crate) mod limits_tests {
         let (lo, up) = (setting(&app, LOWER[0]), setting(&app, UPPER[0]));
         assert!(app.apply(vec![Action::Set(0, lo.slot(), code(&app, LOWER[0], 6))]).is_none());
         assert_eq!((at(&app, &LOWER, 0), at(&app, &UPPER, 0)), (vec![Some(6); 3], vec![Some(10); 3]), "in order: nothing else moves");
-        assert!(app.limits_moved.1.is_none());
+        assert!(app.copy_txn.limits_moved.1.is_none());
         assert!(app.apply(vec![Action::Set(0, lo.slot(), code(&app, LOWER[0], 20))]).is_none());
         assert_eq!((at(&app, &LOWER, 0), at(&app, &UPPER, 0)), (vec![Some(20); 3], vec![Some(20); 3]));
         assert_eq!(at(&app, &UPPER, 1), vec![Some(10); 3], "another set is left as it was");
         let said = format!("{} moved up to {} too, as the camera moves it: it keeps {} at or below {}.", up.name, App::describe(&up, Some(code(&app, UPPER[0], 20))), lo.name, up.name);
         assert!(app.status.contains(&said), "{}", app.status);
-        assert_eq!(app.limits_moved.0.iter().map(|&(si, i)| (si, app.schema.settings[i].key.as_str())).collect::<Vec<_>>(), vec![(0, UPPER[0])]);
+        assert_eq!(app.copy_txn.limits_moved.0.iter().map(|&(si, i)| (si, app.schema.settings[i].key.as_str())).collect::<Vec<_>>(), vec![(0, UPPER[0])]);
         app.undo();
         assert_eq!((at(&app, &LOWER, 0), at(&app, &UPPER, 0)), (vec![Some(6); 3], vec![Some(10); 3]), "one step");
         // the upper chosen below the lower brings it down, a record of the row chosen as well as its first

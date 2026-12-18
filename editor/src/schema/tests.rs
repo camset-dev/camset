@@ -1192,9 +1192,9 @@ fn minimal_setting_null_rewritten_hex_and_mirror_checks() {
     valid_cam.sections = (0..=4).map(|si| {
         let mut recs = Vec::new();
         if si == 0 {
-            recs.push(crate::camset::Record { id: 10, elem_size: 4, count: 1, value: vec![0; 8] });
+            recs.push(crate::camset::Record { id: 10, elem_size: 4, count: 1, value: vec![0; 8].into() });
         } else if [1, 2, 3].contains(&si) {
-            recs.push(crate::camset::Record { id: 20, elem_size: 4, count: 1, value: vec![0; 4] });
+            recs.push(crate::camset::Record { id: 20, elem_size: 4, count: 1, value: vec![0; 4].into() });
         }
         crate::camset::Section::new(recs)
     }).collect();
@@ -1570,4 +1570,60 @@ fn parallel_load_shares_identical_value_tables_across_settings_and_definitions()
     let clone_first = cloned.settings.iter().find(|x| x.key == orig_first.key).unwrap();
     assert!(orig_first.values.ptr_eq(&clone_first.values));
     let _ = std::fs::remove_dir_all(&user);
+}
+
+#[test]
+fn all_shipped_definitions_satisfy_row_menus_tab_and_verified_scalar_invariants() {
+    let dir = shipped();
+    let mut checked = 0usize;
+    let mut verified = 0usize;
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        let schema = Schema::from_file(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let has_menus = !schema.camera.menu_list().is_empty();
+        let is_verified = !schema.is_unverified_draft() && !schema.is_mixed_draft();
+        for s in &schema.settings {
+            assert!(!s.tab.is_empty(), "{}: {} ({}) has empty tab", path.display(), s.key, s.name);
+            if has_menus {
+                let want = s.placed() && s.copy_of.is_none();
+                assert_eq!(
+                    !s.row_menus.is_empty(),
+                    want,
+                    "{}: {} ({}) row_menus={:?} placed={} copy_of={:?}",
+                    path.display(),
+                    s.key,
+                    s.name,
+                    s.row_menus,
+                    s.placed(),
+                    s.copy_of
+                );
+            }
+            if is_verified && s.scalar && !s.expert && s.text.is_none() && s.placed() && s.frame.is_none() {
+                let is_unbounded_reg_coord = s.group == "Focus Area"
+                    && s.name.contains("box (AF Area Reg.)")
+                    && s.proved
+                        .as_ref()
+                        .and_then(|p| p.sampled.as_ref())
+                        .is_some_and(|sp| sp.linear.is_none());
+                if !is_unbounded_reg_coord {
+                    assert!(
+                        !s.values.is_empty() || s.range.is_some(),
+                        "{}: verified non-expert scalar {} ({}) lacks both values and range",
+                        path.display(),
+                        s.key,
+                        s.name
+                    );
+                }
+            }
+        }
+        if is_verified {
+            verified += 1;
+        }
+        checked += 1;
+    }
+    assert_eq!(checked, 16);
+    assert!(verified >= 2);
 }

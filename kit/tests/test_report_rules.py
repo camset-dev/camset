@@ -451,7 +451,7 @@ def test_judge_ticks_and_generic_checklist_with_proofs_present(tmp_path):
                                              "names": {"Wide: ticked": "box", "Wide: unticked": "box"}}}}]
     G.generic(doc, report, run, "2026-12-04")
     (s,) = doc["settings"]
-    assert s["name"] == "Focus Area Limit [Stills mode, Focus Area Limit]: Wide"
+    assert s["name"] == "Focus Area Limit: Wide"
     assert s["values"] == [[0, "Ticked"], [1, "Not ticked"]]
 
 

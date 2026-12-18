@@ -205,7 +205,7 @@ impl App {
         let can_save_as = self.can_save_as();
         let n_changes = self.doc.as_ref().map(|d| d.changes_len()).unwrap_or(0);
         let has_edits = !self.undo.is_empty() || !self.redo.is_empty() || n_changes > 0;
-        let busy = self.camera_job.is_some();
+        let busy = self.link_ui.camera_job.is_some();
 
         ui.horizontal_wrapped(|ui| {
             // Mode switcher
@@ -231,7 +231,7 @@ impl App {
 
             match self.mode {
                 Mode::Edit => {
-                    let ftp_active = self.ftp_doc.is_some() && (self.view == View::Ftp || self.doc.is_none());
+                    let ftp_active = self.ftp.ftp_doc.is_some() && (self.view == View::Ftp || self.doc.is_none());
                     // File group: File menu + Save button directly on the bar
                     self.file_menu(ui, can_save, can_save_as, has_edits);
                     let ctx = ui.ctx().clone();
@@ -271,8 +271,8 @@ impl App {
 
                     // Camera group (deduplicated)
                     ui.separator();
-                    let (dot_color, state_text, state_desc) = match &self.link_state {
-                        LinkState::Up { at } if self.last_camera_report.as_ref().is_some_and(|r| !r.ok) => {
+                    let (dot_color, state_text, state_desc) = match &self.link_ui.link_state {
+                        LinkState::Up { at } if self.link_ui.last_camera_report.as_ref().is_some_and(|r| !r.ok) => {
                             (tone::caution(ui.visuals()), "warning".to_string(), format!("The camera answered at {} with warnings", self.stamp_words(at)))
                         }
                         LinkState::Up { at } => {
@@ -296,7 +296,7 @@ impl App {
                     };
                     let dot_color = if helper { dot_color } else { ui.visuals().text_color() };
                     if ui.add(egui::Button::new(RichText::new(cam_btn_text).color(dot_color))).on_hover_text(cam_tooltip).clicked() {
-                        self.show_connect = true;
+                        self.link_ui.show_connect = true;
                     }
                     if helper && ui.add_enabled(!busy, egui::Button::new("⬇ Read")).on_hover_text(self.read_tip(&format!("; {}", format_shortcut(&ctx, &KEY_READ)))).clicked() {
                         self.start_camera_job(None);
@@ -482,7 +482,7 @@ impl App {
                     self.prefs.save();
                 }
                 if self.expert_record_pages() {
-                    ui.checkbox(&mut self.compare_records, "Record map")
+                    ui.checkbox(&mut self.cmp_mem.compare_records, "Record map")
                         .on_hover_text("Every record in file order, mapped or not, so unmapped records can be compared next to their neighbours");
                 }
             }
@@ -577,7 +577,7 @@ impl App {
     fn file_menu(&mut self, ui: &mut egui::Ui, can_save: bool, can_save_as: bool, has_edits: bool) {
         let ctx = ui.ctx().clone();
         let has_doc = self.doc.is_some();
-        let ftp_active = self.mode == Mode::Edit && self.ftp_doc.is_some() && (self.view == View::Ftp || self.doc.is_none());
+        let ftp_active = self.mode == Mode::Edit && self.ftp.ftp_doc.is_some() && (self.view == View::Ftp || self.doc.is_none());
         let n_changes = self.doc.as_ref().map(|d| d.changes_len()).unwrap_or(0);
         let mut open: Option<PathBuf> = None;
         let mut pick_sample: Option<(String, String)> = None;
@@ -595,7 +595,7 @@ impl App {
                 ui.close_menu();
             }
             if self.have_helper()
-                && ui.add_enabled(self.camera_job.is_none(), egui::Button::new("⬇ Read FTP from camera"))
+                && ui.add_enabled(self.link_ui.camera_job.is_none(), egui::Button::new("⬇ Read FTP from camera"))
                     .on_hover_text("Download the camera's live internal FTP transfer settings directly from memory (no file on the memory card needed)")
                     .clicked()
             {
@@ -852,20 +852,20 @@ impl App {
     pub(crate) fn cached_base_signature(&self, c: &CamSet) -> String {
         let ptr = c.sections.as_ptr() as usize;
         let len = c.sections.len();
-        if let Some((p, l, ref sig)) = *self.base_sig_cache.borrow() {
+        if let Some((p, l, ref sig)) = *self.caches.base_sig_cache.borrow() {
             if p == ptr && l == len {
                 return sig.clone();
             }
         }
         let sig = c.layout_signature();
-        *self.base_sig_cache.borrow_mut() = Some((ptr, len, sig.clone()));
+        *self.caches.base_sig_cache.borrow_mut() = Some((ptr, len, sig.clone()));
         sig
     }
 
     fn compare_slot_menu(&mut self, ui: &mut egui::Ui, src: Src, layout_out: &mut Option<String>) {
         let letter = src.letter();
         let helper = self.have_helper();
-        let busy = self.camera_job.is_some();
+        let busy = self.link_ui.camera_job.is_some();
         let has_src = self.doc_for(src).is_some();
         let can_save = self.can_save_for(src);
         let can_save_as = self.can_save_as_for(src);

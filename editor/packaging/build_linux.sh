@@ -15,6 +15,8 @@ cp "$TARGET_DIR/release/camset_editor" "$DIR/"
 # beside it)
 ls definitions/*.json >/dev/null 2>&1 || { echo "definitions/ holds no camera definition" >&2; exit 1; }
 cp -R definitions "$DIR/"
+find "$DIR/definitions" -name '.DS_Store' -delete
+chmod -R u+rwX,go+rX "$DIR/definitions"
 cp packaging/linux/camset-editor.desktop packaging/linux/install.sh "$DIR/"
 cp assets/icon.png "$DIR/camset-editor.png"
 # the project's licence, and the crates' and fonts' licences when cargo about has written them (the release

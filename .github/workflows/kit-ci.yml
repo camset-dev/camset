@@ -49,13 +49,13 @@ jobs:
                 kit data schemas editor/definitions editor/Cargo.toml \
                 editor/web editor/tests/data editor/packaging .gitea \
                 editor/packaging/windows/installer.iss editor/packaging/windows/resources.rs \
-                LICENSE pyproject.toml .pre-commit-config.yaml .github | grep -q .; then
+                LICENSE pyproject.toml .pre-commit-config.yaml .gitignore .github | grep -q .; then
               kit_full=true
             else
               kit_full=false
             fi
             if git diff --name-only "$BASE...$HEAD" -- \
-                kit data schemas editor/definitions pyproject.toml .github/workflows/kit-ci.yml | grep -q .; then
+                kit data schemas editor/definitions pyproject.toml .gitignore .github/workflows/kit-ci.yml | grep -q .; then
               kit_matrix=true
             else
               kit_matrix=false

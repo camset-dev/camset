@@ -415,13 +415,13 @@ impl App {
         let fw = self.doc.as_ref().and_then(|d| self.schema.layout(&d.signature).map(|l| l.firmware.as_str())).unwrap_or_else(|| self.schema.firmware());
         let pref = (!self.schema.model.is_empty() && !fw.is_empty()).then(|| format!("{}_fw{fw}", self.schema.model));
         let key = pref.clone().unwrap_or_default();
-        if let Some((at, ref cached_key, ref cached_val)) = *self.proof_viewer_cache.borrow() {
+        if let Some((at, ref cached_key, ref cached_val)) = *self.caches.proof_viewer_cache.borrow() {
             if *cached_key == key && at.elapsed() < std::time::Duration::from_secs(3) {
                 return cached_val.clone();
             }
         }
         let val = runs_root().and_then(|runs| proof_viewer_in(&runs, pref.as_deref()));
-        *self.proof_viewer_cache.borrow_mut() = Some((std::time::Instant::now(), key, val.clone()));
+        *self.caches.proof_viewer_cache.borrow_mut() = Some((std::time::Instant::now(), key, val.clone()));
         val
     }
 }

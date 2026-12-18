@@ -234,7 +234,7 @@ impl App {
         let (next, after) = self.history_after(i, current);
         let now = if next.is_some() { 0 } else { self.doc_for(entry.src).map_or(0, |d| d.rev) };
         let key: HistKey = (entry.src, before.sections.as_ptr() as usize, after.sections.as_ptr() as usize, self.undo.len(), now, self.show_raw, (self.expert_unlock_edits(), self.expert_tech_details()));
-        let mut cache = self.history_cache.borrow_mut();
+        let mut cache = self.caches.history_cache.borrow_mut();
         cache.truncate(self.undo.len());
         if let Some((k, lines)) = cache.get(i) {
             if *k == key { return lines.clone(); }
@@ -304,13 +304,13 @@ impl App {
             std::ptr::from_ref(&d.edited) as usize,
             (self.show_raw, self.expert_unlock_edits(), self.expert_tech_details()),
         );
-        if let Some((ref c_key, ref lines)) = *self.edit_lines_cache.borrow() {
+        if let Some((ref c_key, ref lines)) = *self.caches.edit_lines_cache.borrow() {
             if *c_key == key {
                 return std::rc::Rc::clone(lines);
             }
         }
         let lines = std::rc::Rc::new(self.edit_lines(&d.original, &d.edited));
-        *self.edit_lines_cache.borrow_mut() = Some((key, std::rc::Rc::clone(&lines)));
+        *self.caches.edit_lines_cache.borrow_mut() = Some((key, std::rc::Rc::clone(&lines)));
         lines
     }
 
@@ -480,11 +480,11 @@ mod tests {
         let codes: Vec<i64> = app.mymenu_items().iter().map(|x| x.code).filter(|&c| app.mymenu_find(c).is_none()).take(3).collect();
         for &c in &codes {
             let (acts, _) = app.mymenu_add(c).unwrap();
-            app.last_edit = None;
+            app.copy_txn.last_edit = None;
             app.apply(acts);
         }
         let (acts, _) = app.mymenu_remove(codes[0]).unwrap();
-        app.last_edit = None;
+        app.copy_txn.last_edit = None;
         app.apply(acts);
         let now = app.mymenu_pages().unwrap();
         assert_eq!((now[0][0], now[0][1], now[0][2]), (codes[1], codes[2], mm.empty), "packed");
@@ -539,7 +539,7 @@ mod tests {
         let opened = app.mymenu_pages().unwrap();
         let x = app.mymenu_items().iter().map(|i| i.code).find(|&c| app.mymenu_find(c).is_none()).unwrap();
         let step = |app: &mut App, acts: Vec<Action>| {
-            app.last_edit = None;
+            app.copy_txn.last_edit = None;
             assert!(app.apply(acts).is_none());
         };
         let acts = app.mymenu_add(x).unwrap().0;
@@ -583,7 +583,7 @@ mod tests {
         let (a0, c0) = (v(&app, &pp1), v(&app, &pp3));
         let (a1, c1) = (if a0 < 15 { a0 + 1 } else { a0 - 1 }, if c0 < 15 { c0 + 1 } else { c0 - 1 });
         app.apply(vec![Action::Set(0, pp1.slot(), a1)]);
-        app.last_edit = None;
+        app.copy_txn.last_edit = None;
         app.apply(vec![Action::Set(0, pp3.slot(), c1)]);
         assert_eq!(app.undo.len(), 2);
         let names = |lines: &[EditLine]| lines.iter().map(|l| l.name.clone()).collect::<Vec<_>>();
@@ -595,7 +595,7 @@ mod tests {
         // the Write window's summary and All edits, setting by setting too
         let all = app.edit_lines(&doc.original, &doc.edited);
         assert_eq!(names(&all), ["PP1 Black Level", "PP3 Black Level", "PP1 Black Level (stills)", "PP3 Black Level (stills)", "PP1 Black Level (movie)", "PP3 Black Level (movie)"]);
-        app.last_camera = Some((String::new(), doc.original.clone()));
+        app.link_ui.last_camera = Some((String::new(), doc.original.clone()));
         let summary: Vec<String> = app.send_summary().into_iter().map(|(t, _)| t).collect();
         assert!(summary.iter().any(|t| t.contains("this changes 6 settings")) && summary.iter().any(|t| t.trim() == format!("PP3 Black Level: {c0} ➡ {c1}")), "{summary:?}");
         // the page's lists
@@ -653,7 +653,7 @@ mod tests {
         app.apply(vec![Action::Set(0, s.slot(), others[1])]);
         assert_eq!(app.undo.len(), 1, "one step for the whole drag");
         let second = shown(&app);
-        app.history_cache.borrow_mut().clear();
+        app.caches.history_cache.borrow_mut().clear();
         assert_eq!(second, shown(&app), "the lines as worked out afresh");
         assert_ne!(first, second, "the drag's last value, not its first");
         // the raw numbers turned on: the lines carry them at once, not after the next edit

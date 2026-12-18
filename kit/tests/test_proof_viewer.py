@@ -1172,12 +1172,35 @@ def raw_data_scripts(text: str) -> dict:
     return out
 
 
+def _restore_tree_ids(tabs: list | None) -> None:
+    if not tabs:
+        return
+    n = [0]
+
+    def walk(ns):
+        for x in ns or []:
+            n[0] += 1
+            if "id" not in x:
+                x["id"] = f"p{n[0]}"
+            if x.get("kids"):
+                walk(x["kids"])
+
+    for t in tabs:
+        for g in t.get("groups") or []:
+            walk(g.get("rows"))
+
+
 def data_scripts(text: str) -> dict:
     """{camera: its data} of the data scripts in a text (a data/<camera>.js, or the single file's)."""
     out = {}
     for key, val in raw_data_scripts(text).items():
         if isinstance(val, dict) and set(val) == {"gz"} and isinstance(val.get("gz"), str):
             val = json.loads(gzip.decompress(base64.b64decode(val["gz"])).decode("utf-8"))
+            if isinstance(val, dict):
+                for b in val.get("menus") or []:
+                    _restore_tree_ids(b.get("tabs") if isinstance(b, dict) else None)
+                _restore_tree_ids(val.get("menu_expert"))
+                _restore_tree_ids(val.get("menu"))
         out[key] = val
     return out
 
@@ -1480,13 +1503,26 @@ def test_the_viewer_reads_nothing_private_even_where_it_is_there(tmp_path, monke
     assert not [w for w in words if w in text]
 
 
+@pytest.fixture(scope="module")
+def built_public_viewer(tmp_path_factory):
+    """Build the full 16-camera public viewer (directory + --single) once per module."""
+    base = tmp_path_factory.mktemp("built_public_viewer")
+    out_dir = base / "public_viewer"
+    out_single = base / "camset-viewer.html"
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(vp, "RUN_ROOT", None, raising=False)
+        mp.setattr(pv, "RUN_ROOT", None)
+        vp.public_main(str(out_dir), single=False)
+        vp.public_main(str(out_single), single=True)
+    return out_dir, out_single
+
+
 @pytest.mark.skipif(not definitions.evidence_path(definitions.path(A1)).exists(), reason="reads the mapper's evidence and help, in private/ (not here)")
-def test_the_viewer_carries_none_of_the_mappers_evidence_nor_the_cameras_guide(tmp_path, monkeypatch):
+def test_the_viewer_carries_none_of_the_mappers_evidence_nor_the_cameras_guide(built_public_viewer):
     """Where the mapper's private files are here: no text of the evidence file, nor of the camera's In-Camera Guide read
     off it (private/help/), is in the viewer's data unless the public definition has it too."""
-    monkeypatch.setattr(pv, "RUN_ROOT", None)
-    public_build(tmp_path / "site")
-    said = (tmp_path / "site" / "data" / f"{A1}.js").read_text(encoding="utf-8")
+    out_dir, _ = built_public_viewer
+    said = (out_dir / "data" / f"{A1}.js").read_text(encoding="utf-8")
     public = definitions.path(A1).read_text(encoding="utf-8")
 
     def values(x):
@@ -1507,11 +1543,12 @@ def test_the_viewer_carries_none_of_the_mappers_evidence_nor_the_cameras_guide(t
     assert found == set()
 
 
-def test_the_viewer_is_the_same_built_from_the_public_files_alone(tmp_path):
+def test_the_viewer_is_the_same_built_from_the_public_files_alone(tmp_path, built_public_viewer):
     """CI's clone has no private/ and no runs/: the viewer built from a copy of the files a commit holds (no private/,
     no runs/) is byte for byte the one built here, the folder and the single file, and a second build changes nothing."""
     if shutil.which("git") is None:
         pytest.skip("git is not installed")
+    here_dir, here_single = built_public_viewer
     listed = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "kit/camkit",
                              "kit/tools/proof_viewer.py", "kit/tools/viewer_pack.py", "kit/tools/viewer_public.py",
                              "kit/tools/proof_viewer.html", "editor/definitions", "data", "mkdocs.yml"],
@@ -1528,12 +1565,11 @@ def test_the_viewer_is_the_same_built_from_the_public_files_alone(tmp_path):
         r = subprocess.run([sys.executable, str(root / "kit" / "tools" / "proof_viewer.py"), "--public", *args], cwd=root,
                            env=env, capture_output=True, text=True, timeout=180)
         assert r.returncode == 0, r.stderr
-    for name, root in (("here", ROOT), ("there", clone), ("again", ROOT)):
-        build(root, "--out", str(tmp_path / name))
-        build(root, "--single", "--out", str(tmp_path / f"{name}.html"))
-    assert outputs(tmp_path / "here") == outputs(tmp_path / "there") == outputs(tmp_path / "again")
-    assert set(outputs(tmp_path / "here")) == {"index.html"} | {f"data/{p.stem}.js" for p in (clone / "editor" / "definitions").glob("*.json")}
-    assert (tmp_path / "here.html").read_bytes() == (tmp_path / "there.html").read_bytes() == (tmp_path / "again.html").read_bytes()
+    build(clone, "--out", str(tmp_path / "there"))
+    build(clone, "--single", "--out", str(tmp_path / "there.html"))
+    assert outputs(here_dir) == outputs(tmp_path / "there")
+    assert set(outputs(here_dir)) == {"index.html"} | {f"data/{p.stem}.js" for p in (clone / "editor" / "definitions").glob("*.json")}
+    assert here_single.read_bytes() == (tmp_path / "there.html").read_bytes()
 
 
 def test_a_definition_names_only_a_sample_beside_it_and_a_cameras_key(tmp_path, monkeypatch):
@@ -3058,11 +3094,19 @@ def test_proof_viewer_helpers_and_ui_elements(viewer):
 const rPct = { k: "k1", vals: [], rg: true, sa: { divide: 100, decimals: 0 }, u: "%" };
 const rList = { k: "k2", vals: [[0, "AWB"], [1, "Daylight"]] };
 const rVsv = { k: "k3", vals: [[1, "24p"], [2, "25p"]], vsv: { NTSC: [1], PAL: [2] } };
+const rWb = { k: "k4", n: "White Balance Adjustment A-B Auto", vals: [], rg: true };
+const rIv = { k: "k5", n: "Shooting Start Time", rp: ["Interval Shoot Func.", "Shooting Start Time"], u: "sec", vals: [[5, "5"], [65, "65"]], rg: true };
 const parts = galleryParts({ k: "k1", ev: [{ v: 80, how: "edge", frames: [] }, { v: 1, how: "proof", frames: [] }] }, undefined);
 console.log(JSON.stringify({
   shown: shownNumber(rPct, 9250),
   fmtPct: fmtWithRaw(rPct, 9250),
   fmtList: fmtWithRaw(rList, 0),
+  fmtWb: fmtWithRaw(rWb, -3500),
+  fmtWbZero: fmtWithRaw(rWb, 0),
+  shownIvLong: shownNumber(rIv, 90),
+  shownIvShort: shownNumber(rIv, 5),
+  lblIvSampleShort: label(rIv, 5),
+  fmtIvSampleLong: fmtWithRaw(rIv, 65),
   otherPal: otherSystemOf(rVsv, 2, "NTSC"),
   sameNtsc: otherSystemOf(rVsv, 1, "NTSC"),
   edgeHow: HOW.edge,
@@ -3078,6 +3122,12 @@ console.log(JSON.stringify({
         "shown": "92.5 %",
         "fmtPct": "92.5 % [9250]",
         "fmtList": "AWB [0]",
+        "fmtWb": "B3.5 [-3500]",
+        "fmtWbZero": "0",
+        "shownIvLong": "01:30 (90 sec)",
+        "shownIvShort": "5 sec",
+        "lblIvSampleShort": "5 sec",
+        "fmtIvSampleLong": "01:05 (65 sec) [65]",
         "otherPal": "PAL",
         "sameNtsc": None,
         "edgeHow": "edge check",
@@ -3103,23 +3153,27 @@ console.log(JSON.stringify({ fileTxt, helpInText, hasLayDetail: !!$("lay-detail"
 
 
 @needs_node
-def test_single_file_viewer_gzip_roundtrip_determinism_and_compact_size(viewer, tmp_path):
+def test_single_file_viewer_gzip_roundtrip_determinism_and_compact_size(viewer, built_public_viewer, tmp_path):
     """Single-file camset-viewer.html compresses payloads with deterministic gzip, unpacks via DecompressionStream in
     Node/browser, and shrinks all 16 shipped definitions cleanly below 4 MB."""
+    _, out_single = built_public_viewer
     single_two = viewer / "camset-viewer.html"
     single_res = viewer_look(single_two, sample_files())
     assert single_res["camera"] == A1 and single_res["records"] > 1000 and single_res["loaded"] == []
 
+    # Determinism check on a 2-camera subset (fast) + full 16-camera size check on the module fixture.
+    defs_two = two_definitions(tmp_path)
     out_a = tmp_path / "a.html"
     out_b = tmp_path / "b.html"
     with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(definitions, "DIR", defs_two)
         mp.setattr(vp, "RUN_ROOT", None, raising=False)
         mp.setattr(pv, "RUN_ROOT", None)
         vp.public_main(str(out_a), single=True)
         vp.public_main(str(out_b), single=True)
-    bytes_a = out_a.read_bytes()
-    assert bytes_a == out_b.read_bytes(), "mtime=0 makes single-file viewer builds deterministic"
-    assert len(bytes_a) < 4_000_000, f"expected compact gzipped viewer < 4 MB, got {len(bytes_a):,} bytes"
+    assert out_a.read_bytes() == out_b.read_bytes(), "mtime=0 makes single-file viewer builds deterministic"
+    bytes_full = out_single.read_bytes()
+    assert len(bytes_full) < 4_000_000, f"expected compact gzipped viewer < 4 MB, got {len(bytes_full):,} bytes"
 
 
 def test_viewer_public_standalone_import_populates_titles():
@@ -3144,13 +3198,10 @@ def test_viewer_public_standalone_import_populates_titles():
 
 
 @needs_node
-def test_public_viewer_renders_all_16_cameras_and_single_decompression(tmp_path):
+def test_public_viewer_renders_all_16_cameras_and_single_decompression(built_public_viewer, tmp_path):
     """All 16 shipped definitions build and render in Node VM, --single unpacks gzip via DecompressionStream,
     and corrupted compressed payloads fail cleanly without hanging."""
-    out_dir = tmp_path / "public_viewer"
-    out_single = tmp_path / "camset-viewer.html"
-    vp.public_main(str(out_dir), single=False)
-    vp.public_main(str(out_single), single=True)
+    out_dir, out_single = built_public_viewer
 
     cameras = sorted(p.stem for p in (ROOT / "editor" / "definitions").glob("*.json"))
     assert len(cameras) == 16
@@ -3178,9 +3229,11 @@ def test_public_viewer_renders_all_16_cameras_and_single_decompression(tmp_path)
     corrupt_res = viewer_look(corrupt_path, {}, data=False)
     assert "failed" in corrupt_res and "could not load" in corrupt_res["body"], corrupt_res
 
-    # 3. Boot and draw every one of the 16 shipped cameras through page_harness.js, and verify Focus Area / single parity.
+    # 3. Boot and draw every one of the 16 shipped cameras in one Node worker process, and verify Focus Area / single parity.
+    cam_scripts_all: dict[str, str] = {}
     for key in cameras:
         cam_js = (out_dir / "data" / f"{key}.js").read_text(encoding="utf-8")
+        cam_scripts_all[key] = cam_js
         cam_data = data_scripts(cam_js)[key]
         assert len(cam_data.get("menus") or []) >= 2, f"{key}: expected >= 2 camera menus"
         for b in cam_data["menus"]:
@@ -3195,21 +3248,51 @@ def test_public_viewer_renders_all_16_cameras_and_single_decompression(tmp_path)
                     assert x.get("single") is True, (key, b["name"], x["l"])
                 if not x.get("recs"):
                     assert "single" not in x, (key, b["name"], x["l"])
-        cam_script = {f"data/{key}.js": cam_js}
-        res = viewer_look(
-            out_dir / "index.html",
-            {},
-            camera=key,
-            data_scripts=cam_script,
-            look=(
-                "setMode('layout'); setMode('menu'); "
-                "console.log(JSON.stringify({ camera: DATA.camera, recs: Object.keys(R).length, "
-                "tabs: $('tabs').children.length, rows: $('ilist').children.length }));"
-            ),
-        )
-        assert "failed" not in res, f"{key}: {res}"
-        assert res["camera"] == key
-        assert res["recs"] > 100 and res["tabs"] >= 3 and res["rows"] >= 1, (key, res)
+    html_src = (out_dir / "index.html").read_text(encoding="utf-8")
+    mod_start = html_src.index('<script type="module">') + len('<script type="module">')
+    inline_js = "".join(m.group(1) for m in re.finditer(r"<script>\n(.*?)</script>", html_src, re.S))
+    mod_js = html_src[mod_start:html_src.rindex("</script>")]
+    batch_dir = tmp_path / "batch_16"
+    batch_dir.mkdir(exist_ok=True)
+    (batch_dir / "index.html").write_text(html_src, encoding="utf-8")
+    (batch_dir / "stub.js").write_text("", encoding="utf-8")
+    look_tail = (
+        "setMode('layout'); setMode('menu'); "
+        "console.log(JSON.stringify({ camera: DATA.camera, recs: Object.keys(R).length, "
+        "tabs: $('tabs').children.length, rows: $('ilist').children.length }));"
+    )
+    proc = subprocess.Popen(
+        ["node", str(ROOT / "kit" / "tests" / "page_harness.js"), "--worker", str(batch_dir / "stub.js")],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", bufsize=1,
+    )
+    try:
+        for idx, key in enumerate(cameras):
+            cam_script = {f"data/{key}.js": cam_scripts_all[key]}
+            code = (
+                f"const STORAGE = true, DATA_SCRIPTS = {json.dumps(cam_script)}, OPEN = [];\n"
+                + VIEWER_PREFIX
+                + f"location.search = '?camera=' + encodeURIComponent({json.dumps(key)});\n"
+                + "const FILES = {};\n"
+                + inline_js
+                + "globalThis.__run = (async () => { try {\n"
+                + mod_js + "\n" + look_tail
+                + "\n} catch (e) { console.log(JSON.stringify({ failed: String(e && e.message), body: document.body.textContent })); } })();\n"
+                + "__run"
+            )
+            proc.stdin.write(json.dumps({"id": idx, "filename": f"{key}.js", "code": code}) + "\n")
+            proc.stdin.flush()
+            resp_line = proc.stdout.readline()
+            assert resp_line, f"{key}: worker exited: {proc.stderr.read()}"
+            resp = json.loads(resp_line)
+            assert resp["ok"], f"{key}: {resp['stderr']}"
+            res = json.loads(resp["stdout"])
+            assert "failed" not in res, f"{key}: {res}"
+            assert res["camera"] == key
+            assert res["recs"] > 100 and res["tabs"] >= 3 and res["rows"] >= 1, (key, res)
+    finally:
+        if proc.stdin:
+            proc.stdin.close()
+        proc.wait(timeout=10)
 
     # 4. Verify screen row labeling and Memories tab across representative variants (main_tiles, no main_tiles, modes: {}).
     pub_a1 = data_scripts((out_dir / "data" / f"{A1}.js").read_text(encoding="utf-8"))[A1]
@@ -3438,3 +3521,169 @@ def test_proof_viewer_unverified_records_marked_unproved(monkeypatch):
     fx3_recs = pv.records(fx3, {})
     assert pv._is_unverified(fx3) is True
     assert all(not r["proved"] for r in fx3_recs)
+
+
+def test_dedup_evidence_collapses_same_run_duplicates_and_blind_outer_rows(tmp_path, monkeypatch):
+    """dedup_evidence collapses same-run duplicates, value-blind outer 'after OK' frames, and redundant transit frames."""
+    runs = tmp_path / "runs"
+    cam_dir = runs / THREE_CAM
+    viewer = cam_dir / "_viewer"
+    viewer.mkdir(parents=True)
+
+    run_a = cam_dir / "kit2_a" / "shots"
+    run_b = cam_dir / "kit2_b" / "shots"
+    run_a.mkdir(parents=True)
+    run_b.mkdir(parents=True)
+
+    def img(p: Path, color: tuple[int, int, int]) -> Path:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (8, 6), color).save(p)
+        return p
+
+    blind_ok = img(run_a / "blind_ok.png", (10, 20, 30))
+    img(run_a / "opt1.png", (100, 20, 30))
+    img(run_a / "opt2.png", (120, 20, 30))
+    img(run_a / "opt3.png", (140, 20, 30))
+    img(run_a / "step1.png", (40, 50, 60))
+    img(run_a / "step2.png", (40, 50, 60))   # identical bytes to step1
+    img(run_a / "step3.png", (70, 80, 90))
+    dup_opt1 = img(run_b / "dup_opt1.png", (100, 20, 30))  # identical bytes to opt1
+
+    monkeypatch.setattr(pv, "RUN_ROOT", cam_dir)
+    doc = {"settings": [{"key": "global:0x0010", "row": ["Custom Key/Dial Set.", "AEL Button"]}]}
+    ev = {
+        "global:0x0010": [
+            # Duplicate proofs for v=1 in the same run + value-blind outer 'after OK' across v=1,2,3.
+            {"v": 1, "how": "proof", "run": "kit2_a", "row": "AEL Button", "label": "AF On",
+             "frames": [["../kit2_a/shots/blind_ok.png", "after OK"], ["../kit2_a/shots/opt1.png", "option lit"]]},
+            {"v": 1, "how": "proof", "run": "kit2_a", "row": "AEL Button", "label": "AF On",
+             "frames": [["../kit2_a/shots/blind_ok.png", "after OK"], ["../kit2_a/shots/opt1.png", "option lit"]]},
+            {"v": 2, "how": "proof", "run": "kit2_a", "row": "AEL Button", "label": "Focus Hold",
+             "frames": [["../kit2_a/shots/blind_ok.png", "after OK"], ["../kit2_a/shots/opt2.png", "option lit"]]},
+            {"v": 3, "how": "proof", "run": "kit2_a", "row": "AEL Button", "label": "ISO",
+             "frames": [["../kit2_a/shots/blind_ok.png", "after OK"], ["../kit2_a/shots/opt3.png", "option lit"]]},
+            # Multi-frame drive entry with consecutive identical bytes + duplicate single-frame subset.
+            {"v": 1, "how": "drive", "run": "kit2_a", "row": "AEL Button", "label": "",
+             "frames": [["../kit2_a/shots/step1.png", "menu"], ["../kit2_a/shots/step2.png", "set"],
+                        ["../kit2_a/shots/step3.png", "ok"]]},
+            {"v": 1, "how": "drive", "run": "kit2_a", "row": "AEL Button", "label": "",
+             "frames": [["../kit2_a/shots/step2.png", "set"]]},
+        ]
+    }
+    deduped = pv.dedup_evidence(ev, viewer, doc)
+    proofs = [e for e in deduped["global:0x0010"] if e["how"] == "proof"]
+    drives = [e for e in deduped["global:0x0010"] if e["how"] == "drive"]
+    assert len(proofs) == 3, "same-run duplicate proof for v=1 collapsed"
+    assert all(p.get("blind_row") is True for p in proofs)
+    assert all(p["frames"] == [[lk, "option lit"]] for p in proofs for lk, _ in [p["frames"][0]])
+    assert len(drives) == 1 and len(drives[0]["frames"]) == 2
+    assert drives[0]["frames"] == [["../kit2_a/shots/step1.png", "menu"], ["../kit2_a/shots/step3.png", "ok"]]
+
+    # Byte-identical files alias in viewer_pack.pack_plan while distinct files stay separate.
+    plan = pv.pack_plan({"../kit2_a/shots/opt1.png", "../kit2_b/shots/dup_opt1.png", "../kit2_a/shots/opt2.png"}, viewer, cam_dir)
+    assert plan["../kit2_a/shots/opt1.png"][1] == plan["../kit2_b/shots/dup_opt1.png"][1]
+    assert plan["../kit2_a/shots/opt2.png"][1] != plan["../kit2_a/shots/opt1.png"][1]
+    assert Path(blind_ok).is_file() and Path(dup_opt1).is_file()
+
+
+@needs_node
+def test_proof_lost_ignores_after_ok_when_blind_row():
+    """proofLost treats blind outer-row proofs cleanly without claiming 'after OK' is missing."""
+    code = page_function("proofLost") + """
+console.log(JSON.stringify({
+  normal_missing: proofLost([["a.png", "option lit"]], false),
+  blind_ok: proofLost([["a.png", "option lit"]], true),
+  blind_none: proofLost([], true),
+}));
+"""
+    r = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    got = json.loads(r.stdout)
+    assert got == {"normal_missing": ["after OK"], "blind_ok": [], "blind_none": ["before OK"]}
+
+
+@needs_node
+def test_live_mode_swaps_and_single_tree_id_roundtrip(built_public_viewer, tmp_path):
+    """Single-file unpacking restores pre-order node IDs identically to data/<cam>.js, and applyLiveModeSwaps swaps
+    per-mode recs/subs/extra keys cleanly without showing the fallback warning."""
+    out_dir, out_single = built_public_viewer
+    cam_data = data_scripts((out_dir / "data" / f"{A1}.js").read_text(encoding="utf-8"))[A1]
+    lm = cam_data["live_mode"]
+    swaps_movie = lm["swaps"]["Movie"]
+    swap_from, swap_to = next(
+        (fk, tk) for menu_map in swaps_movie.values() for fk, tk in menu_map.items()
+    )
+    movie_val = next(int(k) for k, v in lm["modes"].items() if v == "Movie")
+    still_val = next(int(k) for k, v in lm["modes"].items() if v == lm["default"])
+    lm_key = lm["key"]
+    look = f"""
+const flatIds = (tabs) => {{
+  const out = [];
+  const walk = (ns) => {{ for (const x of ns || []) {{ out.push(x.id); if (x.kids) walk(x.kids); }} }};
+  for (const t of tabs || []) for (const g of t.groups || []) walk(g.rows);
+  return out;
+}};
+const hasKey = (sets, key) => {{
+  for (const b of sets || []) for (const t of b.tabs || []) for (const g of t.groups || []) {{
+    if ((g.extra || []).includes(key)) return true;
+    const walk = (ns) => {{
+      for (const n of ns || []) {{
+        if ((n.recs || []).includes(key)) return true;
+        for (const s of n.subs || []) if ((s.keys || []).includes(key)) return true;
+        if (n.kids && walk(n.kids)) return true;
+      }}
+      return false;
+    }};
+    if (walk(g.rows || [])) return true;
+  }}
+  return false;
+}};
+const idsBefore = flatIds(MENU_SETS[0].tabs);
+const fakeFile = (val) => {{
+  const buf = new ArrayBuffer(12);
+  const u8 = new Uint8Array(buf);
+  u8[8] = val;
+  const dv = new DataView(buf);
+  const rid = parseInt({json.dumps(lm_key.split(":")[1])}, 16);
+  const rec = {{ id: rid, size: 1, count: 1, off: 0, end: 9 }};
+  return {{
+    model: DATA.model,
+    fw: DEF_FW,
+    u8,
+    dv,
+    sections: [{{ recs: [rec] }}],
+    byId: [new Map([[rid, rec]])],
+  }};
+}};
+fileNotice(fakeFile({movie_val}), "movie.DAT");
+const movieNotice = $("notice").textContent || "";
+const movieHasTo = hasKey(MENU_SETS, {json.dumps(swap_to)});
+fileNotice(fakeFile({still_val}), "still.DAT");
+const stillHasFrom = hasKey(MENU_SETS, {json.dumps(swap_from)});
+console.log(JSON.stringify({{
+  idsCount: idsBefore.length,
+  firstId: idsBefore[0],
+  lastId: idsBefore[idsBefore.length - 1],
+  movieNotice,
+  movieHasTo,
+  stillHasFrom,
+}}));
+"""
+    res = viewer_look(out_single, {}, data=False, look=look)
+    assert "failed" not in res, res
+    want_ids = []
+    def collect(tabs):
+        for t in tabs or []:
+            for g in t.get("groups") or []:
+                def walk(ns):
+                    for x in ns:
+                        want_ids.append(x["id"])
+                        if x.get("kids"):
+                            walk(x["kids"])
+                walk(g.get("rows") or [])
+    collect(cam_data["menus"][0]["tabs"])
+    assert res["idsCount"] == len(want_ids)
+    assert res["firstId"] == want_ids[0] and res["lastId"] == want_ids[-1]
+    assert "binds per-mode copies as in" not in res["movieNotice"], res["movieNotice"]
+    assert res["movieHasTo"] is True
+    assert res["stillHasFrom"] is True

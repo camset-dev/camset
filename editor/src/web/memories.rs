@@ -1,6 +1,18 @@
 use super::*;
 use serde_json::{json, Value};
 
+/// Query and view parameters for `App::web_memories`.
+#[derive(Default)]
+pub(super) struct WebMemoriesQuery<'a> {
+    pub(super) q: &'a str,
+    pub(super) all: Option<bool>,
+    pub(super) only_diff: Option<bool>,
+    pub(super) bank: Option<&'a str>,
+    pub(super) selected: Option<usize>,
+    pub(super) tab_filter: Option<&'a str>,
+    pub(super) keep: Option<&'a str>,
+}
+
 impl App {
     /// The settings the memory sets keep (including `area == "set"` settings stored per slot), for a search `q`.
     pub(super) fn web_memory_rows(&self, q: &str) -> Vec<(String, String, Vec<Setting>)> {
@@ -8,10 +20,10 @@ impl App {
     }
 
     /// The Memories page as the window's (`memories_view`): mode-dial memories, other shooting-mode memory banks,
-    /// side-by-side mode comparison, slot summary strip, category filter tabs, and click-to-edit per cell.
-    /// When optional parameters (`bank`, `slot`, `selected`, `tab_filter`) are omitted, defaults preserve dial memories + `all`.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn web_memories(&self, q: &str, all: Option<bool>, only_diff: Option<bool>, bank: Option<&str>, slot: Option<usize>, selected: Option<usize>, tab_filter: Option<&str>, keep: Option<&str>) -> Value {
+    /// slot summary strip, category filter tabs, and click-to-edit per cell.
+    /// When optional parameters (`bank`, `selected`, `tab_filter`) are omitted, defaults preserve dial memories + `all`.
+    pub(super) fn web_memories(&self, query: WebMemoriesQuery<'_>) -> Value {
+        let WebMemoriesQuery { q, all, only_diff, bank, selected, tab_filter, keep } = query;
         let cam = &self.schema.camera;
         let dial = self.dial_sets();
         let others: Vec<usize> = (1..self.n_sections()).filter(|s| !dial.contains(s)).collect();
@@ -22,38 +34,14 @@ impl App {
         let editable = self.editable();
         let named = |list: &[usize]| list.iter().map(|&m| json!([m, cam.target_name(m)])).collect::<Vec<_>>();
 
-        let mut is_compare = false;
         let mut active_bank = "dial".to_string();
         let mut all_flag = false;
         let mut shown: Vec<usize> = Vec::new();
         let mut pairs: Vec<(usize, usize)> = Vec::new();
         let mut summary_baselines: Vec<usize> = Vec::new();
         let mut mode_hint: Option<&str> = None;
-        let mut cmp_meta: Option<Value> = None;
 
-        if let Some(rest) = bank.and_then(|b| b.strip_prefix("compare:")).filter(|_| banks_list.len() >= 2) {
-            let mut it = rest.splitn(2, ':');
-            let l_want = it.next().unwrap_or("");
-            let r_want = it.next().unwrap_or("");
-            let left_b = banks_list.iter().find(|b| b.0 == l_want).unwrap_or(&banks_list[0]);
-            let right_b = banks_list.iter().find(|b| b.0 == r_want).unwrap_or(&banks_list[1]);
-            let n_pairs = left_b.1.len().min(right_b.1.len());
-            let slot_idx = slot.filter(|&i| i < n_pairs);
-            let idxs: Vec<usize> = match slot_idx { Some(i) => vec![i], None => (0..n_pairs).collect() };
-            for i in idxs {
-                let (lm, rm) = (left_b.1[i], right_b.1[i]);
-                shown.push(lm);
-                shown.push(rm);
-                summary_baselines.push(rm);
-                summary_baselines.push(lm);
-                pairs.push((lm, rm));
-            }
-            is_compare = true;
-            active_bank = format!("compare:{}:{}", left_b.0, right_b.0);
-            let slots: Vec<Value> = (0..n_pairs).map(|i| json!([i, format!("Slot {}", i + 1)])).collect();
-            let mode_names: Vec<&str> = banks_list.iter().map(|b| b.0.as_str()).collect();
-            cmp_meta = Some(json!({ "left": left_b.0, "right": right_b.0, "modes": mode_names, "slot": slot_idx, "slots": slots }));
-        } else if let Some(m_name) = bank.and_then(|b| b.strip_prefix("mode:")) {
+        if let Some(m_name) = bank.and_then(|b| b.strip_prefix("mode:")) {
             if let Some(b) = banks_list.iter().find(|b| b.0 == m_name) {
                 active_bank = format!("mode:{}", b.0);
                 shown = b.1.clone();
@@ -62,7 +50,7 @@ impl App {
                 mode_hint = Some(b.0.as_str());
             }
         }
-        if !is_compare && shown.is_empty() {
+        if shown.is_empty() {
             all_flag = all.unwrap_or(self.prefs.all_memory_cols) && !others.is_empty();
             shown = dial.iter().chain(others.iter().filter(|_| all_flag)).copied().collect();
             summary_baselines = vec![0; shown.len()];
@@ -73,7 +61,7 @@ impl App {
         let bank_choices: Vec<Value> = banks_list.iter().map(|(m, secs, is_dial)| {
             let id = if *is_dial { "dial".to_string() } else { format!("mode:{m}") };
             let lbl = self.schema.camera.bank_range_label(m, secs);
-            json!({ "id": id, "mode": m, "label": lbl, "active": !is_compare && active_bank == id, "is_dial": is_dial, "sections": secs })
+            json!({ "id": id, "mode": m, "label": lbl, "active": active_bank == id, "is_dial": is_dial, "sections": secs })
         }).collect();
 
         let kept = self.web_memory_rows(q);
@@ -105,21 +93,9 @@ impl App {
         };
         let summary_cards: Vec<Value> = self.memory_summary_cards(&shown, &summary_baselines, mode_hint, &kept)
             .into_iter().map(&summary_json).collect();
-        let selected_sec = if !is_compare {
-            selected.filter(|s| shown.contains(s)).or_else(|| shown.first().copied())
-        } else {
-            None
-        };
-        let live_summary = if !is_compare {
-            self.memory_summary_cards(&[0], &[0], mode_hint, &kept).into_iter().next().map(summary_json)
-        } else {
-            None
-        };
-        let diff_pairs: Vec<(usize, usize)> = if !is_compare {
-            selected_sec.filter(|_| selected.is_some()).map(|s| vec![(0, s)]).unwrap_or_else(|| pairs.clone())
-        } else {
-            pairs.clone()
-        };
+        let selected_sec = selected.filter(|s| shown.contains(s)).or_else(|| shown.first().copied());
+        let live_summary = self.memory_summary_cards(&[0], &[0], mode_hint, &kept).into_iter().next().map(summary_json);
+        let diff_pairs: Vec<(usize, usize)> = selected_sec.filter(|_| selected.is_some()).map(|s| vec![(0, s)]).unwrap_or(pairs);
 
         let buttons = self.web_whole_sets(!q.trim().is_empty());
         let live = Col::a(0);
@@ -156,11 +132,7 @@ impl App {
                 let stored = self.mem_cell_stored(c, s);
                 let is_ed = self.mem_col_edited(c, s);
                 let txt = if stored { self.memory_cell_text(c, s) } else { "—".to_string() };
-                let differs = if is_compare {
-                    pairs.iter().any(|&(l, r_sec)| (m == l || m == r_sec) && self.mem_cols_differ(l, r_sec, s))
-                } else {
-                    self.memory_differs(c, s)
-                };
+                let differs = self.memory_differs(c, s);
                 let (into_live, from_live) = self.arrows_between(live, c, s);
                 let mut cell = json!({
                     "section": m, "text": txt, "value": v, "stored": stored, "differs": differs, "edited": is_ed,
@@ -176,7 +148,7 @@ impl App {
                 cell
             }).collect();
 
-            let mut row = json!({
+            let row = json!({
                 "key": s.key,
                 "name": self.setting_title(s),
                 "in_sets": s.in_sets,
@@ -184,23 +156,6 @@ impl App {
                 "live": live_obj,
                 "cells": cells,
             });
-            if is_compare {
-                let pair_objs: Vec<Value> = pairs.iter().enumerate().map(|(pi, &(lm, rm))| {
-                    let (lc, rc) = (Col::a(lm), Col::a(rm));
-                    let (into_l, into_r) = self.arrows_between(lc, rc, s);
-                    json!({
-                        "li": 2 * pi,
-                        "ri": 2 * pi + 1,
-                        "left_sec": lm,
-                        "right_sec": rm,
-                        "differs": self.mem_cols_differ(lm, rm, s),
-                        "takes": [into_l, into_r],
-                        "into_left": Self::arrow_words(&cam.target_name(rm), &cam.target_name(lm)),
-                        "into_right": Self::arrow_words(&cam.target_name(lm), &cam.target_name(rm)),
-                    })
-                }).collect();
-                row["pairs"] = json!(pair_objs);
-            }
             let same = groups.last().is_some_and(|g| g["tab"] == tab.as_str() && g["group"] == group.as_str());
             if !same {
                 groups.push(json!({ "tab": tab, "group": group, "color": css_color(tab_color(cam, tab)), "rows": [] }));
@@ -222,10 +177,9 @@ impl App {
             "buttons": buttons,
             "groups": groups,
         });
-        out["mode"] = json!(if is_compare { "compare" } else { "bank" });
+        out["mode"] = json!("bank");
         out["bank"] = json!(active_bank);
         out["banks"] = json!(bank_choices);
-        out["compare_modes"] = cmp_meta.unwrap_or(Value::Null);
         out["tabs"] = json!(tab_json);
         out["total_rows"] = json!(kept.len());
         out["tab"] = json!(active_tab);
@@ -272,12 +226,12 @@ impl App {
         } else {
             self.memory_rows()
         };
-        self.rows_set.take();
+        self.copy_txn.rows_set.take();
         self.copying_over(rows.iter());
         let mut actions: Vec<Action> = rows.iter().flat_map(|r| self.copy_row(&r.2, src, dst)).collect();
         let n = actions.len();
         self.pin_families(Some(src.section), dst.section, &mut actions);
-        let left = self.copy_skipped.get();
+        let left = self.copy_txn.copy_skipped.get();
         // a switch that keeps copies apart, changed by the copy without its family: the window's question first
         match self.web_untick_apply(actions, body) {
             Ok(()) => {}
@@ -307,10 +261,10 @@ impl App {
         if !self.editable() {
             return WebReply::error(409, &self.view_only_why(true));
         }
-        self.rows_set.take();
+        self.copy_txn.rows_set.take();
         let actions = self.copy_row(&linked, Col::a(a), Col::a(b));
         let n = actions.len();
-        let left = self.copy_skipped.get();
+        let left = self.copy_txn.copy_skipped.get();
         // one row is an edit of it: a switch that keeps copies apart, changed by it, asks first as the window does
         match self.web_untick_apply(actions, body) {
             Ok(()) => {}

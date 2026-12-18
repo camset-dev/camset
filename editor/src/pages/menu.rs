@@ -339,7 +339,10 @@ impl App {
     /// (`menu_rows::drawn_row`, its labels with their words), so "Custom Key Still" finds the settings under the row the
     /// camera draws as "Custom Key/Dial Set." with a stills icon.
     pub(crate) fn matches_query(s: &Setting, q: &str) -> bool {
-        s.name.to_lowercase().contains(q) || s.group.to_lowercase().contains(q) || s.values.iter().any(|(_, l)| l.to_lowercase().contains(q))
+        s.name.to_lowercase().contains(q)
+            || Self::humanize_flat_name(&s.name).to_ascii_lowercase().contains(q)
+            || s.group.to_lowercase().contains(q)
+            || s.values.iter().any(|(_, l)| l.to_lowercase().contains(q))
             || (s.placed() && { let row = menu_rows::drawn_row(s).to_lowercase(); q.split_whitespace().all(|w| row.contains(w)) && !q.trim().is_empty() })
     }
 
@@ -372,7 +375,7 @@ impl App {
     /// (`menu_rows::camera_group`) of every setting the definition places on a row of the camera, in any of its menus
     /// (`row_places` too). Worked out once per definition.
     pub(crate) fn placed_groups(&self) -> PlacedGroups {
-        if let Some((generation, set)) = &*self.placed_cache.borrow() {
+        if let Some((generation, set)) = &*self.caches.placed_cache.borrow() {
             if *generation == self.schema_gen {
                 return set.clone();
             }
@@ -386,7 +389,7 @@ impl App {
             }
         }
         let set: PlacedGroups = std::rc::Rc::new(by_tab);
-        *self.placed_cache.borrow_mut() = Some((self.schema_gen, set.clone()));
+        *self.caches.placed_cache.borrow_mut() = Some((self.schema_gen, set.clone()));
         set
     }
 
@@ -680,6 +683,28 @@ impl App {
         if !menu_rows::is_own(own) || own.values.is_empty() || self.schema.camera.families.is_empty() {
             return Vec::new();
         }
+        let sig = (self.schema_gen, self.schema.settings.len());
+        let may_have_drill = {
+            let mut cache = self.caches.drill_owners_cache.borrow_mut();
+            if cache.as_ref().is_none_or(|(k, _)| *k != sig) {
+                let mut rows: std::collections::HashSet<Vec<String>> = Default::default();
+                for s in &self.schema.settings {
+                    if s.under_option.is_none() || !self.is_family(s) || !s.placed() {
+                        continue;
+                    }
+                    if let Some(n) = s.page_prefix() {
+                        rows.insert(s.row[..n - 1].to_vec());
+                    } else if !s.on_page() {
+                        rows.insert(s.row.clone());
+                    }
+                }
+                *cache = Some((sig, rows));
+            }
+            cache.as_ref().is_some_and(|(_, rows)| rows.contains(&own.row))
+        };
+        if !may_have_drill {
+            return Vec::new();
+        }
         // Track distinct setting rows per option (by `links_with`) so `count` and `edited` match what the sub-page lists.
         struct Bucket<'a> {
             at: usize,
@@ -956,11 +981,11 @@ impl App {
             return std::rc::Rc::new(self.groups_of(self.visible_in(target, menu, Some(tab), q, true), tab, q, true));
         }
         let key = self.tab_groups_key(target, menu, tab, q);
-        if let Some((_, cached)) = self.menus_cache.borrow().tab_groups.iter().find(|(k, _)| *k == key) {
+        if let Some((_, cached)) = self.caches.menus_cache.borrow().tab_groups.iter().find(|(k, _)| *k == key) {
             return cached.clone();
         }
         let built = std::rc::Rc::new(self.groups_of(self.visible_in(target, menu, Some(tab), q, false), tab, q, false));
-        let mut cache = self.menus_cache.borrow_mut();
+        let mut cache = self.caches.menus_cache.borrow_mut();
         if cache.tab_groups.len() >= TAB_GROUPS_KEPT {
             cache.tab_groups.remove(0);
         }
@@ -1121,11 +1146,11 @@ impl App {
         }
         let tg_key = self.tab_groups_key(self.target, self.menu_shown().as_deref(), tab, &self.search);
         let key: ViewLinesKey = (tg_key, group.to_string(), rows.len());
-        if let Some((_, cached)) = self.menus_cache.borrow().view_lines.iter().find(|(k, _)| *k == key) {
+        if let Some((_, cached)) = self.caches.menus_cache.borrow().view_lines.iter().find(|(k, _)| *k == key) {
             return cached.clone();
         }
         let built = std::rc::Rc::new(self.view_lines(tab, group, rows));
-        let mut cache = self.menus_cache.borrow_mut();
+        let mut cache = self.caches.menus_cache.borrow_mut();
         if cache.view_lines.len() >= VIEW_LINES_KEPT {
             cache.view_lines.remove(0);
         }
@@ -1235,13 +1260,13 @@ impl App {
     /// them, a tab's groups as `tab_groups` orders them, a group's rows as `menu_rows::lay_out` lays them out (linked
     /// records share their row's). Worked out once per definition, over every setting.
     pub(crate) fn menu_rank(&self) -> MenuRank {
-        if let Some((generation, rank)) = &*self.rank_cache.borrow() {
+        if let Some((generation, rank)) = &*self.caches.rank_cache.borrow() {
             if *generation == self.schema_gen {
                 return rank.clone();
             }
         }
         let rank = std::rc::Rc::new(self.rank_over(&self.schema.settings));
-        *self.rank_cache.borrow_mut() = Some((self.schema_gen, rank.clone()));
+        *self.caches.rank_cache.borrow_mut() = Some((self.schema_gen, rank.clone()));
         rank
     }
 
@@ -1326,7 +1351,7 @@ impl App {
     /// that row's place. A setting the menu does not list has none.
     pub(crate) fn rank_in(&self, menu: &str, bind: &Bind) -> MenuRank {
         let key: MenuKey = (self.schema_gen, menu.to_string(), bind.clone(), (self.expert_mode_copies(), self.expert_hidden_settings()));
-        if let Some((_, r)) = self.menus_cache.borrow().ranks.iter().find(|(k, _)| *k == key) {
+        if let Some((_, r)) = self.caches.menus_cache.borrow().ranks.iter().find(|(k, _)| *k == key) {
             return r.clone();
         }
         let listed = self.listed(menu, bind);
@@ -1337,7 +1362,7 @@ impl App {
             }
         }
         let rank = std::rc::Rc::new(rank);
-        let mut cache = self.menus_cache.borrow_mut();
+        let mut cache = self.caches.menus_cache.borrow_mut();
         if cache.ranks.len() >= MENUS_KEPT { cache.ranks.remove(0); }
         cache.ranks.push((key, rank.clone()));
         rank
@@ -1350,7 +1375,7 @@ impl App {
             self.prefs.flat_list = flat;
             self.prefs.save();
             self.sub_view = None;
-            self.rows_cache.borrow_mut().clear();
+            self.caches.rows_cache.borrow_mut().clear();
             // When switching back from a standalone Flat-list family table to camera layout, land in that
             // family's home group rather than jumping to a stale `item_key` from another tab.
             if !flat && matches!(self.view, View::Tab(_)) {
@@ -1566,11 +1591,11 @@ impl App {
     pub(crate) fn select(&mut self, view: Option<View>, group: Option<String>, row: Option<(&str, &str)>) {
         let next_key = row.map(|(_, k)| k.to_string());
         if next_key != self.item_key {
-            self.detail_scrolled.set(false);
-            self.detail_cursor.set(None);
-            self.detail_sub_cursor.set(None);
-            self.detail_pane_sub.set(false);
-            self.detail_sub_kind.set(DetailSubKind::None);
+            self.detail_nav.detail_scrolled.set(false);
+            self.detail_nav.detail_cursor.set(None);
+            self.detail_nav.detail_sub_cursor.set(None);
+            self.detail_nav.detail_pane_sub.set(false);
+            self.detail_nav.detail_sub_kind.set(DetailSubKind::None);
         }
         if view.is_some() || group.as_ref() != self.group.as_ref() || row.is_some() {
             self.item_strip = None;
@@ -1682,34 +1707,42 @@ impl App {
         if self.menus().is_empty() || self.mode != Mode::Edit {
             return;
         }
-        let chosen = self.item_key.as_ref().and_then(|k| self.index_of_key(k)).map(|i| self.schema.settings[i].clone());
+        let chosen_idx = self.item_key.as_ref().and_then(|k| self.index_of_key(k));
         // another set edited, or a file opened: its own menu, and the row chosen only where that menu shows it
         let opened = self.doc.as_ref().map_or(0, |d| d.opened);
         if self.menu.as_ref().is_none_or(|c| c.target != self.target || c.opened != opened) {
             let Some(m) = self.opening_menu(self.target) else { return };
             self.menu = Some(MenuChoice { name: m.clone(), target: self.target, opened });
-            let row = chosen.and_then(|s| self.row_in_menu(&s, self.target, &m));
+            let row = chosen_idx.and_then(|i| {
+                let s = self.schema.settings[i].clone();
+                self.row_in_menu(&s, self.target, &m)
+            });
             self.select(None, self.group.clone(), row.as_ref().map(|r| (r.name.as_str(), r.key.as_str())));
             return;
         }
         if !matches!(self.view, View::Tab(_)) {
             return;
         }
-        let Some(s) = chosen else { return };
+        let Some(idx) = chosen_idx else { return };
+        let s = &self.schema.settings[idx];
         // only a row whose name is one its key's setting takes: a name set without its key (no site does: `select`)
         // stays, and the stale key goes
-        if !self.item.as_ref().is_some_and(|i| self.titles_of(&s).contains(i)) {
+        if !self.item.as_ref().is_some_and(|i| self.titles_of(s).contains(i)) {
             self.item_key = None;
             return;
         }
         let now = self.menu_shown();
-        let menu = self.jump_place(&s, self.target, now.as_deref()).0;
-        let shown = match &menu { Some(m) => self.listed_record(&s, self.target, m), None => return };
+        let menu = self.jump_place(s, self.target, now.as_deref()).0;
+        let shown = match &menu { Some(m) => self.listed_record(s, self.target, m), None => return };
         if menu == now && self.item.as_ref() == Some(&shown.name) && self.item_key.as_ref() == Some(&shown.key) {
             return;
         }
-        self.switch_menu_for(&s);
-        self.select(Some(self.shown_view(View::Tab(self.entry_here(&shown)))), Some(self.group_here(&shown)), Some((&shown.name, &shown.key)));
+        let s_owned = self.schema.settings[idx].clone();
+        let shown_owned = shown.clone();
+        self.switch_menu_for(&s_owned);
+        let tab = self.entry_here(&shown_owned);
+        let grp = self.group_here(&shown_owned);
+        self.select(Some(self.shown_view(View::Tab(tab))), Some(grp), Some((&shown_owned.name, &shown_owned.key)));
     }
 
     // --- the camera's menus (`camera.menus`): the one the Menu shows, what it lists, which record a row shows ---
@@ -1885,7 +1918,7 @@ impl App {
     /// (`menu_rows::camera_tab`, `camera_group`), and of each such setting's own: where a setting placed nowhere joins it.
     fn menu_groups(&self, menu: &str) -> MenuGroups {
         let key = (self.schema_gen, menu.to_string());
-        if let Some((_, g)) = self.menus_cache.borrow().groups.iter().find(|(k, _)| *k == key) {
+        if let Some((_, g)) = self.caches.menus_cache.borrow().groups.iter().find(|(k, _)| *k == key) {
             return g.clone();
         }
         let mut out = std::collections::HashSet::new();
@@ -1899,7 +1932,7 @@ impl App {
             }
         }
         let out = std::rc::Rc::new(out);
-        let mut cache = self.menus_cache.borrow_mut();
+        let mut cache = self.caches.menus_cache.borrow_mut();
         if cache.groups.len() >= MENUS_KEPT { cache.groups.remove(0); }
         cache.groups.push((key, out.clone()));
         out
@@ -1975,7 +2008,7 @@ impl App {
         let mode_copies = self.expert_mode_copies();
         let hidden_settings = self.expert_hidden_settings();
         let key: MenuKey = (self.schema_gen, menu.to_string(), bind.clone(), (mode_copies, hidden_settings));
-        if let Some((_, l)) = self.menus_cache.borrow().listed.iter().find(|(k, _)| *k == key) {
+        if let Some((_, l)) = self.caches.menus_cache.borrow().listed.iter().find(|(k, _)| *k == key) {
             return l.clone();
         }
         let mut rows: Vec<Setting> = Vec::new();
@@ -2052,7 +2085,7 @@ impl App {
             .filter_map(|(i, s)| (s.under_option.is_some() && s.placed()).then_some(i))
             .collect();
         let listed = std::rc::Rc::new(Listed { rows, by_key, family_sub_indices });
-        let mut cache = self.menus_cache.borrow_mut();
+        let mut cache = self.caches.menus_cache.borrow_mut();
         if cache.listed.len() >= MENUS_KEPT { cache.listed.remove(0); }
         cache.listed.push((key, listed.clone()));
         listed
@@ -2312,12 +2345,9 @@ impl App {
         }
     }
 
-    /// `Rc`-cached version of `all_edit_groups` under `!self.only_changed`.
+    /// `Rc`-cached version of `all_edit_groups`.
     pub(crate) fn all_edit_groups_shared(&self) -> std::rc::Rc<Vec<AllEditGroup>> {
-        if self.only_changed {
-            return std::rc::Rc::new(self.all_edit_groups());
-        }
-        let doc_key = self.doc.as_ref().map(|d| (d.opened, d.rev, d.changes().len()));
+        let doc_key = self.doc.as_ref().map(|d| (d.opened, d.rev, d.changes_len()));
         let norm_menu = self.menu_shown().filter(|m| self.menu_named(m).is_some());
         let key: AllGroupsKey = (
             self.schema_gen,
@@ -2335,13 +2365,13 @@ impl App {
             ),
             self.rows_files_key(&self.search),
         );
-        if let Some((cached_key, cached)) = &self.menus_cache.borrow().all_groups {
+        if let Some((cached_key, cached)) = &self.caches.menus_cache.borrow().all_groups {
             if *cached_key == key {
                 return cached.clone();
             }
         }
         let built = std::rc::Rc::new(self.all_edit_groups());
-        self.menus_cache.borrow_mut().all_groups = Some((key, built.clone()));
+        self.caches.menus_cache.borrow_mut().all_groups = Some((key, built.clone()));
         built
     }
 

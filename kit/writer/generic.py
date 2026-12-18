@@ -14,18 +14,18 @@ from proof_report import (has_proofs, latest_run, mirrored_values, num, proof_ru
                           report_proofs, scale_number)
 from runner import read_json
 
-from . import hand_evidence, listgaps, hand_facts, hand_tables
+from . import hand_evidence, help_attach, listgaps, hand_facts, hand_tables
 from .copies import copy_names, with_copies, with_keeps_apart
 from .limits import with_limit_pairs
 from .frames import with_frames
 from .fromdata import from_data, model_refused, places_as_read, say_stale, write_definition
 from .gate import gate, questions
-from .labels import check_labels, clean
+from .labels import check_labels, clean, squashed
 from .offered import check_video_systems, with_video_systems
-from .proofs import (axis_value_rows, box_numbers, disputed_out, kept_proof, menu_row, mixed, note_readers, print_kept,
-                     reworded, sampled_scale, with_allowances, with_drawn, with_in_sets_proved, with_menu_rows,
-                     still_values, walked_whole, written_by_row, written_values, with_option_trees, with_scales,
-                     with_menu_modes, without_observed, without_set_twins)
+from .proofs import (axis_value_rows, blocked, box_numbers, disputed_out, kept_proof, menu_row, mixed, note_readers,
+                     one_slot_table, picker_groups, print_kept, reworded, sampled_scale, with_allowances, with_drawn,
+                     with_in_sets_proved, with_menu_rows, still_values, walked_whole, written_by_row, written_values,
+                     with_option_trees, with_scales, with_menu_modes, without_observed, without_set_twins)
 from .staging import apply_staging_slots, credit_whole_array, is_staging_setting
 
 
@@ -93,7 +93,10 @@ def _parse_scale_point(lab: str) -> tuple[float, str] | None:
 
 def _populate_sampled_scale(s: dict, r: dict, changed: list) -> None:
     """Populate range/step or full interpolated values on an unmapped sampled linear scale without leaking owner values."""
-    if s.get("range") or s.get("values") or r.get("linear") is not True:
+    if s.get("range") or s.get("values"):
+        return
+    is_two_point_endpoint = r.get("sampled") is True and r.get("linear") is None and bool(r.get("scale_labels"))
+    if r.get("linear") is not True and not is_two_point_endpoint:
         return
     raw_pts = {**(r.get("start_only") or {}), **(r.get("proved") or {})}
     parsed: list[tuple[float, int, str]] = []
@@ -111,6 +114,8 @@ def _populate_sampled_scale(s: dict, r: dict, changed: list) -> None:
     pts = sorted({(x, y) for x, y, _ in parsed})
     if len(pts) < 2 or pts[-1][0] == pts[0][0]:
         return
+    if is_two_point_endpoint and len(pts) != 2:
+        return
     (x0, y0), (x1, y1) = pts[0], pts[-1]
     if not all(abs(y0 + (y1 - y0) * (x - x0) / (x1 - x0) - y) < 1e-6 for x, y in pts):
         return
@@ -127,7 +132,7 @@ def _populate_sampled_scale(s: dict, r: dict, changed: list) -> None:
                     mapped = []
                     break
                 mapped.append((int(code), lab, x))
-            if mapped and len({c for c, _, _ in mapped}) == len(mapped):
+            if mapped and len({c for c, _, _ in mapped}) == len(mapped) and (not is_two_point_endpoint or len(mapped) >= 3):
                 mapped.sort(key=lambda item: item[0])
                 has_fmt = (
                     bool(unit)
@@ -146,6 +151,8 @@ def _populate_sampled_scale(s: dict, r: dict, changed: list) -> None:
                     s["step"] = next(iter(steps))
                 changed.append((s["key"], s["name"], "range", None, s["range"]))
                 return
+    if is_two_point_endpoint:
+        return
     ys = [y for _, y in pts]
     s["range"] = [min(ys), max(ys)]
     changed.append((s["key"], s["name"], "range", None, s["range"]))
@@ -245,7 +252,21 @@ def generic(doc: dict, report: list, run: Path, date: str, tables=None, unresolv
             # ends and 0 named, grid_labels), or a listed
             # scale whose samples lie on a line (sampled_scale): sampled, its proofs not listed, for one is the
             # camera's own setting (docs/decisions/0016)
-            numbers = "[field" in e["row"] or (bool(r["proved"]) and all(num(lab) is not None for lab in r["proved"])) \
+            all_labels = {**r["proved"], **(r.get("start_only") or {})}
+            all_numeric = bool(all_labels) and all(num(lab) is not None for lab in all_labels)
+            start_vals = {v for v in (r.get("start_only") or {}).values() if not isinstance(v, (list, dict))}
+            proved_vals = {v for v in r["proved"].values() if not isinstance(v, (list, dict))}
+            unchosen_start = start_vals - proved_vals
+            walked_all_start = (
+                not unchosen_start
+                or (len(unchosen_start) == 1 and unchosen_start <= still.get((e["row"], k), frozenset()))
+            )
+            numbers = "[field" in e["row"] \
+                or (all_numeric and (
+                    (s is not None and bool(s.get("range")))
+                    or r.get("sampled") is True
+                    or not walked_all_start
+                )) \
                 or box_numbers(e, r) or grid \
                 or (r.get("sampled") is True and r.get("linear") is True) \
                 or (s is not None and r.get("linear") is True and sampled_scale(s, set(r["proved"].values())))
@@ -299,7 +320,13 @@ def generic(doc: dict, report: list, run: Path, date: str, tables=None, unresolv
                     sampled[k]["linear"] = bool(r["linear"]) if was is None else was and bool(r["linear"])
                 if grid and s is not None:
                     grid_labels(s, r["proved"], changed)
-                elif s is not None and not s.get("range") and not s.get("values") and r.get("linear") is True \
+                elif s is not None and not s.get("range") and not s.get("values") and "[field" in e["row"] \
+                        and r["proved"] \
+                        and all(isinstance(v, int) and re.fullmatch(r"[0-9A-Fa-f]{2}", str(lab).strip())
+                                and int(str(lab).strip(), 16) == v for lab, v in r["proved"].items()):
+                    s["range"] = [0, 255]
+                    changed.append((s["key"], s["name"], "range", None, s["range"]))
+                elif s is not None and not s.get("range") and not s.get("values") \
                         and not box_numbers(e, r) and (r.get("sampled") is True or "[field" in e["row"]):
                     _populate_sampled_scale(s, r, changed)
                 continue
@@ -363,6 +390,12 @@ def generic(doc: dict, report: list, run: Path, date: str, tables=None, unresolv
         if k not in by_key:                    # not added (lay_like said why): nothing of its proofs is written
             for d in (proved, sampled, from_start, menus, came, start_only):
                 d.pop(k, None)
+    blocks = blocked(run)
+    refused = {k: {lab for row in menus[k] for lab, _ in blocks.get(re.sub(r" \[[^\]]*\]$", "", row), ())}
+               | {b["label"] for b in by_key[k].get("menu_blocked") or []} for k in proved if k in by_key}
+    n_one_table = one_slot_table(doc, proved, derived, changed, refused)
+    if n_one_table:
+        print(f"one table: {n_one_table} values named afresh from another slot of their array")
     walked_whole(report, by_row, sampled, by_key, proved, still, readers)    # every value some line chose: proved
     old_proved = {k: set((s.get("proved") or {}).get("values") or ()) for k, s in by_key.items()}
     kept_old = {}
@@ -380,7 +413,41 @@ def generic(doc: dict, report: list, run: Path, date: str, tables=None, unresolv
         # what the definition held stays, but a value only a start line accounted for
         s["proved"], kept_old[k] = kept_proof(None if k in by_lines else s.get("proved"), new,
                                               frozenset(start_only[k] - proved[k]), frozenset(written.get(k, ())))
+        mb = []
+        for row in s["proved"]["menu"]:
+            for lab, why in blocks.get(row, []):
+                v = next((v for v, l2 in s.get("values") or [] if squashed(l2) == squashed(lab)), None)
+                mb.append({"value": v, "label": lab, "reason": why, "menu": row})
+        if mb:
+            s["menu_blocked"] = mb
+        elif "menu_blocked" in s:
+            del s["menu_blocked"]
     print_kept(kept_old, by_key)
+    # a key or tile proved in full lends the codes it proved to sibling slots sampled against it
+    for full, against in picker_groups(run).items():
+        if full not in by_key:
+            continue
+        group = [full] + sorted(k for k in against if k != full)
+        labels_full = {v: lab for v, lab in by_key[full].get("values") or []}
+        table = {v: labels_full[v] for v in sorted(proved.get(full) or ()) if v in labels_full}
+        for k in group[1:]:
+            labs = {v: lab for v, lab in (by_key.get(k) or {}).get("values") or []}
+            for v in sorted(proved.get(k) or ()):
+                if v in labels_full and labs.get(v) == labels_full[v]:
+                    table.setdefault(v, labels_full[v])
+        if not table:
+            continue
+        full_size = by_key[full].get("size")
+        for k in group:
+            s = by_key.get(k)
+            if s is None or s.get("size") != full_size or (not s.get("values") and from_start.get(k, 0) <= 0):
+                continue
+            have = {v for v, _ in s.get("values") or []}
+            derived[k].update({v: "derived" for v in table})
+            add = [[v, lab] for v, lab in sorted(table.items()) if v not in have]
+            for v, lab in add:
+                changed.append((k, s["name"], v, None, lab))
+            s["values"] = sorted((s.get("values") or []) + add)
     # the hand facts, in the ILCE-1M2's pass's order (writer/hand_facts.py); each a no-op on empty tables
     reported = named | set(proved) | set(sampled) | set(from_start)     # what a row names stays though no table does
     hand_facts.checklist_fixes(doc, by_key, T, changed)
@@ -660,7 +727,6 @@ def plain(target: Path, run: Path, write: bool, force: bool, accept_stale: bool,
     sony = None
     if hdir.is_dir() and any((hdir / n).exists() for n in ("help.jsonl", "option_help.jsonl", "drive_help.jsonl",
                                                           "field_help.jsonl", "carousel_help.jsonl")):
-        import definition_update
         had = help_files.taken(doc)
         help_files.put(doc, help_files.read(private, doc) or had)
         if has_proofs(run):
@@ -668,8 +734,8 @@ def plain(target: Path, run: Path, write: bool, force: bool, accept_stale: bool,
             counted = [r for i, r in enumerate(all_p) if i not in cut]
         else:
             counted = []
-        definition_update.attach_help(doc, report, counted, frame_proofs=tables.HAND_PROOFS, help_dir=hdir,
-                                  shoot_mode_records=tables.SHOOT_MODE_RECORDS)
+        help_attach.attach_help(doc, report, counted, frame_proofs=tables.HAND_PROOFS, help_dir=hdir,
+                                shoot_mode_records=tables.SHOOT_MODE_RECORDS)
         sony = help_files.taken(doc)
     elif tables.SHOOT_MODE_RECORDS:
         print("  shoot mode help  SHOOT_MODE_RECORDS: kit2_help/carousel_help.jsonl is not here, not applied")

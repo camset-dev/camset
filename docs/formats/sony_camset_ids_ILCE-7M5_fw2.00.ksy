@@ -53,37 +53,37 @@ enums:
       doc: Shutter, raw stop value [Exposure/Color > Memory exposure (stored per memory)]. memory sets; 7 of 7 settings
         on it proved on the camera.
     0x017e:
-      id: different_set_for_still_mv_focus_mode_automatic_af_aperture
-      doc: 'Different Set for Still/Mv [Focus Mode = Automatic AF]: Aperture [Setup > Operation Customize]: 0 Not
-        ticked, 1 Ticked. live settings; 1 of 1 settings on it proved on the camera.'
+      id: different_set_for_still_mv_aperture
+      doc: 'Different Set for Still/Mv: Aperture [Setup > Operation Customize]: 0 Not ticked, 1 Ticked. live settings;
+        1 of 1 settings on it proved on the camera.'
     0x017f:
-      id: different_set_for_still_mv_focus_mode_automatic_af_shutter_s
-      doc: 'Different Set for Still/Mv [Focus Mode = Automatic AF]: Shutter Speed [Setup > Operation Customize]:
-        0 Not ticked, 1 Ticked. live settings; 1 of 1 settings on it proved on the camera.'
+      id: different_set_for_still_mv_shutter_speed
+      doc: 'Different Set for Still/Mv: Shutter Speed [Setup > Operation Customize]: 0 Not ticked, 1 Ticked. live
+        settings; 1 of 1 settings on it proved on the camera.'
     0x0180:
-      id: different_set_for_still_mv_focus_mode_automatic_af_iso
-      doc: 'Different Set for Still/Mv [Focus Mode = Automatic AF]: ISO [Setup > Operation Customize]: 0 Not ticked,
-        1 Ticked. live settings; 1 of 1 settings on it proved on the camera.'
+      id: different_set_for_still_mv_iso
+      doc: 'Different Set for Still/Mv: ISO [Setup > Operation Customize]: 0 Not ticked, 1 Ticked. live settings;
+        1 of 1 settings on it proved on the camera.'
     0x0181:
-      id: different_set_for_still_mv_focus_mode_automatic_af_exposure
-      doc: 'Different Set for Still/Mv [Focus Mode = Automatic AF]: Exposure Comp. [Setup > Operation Customize]:
-        0 Not ticked, 1 Ticked. live settings; 1 of 1 settings on it proved on the camera.'
+      id: different_set_for_still_mv_exposure_comp
+      doc: 'Different Set for Still/Mv: Exposure Comp. [Setup > Operation Customize]: 0 Not ticked, 1 Ticked. live
+        settings; 1 of 1 settings on it proved on the camera.'
     0x0182:
-      id: different_set_for_still_mv_focus_mode_automatic_af_metering
-      doc: 'Different Set for Still/Mv [Focus Mode = Automatic AF]: Metering Mode [Setup > Operation Customize]:
-        0 Not ticked, 1 Ticked. live settings; 1 of 1 settings on it proved on the camera.'
+      id: different_set_for_still_mv_metering_mode
+      doc: 'Different Set for Still/Mv: Metering Mode [Setup > Operation Customize]: 0 Not ticked, 1 Ticked. live
+        settings; 1 of 1 settings on it proved on the camera.'
     0x0183:
-      id: different_set_for_still_mv_focus_mode_automatic_af_white_bal
-      doc: 'Different Set for Still/Mv [Focus Mode = Automatic AF]: White Balance [Setup > Operation Customize]:
-        0 Not ticked, 1 Ticked. live settings; 1 of 1 settings on it proved on the camera.'
+      id: different_set_for_still_mv_white_balance
+      doc: 'Different Set for Still/Mv: White Balance [Setup > Operation Customize]: 0 Not ticked, 1 Ticked. live
+        settings; 1 of 1 settings on it proved on the camera.'
     0x0184:
-      id: different_set_for_still_mv_focus_mode_automatic_af_picture_p
-      doc: 'Different Set for Still/Mv [Focus Mode = Automatic AF]: Picture Profile [Setup > Operation Customize]:
-        0 Not ticked, 1 Ticked. live settings; 1 of 1 settings on it proved on the camera.'
+      id: different_set_for_still_mv_picture_profile
+      doc: 'Different Set for Still/Mv: Picture Profile [Setup > Operation Customize]: 0 Not ticked, 1 Ticked. live
+        settings; 1 of 1 settings on it proved on the camera.'
     0x0185:
-      id: different_set_for_still_mv_focus_mode_automatic_af_focus_mod
-      doc: 'Different Set for Still/Mv [Focus Mode = Automatic AF]: Focus Mode [Setup > Operation Customize]: 0
-        Not ticked, 1 Ticked. live settings; 1 of 1 settings on it proved on the camera.'
+      id: different_set_for_still_mv_focus_mode
+      doc: 'Different Set for Still/Mv: Focus Mode [Setup > Operation Customize]: 0 Not ticked, 1 Ticked. live settings;
+        1 of 1 settings on it proved on the camera.'
     0x0188:
       id: still_memory_1_shutter_raw_stop_value_block
       doc: 'Still Memory 1: Shutter, raw stop value [Exposure/Color > Memory exposure (live copy)]. live settings;
@@ -93,84 +93,84 @@ enums:
       doc: Zone position (current) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the camera.
     0x0198:
       id: spot_focus_point_x
-      doc: Spot focus point X (current). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Spot focus point X (current) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the camera.
     0x019a:
       id: spot_focus_point_y
-      doc: Spot focus point Y (current). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Spot focus point Y (current) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the camera.
     0x019c:
-      id: focus_area_limit_stills_mode_focus_area_limit_wide
-      doc: 'Focus Area Limit [Stills mode, Focus Area Limit]: Wide [Focus > Focus Area]: 0 Ticked, 1 Not ticked.
-        live settings; 1 of 1 settings on it proved on the camera.'
+      id: focus_area_limit_wide
+      doc: 'Focus Area Limit: Wide [Focus > Focus Area]: 0 Ticked, 1 Not ticked. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x019e:
-      id: focus_area_limit_stills_mode_focus_area_limit_zone
-      doc: 'Focus Area Limit [Stills mode, Focus Area Limit]: Zone [Focus > Focus Area]: 0 Ticked, 1 Not ticked.
-        live settings; 1 of 1 settings on it proved on the camera.'
+      id: focus_area_limit_zone
+      doc: 'Focus Area Limit: Zone [Focus > Focus Area]: 0 Ticked, 1 Not ticked. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x01a0:
-      id: focus_area_limit_stills_mode_focus_area_limit_center_fix
-      doc: 'Focus Area Limit [Stills mode, Focus Area Limit]: Center Fix [Focus > Focus Area]: 0 Ticked, 1 Not ticked.
-        live settings; 1 of 1 settings on it proved on the camera.'
+      id: focus_area_limit_center_fix
+      doc: 'Focus Area Limit: Center Fix [Focus > Focus Area]: 0 Ticked, 1 Not ticked. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x01a2:
-      id: focus_area_limit_stills_mode_focus_area_limit_spot_s
-      doc: 'Focus Area Limit [Stills mode, Focus Area Limit]: Spot: S [Focus > Focus Area]: 0 Ticked, 1 Not ticked.
-        live settings; 1 of 1 settings on it proved on the camera.'
+      id: focus_area_limit_spot_s
+      doc: 'Focus Area Limit: Spot: S [Focus > Focus Area]: 0 Ticked, 1 Not ticked. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x01a4:
-      id: focus_area_limit_stills_mode_focus_area_limit_spot_m
-      doc: 'Focus Area Limit [Stills mode, Focus Area Limit]: Spot: M [Focus > Focus Area]: 0 Ticked, 1 Not ticked.
-        live settings; 1 of 1 settings on it proved on the camera.'
+      id: focus_area_limit_spot_m
+      doc: 'Focus Area Limit: Spot: M [Focus > Focus Area]: 0 Ticked, 1 Not ticked. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x01a6:
-      id: focus_area_limit_stills_mode_focus_area_limit_spot_l
-      doc: 'Focus Area Limit [Stills mode, Focus Area Limit]: Spot: L [Focus > Focus Area]: 0 Ticked, 1 Not ticked.
-        live settings; 1 of 1 settings on it proved on the camera.'
+      id: focus_area_limit_spot_l
+      doc: 'Focus Area Limit: Spot: L [Focus > Focus Area]: 0 Ticked, 1 Not ticked. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x01a8:
-      id: focus_area_limit_stills_mode_focus_area_limit_expand_spot
-      doc: 'Focus Area Limit [Stills mode, Focus Area Limit]: Expand Spot [Focus > Focus Area]: 0 Ticked, 1 Not
-        ticked. live settings; 1 of 1 settings on it proved on the camera.'
+      id: focus_area_limit_expand_spot
+      doc: 'Focus Area Limit: Expand Spot [Focus > Focus Area]: 0 Ticked, 1 Not ticked. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x01aa:
-      id: focus_area_limit_stills_mode_focus_area_limit_tracking_wide
-      doc: 'Focus Area Limit [Stills mode, Focus Area Limit]: Tracking: Wide [Focus > Focus Area]: 0 Ticked, 1 Not
-        ticked. live settings; 1 of 1 settings on it proved on the camera.'
+      id: focus_area_limit_tracking_wide
+      doc: 'Focus Area Limit: Tracking: Wide [Focus > Focus Area]: 0 Ticked, 1 Not ticked. live settings; 1 of 1
+        settings on it proved on the camera.'
     0x01ac:
-      id: focus_area_limit_stills_mode_focus_area_limit_tracking_zone
-      doc: 'Focus Area Limit [Stills mode, Focus Area Limit]: Tracking: Zone [Focus > Focus Area]: 0 Ticked, 1 Not
-        ticked. live settings; 1 of 1 settings on it proved on the camera.'
+      id: focus_area_limit_tracking_zone
+      doc: 'Focus Area Limit: Tracking: Zone [Focus > Focus Area]: 0 Ticked, 1 Not ticked. live settings; 1 of 1
+        settings on it proved on the camera.'
     0x01ae:
-      id: focus_area_limit_stills_mode_focus_area_limit_tracking_cente
-      doc: 'Focus Area Limit [Stills mode, Focus Area Limit]: Tracking: Center Fix [Focus > Focus Area]: 0 Ticked,
-        1 Not ticked. live settings; 1 of 1 settings on it proved on the camera.'
+      id: focus_area_limit_tracking_center_fix
+      doc: 'Focus Area Limit: Tracking: Center Fix [Focus > Focus Area]: 0 Ticked, 1 Not ticked. live settings;
+        1 of 1 settings on it proved on the camera.'
     0x01b0:
-      id: focus_area_limit_stills_mode_focus_area_limit_tracking_spot
-      doc: 'Focus Area Limit [Stills mode, Focus Area Limit]: Tracking: Spot S [Focus > Focus Area]: 0 Ticked, 1
-        Not ticked. live settings; 1 of 1 settings on it proved on the camera.'
+      id: focus_area_limit_tracking_spot_s
+      doc: 'Focus Area Limit: Tracking: Spot S [Focus > Focus Area]: 0 Ticked, 1 Not ticked. live settings; 1 of
+        1 settings on it proved on the camera.'
     0x01b2:
-      id: focus_area_limit_stills_mode_focus_area_limit_tracking_spot_01b2
-      doc: 'Focus Area Limit [Stills mode, Focus Area Limit]: Tracking: Spot M [Focus > Focus Area]: 0 Ticked, 1
-        Not ticked. live settings; 1 of 1 settings on it proved on the camera.'
+      id: focus_area_limit_tracking_spot_m
+      doc: 'Focus Area Limit: Tracking: Spot M [Focus > Focus Area]: 0 Ticked, 1 Not ticked. live settings; 1 of
+        1 settings on it proved on the camera.'
     0x01b4:
-      id: focus_area_limit_stills_mode_focus_area_limit_tracking_spot_01b4
-      doc: 'Focus Area Limit [Stills mode, Focus Area Limit]: Tracking: Spot L [Focus > Focus Area]: 0 Ticked, 1
-        Not ticked. live settings; 1 of 1 settings on it proved on the camera.'
+      id: focus_area_limit_tracking_spot_l
+      doc: 'Focus Area Limit: Tracking: Spot L [Focus > Focus Area]: 0 Ticked, 1 Not ticked. live settings; 1 of
+        1 settings on it proved on the camera.'
     0x01b6:
-      id: focus_area_limit_stills_mode_focus_area_limit_tracking_expan
-      doc: 'Focus Area Limit [Stills mode, Focus Area Limit]: Tracking: Expand Spot [Focus > Focus Area]: 0 Ticked,
-        1 Not ticked. live settings; 1 of 1 settings on it proved on the camera.'
+      id: focus_area_limit_tracking_expand_spot
+      doc: 'Focus Area Limit: Tracking: Expand Spot [Focus > Focus Area]: 0 Ticked, 1 Not ticked. live settings;
+        1 of 1 settings on it proved on the camera.'
     0x01ba:
       id: spot_focus_point_x_01ba
-      doc: Spot focus point X (copy 1). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Spot focus point X (copy 1) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the camera.
     0x01bc:
       id: spot_focus_point_x_01bc
-      doc: Spot focus point X (copy 2). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Spot focus point X (copy 2) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the camera.
     0x01be:
       id: spot_focus_point_x_01be
-      doc: Spot focus point X (copy 3). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Spot focus point X (copy 3) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the camera.
     0x01c0:
       id: spot_focus_point_y_01c0
-      doc: Spot focus point Y (copy 1). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Spot focus point Y (copy 1) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the camera.
     0x01c2:
       id: spot_focus_point_y_01c2
-      doc: Spot focus point Y (copy 2). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Spot focus point Y (copy 2) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the camera.
     0x01c4:
       id: spot_focus_point_y_01c4
-      doc: Spot focus point Y (copy 3). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Spot focus point Y (copy 3) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the camera.
     0x01c6:
       id: af_point_position_x
       doc: AF point position X (AF Area Reg., horizontal) [Focus > Focus Area]. memory sets; 1 of 1 settings on
@@ -806,10 +806,12 @@ enums:
       doc: 'AF w/ Shutter [Focus > AF/MF]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on the camera.'
     0x0388:
       id: af_transition_speed
-      doc: AF Transition Speed [Focus > AF/MF]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: 'AF Transition Speed [Focus > AF/MF]: 0 1, 1 2, 2 3, 3 4, 5 5, 6 6, 7 7. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x038a:
       id: af_subj_shift_sensitivity
-      doc: AF Subj. Shift Sensitivity [Focus > AF/MF]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: 'AF Subj. Shift Sensitivity [Focus > AF/MF]: 0 1, 1 2, 2 3, 3 4, 4 5. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x038c:
       id: af_assist
       doc: 'AF Assist [Focus > AF/MF]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on the camera.'
@@ -1218,15 +1220,15 @@ enums:
         live settings; 1 of 1 settings on it proved on the camera.'
     0x0473:
       id: screen_reader
-      doc: 'Screen Reader [Setup > * Accessibility]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on
-        the camera.'
+      doc: 'Screen Reader [Setup > Accessibility]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on the
+        camera.'
     0x0474:
       id: speed
-      doc: 'Speed [Setup > * Accessibility]: 0 Fast 4, 1 Fast 3, 2 Fast 2, 3 Fast 1, 4 Standard, 5 Slow 1, 6 Slow
+      doc: 'Speed [Setup > Accessibility]: 0 Fast 4, 1 Fast 3, 2 Fast 2, 3 Fast 1, 4 Standard, 5 Slow 1, 6 Slow
         2. live settings; 1 of 1 settings on it proved on the camera.'
     0x0475:
       id: volume
-      doc: Volume [Setup > * Accessibility]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: Volume [Setup > Accessibility]. live settings; 1 of 1 settings on it proved on the camera.
     0x0476:
       id: select_finder_monitor
       doc: 'Select Finder/Monitor [Setup > Finder/Monitor]: 1 Auto: 1, 2 Auto: 2, 6 VF(Manual), 7 Monitor(Manual).
@@ -2069,7 +2071,7 @@ enums:
         camera.
     0x0e58:
       id: speed_0e58
-      doc: 'Speed [Setup > * Accessibility]: 0 Fast 4, 1 Fast 3, 2 Fast 2, 3 Fast 1, 4 Standard, 5 Slow 1, 6 Slow
+      doc: 'Speed [Setup > Accessibility]: 0 Fast 4, 1 Fast 3, 2 Fast 2, 3 Fast 1, 4 Standard, 5 Slow 1, 6 Slow
         2. live settings; 1 of 1 settings on it proved on the camera.'
     0x0e7d:
       id: spot_size_memory
@@ -2121,28 +2123,31 @@ enums:
         4 XS. live settings; 1 of 1 settings on it proved on the camera.'
     0x0e95:
       id: af_area_registration_on_fn_held_on_the_shooting_screen
-      doc: AF Area Registration On, Fn held on the shooting screen. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: AF Area Registration On, Fn held on the shooting screen [Focus > AF Area Registration On, Fn held on
+        the shooting screen]. live settings; 1 of 1 settings on it proved on the camera.
     0x0e97:
       id: af_area_registration_on_fn_held_on_the_shooting_screen_0e97
-      doc: AF Area Registration On, Fn held on the shooting screen. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: AF Area Registration On, Fn held on the shooting screen [Focus > AF Area Registration On, Fn held on
+        the shooting screen]. live settings; 1 of 1 settings on it proved on the camera.
     0x0e99:
       id: af_area_registration_on_fn_held_on_the_shooting_screen_0e99
-      doc: AF Area Registration On, Fn held on the shooting screen. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: AF Area Registration On, Fn held on the shooting screen [Focus > AF Area Registration On, Fn held on
+        the shooting screen]. live settings; 1 of 1 settings on it proved on the camera.
     0x0e9b:
       id: af_area_registration_on_fn_held_on_the_shooting_screen_0e9b
-      doc: 'AF Area Registration On, Fn held on the shooting screen: 0 Wide, 1 Zone, 2 Center Fix, 3 Spot: XL, 4
-        Expand Spot, 5 Custom 1, 6 Tracking: Wide. live settings; 1 of 1 settings on it proved on the camera.'
+      doc: 'AF Area Registration On, Fn held on the shooting screen [Focus > AF Area Registration On, Fn held on
+        the shooting screen]: 0 Wide, 1 Zone, 2 Center Fix, 3 Spot: XL, 4 Expand Spot, 5 Custom 1, 6 Tracking: Wide.
+        live settings; 1 of 1 settings on it proved on the camera.'
     0x0e9d:
       id: af_area_registration_on_fn_held_on_the_shooting_screen_0e9d
-      doc: 'AF Area Registration On, Fn held on the shooting screen: 0 Wide, 1 Zone, 2 Center Fix, 3 Spot: XL, 4
-        Expand Spot, 5 Custom 1, 6 Tracking: Wide. live settings; 1 of 1 settings on it proved on the camera.'
+      doc: 'AF Area Registration On, Fn held on the shooting screen [Focus > AF Area Registration On, Fn held on
+        the shooting screen]: 0 Wide, 1 Zone, 2 Center Fix, 3 Spot: XL, 4 Expand Spot, 5 Custom 1, 6 Tracking: Wide.
+        live settings; 1 of 1 settings on it proved on the camera.'
     0x0e9f:
       id: af_area_registration_on_fn_held_on_the_shooting_screen_0e9f
-      doc: 'AF Area Registration On, Fn held on the shooting screen: 0 Wide, 1 Zone, 2 Center Fix, 3 Spot: XL, 4
-        Expand Spot, 5 Custom 1, 6 Tracking: Wide. live settings; 1 of 1 settings on it proved on the camera.'
+      doc: 'AF Area Registration On, Fn held on the shooting screen [Focus > AF Area Registration On, Fn held on
+        the shooting screen]: 0 Wide, 1 Zone, 2 Center Fix, 3 Spot: XL, 4 Expand Spot, 5 Custom 1, 6 Tracking: Wide.
+        live settings; 1 of 1 settings on it proved on the camera.'
     0x0eba:
       id: wb_fine_tune_a_b_0eba
       doc: 'WB fine-tune A-B (AWB, stills) [Exposure/Color > White Balance]: -7000 B7, 0 0, 7000 A7. live settings;
@@ -2534,16 +2539,16 @@ enums:
         1 of 1 settings on it proved on the camera.
     0x0fa1:
       id: af_area_registration_on_fn_held_on_the_shooting_screen_0fa1
-      doc: AF Area Registration On, Fn held on the shooting screen. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: AF Area Registration On, Fn held on the shooting screen [Focus > AF Area Registration On, Fn held on
+        the shooting screen]. live settings; 1 of 1 settings on it proved on the camera.
     0x0fa3:
       id: af_area_registration_on_fn_held_on_the_shooting_screen_0fa3
-      doc: AF Area Registration On, Fn held on the shooting screen. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: AF Area Registration On, Fn held on the shooting screen [Focus > AF Area Registration On, Fn held on
+        the shooting screen]. live settings; 1 of 1 settings on it proved on the camera.
     0x0fa5:
       id: af_area_registration_on_fn_held_on_the_shooting_screen_0fa5
-      doc: AF Area Registration On, Fn held on the shooting screen. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: AF Area Registration On, Fn held on the shooting screen [Focus > AF Area Registration On, Fn held on
+        the shooting screen]. live settings; 1 of 1 settings on it proved on the camera.
     0x0fa7:
       id: spot_size_at_af_area_registration_0fa7
       doc: 'Spot size at AF Area Registration (horizontal, alt numbering, copy) [Focus > Focus Area]: 0 XL, 1 L,
@@ -2558,16 +2563,16 @@ enums:
         1 L, 2 M, 3 S, 4 XS. live settings; 1 of 1 settings on it proved on the camera.'
     0x0fad:
       id: af_area_registration_on_fn_held_on_the_shooting_screen_0fad
-      doc: AF Area Registration On, Fn held on the shooting screen. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: AF Area Registration On, Fn held on the shooting screen [Focus > AF Area Registration On, Fn held on
+        the shooting screen]. live settings; 1 of 1 settings on it proved on the camera.
     0x0faf:
       id: af_area_registration_on_fn_held_on_the_shooting_screen_0faf
-      doc: AF Area Registration On, Fn held on the shooting screen. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: AF Area Registration On, Fn held on the shooting screen [Focus > AF Area Registration On, Fn held on
+        the shooting screen]. live settings; 1 of 1 settings on it proved on the camera.
     0x0fb1:
       id: af_area_registration_on_fn_held_on_the_shooting_screen_0fb1
-      doc: AF Area Registration On, Fn held on the shooting screen. live settings; 1 of 1 settings on it proved
-        on the camera.
+      doc: AF Area Registration On, Fn held on the shooting screen [Focus > AF Area Registration On, Fn held on
+        the shooting screen]. live settings; 1 of 1 settings on it proved on the camera.
     0x0fb7:
       id: rating_set_custom_key
       doc: 'Rating Set(Custom Key): ★ [Playback > Selection/Memo]: 0 Ticked, 1 Not ticked. live settings; 1 of 1
@@ -2943,8 +2948,8 @@ enums:
         swtc), 3 Auto Start(30s swtc). live settings; 1 of 1 settings on it proved on the camera.'
     0x1224:
       id: framing_tracking_speed
-      doc: Framing Tracking Speed [Shooting > Shooting Option]. live settings; 1 of 1 settings on it proved on the
-        camera.
+      doc: 'Framing Tracking Speed [Shooting > Shooting Option]: 0 1, 1 2, 2 3, 3 4, 4 5. live settings; 1 of 1
+        settings on it proved on the camera.'
     0x1226:
       id: movie_rec_streaming
       doc: 'Movie Rec/Streaming [Shooting > Shooting Option]: 0 Crop, 1 Do not crop. live settings; 1 of 1 settings
@@ -3082,29 +3087,29 @@ enums:
       doc: 'Smartphone Trans State [Playback > Playback Target]: 0 Not ticked, 1 Success. Trans. Img.. live settings;
         1 of 1 settings on it proved on the camera.'
     0x1359:
-      id: copy_target_img_rating_disp_set_of_multi_media_follow_pb_set
-      doc: 'Copy > Target Img (Rating) [Disp Set of Multi Media = Follow PB Settings]: ★ [Playback > Edit]: 0 Not
-        ticked, 1 Ticked. live settings; 1 of 1 settings on it proved on the camera.'
+      id: copy_target_img_rating
+      doc: 'Copy > Target Img (Rating): ★ [Playback > Edit]: 0 Not ticked, 1 Ticked. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x135a:
-      id: copy_target_img_rating_disp_set_of_multi_media_follow_pb_set_135a
-      doc: 'Copy > Target Img (Rating) [Disp Set of Multi Media = Follow PB Settings]: ★★ [Playback > Edit]: 0 Not
-        ticked, 1 Ticked. live settings; 1 of 1 settings on it proved on the camera.'
+      id: copy_target_img_rating_135a
+      doc: 'Copy > Target Img (Rating): ★★ [Playback > Edit]: 0 Not ticked, 1 Ticked. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x135b:
-      id: copy_target_img_rating_disp_set_of_multi_media_follow_pb_set_135b
-      doc: 'Copy > Target Img (Rating) [Disp Set of Multi Media = Follow PB Settings]: ★★★ [Playback > Edit]: 0
-        Not ticked, 1 Ticked. live settings; 1 of 1 settings on it proved on the camera.'
+      id: copy_target_img_rating_135b
+      doc: 'Copy > Target Img (Rating): ★★★ [Playback > Edit]: 0 Not ticked, 1 Ticked. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x135c:
-      id: copy_target_img_rating_disp_set_of_multi_media_follow_pb_set_135c
-      doc: 'Copy > Target Img (Rating) [Disp Set of Multi Media = Follow PB Settings]: ★★★★ [Playback > Edit]: 0
-        Not ticked, 1 Ticked. live settings; 1 of 1 settings on it proved on the camera.'
+      id: copy_target_img_rating_135c
+      doc: 'Copy > Target Img (Rating): ★★★★ [Playback > Edit]: 0 Not ticked, 1 Ticked. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x135d:
-      id: copy_target_img_rating_disp_set_of_multi_media_follow_pb_set_135d
-      doc: 'Copy > Target Img (Rating) [Disp Set of Multi Media = Follow PB Settings]: ★★★★★ [Playback > Edit]:
-        0 Not ticked, 1 Ticked. live settings; 1 of 1 settings on it proved on the camera.'
+      id: copy_target_img_rating_135d
+      doc: 'Copy > Target Img (Rating): ★★★★★ [Playback > Edit]: 0 Not ticked, 1 Ticked. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x135e:
-      id: copy_target_img_rating_disp_set_of_multi_media_follow_pb_set_135e
-      doc: 'Copy > Target Img (Rating) [Disp Set of Multi Media = Follow PB Settings]: ★OFF [Playback > Edit]: 0
-        Not ticked, 1 Ticked. live settings; 1 of 1 settings on it proved on the camera.'
+      id: copy_target_img_rating_off
+      doc: 'Copy > Target Img (Rating): ★OFF [Playback > Edit]: 0 Not ticked, 1 Ticked. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x1370:
       id: still_images_movies_1370
       doc: 'Still Images/Movies [Playback > Playback Target]: 0 Still Image, 1 Movie. live settings; 1 of 1 settings
@@ -3185,7 +3190,8 @@ enums:
         on it proved on the camera.'
     0x1388:
       id: audio_signal_volume
-      doc: Audio Signal Volume [Setup > Sound Option]. live settings; 1 of 1 settings on it proved on the camera.
+      doc: 'Audio Signal Volume [Setup > Sound Option]: 0 5, 1 4, 2 3, 3 2, 4 1, 5 0. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x1389:
       id: ftp_transfer_status_1389
       doc: 'FTP Transfer Status [Playback > Playback Target]: 0 Non-transferred, 1 Failed Transfer Img., 2 Success.
@@ -3222,53 +3228,53 @@ enums:
       doc: 'Cnt Sht Spd Bst Settings [Shooting > Drive Mode]: 2 30 images/s, 3 20 images/s, 4 15 images/s, 5 10
         images/s, 6 5 images/s. live settings; 1 of 1 settings on it proved on the camera.'
     0x13a1:
-      id: focus_area_limit_stills_mode_focus_area_limit_custom_1
-      doc: 'Focus Area Limit [Stills mode, Focus Area Limit]: Custom 1 [Focus > Focus Area]: 0 Ticked, 1 Not ticked.
-        live settings; 1 of 1 settings on it proved on the camera.'
+      id: focus_area_limit_custom_1
+      doc: 'Focus Area Limit: Custom 1 [Focus > Focus Area]: 0 Ticked, 1 Not ticked. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x13a7:
       id: fn_menu_settings_playback_upper_1_array
       doc: Fn Menu Settings / Playback Upper / 1 [Setup > Operation Customize]. live settings; 12 of 12 settings
         on it proved on the camera.
     0x13bf:
-      id: focus_area_limit_stills_mode_focus_area_limit_spot_xs
-      doc: 'Focus Area Limit [Stills mode, Focus Area Limit]: Spot: XS [Focus > Focus Area]: 0 Ticked, 1 Not ticked.
-        live settings; 1 of 1 settings on it proved on the camera.'
+      id: focus_area_limit_spot_xs
+      doc: 'Focus Area Limit: Spot: XS [Focus > Focus Area]: 0 Ticked, 1 Not ticked. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x13c1:
-      id: focus_area_limit_stills_mode_focus_area_limit_spot_xl
-      doc: 'Focus Area Limit [Stills mode, Focus Area Limit]: Spot: XL [Focus > Focus Area]: 0 Ticked, 1 Not ticked.
-        live settings; 1 of 1 settings on it proved on the camera.'
+      id: focus_area_limit_spot_xl
+      doc: 'Focus Area Limit: Spot: XL [Focus > Focus Area]: 0 Ticked, 1 Not ticked. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x13c3:
-      id: focus_area_limit_stills_mode_focus_area_limit_custom_1_13c3
-      doc: 'Focus Area Limit [Stills mode, Focus Area Limit]: Custom 1 [Focus > Focus Area]: 0 Ticked, 1 Not ticked.
-        live settings; 1 of 1 settings on it proved on the camera.'
+      id: focus_area_limit_custom_1_13c3
+      doc: 'Focus Area Limit: Custom 1 [Focus > Focus Area]: 0 Ticked, 1 Not ticked. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x13c5:
-      id: focus_area_limit_stills_mode_focus_area_limit_custom_2
-      doc: 'Focus Area Limit [Stills mode, Focus Area Limit]: Custom 2 [Focus > Focus Area]: 0 Ticked, 1 Not ticked.
-        live settings; 1 of 1 settings on it proved on the camera.'
+      id: focus_area_limit_custom_2
+      doc: 'Focus Area Limit: Custom 2 [Focus > Focus Area]: 0 Ticked, 1 Not ticked. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x13c7:
-      id: focus_area_limit_stills_mode_focus_area_limit_custom_3
-      doc: 'Focus Area Limit [Stills mode, Focus Area Limit]: Custom 3 [Focus > Focus Area]: 0 Ticked, 1 Not ticked.
-        live settings; 1 of 1 settings on it proved on the camera.'
+      id: focus_area_limit_custom_3
+      doc: 'Focus Area Limit: Custom 3 [Focus > Focus Area]: 0 Ticked, 1 Not ticked. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x13c9:
-      id: focus_area_limit_stills_mode_focus_area_limit_tracking_spot_13c9
-      doc: 'Focus Area Limit [Stills mode, Focus Area Limit]: Tracking: Spot XS [Focus > Focus Area]: 0 Ticked,
-        1 Not ticked. live settings; 1 of 1 settings on it proved on the camera.'
+      id: focus_area_limit_tracking_spot_xs
+      doc: 'Focus Area Limit: Tracking: Spot XS [Focus > Focus Area]: 0 Ticked, 1 Not ticked. live settings; 1 of
+        1 settings on it proved on the camera.'
     0x13cb:
-      id: focus_area_limit_stills_mode_focus_area_limit_tracking_spot_13cb
-      doc: 'Focus Area Limit [Stills mode, Focus Area Limit]: Tracking: Spot XL [Focus > Focus Area]: 0 Ticked,
-        1 Not ticked. live settings; 1 of 1 settings on it proved on the camera.'
+      id: focus_area_limit_tracking_spot_xl
+      doc: 'Focus Area Limit: Tracking: Spot XL [Focus > Focus Area]: 0 Ticked, 1 Not ticked. live settings; 1 of
+        1 settings on it proved on the camera.'
     0x13cd:
-      id: focus_area_limit_stills_mode_focus_area_limit_tracking_custo
-      doc: 'Focus Area Limit [Stills mode, Focus Area Limit]: Tracking: Custom 1 [Focus > Focus Area]: 0 Ticked,
-        1 Not ticked. live settings; 1 of 1 settings on it proved on the camera.'
+      id: focus_area_limit_tracking_custom_1
+      doc: 'Focus Area Limit: Tracking: Custom 1 [Focus > Focus Area]: 0 Ticked, 1 Not ticked. live settings; 1
+        of 1 settings on it proved on the camera.'
     0x13cf:
-      id: focus_area_limit_stills_mode_focus_area_limit_tracking_custo_13cf
-      doc: 'Focus Area Limit [Stills mode, Focus Area Limit]: Tracking: Custom 2 [Focus > Focus Area]: 0 Ticked,
-        1 Not ticked. live settings; 1 of 1 settings on it proved on the camera.'
+      id: focus_area_limit_tracking_custom_2
+      doc: 'Focus Area Limit: Tracking: Custom 2 [Focus > Focus Area]: 0 Ticked, 1 Not ticked. live settings; 1
+        of 1 settings on it proved on the camera.'
     0x13d1:
-      id: focus_area_limit_stills_mode_focus_area_limit_tracking_custo_13d1
-      doc: 'Focus Area Limit [Stills mode, Focus Area Limit]: Tracking: Custom 3 [Focus > Focus Area]: 0 Ticked,
-        1 Not ticked. live settings; 1 of 1 settings on it proved on the camera.'
+      id: focus_area_limit_tracking_custom_3
+      doc: 'Focus Area Limit: Tracking: Custom 3 [Focus > Focus Area]: 0 Ticked, 1 Not ticked. live settings; 1
+        of 1 settings on it proved on the camera.'
     0x13d5:
       id: custom_area_remembered
       doc: 'Custom area remembered (horizontal) [Focus > Focus Area]: 0 Custom 1, 1 Custom 2, 2 Custom 3. live settings;
@@ -3307,10 +3313,10 @@ enums:
         3. live settings; 1 of 1 settings on it proved on the camera.'
     0x13e7:
       id: custom_focus_box_x
-      doc: Custom focus box X (current). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom focus box X (current) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the camera.
     0x13e9:
       id: custom_focus_box_y
-      doc: Custom focus box Y (current). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom focus box Y (current) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the camera.
     0x13ed:
       id: custom_area_at_af_area_registration
       doc: 'Custom area at AF Area Registration (horizontal, copy 1) [Focus > Focus Area]: 0 Custom 1, 1 Custom
@@ -3325,58 +3331,76 @@ enums:
         Custom 2, 2 Custom 3. live settings; 1 of 1 settings on it proved on the camera.'
     0x13f3:
       id: custom_1_focus_box_x
-      doc: Custom 1 focus box X (copy 1). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 1 focus box X (copy 1) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
+        camera.
     0x13f5:
       id: custom_1_focus_box_x_13f5
-      doc: Custom 1 focus box X (copy 2). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 1 focus box X (copy 2) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
+        camera.
     0x13f7:
       id: custom_1_focus_box_x_13f7
-      doc: Custom 1 focus box X (copy 3). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 1 focus box X (copy 3) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
+        camera.
     0x13f9:
       id: custom_1_focus_box_y
-      doc: Custom 1 focus box Y (copy 1). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 1 focus box Y (copy 1) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
+        camera.
     0x13fb:
       id: custom_1_focus_box_y_13fb
-      doc: Custom 1 focus box Y (copy 2). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 1 focus box Y (copy 2) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
+        camera.
     0x13fd:
       id: custom_1_focus_box_y_13fd
-      doc: Custom 1 focus box Y (copy 3). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 1 focus box Y (copy 3) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
+        camera.
     0x13ff:
       id: custom_2_focus_box_x
-      doc: Custom 2 focus box X (copy 1). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 2 focus box X (copy 1) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
+        camera.
     0x1401:
       id: custom_2_focus_box_x_1401
-      doc: Custom 2 focus box X (copy 2). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 2 focus box X (copy 2) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
+        camera.
     0x1403:
       id: custom_2_focus_box_x_1403
-      doc: Custom 2 focus box X (copy 3). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 2 focus box X (copy 3) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
+        camera.
     0x1405:
       id: custom_2_focus_box_y
-      doc: Custom 2 focus box Y (copy 1). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 2 focus box Y (copy 1) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
+        camera.
     0x1407:
       id: custom_2_focus_box_y_1407
-      doc: Custom 2 focus box Y (copy 2). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 2 focus box Y (copy 2) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
+        camera.
     0x1409:
       id: custom_2_focus_box_y_1409
-      doc: Custom 2 focus box Y (copy 3). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 2 focus box Y (copy 3) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
+        camera.
     0x140b:
       id: custom_3_focus_box_x
-      doc: Custom 3 focus box X (copy 1). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 3 focus box X (copy 1) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
+        camera.
     0x140d:
       id: custom_3_focus_box_x_140d
-      doc: Custom 3 focus box X (copy 2). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 3 focus box X (copy 2) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
+        camera.
     0x140f:
       id: custom_3_focus_box_x_140f
-      doc: Custom 3 focus box X (copy 3). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 3 focus box X (copy 3) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
+        camera.
     0x1411:
       id: custom_3_focus_box_y
-      doc: Custom 3 focus box Y (copy 1). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 3 focus box Y (copy 1) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
+        camera.
     0x1413:
       id: custom_3_focus_box_y_1413
-      doc: Custom 3 focus box Y (copy 2). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 3 focus box Y (copy 2) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
+        camera.
     0x1415:
       id: custom_3_focus_box_y_1415
-      doc: Custom 3 focus box Y (copy 3). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 3 focus box Y (copy 3) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
+        camera.
     0x1423:
       id: custom_1_box
       doc: 'Custom 1 box (AF Area Reg.): X (horizontal) [Focus > Focus Area]. memory sets; 1 of 1 settings on it
@@ -3475,29 +3499,35 @@ enums:
         Custom 2, 2 Custom 3. live settings; 1 of 1 settings on it proved on the camera.'
     0x145f:
       id: custom_1_focus_box_x_145f
-      doc: Custom 1 focus box X (shared). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 1 focus box X (shared) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
+        camera.
     0x1461:
       id: custom_1_focus_box_y_1461
-      doc: Custom 1 focus box Y (shared). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 1 focus box Y (shared) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
+        camera.
     0x1463:
       id: custom_2_focus_box_x_1463
-      doc: Custom 2 focus box X (shared). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 2 focus box X (shared) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
+        camera.
     0x1465:
       id: custom_2_focus_box_y_1465
-      doc: Custom 2 focus box Y (shared). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 2 focus box Y (shared) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
+        camera.
     0x1467:
       id: custom_3_focus_box_x_1467
-      doc: Custom 3 focus box X (shared). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 3 focus box X (shared) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
+        camera.
     0x1469:
       id: custom_3_focus_box_y_1469
-      doc: Custom 3 focus box Y (shared). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 3 focus box Y (shared) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
+        camera.
     0x146d:
       id: initial_pos_when_exec
       doc: 'Initial Pos. When Exec [Playback > Delete]: 0 This Image, 1 1 / 2 This Image, 2 Cancel. live settings;
         1 of 1 settings on it proved on the camera.'
     0x148a:
       id: long_press_to_switch
-      doc: 'Long Press to Switch [Setup > * Accessibility]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
+      doc: 'Long Press to Switch [Setup > Accessibility]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
         on the camera.'
     0x14ae:
       id: wb_capt_frame_size
@@ -3579,28 +3609,36 @@ enums:
       doc: Drive Mode [Shooting > Drive Mode]. live settings; 1 of 1 settings on it proved on the camera.
     0x15d0:
       id: custom_focus_box_height
-      doc: Custom focus box height (current). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom focus box height (current) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on
+        the camera.
     0x15d2:
       id: custom_focus_box_width
-      doc: Custom focus box width (current). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom focus box width (current) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
+        camera.
     0x15d4:
       id: custom_1_focus_box_height
-      doc: Custom 1 focus box height (x1000). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 1 focus box height (x1000) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on
+        the camera.
     0x15d6:
       id: custom_1_focus_box_width
-      doc: Custom 1 focus box width (x1000). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 1 focus box width (x1000) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
+        camera.
     0x15d8:
       id: custom_2_focus_box_height
-      doc: Custom 2 focus box height (x1000). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 2 focus box height (x1000) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on
+        the camera.
     0x15da:
       id: custom_2_focus_box_width
-      doc: Custom 2 focus box width (x1000). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 2 focus box width (x1000) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
+        camera.
     0x15dc:
       id: custom_3_focus_box_height
-      doc: Custom 3 focus box height (x1000). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 3 focus box height (x1000) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on
+        the camera.
     0x15de:
       id: custom_3_focus_box_width
-      doc: Custom 3 focus box width (x1000). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 3 focus box width (x1000) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
+        camera.
     0x15e0:
       id: custom_1_box_af_area_reg_height
       doc: 'Custom 1 box (AF Area Reg.): height [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved
@@ -3651,28 +3689,30 @@ enums:
         on it proved on the camera.'
     0x15f8:
       id: custom_focus_box_height_15f8
-      doc: Custom focus box height (copy). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom focus box height (copy) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
+        camera.
     0x15fa:
       id: custom_focus_box_width_15fa
-      doc: Custom focus box width (copy). memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom focus box width (copy) [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
+        camera.
     0x15fc:
       id: custom_1_focus_box_height_15fc
-      doc: Custom 1 focus box height. memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 1 focus box height [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the camera.
     0x15fe:
       id: custom_1_focus_box_width_15fe
-      doc: Custom 1 focus box width. memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 1 focus box width [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the camera.
     0x1600:
       id: custom_2_focus_box_height_1600
-      doc: Custom 2 focus box height. memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 2 focus box height [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the camera.
     0x1602:
       id: custom_2_focus_box_width_1602
-      doc: Custom 2 focus box width. memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 2 focus box width [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the camera.
     0x1604:
       id: custom_3_focus_box_height_1604
-      doc: Custom 3 focus box height. memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 3 focus box height [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the camera.
     0x1606:
       id: custom_3_focus_box_width_1606
-      doc: Custom 3 focus box width. memory sets; 1 of 1 settings on it proved on the camera.
+      doc: Custom 3 focus box width [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the camera.
     0x1608:
       id: custom_1_box_default_height
       doc: 'Custom 1 box: default height [Focus > Focus Area]. memory sets; 1 of 1 settings on it proved on the
@@ -4061,7 +4101,7 @@ enums:
         settings on it proved on the camera.'
     0x1b94:
       id: mode_dial_control_set_shooting_mode_dial
-      doc: 'Mode Dial Control Set / Shooting Mode Dial [Setup > * Accessibility]: 0 Set with Dial, 1 Set with Menu.
+      doc: 'Mode Dial Control Set / Shooting Mode Dial [Setup > Accessibility]: 0 Set with Dial, 1 Set with Menu.
         live settings; 1 of 1 settings on it proved on the camera.'
     0x1c32:
       id: auto_framing_1c32
@@ -4092,6 +4132,28 @@ enums:
         Priority, 4 Time-lapse: Shutter Priority, 5 Time-lapse: Manual Exposure. live settings; 1 of 1 settings
         on it proved on the camera.'
 -retired-ids:
+  different_set_for_still_mv_focus_mode_automatic_af_aperture: 0x017e
+  different_set_for_still_mv_focus_mode_automatic_af_shutter_s: 0x017f
+  different_set_for_still_mv_focus_mode_automatic_af_iso: 0x0180
+  different_set_for_still_mv_focus_mode_automatic_af_exposure: 0x0181
+  different_set_for_still_mv_focus_mode_automatic_af_metering: 0x0182
+  different_set_for_still_mv_focus_mode_automatic_af_white_bal: 0x0183
+  different_set_for_still_mv_focus_mode_automatic_af_picture_p: 0x0184
+  different_set_for_still_mv_focus_mode_automatic_af_focus_mod: 0x0185
+  focus_area_limit_stills_mode_focus_area_limit_wide: 0x019c
+  focus_area_limit_stills_mode_focus_area_limit_zone: 0x019e
+  focus_area_limit_stills_mode_focus_area_limit_center_fix: 0x01a0
+  focus_area_limit_stills_mode_focus_area_limit_spot_s: 0x01a2
+  focus_area_limit_stills_mode_focus_area_limit_spot_m: 0x01a4
+  focus_area_limit_stills_mode_focus_area_limit_spot_l: 0x01a6
+  focus_area_limit_stills_mode_focus_area_limit_expand_spot: 0x01a8
+  focus_area_limit_stills_mode_focus_area_limit_tracking_wide: 0x01aa
+  focus_area_limit_stills_mode_focus_area_limit_tracking_zone: 0x01ac
+  focus_area_limit_stills_mode_focus_area_limit_tracking_cente: 0x01ae
+  focus_area_limit_stills_mode_focus_area_limit_tracking_spot: 0x01b0
+  focus_area_limit_stills_mode_focus_area_limit_tracking_spot_01b2: 0x01b2
+  focus_area_limit_stills_mode_focus_area_limit_tracking_spot_01b4: 0x01b4
+  focus_area_limit_stills_mode_focus_area_limit_tracking_expan: 0x01b6
   image_quality_settings_o_file_format_slot_1: 0x01d6
   image_quality_settings_raw_file_type_slot_1: 0x01d8
   image_quality_settings_jpeg_quality_slot_1: 0x01da
@@ -4212,6 +4274,23 @@ enums:
   focus_area_1022: 0x1022
   focus_area_1024: 0x1024
   custom_key_setting_af_on_button_0_key_1: 0x1304
+  copy_target_img_rating_disp_set_of_multi_media_follow_pb_set: 0x1359
+  copy_target_img_rating_disp_set_of_multi_media_follow_pb_set_135a: 0x135a
+  copy_target_img_rating_disp_set_of_multi_media_follow_pb_set_135b: 0x135b
+  copy_target_img_rating_disp_set_of_multi_media_follow_pb_set_135c: 0x135c
+  copy_target_img_rating_disp_set_of_multi_media_follow_pb_set_135d: 0x135d
+  copy_target_img_rating_disp_set_of_multi_media_follow_pb_set_135e: 0x135e
+  focus_area_limit_stills_mode_focus_area_limit_custom_1: 0x13a1
+  focus_area_limit_stills_mode_focus_area_limit_spot_xs: 0x13bf
+  focus_area_limit_stills_mode_focus_area_limit_spot_xl: 0x13c1
+  focus_area_limit_stills_mode_focus_area_limit_custom_1_13c3: 0x13c3
+  focus_area_limit_stills_mode_focus_area_limit_custom_2: 0x13c5
+  focus_area_limit_stills_mode_focus_area_limit_custom_3: 0x13c7
+  focus_area_limit_stills_mode_focus_area_limit_tracking_spot_13c9: 0x13c9
+  focus_area_limit_stills_mode_focus_area_limit_tracking_spot_13cb: 0x13cb
+  focus_area_limit_stills_mode_focus_area_limit_tracking_custo: 0x13cd
+  focus_area_limit_stills_mode_focus_area_limit_tracking_custo_13cf: 0x13cf
+  focus_area_limit_stills_mode_focus_area_limit_tracking_custo_13d1: 0x13d1
   focus_area_13d5: 0x13d5
   focus_area_13d7: 0x13d7
   focus_area_13d9: 0x13d9

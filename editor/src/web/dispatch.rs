@@ -56,7 +56,7 @@ impl App {
         }
         let by_filter = match action {
             "recall" | "register" => body["shown"].as_bool() == Some(true),
-            "csv" => body["compare"].as_bool() == Some(true) && body["live_modes"].as_bool() != Some(true),
+            "csv" => body["compare"].as_bool() == Some(true),
             "copy" | "copy_rows" | "merge" => true,
             _ => false,
         };
@@ -72,7 +72,7 @@ impl App {
                 self.web_answer_menu_edit(action, target, target_src, menu, &body, &from)
             }
             "memories" | "recall" | "register" | "memory_copy" | "compare" | "compare_records"
-            | "compare_live_modes" | "copy_live_mode" | "compare_cell" | "copy" | "copy_rows" | "merge" => {
+            | "compare_cell" | "copy" | "copy_rows" | "merge" => {
                 self.web_answer_memories_compare(action, menu, &body, &from)
             }
             "read" | "read_b" | "send_check" | "send_cancel" | "send" | "put_back" | "dismiss" | "retry"
@@ -93,7 +93,13 @@ impl App {
             "state" => {
                 let t = if self.shown_sections().contains(&target) { target } else { 0 };
                 let m = self.web_menu(body, t);
-                WebReply::json(self.web_state_in(t, m.as_deref()))
+                let poll_sig = self.web_poll_sig(t, m.as_deref());
+                if body["since_rev"].as_str() == Some(poll_sig.as_str()) {
+                    return WebReply::json(json!({ "unchanged": true, "poll_sig": poll_sig, "rev": self.web_rev() }));
+                }
+                let mut st = self.web_state_in(t, m.as_deref());
+                st["poll_sig"] = json!(poll_sig);
+                WebReply::json(st)
             }
             "all_settings" => WebReply::json(self.web_all_settings(target, menu)),
             "tab" => WebReply::json(self.web_tab(target, menu, body["tab"].as_str(), body["q"].as_str().unwrap_or(""))),
@@ -338,16 +344,15 @@ impl App {
             "memories" | "recall" | "register" | "memory_copy" if self.dial_sets().is_empty() => {
                 WebReply::error(409, "This camera's definition names no mode-dial memories.")
             }
-            "memories" => WebReply::json(self.web_memories(
-                body["q"].as_str().unwrap_or(""),
-                body["all"].as_bool(),
-                body["only_diff"].as_bool(),
-                body["bank"].as_str(),
-                body["slot"].as_u64().map(|v| v as usize),
-                body["selected"].as_u64().map(|v| v as usize),
-                body["tab"].as_str(),
-                body["keep"].as_str(),
-            )),
+            "memories" => WebReply::json(self.web_memories(memories::WebMemoriesQuery {
+                q: body["q"].as_str().unwrap_or(""),
+                all: body["all"].as_bool(),
+                only_diff: body["only_diff"].as_bool(),
+                bank: body["bank"].as_str(),
+                selected: body["selected"].as_u64().map(|v| v as usize),
+                tab_filter: body["tab"].as_str(),
+                keep: body["keep"].as_str(),
+            })),
             "recall" | "register" => self.web_recall(action == "recall", body, from),
             "memory_copy" => self.web_memory_copy(body, from),
             "compare" | "compare_records" => {
@@ -369,44 +374,6 @@ impl App {
                 let keep = body["keep"].as_str().filter(|k| !k.is_empty());
                 WebReply::json(self.web_compare(&cols, q, (menu, &entry), (diff_filter, keep), raw, three))
             }
-            "compare_live_modes" => {
-                if !self.has_live_modes() {
-                    return WebReply::error(409, "This camera definition does not define multiple shooting-mode menus.");
-                }
-                let src = match body["src"].as_str() {
-                    Some("b") => Src::B,
-                    Some("a") => Src::A,
-                    _ => self.effective_live_mode_src(),
-                };
-                if self.set_for(src).is_none() {
-                    return WebReply::error(409, if src == Src::B { "No file B is open." } else { "No file A is open." });
-                }
-                let modes: Vec<String> = match body["modes"].as_array() {
-                    Some(arr) => {
-                        if arr.len() > Self::MAX_WEB_MODES {
-                            return WebReply::error(400, "Too many modes requested at once.");
-                        }
-                        let mut out = Vec::with_capacity(arr.len());
-                        for m in arr.iter().filter_map(Value::as_str).filter(|m| self.menu_named(m).is_some()) {
-                            if !out.iter().any(|x| x == m) {
-                                out.push(m.to_string());
-                            }
-                        }
-                        out
-                    }
-                    None => self.menus().iter().map(|m| m.name.clone()).collect(),
-                };
-                let set_options = self.mode_set_options(src);
-                let slot = body["slot"].as_u64().map(|n| n as usize).filter(|s| set_options.iter().any(|(o, _)| *o == Some(*s)));
-                let q = body["q"].as_str().unwrap_or("").trim();
-                let entry = Self::web_entry(body);
-                let only_diff = body["only_diff"].as_bool().unwrap_or(self.matrix_only_diff);
-                let include_only = body["include_mode_only"].as_bool().unwrap_or(self.live_mode_include_only);
-                let raw = body["raw"].as_bool().unwrap_or(self.show_raw);
-                let keep = body["keep"].as_str().filter(|k| !k.is_empty());
-                WebReply::json(self.web_compare_live_modes(src, &modes, slot, q, &entry, (only_diff, include_only, keep), raw))
-            }
-            "copy_live_mode" => self.web_answer_copy_live_mode(body, from),
             "compare_cell" => {
                 let src = match Self::web_write_src(body) { Ok(s) => s, Err(e) => return e };
                 if self.doc_for(src).is_none() {
@@ -434,120 +401,6 @@ impl App {
             "merge" => self.web_answer_merge(menu, body, from),
             _ => WebReply::error(404, "The editor has no such request."),
         }
-    }
-
-    fn web_answer_copy_live_mode(&mut self, body: &Value, from: &str) -> WebReply {
-        if !self.has_live_modes() {
-            return WebReply::error(409, "This camera definition does not define multiple shooting-mode menus.");
-        }
-        let src = match body["src"].as_str() {
-            Some("b") => Src::B,
-            Some("a") => Src::A,
-            _ => self.effective_live_mode_src(),
-        };
-        if self.doc_for(src).is_none() {
-            return WebReply::error(409, if src == Src::B { "No file B is open." } else { "No file A is open." });
-        }
-        if !self.editable_src(src) {
-            return WebReply::error(409, &self.with_active_src(src, |app| app.view_only_why(true)));
-        }
-        let (Some(from_mode), Some(to_mode)) = (body["from_mode"].as_str(), body["to_mode"].as_str()) else {
-            return WebReply::error(400, "Name the source and destination modes.");
-        };
-        if self.menu_named(from_mode).is_none() || self.menu_named(to_mode).is_none() || from_mode == to_mode {
-            return WebReply::error(400, "Choose two distinct camera modes.");
-        }
-        let set_options = self.mode_set_options(src);
-        let slot = match &body["slot"] {
-            Value::Null => None,
-            v => match v.as_u64() {
-                Some(n) if set_options.iter().any(|(o, _)| *o == Some(n as usize)) => Some(n as usize),
-                _ => return WebReply::error(400, "No such saved Memory slot here."),
-            },
-        };
-        let modes: Vec<String> = match body["modes"].as_array() {
-            Some(arr) => {
-                if arr.len() > Self::MAX_WEB_MODES {
-                    return WebReply::error(400, "Too many modes requested at once.");
-                }
-                let mut out = Vec::with_capacity(arr.len());
-                for m in arr.iter().filter_map(Value::as_str).filter(|m| self.menu_named(m).is_some()) {
-                    if !out.iter().any(|x| x == m) {
-                        out.push(m.to_string());
-                    }
-                }
-                if out.is_empty() {
-                    self.menus().iter().map(|m| m.name.clone()).collect()
-                } else {
-                    out
-                }
-            }
-            None => self.menus().iter().map(|m| m.name.clone()).collect(),
-        };
-        let all_union = self.live_mode_union_rows(&BarKey::All, "", &modes, slot);
-        let chosen: Vec<&Row> = if body["all"].as_bool() == Some(true) {
-            all_union.iter().collect()
-        } else if let Some(keys) = body["keys"].as_array() {
-            if keys.len() > Self::MAX_WEB_KEYS {
-                return WebReply::error(400, "Too many settings requested at once.");
-            }
-            let mut by_key: std::collections::HashMap<&str, &Row> = std::collections::HashMap::with_capacity(all_union.len());
-            for row in &all_union {
-                for s in &row.2 {
-                    by_key.entry(s.key.as_str()).or_insert(row);
-                }
-            }
-            let mut out = Vec::new();
-            let mut seen_keys = std::collections::HashSet::with_capacity(keys.len());
-            for k in keys.iter().filter_map(Value::as_str) {
-                if !seen_keys.insert(k) {
-                    continue;
-                }
-                match by_key.get(k) {
-                    Some(&r) => out.push(r),
-                    None => return WebReply::error(404, "No such setting here."),
-                }
-            }
-            out
-        } else if let Some(key) = body["key"].as_str() {
-            match all_union.iter().find(|(_, _, l)| l.iter().any(|s| s.key == key)) {
-                Some(r) => vec![r],
-                None => return WebReply::error(404, "No such setting here."),
-            }
-        } else {
-            return WebReply::error(400, "Name a setting or rows to copy.");
-        };
-        let bulk = body["all"].as_bool() == Some(true) || body["keys"].is_array();
-        self.rows_set.take();
-        if bulk {
-            self.copying_over(chosen.iter().copied());
-        }
-        let (mut actions, mut n, mut name) = (Vec::new(), 0, String::new());
-        for (_, _, linked) in &chosen {
-            let row_acts = self.copy_live_mode_row(src, linked, from_mode, to_mode, slot);
-            if !row_acts.is_empty() { n += 1; }
-            actions.extend(row_acts);
-            if name.is_empty() { name.clone_from(&linked[0].name); }
-        }
-        if bulk {
-            if let Some(to_sec) = self.mode_section_for(src, to_mode, slot) {
-                let mode_idx = self.menus().iter().position(|m| m.name == to_mode);
-                self.pin_families_for(None, Col::with_mode(src, to_sec, mode_idx), &mut actions);
-            }
-        }
-        let left = self.copy_skipped.get();
-        match self.web_untick_apply_for_copy(actions, body) {
-            Ok(()) => {}
-            Err(Ok(ask)) => return WebReply::json(json!({ "ask": ask })),
-            Err(Err(why)) => return WebReply::error(409, &why),
-        }
-        let said = if bulk {
-            format!("{n} setting(s) copied from {from_mode} into {to_mode} {from}")
-        } else {
-            format!("{name} copied from {from_mode} into {to_mode} {from}")
-        };
-        self.status = self.with_moved(self.with_left(&said, left));
-        WebReply::json(json!({ "ok": true, "n": n, "left": left.total(), "message": self.left_alone(left) }))
     }
 
     fn web_answer_copy(&mut self, single: bool, menu: Option<&str>, body: &Value, from: &str) -> WebReply {
@@ -603,18 +456,33 @@ impl App {
         };
         let copy_cols: Vec<Col> = std::iter::once(src).chain(dsts.iter().copied()).collect();
         let copy_menu = (!Self::any_mode_col(&copy_cols)).then_some(menu).flatten();
-        let all_in_menu = (*self.compare_rows_in(copy_menu, &BarKey::All, "", &copy_cols)).clone();
-        let shown = match copy_menu {
-            Some(_) => (*self.compare_rows_in(copy_menu, &Self::web_entry(body), "", &copy_cols)).clone(),
-            None => Vec::new(),
-        };
-        let rows = (*self.compare_rows_in(None, &BarKey::All, "", &copy_cols)).clone();
-        self.rows_set.take();
         let (mut actions, mut n, mut name) = (Vec::new(), 0, String::new());
-        let mut chosen: Vec<&Row> = Vec::new();
+        let mut chosen: Vec<Row> = Vec::new();
         if copy_all {
-            chosen.extend(all_in_menu.iter());
+            let all_in_menu = self.compare_rows_in(copy_menu, &BarKey::All, "", &copy_cols);
+            chosen.extend(all_in_menu.iter().cloned());
+        } else if keys.len() == 1 {
+            // Fast path for single-row arrow/cell copies: try the active menu/entry once before wider fallbacks.
+            let target_key = keys[0];
+            let any_mode = Self::any_mode_col(&copy_cols);
+            let match_row = |list: &[Row]| -> Option<Row> {
+                list.iter().find(|row| {
+                    row.2.iter().any(|s| s.key == target_key || (any_mode && s.copies.iter().any(|ck| ck == target_key)))
+                }).cloned()
+            };
+            let hit = copy_menu
+                .and_then(|_| match_row(&self.compare_rows_in(copy_menu, &Self::web_entry(body), "", &copy_cols)))
+                .or_else(|| match_row(&self.compare_rows_in(None, &BarKey::All, "", &copy_cols)));
+            match hit {
+                Some(row) => chosen.push(row),
+                None => return WebReply::error(404, "No such setting here."),
+            }
         } else {
+            let shown = match copy_menu {
+                Some(_) => self.compare_rows_in(copy_menu, &Self::web_entry(body), "", &copy_cols),
+                None => std::rc::Rc::new(Vec::new()),
+            };
+            let rows = self.compare_rows_in(None, &BarKey::All, "", &copy_cols);
             let mut by_key: std::collections::HashMap<&str, &Row> = std::collections::HashMap::with_capacity(shown.len() + rows.len());
             let mut by_copy: std::collections::HashMap<&str, &Row> = std::collections::HashMap::new();
             let any_mode = Self::any_mode_col(&copy_cols);
@@ -631,15 +499,16 @@ impl App {
             for key in &keys {
                 let row = by_key.get(*key).copied().or_else(|| any_mode.then(|| by_copy.get(*key).copied()).flatten());
                 match row {
-                    Some(row) => chosen.push(row),
+                    Some(row) => chosen.push(row.clone()),
                     None => return WebReply::error(404, "No such setting here."),
                 }
             }
         }
+        self.copy_txn.rows_set.take();
         if !single {
-            self.copying_over(chosen.iter().copied());
+            self.copying_over(chosen.iter());
         }
-        for (_, _, linked) in chosen {
+        for (_, _, linked) in &chosen {
             for d in &dsts {
                 let row = self.copy_row(linked, src, *d);
                 n += usize::from(!row.is_empty());
@@ -652,7 +521,7 @@ impl App {
                 self.pin_families_for((src.src == d.src).then_some(src.section), *d, &mut actions);
             }
         }
-        let left = self.copy_skipped.get();
+        let left = self.copy_txn.copy_skipped.get();
         match self.web_untick_apply_for_copy(actions, body) {
             Ok(()) => {}
             Err(Ok(ask)) => return WebReply::json(json!({ "ask": ask })),
@@ -685,10 +554,10 @@ impl App {
             return WebReply::error(409, &self.with_active_src(dest.src, |app| app.view_only_why(true)));
         }
         let entry = Self::web_entry(body);
-        self.rows_set.take();
+        self.copy_txn.rows_set.take();
         let rows = self.compare_rows_in(menu, &entry, body["q"].as_str().unwrap_or("").trim(), &[tb, ta, tbb]);
         let (actions, n) = self.merge_rows_into(&rows, (tb, ta, tbb), want, take, dest);
-        let left = self.copy_skipped.get();
+        let left = self.copy_txn.copy_skipped.get();
         match self.web_untick_apply_for_copy(actions, body) {
             Ok(()) => {}
             Err(Ok(ask)) => return WebReply::json(json!({ "ask": ask })),
@@ -699,7 +568,7 @@ impl App {
     }
 
     fn web_answer_camera_link(&mut self, action: &str, discard: bool, body: &Value, from: &str) -> WebReply {
-        let idle = self.camera_job.is_none();
+        let idle = self.link_ui.camera_job.is_none();
         let ok = || WebReply::json(json!({ "ok": true }));
         let cards = |app: &Self| WebReply::json(json!({ "ok": true, "camera": app.web_camera() }));
         let index = |k: &str| body[k].as_u64().and_then(|i| usize::try_from(i).ok());
@@ -710,38 +579,38 @@ impl App {
             "read" => {
                 if let Some(no) = self.web_unsaved(discard) { return no; }
                 let agreed = self.edits_hash();
-                self.read_as_b = false;
+                self.link_ui.read_as_b = false;
                 self.run_job(JobKind::Read, None, agreed, None);
                 ok()
             }
             "read_b" => {
                 if let Some(no) = self.web_unsaved_for(Src::B, discard) { return no; }
                 let agreed = self.edits_hash_for(Src::B);
-                self.read_as_b = true;
+                self.link_ui.read_as_b = true;
                 self.run_job(JobKind::Read, None, agreed, None);
-                if self.camera_job.is_none() { self.read_as_b = false; }
+                if self.link_ui.camera_job.is_none() { self.link_ui.read_as_b = false; }
                 ok()
             }
             "send_check" => self.web_answer_send_check(body),
             "send_cancel" => { self.web_write = None; ok() }
             "send" => self.web_answer_send(body),
             "put_back" => {
-                if self.camera_backup.is_none() {
+                if self.link_ui.camera_backup.is_none() {
                     return WebReply::error(409, "No copy of the camera from before a write is kept in this session.");
                 }
-                self.camera_report = None;
+                self.link_ui.camera_report = None;
                 self.put_camera_back();
                 ok()
             }
-            "dismiss" => { self.camera_report = None; ok() }
-            "retry" => match self.camera_report.as_ref().and_then(|c| c.retry.clone()) {
+            "dismiss" => { self.link_ui.camera_report = None; ok() }
+            "retry" => match self.link_ui.camera_report.as_ref().and_then(|c| c.retry.clone()) {
                 Some((JobKind::BeforeWrite, _)) => WebReply::error(409, "Press Write again: it reads the camera first, then lists what the write changes."),
                 Some((kind, upload)) if idle => {
-                    let prev = self.camera_report.take();
+                    let prev = self.link_ui.camera_report.take();
                     match self.retry_job(kind, upload) {
                         Ok(()) => ok(),
                         Err(why) => {
-                            self.camera_report = prev;
+                            self.link_ui.camera_report = prev;
                             WebReply::error(409, &why)
                         }
                     }
@@ -750,17 +619,17 @@ impl App {
             },
             "switch_usb" => {
                 if let Some(no) = self.web_unsaved(discard) { return no; }
-                if self.prefs.link != "usb" { self.before_write = None; }
+                if self.prefs.link != "usb" { self.link_ui.before_write = None; }
                 self.prefs.link = "usb".into();
                 self.prefs.save();
-                self.camera_report = None;
+                self.link_ui.camera_report = None;
                 let agreed = self.edits_hash();
                 self.run_job(JobKind::Read, None, agreed, None);
                 ok()
             }
             "camera_search" => { self.start_job(JobKind::Discover, None); cards(self) }
             "camera_net_check" => {
-                if self.net_check.is_some() || self.camera_job.is_some() {
+                if self.link_ui.net_check.is_some() || self.link_ui.camera_job.is_some() {
                     return WebReply::error(409, "A camera or network check is already running.");
                 }
                 if self.prefs.link != "network" { return WebReply::error(400, "Switch connection method to Network first."); }
@@ -769,13 +638,13 @@ impl App {
                 cards(self)
             }
             "camera_cards" => cards(self),
-            "camera_report" => match &self.camera_report {
+            "camera_report" => match &self.link_ui.camera_report {
                 _ if !self.expert_tech_details() => WebReply::error(409, "The camera link's own messages are shown in Expert mode, set in the desktop app."),
                 Some(r) => WebReply::json(json!({ "probe": if r.probe.trim().is_empty() { "(nothing)" } else { r.probe.trim() } })),
                 None => WebReply::error(409, "No camera report is open."),
             },
             "open_last_report" => {
-                if self.last_camera_report.is_some() {
+                if self.link_ui.last_camera_report.is_some() {
                     self.open_last_camera_report();
                     ok()
                 } else {
@@ -783,7 +652,7 @@ impl App {
                 }
             }
             "camera_link" => self.web_answer_camera_link_config(body, from),
-            "camera_use" => match index("index").and_then(|i| self.discovered.get(i)).cloned() {
+            "camera_use" => match index("index").and_then(|i| self.link_ui.discovered.get(i)).cloned() {
                 Some(d) => { self.use_found_camera(&d); cards(self) }
                 None => WebReply::error(400, "No such camera in the search's list."),
             },
@@ -793,7 +662,7 @@ impl App {
                     let Some(k) = self.prefs.cameras.get_mut(i) else { return WebReply::error(400, "No such known camera.") };
                     k.name = name;
                 } else if let Some(i) = index("found") {
-                    let Some(d) = self.discovered.get(i).cloned() else { return WebReply::error(400, "No such camera in the search's list.") };
+                    let Some(d) = self.link_ui.discovered.get(i).cloned() else { return WebReply::error(400, "No such camera in the search's list.") };
                     let k = known_index(&self.prefs.cameras, &d);
                     if k.is_none() && d.serial().is_empty() && norm_mac(&d.mac).is_empty() && !d.is_network() {
                         return WebReply::error(400, "This camera cannot be told apart yet: name it once the editor has connected to it.");
@@ -812,12 +681,12 @@ impl App {
                     let k = self.prefs.cameras.remove(i);
                     if k.has_mac(&self.prefs.camera_mac) {
                         self.prefs.camera_mac.clear();
-                        self.before_write = None;
+                        self.link_ui.before_write = None;
                     }
                     if !k.ip.trim().is_empty() && self.prefs.camera_ip.trim() == k.ip.trim() {
                         self.prefs.camera_ip.clear();
-                        self.net_health = None;
-                        self.before_write = None;
+                        self.link_ui.net_health = None;
+                        self.link_ui.before_write = None;
                     }
                     self.prefs.save();
                     self.status = format!("{} taken off the list {from}", if k.label().is_empty() { "The camera" } else { k.label() });
@@ -828,13 +697,13 @@ impl App {
             "camera_check" => {
                 let n = self.setup_steps().0.len();
                 let Some(i) = index("index").filter(|&i| i < n) else { return WebReply::error(400, "No such step.") };
-                if self.connect_checks.len() < n { self.connect_checks.resize(n, false); }
-                self.connect_checks[i] = body["value"].as_bool().unwrap_or(false);
+                if self.link_ui.connect_checks.len() < n { self.link_ui.connect_checks.resize(n, false); }
+                self.link_ui.connect_checks[i] = body["value"].as_bool().unwrap_or(false);
                 cards(self)
             }
             "camera_steps" => {
                 self.follow_steps_rule();
-                self.steps_shown = body["open"].as_bool().unwrap_or(!self.steps_shown);
+                self.link_ui.steps_shown = body["open"].as_bool().unwrap_or(!self.link_ui.steps_shown);
                 cards(self)
             }
             _ => WebReply::error(404, "The editor has no such request."),
@@ -851,7 +720,7 @@ impl App {
                 None => self.review_src,
             }
         };
-        if !read && self.camera_job.as_ref().is_some_and(|j| j.kind == JobKind::BeforeWrite) {
+        if !read && self.link_ui.camera_job.as_ref().is_some_and(|j| j.kind == JobKind::BeforeWrite) {
             return WebReply::json(json!({ "reading": true, "src": Self::web_src(self.review_src) }));
         }
         if let Some(why) = self.send_blocked_for(src) {
@@ -859,13 +728,13 @@ impl App {
             return WebReply::error(409, &why);
         }
         if read {
-            self.before_write = None;
+            self.link_ui.before_write = None;
             self.review_src = src;
             self.web_write = Some(WebWrite::Reading);
             self.run_job(JobKind::BeforeWrite, None, None, None);
-            if self.camera_job.is_none() {
+            if self.link_ui.camera_job.is_none() {
                 self.web_write = None;
-                let msg = self.camera_report.as_ref().or(self.last_camera_report.as_ref())
+                let msg = self.link_ui.camera_report.as_ref().or(self.link_ui.last_camera_report.as_ref())
                     .map_or_else(|| self.page_status(), |r| r.lines.first().map_or(r.title.clone(), |l| l.0.clone()));
                 return WebReply::error(409, &msg);
             }
@@ -916,7 +785,7 @@ impl App {
             return WebReply::error(409, "Nothing written: the Write window was opened for the other file. Open Write again to check what will be written.");
         }
         let target = self.current_write_target();
-        let Some(before) = self.before_write.take().filter(|b| b.came.elapsed() <= BEFORE_WRITE_FRESH && b.target == target) else {
+        let Some(before) = self.link_ui.before_write.take().filter(|b| b.came.elapsed() <= BEFORE_WRITE_FRESH && b.target == target) else {
             self.web_write = None;
             return WebReply::error(409, "Nothing written: the camera was read more than five minutes ago. Press Write again: it reads the camera first and lists what it holds now.");
         };
@@ -941,15 +810,15 @@ impl App {
             return WebReply::error(409, "The page can choose an address the editor has met a camera at. Search for the camera, or type a new address in the desktop app.");
         }
         if link != self.prefs.link {
-            self.connect_checks.clear();
-            self.net_health = None;
-            self.before_write = None;
+            self.link_ui.connect_checks.clear();
+            self.link_ui.net_health = None;
+            self.link_ui.before_write = None;
         }
         self.prefs.link = link.into();
         if let Some(ip) = ip {
             if ip != self.prefs.camera_ip.trim() {
-                self.net_health = None;
-                self.before_write = None;
+                self.link_ui.net_health = None;
+                self.link_ui.before_write = None;
             }
             self.prefs.camera_ip = ip.to_string();
             self.prefs.address_typed();

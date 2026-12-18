@@ -139,6 +139,7 @@
 // as its type reads it, and a number as a command gives it), settings_file.h (the check before an upload)
 #include "camera_net.h"
 #include "sdk_session.h"
+#include "sdk_connect.h"
 #include "callback_wait.h"
 #include "ftp_server_json.h"
 #include "never_touch.h"
@@ -258,10 +259,13 @@ public:
             g_wait.finish("upload", true, "read_ok");
             return;
         }
-        if (w == SCRSDK::CrWarning_CameraSettings_Save_Result_NG ||
-            w == SCRSDK::CrWarning_CameraSettings_Read_Result_NG ||
+        if (w == SCRSDK::CrWarning_CameraSettings_Save_Result_NG) {
+            g_wait.finish("download", false, CrErrorString(static_cast<SCRSDK::CrError>(w)));
+            return;
+        }
+        if (w == SCRSDK::CrWarning_CameraSettings_Read_Result_NG ||
             w == SCRSDK::CrWarning_CameraSettings_Read_Result_Invalid) {
-            g_wait.failAny(CrErrorString(static_cast<SCRSDK::CrError>(w)));
+            g_wait.finish("upload", false, CrErrorString(static_cast<SCRSDK::CrError>(w)));
             return;
         }
         if (w == SCRSDK::CrWarning_FTPTransferSetting_Read_Result_OK) {
@@ -374,103 +378,62 @@ static bool connectNetwork(const std::string& ip) {
         std::cerr << "CAMSET_IP is not an IPv4 address: " << ip << "\n";
         return false;
     }
-    // a login file other users can read is not used (the header)
-    const fs::path dir = camsetDir();
-    const Credentials creds = readCredentials(dir);
-    if (creds.open) {
-        printCause("credentials_file_open");
-        std::cerr << openToOthersText(creds.file) << "\n";
-        return false;
-    }
-    // prefer the camera object the SDK itself discovers on the network (it carries everything Connect needs)
     bool usbCamera = false;
     std::vector<std::string> otherNetIps;
-    SCRSDK::ICrCameraObjectInfo* info = sdk_session::searchAt(&g_enum, 5, ip, [&](const SCRSDK::ICrCameraObjectInfo* o) {
-        const std::string oip = narrow(o->GetIPAddressChar()), via = narrow(o->GetConnectionTypeName());
-        std::cout << "found: " << narrow(o->GetModel()) << " via " << via << (oip.empty() ? "" : " at " + oip)
-                  << (o->GetSSHsupport() ? " (SSH)" : "") << "\n";
-        if (via.find("USB") != std::string::npos) usbCamera = true;
-        else if (!oip.empty() && oip != ip) otherNetIps.push_back(oip);
-    });
-    // a camera on a USB cable does not answer on the network; the connect below then fails on its own
-    if (usbCamera && !info) {
-        printCause("usb_cable_in");
-        std::cout << "note: a camera is on a USB cable and none answered at " << ip
-                  << "; while the cable is in, the camera does not answer on the network\n";
-    }
-    const std::string envMac = macKey(envText("CAMSET_MAC"));   // e.g. 00:11:22:33:44:55
-    // the login (the header): the entry for the MAC address the SDK names for the camera it found at the address, else
-    // for the one this computer's neighbour table holds for the address, else for CAMSET_MAC, else the default pair
-    const std::string sdkMac = macKey(sdkMacText(info)), seenMac = neighbourMac(ip);
-    if (!sdkMac.empty() && !seenMac.empty() && sdkMac != seenMac)
-        std::cout << "note: the SDK names the camera's MAC address " << sdkMac << "; this computer's network table holds "
-                  << seenMac << " for " << ip << " (the SDK may name the camera's other network card)\n";
-    const Login login = chooseLogin(creds.text, sdkMac, seenMac, envMac);
-    const char* via = login.under == "neighbour_mac" ? ", under the MAC address this computer's network table holds for its address"
-                    : login.under == "CAMSET_MAC" ? ", under CAMSET_MAC" : "";
-    if (login.from == "camera") std::cout << "note: using the user name saved for this camera" << via << "\n";
-    else if (login.from == "default") std::cout << "note: using the default user name (none is saved for this camera)\n";
-    const bool ssh = !login.user.empty();
-    if (!info) {
-        if (ssh && !tcpReachable(ip, 22, 3000)) {
-            printCause("no_answer");
+    const sdk_connect::LanPrepared prep = sdk_connect::prepareLan(
+        ip, trimmed(envText("CAMSET_MODEL")), 5, true, false, &g_enum,
+        [&](const SCRSDK::ICrCameraObjectInfo* o) {
+            const std::string oip = narrow(o->GetIPAddressChar()), via = narrow(o->GetConnectionTypeName());
+            std::cout << "found: " << narrow(o->GetModel()) << " via " << via << (oip.empty() ? "" : " at " + oip)
+                      << (o->GetSSHsupport() ? " (SSH)" : "") << "\n";
+            if (via.find("USB") != std::string::npos) usbCamera = true;
+            else if (!oip.empty() && oip != ip) otherNetIps.push_back(oip);
+        },
+        [&](const sdk_connect::LanPrepared& p) {
+            if (usbCamera && !p.info) {
+                printCause("usb_cable_in");
+                std::cout << "note: a camera is on a USB cable and none answered at " << ip
+                          << "; while the cable is in, the camera does not answer on the network\n";
+            }
+            if (!p.sdkMac.empty() && !p.seenMac.empty() && p.sdkMac != p.seenMac)
+                std::cout << "note: the SDK names the camera's MAC address " << p.sdkMac << "; this computer's network table holds "
+                          << p.seenMac << " for " << ip << " (the SDK may name the camera's other network card)\n";
+            const char* via = p.login.under == "neighbour_mac" ? ", under the MAC address this computer's network table holds for its address"
+                            : p.login.under == "CAMSET_MAC" ? ", under CAMSET_MAC" : "";
+            if (p.login.from == "camera") std::cout << "note: using the user name saved for this camera" << via << "\n";
+            else if (p.login.from == "default") std::cout << "note: using the default user name (none is saved for this camera)\n";
+        },
+        [&](bool ssh, std::string* reachErr) {
+            if (cameraPortReachable(ip, ssh, 3000)) return true;
             if (!otherNetIps.empty())
-                std::cerr << "the camera did not answer at " << ip << " (a camera was found at " << otherNetIps.front()
-                          << " — search or switch to that address)\n";
+                *reachErr = "the camera did not answer at " + ip + " (a camera was found at " + otherNetIps.front()
+                          + " — search or switch to that address)";
             else
-                std::cerr << "the camera did not answer at " << ip << " (no response on port 22 within 3 s)\n";
+                *reachErr = "the camera did not answer at " + ip + " (no response on port "
+                          + std::to_string(ssh ? 22 : 15740) + " within 3 s)";
             return false;
-        }
-        // made from the address: the body is CAMSET_MODEL's (the header)
-        SCRSDK::CrError err = SCRSDK::CrError_None;
-        g_netInfo = sdk_session::makeAt(b, ip, trimmed(envText("CAMSET_MODEL")), envMac, ssh,
-                                        [](const std::string& text) { std::cout << "note: " << text << "\n"; }, &err);
-        if (!g_netInfo) {
-            printCause("connect_failed");
-            std::cerr << "network camera object failed: " << CrErrorString(err) << "\n";
-            return false;
-        }
-        info = g_netInfo;
-    }
-    if (info->GetSSHsupport() && !ssh) {
-        // the camera will refuse a connection without the pair: say so instead of trying
-        printCause("credentials_missing");
-        std::cerr << "the camera asks for access authentication and no user name is saved in ~/.config/camset/network.json\n";
+        },
+        [](const std::string& text) { std::cout << "note: " << text << "\n"; },
+        [&](const sdk_connect::LanPrepared& p) {
+            std::cout << "fingerprint: " << p.fp.text() << "\n";
+            if (p.trust.verdict == "new") std::cout << "note: the first connection to this camera: its fingerprint is kept for the next ones\n";
+        });
+    g_netInfo = prep.made;
+    if (!prep.ok) {
+        printCause(prep.cause.c_str());
+        for (const std::string& k : prep.differ) std::cout << "trusted_before: " << k << "\n";
+        std::cerr << (prep.cause == "no_answer" && prep.error.rfind("fingerprint:", 0) == 0
+                          ? "the camera did not answer: its " + prep.error
+                          : prep.cause == "connect_failed" && prep.error.rfind("camera object:", 0) == 0
+                          ? "network camera object failed:" + prep.error.substr(std::string("camera object:").size())
+                          : prep.error)
+                  << "\n";
         return false;
     }
-    // the login goes only to the camera it was saved for (the header): the fingerprint against the one kept for it,
-    // under every MAC address it carries now (the neighbour table is read again: the camera has just answered)
-    const fs::path trustedFile = dir / "known_cameras.json";
-    sdk_session::Fingerprint fp;
-    if (ssh) {
-        if (const SCRSDK::CrError err = sdk_session::readFingerprint(info, &fp)) {
-            // nothing answered at the address (a camera restarting after an upload makes its object from the address
-            // and fails here): no trust was checked, so this is no trust problem
-            printCause("no_answer");
-            std::cerr << "the camera did not answer: its fingerprint could not be read: " << CrErrorString(err) << "\n";
-            return false;
-        }
-        std::cout << "fingerprint: " << fp.text() << "\n";
-        Trusted trusted;
-        std::string trustErr;
-        if (!loadTrustedFile(trustedFile, &trusted, &trustErr)) {
-            printCause("known_cameras_unreadable");
-            std::cerr << trustedUnreadableText(trustedFile) << " (" << trustErr << ")\n";
-            return false;
-        }
-        const TrustCheck trust = checkTrust(trusted, fp.text(), {sdkMac, seenMac, neighbourMac(ip), envMac}, ip);
-        if (trust.verdict == "changed") {
-            printCause("camera_changed");
-            for (const std::string& k : trust.differ) std::cout << "trusted_before: " << k << "\n";
-            std::cerr << cameraChangedText(ip, trustedFile) << "\n";
-            return false;
-        }
-        if (trust.verdict == "new") std::cout << "note: the first connection to this camera: its fingerprint is kept for the next ones\n";
-    }
-    std::cout << "Camera: network " << ip << (ssh ? " (authenticated)" : "") << "\n";
+    std::cout << "Camera: network " << ip << (prep.ssh ? " (authenticated)" : "") << "\n";
     bool called = false;
     SCRSDK::CrError err = SCRSDK::CrError_None;
-    if (!connectAndWait(info, login, fp, 20s, &called, &err)) {
+    if (!connectAndWait(prep.info, prep.login, prep.fp, 20s, &called, &err)) {
         if (!called) {
             printCause("connect_failed");
             std::cerr << "Connect call failed: " << CrErrorString(err) << "\n";
@@ -485,10 +448,10 @@ static bool connectNetwork(const std::string& ip) {
         return false;
     }
     std::this_thread::sleep_for(1s);
-    printIdentity(info, info == g_netInfo, ip);
+    printIdentity(prep.info, prep.info == g_netInfo, ip);
     // connected: the camera's fingerprint is kept (again) under its MAC addresses and its address
-    if (ssh && !dir.empty() && !keepTrusted(trustedFile, fp.text(), {sdkMac, neighbourMac(ip)}, ip))
-        std::cout << "note: the camera's fingerprint could not be kept in " << trustedFile.u8string() << "\n";
+    if (prep.ssh && !prep.dir.empty() && !keepTrusted(prep.trustedFile, prep.fp.text(), {prep.sdkMac, neighbourMac(ip)}, ip))
+        std::cout << "note: the camera's fingerprint could not be kept in " << prep.trustedFile.u8string() << "\n";
     return true;
 }
 
@@ -500,15 +463,9 @@ static bool connectUsb() {
     int held = 0;       // attempts refused because another program holds the camera
     int timedOut = 0;   // attempts that timed out before opening a session
     for (int attempt = 1; attempt <= attempts; ++attempt) {
-        sdk_session::releaseFromMacCameraService(300ms);
-        if (g_enum) {
-            g_enum->Release();
-            g_enum = nullptr;
-        }
-        const CrInt8u enumSec = (attempt == 1) ? 1 : 2;
-        const SCRSDK::CrError enumErr = SCRSDK::EnumCameraObjects(&g_enum, enumSec);
-        lastEnumErr = enumErr;
-        auto* info = (enumErr == SCRSDK::CrError_None) ? sdk_session::firstUsbCamera(g_enum) : nullptr;
+        const sdk_connect::UsbAttemptResult found = sdk_connect::findUsbAttempt(attempt, &g_enum);
+        lastEnumErr = found.enumErr;
+        auto* info = found.info;
         if (!info) {
             if (!everFoundUsb && attempt >= 2) break;
             std::this_thread::sleep_for(500ms);
@@ -858,41 +815,49 @@ static int cmdDiscover() {
     search();
     unsigned b[4];
     bool reachable = false;
+    bool reachableSsh = true;
     bool checkedReachable = false;
+    auto probeDirect = [&]() -> bool {
+        if (cameraPortReachable(envIp, true, 2500)) {
+            reachableSsh = true;
+            return true;
+        }
+        if (cameraPortReachable(envIp, false, 1500)) {
+            reachableSsh = false;
+            return true;
+        }
+        return false;
+    };
     if (!envIp.empty() && !sawEnvIp && ipv4Bytes(envIp, b)) {
-        reachable = tcpReachable(envIp, 22, 2500);
+        reachable = probeDirect();
         checkedReachable = true;
         if (n > 0 && !reachable) {
-            // Another camera was already found (e.g. switched Wi-Fi <-> LAN): skip repeating search and slow timeout.
-            std::cout << "note: saved address " << envIp << " did not answer on port 22 within 2.5 s; skipped slow check\n";
+            std::cout << "note: saved address " << envIp << " did not answer on port 22 or 15740; skipped slow check\n";
         } else {
-            // Either no camera was found yet, or saved address answered quickly: give SDK search a second chance.
             std::cout << "note: the search did not list a camera at " << envIp << "; searching once more\n";
             search();
-            if (!sawEnvIp && !reachable) reachable = tcpReachable(envIp, 22, 2500);
+            if (!sawEnvIp && !reachable) reachable = probeDirect();
         }
     }
     if (!envIp.empty() && !sawEnvIp && ipv4Bytes(envIp, b)) {
-        if (!checkedReachable) reachable = tcpReachable(envIp, 22, 2500);
+        if (!checkedReachable) reachable = probeDirect();
         if (!reachable && !(n > 0 && checkedReachable)) {
             std::cerr << "direct check of " << envIp
-                      << ": no response on port 22 within 2.5 s (camera may be at a different IP, off, or check macOS "
+                      << ": no response on port 22 or 15740 (camera may be at a different IP, off, or check macOS "
                          "Local Network privacy / unplug USB)\n";
         } else if (reachable) {
-            // the body is CAMSET_MODEL's (the header); the row names it only when it is one the list knows
             const std::string modelName = trimmed(envText("CAMSET_MODEL"));
             SCRSDK::CrCameraDeviceModelList body{};
             const bool known = lanModel(modelName, &body);
             SCRSDK::CrError err = SCRSDK::CrError_None;
             auto noteLine = [](const std::string& text) { std::cout << "note: " << text << "\n"; };
-            if (SCRSDK::ICrCameraObjectInfo* netInfo = sdk_session::makeAt(b, envIp, modelName, "", true, noteLine, &err)) {
+            if (SCRSDK::ICrCameraObjectInfo* netInfo = sdk_session::makeAt(b, envIp, modelName, "", reachableSsh, noteLine, &err)) {
                 sdk_session::Fingerprint fp;
                 if (const SCRSDK::CrError fpErr = sdk_session::readFingerprint(netInfo, &fp); fpErr == SCRSDK::CrError_None) {
-                    // it has just answered: this computer's neighbour table holds the card it answered on
                     std::string mac = macKey(sdkMacText(netInfo));
                     if (mac.empty()) mac = neighbourMac(envIp);
                     std::cout << "{\"model\":" << jsonText(known ? modelName : "") << ",\"name\":\"\",\"connection\":\"IP\",\"ip\":" << jsonText(envIp)
-                              << ",\"mac\":" << jsonText(mac) << ",\"ssh\":true,\"pairing\":\"\",\"id\":\"\",\"id_hex\":\"\",\"id_type\":"
+                              << ",\"mac\":" << jsonText(mac) << ",\"ssh\":" << (reachableSsh ? "true" : "false") << ",\"pairing\":\"\",\"id\":\"\",\"id_hex\":\"\",\"id_type\":"
                               << static_cast<int>(SCRSDK::CAMERAOBJECTID_TYPE_IP) << ",\"usb_pid\":0,\"found\":\"address\"}\n";
                     ++n;
                 } else {
@@ -1234,47 +1199,102 @@ static int cmdSetStr(const std::string& name, const std::string& text, bool have
     return ok ? 0 : 1;
 }
 
+struct ProbeUploadCopy {
+    fs::path path;
+    ProbeUploadCopy() = default;
+    ProbeUploadCopy(const ProbeUploadCopy&) = delete;
+    ProbeUploadCopy& operator=(const ProbeUploadCopy&) = delete;
+    ~ProbeUploadCopy() {
+        if (path.empty()) return;
+        std::error_code ec;
+        fs::remove(path, ec);
+    }
+};
+
 static int cmdUpload(const std::string& file) {
     const fs::path f = fs::u8path(file);
     std::error_code ec;
     if (file.empty() || !fs::exists(f, ec)) { std::cerr << "upload needs an existing .DAT path\n"; return 2; }
+    const settings_file::ToSend s = settings_file::toSend(f, "");
+    if (!s.problem.empty()) {
+        printCause(s.cause.empty() ? "upload_refused" : s.cause.c_str());
+        std::cerr << s.problem << "\n";
+        return 2;
+    }
+    SCRSDK::CrDeviceProperty st;
+    if (sdk_session::fetch(g_dev, SCRSDK::CrDeviceProperty_CameraSetting_ReadOperationEnableStatus, &st) &&
+        st.GetCurrentValue() != SCRSDK::CrCameraSettingReadOperation_Enable) {
+        printCause("upload_refused");
+        std::cerr << "camera does not allow a settings upload now\n";
+        return 1;
+    }
+    ProbeUploadCopy copy;
+    if (const std::string why = settings_file::writeCopy(f, s.bytes, "_camset_probe_upload", &copy.path); !why.empty()) {
+        printCause("upload_refused");
+        std::cerr << "not sent: " << why << "\n";
+        return 1;
+    }
     const fs::path abs = fs::absolute(f, ec);
     std::cout << "Uploading " << (ec ? f : abs).u8string() << ". The camera will reboot.\n";
-    const sdk_session::Upload u = sdk_session::uploadSettings(g_dev, g_wait, f);
+    const sdk_session::Upload u = sdk_session::uploadSettings(g_dev, g_wait, copy.path);
     if (!u.called) { printCause("upload_refused"); std::cerr << u.detail << "\n"; return 1; }
     switch (u.ended) {
         case CallbackWait::Ended::ok: std::cout << "Upload accepted.\n"; return 0;
         case CallbackWait::Ended::failed: printCause("upload_refused"); std::cerr << "upload: " << u.detail << "\n"; return 1;
-        case CallbackWait::Ended::timedOut: break;
+        case CallbackWait::Ended::timedOut:
+            printCause("upload_timeout");
+            std::cerr << "upload timed out waiting for confirmation; check the camera.\n";
+            return 1;
     }
-    std::cout << "No confirmation received; check the camera.\n";
-    return 0;
+    return 1;
 }
 
 static int cmdUploadFtp(const std::string& file, std::string* password, std::vector<sdk_session::FtpServerItem>* servers) {
+    auto wipeAll = [&]() {
+        wipeString(password);
+        for (auto& s : *servers) s.wipe();
+    };
     const fs::path f = fs::u8path(file);
     std::error_code ec;
     if (file.empty() || !fs::exists(f, ec)) {
-        wipeString(password);
-        for (auto& s : *servers) s.wipe();
+        wipeAll();
         std::cerr << "uploadftp needs an existing .DAT path\n";
+        return 2;
+    }
+    const settings_file::ToSend s = settings_file::toSendRaw(f, "");
+    if (!s.problem.empty()) {
+        wipeAll();
+        printCause(s.cause.empty() ? "upload_refused" : s.cause.c_str());
+        std::cerr << s.problem << "\n";
+        return 2;
+    }
+    if (const std::string bad = settings_file::caseProblem(s.bytes); !bad.empty()) {
+        wipeAll();
+        printCause("not_a_settings_file");
+        std::cerr << "Not sent: " << bad << "\n";
         return 2;
     }
     SCRSDK::CrDeviceProperty st;
     if (sdk_session::fetch(g_dev, SCRSDK::CrDeviceProperty_FTPTransferSetting_ReadOperationEnableStatus, &st) &&
         st.GetCurrentValue() != SCRSDK::CrFTPTransferSettingReadOperation_Enable) {
-        wipeString(password);
-        for (auto& s : *servers) s.wipe();
+        wipeAll();
         printCause("upload_refused");
         std::cerr << "camera does not allow an FTP settings upload now\n";
         return 1;
     }
+    ProbeUploadCopy copy;
+    if (const std::string why = settings_file::writeCopy(f, s.bytes, "_camset_probe_upload", &copy.path); !why.empty()) {
+        wipeAll();
+        printCause("upload_refused");
+        std::cerr << "not sent: " << why << "\n";
+        return 1;
+    }
     const fs::path abs = fs::absolute(f, ec);
     std::cout << "Uploading FTP settings from " << (ec ? f : abs).u8string() << ".\n";
-    const sdk_session::Upload u = sdk_session::uploadFtpSettings(g_dev, g_wait, f, *password);
+    const sdk_session::Upload u = sdk_session::uploadFtpSettings(g_dev, g_wait, copy.path, *password);
     wipeString(password);
     if (!u.called) {
-        for (auto& s : *servers) s.wipe();
+        wipeAll();
         printCause("upload_refused");
         std::cerr << u.detail << "\n";
         return 1;
@@ -1288,7 +1308,7 @@ static int cmdUploadFtp(const std::string& file, std::string* password, std::vec
                     const bool ok = sdk_session::applyFtpServer(g_dev, g_wait, item, &err);
                     item.wipe();
                     if (!ok) {
-                        for (auto& rest : *servers) rest.wipe();
+                        wipeAll();
                         printCause("upload_refused");
                         std::cerr << "setftpserver: " << err << "\n";
                         return 1;
@@ -1298,16 +1318,17 @@ static int cmdUploadFtp(const std::string& file, std::string* password, std::vec
             std::cout << "FTP upload accepted.\n";
             return 0;
         case CallbackWait::Ended::failed:
-            for (auto& s : *servers) s.wipe();
+            wipeAll();
             printCause("upload_refused");
             std::cerr << "uploadftp: " << u.detail << "\n";
             return 1;
         case CallbackWait::Ended::timedOut:
-            for (auto& s : *servers) s.wipe();
-            break;
+            wipeAll();
+            printCause("upload_timeout");
+            std::cerr << "uploadftp timed out waiting for confirmation; check the camera.\n";
+            return 1;
     }
-    std::cout << "No confirmation received; check the camera.\n";
-    return 0;
+    return 1;
 }
 
 // Whether a folder already holds a sweep (a .DAT or probe_log.jsonl): two sweeps never share one, since the analyzer

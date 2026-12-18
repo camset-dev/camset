@@ -867,7 +867,11 @@
         "0x0170"
       ]
     },
-    "user_lut": []
+    "user_lut": [],
+    "known_left": [
+      "global:0x18cb",
+      "global:0x1126"
+    ]
   },
   "ftp_records": {
     "0x0198": {
