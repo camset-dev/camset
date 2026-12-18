@@ -302,12 +302,13 @@ function drawCompareBar(s, f) {
   const swapBtn = $("b-swap");
   if (swapBtn) {
     swapBtn.hidden = !c.b;
-    setText(swapBtn, plain(f && c.b ? "⇄ Swap A ↔ B" : "Move B → A"));
+    const moveOnly = !f && !!c.b;
+    setText(swapBtn, plain(moveOnly ? "Move B → A" : "⇄ Swap A ↔ B"));
     const mac = typeof onMac !== "undefined" && onMac;
-    swapBtn.title = f && c.b
-      ? (mac ? "Swap File A and File B in place (⌘ U; keeps unsaved edits on both files)" : "Swap File A and File B in place (Ctrl+U; keeps unsaved edits on both files)")
-      : "Move File B into File A so you can edit it in Edit mode";
-    greyOut(swapBtn, !c.b ? "Open file B in Compare to swap or move it to file A." : "");
+    swapBtn.title = moveOnly
+      ? "Move File B into File A so you can edit it in Edit mode"
+      : (mac ? "Swap File A and File B in place (⌘ U; keeps unsaved edits on both files)" : "Swap File A and File B in place (Ctrl+U; keeps unsaved edits on both files)");
+    greyOut(swapBtn, !c.b ? (f ? "Open both file A and file B to swap them." : "Open file B in Compare to swap or move it to file A.") : "");
   }
   $("b-save-all-cmp").hidden = !(canSaveA && canSaveB);
   greyOut($("b-csv-cmp"), !(f || c.b) ? "Open a file first: there is nothing to export yet."

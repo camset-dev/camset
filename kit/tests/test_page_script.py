@@ -1975,7 +1975,12 @@ def test_greyed_out_toolbar_buttons_stay_reachable_and_say_why(tmp_path):
   drawCompareBar(state, state.file);
   const swap = $("b-swap");
   out.swap = { disabled: swap.disabled, aria: swap.getAttribute("aria-disabled"), off: swap.classList.contains("off"), said: said(swap) };
+  out.swapLabelWithA = swap.textContent === plain("⇄ Swap A ↔ B");
+  drawCompareBar(state, null);
+  out.swapEmpty = said(swap);
   state.compare.b = savedB;
+  drawCompareBar(state, null);
+  out.moveBA = { hidden: swap.hidden, aria: swap.getAttribute("aria-disabled"), moveLabel: swap.textContent === plain("Move B → A") };
   state.edits = 2;
   drawCompareBar(state, state.file);
   said(swap);
@@ -2032,6 +2037,9 @@ def test_greyed_out_toolbar_buttons_stay_reachable_and_say_why(tmp_path):
     assert got["more"] == {"off": True, "aria": "true", "disabled": False, "focused": True, "said": "There is no edit to undo."}
     assert got["swap"] == {"disabled": False, "aria": "true", "off": True,
                            "said": "Open both file A and file B to swap them."}
+    assert got["swapLabelWithA"] is True
+    assert got["swapEmpty"] == "Open file B in Compare to swap or move it to file A."
+    assert got["moveBA"] == {"hidden": False, "aria": "false", "moveLabel": True}
     assert got["swapOn"] == "false" and got["sent"] == ["swap_ab", "merge"], "only what was pressed while on was sent"
     assert got["csv"] == "Pick at least two columns first: the export is the comparison as shown."
     assert got["font"] == {"said": "The text is at its largest size (140 %).", "pct": "140%"}
