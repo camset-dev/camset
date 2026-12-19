@@ -5,7 +5,7 @@ Click any setting to see what it does, which modes share it, and which values ar
 ## Navigating menus
 
 - **Camera menu switcher:** Pick a shooting mode under **Camera menu:** (such as Stills, Movie, or S&Q / Time-lapse) to inspect that mode's exact tabs and rows. Switching this view changes nothing inside your file.
-- **All settings view:** Click **All settings** at the top of the left sidebar to see every tab and group in one continuous scrollable view.
+- **All settings view:** Click **All settings** at the top of the left sidebar to see every tab and group in one continuous scrollable view. Selecting a setting or multi-slot family renders the same photographer-designed panels and **Expand all** / **Collapse all** controls in the right-hand detail pane, and narrow detail panes scroll horizontally so wide tables and matrices never clip.
 - **`Camera only` rows:** Groups show the camera's own rows at the top level, including `Camera only` items that do not live inside `CAMSET*.DAT`. Toggle **Show rows the file does not hold** in **Settings > Appearance** (or **Web UI Settings**) to show or hide them.
 - **As on the camera vs Flat list:** Switch any group between **As on the camera** (exact menu tree order and nested sub-rows) and **Flat list** right from the group header or **Settings > Appearance**.
 - **Nested options & multi-slot families:** Click any row with sub-pages or slots (`Picture Profile`, `Creative Look`, etc.) to open its detail editor. In **Operation Customize**, click **Compare across modes** to view Custom Key/Dial and Fn Menu slots across Stills, Movie, S&Q, and Playback together. Press **Esc** to step back, use **Compare all in table** to inspect slots side by side, and drag column dividers to resize tables (widths are saved).
@@ -30,7 +30,7 @@ Open **My Menu** to arrange custom pages as shown on the camera: use **Remove**,
 
 ## Before you save or write
 
-Choosing **Save As…** or **⬆ Write…** opens a pre-flight review listing any unverified or risky edits:
+Choosing **Save**, **Save As…**, or **⬆ Write…** opens a pre-flight review listing any unverified or risky edits (**Save As…** stays available on any valid editable open file even before editing):
 
 - Untested, refused, or out-of-system values (NTSC vs PAL)
 - Mode copies out of step or paired limits out of order

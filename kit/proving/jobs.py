@@ -3,20 +3,20 @@ number fields' sampled steps, a side list's lap, a checklist's boxes), and the j
 axes, Creative Look's panels, White Balance's grids); which proofs a job is done with (planned), and the keys the
 proofs file and --rows name them by.
 
-ICON_ROWS and LABELS below are the ILCE-1M2's (firmware 4.00), as is checklists.DISP_MODES: main() empties them for
-another body (camkit.models). TODO: into data/<model>_fw<fw>/camera_*.json (docs/decisions/0019, 0020).
+ICON_ROWS, LABELS, and checklists.DISP_MODES are loaded from data/<model>_fw<fw>/camera_<model>_fw<fw>.json['proving']
+(defaulting to the ILCE-1M2 reference data at import; prove_run.main() rebinds them for the active body).
 OSD_ROWS and HELP_TEXT are the run's (main() sets jobs.OSD_ROWS and jobs.HELP_TEXT before jobs())."""
 import os
 from pathlib import Path
 import re
 
-from camkit import ROOT, safety, screen
+from camkit import ROOT, paths, safety, screen
 from camkit.frames import load
 from runner import read_json, reviewed_scope
 
 from . import base
 from .base import job_meta as job_meta, number
-from .checklists import CHECK_LATER, star_label
+from .checklists import CHECK_LATER, camera_proving, star_label
 from .looks import LOOK_CODES, LOOK_PARAMS, base_look_codes, custom_look_indices
 from .screens import main_name, option_key
 from .sidelists import fix_lap, signed
@@ -27,22 +27,9 @@ KINDS = ("list", "dialog", "fields", "sidelist", "checklist", "submenu")   # lis
                                                    # and PP1's side lists (numbers sampled)
 PP = "PP1"                       # Picture Profile panels are proved on PP1 (the map calls it "option 1")
 PPS = [PP]                       # --pp: the profiles to prove (stills offers PP1-PP6, PP10, PP11)
-# Carousels whose titles repeat: Creative Look's six custom slots show the look each is based on (the
-# user's own choice). They are told apart by the selected icon ("1 ST" ... "6 BW") against pass 1's
-# pictures, and labelled by slot, never by the base look.
-ICON_ROWS = {"Creative Look": ["ST(Standard)", "PT(Portrait)", "NT(Neutral)", "VV(Vivid)", "VV2(Vivid 2)", "FL(Film)",
-                               "FL2(Film 2)", "FL3(Film 3)", "IN(Instant)", "SH(Soft Highkey)", "BW(Black & White)",
-                               "SE(Sepia)"] + [f"Custom Look {i}" for i in range(1, 7)]}
-# Laps pass 1 read a step late here and there (the carousel title redraws after the strip): the
-# camera's own sequence. Each label is still checked on the screen as the proof chooses it.
-LABELS = {
-    "ISO": ["ISO AUTO"] + [f"ISO {v}" for v in (50, 64, 80, 100, 125, 160, 200, 250, 320, 400, 500, 640, 800,
-                                                 1000, 1250, 1600, 2000, 2500, 3200, 4000, 5000, 6400, 8000, 10000,
-                                                 12800, 16000, 20000, 25600, 32000, 40000, 51200, 64000, 80000,
-                                                 102400)],
-    # stills mode offers no PP7-PP9 (the schema's 9 values agree); pass 1 read PP5 as "PP4" once
-    "Picture Profile": ["Off", "PP1", "PP2", "PP3", "PP4", "PP5", "PP6", "PP10", "PP11"],
-}
+# Carousels whose titles repeat (e.g. Creative Look's custom slots) and lap label sequences, loaded from
+# data/<model>_fw<fw>/camera_<model>_fw<fw>.json['proving']. Each label is still checked on screen as chosen.
+LABELS, ICON_ROWS, _ = camera_proving(paths.A1II)
 COUPLED = {"ISO Range Limit"}    # number fields that push each other (lower <= upper): not sampled one by one
 
 OSD_ROWS = False

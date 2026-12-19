@@ -1364,14 +1364,17 @@ def main():
         if body is None:
             sys.exit("no settings file downloaded yet tells which camera this is: run pass 1 (or any download) first")
         if body != models.A1II:
-            # the label sequences and record ids below were proved on the ILCE-1M2: another body's rows use its own map
-            print(f"camera {body}: the ILCE-1M2's own label tables are left out", flush=True)
+            # Load the active camera's own proving tables from camera_<model>_fw<fw>.json['proving'] (empty if none).
+            from proving.checklists import camera_proving
+            cam_ref = Run(a.run).root.name if paths.KEY.match(Run(a.run).root.name) else body
+            cam_labels, cam_icons, cam_disp = camera_proving(cam_ref, definition())
+            if not cam_labels:
+                print(f"camera {body}: the ILCE-1M2's own label tables are left out", flush=True)
             saved_tables = (LABELS, ICON_ROWS, DISP_MODES,
                             proving.jobs.LABELS, proving.jobs.ICON_ROWS, proving.checklists.DISP_MODES)
-            derived_disp = disp_mode_keys(definition())
-            LABELS = {}
-            ICON_ROWS = {}
-            DISP_MODES = set(derived_disp)
+            LABELS = cam_labels
+            ICON_ROWS = cam_icons
+            DISP_MODES = cam_disp
             proving.jobs.LABELS = LABELS
             proving.jobs.ICON_ROWS = ICON_ROWS
             proving.checklists.DISP_MODES = DISP_MODES

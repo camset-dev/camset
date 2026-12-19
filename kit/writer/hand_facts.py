@@ -60,7 +60,8 @@ PLAIN = ("SETTING_OVERRIDES", "GREY_RULES", "NEW_RECORDS", "NEW_LIKE", "NEW_WHOL
          "VIDEO_SYSTEM_VALUES", "COPIES", "COPY_MODES", "COPY_MODES_UNKNOWN", "KEEPS_APART", "LIMIT_PAIRS",
          "FRAME_TRAVEL", "UNPROVED", "CONTEXT_WORDS", "MENUS", "HAND_PLACES", "ROW_ICONS", "SCREEN_PANES",
          "NEW_CHECK_NAMES", "DEFERRED_WRITE_NOTES", "HOLD_EV_SCALES", "CUSTOM_SHOOT_COPIES", "CUSTOM_SHOOT_BRACKETS",
-         "ISO_TABLE", "LABEL_FIXES", "GROUP_NAMES", "MY_MENU_ROW", "MY_MENU_EMPTY", "SHOOT_MODE_RECORDS", "ORIENTED")
+         "ISO_TABLE", "LABEL_FIXES", "GROUP_NAMES", "MY_MENU_ROW", "MY_MENU_EMPTY", "SHOOT_MODE_RECORDS", "ORIENTED",
+         "VALUES_FROM")
 # a table a prover, or the pass-2 report, reads for the camera it works on, which no pass of the writer reads
 PROVERS = {"ZONE": "kit/provers/framepos_run.py --zone-grid",
            "FRAME_STEPS": "kit/provers/framepos_run.py: focus-frame step sizes per press",
@@ -730,6 +731,15 @@ def _credit_registered(k: str, s: dict, fp: dict, proof: dict, got: dict | None,
     if fits and got.get("allowance"):
         allowed[k].add(got["allowance"])
     return bool(fits)
+
+
+def apply_values_from(by_key: dict, frame_proofs: dict, values_from: dict) -> None:
+    """Populate `frame_proofs[k]['values']` from `by_key[src]['values']` per VALUES_FROM (exact key or '[' prefix)."""
+    for target_pat, src_key in (values_from or {}).items():
+        src_vals = (by_key.get(src_key) or {}).get("values") or []
+        for k, fp in frame_proofs.items():
+            if k == target_pat or (target_pat.endswith("[") and k.startswith(target_pat)):
+                fp["values"] = [list(pair) for pair in src_vals]
 
 
 def frame_proofs(by_key: dict, tables, ev: dict, over: dict, changed: list, registered: dict, allowed: dict) -> None:

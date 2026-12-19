@@ -475,6 +475,20 @@ def build_steps(
     return steps
 
 
+def _rustup_bin_dir() -> str | None:
+    """Return keg-only Homebrew rustup bin dir on macOS when cargo on PATH is not rustup's proxy."""
+    cargo = shutil.which("cargo")
+    resolved = Path(cargo).resolve() if cargo is not None else None
+    if resolved is not None and resolved.name == "rustup":
+        return None
+    for cand in (Path("/opt/homebrew/opt/rustup/bin"), Path("/usr/local/opt/rustup/bin")):
+        if (cand / "rustup").is_file() and (cand / "cargo").is_file():
+            if resolved is not None and resolved == (cand / "cargo").resolve():
+                return None
+            return str(cand)
+    return None
+
+
 def run_steps(steps: list[tuple[str, list[list[str]]]], root: Path = ROOT) -> int:
     """Execute each verification step in order, stopping immediately on the first failure."""
     env = {**os.environ, "PYTHONUTF8": "1"}
@@ -488,9 +502,17 @@ def run_steps(steps: list[tuple[str, list[list[str]]]], root: Path = ROOT) -> in
         t0 = time.monotonic()
         print(f"==> {name} ({len(cmds)} command{'s' if len(cmds) != 1 else ''})", flush=True)
         step_env = {**env, "CAMSET_REQUIRE_BROWSER": "1"} if name == "web_live_contract" else env
+        msrv_rb = _rustup_bin_dir() if name == "cargo_msrv" else None
+        if msrv_rb is not None:
+            step_env = {**step_env, "PATH": f"{msrv_rb}{os.pathsep}{step_env.get('PATH', '')}"}
         for cmd in cmds:
+            exec_cmd = (
+                [str(Path(msrv_rb) / cmd[0]), *cmd[1:]]
+                if (msrv_rb and (Path(msrv_rb) / cmd[0]).is_file())
+                else cmd
+            )
             print(f"    $ {' '.join(cmd)}", flush=True)
-            res = subprocess.run(cmd, cwd=root, env=step_env, check=False)
+            res = subprocess.run(exec_cmd, cwd=root, env=step_env, check=False)
             if res.returncode != 0:
                 dt = time.monotonic() - t0
                 print(f"[FAIL] {name} exited {res.returncode} after {dt:.1f}s", file=sys.stderr)

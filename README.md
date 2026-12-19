@@ -80,9 +80,9 @@ To add support for another Sony camera with an AI terminal agent (Claude Code, C
 
 Clone the repository, start your agent, and ask it to `"read AGENTS.md and map my camera"`. Before unattended mapping batches, run `kit/tools/preflight.py` (verifies charging/external power, confirms `Auto Power OFF Temp.`, checks thermal status, and asks about headphones for audio rows) and launch `kit/tools/unattended.py` (which uses statistical reduced proving by default via `--profile reduced`, with `--profile full` optional). At the end, load your `editor/definitions/<model>_fw<fw>.json` immediately via **Settings > Camera support & web page > Add definition…**, and submit a PR ([CONTRIBUTING](CONTRIBUTING.md)). Local runs also generate a [proof viewer](docs/QUICKSTART.md#the-proof-viewer) (`kit/tools/proof_viewer.py --open`) showing each value beside its camera screenshots:
 
-![The proof viewer's Menu view: the Playback tab, the Playback Target group's rows, and the chosen row's two values, each proved, with the camera's screen that proved the first](docs/images/proof-viewer-menu.png)
+![The proof viewer's Menu view: the Shooting tab's Image Quality/Rec group with nested rows, camera menu switcher, and the camera's own screens for JPEG/HEIF Switch](docs/images/proof-viewer-menu.png)
 
-![The proof viewer's File layout view: the file's structure with three records expanded, the bytes with the chosen record lit, the proved share of the file, and the record's decode](docs/images/proof-viewer-layout.png)
+![The proof viewer's File layout view: the file's structure, the bytes with Focus Mode (0x037b) lit, the proved share of the file, and the record's decode](docs/images/proof-viewer-layout.png)
 
 ## Develop
 

@@ -61,7 +61,7 @@ TABLES = {
     "KEEPS_APART": "keeps_apart", "LIMIT_PAIRS": "limit_pairs",
     "UNPROVED": "unproved", "CONTEXT_WORDS": "context_words", "ORIENTED": "pattern", "ROW_NAMES": "row_names",
     "MENUS": "menus", "HAND_PLACES": "hand_places", "ROW_ICONS": "row_icons", "SCREEN_PANES": "screen_panes",
-    "SIDE_EFFECTS": "words", "WRITTEN_BY": "words",
+    "SIDE_EFFECTS": "words", "WRITTEN_BY": "words", "VALUES_FROM": "words",
 }
 GREY_FIELDS = ("inactive_when", *grey_rules.FIELDS)
 OWN_KEYS = ("$schema", "_comment", "camera")

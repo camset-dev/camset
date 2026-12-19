@@ -5,9 +5,11 @@ one started from its data/ folder and the run's newest download (seed). The came
 where it has them (writer/hand_facts.py says which tables, and refuses the ones only the ILCE-1M2's pass reads); a
 camera with none, or with every table empty, gets the plain pass as it was before it read any."""
 import collections
+import copy
 import re
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 from camkit import definitions, help_files, option_tree, paths
 from proof_report import (has_proofs, latest_run, mirrored_values, num, proof_runs, registration_mirrors,
@@ -481,7 +483,12 @@ def generic(doc: dict, report: list, run: Path, date: str, tables=None, unresolv
         new = {"run": by, "date": day, "menu": sorted(menus[sk]), "values": sorted(proved[sk])}
         ss["proved"], _ = kept_proof(ss.get("proved"), new, frozenset(), frozenset(written.get(sk, ())))
     named.update(staging_keys)
-    hand_facts.frame_proofs(by_key, T, E, over, changed, mirrored_values(run) if T.HAND_PROOFS else {}, allowed)
+    fp_tables = T
+    if getattr(T, "VALUES_FROM", None):
+        patched_fp = copy.deepcopy(T.HAND_PROOFS)
+        hand_facts.apply_values_from(by_key, patched_fp, T.VALUES_FROM)
+        fp_tables = SimpleNamespace(**{**vars(T), "HAND_PROOFS": patched_fp})
+    hand_facts.frame_proofs(by_key, fp_tables, E, over, changed, mirrored_values(run) if T.HAND_PROOFS else {}, allowed)
     hand_facts.not_found(by_key, T)
     disputed_out(doc, disputed & set(by_key))
     hand_facts.walked_lists(doc, T, E, report, run, sample)

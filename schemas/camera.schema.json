@@ -1152,6 +1152,185 @@
      }
     }
    }
+  },
+  "proving": {
+   "type": "object",
+   "description": "Optional kit-only proving metadata (label sequences, icon-identified carousel slots, and monitor/finder DISP mode records); stripped before copying into editor definitions.",
+   "additionalProperties": false,
+   "properties": {
+    "disp_modes": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "pattern": "^global:0x[0-9a-f]{4}$"
+     }
+    },
+    "icon_rows": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+       "type": "string",
+       "minLength": 1
+      }
+     }
+    },
+    "labels": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+       "type": "string",
+       "minLength": 1
+      }
+     }
+    }
+   }
+  },
+  "blockers": {
+   "type": "array",
+   "description": "Optional kit-only pass-3 blocker table for unblock_run.py; stripped before copying into editor definitions.",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "row",
+     "to"
+    ],
+    "properties": {
+     "name": {
+      "type": "string",
+      "minLength": 1
+     },
+     "row": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+       "type": "string",
+       "minLength": 1
+      }
+     },
+     "to": {
+      "type": "string",
+      "minLength": 1
+     },
+     "walk": {
+      "oneOf": [
+       {
+        "type": "string",
+        "minLength": 1
+       },
+       {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+         "type": "string",
+         "minLength": 1
+        }
+       }
+      ]
+     },
+     "prove": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+       "type": "string",
+       "minLength": 1
+      }
+     },
+     "context": {
+      "type": "string",
+      "minLength": 1
+     },
+     "on_request": {
+      "type": "boolean"
+     },
+     "map": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!kit2_).+"
+     },
+     "expect": {
+      "type": "object",
+      "propertyNames": {
+       "pattern": "^0x[0-9a-f]{4}$"
+      },
+      "additionalProperties": {
+       "type": "integer"
+      }
+     },
+     "labels": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+       "type": "string",
+       "minLength": 1
+      }
+     },
+     "run": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!kit2_).+"
+     },
+     "scan": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!kit2_).+"
+     },
+     "prove_eyes": {
+      "type": "string",
+      "minLength": 1
+     },
+     "rows": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+       "type": "string",
+       "minLength": 1
+      }
+     },
+     "first": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "row",
+        "to"
+       ],
+       "properties": {
+        "row": {
+         "type": "array",
+         "minItems": 1,
+         "items": {
+          "type": "string",
+          "minLength": 1
+         }
+        },
+        "to": {
+         "type": "string",
+         "minLength": 1
+        },
+        "map": {
+         "type": "string",
+         "minLength": 1,
+         "pattern": "^(?!kit2_).+"
+        },
+        "labels": {
+         "type": "array",
+         "minItems": 1,
+         "items": {
+          "type": "string",
+          "minLength": 1
+         }
+        }
+       }
+      }
+     }
+    }
+   }
   }
  },
  "$defs": {

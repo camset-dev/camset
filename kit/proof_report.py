@@ -2022,9 +2022,13 @@ def held_axis_value(tests: list, final: dict | None, key: str, seen: dict, main_
     return None if before in seen.values() else before
 
 
-# the display mode in use, monitor and finder: the ILCE-1M2's record ids, emptied for another body's run (main).
-# TODO: into data/<model>_fw<fw>/camera_*.json (docs/decisions/0019, 0020)
-DISP_MODES = {"global:0x04e5", "global:0x04e6"}
+# The display mode in use, monitor and finder, loaded from data/<model>_fw<fw>/camera_<model>_fw<fw>.json['proving'].
+def _default_disp_modes() -> set[str]:
+    from proving.checklists import camera_proving
+    return camera_proving(paths.A1II)[2]
+
+
+DISP_MODES = _default_disp_modes()
 
 
 def check_values(opts: dict, elsewhere: frozenset = frozenset(), names: dict | None = None) -> dict:
@@ -2542,11 +2546,8 @@ def _load_run_context(a) -> SimpleNamespace:
     except ValueError as e:
         sys.exit(str(e))
     global DISP_MODES, WRITTEN_BY, ROW_NAMES, MENU_NAMES, SIDE_ROWS
-    if a.no_definition:
-        DISP_MODES = {"global:0x04e5", "global:0x04e6"} if cam and cam[0] == models.A1II else set()
-    else:
-        from proving.checklists import disp_mode_keys
-        DISP_MODES = disp_mode_keys(doc)
+    from proving.checklists import camera_proving
+    DISP_MODES = camera_proving(cam, None if a.no_definition else doc)[2]
     WRITTEN_BY = written_by_rules(cam)
     proofs, skip, blocked, failed, reread = report_proofs(run, a.alone)
     cut = sorted({row_name(proofs[i]) for i in skip})
@@ -2890,8 +2891,8 @@ def attach_readings(run: Path, proofs: list, prefix: str = "") -> int:
 def hand_rules(cam: tuple | None) -> set:
     """The records the hand rules of the run's camera (`cam`, its (model, firmware) as models.of_run gives them; None
     when the run cannot tell) already name: KEEP_LABELS in that camera's own hand tables
-    (data/<model>_fw<fw>/hand_tables_<model>_fw<fw>.json, the public tables alone; none for a camera with no file), and
-    on the ILCE-1M2 WRITTEN_BY and DISP_MODES here too (that body's record ids, TODO decisions 19, 20). A value carried
+    (data/<model>_fw<fw>/hand_tables_<model>_fw<fw>.json, the public tables alone; none for a camera with no file),
+    WRITTEN_BY, and the camera's DISP_MODES (data/<model>_fw<fw>/camera_<model>_fw<fw>.json['proving']). A value carried
     over in one of them is reported and left to that rule, as the writer's pass leaves the record's names to it."""
     try:
         from writer import hand_tables
@@ -2899,8 +2900,9 @@ def hand_rules(cam: tuple | None) -> set:
     except Exception as e:                      # noqa: BLE001 - reported, and the verdict then covers those too
         print(f"(the hand tables' KEEP_LABELS not read: {e})", flush=True)
         KEEP_LABELS = set()
+    from proving.checklists import camera_proving
     own = set(_written_by()) | set(DISP_MODES) if cam and cam[0] == models.A1II else (
-        set(written_by_rules(cam)) if cam else set())
+        (set(written_by_rules(cam)) | camera_proving(cam)[2]) if cam else set())
     return {k.split("[")[0] for k in own | set(KEEP_LABELS)}
 
 

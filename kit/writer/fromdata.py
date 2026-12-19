@@ -134,7 +134,7 @@ def with_expert(s: dict, slots: frozenset = frozenset(), mirror: dict = None, ha
 
 # the camera file's keys never copied into the definition: words for whoever edits it, its schema, and what only the kit
 # reads (save_load_excluded and not_by_file)
-CAMERA_FILE_ONLY = ("_comment", "$schema", "save_load_excluded", "not_by_file")
+CAMERA_FILE_ONLY = ("_comment", "$schema", "save_load_excluded", "not_by_file", "proving", "blockers")
 
 
 def strip_camera_only(camera: dict) -> dict:

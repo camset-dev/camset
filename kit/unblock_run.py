@@ -30,6 +30,7 @@ starting option, which its own last proof only chooses again (it changes nothing
 """
 import argparse
 import contextlib
+import json
 import os
 import subprocess
 import sys
@@ -55,76 +56,40 @@ from runner import (EXIT_UNRESTORED, add_scan_argument, definition, end_session,
 PY = sys.executable                  # the kit's own Python on every OS (.venv/bin or .venv\Scripts)
 RUN_ROOT = paths.module_root()       # the camera's runs, runs/<model>_fw<fw>/
 P3 = RUN_ROOT / "kit2_pass3"
-# row of the blocker, the option that lifts it, the top-level row to walk afterwards. This table is the ILCE-1M2's
-# (firmware 4.00, from its pass 1's greyed.json and the camera's own reasons): another body needs its own, and
-# main() refuses to run it on one. TODO: into data/<model>_fw<fw>/ (docs/decisions/0019, 0020)
-BLOCKERS = [
-    {"row": ["Shutter Type"], "to": "Mechanical Shutter", "walk": "Long Exposure NR"},
-    {"row": ["Drive Mode"], "to": "Continuous Shooting", "walk": "Pre-Capture Settings"},
-    {"row": ["Anti-flicker Set.", "Var. Shutter"], "to": "On", "walk": "Anti-flicker Set."},
-    {"row": ["SteadyShot Adjust."], "to": "Manual", "walk": "Focal Length"},
-    {"row": ["Gamma Display Assist"], "to": "Off", "walk": "Display LUT"},
-    # not a greyed row: a setting that splits others by orientation (user). With it on,
-    # Focus Area proved with the camera level should change only the horizontal records.
-    {"row": ["Switch V/H AF Area"], "to": "AF Point + AF Area", "prove": ["Focus Area"],
-     "context": "Switch V/H AF Area = AF Point + AF Area, camera level", "on_request": True},
-    # Movie mode: each movie file format and frame rate is chosen in the menu, where the camera picks a Record Setting
-    # that fits. 24p puts HDMI out at 24p, which the capture dongle cannot take: those run over the OSD (CAMSET_EYES=osd,
-    # the OSD movie scan), as 8K does. Retired "set": entries (docs/decisions/0006) live in history only.
-    *[{"name": f"Movie grid {fname} {rname}", "row": ["Movie Settings", "Rec Frame Rate"], "to": rname,
-       "map": "kit2_crawl_movie/map.json", "expect": {0x0200: code},
-       "labels": ["60p", "24p", "120p"] if fname == "XAVC HS 4K" else ["60p", "30p", "24p", "120p"],
-       "walk": ["Movie Settings"], "run": f"kit2_pass3_mv{code}_{rr}",
-       "scan": "kit2_page_scan_movie_dm_osd" if rname == "24p" else "kit2_page_scan_movie_dm",
-       **({"prove_eyes": "osd-all"} if rname == "24p" else {}),
-       "context": f"Movie mode, File Format {fname}, Rec Frame Rate {rname}",
-       "rows": ["Movie Settings > Record Setting"], "on_request": True}
-      for code, fname in ((6, "XAVC HS 4K"), (7, "XAVC S 4K"), (8, "XAVC S HD"), (9, "XAVC S-I 4K"), (10, "XAVC S-I HD"))
-      for rr, rname in ((0, "60p"), (2, "30p"), (4, "24p"), (5, "120p"))
-      if (fname, rname) != ("XAVC HS 4K", "30p")],
-    # XAVC HS 8K at 24p (0x0210?): 8K chosen in the menu first by the chain, all over the OSD
-    {"name": "Movie grid XAVC HS 8K 24p", "row": ["Movie Settings", "Rec Frame Rate"], "to": "24p",
-     "map": "kit2_crawl_movie/map.json", "expect": {0x0200: 5}, "labels": ["30p", "24p"],
-     "walk": ["Movie Settings"], "run": "kit2_pass3_mv5_4", "scan": "kit2_page_scan_movie_dm_osd",
-     "prove_eyes": "osd-all", "context": "Movie mode, File Format XAVC HS 8K, Rec Frame Rate 24p",
-     "rows": ["Movie Settings > Record Setting"], "on_request": True},
-    # XAVC HS 8K does not load from a file, so Movie mode's File Format is chosen from the menu (its
-    # row and options from the Movie crawl's map; run with --scan for that Movie scan, CAMSET_EYES=osd)
-    {"name": "Movie 8K", "row": ["File Format"], "to": "XAVC HS 8K", "map": "kit2_crawl_movie/map.json",
-     "walk": ["Movie Settings"], "scan": "kit2_page_scan_movie_dm_osd", "run": "kit2_pass3_osd_mv5",
-     "context": "Movie mode, File Format XAVC HS 8K", "prove_eyes": "osd-all",
-     "rows": ["Movie Settings > Record Setting", "Movie Settings > Rec Frame Rate"]},
-    # PAL: the owner set NTSC/PAL Selector to PAL by hand (docs/decisions/0008) and moved the switch to
-    # Movie. Under PAL every frame-rate list holds the PAL rates (50p, 25p, 100p), which the NTSC proofs never
-    # chose, so their values had no names. Each File Format is chosen in the menu, Movie Settings walked again in
-    # that state (its lists differ from the NTSC map's) and its Rec Frame Rate proved; then S&Q's and Time-lapse's
-    # frame rates. All over the OSD (CAMSET_EYES=osd, the OSD Movie scan): a change of rate changes the HDMI signal
-    *[{"name": f"PAL {fname}", "row": ["File Format"], "to": fname, "map": "kit2_crawl_movie/map.json",
-       "walk": ["Movie Settings"], "scan": "kit2_page_scan_movie_osd", "run": f"kit2_pal_mv{code}",
-       "context": f"Movie mode, PAL, File Format {fname}", "prove_eyes": "osd-all",
-       "rows": ["Movie Settings > Rec Frame Rate"], "on_request": True}
-      for code, fname in ((7, "XAVC S 4K"), (6, "XAVC HS 4K"), (8, "XAVC S HD"), (9, "XAVC S-I 4K"), (10, "XAVC S-I HD"),
-                          (5, "XAVC HS 8K"))],
-    {"name": "PAL S&Q", "row": ["File Format"], "to": "XAVC S 4K", "map": "kit2_crawl_movie/map.json",
-     "walk": ["S&Q Settings"], "scan": "kit2_page_scan_movie_osd", "run": "kit2_pal_sq",
-     "context": "Movie mode, PAL", "prove_eyes": "osd-all", "on_request": True,
-     "rows": ["S&Q Settings > Frame Rate Settings > Rec Frame Rate", "S&Q Settings > Frame Rate Settings > Frame Rate"]},
-    {"name": "PAL Time-lapse", "row": ["File Format"], "to": "XAVC S 4K", "map": "kit2_crawl_movie/map.json",
-     "walk": ["Time-lapse Settings"], "scan": "kit2_page_scan_movie_osd", "run": "kit2_pal_tl",
-     "context": "Movie mode, PAL", "prove_eyes": "osd-all", "on_request": True,
-     "rows": ["Time-lapse Settings > Frame Rate Settings > Rec Frame Rate"]},
-    # ... and each format again from another saved rate: a row's last proof is the option it opened on, which changes
-    # nothing, so the rate each list opened on after the switch to PAL (the camera's own, decision 16) is proved only
-    # from another start. "first" is chosen in the menu before the blocker's own switch; the restore puts both back
-    *[{"name": f"PAL {fname} from {rate}",
-       "first": [{"row": ["File Format"], "to": fname, "map": "kit2_crawl_movie/map.json"}],
-       "row": ["Movie Settings", "Rec Frame Rate"], "to": rate, "map": f"kit2_pal_mv{code}/map.json",
-       "walk": ["Movie Settings"], "scan": "kit2_page_scan_movie_osd", "run": f"kit2_pal_mv{code}_b",
-       "context": f"Movie mode, PAL, File Format {fname}, Rec Frame Rate {rate}", "prove_eyes": "osd-all",
-       "rows": ["Movie Settings > Rec Frame Rate"], "on_request": True}
-      for code, fname, rate in ((7, "XAVC S 4K", "25p"), (6, "XAVC HS 4K", "100p"), (8, "XAVC S HD", "25p"),
-                                (9, "XAVC S-I 4K", "25p"), (10, "XAVC S-I HD", "25p"))],
-]
+# Pass-3 blocker rows loaded from data/<model>_fw<fw>/camera_<model>_fw<fw>.json['blockers'] (retired "set": entries
+# stay out per docs/decisions/0006).
+def _kit2_rel(val: str) -> str:
+    return val if val.startswith("kit2_") else f"kit2_{val}"
+
+
+def load_blockers(cam_or_model: str | None) -> list[dict]:
+    """Load pass-3 blocker dicts from camera_<model>_fw<fw>.json['blockers'], converting hex 'expect' keys to int."""
+    from proving.checklists import _camera_data_file
+    p = _camera_data_file(cam_or_model)
+    if p is None:
+        return []
+    try:
+        raw = json.loads(p.read_text(encoding="utf-8")).get("blockers") or []
+    except (OSError, ValueError):
+        return []
+    out: list[dict] = []
+    for entry in raw:
+        d = dict(entry)
+        for k in ("run", "scan", "map"):
+            if k in d and isinstance(d[k], str):
+                d[k] = _kit2_rel(d[k])
+        if "first" in d:
+            d["first"] = [
+                {**pre, "map": _kit2_rel(pre["map"])} if "map" in pre and isinstance(pre["map"], str) else dict(pre)
+                for pre in d["first"]
+            ]
+        if "expect" in d:
+            d["expect"] = {int(k, 16) if isinstance(k, str) else int(k): v for k, v in d["expect"].items()}
+        out.append(d)
+    return out
+
+
+BLOCKERS = load_blockers(paths.A1II)
 
 
 def labels_of(path, mp=None) -> tuple:
@@ -327,27 +292,37 @@ def main():
     add_scan_argument(ap)
     a = ap.parse_args()
     body = models.current()
+    global BLOCKERS
+    saved_blockers = BLOCKERS
     if body != models.A1II:
-        sys.exit(f"the blocker table is the {models.A1II}'s (firmware 4.00); this camera is "
-                 f"{body or 'not known yet'}: write its own from its pass 1's greyed rows first")
-    cycle, model = load_scan(a.scan)
-    chosen = selected(a.only)
-    by_file = [b.get("name", " > ".join(b["row"])) for b in chosen if b.get("set")]
-    if by_file:
-        print(f"refused, {len(by_file)} blockers switched by a file ({', '.join(by_file[:6])}"
-              f"{', ...' if len(by_file) > 6 else ''}): {RETIRED}", flush=True)
-    chosen = [b for b in chosen if not b.get("set")]
-    if not chosen:
-        sys.exit("nothing to run: " + RETIRED)
-    check_readers()     # no reader listed: stop before the link opens, nothing pressed
-    run = Run("kit2_pass3")
-    with open(P3 / "pass3.log", "a", encoding="utf-8") as log:
-        restored = run_blockers(run, cycle, model, chosen, log, scan=a.scan)
-    if not restored:
-        sys.exit(EXIT_UNRESTORED)            # the camera is not known to be as the start file (runner)
+        cam_ref = RUN_ROOT.name if paths.KEY.match(RUN_ROOT.name) else body
+        cam_blockers = load_blockers(cam_ref)
+        if not cam_blockers:
+            sys.exit(f"no blocker table in data/<model>_fw<fw>/camera_<model>_fw<fw>.json for "
+                     f"{body or 'unknown camera'}: write its own from its pass 1's greyed rows first")
+        BLOCKERS = cam_blockers
+    try:
+        cycle, model = load_scan(a.scan)
+        chosen = selected(a.only)
+        by_file = [b.get("name", " > ".join(b["row"])) for b in chosen if b.get("set")]
+        if by_file:
+            print(f"refused, {len(by_file)} blockers switched by a file ({', '.join(by_file[:6])}"
+                  f"{', ...' if len(by_file) > 6 else ''}): {RETIRED}", flush=True)
+        chosen = [b for b in chosen if not b.get("set")]
+        if not chosen:
+            sys.exit("nothing to run: " + RETIRED)
+        check_readers()     # no reader listed: stop before the link opens, nothing pressed
+        run = Run("kit2_pass3")
+        with open(P3 / "pass3.log", "a", encoding="utf-8") as log:
+            kw = {"expected_model": body} if body != models.A1II else {}
+            restored = run_blockers(run, cycle, model, chosen, log, scan=a.scan, **kw)
+        if not restored:
+            sys.exit(EXIT_UNRESTORED)            # the camera is not known to be as the start file (runner)
+    finally:
+        BLOCKERS = saved_blockers
 
 
-def run_blockers(run, cycle, model, chosen, log, scan=None) -> bool:
+def run_blockers(run, cycle, model, chosen, log, scan=None, expected_model=models.A1II) -> bool:
     """Each blocker in turn: into its state (enter_state), its rows walked and proved there, by the run's scan (`scan`)
     unless it names its own (with_run_scan), the start file back on. Stops at the first restore that does not check
     out, and then returns False; True when the camera is as the last blocker's start file at the end (a STOP included,
@@ -365,8 +340,8 @@ def run_blockers(run, cycle, model, chosen, log, scan=None) -> bool:
                 start = session_start(link, hdmi, "the start download", "p3-start", reach=to_shooting, say=False)
                 # a blocker made for one state (Movie grid: a File Format loaded first) checks it is in it
                 cs = camset.read(start)
-                if cs.model != models.A1II:
-                    raise SystemExit(f"the camera is a {cs.model}: the blocker table is the {models.A1II}'s")
+                if expected_model and cs.model != expected_model:
+                    raise SystemExit(f"the camera is a {cs.model}: expected {expected_model} for this blocker table")
                 off = {f"0x{rid:04x}": cs.get(0, rid).value() for rid, v in b.get("expect", {}).items() if cs.get(0, rid).value() != v}
                 if off:
                     raise Failed(f"not in the state this blocker is for: {off}")

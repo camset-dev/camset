@@ -105,8 +105,7 @@ or firmware than that definition's (camkit.models): a body's proofs land in its 
 firmware 4.00's definition gets its own pass (main below), which reads every one of its hand tables (CAROUSEL, the
 label tables and the rest: its data file, data/ILCE-1M2_fw4.00/hand_tables_ILCE-1M2_fw4.00.json, which
 writer/hand_tables.py reads) and holds the fixes of that body below (the runs it reads, the rules it applies by a
-record's group or name, and by its key: the Base Look copies' records, 0x0f9b and 0x0fbb, whose values it names by
-"global:0x0cbe[10]"; TODO: those become hand table entries and the two passes one, docs/decisions/0020). Records
+record's group or name, and by its key, with value-borrowing rules supplied by VALUES_FROM in hand_tables). Records
 proof_report marks "not one to one" are left out and listed.
 
 Any other camera's definition gets the plain pass (generic below): each proved value the label the camera showed, a
@@ -196,7 +195,7 @@ HAND_TABLES = ("CAROUSEL", "CONTEXT_WORDS", "COPIES", "COPY_MODES", "COPY_MODES_
                "GROUP_NAMES", "HAND_EVIDENCE", "HAND_PROOFS", "HOLD_EV_SCALES", "ISO_TABLE", "KEEP_LABELS",
                "KEEPS_APART", "LABEL_FIXES", "LIMIT_PAIRS", "MY_MENU_EMPTY", "MY_MENU_ROW", "NEW_CHECK_NAMES",
                "NEW_LIKE", "NEW_RECORDS", "NEW_WHOLE_LABELS", "NOT_OFFERED", "ORIENTED", "PICKER_LISTS",
-               "SETTING_OVERRIDES", "SHOOT_MODE_RECORDS", "UNPROVED", "VALUE_FIXES", "VIDEO_SYSTEM_VALUES")
+               "SETTING_OVERRIDES", "SHOOT_MODE_RECORDS", "UNPROVED", "VALUE_FIXES", "VALUES_FROM", "VIDEO_SYSTEM_VALUES")
 
 
 def _hand():
@@ -206,7 +205,7 @@ def _hand():
         CUSTOM_SHOOT_COPIES, DEFERRED_WRITE_NOTES, EXTRA_VALUES, FRAME_TRAVEL, GREY_RULES, GROUP_NAMES, \
         HAND_EVIDENCE, HAND_PROOFS, HOLD_EV_SCALES, ISO_TABLE, KEEP_LABELS, KEEPS_APART, LABEL_FIXES, LIMIT_PAIRS, \
         MY_MENU_EMPTY, MY_MENU_ROW, NEW_CHECK_NAMES, NEW_LIKE, NEW_RECORDS, NEW_WHOLE_LABELS, NOT_OFFERED, ORIENTED, \
-        PICKER_LISTS, SETTING_OVERRIDES, SHOOT_MODE_RECORDS, UNPROVED, VALUE_FIXES, VIDEO_SYSTEM_VALUES
+        PICKER_LISTS, SETTING_OVERRIDES, SHOOT_MODE_RECORDS, UNPROVED, VALUE_FIXES, VALUES_FROM, VIDEO_SYSTEM_VALUES
     if "HAND" in globals():
         return HAND
     h = hand_tables.load(paths.A1II)
@@ -221,7 +220,7 @@ def _hand():
     NEW_CHECK_NAMES, NEW_LIKE, NEW_RECORDS, NEW_WHOLE_LABELS = h.NEW_CHECK_NAMES, h.NEW_LIKE, h.NEW_RECORDS, h.NEW_WHOLE_LABELS
     NOT_OFFERED, ORIENTED, PICKER_LISTS = h.NOT_OFFERED, h.ORIENTED, h.PICKER_LISTS
     SETTING_OVERRIDES, SHOOT_MODE_RECORDS, UNPROVED, VALUE_FIXES = h.SETTING_OVERRIDES, h.SHOOT_MODE_RECORDS, h.UNPROVED, h.VALUE_FIXES
-    VIDEO_SYSTEM_VALUES = h.VIDEO_SYSTEM_VALUES
+    VALUES_FROM, VIDEO_SYSTEM_VALUES = h.VALUES_FROM, h.VIDEO_SYSTEM_VALUES
     HAND = h
     return HAND
 
@@ -1228,18 +1227,16 @@ def _apply_hand_tables_and_fixes(target: Path, doc: dict, by_key: dict, report: 
     # the camera itself writes there, are their HAND_PROOFS entries' (the proof's run, day and row the hand
     # evidence's); the note is put here, before the reasons below, and the values are named by 0x0cbe's proved list,
     # the built-in looks holding their own number in every file, as 0x0cbe's do
-    looks = ("global:0x0f9b[", "global:0x0fbb[")
+    # Entries named in VALUES_FROM (e.g. Creative Look base-look copies borrowing global:0x0cbe[10]'s labels):
+    # apply their HAND_PROOFS note before the reasons below, and fill their values from the source setting in a copy.
     for k, r in by_key.items():
-        fp = HAND_PROOFS.get(k) if k.startswith(looks) else None
+        fp = HAND_PROOFS.get(k) if any(k == pat or (pat.endswith("[") and k.startswith(pat)) for pat in VALUES_FROM) else None
         if fp is not None and not note_is(r, fp["note"]):
             changed.append((k, r["name"], "note", None, fp["note"][:60]))
             put_note(r, fp["note"])
-    base_labels = (by_key.get("global:0x0cbe[10]") or {}).get("values") or []
-    # this run's copy of the table, the look copies named by that list in it, never in the table as read (review B7)
+    # this run's copy of the table, borrowed value lists applied in it, never in the table as read (review B7)
     frame_proofs = copy.deepcopy(HAND_PROOFS)
-    for k, fp in frame_proofs.items():
-        if k.startswith(looks):
-            fp["values"] = base_labels
+    hand_facts.apply_values_from(by_key, frame_proofs, VALUES_FROM)
     # why a record stays unproved, when no proof can be made (the owner: "the picture profiles are
     # proven that they are not on this camera ... can we also mark them"): a third state beside proved and not
     # proved, as test tools keep "not applicable" and "skipped" apart from a failure; the records the hand table names

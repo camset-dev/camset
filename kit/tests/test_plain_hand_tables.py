@@ -1355,3 +1355,52 @@ def test_label_fixes_applies_to_proved_report_values(tmp_path, monkeypatch, caps
     by, ev = published(c)
     assert by["global:0x028a"]["values"] == [[0, "sRGB"], [1, "AdobeRGB"]]
     assert ev["global:0x028a"]["proved"]["names"] == {"0": "hand table", "1": "one reader"}
+
+
+def test_camera_proving_blockers_and_values_from_are_data_driven(tmp_path, monkeypatch, capsys):
+    """ADR 19/20: camera_proving, unblock_run.load_blockers, and VALUES_FROM read per-camera data files cleanly."""
+    import jsonschema
+    import unblock_run
+    from proving.checklists import camera_proving
+
+    # 1. Shipped ILCE-1M2_fw4.00 proving & blockers load from camera JSON (and validate against camera.schema.json).
+    labels, icons, disp = camera_proving(A1)
+    assert disp == {"global:0x04e5", "global:0x04e6"}
+    assert "Creative Look" in icons and len(icons["Creative Look"]) == 18
+    assert "ISO" in labels and "Picture Profile" in labels
+    a1_blockers = unblock_run.load_blockers(A1)
+    assert len(a1_blockers) == 40
+    assert any(b.get("expect") == {0x0200: 6} for b in a1_blockers)
+    # Bare model without proving falls back cleanly (empty dicts, optional doc-derived disp keys).
+    no_labels, no_icons, no_disp = camera_proving("NO-SUCH-MODEL")
+    assert (no_labels, no_icons, no_disp) == ({}, {}, set())
+    assert unblock_run.load_blockers("NO-SUCH-MODEL") == []
+
+    # 2. Synthetic camera JSON 'blockers' and 'proving' load via load_blockers and camera_proving.
+    c = Cam(tmp_path, monkeypatch)
+    cam_file = c.data / CAM / f"camera_{CAM}.json"
+    cam_doc = json.loads(cam_file.read_text(encoding="utf-8"))
+    cam_doc["proving"] = {"disp_modes": ["global:0x0990"], "icon_rows": {"Look": ["A", "B"]}, "labels": {"ISO": ["AUTO"]}}
+    cam_doc["blockers"] = [{"name": "Test blocker", "row": ["R"], "to": "On", "walk": "W", "run": "pass3_test",
+                            "expect": {"0x0200": 3}}]
+    jsonschema.Draft202012Validator(json.loads((ROOT / "schemas" / "camera.schema.json").read_text(
+        encoding="utf-8"))).validate(cam_doc)
+    cam_file.write_text(json.dumps(cam_doc), encoding="utf-8")
+    monkeypatch.setattr(definitions, "camera_file", lambda key: cam_file if key == CAM else c.data / key / f"camera_{key}.json")
+    assert camera_proving(CAM) == ({"ISO": ["AUTO"]}, {"Look": ["A", "B"]}, {"global:0x0990"})
+    assert unblock_run.load_blockers(CAM) == [
+        {"name": "Test blocker", "row": ["R"], "to": "On", "walk": "W", "run": "kit2_pass3_test", "expect": {0x0200: 3}}]
+
+    # 3. VALUES_FROM copies a source setting's value list into matching HAND_PROOFS entries without mutating source tables.
+    c.report(ROWS[:3])
+    c.tables(
+        HAND_PROOFS={"global:0x0050": {"note": "Borrows labels from 0x01d8."}},
+        VALUES_FROM={"global:0x0050": "global:0x01d8"},
+    )
+    c.hand_evidence(HAND_PROOFS={"global:0x0050": {
+        "proved": [0, 1], "run": "kit2_hand", "date": "2026-11-12", "menu": "Shooting > Flag",
+    }})
+    c.write(capsys)
+    by, _ = published(c)
+    assert by["global:0x0050"]["values"] == by["global:0x01d8"]["values"]
+    assert by["global:0x0050"]["note"] == "Borrows labels from 0x01d8."

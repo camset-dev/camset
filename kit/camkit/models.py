@@ -9,12 +9,10 @@ part of that identity: the same camera wrote 04 00 00 on NTSC and 04 00 01 on PA
 so a run's NTSC and PAL downloads of one firmware are one camera and firmware here; `video_system()` names
 it where a file's identity is printed.
 
-A few lookup tables in the pipeline are the ILCE-1M2's own (firmware 4.00): record ids and label sequences proved on
-that body (prove_run's LABELS, ICON_ROWS and DISP_MODES, proof_report's DISP_MODES and WRITTEN_BY, unblock_run's
-BLOCKERS, the fixes in definition_update's own pass). They apply to that body's files only; each carries a TODO to move
-into data/<model>_fw<fw>/ (docs/decisions/0020), as upload_check's Picture Profile records moved into the camera
-file's picture_profile_in_use and definition_update's hand tables into the camera's hand tables file,
-data/<model>_fw<fw>/hand_tables_<model>_fw<fw>.json (kit/writer/hand_tables.py).
+Per-camera lookup tables proved on a body (prove_run's LABELS, ICON_ROWS and DISP_MODES, proof_report's DISP_MODES and
+WRITTEN_BY, unblock_run's BLOCKERS, and definition_update's VALUES_FROM) live in data/<model>_fw<fw>/
+(camera_<model>_fw<fw>.json and hand_tables_<model>_fw<fw>.json; docs/decisions/0019, 0020), alongside
+picture_profile_in_use and known_left.
 """
 from pathlib import Path
 

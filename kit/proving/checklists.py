@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from camkit import camset, ocr, safety, screen
+from camkit import ROOT, camset, definitions, ocr, paths, safety, screen
 from camkit.frames import load
 from camkit.live import lit_text
 from page_model import same_text
@@ -26,7 +26,43 @@ OK_RIGHT = ("DISP (Screen Disp) Set", "DISP (Screen Display)")   # checklists wh
 # with its OK on each visit, by pass_named_notice's judgement; a row not named, or a notice it refuses, fails as before.
 # INFO_OK is proving.screens.INFO_OK, the one dict every runner's --info-ok fills
 
-DISP_MODES = {"global:0x04e5", "global:0x04e6"}   # the display mode in use, on the monitor and in the finder
+def _camera_data_file(cam_or_model: str | tuple | None) -> Path | None:
+    """Resolve data/<model>_fw<fw>/camera_<model>_fw<fw>.json for a key, (model, fw) tuple, or bare model name."""
+    if not cam_or_model:
+        return None
+    if isinstance(cam_or_model, tuple):
+        if len(cam_or_model) != 2 or not all(cam_or_model):
+            return None
+        key = paths.key(*cam_or_model)
+        p = definitions.camera_file(key)
+        return p if p.is_file() else None
+    text = str(cam_or_model)
+    if paths.KEY.match(text):
+        p = definitions.camera_file(text)
+        return p if p.is_file() else None
+    matches = sorted((ROOT / "data").glob(f"{text}_fw*/camera_{text}_fw*.json"))
+    return matches[0] if matches else None
+
+
+def camera_proving(
+    cam_or_model: str | tuple | None,
+    doc: dict | None = None,
+) -> tuple[dict[str, list[str]], dict[str, list[str]], set[str]]:
+    """Load per-camera (labels, icon_rows, disp_modes) from camera_<model>_fw<fw>.json['proving']."""
+    p = _camera_data_file(cam_or_model)
+    if p is not None:
+        try:
+            raw = (json.loads(p.read_text(encoding="utf-8")).get("proving") or {})
+        except (OSError, ValueError):
+            raw = {}
+    else:
+        raw = {}
+    labels = {str(k): list(v) for k, v in (raw.get("labels") or {}).items()}
+    icon_rows = {str(k): list(v) for k, v in (raw.get("icon_rows") or {}).items()}
+    disp = {str(k) for k in (raw.get("disp_modes") or ())}
+    if not disp and doc is not None:
+        disp = disp_mode_keys(doc)
+    return labels, icon_rows, disp
 
 
 def disp_mode_keys(doc: dict | None) -> set[str]:
@@ -43,6 +79,9 @@ def disp_mode_keys(doc: dict | None) -> set[str]:
         ) and "screen disp" not in name and bool(s.get("values")) and "set" not in name:
             out.add(key)
     return out
+
+
+DISP_MODES = camera_proving(paths.A1II)[2]   # the display mode in use, on the monitor and in the finder
 
 
 def star_label(map_path, fr: str) -> str | None:

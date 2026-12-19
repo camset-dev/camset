@@ -36,7 +36,7 @@ Download the editor from the [Releases page](https://github.com/camset-dev/camse
 
 The mapping kit changes one setting at a time on a connected camera, captures the menus, downloads `CAMSET*.DAT` before and after, and records which bytes moved. Proof details stay private with the camera owner; only verified names, menu positions, and option lists are published. A local [proof viewer](QUICKSTART.md#the-proof-viewer) lets mappers audit every option beside the camera's own screens:
 
-![The proof viewer's Menu view: the Playback tab, the Playback Target group's rows, and the chosen row's two values, each proved, with the camera's screen that proved the first](images/proof-viewer-menu.png)
+![The proof viewer's Menu view: the Shooting tab's Image Quality/Rec group with nested rows, camera menu switcher, and the camera's own screens for JPEG/HEIF Switch](images/proof-viewer-menu.png)
 
 To map your own camera, clone the repository, open an AI coding agent, and ask it to `"read AGENTS.md and map my camera"` (see [Map your camera](https://github.com/camset-dev/camset#map-your-camera) and [Kit architecture](KIT_PLAN.md)).
 
