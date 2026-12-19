@@ -1156,7 +1156,7 @@ impl App {
         let room = (view_w - col_gap * (table_cols.len() as f32) - gutter_w * (gutter_n as f32)).max(240.0);
         let name_w = (room * 0.28).clamp(150.0, 300.0);
         let value_w = ((room - name_w) / data_n as f32).clamp(90.0, 220.0);
-        let row_h = ui.spacing().interact_size.y;
+        let row_h = ui.spacing().interact_size.y.max(Self::ARROW.y + 4.0);
         let bank_sig: Vec<usize> = data_sections.to_vec();
         let fit = (name_w, value_w, bank_sig.clone(), editable);
         let fit_key = egui::Id::new("memories_fit_v2");

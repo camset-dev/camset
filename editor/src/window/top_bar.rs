@@ -398,7 +398,7 @@ impl App {
                     named(r.response, "Other memories to edit").on_hover_text(combo_tip);
                 }
                 ui.separator();
-                let search_w = (ui.available_width() - 480.0).clamp(150.0, 220.0);
+                let search_w = (ui.available_width() - 480.0).clamp(150.0, 260.0);
                 let resp = named(ui.add(egui::TextEdit::singleline(&mut self.search).id(egui::Id::new(SEARCH_ID)).hint_text(RichText::new("🔍 Search settings, groups or values").color(tone::weak(ui.visuals()))).desired_width(search_w)), "Search settings, groups or values");
                 // the pages that filter their own rows keep the search on them
                 if resp.changed() && !self.search.trim().is_empty() && !matches!(self.view, View::Records | View::Unmapped | View::Memories) {

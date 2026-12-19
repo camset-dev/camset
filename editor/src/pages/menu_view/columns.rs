@@ -387,7 +387,7 @@ impl App {
                         match l {
                             Line::More | Line::Mode(_) => break,
                             Line::Heading { depth: d, .. } | Line::NoRecord { depth: d, .. } if *d <= depth => break,
-                            Line::Row { index, depth: d } | Line::Screen { index, depth: d } if *d <= depth => break,
+                            Line::Row { depth: d, .. } | Line::Screen { depth: d, .. } if *d <= depth => break,
                             Line::Row { index, .. } => if !hidden_clean[*index] { any_visible = true; break; },
                             Line::Screen { .. } => { any_visible = true; break; }
                             _ => {}

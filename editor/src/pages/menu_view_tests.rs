@@ -996,6 +996,7 @@ mod menus_window_tests {
         app.select(Some(View::Tab(tab.into())), Some(group.into()), Some((&pp.name, &pp.key)));
 
         let mut w = Window::new();
+        w.ctx.all_styles_mut(|s| s.animation_time = 0.0);
         type Positioned = Vec<(NodeId, Role, String, Option<egui::Rect>)>;
         let run_sized = |w: &mut Window, app: &mut App, events: Vec<egui::Event>| -> (Vec<String>, Positioned) {
             let frame = &mut w.frame;
@@ -1190,11 +1191,19 @@ mod menus_window_tests {
             app.prefs.density = d;
             let _ = w.settle(&mut app);
             let sp = w.ctx.style().spacing.clone();
-            assert!(sp.interact_size.y >= 18.0, "density {d} target height {:.1} < 18.0", sp.interact_size.y);
-            spacings.push((sp.item_spacing.y, sp.button_padding.y));
+            let btn_font = egui::TextStyle::Button.resolve(&w.ctx.style());
+            let btn_lh = w.ctx.fonts(|f| f.row_height(&btn_font));
+            let min_ctrl_h = (btn_lh + 2.0 * sp.button_padding.y).floor();
+            assert!(
+                sp.interact_size.y >= 18.0 && sp.interact_size.y >= min_ctrl_h,
+                "density {d} target height {:.1} < max(18.0, {min_ctrl_h:.1})",
+                sp.interact_size.y
+            );
+            spacings.push((sp.item_spacing.y, sp.button_padding.y, sp.interact_size.y));
         }
         assert!(spacings[0].0 < spacings[1].0 && spacings[1].0 < spacings[2].0, "item_spacing monotonic: {spacings:?}");
         assert!(spacings[0].1 < spacings[1].1 && spacings[1].1 < spacings[2].1, "button_padding monotonic: {spacings:?}");
+        assert!(spacings[0].2 < spacings[1].2 && spacings[1].2 < spacings[2].2, "interact_size.y monotonic: {spacings:?}");
         app.prefs.density = 1;
 
         // 2. Settings > Appearance fits standard (860px) and minimum (660px) widths + 130% zoom without horizontal overflow.
@@ -2686,7 +2695,12 @@ mod menus_window_tests {
         }) {
             app.select(Some(View::Tab(dial_tab)), Some(dial_grp), None);
             app.fold_all(false);
-            let (dial_txt, _) = w.settle(&mut app);
+            let tall = || egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 1200.0))),
+                ..Default::default()
+            };
+            let _ = w.ctx.run(tall(), |ctx| app.update(ctx, &mut w.frame));
+            let dial_txt = texts(&w.ctx.run(tall(), |ctx| app.update(ctx, &mut w.frame)).shapes);
             assert!(dial_txt.iter().any(|t| t.contains("Separate M mode")), "Separate checkbox shown: {dial_txt:?}");
             assert!(dial_txt.iter().any(|t| t == "My Dial 1") && dial_txt.iter().any(|t| t == "My Dial 3"), "My Dial grid shown: {dial_txt:?}");
         }
@@ -5857,6 +5871,299 @@ mod menus_window_tests {
         assert_eq!(buttons(&said3, "A S&Q Live"), vec![Some(Toggled::True)]);
         assert!(app.cols.contains(&Col::a(1)) && app.cols.contains(&Col::a(12)));
         assert!(!said3.iter().any(|(_, _, l, _)| l.contains('×')), "no × pills under All modes & memories: {said3:?}");
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn interactive_controls_never_overlap_across_screens_and_densities() {
+        fn flatten_shapes(shapes: &[egui::epaint::ClippedShape]) -> Vec<(egui::Rect, egui::Rect)> {
+            fn walk(clip: egui::Rect, shape: &egui::Shape, out: &mut Vec<(egui::Rect, egui::Rect)>) {
+                match shape {
+                    egui::Shape::Vec(v) => {
+                        for c in v {
+                            walk(clip, c, out);
+                        }
+                    }
+                    egui::Shape::Noop => {}
+                    _ => {
+                        let sb = shape.visual_bounding_rect();
+                        if sb.is_finite() && sb.width() > 0.5 && sb.height() > 0.5 {
+                            out.push((sb, clip));
+                        }
+                    }
+                }
+            }
+            let mut out = Vec::new();
+            for cs in shapes {
+                walk(cs.clip_rect, &cs.shape, &mut out);
+            }
+            out
+        }
+
+        fn visible_control_rect(
+            rect: egui::Rect,
+            painted: &[(egui::Rect, egui::Rect)],
+            min_clip_y: f32,
+        ) -> Option<egui::Rect> {
+            let expanded = rect.expand(4.0);
+            let mut vis: Option<egui::Rect> = None;
+            for &(sb, clip) in painted {
+                if clip.min.y < min_clip_y {
+                    continue;
+                }
+                if sb.width() <= rect.width() + 12.0
+                    && sb.height() <= rect.height() + 12.0
+                    && expanded.contains_rect(sb)
+                {
+                    let clipped = rect.intersect(clip);
+                    if clipped.width() > 0.5 && clipped.height() > 0.5 {
+                        vis = Some(match vis {
+                            Some(v) => v.union(clipped),
+                            None => clipped,
+                        });
+                    }
+                }
+            }
+            vis.filter(|v| v.width() > 1.5 && v.height() > 1.5)
+        }
+
+        fn collect_controls(
+            out: &egui::FullOutput,
+            region: egui::Rect,
+            min_clip_y: f32,
+            exclude: &std::collections::HashSet<NodeId>,
+        ) -> Vec<(Role, String, egui::Rect)> {
+            let Some(u) = out.platform_output.accesskit_update.as_ref() else {
+                return Vec::new();
+            };
+            let painted = flatten_shapes(&out.shapes);
+            u.nodes
+                .iter()
+                .filter_map(|(id, n)| {
+                    if exclude.contains(id) {
+                        return None;
+                    }
+                    let role = n.role();
+                    if !matches!(
+                        role,
+                        Role::ComboBox | Role::Button | Role::SpinButton | Role::TextInput | Role::CheckBox
+                    ) {
+                        return None;
+                    }
+                    let b = n.bounds()?;
+                    let rect = egui::Rect::from_min_max(
+                        egui::pos2(b.x0 as f32, b.y0 as f32),
+                        egui::pos2(b.x1 as f32, b.y1 as f32),
+                    );
+                    if rect.width() <= 1.0 || rect.height() <= 1.0 {
+                        return None;
+                    }
+                    let vis = visible_control_rect(rect, &painted, min_clip_y)?;
+                    if vis.min.x < region.min.x - 0.5
+                        || vis.max.x > region.max.x + 0.5
+                        || vis.min.y < region.min.y - 0.5
+                        || vis.max.y > region.max.y + 0.5
+                    {
+                        return None;
+                    }
+                    let label = n.label().or_else(|| n.value()).unwrap_or("").to_string();
+                    Some((role, label, vis))
+                })
+                .collect()
+        }
+
+        fn node_ids(out: &egui::FullOutput) -> std::collections::HashSet<NodeId> {
+            out.platform_output.accesskit_update.as_ref()
+                .map(|u| u.nodes.iter().map(|(id, _)| *id).collect())
+                .unwrap_or_default()
+        }
+
+        fn assert_no_overlaps(
+            out: &egui::FullOutput,
+            region: egui::Rect,
+            min_clip_y: f32,
+            exclude: &std::collections::HashSet<NodeId>,
+            screen: &str,
+            density: u8,
+        ) -> Vec<(Role, String, egui::Rect)> {
+            let ctrls = collect_controls(out, region, min_clip_y, exclude);
+            for i in 0..ctrls.len() {
+                for j in (i + 1)..ctrls.len() {
+                    let (ra, la, ba) = &ctrls[i];
+                    let (rb, lb, bb) = &ctrls[j];
+                    let x_ov = ba.max.x.min(bb.max.x) - ba.min.x.max(bb.min.x);
+                    let y_ov = ba.max.y.min(bb.max.y) - ba.min.y.max(bb.min.y);
+                    assert!(
+                        !(x_ov > 1.0 && y_ov > 1.0),
+                        "{screen} (density={density}): controls overlap by ({x_ov:.1}, {y_ov:.1}): \
+                         {ra:?} {la:?} {ba:?} vs {rb:?} {lb:?} {bb:?}"
+                    );
+                }
+            }
+            ctrls
+        }
+
+        fn run_vp(w: &mut Window, app: &mut App, events: Vec<egui::Event>) -> egui::FullOutput {
+            let frame = &mut w.frame;
+            w.ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0))),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| app.update(ctx, frame),
+            )
+        }
+
+        fn settle_vp(w: &mut Window, app: &mut App) -> egui::FullOutput {
+            let _ = run_vp(w, app, vec![]);
+            let _ = run_vp(w, app, vec![]);
+            run_vp(w, app, vec![])
+        }
+
+        let (mut app, dir, user) = sample_app("ctrl_no_overlap", None);
+        let edits = app.demo_edits();
+        app.apply(edits);
+        let b = app.doc.as_ref().unwrap().edited.clone();
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
+        let (pp_title, pp_home) = app.schema.camera.families.iter()
+            .find(|f| f.prefix == "Picture Profile PP")
+            .and_then(|f| Some((f.title.clone(), app.family_home(&f.prefix, app.schema.settings.iter())?.to_string())))
+            .expect("Picture Profile family home");
+
+        let full_win = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0));
+        let empty_excl: std::collections::HashSet<NodeId> = std::collections::HashSet::new();
+        for density in [0_u8, 1, 2] {
+            app.prefs.density = density;
+            app.prefs.expert = false;
+            app.allow_raw_edits = false;
+            app.show_history = false;
+            app.show_settings = false;
+            app.sub_view = None;
+            app.mode = Mode::Edit;
+            let mut w = Window::new();
+
+            // Main page (unscrolled + scrolled past viewport height)
+            app.view = View::Main;
+            let out_main = settle_vp(&mut w, &mut app);
+            let banner_bottom = out_main.platform_output.accesskit_update.as_ref()
+                .and_then(|u| u.nodes.iter().find(|(_, n)| n.role() == Role::Button && n.label().is_some_and(|l| l.starts_with("⇄ Swap to File B"))))
+                .and_then(|(_, n)| n.bounds())
+                .map(|b| b.y1 as f32 + 8.0)
+                .unwrap_or(110.0);
+            let top_region = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1280.0, banner_bottom));
+            let central_region = egui::Rect::from_min_max(egui::pos2(0.0, banner_bottom - 1.0), egui::pos2(1280.0, 690.0));
+            let min_cy = banner_bottom - 8.0;
+            let top_ids: std::collections::HashSet<NodeId> = out_main.platform_output.accesskit_update.as_ref()
+                .map(|u| u.nodes.iter().filter_map(|(id, n)| {
+                    let b = n.bounds()?;
+                    (b.y1 as f32 <= banner_bottom).then_some(*id)
+                }).collect())
+                .unwrap_or_default();
+            assert_no_overlaps(&out_main, top_region, 0.0, &empty_excl, "main top_bar", density);
+            let main_ctrls = assert_no_overlaps(&out_main, central_region, min_cy, &top_ids, "main", density);
+            assert!(main_ctrls.len() >= 8, "main (density={density}): expected >= 8 visible controls, got {}", main_ctrls.len());
+
+            let wheel = egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -360.0),
+                modifiers: egui::Modifiers::NONE,
+            };
+            let _ = run_vp(&mut w, &mut app, vec![egui::Event::PointerMoved(egui::pos2(640.0, 400.0)), wheel]);
+            let out_main_scrolled = settle_vp(&mut w, &mut app);
+            let scrolled_ctrls = assert_no_overlaps(&out_main_scrolled, central_region, min_cy, &top_ids, "main scrolled", density);
+            let combos = scrolled_ctrls.iter().filter(|(r, _, _)| *r == Role::ComboBox).count();
+            assert!(combos >= 6, "main scrolled (density={density}): expected >= 6 visible ComboBoxes, got {combos}");
+
+            // Shooting > Image Quality/Rec (initial scroll + scrolled back to top) and Movie Settings
+            app.select(Some(View::Tab("Shooting".into())), Some("Image Quality/Rec".into()), None);
+            let out_iq = settle_vp(&mut w, &mut app);
+            let iq_ctrls = assert_no_overlaps(&out_iq, central_region, min_cy, &top_ids, "Shooting > Image Quality/Rec", density);
+            assert!(iq_ctrls.len() >= 8, "Shooting > Image Quality/Rec (density={density}): expected >= 8 visible controls, got {}", iq_ctrls.len());
+            let wheel_up = egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, 400.0),
+                modifiers: egui::Modifiers::NONE,
+            };
+            let _ = run_vp(&mut w, &mut app, vec![egui::Event::PointerMoved(egui::pos2(600.0, 400.0)), wheel_up]);
+            let out_iq_top = settle_vp(&mut w, &mut app);
+            let iq_top_ctrls = assert_no_overlaps(&out_iq_top, central_region, min_cy, &top_ids, "Shooting > Image Quality/Rec (top)", density);
+            assert!(iq_top_ctrls.len() >= 8, "Shooting > Image Quality/Rec top (density={density}): expected >= 8 visible controls, got {}", iq_top_ctrls.len());
+
+            app.select(Some(View::Tab("Shooting".into())), Some("Movie Settings".into()), None);
+            let out_mv = settle_vp(&mut w, &mut app);
+            let mv_ctrls = assert_no_overlaps(&out_mv, central_region, min_cy, &top_ids, "Shooting > Movie Settings", density);
+            assert!(mv_ctrls.len() >= 8, "Shooting > Movie Settings (density={density}): expected >= 8 visible controls, got {}", mv_ctrls.len());
+
+            // Exposure/Color > Picture Profile family table
+            app.select(Some(View::Tab("Exposure/Color".into())), Some(pp_home.clone()), None);
+            app.sub_view = Some(GroupSubView::FamilyTable {
+                tab: "Exposure/Color".into(),
+                group: pp_home.clone(),
+                family_title: pp_title.clone(),
+            });
+            let out_pp = settle_vp(&mut w, &mut app);
+            let pp_ctrls = assert_no_overlaps(&out_pp, central_region, min_cy, &top_ids, "Picture Profile table", density);
+            let pp_inputs = pp_ctrls.iter().filter(|(r, _, _)| matches!(r, Role::ComboBox | Role::SpinButton)).count();
+            assert!(pp_inputs >= 10, "Picture Profile table (density={density}): expected >= 10 visible inputs, got {pp_inputs}");
+            app.sub_view = None;
+
+            // Focus > Focus Area (3-column orientation ComboBoxes)
+            app.select(Some(View::Tab("Focus".into())), Some("Focus Area".into()), None);
+            let out_fa = settle_vp(&mut w, &mut app);
+            let fa_ctrls = assert_no_overlaps(&out_fa, central_region, min_cy, &top_ids, "Focus > Focus Area", density);
+            assert!(fa_ctrls.len() >= 8, "Focus > Focus Area (density={density}): expected >= 8 visible controls, got {}", fa_ctrls.len());
+
+            // My Menu, Memories, Changes
+            for (name, view) in [("MyMenu", View::MyMenu), ("Memories", View::Memories), ("Changes", View::Changes)] {
+                app.view = view;
+                let out = settle_vp(&mut w, &mut app);
+                let ctrls = assert_no_overlaps(&out, central_region, min_cy, &top_ids, name, density);
+                assert!(ctrls.len() >= 8, "{name} (density={density}): expected >= 8 visible controls, got {}", ctrls.len());
+            }
+
+            // Unmapped (Expert + raw edits enabled)
+            app.prefs.expert = true;
+            app.allow_raw_edits = true;
+            app.view = View::Unmapped;
+            let out_unm = settle_vp(&mut w, &mut app);
+            let unm_ctrls = assert_no_overlaps(&out_unm, central_region, min_cy, &top_ids, "Unmapped", density);
+            assert!(unm_ctrls.len() >= 8, "Unmapped (density={density}): expected >= 8 visible controls, got {}", unm_ctrls.len());
+
+            // Compare matrix
+            app.prefs.expert = false;
+            app.allow_raw_edits = false;
+            app.mode = Mode::Compare;
+            app.cmp_mem.compare_records = false;
+            app.cols = vec![Col::a(0), Col::b(0)];
+            app.cmp_mem.matrix_only_diff = false;
+            let out_cmp = settle_vp(&mut w, &mut app);
+            let cmp_ctrls = assert_no_overlaps(&out_cmp, full_win, 0.0, &empty_excl, "Compare matrix", density);
+            assert!(cmp_ctrls.len() >= 8, "Compare matrix (density={density}): expected >= 8 visible controls, got {}", cmp_ctrls.len());
+
+            // Modals: Edit history, Settings > Appearance, Settings > Definitions (excluding background panel nodes)
+            app.mode = Mode::Edit;
+            app.view = View::Main;
+            let bg_ids = node_ids(&settle_vp(&mut w, &mut app));
+
+            app.show_history = true;
+            let out_hist = settle_vp(&mut w, &mut app);
+            let hist_rect = w.ctx.memory(|m| m.area_rect(egui::Id::new("Edit history"))).expect("Edit history window rect");
+            let hist_ctrls = assert_no_overlaps(&out_hist, hist_rect, 0.0, &bg_ids, "Edit history modal", density);
+            assert!(hist_ctrls.len() >= 3, "Edit history modal (density={density}): expected >= 3 controls, got {}", hist_ctrls.len());
+            app.show_history = false;
+
+            for (sname, stab) in [("Settings > Appearance", SettingsTab::Appearance), ("Settings > Definitions", SettingsTab::Definitions)] {
+                app.show_settings = true;
+                app.settings_tab = stab;
+                let out_set = settle_vp(&mut w, &mut app);
+                let set_rect = w.ctx.memory(|m| m.area_rect(settings_window_id())).expect("Settings window rect");
+                let set_ctrls = assert_no_overlaps(&out_set, set_rect, 0.0, &bg_ids, sname, density);
+                assert!(set_ctrls.len() >= 3, "{sname} (density={density}): expected >= 3 controls, got {}", set_ctrls.len());
+                app.show_settings = false;
+            }
+        }
 
         done(&dir, &user);
     }

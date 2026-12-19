@@ -143,7 +143,7 @@ impl App {
             }
             ui.label(RichText::new("Oldest first. Revert puts one setting back to what it was before that edit; Undo and Redo in the top bar step through the whole list.").small().color(tone::weak(ui.visuals())));
             ui.add_space(4.0);
-            let row_h = ui.spacing().interact_size.y;
+            let row_h = table_control_row_height(ui);
             egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
                 ui.scope(|ui| {
                     ui.spacing_mut().item_spacing = egui::vec2(16.0, 4.0);
@@ -157,7 +157,7 @@ impl App {
                         .column(Column::initial(190.0).clip(true).at_least(TEXT_MIN))  // Setting
                         .column(Column::initial(130.0).clip(true).at_least(TEXT_MIN))  // Before
                         .column(Column::initial(130.0).clip(true).at_least(TEXT_MIN))  // After
-                        .column(Column::initial(64.0).clip(true).at_least(64.0))       // Revert
+                        .column(Column::initial(72.0).clip(true).at_least(72.0))       // Revert
                         .header(row_h, |mut h| {
                             h.col(|ui| { ui.strong("#"); });
                             h.col(|ui| { ui.strong("File"); });

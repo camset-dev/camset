@@ -765,7 +765,7 @@ impl App {
                 egui::ScrollArea::horizontal().id_salt((title, "scroll")).show(ui, |ui| {
                     // a table with drag-resizable columns: a dragged width is kept for the session (egui_extras'
                     // own ui.data temp storage), per family table and set
-                    let row_h = ui.spacing().interact_size.y;
+                    let row_h = table_control_row_height(ui);
                     ui.scope(|ui| {
                         ui.spacing_mut().item_spacing = egui::vec2(10.0, 4.0);
                         let mut t = TableBuilder::new(ui)

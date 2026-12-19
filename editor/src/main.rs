@@ -858,8 +858,8 @@ struct App {
     prefs: Prefs,
     /// Font slug last loaded into `egui::Context::set_fonts` so runtime changes apply cleanly once.
     applied_font: String,
-    /// Visual theme, density, and zoom bits last applied to `egui::Context` so idle frames avoid re-cloning `Style`.
-    applied_style: Option<(tone::ThemeId, u8, u32)>,
+    /// Visual theme, density, zoom bits, and button line-height bits last applied to `egui::Context`.
+    applied_style: Option<(tone::ThemeId, u8, u32, u32)>,
     /// Desktop UI context captured on frame 1 so background worker threads can wake the window immediately on completion.
     egui_ctx: Option<egui::Context>,
     show_settings: bool,
@@ -1489,11 +1489,13 @@ impl eframe::App for App {
         if self.applied_font != want_font {
             self.applied_font = want_font.to_owned();
             configure_fonts_for(ctx, want_font);
+            ctx.request_repaint();
         }
         // as the computer is set (dark until it says) when Theme is "system"
         let theme = self.prefs.resolved_theme(ctx.system_theme() == Some(egui::Theme::Light));
         let clean_zoom = self.prefs.clean_zoom();
-        let want_style = (theme, self.prefs.density, clean_zoom.to_bits());
+        let btn_lh = ctx.fonts(|f| f.row_height(&FontId::new(14.0, FontFamily::Proportional)));
+        let want_style = (theme, self.prefs.density, clean_zoom.to_bits(), btn_lh.to_bits());
         if self.applied_style != Some(want_style) {
             ctx.set_visuals(tone::visuals_for(theme));
             ctx.style_mut(|style| {
@@ -1511,6 +1513,8 @@ impl eframe::App for App {
                         style.spacing.button_padding = egui::vec2(9.0, 6.0);
                     }
                 }
+                let ctrl_h = (btn_lh.max(style.spacing.icon_width) + 2.0 * style.spacing.button_padding.y).ceil();
+                style.spacing.interact_size.y = ctrl_h.max(18.0);
                 style.text_styles = [
                     (TextStyle::Small, FontId::new(12.0, FontFamily::Proportional)),
                     (TextStyle::Body, FontId::new(14.0, FontFamily::Proportional)),
@@ -1583,19 +1587,19 @@ impl eframe::App for App {
             self.prefs.save();
             let z = self.prefs.clean_zoom();
             ctx.set_zoom_factor(z);
-            self.applied_style = Some((theme, self.prefs.density, z.to_bits()));
+            self.applied_style = None;
         } else if inc_zoom {
             self.prefs.step_zoom(0.1);
             self.prefs.save();
             let z = self.prefs.clean_zoom();
             ctx.set_zoom_factor(z);
-            self.applied_style = Some((theme, self.prefs.density, z.to_bits()));
+            self.applied_style = None;
         } else if dec_zoom {
             self.prefs.step_zoom(-0.1);
             self.prefs.save();
             let z = self.prefs.clean_zoom();
             ctx.set_zoom_factor(z);
-            self.applied_style = Some((theme, self.prefs.density, z.to_bits()));
+            self.applied_style = None;
         }
 
         // drag and drop: encrypted CASE files unlock into FTP Settings; otherwise first opens A, later compares B

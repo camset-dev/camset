@@ -26,15 +26,12 @@ pub(crate) fn discovered_grid(ui: &mut egui::Ui, id: &str, found: &[Discovered],
     let mut out = GridOutcome::default();
     // a table with drag-resizable columns: each starts at its initial width, clips its cell with ellipsis when
     // narrowed, and keeps its dragged widths for the session (egui_extras' own ui.data temp storage)
-    let (body_lh, small_lh, button_lh) = ui.fonts(|f| (
+    let (body_lh, small_lh) = ui.fonts(|f| (
         f.row_height(&egui::TextStyle::Body.resolve(ui.style())),
         f.row_height(&egui::TextStyle::Small.resolve(ui.style())),
-        f.row_height(&egui::TextStyle::Button.resolve(ui.style())),
     ));
-    let stroke_pad = (ui.visuals().widgets.hovered.expansion + ui.visuals().widgets.hovered.bg_stroke.width).max(2.0);
-    let btn_h = button_lh + 2.0 * ui.spacing().button_padding.y + 2.0 * stroke_pad;
     let head_h = ui.spacing().interact_size.y.max(body_lh + 4.0);
-    let row_h = ui.spacing().interact_size.y.max(btn_h);
+    let row_h = table_control_row_height(ui);
     egui::ScrollArea::horizontal().id_salt((id, "scroll")).auto_shrink([false, true]).drag_to_scroll(false).show(ui, |ui| {
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(12.0, 4.0);

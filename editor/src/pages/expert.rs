@@ -58,7 +58,7 @@ impl App {
         // a table, not a grid: the columns keep the width the person drags them to for the session
         // (`egui_extras` keeps them in ui.data temp storage, as this file keeps `rm_expanded`); the page's own
         // scroll area scrolls it (`vscroll(false)`), as it scrolled the grid
-        let row_h = ui.spacing().interact_size.y;
+        let row_h = table_control_row_height(ui);
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(18.0, 6.0);
             TableBuilder::new(ui)
@@ -70,7 +70,7 @@ impl App {
                 .column(Column::initial(180.0).clip(true).at_least(TEXT_MIN))   // Setting
                 .column(Column::initial(120.0).clip(true).at_least(TEXT_MIN))   // Was
                 .column(Column::initial(120.0).clip(true).at_least(TEXT_MIN))   // Now
-                .column(Column::initial(64.0).clip(true).at_least(64.0))        // Revert (a button: never clips away)
+                .column(Column::initial(72.0).clip(true).at_least(72.0))        // Revert (a button: never clips away)
                 .header(row_h, |mut h| {
                     h.col(|ui| { ui.strong("Where"); });
                     h.col(|ui| { ui.strong("Setting"); });
@@ -224,7 +224,7 @@ impl App {
         let q = self.search.to_lowercase();
         let editable = self.editable() && self.allow_raw_edits;
         // a table with drag-resizable columns, as All edits (which says how the widths are kept)
-        let row_h = ui.spacing().interact_size.y;
+        let row_h = table_control_row_height(ui);
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(18.0, 4.0);
             TableBuilder::new(ui)

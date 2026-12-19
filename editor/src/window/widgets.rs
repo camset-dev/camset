@@ -52,6 +52,16 @@ pub(crate) fn busy_spinner(ui: &mut egui::Ui) -> egui::Response {
     busy_spinner_sized(ui, size, None)
 }
 
+/// Row height for an `egui_extras::TableBuilder` row holding framed interactive controls
+/// (`ComboBox`, `Button`, `DragValue`, `TextEdit`), leaving room for hover expansion and strokes
+/// so `.clip(true)` cells and outside edit rings never clip or overlap adjacent rows.
+pub(crate) fn table_control_row_height(ui: &egui::Ui) -> f32 {
+    let button_lh = ui.fonts(|f| f.row_height(&egui::TextStyle::Button.resolve(ui.style())));
+    let stroke_pad = (ui.visuals().widgets.hovered.expansion + ui.visuals().widgets.hovered.bg_stroke.width).max(2.0);
+    let btn_h = (button_lh.max(ui.spacing().icon_width) + 2.0 * ui.spacing().button_padding.y + 2.0 * stroke_pad).ceil();
+    ui.spacing().interact_size.y.max(btn_h)
+}
+
 /// Sized variant of [`busy_spinner`] with optional tint override for compact status pills.
 pub(crate) fn busy_spinner_sized(ui: &mut egui::Ui, size: f32, color: Option<egui::Color32>) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
