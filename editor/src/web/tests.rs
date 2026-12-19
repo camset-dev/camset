@@ -3625,6 +3625,7 @@ mod odd_file_tests {
             std::fs::write(&sample, SAMPLE).unwrap();
             app.open_compare(sample);
             draw_everything(&mut app, &format!("{what}, beside the sample"), Depth::Light);
+            app.end_session();
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

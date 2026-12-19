@@ -1061,6 +1061,7 @@ pub(crate) mod safety_tests {
     /// same rule, so the edits it took back show as edits again.
     #[test]
     fn a_confirmed_write_is_where_a_camera_read_starts() {
+        let _rec = App::test_recovery_scope();
         let dir = scratch("confirmed_camera");
         let mut app = opened(&dir, "CAMSET01.DAT", SAMPLE);
         let vol = app.schema.camera.volatile_records[0];

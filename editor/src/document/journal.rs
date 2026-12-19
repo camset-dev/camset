@@ -3,8 +3,60 @@
 
 use crate::*;
 
+#[cfg(test)]
+thread_local! {
+    static TEST_RECOVERY_DIR: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+static NEXT_TEST_RECOVERY_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+#[cfg(test)]
+pub(crate) struct TestRecoveryScope(PathBuf);
+
+#[cfg(test)]
+impl Drop for TestRecoveryScope {
+    fn drop(&mut self) {
+        TEST_RECOVERY_DIR.with(|slot| {
+            *slot.borrow_mut() = None;
+        });
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 impl App {
+    /// Pin `App::recovery_dir()` on the current test thread so multi-session recovery tests share a private directory
+    /// without leaking journals into unrelated parallel tests.
+    #[cfg(test)]
+    pub(crate) fn test_recovery_scope() -> TestRecoveryScope {
+        let seq = NEXT_TEST_RECOVERY_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = Prefs::path().parent().map_or_else(
+            || PathBuf::from(format!("recovery_scope_{seq}")),
+            |d| d.join("recovery_scope").join(seq.to_string()),
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        TEST_RECOVERY_DIR.with(|slot| {
+            *slot.borrow_mut() = Some(dir.clone());
+        });
+        TestRecoveryScope(dir)
+    }
+
     /// Where the journals of unsaved edits are kept (`recovery`): `recovery/` beside the preferences.
+    /// Under test, unscoped apps get an isolated per-app folder so parallel tests never see each other's journals.
+    #[cfg(test)]
+    pub(crate) fn recovery_dir() -> PathBuf {
+        if let Some(dir) = TEST_RECOVERY_DIR.with(|slot| slot.borrow().clone()) {
+            return dir;
+        }
+        let seq = NEXT_TEST_RECOVERY_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Prefs::path().parent().map_or_else(
+            || PathBuf::from(format!("recovery_isolated_{seq}")),
+            |d| d.join("recovery_isolated").join(seq.to_string()),
+        )
+    }
+
+    /// Where the journals of unsaved edits are kept (`recovery`): `recovery/` beside the preferences.
+    #[cfg(not(test))]
     pub(crate) fn recovery_dir() -> PathBuf {
         Prefs::path().parent().map_or_else(|| PathBuf::from("recovery"), |d| d.join("recovery"))
     }
@@ -240,6 +292,7 @@ pub(crate) mod recovery_tests {
     /// away; saving, closing or a clean quit removes the journal.
     #[test]
     fn start_up_offers_the_recovered_edits() {
+        let _rec = App::test_recovery_scope();
         let sample = include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT");
         let dir = std::env::temp_dir().join(format!("camset_recovery_start_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -325,6 +378,7 @@ pub(crate) mod recovery_tests {
     /// another crash counts them again; a save ends it, and Close then closes without asking.
     #[test]
     fn recovered_edits_without_their_original_are_unsaved_work() {
+        let _rec = App::test_recovery_scope();
         let sample = include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT");
         let dir = std::env::temp_dir().join(format!("camset_recovery_no_original_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -391,6 +445,7 @@ pub(crate) mod recovery_tests {
     /// and the window offers to put it back to what the camera wrote. Without a Save As no such copy is kept.
     #[test]
     fn a_recovered_session_keeps_the_file_first_opened() {
+        let _rec = App::test_recovery_scope();
         let dir = std::env::temp_dir().join(format!("camset_recovery_baseline_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -430,6 +485,7 @@ pub(crate) mod recovery_tests {
     /// closes without asking, and the journal goes.
     #[test]
     fn a_confirmed_write_of_recovered_edits_leaves_none_unsaved() {
+        let _rec = App::test_recovery_scope();
         let sample = include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT");
         let dir = std::env::temp_dir().join(format!("camset_recovery_written_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -475,6 +531,7 @@ pub(crate) mod recovery_tests {
     /// the unsaved-edits confirmation is cancelled, and recovering a user-definition sample loads user definitions.
     #[test]
     fn answer_recovered_keeps_entry_until_open_and_recovers_user_sample() {
+        let _rec = App::test_recovery_scope();
         let dir = std::env::temp_dir().join(format!("camset_recovery_keep_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -559,6 +616,7 @@ pub(crate) mod recovery_tests {
 
     #[test]
     fn journal_b_recovers_file_b_and_swap_and_close_preserve_on_camera() {
+        let _rec = App::test_recovery_scope();
         let dir = std::env::temp_dir().join(format!("camset_rec_b_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -605,6 +663,51 @@ pub(crate) mod recovery_tests {
         assert_eq!(app2.doc_for(Src::B).and_then(|d| d.value(0, s.slot())), Some(v));
         app2.journal_b.close();
         app2.journal.close();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unscoped_test_apps_do_not_leak_recovered_journals_across_tests() {
+        let dir = std::env::temp_dir().join(format!("camset_rec_iso_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("CAMSET01.DAT");
+        std::fs::write(&src, include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT")).unwrap();
+
+        // An unscoped app writes a journal and drops without end_session().
+        let mut first = App::new(vec![src.display().to_string()], Prefs::default());
+        let first_dir = first.journal.dir.clone();
+        assert_eq!(first.journal_b.dir, first_dir);
+        let (s, v) = crate::write::safety_tests::changeable(&first);
+        first.apply(vec![Action::Set(0, s.slot(), v)]);
+        journal_written(&mut first);
+        let base = first.journal.base().expect("unscoped journal written").to_string();
+        assert!(recovery::paths(&first_dir, &base).iter().all(|p| p.is_file()));
+        drop(first);
+
+        // Concurrently, a scoped test on another thread writes its own journal without closing it.
+        let src_t = src.clone();
+        let scoped_dir = std::thread::spawn(move || {
+            let _rec = App::test_recovery_scope();
+            let mut scoped = App::new(vec![src_t.display().to_string()], Prefs::default());
+            let (s, v) = crate::write::safety_tests::changeable(&scoped);
+            scoped.apply(vec![Action::Set(0, s.slot(), v)]);
+            journal_written(&mut scoped);
+            let sbase = scoped.journal.base().expect("scoped journal written").to_string();
+            assert!(recovery::paths(&scoped.journal.dir, &sbase).iter().all(|p| p.is_file()));
+            // Another App on the same scoped thread sees the journal.
+            let same_thread = App::new(vec![], Prefs::default());
+            assert!(same_thread.recovered.iter().any(|f| f.base == sbase));
+            scoped.journal.dir.clone()
+        }).join().unwrap();
+        assert!(!scoped_dir.exists(), "TestRecoveryScope drop removes scoped directory");
+
+        // A freshly created unscoped App never sees either unclosed journal.
+        let fresh = App::new(vec![], Prefs::default());
+        assert_ne!(fresh.journal.dir, first_dir);
+        assert!(fresh.recovered.is_empty(), "expected no leaked journals, got {:?}", fresh.recovered);
+        let _ = std::fs::remove_dir_all(&first_dir);
+        let _ = std::fs::remove_dir_all(&fresh.journal.dir);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

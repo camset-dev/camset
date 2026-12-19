@@ -1071,6 +1071,7 @@ impl App {
         let place_to_restore = prefs.window_pos.map(|p| (p, 0));
         let cols = vec![Col::a(0)];   // the definition picked for a file names the rest (`start_cols`)
         let (dialog_tx, dialog_rx) = std::sync::mpsc::channel();
+        let rec_dir = Self::recovery_dir();
         let mut app = App {
             schema,
             defs: preloaded_defs.unwrap_or_else(Self::find_definitions),
@@ -1172,9 +1173,9 @@ impl App {
             status_tone: status::StatusTone::Neutral,
             show_log: false,
             toast: None,
-            journal: recovery::Journal::new(Self::recovery_dir()),
-            journal_b: recovery::Journal::new(Self::recovery_dir()),
-            recovered: recovery::list(&Self::recovery_dir(), &recovery::running),
+            journal: recovery::Journal::new(rec_dir.clone()),
+            journal_b: recovery::Journal::new(rec_dir.clone()),
+            recovered: recovery::list(&rec_dir, &recovery::running),
             show_changes: false,
             caches: Default::default(),
             ftp: Default::default(),
