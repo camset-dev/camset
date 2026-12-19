@@ -5,6 +5,21 @@ on GitHub with the editor's packages attached ([RELEASING](docs/RELEASING.md)).
 
 ## Unreleased
 
+## 0.6.5 (2026-12-19)
+
+Fixed below-the-fold dropdown and control-table row overlap across fonts, zoom levels, and UI densities in the
+Desktop Editor, moved ILCE-1M2 proving and pass-3 blocker metadata into schema-validated per-camera data files,
+and refreshed the editor and Proof Viewer documentation and screenshots.
+
+### The editor
+
+- Control row heights, dropdown spacing, and top-bar search width: Syncs global interaction row height to the active button font line height and vertical padding across Compact, Balanced, and Spacious densities so below-the-fold scrollable grids never overlap dropdown rows, applies shared stroke-padded row heights across discovered-camera, Picture Profile and Creative Look, Changes, Unmapped, Memories, and Edit history tables, widens the Revert column and top-bar search box so labels never clip, and adds pairwise AccessKit control-overlap regression checks across views, modals, and densities.
+- Parallel test crash-recovery isolation: Isolates per-app crash-recovery journal folders under test with an explicit thread-local scope guard for multi-session recovery tests so long-running UI tests never leak modal recovery prompts across parallel test runs.
+
+### The mapping kit
+
+- Data-driven proving and pass-3 blocker tables and refreshed documentation: Extracts ILCE-1M2 display modes, icon-disambiguated rows, pass-3 blocker lists, and shared value-source mappings out of Python modules into schema-validated per-camera JSON files under data/, resolves keg-only Homebrew rustup toolchains automatically in local MSRV verification, and updates Compare, Editing, and Proof Viewer documentation and screenshots.
+
 ## 0.6.4 (2026-12-18)
 
 Unified the Compare column picker and presets onto per-mode Live and Memory 1 to 3 checkboxes, added photographer-designed
