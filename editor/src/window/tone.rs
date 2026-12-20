@@ -1737,7 +1737,7 @@ mod tests {
             while let Some(pos) = rest.find("var(--") {
                 rest = &rest[pos + 6..];
                 let name: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
-                if !matches!(name.as_str(), "c" | "depth" | "if-light" | "if-dark") {
+                if !matches!(name.as_str(), "c" | "depth" | "if-light" | "if-dark" | "side-w" | "grid-name-w" | "grid-ctl-w" | "gh-name-w" | "gh-ctl-w" | "gh-pad") {
                     refs.insert(name);
                 }
             }

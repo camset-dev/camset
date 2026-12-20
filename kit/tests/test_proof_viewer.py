@@ -3687,3 +3687,59 @@ console.log(JSON.stringify({{
     assert "binds per-mode copies as in" not in res["movieNotice"], res["movieNotice"]
     assert res["movieHasTo"] is True
     assert res["stillHasFrom"] is True
+
+
+@needs_node
+def test_column_and_pane_resizing_contracts(built_public_viewer):
+    """Proof Viewer keeps Structure header grips unclipped, scopes #lay stacking to <=859px, renders #ihead outside
+    #ilist, updates --ic1/--mw* cleanly without changing #ilist children, and omits null from #file header."""
+    html = (ROOT / "kit" / "tools" / "proof_viewer.html").read_text(encoding="utf-8")
+    assert html.index(".tt .row.head > span { position: relative; overflow: visible; }") > html.index(".tt .row > span { overflow: hidden;")
+    assert ".lay .split, .arrange { display: none; }" in html
+    assert '@media (max-width: 859px) { .lay { display: block;' in html
+    assert 'id="ihead"' in html and html.index('id="ihead"') < html.index('id="ilist"')
+    for mcol in ("1", "2", "3"):
+        assert f'data-mcol="{mcol}"' in html
+    _, out_single = built_public_viewer
+    look = """
+$("items").append($("ihead"), $("ilist"));
+draw();
+const ilistBefore = $("ilist").children.length;
+const iheadInsideIlist = $("ilist").contains($("ihead"));
+const g1 = $("ihead").querySelector('.colgrip[data-col="1"]');
+const ic1Init = $("items").style.getPropertyValue("--ic1");
+g1.dispatchEvent({ type: "keydown", key: "ArrowRight", bubbles: true, preventDefault() {}, stopPropagation() {} });
+const ic1After = $("items").style.getPropertyValue("--ic1");
+g1.dispatchEvent({ type: "dblclick", bubbles: true, shiftKey: true });
+const ic1Reset = $("items").style.getPropertyValue("--ic1");
+setMenuSize(1, 240);
+setMenuSize(2, 310);
+setMenuSize(3, 420);
+const mw = [
+  $("cols").style.getPropertyValue("--mw1"),
+  $("cols").style.getPropertyValue("--mw2"),
+  $("cols").style.getPropertyValue("--mw3"),
+];
+fileLabel("sample.DAT");
+console.log(JSON.stringify({
+  ilistBefore,
+  ilistAfter: $("ilist").children.length,
+  iheadInsideIlist,
+  hasGrip: !!g1,
+  ic1Init,
+  ic1After,
+  ic1Reset,
+  mw,
+  fileText: $("file").textContent,
+}));
+"""
+    res = viewer_look(out_single, {}, data=False, look=look)
+    assert "failed" not in res, res
+    assert res["iheadInsideIlist"] is False
+    assert res["ilistBefore"] == res["ilistAfter"] and res["ilistBefore"] > 0
+    assert res["hasGrip"] is True
+    assert res["ic1After"].endswith("px") and res["ic1After"] != res["ic1Init"]
+    assert res["ic1Reset"] == ""
+    assert res["mw"] == ["240px", "310px", "420px"]
+    assert "null" not in res["fileText"]
+

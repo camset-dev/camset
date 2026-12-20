@@ -6387,3 +6387,46 @@ const tdCell = document.querySelector('#content tr[data-key="g:fn1"] td.cmp-v');
     assert got["hasBrowser"] and got["expCountAfterCat"] == 6, got
     assert got["matchAfterSearch"] == ["ExpOpt 8"] and got["setVal"] == 8, got
 
+
+@needs_node
+def test_web_sidebar_grid_and_table_resizing(tmp_path):
+    """Web editor CSS keeps .egrid th unclipped and lets .sized tables ignore min/max clamps; #side-split and
+    #grid-head update CSS custom properties and reset cleanly without inserting non-.row children into .grid."""
+    page = PAGE.read_text(encoding="utf-8")
+    assert "table.egrid th { position: relative; overflow: visible; }" in page
+    assert "table.egrid.sized :is(th, td):not(.cmp-gap) { min-width: 0; max-width: none; }" in page
+    assert "table.egrid.sized tbody td:first-child:not([colspan]) { min-width: 0; max-width: none; }" in page
+    assert "table.egrid.sized .cmp-v > span { max-width: none; }" in page
+    assert "#app.cmp-records #side { display: none; }" in page
+    assert "#app.compare #side" not in page
+    got = run(tmp_path, """
+const app = $("app"), side = $("side"), sideSplit = $("side-split"), head = $("grid-head");
+app.append(side, sideSplit, head);
+const gName = el("span", { class: "colgrip", "data-gcol": "name" });
+const gCtl = el("span", { class: "colgrip", "data-gcol": "ctl" });
+head.append(el("span", { class: "colh" }, "Setting", gName), el("span", { class: "colh" }, "Value", gCtl));
+sideSplit.dispatchEvent({ type: "keydown", key: "ArrowRight", preventDefault() {} });
+const sideAfter = app.style.getPropertyValue("--side-w");
+sideSplit.dispatchEvent({ type: "dblclick" });
+const sideReset = app.style.getPropertyValue("--side-w");
+gName.dispatchEvent({ type: "keydown", key: "ArrowRight", bubbles: true, preventDefault() {}, stopPropagation() {} });
+gCtl.dispatchEvent({ type: "keydown", key: "ArrowLeft", bubbles: true, preventDefault() {}, stopPropagation() {} });
+const gridAfter = [app.style.getPropertyValue("--grid-name-w"), app.style.getPropertyValue("--grid-ctl-w")];
+gName.dispatchEvent({ type: "dblclick", bubbles: true });
+gCtl.dispatchEvent({ type: "dblclick", bubbles: true });
+const gridReset = [app.style.getPropertyValue("--grid-name-w"), app.style.getPropertyValue("--grid-ctl-w")];
+const t = el("table", { class: "egrid cmp" },
+  el("thead", {}, el("tr", {}, el("th", { class: "cmp-name" }, "Setting"), el("th", { class: "cmp-col" }, "A"))),
+  el("tbody", {}, el("tr", {}, el("td", { class: "cmp-name" }, "ISO"), el("td", { class: "cmp-v" }, "100"))));
+wireTableGrips(t, "test_sized", [200, 180]);
+console.log(JSON.stringify({
+  sideAfter, sideReset, gridAfter, gridReset,
+  tableSized: t.classList.contains("sized"),
+  gridHeadInsideContent: $("content").contains(head),
+}));
+""")
+    assert got["sideAfter"] == "206px" and got["sideReset"] == ""
+    assert got["gridAfter"] == ["236px", "204px"] and got["gridReset"] == ["", ""]
+    assert got["tableSized"] is True and got["gridHeadInsideContent"] is False
+
+

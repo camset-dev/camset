@@ -81,7 +81,7 @@ class Element {
     this.parentNode = null;
     this.attributes = new Map();
     this.listeners = {};
-    this.style = { setProperty(p, v) { this[p] = v; }, removeProperty(p) { delete this[p]; } };
+    this.style = { setProperty(p, v) { this[p] = String(v); }, getPropertyValue(p) { return this[p] ?? ""; }, removeProperty(p) { delete this[p]; } };
     this.classList = new ClassList(this);
     this.dataset = new Proxy({}, {
       get: (_, k) => (typeof k === "string" ? this.getAttribute("data-" + k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())) ?? undefined : undefined),

@@ -188,8 +188,8 @@ select option { background: var(--panel); color: var(--text); }
 .dot.up { background: var(--ok); } .dot.down { background: var(--bad); }
 
 /* the window: top panel, Menu column, page, status bar; on a wide screen the column and the page scroll on their own */
-#app { display: grid; grid-template-columns: 13.6rem minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; height: 100vh; height: 100dvh; }
-#app.nofile #side { display: none; }
+#app { display: grid; grid-template-columns: var(--side-w, 13.6rem) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; height: 100vh; height: 100dvh; }
+#app.nofile #side, #app.nofile #side-split { display: none; }
 #app.nofile #central { grid-column: 1 / -1; }
 #top { grid-column: 1 / -1; border-bottom: 1px solid var(--sep); padding: 4px 8px; }
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 2px 0; }
@@ -235,7 +235,9 @@ select option { background: var(--panel); color: var(--text); }
 .edit-file-pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 4px; background: var(--boxed); border: 1px solid var(--sel-fg); }
 #memnote { padding: 2px 0; }
 #file strong { white-space: nowrap; }
-#side { border-right: 1px solid var(--sep); overflow: auto; padding: 8px; }
+#side { grid-column: 1; grid-row: 2; border-right: 1px solid var(--sep); overflow: auto; padding: 8px; }
+#side-split { grid-column: 1; grid-row: 2; justify-self: end; align-self: stretch; width: 9px; margin-right: -5px; cursor: col-resize; z-index: 3; touch-action: none; user-select: none; }
+#side-split:hover, #side-split.drag, #side-split:focus-visible { background: linear-gradient(var(--sel-fg), var(--sel-fg)) center / 2px 100% no-repeat; outline: 0; }
 #side .menu-title { margin-bottom: 6px; }
 /* the camera's menus to pick one of, heading the Menu column: its words, then a button per menu */
 #side .menus { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--sep); }
@@ -246,7 +248,7 @@ select option { background: var(--panel); color: var(--text); }
 .mi button { white-space: pre-wrap; }
 .mi button .badge { margin-left: 6px; }
 #side .foot { margin-top: 2px; }
-#central { overflow: auto; padding: 8px; min-width: 0; }
+#central { grid-column: 2; grid-row: 2; overflow: auto; padding: 8px; min-width: 0; }
 #statusbar { grid-column: 1 / -1; border-top: 1px solid var(--sep); padding: 4px 8px; display: flex; gap: 8px; align-items: center; white-space: nowrap; overflow: hidden; background: var(--panel); }
 #statusbar #status { overflow: hidden; text-overflow: ellipsis; }
 #statusbar #status.tone-ok { color: var(--ok); }
@@ -281,11 +283,18 @@ select option { background: var(--panel); color: var(--text); }
 .tile:focus-within { outline: 1px solid var(--sel-fg); outline-offset: 1px; }
 .sub { margin: 8px 0 4px; }
 /* the rows: egui's striped Grid, the name at the left and the control in a fixed column */
-.grid { display: grid; grid-template-columns: fit-content(22rem) 15.7rem minmax(0, 1fr); column-gap: 18px; }
+.grid { display: grid; grid-template-columns: var(--grid-name-w, fit-content(22rem)) var(--grid-ctl-w, 15.7rem) minmax(0, 1fr); column-gap: 18px; }
+.grid-head { display: grid; grid-template-columns: var(--gh-name-w, var(--grid-name-w, 16rem)) var(--gh-ctl-w, var(--grid-ctl-w, 15.7rem)) minmax(0, 1fr); column-gap: 18px; padding: 2px 2px 4px var(--gh-pad, 0px); margin: 0 0 4px; border-bottom: 1px solid var(--sep); font-size: 0.786rem; color: var(--weak); position: sticky; top: -8px; z-index: 2; background: var(--panel); }
+.grid-head[hidden] { display: none; }
+.grid-head .colh { position: relative; overflow: visible; white-space: nowrap; min-width: 0; }
+.grid-head .colgrip { position: absolute; top: 0; right: -14px; width: 10px; height: 100%; cursor: col-resize; z-index: 2; user-select: none; touch-action: none; background: linear-gradient(var(--sep), var(--sep)) center / 1px 65% no-repeat; }
+.grid-head .colgrip:hover, .grid-head .colgrip.drag, .grid-head .colgrip:focus-visible { background: linear-gradient(var(--sel-fg), var(--sel-fg)) center / 2px 100% no-repeat; outline: 0; }
+.grid > .row > .ctl > :is(.combo:not(.narrow), .drag, .range-gauge, .textset) { width: var(--grid-ctl-w, 15.7rem); max-width: 100%; }
+.grid > .row > .ctl > .combo.sub { width: calc(var(--grid-ctl-w, 15.7rem) - 1rem); max-width: calc(100% - 1rem); }
 .row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; padding: 2px 2px; min-height: 28px; }
 .grid > .row:nth-child(even) { background: var(--stripe); }
 @supports not (grid-template-columns: subgrid) {
-  .row { grid-template-columns: minmax(8rem, 22rem) 15.7rem minmax(0, 1fr); column-gap: 18px; }
+  .row { grid-template-columns: var(--grid-name-w, minmax(8rem, 22rem)) var(--grid-ctl-w, 15.7rem) minmax(0, 1fr); column-gap: 18px; }
 }
 .row .name { overflow-wrap: anywhere; }
 .row .ctl { min-width: 0; }
@@ -336,13 +345,14 @@ table.egrid { border-collapse: collapse; }
 .egrid td.now { color: var(--edit); }
 .scrollx { overflow-x: auto; }
 /* column resize grips: a handle at each header cell's right edge, dragged to resize the column */
-.egrid th { position: relative; }
+.egrid th { position: relative; overflow: visible; }
 .egrid .colgrip {
-  position: absolute; top: 0; right: -4px; width: 8px; height: 100%;
+  position: absolute; top: 0; right: -5px; width: 10px; height: 100%;
   cursor: col-resize; z-index: 2; user-select: none; touch-action: none;
+  background: linear-gradient(var(--sep), var(--sep)) center / 1px 58% no-repeat;
 }
 .egrid .colgrip:hover, .egrid .colgrip.drag {
-  background: linear-gradient(var(--sep), var(--sep)) center / 2px 100% no-repeat;
+  background: linear-gradient(var(--sel-fg), var(--sel-fg)) center / 2px 100% no-repeat;
 }
 .egrid .colgrip:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 2px; }
 /* the wide tables (Compare, Memories, Picture Profiles and Creative Looks) keep the setting's name in view while
@@ -361,6 +371,7 @@ table.egrid { border-collapse: collapse; }
 #app.compare #central { padding-right: 30px; }
 /* Compare's record map: no Menu column, as in the window */
 #app.cmp-records #side { display: none; }
+#app.cmp-records #side-split { display: none; }
 #app.cmp-records #central { grid-column: 1 / -1; }
 #app.compare #bar1 > :not(#mode, #b-undo, #b-redo, #b-more, .right, .vsep) { display: none; }
 #app.compare #bar1 > .vsep:not(#mode + .vsep) { display: none; }
@@ -709,6 +720,10 @@ td.mm-do button + button { margin-left: 4px; }
 .mm-pick-list button.mm-pick:not(:disabled):hover { background: var(--h-bg); color: var(--h-fg); }
 /* the camera cards: the tables of found and known cameras, their cells truncating smoothly when narrowed */
 .conn-table td, .conn-table th { vertical-align: middle; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+table.egrid th { position: relative; overflow: visible; }
+table.egrid.sized :is(th, td):not(.cmp-gap) { min-width: 0; max-width: none; }
+table.egrid.sized tbody td:first-child:not([colspan]) { min-width: 0; max-width: none; }
+table.egrid.sized .cmp-v > span { max-width: none; }
 .conn-table td > span, .conn-table td > div.small { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
 .conn-table td > div.small { display: block; }
 .conn-name { width: 100%; min-width: 4rem; max-width: 100%; }
@@ -730,10 +745,11 @@ td.mm-do button + button { margin-left: 4px; }
 
 /* a tablet held upright: a narrower Menu column, three tiles a row */
 @media (max-width: 899px) {
-  #app { grid-template-columns: 12.5rem minmax(0, 1fr); }
+  #app { grid-template-columns: var(--side-w, 12.5rem) minmax(0, 1fr); }
   .tiles { grid-template-columns: repeat(3, minmax(0, 12.15rem)); }
-  .grid { grid-template-columns: fit-content(14rem) 13rem minmax(0, 1fr); column-gap: 12px; }
+  .grid { grid-template-columns: var(--grid-name-w, fit-content(14rem)) var(--grid-ctl-w, 13rem) minmax(0, 1fr); column-gap: 12px; }
   .combo, .drag, .textset { width: 13rem; }
+  .grid > .row > .ctl > :is(.combo:not(.narrow), .drag, .range-gauge, .textset) { width: var(--grid-ctl-w, 13rem); }
 }
 /* a phone: the page scrolls as one, the Menu folds into a strip, rows stack the name over the control */
 @media (max-width: 699px) {
@@ -786,6 +802,9 @@ td.mm-do button + button { margin-left: 4px; }
   .grid { display: block; }
   details.grp > .grid { padding-left: 8px; }
   .row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 6px 2px; }
+  #side-split, #grid-head { display: none !important; }
+  .grid > .row > .ctl > :is(.combo:not(.narrow), .drag, .range-gauge, .textset) { width: 100%; }
+  .grid > .row > .ctl > .combo.sub { width: calc(100% - 1rem); }
   .combo, .drag, .textset { width: 100%; }
   .welcome { padding: 16px 0 0; }
   #windows { top: 8px; padding: 0 8px; }
@@ -968,8 +987,10 @@ button.brk-cell { min-width: 24px; padding: 1px 6px; justify-content: center; }
     <div id="memnote" class="small italic" hidden></div>
   </header>
   <nav id="side" aria-label="Menu"></nav>
+  <div id="side-split" class="side-split" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Resize Menu column" title="Drag, or ← →, to resize Menu column; double-click to reset"></div>
   <main id="central">
     <div id="job" class="frame" hidden></div>
+    <div id="grid-head" class="grid-head" role="presentation" hidden><span class="colh">Setting<span class="colgrip" role="separator" aria-orientation="vertical" tabindex="0" data-gcol="name" aria-label="Resize Setting column" title="Drag, or ← →, to resize Setting column; double-click to reset"></span></span><span class="colh">Value<span class="colgrip" role="separator" aria-orientation="vertical" tabindex="0" data-gcol="ctl" aria-label="Resize Value column" title="Drag, or ← →, to resize Value column; double-click to reset"></span></span><span>Details</span></div>
     <div id="content"></div>
   </main>
   <footer id="statusbar" title="Tap for the whole message"><span id="foot-file"></span><span id="edits" aria-live="polite">No edits</span><span class="vsep"></span><button id="foot-link" class="foot-link" type="button" hidden></button><span id="foot-link-sep" class="vsep" hidden></span><span id="status" role="status" aria-live="polite"></span><button id="foot-version" class="sel weak"></button></footer>

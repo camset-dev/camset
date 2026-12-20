@@ -65,8 +65,9 @@ header.top h1 { font-size: 1.15rem; font-weight: 500; margin: 0; color: var(--st
 .tabstrip { display: none; gap: 6px; align-items: center; overflow-x: auto; padding: 4px 8px; border-bottom: 1px solid var(--rule); }
 .striptabs { display: flex; gap: 2px; min-width: 0; }
 
-.cols { display: grid; grid-template-columns: 200px 270px minmax(340px, 1fr) minmax(380px, 1.15fr); height: calc(100vh - var(--top)); }
+.cols { display: grid; grid-template-columns: var(--mw1, 200px) 7px var(--mw2, 270px) 7px var(--mw3, minmax(300px, 1fr)) 7px minmax(220px, 1.15fr); height: calc(100vh - var(--top)); }
 .col { overflow: auto; min-width: 0; padding: 10px 10px 40px; border-right: 1px solid var(--rule); }
+.cols .col { border-right: 0; }
 .col:last-child { border-right: 0; }
 .col h2 { font-size: 1.05rem; font-weight: 500; margin: 0 0 8px; padding: 0 4px 6px; border-bottom: 1px solid var(--rule); color: var(--strong); display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
 .back { display: none; }
@@ -90,7 +91,11 @@ header.top h1 { font-size: 1.15rem; font-weight: 500; margin: 0; color: var(--st
 .sep { margin: 12px 4px 4px; padding-top: 8px; border-top: 1px solid var(--rule); font-size: .78rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 
 /* column 3: every row of the group and its value, the camera's submenus indented */
+.items-head { font-size: .75rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; border-bottom: 1px solid var(--rule); margin-bottom: 3px; position: sticky; top: -10px; z-index: 1; background: var(--bg); }
+.items-head[hidden] { display: none; }
+.items-head > span { position: relative; overflow: visible; padding: 2px 6px 4px; min-width: 0; white-space: nowrap; text-overflow: ellipsis; }
 .items { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) auto; }
+.items-head, #ilist.items:not(.main-tiles) { display: grid; grid-template-columns: var(--ic1, minmax(0, 1.25fr)) minmax(0, 1fr) minmax(var(--mkw, 22px), auto); }
 .item { display: contents; cursor: pointer; }
 .item > * { padding: 3px 6px; min-height: 27px; display: flex; align-items: center; gap: 6px; }
 .item > :first-child { border-radius: 3px 0 0 3px; } .item > :last-child { border-radius: 0 3px 3px 0; }
@@ -100,6 +105,7 @@ header.top h1 { font-size: 1.15rem; font-weight: 500; margin: 0; color: var(--st
 .item .mk { font: .74rem var(--mono); color: var(--muted); white-space: nowrap; justify-content: flex-end; }
 /* comparing: a second value column, the rows that differ in magenta */
 .items.cmp { grid-template-columns: minmax(0, 1.15fr) minmax(0, .9fr) minmax(0, .9fr) auto; }
+.items-head.cmp, #ilist.items.cmp:not(.main-tiles) { grid-template-columns: var(--ic1, minmax(0, 1.15fr)) var(--ic2, minmax(0, .9fr)) minmax(0, .9fr) minmax(var(--mkw, 22px), auto); }
 .item .cv { overflow-wrap: anywhere; color: var(--muted); }
 .item.dif .cv, .item.dif .vl { color: #f07ae6; }
 .item[aria-current="true"] .cv, .item.dif[aria-current="true"] .vl { color: inherit; }
@@ -299,11 +305,12 @@ body.layout .laytools { display: inline-flex; }
 .tt .head:hover { background: var(--bg); }
 /* a column's grip, on the right edge of its heading: the tree's head row's spans and every table's th cells host one
    (a grip sits half over the boundary it drags, so its host cell shows past itself and is never the table's last) */
-.colh, .tt .head > span { position: relative; overflow: visible; }
-.colgrip { position: absolute; top: -2px; right: -7px; width: 9px; height: calc(100% + 4px); cursor: col-resize; z-index: 2; touch-action: none; }
+.colh { position: relative; overflow: visible; }
+.colgrip { position: absolute; top: -2px; right: -5px; width: 10px; height: calc(100% + 4px); cursor: col-resize; z-index: 2; touch-action: none; background: linear-gradient(var(--rule), var(--rule)) center / 1px 58% no-repeat; }
 .colgrip:hover, .colgrip.drag, .colgrip:focus-visible { background: linear-gradient(var(--sel), var(--sel)) center / 2px 100% no-repeat; }
 .colgrip:focus-visible { outline: 0; }
 .tt .row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.tt .row.head > span { position: relative; overflow: visible; }
 .tt .m { font: .78rem var(--mono); }
 .tt .n { text-align: right; }
 .tt .tw { display: inline-block; width: 14px; color: var(--muted); }
@@ -387,16 +394,19 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
 /* large (1100-1439): the tabs move to a strip on top */
 @media (max-width: 1439px) {
   .tabstrip { display: flex; }
-  #menu { display: none; }
-  .cols { grid-template-columns: 250px minmax(300px, 1fr) minmax(340px, 1.1fr); }
+  #menu, .csplit[data-mcol="1"] { display: none; }
+  .cols { grid-template-columns: var(--mw2, 250px) 7px var(--mw3, minmax(240px, 1fr)) 7px minmax(220px, 1.1fr); }
   .tabstrip .sel { width: auto; white-space: nowrap; }
 }
 /* expanded (760-1099): groups above the rows, the chosen row beside them */
 @media (max-width: 1099px) {
-  .cols { grid-template-columns: minmax(300px, 1fr) minmax(320px, 1.1fr); grid-template-rows: auto minmax(0, 1fr); }
-  #groups { grid-row: 1; grid-column: 1; max-height: 32vh; border-bottom: 1px solid var(--rule); }
-  #items { grid-row: 2; grid-column: 1; }
-  #detail { grid-row: 1 / 3; grid-column: 2; }
+  .cols { grid-template-columns: var(--mw3, minmax(240px, 1fr)) 7px minmax(220px, 1.1fr); grid-template-rows: var(--mgh, minmax(120px, 32vh)) 7px minmax(0, 1fr); }
+  #groups { grid-row: 1; grid-column: 1; max-height: none; border-bottom: 0; }
+  .csplit[data-mcol="2"] { grid-row: 2; grid-column: 1; cursor: row-resize; background: linear-gradient(var(--rule), var(--rule)) center / 100% 1px no-repeat; }
+  .csplit[data-mcol="2"]:hover, .csplit[data-mcol="2"]:focus-visible, .csplit[data-mcol="2"].drag { background: linear-gradient(var(--sel), var(--sel)) center / 100% 3px no-repeat; }
+  #items { grid-row: 3; grid-column: 1; }
+  .csplit[data-mcol="3"] { grid-row: 1 / 4; grid-column: 2; }
+  #detail { grid-row: 1 / 4; grid-column: 3; }
 }
 /* stacked: the byte map above the chosen bytes, both beside the structure; the divider between them drags up and down */
 .lay.stacked { grid-template-columns: var(--lw1, 600px) 7px minmax(0, 1fr); grid-template-rows: var(--mh, 52%) 7px minmax(0, 1fr) auto; }
@@ -410,11 +420,14 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
 .arrange button { font-size: .78rem; padding: 2px 8px; min-height: 26px; }
 @media (max-width: 1439px) { .lay { grid-template-columns: var(--lw1, 440px) 7px minmax(220px, 1fr) 7px var(--lw3, 340px); }
   .lay.stacked { grid-template-columns: var(--lw1, 540px) 7px minmax(0, 1fr); } }
-@media (max-width: 1099px) { .lay { display: block; height: auto; } .lay .col { border: 0; overflow: visible; } .split, .arrange { display: none; }
+@media (max-width: 1099px) { .lay { grid-template-columns: var(--lw1, 320px) 7px minmax(200px, 1fr) 7px var(--lw3, 270px); }
+  .lay.stacked { grid-template-columns: var(--lw1, 400px) 7px minmax(0, 1fr); } }
+@media (max-width: 859px) { .lay { display: block; height: auto; } .lay .col { border: 0; overflow: visible; } .lay .split, .arrange { display: none; }
   #lcenter { display: block; } .hexwrap { height: 60vh; } .lay-detail { max-height: none; } }
 /* compact and medium (under 760): one pane at a time */
 @media (max-width: 759px) {
   .cols { display: block; height: auto; }
+  .cols .csplit { display: none; }
   .col { border: 0; overflow: visible; max-height: none !important; }
   .cols[data-show="groups"] #items, .cols[data-show="groups"] #detail,
   .cols[data-show="items"] #groups, .cols[data-show="items"] #detail,
@@ -451,8 +464,11 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
 <nav class="tabstrip" id="tabstrip" aria-label="Tabs"><span class="modes strip-menus" role="group" aria-label="Camera menu" hidden></span><span class="striptabs"></span></nav>
 <div class="cols" id="cols" data-show="items">
   <section class="col" id="menu" aria-label="Menu"><div class="menus" id="menus" role="group" aria-label="Camera menu" hidden></div><h2 id="mtitle">Menu</h2><p class="mnote" id="mnote" hidden></p><ul class="list" id="tabs"></ul></section>
+  <div class="split csplit" data-mcol="1" role="separator" aria-orientation="vertical" tabindex="0" title="Drag, or ← →, to resize; double-click to reset" aria-label="Resize the menu column"></div>
   <section class="col" id="groups" aria-label="Groups"><h2 id="gtitle"></h2><ul class="list" id="glist"></ul></section>
-  <section class="col" id="items" aria-label="Rows"><h2><button class="back" id="back-groups">← Groups</button><span id="ititle"></span><button class="button foldall" id="expand-all" hidden></button><span class="key" id="icount"></span></h2><div class="items" id="ilist"></div></section>
+  <div class="split csplit" data-mcol="2" role="separator" aria-orientation="vertical" tabindex="0" title="Drag, or ← →, to resize; double-click to reset" aria-label="Resize the groups column"></div>
+  <section class="col" id="items" aria-label="Rows"><h2><button class="back" id="back-groups">← Groups</button><span id="ititle"></span><button class="button foldall" id="expand-all" hidden></button><span class="key" id="icount"></span></h2><div class="items-head" id="ihead" role="presentation" hidden></div><div class="items" id="ilist"></div></section>
+  <div class="split csplit" data-mcol="3" role="separator" aria-orientation="vertical" tabindex="0" title="Drag, or ← →, to resize; double-click to reset" aria-label="Resize the rows column"></div>
   <section class="col" id="detail" aria-label="The chosen row"><h2><button class="back" id="back-items">← Rows</button><span></span></h2><div id="dbody"></div></section>
 </div>
 <div class="lay" id="lay" hidden>
@@ -1101,9 +1117,9 @@ function fileLabel(name, fileObj = null) {
   // date, no pictures
   if (DATA.public) {
     const sample = !!(DATA.file && DATA.file.b64);
-    $("file").replaceChildren(el("b", {}, DATA.foreign ? (DATA.model ? `${DATA.model} (no definition)` : "A camera with no definition") : DATA.model || ""),
+    $("file").replaceChildren(...[el("b", {}, DATA.foreign ? (DATA.model ? `${DATA.model} (no definition)` : "A camera with no definition") : DATA.model || ""),
       !DATA.foreign && DATA.draft ? el("span", { class: "draftbadge", title: "Extracted from camera firmware; not yet proved on a physical camera" }, "Draft") : null,
-      sample ? ` · showing a sample, not your camera${vsTag}` : name ? ` · values from ${name}${vsTag}` : " · no file open", helpSource());
+      sample ? ` · showing a sample, not your camera${vsTag}` : name ? ` · values from ${name}${vsTag}` : " · no file open", helpSource()].filter(Boolean));
     $("file").title = sample ? "The definition's sample: a file one camera of this model wrote right after Initialize, its personal text removed. Initialize does not reset every record, so some values are what that camera held then, not factory values. Open your own file to see yours." : "";
     return;
   }
@@ -1458,6 +1474,32 @@ function draw() {
   const cmpOn = comparing(), mainTiles = !!(group && group.kind === "main");
   $("ilist").classList.toggle("main-tiles", mainTiles);
   $("ilist").classList.toggle("cmp", cmpOn && !mainTiles);
+  const hasItemRows = !mainTiles && lines.some((x) => x.id);
+  const hasPics = lines.some((x) => x.rs && x.rs.some((r) => r.pics > 0));
+  $("items").style.setProperty("--mkw", hasPics ? "56px" : "22px");
+  const ih = $("ihead"), ihMode = !hasItemRows ? "" : cmpOn ? "cmp" : "std";
+  if (ih) {
+    ih.hidden = !hasItemRows;
+    ih.classList.toggle("cmp", cmpOn && !mainTiles);
+    if (ih.dataset.mode !== ihMode) {
+      ih.dataset.mode = ihMode;
+      if (!ihMode) ih.replaceChildren();
+      else if (ihMode === "cmp") {
+        ih.replaceChildren(
+          el("span", { class: "colh" }, "Setting", colGrip(1, "Setting")),
+          el("span", { class: "colh" }, "Value", colGrip(2, "Value")),
+          el("span", {}, "Compared"),
+          el("span", { class: "mk" })
+        );
+      } else {
+        ih.replaceChildren(
+          el("span", { class: "colh" }, "Setting", colGrip(1, "Setting")),
+          el("span", {}, "Value"),
+          el("span", { class: "mk" })
+        );
+      }
+    }
+  }
   const recs = lines.flatMap((x) => x.rec ? [x.rec] : []);
   const tiles = mainTiles ? lines.filter((x) => x.id) : null;
   const cmpHead = !cmpOn || (group && group.spec && !tiles) ? null : el("div", { class: "ihead" }, `${setName(CMP.show)} → ${cmpName()} · `
@@ -2717,11 +2759,16 @@ function redrawMaps() {
 // the three columns' widths: drag a divider, or focus it and press ← →; double-click puts it back
 const WIDTHS = "camset-viewer-layout-widths";
 function setWidth(n, px) {
-  // the middle keeps 240 px; past that, the other side column gives way down to 180 px
-  const lay = $("lay"), o = n === 1 ? 3 : 1, other = (n === 1 ? $("lhex") : $("ltree")).getBoundingClientRect().width;
-  const room = lay.clientWidth - 14 - 240, w = Math.round(Math.max(180, Math.min(px, room - 180)));
+  // narrow viewports (860-1099, e.g. embedded beside a sidebar) let side panes go down to 140 px and middle to 200 px
+  const lay = $("lay"), o = n === 1 ? 3 : 1;
+  const cw = lay.clientWidth || window.innerWidth || 1280;
+  const narrow = cw < 1100, minSide = narrow ? 140 : 180, minMid = narrow ? 200 : 240;
+  const otherEl = n === 1 ? $("lhex") : $("ltree");
+  const other = otherEl.getBoundingClientRect().width || parseFloat(lay.style.getPropertyValue(`--lw${o}`)) || (narrow ? 270 : 360);
+  const room = Math.max(minSide * 2, cw - 14 - minMid);
+  const w = Math.round(Math.max(minSide, Math.min(px, room - minSide)));
   lay.style.setProperty(`--lw${n}`, `${w}px`);
-  if (w + other > room) lay.style.setProperty(`--lw${o}`, `${Math.round(Math.max(180, room - w))}px`);
+  if (w + other > room) lay.style.setProperty(`--lw${o}`, `${Math.round(Math.max(minSide, room - w))}px`);
 }
 // stacked, the map's height (the bytes take the rest)
 function setHeight(px) {
@@ -2735,10 +2782,10 @@ function keepWidths() {
 { const w = storedJson(WIDTHS); for (const [n, v] of [[1, "--lw1"], [3, "--lw3"], ["mh", "--mh"]]) if (typeof w[n] === "string" && w[n]) $("lay").style.setProperty(v, w[n]); }
 const stacked = () => $("lay").classList.contains("stacked");
 for (const sp of document.querySelectorAll("#lay .split")) {
-  const n = +sp.dataset.col, width = () => (n === 1 ? $("ltree") : $("lhex")).getBoundingClientRect().width;
+  const n = +sp.dataset.col, width = () => (n === 1 ? $("ltree") : $("lhex")).getBoundingClientRect().width || parseFloat($("lay").style.getPropertyValue(`--lw${n}`)) || 360;
   const rows = () => n === 3 && stacked();
   sp.addEventListener("pointerdown", (e) => {
-    e.preventDefault(); sp.setPointerCapture(e.pointerId); sp.classList.add("drag");
+    e.preventDefault(); try { if (sp.setPointerCapture) sp.setPointerCapture(e.pointerId); } catch {} sp.classList.add("drag");
     const x0 = e.clientX, w0 = width(), y0 = e.clientY, h0 = $("lcenter").getBoundingClientRect().height;
     const move = (ev) => { if (rows()) setHeight(h0 + ev.clientY - y0); else setWidth(n, n === 1 ? w0 + ev.clientX - x0 : w0 - (ev.clientX - x0)); redrawMaps(); };
     const up = () => { sp.removeEventListener("pointermove", move); sp.classList.remove("drag"); keepWidths(); redrawMaps(); };
@@ -2753,6 +2800,85 @@ for (const sp of document.querySelectorAll("#lay .split")) {
     keepWidths(); redrawMaps();
   });
   sp.addEventListener("dblclick", () => { $("lay").style.removeProperty(rows() ? "--mh" : `--lw${n}`); keepWidths(); redrawMaps(); });
+}
+// the menu view's pane widths (and stacked groups height on 760-1099px)
+const MCOLS = "camset-viewer-menu-widths";
+const mVar = (n) => (n === 1 ? "--mw1" : n === 2 ? "--mw2" : n === 3 ? "--mw3" : "--mgh");
+const mStacked = () => (window.innerWidth || 1280) < 1100;
+function menuElOf(n) { return n === 1 ? $("menu") : n === 2 ? $("groups") : $("items"); }
+function setMenuSize(n, px) {
+  const cols = $("cols");
+  const cw = cols.clientWidth || window.innerWidth || 1280;
+  if (n === 2 && mStacked()) {
+    const ch = cols.clientHeight || window.innerHeight || 720;
+    const h = Math.round(Math.max(100, Math.min(px, Math.max(120, ch - 7 - 160))));
+    cols.style.setProperty("--mgh", `${h}px`);
+    return;
+  }
+  const hasMenu = cw >= 1440, hasGroupsSide = cw >= 1100;
+  const divs = hasMenu ? 21 : hasGroupsSide ? 14 : 7;
+  const minD = 200;
+  const curW = (k, d) => menuElOf(k).getBoundingClientRect().width || parseFloat(cols.style.getPropertyValue(mVar(k))) || d;
+  if (n === 1) {
+    const room = cw - divs - (hasGroupsSide ? Math.max(160, curW(2, 270)) : 0) - 240 - minD;
+    cols.style.setProperty("--mw1", `${Math.round(Math.max(140, Math.min(px, Math.max(140, room))))}px`);
+  } else if (n === 2) {
+    const room = cw - divs - (hasMenu ? curW(1, 200) : 0) - 240 - minD;
+    cols.style.setProperty("--mw2", `${Math.round(Math.max(160, Math.min(px, Math.max(160, room))))}px`);
+  } else {
+    const left = (hasMenu ? curW(1, 200) : 0) + (hasGroupsSide ? curW(2, 270) : 0);
+    const room = cw - divs - left - minD;
+    cols.style.setProperty("--mw3", `${Math.round(Math.max(220, Math.min(px, Math.max(220, room))))}px`);
+  }
+}
+function keepMenuWidths() {
+  const cols = $("cols");
+  store.set(MCOLS, JSON.stringify({ 1: cols.style.getPropertyValue("--mw1"), 2: cols.style.getPropertyValue("--mw2"), 3: cols.style.getPropertyValue("--mw3"), gh: cols.style.getPropertyValue("--mgh") }));
+}
+function syncMenuSplits() {
+  const sp2 = document.querySelector('#cols .csplit[data-mcol="2"]');
+  const st = mStacked();
+  if (sp2) {
+    sp2.setAttribute("aria-orientation", st ? "horizontal" : "vertical");
+    sp2.setAttribute("aria-label", st ? "Resize the groups height" : "Resize the groups column");
+    sp2.title = st ? "Drag, or ↑ ↓, to resize; double-click to reset" : "Drag, or ← →, to resize; double-click to reset";
+  }
+  const cols = $("cols");
+  if (cols && !cols.hidden && cols.clientWidth > 0) {
+    for (const [n, prop] of [[1, "--mw1"], [2, "--mw2"], [3, "--mw3"]]) {
+      const cur = parseFloat(cols.style.getPropertyValue(prop));
+      if (Number.isFinite(cur) && cur > 0 && !(n === 2 && st) && !(n === 1 && (window.innerWidth || 1280) < 1440)) setMenuSize(n, cur);
+    }
+    if (st) {
+      const gh = parseFloat(cols.style.getPropertyValue("--mgh"));
+      if (Number.isFinite(gh) && gh > 0) setMenuSize(2, gh);
+    }
+  }
+}
+{ const w = storedJson(MCOLS); for (const [k, v] of [[1, "--mw1"], [2, "--mw2"], [3, "--mw3"], ["gh", "--mgh"]]) if (typeof w[k] === "string" && w[k] && /^\d+(\.\d+)?(px|em|rem|%|vh)$/.test(w[k])) $("cols").style.setProperty(v, w[k]); }
+syncMenuSplits();
+for (const sp of document.querySelectorAll("#cols .csplit")) {
+  const n = +sp.dataset.mcol;
+  const rows = () => n === 2 && mStacked();
+  const size = () => rows()
+    ? ($("groups").getBoundingClientRect().height || parseFloat($("cols").style.getPropertyValue("--mgh")) || 220)
+    : (menuElOf(n).getBoundingClientRect().width || parseFloat($("cols").style.getPropertyValue(mVar(n))) || (n === 1 ? 200 : n === 2 ? 270 : 340));
+  sp.addEventListener("pointerdown", (e) => {
+    e.preventDefault(); try { if (sp.setPointerCapture) sp.setPointerCapture(e.pointerId); } catch {} sp.classList.add("drag");
+    const x0 = e.clientX, y0 = e.clientY, s0 = size();
+    const move = (ev) => { setMenuSize(n, rows() ? s0 + ev.clientY - y0 : s0 + ev.clientX - x0); };
+    const up = () => { sp.removeEventListener("pointermove", move); sp.classList.remove("drag"); keepMenuWidths(); };
+    sp.addEventListener("pointermove", move);
+    sp.addEventListener("pointerup", up, { once: true }); sp.addEventListener("pointercancel", up, { once: true });
+  });
+  sp.addEventListener("keydown", (e) => {
+    const d = (rows() ? { ArrowUp: -24, ArrowDown: 24 } : { ArrowLeft: -24, ArrowRight: 24 })[e.key];
+    if (!d) return;
+    e.preventDefault();
+    setMenuSize(n, size() + d);
+    keepMenuWidths();
+  });
+  sp.addEventListener("dblclick", () => { $("cols").style.removeProperty(rows() ? "--mgh" : mVar(n)); keepMenuWidths(); });
 }
 // side by side or stacked (kept in this browser when it can be)
 const ARRANGE = "camset-viewer-stacked";
@@ -2857,6 +2983,7 @@ $("tree").addEventListener("keydown", (e) => {
 const COLMIN = 36, COLMAX = 900, COLSTEP = 16;
 const TCOLS = "camset-viewer-tree-columns";       // the structure
 const RAILCOLS = "camset-viewer-rail-columns";     // a two-pane screen's rail
+const ITEMCOLS = "camset-viewer-item-columns";     // the menu view's rows table (Setting | Value | Compared)
 const ICOLS = "camset-viewer-items-columns";      // the inspector's list of a file's or a section's items
 const HCOLS = "camset-viewer-head-columns";       // a record's own header fields
 const ECOLS = "camset-viewer-element-columns";    // a record's elements
@@ -2869,24 +2996,25 @@ function colGrip(i, name, nth) {
     "aria-valuemin": String(COLMIN), "aria-valuemax": String(COLMAX),
     title: "Drag to resize the column, or press ← →; a double-click fits it to its longest text" });
 }
-function resizableColumns(host, key, n, cellSel) {
+function resizableColumns(host, key, n, cellSel, varPrefix = "--tc") {
   const kept = {};
   const set = (i, px) => {
     const w = Math.max(COLMIN, Math.min(COLMAX, Math.round(px)));
-    host.style.setProperty(`--tc${i}`, `${w}px`);
+    host.style.setProperty(`${varPrefix}${i}`, `${w}px`);
     kept[i] = `${w}px`;
     host.querySelector(`.colgrip[data-col="${i}"]`)?.setAttribute("aria-valuenow", String(w));
   };
+  const cellW = (g, i) => g.parentElement.getBoundingClientRect().width || parseFloat(host.style.getPropertyValue(`${varPrefix}${i}`)) || 180;
   const keep = () => store.set(key, JSON.stringify(kept));
   for (const [k, v] of Object.entries(storedJson(key))) {
-    if (/^[1-9]\d?$/.test(k) && +k <= n && typeof v === "string" && /^\d+(\.\d+)?(px|em|rem|%)$/.test(v)) { host.style.setProperty(`--tc${k}`, v); kept[k] = v; }
+    if (/^[1-9]\d?$/.test(k) && +k <= n && typeof v === "string" && /^\d+(\.\d+)?(px|em|rem|%)$/.test(v)) { host.style.setProperty(`${varPrefix}${k}`, v); kept[k] = v; }
   }
   host.addEventListener("pointerdown", (e) => {
     const g = e.target.closest(".colgrip");
     if (!g) return;
     e.preventDefault(); e.stopPropagation();
-    const i = +g.dataset.col, cell = g.parentElement, x0 = e.clientX, w0 = cell.getBoundingClientRect().width;
-    g.classList.add("drag"); g.setPointerCapture(e.pointerId); g.focus({ preventScroll: true });
+    const i = +g.dataset.col, x0 = e.clientX, w0 = cellW(g, i);
+    g.classList.add("drag"); try { if (g.setPointerCapture) g.setPointerCapture(e.pointerId); } catch {} g.focus({ preventScroll: true });
     const move = (ev) => set(i, w0 + ev.clientX - x0);
     const up = () => { g.removeEventListener("pointermove", move); g.classList.remove("drag"); keep(); };
     g.addEventListener("pointermove", move);
@@ -2896,15 +3024,32 @@ function resizableColumns(host, key, n, cellSel) {
     const g = e.target.closest(".colgrip");
     if (!g || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
     e.preventDefault(); e.stopPropagation();
-    set(+g.dataset.col, g.parentElement.getBoundingClientRect().width + (e.key === "ArrowRight" ? COLSTEP : -COLSTEP));
+    const i = +g.dataset.col;
+    set(i, cellW(g, i) + (e.key === "ArrowRight" ? COLSTEP : -COLSTEP));
     keep();
   });
   host.addEventListener("dblclick", (e) => {
     const g = e.target.closest(".colgrip");
     if (!g) return;
-    // the widest cell of the column as drawn (its text is cut with an ellipsis, so its scroll width is the whole)
+    const i = +g.dataset.col;
+    if (varPrefix === "--ic" && e.shiftKey) {
+      host.style.removeProperty(`${varPrefix}${i}`);
+      delete kept[i];
+      keep();
+      return;
+    }
+    // the widest cell of the column as drawn (wrapped cells in #items temporarily unwrap for single-line measurement)
     const cells = [...host.querySelectorAll(`${cellSel}:nth-child(${g.dataset.nth || g.dataset.col})`)];
-    set(+g.dataset.col, Math.max(40, ...cells.map((c) => c.scrollWidth + 4)));
+    if (varPrefix === "--ic") {
+      const prev = cells.map((c) => c.style.whiteSpace);
+      for (const c of cells) c.style.whiteSpace = "nowrap";
+      const maxW = Math.max(0, ...cells.map((c) => c.scrollWidth || 0));
+      cells.forEach((c, idx) => { c.style.whiteSpace = prev[idx]; });
+      if (maxW > 0) set(i, Math.max(80, Math.min(520, maxW + 12)));
+      else { host.style.removeProperty(`${varPrefix}${i}`); delete kept[i]; }
+    } else {
+      set(i, Math.max(40, ...cells.map((c) => c.scrollWidth + 4)));
+    }
     keep();
   });
   // the width a focused grip reports is the one the page drew, which is the CSS's until the owner drags
@@ -2917,6 +3062,8 @@ function resizableColumns(host, key, n, cellSel) {
 resizableColumns($("tree"), TCOLS, 6, ".row:not(.head) > span");
 // a two-pane screen's rail drags as the tree's columns do: one width, the same for every screen the page draws
 resizableColumns($("ilist"), RAILCOLS, 1, ".rail .rl");
+// the menu view's Setting | Value | Compared column widths (grips live in #ihead outside #ilist)
+resizableColumns($("items"), ITEMCOLS, 2, "#ilist > .item > span", "--ic");
 // a table whose columns resize from their headings: `cols` is every column as [its heading, the --tc variable it
 // drags, a fixed width for a column that drags nothing], `rows` its rows
 function colTable(cls, key, cols, rows) {
@@ -3929,7 +4076,7 @@ $("m-menu").onclick = () => { setMode("menu"); draw(); };
 $("m-layout").onclick = () => setMode("layout");
 window.addEventListener("resize", redrawMaps);
 
-function fit() { document.documentElement.style.setProperty("--top", ($("top").offsetHeight + ($("lay").hidden ? $("tabstrip").offsetHeight : 0)) + "px"); }
+function fit() { document.documentElement.style.setProperty("--top", ($("top").offsetHeight + ($("lay").hidden ? $("tabstrip").offsetHeight : 0)) + "px"); syncMenuSplits(); }
 window.addEventListener("resize", fit);
 let timer = null;
 $("q").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { state.q = $("q").value; draw(); }, 150); });

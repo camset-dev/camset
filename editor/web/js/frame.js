@@ -91,6 +91,15 @@ function resetPageDisplayDefaults() {
   setFontScale(1.0);
   setPageDensity(1);
   store.remove("drill_split");
+  store.remove("side_w");
+  store.remove("grid_cols");
+  const appEl = $("app");
+  if (appEl && appEl.style) {
+    appEl.style.removeProperty("--side-w");
+    appEl.style.removeProperty("--grid-name-w");
+    appEl.style.removeProperty("--grid-ctl-w");
+  }
+  if (typeof syncGridHead === "function") syncGridHead();
   let tracked = [];
   try {
     const raw = JSON.parse(store.get("cw_keys") || "[]");
@@ -869,6 +878,7 @@ async function drawContent(key, whole = false) {
     // "← Back to Compare" is gone for good once the person goes elsewhere on their own
     if (cmp.from && !cmpFromHere()) cmp.from = null;
     drawSide();
+    syncGridHead();
   } catch (e) {
     if (n !== loading) return;
     if (e instanceof Refused) {
@@ -880,6 +890,178 @@ async function drawContent(key, whole = false) {
     else if (e instanceof Offline) goneAway(e, false);
     else toast(e.message);
   }
+}
+
+// --- resizable Menu sidebar (#side-split) and Edit-mode .grid column header (#grid-head) ---
+
+function clampSideWidth(px) {
+  const maxW = Math.min(460, Math.max(220, (window.innerWidth || 1280) - 280));
+  return Math.round(Math.max(130, Math.min(px, maxW)));
+}
+
+function wireSideSplit() {
+  const sp = $("side-split"), app = $("app"), side = $("side");
+  if (!sp || !app || !side) return;
+  const saved = parseFloat(store.get("side_w"));
+  if (Number.isFinite(saved) && saved >= 130) app.style.setProperty("--side-w", `${clampSideWidth(saved)}px`);
+  const setW = (px) => {
+    const w = clampSideWidth(px);
+    app.style.setProperty("--side-w", `${w}px`);
+    store.set("side_w", String(w));
+    sp.setAttribute("aria-valuenow", String(w));
+  };
+  const curW = () => side.getBoundingClientRect().width || parseFloat(app.style.getPropertyValue("--side-w")) || 190;
+  sp.addEventListener("pointerdown", (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const x0 = e.clientX, w0 = curW();
+    sp.classList.add("drag");
+    try { if (sp.setPointerCapture) sp.setPointerCapture(e.pointerId); } catch {}
+    const onMove = (ev) => {
+      const w = clampSideWidth(w0 + ev.clientX - x0);
+      app.style.setProperty("--side-w", `${w}px`);
+      sp.setAttribute("aria-valuenow", String(w));
+      syncGridHead();
+    };
+    const onUp = () => {
+      sp.removeEventListener("pointermove", onMove);
+      sp.classList.remove("drag");
+      const w = Math.round(curW());
+      store.set("side_w", String(w));
+      syncGridHead();
+    };
+    sp.addEventListener("pointermove", onMove);
+    sp.addEventListener("pointerup", onUp, { once: true });
+    sp.addEventListener("pointercancel", onUp, { once: true });
+  });
+  sp.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    setW(curW() + (e.key === "ArrowRight" ? 16 : -16));
+    syncGridHead();
+  });
+  sp.addEventListener("dblclick", () => {
+    store.remove("side_w");
+    app.style.removeProperty("--side-w");
+    sp.removeAttribute("aria-valuenow");
+    syncGridHead();
+  });
+}
+
+function loadGridCols() {
+  try {
+    const raw = JSON.parse(store.get("grid_cols") || "null");
+    return raw && typeof raw === "object" ? raw : {};
+  } catch { return {}; }
+}
+
+function saveGridCols(cols) {
+  const clean = {};
+  if (Number.isFinite(cols.name) && cols.name > 0) clean.name = Math.round(cols.name);
+  if (Number.isFinite(cols.ctl) && cols.ctl > 0) clean.ctl = Math.round(cols.ctl);
+  if (Object.keys(clean).length) store.set("grid_cols", JSON.stringify(clean));
+  else store.remove("grid_cols");
+}
+
+function clampGridCol(which, px) {
+  return Math.round(which === "name" ? Math.max(100, Math.min(px, 600)) : Math.max(120, Math.min(px, 520)));
+}
+
+function firstVisibleGridRow() {
+  const content = $("content");
+  if (!content) return null;
+  const rows = content.querySelectorAll(".grid > .row");
+  for (const r of rows) {
+    if (r.hidden) continue;
+    if (r.closest && r.closest(".subs")) continue;
+    let vis = true;
+    for (let p = r.parentNode; p && p !== content; p = p.parentNode) {
+      if (p.hidden) { vis = false; break; }
+      if (p.tagName === "DETAILS" && !p.open) { vis = false; break; }
+    }
+    if (vis) return r;
+  }
+  return null;
+}
+
+function syncGridHead() {
+  const head = $("grid-head"), app = $("app");
+  if (!head || !app) return;
+  const show = !!(typeof view !== "undefined" && view.mode === "edit" && (window.innerWidth || 1280) >= 700 && firstVisibleGridRow());
+  head.hidden = !show;
+  if (!show) return;
+  const row = firstVisibleGridRow();
+  const nameCell = row && row.querySelector ? row.querySelector(".name") : null;
+  const hr = head.getBoundingClientRect();
+  const nr = nameCell ? nameCell.getBoundingClientRect() : null;
+  if (nr && nr.width > 0 && hr.width > 0) {
+    const pad = Math.max(0, Math.min(120, Math.round(nr.left - hr.left)));
+    head.style.setProperty("--gh-pad", `${pad}px`);
+    if (!app.style.getPropertyValue("--grid-name-w")) head.style.setProperty("--gh-name-w", `${Math.round(nr.width)}px`);
+    else head.style.removeProperty("--gh-name-w");
+  } else {
+    head.style.removeProperty("--gh-pad");
+    head.style.removeProperty("--gh-name-w");
+  }
+}
+
+function wireGridHead() {
+  const head = $("grid-head"), app = $("app"), content = $("content");
+  if (!head || !app) return;
+  const saved = loadGridCols();
+  if (Number.isFinite(saved.name) && saved.name >= 100) app.style.setProperty("--grid-name-w", `${clampGridCol("name", saved.name)}px`);
+  if (Number.isFinite(saved.ctl) && saved.ctl >= 120) app.style.setProperty("--grid-ctl-w", `${clampGridCol("ctl", saved.ctl)}px`);
+  const setCol = (which, px, persist) => {
+    const v = clampGridCol(which, px);
+    app.style.setProperty(which === "name" ? "--grid-name-w" : "--grid-ctl-w", `${v}px`);
+    if (which === "name") head.style.removeProperty("--gh-name-w");
+    const grip = head.querySelector(`.colgrip[data-gcol="${which}"]`);
+    if (grip) grip.setAttribute("aria-valuenow", String(v));
+    if (persist) {
+      const cur = loadGridCols();
+      cur[which] = v;
+      saveGridCols(cur);
+    }
+  };
+  const colW = (g, which) => g.parentElement.getBoundingClientRect().width
+    || parseFloat(app.style.getPropertyValue(which === "name" ? "--grid-name-w" : "--grid-ctl-w"))
+    || (which === "name" ? 220 : 220);
+  head.addEventListener("pointerdown", (e) => {
+    const g = e.target.closest && e.target.closest(".colgrip");
+    if (!g || !head.contains(g)) return;
+    e.preventDefault(); e.stopPropagation();
+    const which = g.dataset.gcol, x0 = e.clientX, w0 = colW(g, which);
+    g.classList.add("drag");
+    try { if (g.setPointerCapture) g.setPointerCapture(e.pointerId); } catch {}
+    const onMove = (ev) => setCol(which, w0 + ev.clientX - x0, false);
+    const onUp = () => {
+      g.removeEventListener("pointermove", onMove);
+      g.classList.remove("drag");
+      setCol(which, colW(g, which), true);
+    };
+    g.addEventListener("pointermove", onMove);
+    g.addEventListener("pointerup", onUp, { once: true });
+    g.addEventListener("pointercancel", onUp, { once: true });
+  });
+  head.addEventListener("keydown", (e) => {
+    const g = e.target.closest && e.target.closest(".colgrip");
+    if (!g || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+    e.preventDefault(); e.stopPropagation();
+    const which = g.dataset.gcol;
+    setCol(which, colW(g, which) + (e.key === "ArrowRight" ? 16 : -16), true);
+  });
+  head.addEventListener("dblclick", (e) => {
+    const g = e.target.closest && e.target.closest(".colgrip");
+    if (!g || !head.contains(g)) return;
+    const which = g.dataset.gcol;
+    app.style.removeProperty(which === "name" ? "--grid-name-w" : "--grid-ctl-w");
+    const cur = loadGridCols();
+    delete cur[which];
+    saveGridCols(cur);
+    g.removeAttribute("aria-valuenow");
+    syncGridHead();
+  });
+  if (content) content.addEventListener("toggle", () => syncGridHead(), true);
+  syncGridHead();
 }
 
 /** The page drawn anew now, where it was scrolled to, for a change of its own view rather than of the file. */

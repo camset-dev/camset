@@ -662,6 +662,7 @@ function wireTableGrips(table, key, defaults, skipClass) {
   try { stored = JSON.parse(store.get("cw_" + key) || "null"); } catch {}
   const widths = (stored && Array.isArray(stored) && stored.length === n) ? stored.slice() : defaults.slice();
   while (widths.length < n) widths.push(120);
+  table.classList.add("sized");
   table.style.tableLayout = "fixed";
   const syncTableW = () => { table.style.width = widths.reduce((a, b) => a + b, 0) + "px"; };
   syncTableW();
@@ -682,7 +683,7 @@ function wireTableGrips(table, key, defaults, skipClass) {
     e.preventDefault(); e.stopPropagation();
     const i = +grip.dataset.col, x0 = e.clientX, w0 = widths[i];
     grip.classList.add("drag");
-    if (grip.setPointerCapture) grip.setPointerCapture(e.pointerId);
+    try { if (grip.setPointerCapture) grip.setPointerCapture(e.pointerId); } catch {}
     const onMove = (ev) => { widths[i] = Math.max(36, Math.round(w0 + ev.clientX - x0)); cols[i].style.width = widths[i] + "px"; syncTableW(); };
     const onUp = () => { grip.classList.remove("drag"); grip.removeEventListener("pointermove", onMove); save(); };
     grip.addEventListener("pointermove", onMove);

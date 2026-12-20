@@ -577,6 +577,7 @@ window.addEventListener("resize", () => {
   queueFit();
   stripEdges();
   placePopups();
+  if (typeof syncGridHead === "function") syncGridHead();
 });
 
 // a file dropped on the page: opened with no file open, else compared as file B (the window's drop)
@@ -602,6 +603,8 @@ window.addEventListener("beforeunload", (e) => {
 // --- start ---
 
 wireCmpOverflowPop(document);
+wireSideSplit();
+wireGridHead();
 setPageTheme(pageTheme());
 setPageFont(pageFont());
 setPageDensity(pageDensity());
