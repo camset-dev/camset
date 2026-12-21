@@ -5,6 +5,23 @@ on GitHub with the editor's packages attached ([RELEASING](docs/RELEASING.md)).
 
 ## Unreleased
 
+## 0.6.6 (2026-12-21)
+
+Added built-in HTTPS (TLS) with automatic self-signed or custom PEM certificates, unlocked full authenticated Web
+Editor parity including browser-based Sony Camera Remote SDK upload and helper building, custom definition upload,
+and write-only camera login updates, added draggable column, pane, and sidebar width resizing across the Web Editor
+and Proof and Public Definition Viewers, and added friendly detection for older unnumbered SON?! settings files.
+
+### The editor
+
+- Built-in HTTPS (TLS) and live Web server transport controls: Adds native TLS support via --web-tls (automatic 395-day ECDSA P-256 self-signed certificate covering localhost, host name, and LAN IP) and --web-tls-cert / --web-tls-key (custom PEM certificate chains and PKCS#8, EC, or RSA private keys), redirects accidental plain HTTP browser requests to HTTPS with 308 Permanent Redirect, adds --web-allow-ftp and desktop controls for encrypted FTP settings on trusted plain-HTTP LANs, and adds live port, network bind, HTTPS, certificate regeneration, access-code rotation, and Web server restart controls in both the Desktop and Web Settings panels.
+- Authenticated Web Editor parity, Sony SDK zip upload, and File menu sync: Unlocks all 22 editor preferences and Expert overrides, Reset all preferences, custom JSON camera definition upload, arbitrary camera IP entry, known-camera Forget, write-only network.json camera login updates (over localhost, HTTPS, or --web-allow-ftp), and streaming browser-based Sony Camera Remote SDK zip upload and local camset_probe building in authenticated Web sessions; adds a full Web File menu with close actions; syncs Desktop and Web FTPSET start-page state; and fixes Unicode symbol and icon font rendering across macOS, Windows, and Linux.
+- Resizable Web columns and friendly older SON?! file detection: Adds draggable column, sidebar, and grid width resizing across Web tables and panes, and detects older pre-record Sony settings files starting with SON?! so Desktop, Web, and Compare report a clear unsupported-format explanation instead of a generic missing-definition or damaged-file error.
+
+### The mapping kit
+
+- Proof Viewer and Public Definition Viewer resizable panes, SON?! detection, and CI browser audits: Unclips column resize grips and adds draggable sidebar and pane width dividers in proof_viewer.html, detects older unnumbered SON?! settings files in camset.py, identify.py, and the viewers without printing misleading container-block drafts, adds Linux Unicode symbol and emoji font coverage and headless Chromium layout and glyph verification to CI, updates pmca-project.yaml across all 16 supported cameras and 4 platforms, and refreshes pinned Python, Rust, and GitHub Actions dependencies.
+
 ## 0.6.5 (2026-12-19)
 
 Fixed below-the-fold dropdown and control-table row overlap across fonts, zoom levels, and UI densities in the
