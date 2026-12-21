@@ -11,7 +11,7 @@ impl App {
         let edit_only = matches!(action,
             "all_settings" | "tab" | "main" | "unmapped" | "records" | "raw_set"
             | "memories" | "recall" | "register" | "memory_copy"
-            | "mymenu_page" | "mymenu" | "mymenu_slot" | "changes"
+            | "mymenu_page" | "mymenu" | "mymenu_slot" | "changes" | "override_definition"
         );
         let needs_any = !edit_only && !matches!(action,
             "state" | "read" | "read_b" | "open" | "dismiss" | "retry" | "put_back" | "sample" | "backups" | "open_backup"
@@ -69,7 +69,7 @@ impl App {
             "state" | "all_settings" | "tab" | "option_page" | "family_table" | "main" | "set" | "revert" | "restore"
             | "revert_record" | "revert_flagged" | "activate" | "undo" | "redo" | "changes"
             | "changelog" | "mymenu_page" | "mymenu" | "mymenu_slot" => {
-                self.web_answer_menu_edit(action, target, target_src, menu, &body, &from)
+                self.web_answer_menu_edit(action, target, target_src, menu, &r.peer, &body, &from)
             }
             "memories" | "recall" | "register" | "memory_copy" | "compare" | "compare_records"
             | "compare_cell" | "copy" | "copy_rows" | "merge" => {
@@ -88,16 +88,23 @@ impl App {
         }
     }
 
-    fn web_answer_menu_edit(&mut self, action: &str, target: usize, target_src: Src, menu: Option<&str>, body: &Value, from: &str) -> WebReply {
+    #[allow(clippy::too_many_arguments)]
+    fn web_answer_menu_edit(&mut self, action: &str, target: usize, target_src: Src, menu: Option<&str>, peer: &str, body: &Value, from: &str) -> WebReply {
         match action {
             "state" => {
                 let t = if self.shown_sections().contains(&target) { target } else { 0 };
                 let m = self.web_menu(body, t);
-                let poll_sig = self.web_poll_sig(t, m.as_deref());
+                let ftp_allowed = self.web_ftp_allowed_for_peer(peer);
+                let poll_sig = format!("{}:{ftp_allowed}", self.web_poll_sig(t, m.as_deref()));
                 if body["since_rev"].as_str() == Some(poll_sig.as_str()) {
                     return WebReply::json(json!({ "unchanged": true, "poll_sig": poll_sig, "rev": self.web_rev() }));
                 }
                 let mut st = self.web_state_in(t, m.as_deref());
+                st["ftp_allowed"] = json!(ftp_allowed);
+                st["ftp_disabled_why"] = if ftp_allowed { Value::Null } else { json!(super::ftp::WEB_FTP_IN_DESKTOP) };
+                if !ftp_allowed {
+                    st["ftp"] = Value::Null;
+                }
                 st["poll_sig"] = json!(poll_sig);
                 WebReply::json(st)
             }
@@ -900,6 +907,30 @@ impl App {
                     return WebReply::error(409, &self.with_active_src(src, |a| a.view_only_why(true)));
                 }
                 self.revert_all_for(src);
+                self.status = format!("{} {from}", self.status);
+                ok()
+            }
+            "override_definition" => {
+                if !self.expert_tech_details() {
+                    return WebReply::error(403, "Choosing another camera definition by hand requires Expert technical details in ⚙ Settings.");
+                }
+                if body["index"].is_null() {
+                    self.override_definition(None);
+                    self.status = format!("{} {from}", self.status);
+                    return ok();
+                }
+                let Some(i) = index("index").filter(|&i| i < self.defs.list.len()) else {
+                    return WebReply::error(400, "No such camera definition.");
+                };
+                if self.total_unsaved() > 0 {
+                    let def = &self.defs.list[i];
+                    return WebReply::error(409, &format!("Reading with {} firmware {} would strand unsaved edits: save or undo your edits first.", def.model, def.firmware()));
+                }
+                let origin = self.defs.list[i].origin.clone();
+                self.override_definition(Some(origin.clone()));
+                if self.doc.as_ref().and_then(|d| d.override_def.as_ref()) != Some(&origin) {
+                    return WebReply::error(409, &self.page_status());
+                }
                 self.status = format!("{} {from}", self.status);
                 ok()
             }

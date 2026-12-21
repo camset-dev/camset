@@ -92,6 +92,8 @@ function moreItems() {
     if (x.id === "mode") {
       const to = view.mode === "compare" ? $("b-edit") : $("b-compare");
       out.push([to.textContent, to.title, () => to.click()]);
+    } else if (x.id === "b-file") {
+      out.push(["File ⏷", x.title, () => openCmpTriggerMenu($("b-more"), fileMenuItems())]);
     } else if (x.id === "b-recent-box") {
       (state.recent || []).forEach((r, i) => out.push([`Recent: ${r.name}`, "Open a file opened before", () => openRecent(i)]));
     } else if (x.id === "font-scale") {
@@ -384,6 +386,7 @@ $("login-form").addEventListener("submit", (e) => {
 // the toolbar
 $("b-edit").addEventListener("click", () => { if (!saysWhy($("b-edit"))) cmpSetMode("edit"); });
 $("b-compare").addEventListener("click", () => cmpSetMode("compare"));
+$("b-file").addEventListener("click", () => openCmpTriggerMenu($("b-file"), fileMenuItems()));
 $("b-open").addEventListener("click", () => $("f-open").click());
 $("b-cmp-menu").addEventListener("click", () => openCmpTriggerMenu($("b-cmp-menu"), cmpTopMenuItems()));
 $("b-menu-base").addEventListener("click", () => openCmpTriggerMenu($("b-menu-base"), cmpBaseMenuItems()));

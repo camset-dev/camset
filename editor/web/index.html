@@ -15,6 +15,8 @@
 @font-face { font-family: "Camset Inter"; src: url("/font-inter.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
 @font-face { font-family: "egui Ubuntu"; src: url("/font-ubuntu.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
 @font-face { font-family: "egui Hack"; src: url("/font-hack.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "egui NotoEmoji"; src: url("/font-noto-emoji.ttf") format("truetype"); font-weight: 100 900; font-display: swap; unicode-range: U+2000-32FF, U+1F000-1FAFF; }
+@font-face { font-family: "egui Icons"; src: url("/font-icons.ttf") format("truetype"); font-weight: 100 900; font-display: swap; unicode-range: U+2000-2BFF, U+1F000-1FAFF; }
 /* The colours, each written once with its light and its dark value: `var(--if-light, L) var(--if-dark, D)` gives L
    in the light theme and D in the dark one, because the theme switches below set the one in use to `initial` (its
    fallback is used) and the other to a blank. The browser's theme decides unless the page's Settings forces one
@@ -96,10 +98,10 @@ html.theme-dark { color-scheme: dark; --if-light: ; --if-dark: initial; }
 * { box-sizing: border-box; }
 html { font-size: 14px; -webkit-text-size-adjust: 100%; }
 html, body { margin: 0; background: var(--panel); color: var(--text); }
-body { font: 1rem/1.3 "Camset Inter", "egui Hack", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-synthesis: none; }
-html[data-font="system"] body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Camset Inter", "egui Hack", sans-serif; }
-html[data-font="ubuntu"] body { font-family: "egui Ubuntu", "egui Hack", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-html[data-font="hack"] body { font-family: "egui Hack", ui-monospace, Menlo, Consolas, monospace; }
+body { font: 1rem/1.3 "Camset Inter", "egui Hack", "egui NotoEmoji", "egui Icons", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-synthesis: none; }
+html[data-font="system"] body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Camset Inter", "egui Hack", "egui NotoEmoji", "egui Icons", sans-serif; }
+html[data-font="ubuntu"] body { font-family: "egui Ubuntu", "Camset Inter", "egui Hack", "egui NotoEmoji", "egui Icons", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+html[data-font="hack"] body { font-family: "egui Hack", "Camset Inter", "egui NotoEmoji", "egui Icons", ui-monospace, Menlo, Consolas, monospace; }
 [hidden] { display: none !important; }
 /* egui draws no bold: strong text is the strong colour */
 b, strong, th, .strong { font-weight: normal; color: var(--strong); }
@@ -202,7 +204,7 @@ select option { background: var(--panel); color: var(--text); }
 #bar1 > *, #bar1 .right > *, #bar1 .mode > * { flex-shrink: 0; }
 #bar1 .right > #link { flex-shrink: 1; }
 #bar1 .right { flex-wrap: nowrap; min-width: 0; }
-#bar1 .folded, #bar1 .vsep.lone { display: none !important; }
+#bar1 .folded, #bar1 .vsep.lone, #bar1 .in-file-menu { display: none !important; }
 #bar1:not(.fold) #b-more { display: none; }
 #bar1 #link { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mode { display: inline-flex; gap: 4px; }
@@ -908,16 +910,17 @@ button.brk-cell { min-width: 24px; padding: 1px 6px; justify-content: center; }
         <button id="b-compare" aria-pressed="false" title="Compare file A with file B (and a base file) side by side">Compare</button>
       </span>
       <span class="vsep"></span>
-      <button id="b-open" data-fold="11" title="Open a settings file the camera saved to a card">Open…</button>
+      <button id="b-file" class="cmp-slot-btn" data-fold="11" aria-haspopup="menu" aria-expanded="false" title="File menu: open, FTP, recent, samples, save/download, export CSV, backups, history, revert, close">File ⏷</button>
+      <button id="b-open" class="in-file-menu" title="Open a settings file the camera saved to a card">Open…</button>
       <button id="b-download" data-fold="8" title="Save / download the open file with its edits (Cmd/Ctrl+S)">Save / Download</button>
-      <span class="combo narrow" id="b-recent-box" data-fold="3" hidden><select id="b-recent" aria-label="Recent files" title="Open a file opened before"></select></span>
-      <button id="b-samples" data-fold="4" title="Open a bundled sample camera to explore the editor" hidden>✨ Samples</button>
-      <button id="b-csv" data-fold="5" title="The settings of this set as a spreadsheet (export only)" hidden>Export CSV…</button>
-      <button id="b-backups" data-fold="6" title="Every settings file as first opened, and the camera's settings at each read and around each write">📂 Backups</button>
+      <span class="combo narrow in-file-menu" id="b-recent-box" hidden><select id="b-recent" aria-label="Recent files" title="Open a file opened before"></select></span>
+      <button id="b-samples" class="in-file-menu" title="Open a bundled sample camera to explore the editor" hidden>✨ Samples</button>
+      <button id="b-csv" class="in-file-menu" title="The settings of this set as a spreadsheet (export only)" hidden>Export CSV…</button>
+      <button id="b-backups" class="in-file-menu" title="Every settings file as first opened, and the camera's settings at each read and around each write">📂 Backups</button>
       <span class="vsep"></span>
       <button id="b-undo" title="Undo the last edit (Cmd/Ctrl+Z)">↺&#xFE0E; Undo</button>
       <button id="b-redo" data-fold="10" title="Redo (Shift+Cmd/Ctrl+Z)">↻&#xFE0E; Redo</button>
-      <button id="b-history" data-fold="7" title="Every edit of this session, with its before and after, each one revertable" hidden>🕓 History</button>
+      <button id="b-history" class="in-file-menu" title="Every edit of this session, with its before and after, each one revertable" hidden>🕓 History</button>
       <span class="vsep"></span>
       <button id="b-camera" data-fold="12" title="Click to open Connect to the camera">📷 Camera Setup…</button>
       <button id="b-read" title="Read the camera's current settings over USB or the network">⬇&#xFE0E; Read</button>

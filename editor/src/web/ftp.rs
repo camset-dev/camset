@@ -6,7 +6,7 @@ use camset_editor::ftpset::{
     PASSIVE_CHOICES, ROOT_CERT_CHOICES, SECURE_PROTOCOL_CHOICES,
 };
 
-pub(super) const WEB_FTP_IN_DESKTOP: &str = "Encrypted FTP settings and passwords stay on the computer running the editor (or over a local loopback connection) and are never sent over plain network HTTP.";
+pub(super) const WEB_FTP_IN_DESKTOP: &str = "Encrypted FTP settings and passwords stay on the computer running the editor (or over loopback / HTTPS) by default. Turn on \"Use HTTPS (TLS)\" or tick \"Allow FTP settings over the local network\" in Settings > Camera support & web page (or pass --web-tls / --web-allow-ftp).";
 
 fn ftp_field_json(f: &FtpFieldView) -> Value {
     let (kind, max_bytes, sensitive, bytes, populated, raw_hex) = match &f.kind {
@@ -143,9 +143,11 @@ impl App {
         })
     }
 
-    /// True when FTP secrets may be handled for `peer` (desktop/unit test without LAN exposure, or loopback peer).
+    /// True when FTP secrets may be handled for `peer` (explicit opt-in, desktop/unit test without LAN exposure, HTTPS, or loopback peer).
     pub(super) fn web_ftp_allowed_for_peer(&self, peer: &str) -> bool {
-        self.web.as_ref().is_none_or(|w| !w.everyone)
+        self.prefs.web_allow_ftp
+            || self.web_cli.as_ref().is_some_and(|c| c.allow_ftp)
+            || self.web.as_ref().is_none_or(|w| !w.everyone || w.tls)
             || peer.parse::<std::net::IpAddr>().is_ok_and(super::server::Gate::is_loopback_ip)
     }
 

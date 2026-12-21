@@ -36,8 +36,10 @@ mod menu;
 mod server;
 #[cfg(test)]
 pub(crate) mod tests;
+mod tls;
 
 pub(super) use server::{WebBind, WebServer};
+pub(super) use tls::WebTlsMode;
 use server::*;
 
 /// The preferences the page may change: how values are shown. Expert mode, its options (values no proof established, raw edits)
@@ -76,26 +78,51 @@ const WEB_LOGIN_IN_DESKTOP: &str = "The camera's user name and password are ente
 const WEB_FORGET_IN_DESKTOP: &str = "Forget the camera in the desktop app (Connect to the camera, Known cameras): forgetting it on this page takes it off the list only.";
 
 impl App {
+    /// Resolve configured desktop preferences into a [`WebTlsMode`].
+    pub(super) fn prefs_tls_mode(&self) -> Result<WebTlsMode, String> {
+        if !self.prefs.web_tls {
+            return Ok(WebTlsMode::Off);
+        }
+        if !self.prefs.web_tls_custom {
+            return Ok(WebTlsMode::SelfSigned);
+        }
+        let cert = self.prefs.web_tls_cert.as_deref().unwrap_or("").trim();
+        let key = self.prefs.web_tls_key.as_deref().unwrap_or("").trim();
+        if cert.is_empty() || key.is_empty() {
+            return Err("choose both a PEM certificate file and a private key file (or switch to Automatic self-signed certificate).".into());
+        }
+        Ok(WebTlsMode::Custom {
+            cert: PathBuf::from(cert),
+            key: PathBuf::from(key),
+        })
+    }
+
     /// Turn the web page on or off. Each time it is turned on it gets a new access code, kept in memory only, so every
     /// browser that had the old one, and every session, is out. It opens to the network (on this computer's address
     /// there) only when the person turns it on (`by_hand`) with "from the network" chosen; turned on as the editor
     /// starts from preferences, it is for this computer only.
     pub(super) fn web_switch(&mut self, on: bool, by_hand: bool, ctx: &egui::Context) {
-        self.web_switch_with(on, by_hand, None, None, false, ctx);
+        self.web_switch_full(on, by_hand, None, None, None, false, false, ctx);
     }
 
-    /// Turn the web page on or off with optional explicit bind address / port (for CLI `--web*`) and optional CLI link output.
-    pub(super) fn web_switch_with(
+    /// Turn the web page on or off with optional explicit bind address / port / TLS overrides (for CLI `--web*`).
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn web_switch_full(
         &mut self,
         on: bool,
         by_hand: bool,
         bind_override: Option<WebBind>,
         port_override: Option<u16>,
+        tls_override: Option<WebTlsMode>,
+        regenerate_self_signed: bool,
         print_cli: bool,
         ctx: &egui::Context,
     ) {
         if !on {
-            self.web_cli = None;
+            if let Some(cli) = &mut self.web_cli {
+                cli.transport_active = false;
+                cli.print_link = false;
+            }
             if self.web.take().is_some() {
                 self.status = "Web page off".into();
             }
@@ -110,8 +137,22 @@ impl App {
             WebBind::Local
         });
         let port = port_override.unwrap_or_else(|| self.prefs.web_port.unwrap_or(DEFAULT_PORT));
+        let tls_mode = match tls_override {
+            Some(m) => m,
+            None => match self.prefs_tls_mode() {
+                Ok(m) => m,
+                Err(why) => {
+                    self.web_error = format!("The web page could not start: {why}");
+                    if print_cli {
+                        eprintln!("Camset Editor: {}", self.web_error);
+                    }
+                    self.status = self.web_error.clone();
+                    return;
+                }
+            },
+        };
         let code = new_code();
-        match WebServer::start_with(port, bind, &code, ctx.clone()) {
+        match WebServer::start_with_options(port, bind, tls_mode, regenerate_self_signed, &code, ctx.clone()) {
             Ok(w) => {
                 // test hook, for tests and screenshots only: CAMSET_WEB_CODE_FILE=path writes each new access code to
                 // that file (readable by this user only), so a script can sign in to the page; otherwise the code is
@@ -129,8 +170,20 @@ impl App {
                         println!("  Link:         {}/#code={}", w.url, w.code);
                     }
                     println!("  Access code:  {}", w.code);
+                    if let Some(summary) = &w.tls_summary {
+                        println!("  HTTPS:        {summary}");
+                        if let Some(cp) = &w.tls_cert_path {
+                            println!("  Certificate:  {}", cp.display());
+                        }
+                    }
                     if w.everyone {
-                        eprintln!("  Note: listening over plain HTTP on the local network; encrypted FTP files and camera logins stay desktop-only.");
+                        if w.tls {
+                            eprintln!("  Note: listening over HTTPS (TLS) on the local network; FTP settings are encrypted on the wire and camera network logins stay desktop-only.");
+                        } else if self.prefs.web_allow_ftp || self.web_cli.as_ref().is_some_and(|c| c.allow_ftp) {
+                            eprintln!("  Note: listening over plain HTTP on the local network with FTP settings allowed (--web-allow-ftp); camera network logins stay desktop-only.");
+                        } else {
+                            eprintln!("  Note: listening over plain HTTP on the local network; encrypted FTP files and camera logins stay desktop-only.");
+                        }
                     }
                     let _ = std::io::stdout().flush();
                 }
@@ -153,10 +206,10 @@ impl App {
     pub(super) fn web_poll(&mut self, ctx: &egui::Context) {
         if self.web_start_pending {
             self.web_start_pending = false;
-            if let Some(cli) = self.web_cli.as_mut() {
-                let (bind, port, print_link) = (cli.bind, cli.port, cli.print_link);
+            if let Some(cli) = self.web_cli.as_mut().filter(|c| c.transport_active) {
+                let (bind, port, tls, print_link) = (cli.bind, cli.port, cli.tls.clone(), cli.print_link);
                 cli.print_link = false;
-                self.web_switch_with(true, true, Some(bind), port, print_link, ctx);
+                self.web_switch_full(true, true, Some(bind), port, tls, false, print_link, ctx);
             } else {
                 self.web_switch(true, false, ctx);
             }
@@ -181,28 +234,163 @@ impl App {
         ui.label(RichText::new("Use this editor from a browser on another computer, a tablet or a phone: read the camera, change settings and send them. For a camera far away on a network, run the editor on a computer on that network and open the page from wherever you are. The page works on the file open here, so edits show in both.").small().color(tone::weak(ui.visuals())));
         let mut on = self.web.is_some();
         let mut switch = None;
-        ui.horizontal(|ui| {
+        let mut rotate_code = false;
+        let mut restart_from_prefs = false;
+        let mut regenerate_self_signed = false;
+        let mut transport_edited = false;
+        ui.horizontal_wrapped(|ui| {
             if ui.checkbox(&mut on, "Web page on").changed() {
                 switch = Some(on);
             }
-            ui.add_enabled_ui(!on, |ui| {
-                ui.label("Port:");
-                let mut port = self.prefs.web_port.unwrap_or(DEFAULT_PORT);
-                if crate::named(ui.add(egui::DragValue::new(&mut port).range(1024..=65535)), "Web page port").changed() {
-                    self.prefs.web_port = Some(port).filter(|p| *p != DEFAULT_PORT);
-                    changed = true;
-                }
-                if ui.radio(!self.prefs.web_local_only, "from the network").on_hover_text("Other computers and phones that can reach this one may open the page").clicked() {
-                    self.prefs.web_local_only = false;
-                    changed = true;
-                }
-                if ui.radio(self.prefs.web_local_only, "this computer only").on_hover_text("Only a browser on this computer, or one coming through an SSH tunnel to it").clicked() {
-                    self.prefs.web_local_only = true;
-                    changed = true;
-                }
-            });
+            ui.label("Port:");
+            let mut port = self.prefs.web_port.unwrap_or(DEFAULT_PORT);
+            if crate::named(ui.add(egui::DragValue::new(&mut port).range(1024..=65535)), "Web page port").changed() {
+                self.prefs.web_port = Some(port).filter(|p| *p != DEFAULT_PORT);
+                transport_edited = true;
+                changed = true;
+            }
+            if ui.radio(!self.prefs.web_local_only, "from the network").on_hover_text("Other computers and phones that can reach this one may open the page").clicked() {
+                self.prefs.web_local_only = false;
+                transport_edited = true;
+                changed = true;
+            }
+            if ui.radio(self.prefs.web_local_only, "this computer only").on_hover_text("Only a browser on this computer, or one coming through an SSH tunnel to it").clicked() {
+                self.prefs.web_local_only = true;
+                transport_edited = true;
+                changed = true;
+            }
         });
-        if let Some((url, local_url, bind_addr, code, last, everyone)) = self.web.as_ref().map(|w| (w.url.clone(), w.local_url.clone(), w.bind_addr, w.code.clone(), w.last.clone(), w.everyone)) {
+        ui.horizontal_wrapped(|ui| {
+            if ui.checkbox(&mut self.prefs.web_tls, "Use HTTPS (TLS)")
+                .on_hover_text("Encrypt browser traffic with TLS. Automatically allows encrypted FTP settings over HTTPS; click Restart web page to apply changes while running.")
+                .changed()
+            {
+                transport_edited = true;
+                changed = true;
+            }
+            if self.prefs.web_tls {
+                if ui.radio(!self.prefs.web_tls_custom, "Automatic self-signed certificate")
+                    .on_hover_text("Generate and reuse a local ECDSA P-256 certificate covering localhost, this computer's name, and its LAN IP")
+                    .clicked()
+                {
+                    self.prefs.web_tls_custom = false;
+                    transport_edited = true;
+                    changed = true;
+                }
+                if ui.radio(self.prefs.web_tls_custom, "Custom certificate & key (PEM)")
+                    .on_hover_text("Load a PEM certificate chain and matching unencrypted private key (for corporate CAs, mkcert, or Tailscale)")
+                    .clicked()
+                {
+                    self.prefs.web_tls_custom = true;
+                    transport_edited = true;
+                    changed = true;
+                }
+            }
+        });
+        if self.prefs.web_tls {
+            if self.prefs.web_tls_custom {
+                let mut cert_str = self.prefs.web_tls_cert.clone().unwrap_or_default();
+                ui.horizontal(|ui| {
+                    ui.label("Certificate:");
+                    let r = crate::named(
+                        ui.add(egui::TextEdit::singleline(&mut cert_str).hint_text("Path to fullchain.pem / cert.crt").desired_width(340.0)),
+                        "TLS certificate path",
+                    );
+                    if r.changed() {
+                        let t = cert_str.trim();
+                        self.prefs.web_tls_cert = (!t.is_empty()).then(|| t.to_string());
+                        transport_edited = true;
+                        changed = true;
+                    }
+                    if ui.button("Choose…").clicked() {
+                        self.ask_titled(ui.ctx(), DialogKind::WebTlsCert, None, Some("Choose TLS certificate (PEM)".into()));
+                    }
+                    if self.prefs.web_tls_cert.is_some() && ui.button("Clear").clicked() {
+                        self.prefs.web_tls_cert = None;
+                        transport_edited = true;
+                        changed = true;
+                    }
+                });
+                let mut key_str = self.prefs.web_tls_key.clone().unwrap_or_default();
+                ui.horizontal(|ui| {
+                    ui.label("Private key:");
+                    let r = crate::named(
+                        ui.add(egui::TextEdit::singleline(&mut key_str).hint_text("Path to privkey.pem / cert.key").desired_width(340.0)),
+                        "TLS private key path",
+                    );
+                    if r.changed() {
+                        let t = key_str.trim();
+                        self.prefs.web_tls_key = (!t.is_empty()).then(|| t.to_string());
+                        transport_edited = true;
+                        changed = true;
+                    }
+                    if ui.button("Choose…").clicked() {
+                        self.ask_titled(ui.ctx(), DialogKind::WebTlsKey, None, Some("Choose TLS private key (PEM)".into()));
+                    }
+                    if self.prefs.web_tls_key.is_some() && ui.button("Clear").clicked() {
+                        self.prefs.web_tls_key = None;
+                        transport_edited = true;
+                        changed = true;
+                    }
+                });
+            } else {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new("Generates and reuses a local ECDSA P-256 certificate for this computer's name and LAN address.").small().color(tone::weak(ui.visuals())));
+                    if ui.button("Regenerate self-signed certificate")
+                        .on_hover_text("Create a fresh self-signed certificate and private key (for example after changing host name or LAN IP)")
+                        .clicked()
+                    {
+                        regenerate_self_signed = true;
+                    }
+                });
+            }
+        }
+        if transport_edited
+            && let Some(cli) = &mut self.web_cli
+        {
+            cli.transport_active = false;
+        }
+        let cli_transport = self.web_cli.as_ref().filter(|c| c.transport_active);
+        let running_tls = self.web.as_ref().map(|w| w.tls);
+        let needs_restart = self.web.as_ref().is_some_and(|w| {
+            if let Some(cli) = cli_transport {
+                let want_port = match cli.port {
+                    Some(0) => w.bind_addr.port(),
+                    Some(p) => p,
+                    None => self.prefs.web_port.unwrap_or(DEFAULT_PORT),
+                };
+                let want_everyone = match cli.bind {
+                    WebBind::Local => false,
+                    WebBind::Lan => true,
+                    WebBind::Addr(ip) => !ip.is_loopback(),
+                };
+                let tls_diff = match &cli.tls {
+                    Some(m) => *m != w.tls_mode,
+                    None => self.prefs_tls_mode().map_or(true, |m| m != w.tls_mode),
+                };
+                want_port != w.bind_addr.port() || want_everyone != w.everyone || tls_diff
+            } else {
+                let want_port = self.prefs.web_port.unwrap_or(DEFAULT_PORT);
+                let want_everyone = !self.prefs.web_local_only;
+                let tls_diff = match self.prefs_tls_mode() {
+                    Ok(m) => m != w.tls_mode,
+                    Err(_) => true,
+                };
+                want_port != w.bind_addr.port() || want_everyone != w.everyone || tls_diff
+            }
+        });
+        if let Some((url, local_url, bind_addr, code, last, everyone, tls_summary, tls_cert_path)) = self.web.as_ref().map(|w| {
+            (
+                w.url.clone(),
+                w.local_url.clone(),
+                w.bind_addr,
+                w.code.clone(),
+                w.last.clone(),
+                w.everyone,
+                w.tls_summary.clone(),
+                w.tls_cert_path.clone(),
+            )
+        }) {
             let link = format!("{url}/#code={code}");
             ui.horizontal(|ui| {
                 ui.label("Open");
@@ -210,20 +398,45 @@ impl App {
                 ui.label("and enter the access code");
                 ui.label(RichText::new(&code).monospace().strong());
             });
+            if let Some(sum) = tls_summary {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(format!("HTTPS: {sum}")).small().color(tone::ok(ui.visuals())));
+                    if let Some(cp) = tls_cert_path
+                        && ui.button("Show certificate file")
+                            .on_hover_text(format!("Reveal {} in your file manager", cp.display()))
+                            .clicked()
+                    {
+                        open_in_file_manager(&cp);
+                    }
+                });
+            }
             if bind_addr.ip().is_unspecified() {
                 ui.label(RichText::new(format!("Listening on all interfaces ({bind_addr}){}.", local_url.as_ref().map_or_else(String::new, |l| format!(" · local link: {l}")))).small().color(tone::weak(ui.visuals())));
             }
-            if !everyone && !self.prefs.web_local_only {
-                ui.label(RichText::new("Turned on as the editor started, so for this computer only. Turn it off and on again to open it to the network.").small());
+            if cli_transport.is_none() && !everyone && !self.prefs.web_local_only {
+                ui.label(RichText::new("Turned on as the editor started, so for this computer only. Click Restart web page to open it to the network.").small());
             }
-            ui.horizontal(|ui| {
+            if needs_restart {
+                ui.label(RichText::new("⚠ Web page settings changed — click ↻ Restart web page to apply.").small().color(tone::caution(ui.visuals())));
+            }
+            ui.horizontal_wrapped(|ui| {
                 if ui.button("Copy link with the code").on_hover_text("The code goes after # in the link, which the browser does not send over the network; the page then removes it from the address").clicked() {
                     ui.ctx().copy_text(link);
                     self.status = "Web page link copied".into();
                 }
                 if ui.button("New code").on_hover_text("Every browser that has the old code, or is logged in with it, must enter the new one").clicked() {
-                    switch = Some(true);
-                    self.web = None;
+                    rotate_code = true;
+                }
+                let restart_label = if needs_restart {
+                    RichText::new("↻ Restart web page").strong().color(tone::caution(ui.visuals()))
+                } else {
+                    RichText::new("↻ Restart web page")
+                };
+                if ui.button(restart_label)
+                    .on_hover_text("Restart the web server with the current port, network, and HTTPS settings (issues a new access code)")
+                    .clicked()
+                {
+                    restart_from_prefs = true;
                 }
             });
             ui.label(RichText::new("A new code is made each time the page is turned on; it is not kept anywhere. A browser that entered it stays logged in until 12 hours pass without its use, or the page is turned off.").small().color(tone::weak(ui.visuals())));
@@ -235,18 +448,83 @@ impl App {
         if !self.web_error.is_empty() {
             ui.label(RichText::new(&self.web_error).color(tone::bad(ui.visuals())));
         }
-        ui.label(RichText::new("Anyone who can reach this computer and has the code can change the camera's settings and send them. The page is plain HTTP, so anyone on the same network can read the code as it is entered, and the settings: on a network you do not trust, or across the internet, use a VPN or an SSH tunnel, and do not open the port on a router.").small().color(tone::caution(ui.visuals())));
+        let showing_tls = running_tls.unwrap_or(self.prefs.web_tls);
+        if showing_tls {
+            ui.label(RichText::new("HTTPS (TLS) encrypts the access code, settings, and FTP transfers on the network. Anyone who can reach this computer and has the code can change the camera's settings and send them.").small().color(tone::weak(ui.visuals())));
+        } else {
+            ui.label(RichText::new("Anyone who can reach this computer and has the code can change the camera's settings and send them. The page is plain HTTP, so anyone on the same network can read the code as it is entered, and the settings: on a network you do not trust, or across the internet, turn on HTTPS (TLS), use a VPN or an SSH tunnel, and do not open the port on a router.").small().color(tone::caution(ui.visuals())));
+        }
         if ui.checkbox(&mut self.prefs.web_at_start, "Turn the web page on when the editor starts (for this computer only)").changed() {
             changed = true;
         }
-        if let Some(on) = switch {
+        let mut allow_ftp = self.prefs.web_allow_ftp || self.web_cli.as_ref().is_some_and(|c| c.allow_ftp);
+        if ui.checkbox(&mut allow_ftp, "Allow FTP settings (FTPSET.DAT and live FTP) over plain HTTP on the local network")
+            .on_hover_text("Off by default for plain HTTP. HTTPS (TLS) already allows FTP settings automatically; camera network logins remain desktop-only.")
+            .changed()
+        {
+            self.prefs.web_allow_ftp = allow_ftp;
+            if let Some(cli) = &mut self.web_cli {
+                cli.allow_ftp = allow_ftp;
+            }
+            changed = true;
+        }
+        if regenerate_self_signed {
+            if self.web.is_some() {
+                if changed {
+                    self.prefs.save();
+                }
+                if let Some(cli) = &mut self.web_cli {
+                    cli.transport_active = false;
+                }
+                let prev = self.web.take();
+                drop(prev);
+                self.web_switch_full(true, true, None, None, Some(WebTlsMode::SelfSigned), true, false, ui.ctx());
+            } else {
+                let bind_ip = if self.prefs.web_local_only {
+                    std::net::IpAddr::from([127, 0, 0, 1])
+                } else {
+                    server::lan_address().unwrap_or_else(|| std::net::IpAddr::from([127, 0, 0, 1]))
+                };
+                match tls::load_or_generate_self_signed(bind_ip, server::lan_address(), &server::host_names(), true) {
+                    Ok(loaded) => {
+                        self.web_error.clear();
+                        self.status = format!("Generated new {}", loaded.summary);
+                    }
+                    Err(why) => {
+                        self.web_error = format!("Could not regenerate self-signed certificate: {why}");
+                        self.status = self.web_error.clone();
+                    }
+                }
+            }
+        } else if restart_from_prefs {
+            if changed {
+                self.prefs.save();
+            }
+            if let Some(cli) = &mut self.web_cli {
+                cli.transport_active = false;
+            }
+            let prev = self.web.take();
+            drop(prev);
+            self.web_switch(true, true, ui.ctx());
+        } else if rotate_code {
+            if changed {
+                self.prefs.save();
+            }
+            if let Some(prev) = self.web.take() {
+                let bind = WebBind::Addr(prev.bind_addr.ip());
+                let port = prev.bind_addr.port();
+                let tls_mode = prev.tls_mode.clone();
+                drop(prev);
+                self.web_switch_full(true, true, Some(bind), Some(port), Some(tls_mode), false, false, ui.ctx());
+            }
+        } else if let Some(on) = switch {
             if changed {
                 self.prefs.save();
             }
             if !on {
                 self.web_switch(false, true, ui.ctx());
-            } else if let Some(cli) = self.web_cli {
-                self.web_switch_with(true, true, Some(cli.bind), cli.port, true, ui.ctx());
+            } else if let Some(cli) = self.web_cli.clone().filter(|c| c.transport_active) {
+                self.web_switch_full(true, true, Some(cli.bind), cli.port, cli.tls, false, true, ui.ctx());
             } else {
                 self.web_switch(true, true, ui.ctx());
             }
@@ -469,6 +747,9 @@ impl App {
         self.prefs.font.hash(&mut h);
         self.prefs.zoom.to_bits().hash(&mut h);
         self.ftp.ftp_doc.as_ref().map(|f| f.changed_count()).hash(&mut h);
+        self.prefs.web_allow_ftp.hash(&mut h);
+        self.web_cli.as_ref().map(|c| c.allow_ftp).hash(&mut h);
+        self.web.as_ref().map(|w| w.tls).hash(&mut h);
         self.recent_sig().hash(&mut h);
         format!("{:x}", h.finish())
     }
@@ -637,6 +918,7 @@ impl App {
             "recent": self.prefs.recent.iter().map(|r| json!({ "name": file_name_of(r), "path": file_name_of(r) })).collect::<Vec<_>>(),
             "schemas": self.defs.list.iter().map(|s| json!({ "model": s.model, "model_words": s.model_words(), "firmwares": s.firmware(), "settings": s.settings.len(),
                 "draft": s.has_unverified_draft(), "status": if s.is_unverified_draft() { "Draft" } else if s.is_mixed_draft() { "Partly verified" } else { "Verified" },
+                "origin": s.origin.word(), "overridden": s.overridden,
                 "src": s.origin.path().map(|p| file_name_of(&p.to_string_lossy())).unwrap_or_default(), "active": s.origin == self.schema.origin,
                 "help_refused": s.help_refusals() })).collect::<Vec<_>>(),
             "dirs": { "originals": shown_path(&Self::originals_dir()), "camera": shown_path(&Self::camera_dir()) },
@@ -693,6 +975,8 @@ impl App {
         out["status_tone"] = json!(status_tone);
         out["has_last_report"] = json!(self.link_ui.last_camera_report.is_some());
         out["ftp"] = self.web_ftp_summary();
+        out["ftp_allowed"] = json!(true);
+        out["ftp_disabled_why"] = Value::Null;
         out["places"] = json!(self.places());
         out["all_settings"] = json!({ "count": all_count, "edited": all_edited });
         out["memory_modes"] = json!(self.schema.camera.modes().into_iter().map(|(m, secs)| json!([m, secs])).collect::<Vec<_>>());

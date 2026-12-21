@@ -417,7 +417,8 @@ function drawFile(f) {
   const peer = hasOther && f ? [cmpB, cmpBase].find((x) => x && x.name === f.name) : null;
   const dispName = f ? editFileLabel(f, peer) : "";
   const shownName = hasOther && dispName ? `A · ${dispName}` : dispName;
-  const key = f ? JSON.stringify([shownName, f.source, f.link, f.read_at, f.camera_name, f.model, f.model_words, f.saved, f.firmware, f.badge, f.definition, f.edit_anyway, f.edit_draft, f.draft_editing, f.unlock]) : "";
+  const expertTech = expOpt(state && state.prefs, "expert_tech_details");
+  const key = f ? JSON.stringify([shownName, f.source, f.link, f.read_at, f.camera_name, f.model, f.model_words, f.saved, f.firmware, f.badge, f.definition, f.edit_anyway, f.edit_draft, f.draft_editing, f.unlock, expertTech]) : "";
   if ($("file").dataset.key === key) return;
   $("file").dataset.key = key;
   $("file").classList.toggle("warn", !!(f && f.badge && f.badge.kind !== "ok"));
@@ -432,6 +433,14 @@ function drawFile(f) {
   const badge = f.badge || { kind: "ok", text: f.firmware ? `✔ firmware ${f.firmware}` : "", tip: "" };
   const modelTag = fileModelTag(f);
   const titleTip = `${where}\n${modelTag || f.model}${f.saved ? " · saved " + f.saved : ""}${def ? "\n" + def.tip : ""}`;
+  const openWithBtn = expertTech ? el("button", {
+    id: "b-open-with",
+    class: "small cmp-slot-btn",
+    "aria-haspopup": "menu",
+    "aria-expanded": "false",
+    title: "Expert mode: read this file with another camera definition",
+    onclick: (e) => openCmpTriggerMenu(e.currentTarget, openWithMenuItems(f)),
+  }, def && def.chosen ? "⚙ Open with… (chosen by hand) ⏷" : "Open with… ⏷") : null;
   $("file").replaceChildren(...[
     el("strong", { class: hasOther ? "cmp-src-a" : null, title: titleTip }, shownName),
     modelTag ? el("span", { class: "small weak", title: titleTip }, modelTag) : null,
@@ -440,7 +449,109 @@ function drawFile(f) {
     // Describe for support… for an unrecognised firmware; Edit anyway… / Edit draft anyway… open the unlock modal
     f.badge && f.badge.describe_support ? describeButton("a") : null,
     f.edit_anyway ? editAnywayButton("a", f) : null,
-    f.edit_draft ? editDraftButton("a", f) : (f.draft_editing ? draftEditingBadge() : null)].filter(Boolean));
+    f.edit_draft ? editDraftButton("a", f) : (f.draft_editing ? draftEditingBadge() : null),
+    openWithBtn].filter(Boolean));
+}
+
+/** Items for Edit mode's `File ⏷` menu (matching desktop `top_bar.rs:file_menu`). */
+function fileMenuItems() {
+  const s = state || {};
+  const f = s.file;
+  const c = s.compare || {};
+  const cmpB = c.b;
+  const cmpBase = c.base;
+  const hasDoc = !!(f || cmpB);
+  const ftpActive = !!(s.ftp && (pageName() === "ftp" || !f));
+  const totalEdits = s.total_edits ?? ((s.edits || 0) + (s.edits_b || (cmpB && cmpB.changes) || 0));
+  const hasHelper = !!((s.link && s.link.has_helper) ?? (s.camera && s.camera.button));
+  const ftpOff = s.ftp_allowed === false
+    ? (s.ftp_disabled_why || "Encrypted FTP settings and passwords stay on the computer running the editor (or over a local loopback connection) and are never sent over plain network HTTP.")
+    : "";
+  const hasHistory = hasDoc && (totalEdits > 0 || !!s.can_undo || !!s.can_redo);
+  const recent = (s.recent || []).slice(0, 8);
+  const items = [
+    ["Open…", "Open a settings file the camera saved (.DAT)", () => $("f-open").click()],
+    ["📡 FTP Settings (FTPSET.DAT)…", "Open an encrypted Sony FTP transfer settings file (CASE)", () => $("f-open").click(), { off: ftpOff }],
+  ];
+  if (hasHelper) {
+    items.push([
+      "⬇ Read FTP from camera",
+      "Download the camera's live internal FTP transfer settings directly from memory (no file on the memory card needed)",
+      () => { if (s.camera && !s.camera.link) openWindow("connect"); else act("ftp_read"); },
+      { off: ftpOff || (s.job ? "The camera link is busy: wait for the current camera action to finish." : "") },
+    ]);
+  }
+  if (s.ftp && pageName() !== "ftp" && !ftpOff) {
+    items.push(["📡 View open FTP settings", `Show ${s.ftp.name || "FTP settings"}`, () => { view.page = "ftp"; drawSide(); maybeDraw(); }]);
+  }
+  if (recent.length) {
+    items.push("-", "Recent:");
+    recent.forEach((r, i) => items.push([r.name, r.path || "Open a file opened before", () => openRecent(i)]));
+  } else {
+    items.push(["Recent", "Open a file opened before", () => {}, { off: "No recent files yet." }]);
+  }
+  if (s.sample) {
+    items.push(["Samples…", "Open a bundled sample camera to explore the editor", () => $("b-samples").click()]);
+  }
+  items.push("-");
+  if (ftpActive) {
+    items.push(["Save / Download FTPSET.DAT…", "Choose an encryption password and save as an encrypted FTPSET.DAT file", () => askFtpDownload(s.ftp.name)]);
+  } else {
+    items.push(["Save / Download", $("b-download").title || "Save / download the open file with its edits", () => $("b-download").click(), { off: $("b-download").dataset.why || "" }]);
+  }
+  items.push([
+    "Export CSV…",
+    view.mode === "compare" ? "The comparison as shown, as a spreadsheet (export only)" : "The settings of this set as a spreadsheet (export only)",
+    () => $("b-csv").click(),
+    { off: !f ? "Open a settings file first: there is nothing to export yet." : "" },
+  ]);
+  items.push("-");
+  items.push(["📂 Backups…", "Every settings file as first opened, and the camera's settings at each read and around each write", () => toggleWindow("backups")]);
+  items.push([
+    totalEdits ? `🕓 Edit history (${totalEdits})…` : "🕓 Edit history…",
+    "Every edit of this session, with its before and after, each one revertable",
+    () => $("b-history").click(),
+    { off: !hasHistory ? (!hasDoc ? "Open a settings file first." : ($("b-history").dataset.why || "No edits in this session yet.")) : "" },
+  ]);
+  if (ftpActive && s.ftp.edits > 0) {
+    items.push([`↩ Revert all FTP edits (${s.ftp.edits})`, "Revert all unsaved edits in the open FTP settings", () => act("ftp_revert_all")]);
+  } else if (f && f.changes > 0 && f.editable) {
+    items.push([`↩ Revert all edits (${f.changes})`, "Revert all unsaved edits in the open file back to when it was opened", () => act("revert_all", { src: "a" })]);
+  }
+  items.push("-");
+  if (ftpActive && !f) {
+    items.push(["Close FTP", "Close the open FTP settings", () => act("ftp_close")]);
+  } else if (f && (cmpB || cmpBase)) {
+    items.push(["Close File A", "Close File A (keep Compare files open)", () => closeCompareSlot("a")]);
+    items.push(["Close all files", "Close File A, File B, and Base", () => closeAllCompare()]);
+  } else {
+    items.push([
+      "Close file",
+      "Close the open file and return to the start screen",
+      () => closeAllCompare(),
+      { off: !(f || cmpB || cmpBase || s.ftp) ? "No file is open right now." : "" },
+    ]);
+  }
+  return items;
+}
+
+/** Items for Expert mode's `Open with… ⏷` menu beside the file badge (`top_bar.rs:open_with_menu`). */
+function openWithMenuItems(f) {
+  const s = state || {};
+  const def = f && f.definition;
+  const chosen = !!(def && def.chosen);
+  const items = [
+    "Read this file with another camera definition (names only; editing still needs a checked layout or Edit anyway).",
+    ["The definition its header picks", "Restore automatic definition matching", () => act("override_definition", { index: null }), { off: !chosen ? "Already using the definition the file's header picks." : "" }],
+    "-",
+  ];
+  (s.schemas || []).forEach((sc, i) => {
+    const srcWord = sc.origin || (sc.src ? "yours" : "built-in");
+    const over = sc.overridden ? ", yours is used instead" : "";
+    const label = `${sc.model} firmware ${sc.firmwares} (${srcWord}${over})`;
+    items.push([label, sc.src || label, () => act("override_definition", { index: i }), { on: !!sc.active }]);
+  });
+  return items;
 }
 
 /** A file's firmware badge, its details on a tap too (a touch screen shows no hover text); `who` names the file to a
@@ -757,8 +868,10 @@ function onWelcomePage() {
 
 function welcomeKey() {
   const s = state || {};
+  const hasHelper = !!((s.link && s.link.has_helper) ?? true);
   return "welcome|" + JSON.stringify([
     !!xp.welcomeSamples,
+    hasHelper,
     s.read_sub || "",
     s.open_sub || "",
     !!(s.camera && s.camera.link),
@@ -821,7 +934,12 @@ const pages = {
     ...(memView.kept ? { keep: memView.kept } : {}) }),
     draw: (j) => drawMemories(j) },
   mymenu: { load: () => api("mymenu_page", { target: view.target }), draw: (j) => drawMyMenu(j) },
-  ftp: { load: () => api("ftp_state", { server: ftpView.slot }), draw: (j) => drawFtp(j) },
+  ftp: {
+    load: () => (state && state.ftp_allowed === false)
+      ? Promise.resolve({ open: false, blocked_why: state.ftp_disabled_why || "Encrypted FTP settings and passwords stay on the computer running the editor (or over a local loopback connection) and are never sent over plain network HTTP." })
+      : api("ftp_state", { server: ftpView.slot }),
+    draw: (j) => drawFtp(j),
+  },
   unmapped: { load: () => api("unmapped", { target: view.target, q: view.q, only: view.only }), draw: (j) => drawUnmapped(j) },
   records: { load: () => api("records", { target: view.target, q: view.q, only_unmapped: xp.rm.unmapped, only_edited: xp.rm.edited, open: [...xp.rm.open] }),
     draw: (j) => drawRecords(j) },
@@ -1330,16 +1448,18 @@ function welcome() {
         }
       });
   }
+  const hasHelper = !!((s.link && s.link.has_helper) ?? true);
+  const readSub = hasHelper
+    ? (s.read_sub || "Over USB or the network.")
+    : "Reading the camera needs an extra program you set up once. Click to see how.";
+  const readCard = card("⬇ Read from camera", readSub,
+    () => { if (!hasHelper || (s.camera && !s.camera.link)) openWindow("connect"); else $("b-read").click(); });
+  const openCard = card("📂 Open a settings file", slashBreaks(s.open_sub || "A settings file the camera saved."), () => $("f-open").click());
+  const welcomeCards = hasHelper ? [readCard, openCard, exploreBtn] : [openCard, readCard, exploreBtn];
   const root = el("div", { class: "welcome" },
     el("h1", {}, "Camset Editor"),
     el("p", { class: "lead" }, "See and change your Sony camera's settings in plain words, compare setups, and write them back to the camera."),
-    el("div", { class: "cards" },
-      card("⬇ Read from camera", s.read_sub || "Over USB or the network.",
-        () => { if (s.camera && !s.camera.link) openWindow("connect"); else $("b-read").click(); }),
-      card("📡 Read FTP from camera", "Download live internal FTP transfer settings from camera memory (no memory card file needed).",
-        () => { if (s.camera && !s.camera.link) openWindow("connect"); else act("ftp_read"); }),
-      card("📂 Open a settings file", slashBreaks(s.open_sub || "A settings file the camera saved."), () => $("f-open").click()),
-      exploreBtn),
+    el("div", { class: "cards" }, ...welcomeCards.filter(Boolean)),
     el("p", { class: "small weak" }, s.not_sony),
     // which editor this is: the status bar's version (a tap opens Settings > About), alone
     lowerBox);

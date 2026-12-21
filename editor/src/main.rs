@@ -52,6 +52,10 @@ pub(crate) struct CliOptions {
     pub(crate) headless: bool,
     pub(crate) web_bind: Option<std::net::IpAddr>,
     pub(crate) web_port: Option<u16>,
+    pub(crate) web_allow_ftp: bool,
+    pub(crate) web_tls: bool,
+    pub(crate) web_tls_cert: Option<PathBuf>,
+    pub(crate) web_tls_key: Option<PathBuf>,
     pub(crate) setup_sdk: Option<PathBuf>,
     pub(crate) files: Vec<String>,
 }
@@ -63,12 +67,15 @@ pub(crate) enum CliExit {
     Error(String),
 }
 
-/// Startup web server configuration requested on the CLI (`--web`, `--web-bind`, `--web-port`, `--web-local`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Startup web server configuration requested on the CLI (`--web`, `--web-bind`, `--web-port`, `--web-local`, `--web-tls*`).
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct WebCliStart {
     pub(crate) bind: web::WebBind,
     pub(crate) port: Option<u16>,
+    pub(crate) allow_ftp: bool,
+    pub(crate) tls: Option<web::WebTlsMode>,
     pub(crate) print_link: bool,
+    pub(crate) transport_active: bool,
 }
 
 static HEADLESS_STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -112,7 +119,7 @@ fn install_headless_signal_handlers() {
 
 fn cli_usage() -> String {
     format!(
-        "Camset Editor {}\n\nUsage:\n  camset_editor [OPTIONS] [FILE.DAT [COMPARE.DAT [BASE.DAT]]]\n\nOptions:\n  --web                Turn on the web page at startup (listens on 127.0.0.1; use --web-bind all for LAN)\n                       and print the link with a random access code\n  --headless           Serve only the web page without opening a desktop window\n                       (listens on 127.0.0.1; use --web-bind all for LAN; stop with Ctrl-C)\n  --web-local          Like --web, explicitly listen on 127.0.0.1 only\n  --web-bind <ADDR>    Bind web page to IP (\"all\" = 0.0.0.0, \"local\" = 127.0.0.1)\n                       (implies --web)\n  --web-port <PORT>    Listen on PORT (0 picks a free port; implies --web)\n  --setup-sdk <PATH>   Build and verify the camera link helper from a Sony SDK zip or folder, then exit\n  -h, --help           Show this help message\n",
+        "Camset Editor {}\n\nUsage:\n  camset_editor [OPTIONS] [FILE.DAT [COMPARE.DAT [BASE.DAT]]]\n\nOptions:\n  --web                Turn on the web page at startup (listens on 127.0.0.1; use --web-bind all for LAN)\n                       and print the link with a random access code\n  --headless           Serve only the web page without opening a desktop window\n                       (listens on 127.0.0.1; use --web-bind all for LAN; stop with Ctrl-C)\n  --web-local          Like --web, explicitly listen on 127.0.0.1 only\n  --web-bind <ADDR>    Bind web page to IP (\"all\" = 0.0.0.0, \"local\" = 127.0.0.1)\n                       (implies --web)\n  --web-port <PORT>    Listen on PORT (0 picks a free port; implies --web)\n  --web-allow-ftp      Allow encrypted FTP settings (FTPSET.DAT and live FTP) over non-loopback HTTP\n                       (implies --web; use only on a trusted network)\n  --web-tls            Serve the web page over HTTPS using an automatic local self-signed certificate\n                       (implies --web; stored in the editor's private config/tls folder)\n  --web-tls-cert <PEM> Serve HTTPS using a custom PEM certificate chain (requires --web-tls-key;\n                       implies --web and --web-tls, for corporate CAs, mkcert, or Tailscale)\n  --web-tls-key <PEM>  Private key PEM file matching --web-tls-cert (unencrypted PKCS#8, EC, or RSA)\n  --setup-sdk <PATH>   Build and verify the camera link helper from a Sony SDK zip or folder, then exit\n  -h, --help           Show this help message\n",
         version_short()
     )
 }
@@ -174,6 +181,46 @@ pub(crate) fn parse_cli(raw: &[String]) -> Result<CliOptions, CliExit> {
             opts.web = true;
             opts.web_port = Some(v.trim().parse::<u16>().map_err(|_| format!("invalid --web-port {v:?}: expected 0..=65535")).map_err(CliExit::Error)?);
             i += 2;
+        } else if arg == "--web-allow-ftp" {
+            opts.web = true;
+            opts.web_allow_ftp = true;
+            i += 1;
+        } else if arg == "--web-tls" {
+            opts.web = true;
+            opts.web_tls = true;
+            i += 1;
+        } else if let Some(v) = arg.strip_prefix("--web-tls-cert=") {
+            if v.trim().is_empty() {
+                return Err(CliExit::Error("--web-tls-cert needs a path to a PEM certificate file".into()));
+            }
+            opts.web = true;
+            opts.web_tls = true;
+            opts.web_tls_cert = Some(PathBuf::from(v.trim()));
+            i += 1;
+        } else if arg == "--web-tls-cert" {
+            let Some(v) = raw.get(i + 1).filter(|s| !s.trim().is_empty()) else {
+                return Err(CliExit::Error("--web-tls-cert needs a path to a PEM certificate file".into()));
+            };
+            opts.web = true;
+            opts.web_tls = true;
+            opts.web_tls_cert = Some(PathBuf::from(v.trim()));
+            i += 2;
+        } else if let Some(v) = arg.strip_prefix("--web-tls-key=") {
+            if v.trim().is_empty() {
+                return Err(CliExit::Error("--web-tls-key needs a path to a PEM private key file".into()));
+            }
+            opts.web = true;
+            opts.web_tls = true;
+            opts.web_tls_key = Some(PathBuf::from(v.trim()));
+            i += 1;
+        } else if arg == "--web-tls-key" {
+            let Some(v) = raw.get(i + 1).filter(|s| !s.trim().is_empty()) else {
+                return Err(CliExit::Error("--web-tls-key needs a path to a PEM private key file".into()));
+            };
+            opts.web = true;
+            opts.web_tls = true;
+            opts.web_tls_key = Some(PathBuf::from(v.trim()));
+            i += 2;
         } else if let Some(v) = arg.strip_prefix("--setup-sdk=") {
             if v.trim().is_empty() {
                 return Err(CliExit::Error("--setup-sdk needs a path to Sony's SDK zip or unpacked folder".into()));
@@ -192,6 +239,11 @@ pub(crate) fn parse_cli(raw: &[String]) -> Result<CliOptions, CliExit> {
             opts.files.push(arg.clone());
             i += 1;
         }
+    }
+    if opts.web_tls_cert.is_some() != opts.web_tls_key.is_some() {
+        return Err(CliExit::Error(
+            "Provide both --web-tls-cert and --web-tls-key for a custom certificate (or pass --web-tls alone for an automatic self-signed certificate).".into(),
+        ));
     }
     if opts.setup_sdk.is_some() && (opts.web || opts.headless || !opts.files.is_empty()) {
         return Err(CliExit::Error(
@@ -1157,10 +1209,20 @@ impl App {
             web: None,
             web_error: String::new(),
             web_start_pending: false,
-            web_cli: cli.web.then(|| WebCliStart {
-                bind: web::WebBind::Addr(cli.web_bind.unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST))),
-                port: cli.web_port,
-                print_link: true,
+            web_cli: cli.web.then(|| {
+                let tls = match (cli.web_tls_cert, cli.web_tls_key) {
+                    (Some(cert), Some(key)) => Some(web::WebTlsMode::Custom { cert, key }),
+                    _ if cli.web_tls => Some(web::WebTlsMode::SelfSigned),
+                    _ => None,
+                };
+                WebCliStart {
+                    bind: web::WebBind::Addr(cli.web_bind.unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST))),
+                    port: cli.web_port,
+                    allow_ftp: cli.web_allow_ftp,
+                    tls,
+                    print_link: true,
+                    transport_active: true,
+                }
             }),
             web_write: None,
             dialog_tx,
@@ -2030,7 +2092,7 @@ mod cli_tests {
     #[test]
     fn cli_parses_web_flags_and_files() {
         let plain = parse_cli(&vecs(&["CAMSET01.DAT", "CAMSET02.DAT"])).unwrap();
-        assert_eq!(plain, CliOptions { web: false, headless: false, web_bind: None, web_port: None, setup_sdk: None, files: vecs(&["CAMSET01.DAT", "CAMSET02.DAT"]) });
+        assert_eq!(plain, CliOptions { web: false, headless: false, web_bind: None, web_port: None, web_allow_ftp: false, web_tls: false, web_tls_cert: None, web_tls_key: None, setup_sdk: None, files: vecs(&["CAMSET01.DAT", "CAMSET02.DAT"]) });
 
         let web_default = parse_cli(&vecs(&["--web", "CAMSET01.DAT"])).unwrap();
         assert!(web_default.web && !web_default.headless);
@@ -2044,9 +2106,35 @@ mod cli_tests {
             Some(WebCliStart {
                 bind: web::WebBind::Addr(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)),
                 port: None,
+                allow_ftp: false,
+                tls: None,
                 print_link: true,
+                transport_active: true,
             })
         );
+
+        let allow_ftp = parse_cli(&vecs(&["--web-bind", "all", "--web-allow-ftp"])).unwrap();
+        assert!(allow_ftp.web && allow_ftp.web_allow_ftp);
+        assert_eq!(allow_ftp.web_bind, Some("0.0.0.0".parse().unwrap()));
+
+        let tls_self = parse_cli(&vecs(&["--web-tls"])).unwrap();
+        assert!(tls_self.web && tls_self.web_tls && tls_self.web_tls_cert.is_none() && tls_self.web_tls_key.is_none());
+        let app_tls = App::new_with_cli(tls_self, Prefs::default());
+        assert_eq!(app_tls.web_cli.as_ref().unwrap().tls, Some(web::WebTlsMode::SelfSigned));
+
+        let tls_custom = parse_cli(&vecs(&["--web-tls-cert", "a.pem", "--web-tls-key", "b.pem"])).unwrap();
+        assert!(tls_custom.web && tls_custom.web_tls);
+        assert_eq!(tls_custom.web_tls_cert, Some(PathBuf::from("a.pem")));
+        assert_eq!(tls_custom.web_tls_key, Some(PathBuf::from("b.pem")));
+
+        let tls_custom_eq = parse_cli(&vecs(&["--web-tls-cert=a.pem", "--web-tls-key=b.pem"])).unwrap();
+        assert_eq!(tls_custom_eq.web_tls_cert, Some(PathBuf::from("a.pem")));
+        assert_eq!(tls_custom_eq.web_tls_key, Some(PathBuf::from("b.pem")));
+
+        assert!(matches!(parse_cli(&vecs(&["--web-tls-cert", "a.pem"])), Err(CliExit::Error(_))));
+        assert!(matches!(parse_cli(&vecs(&["--web-tls-key", "b.pem"])), Err(CliExit::Error(_))));
+        assert!(matches!(parse_cli(&vecs(&["--web-tls-cert="])), Err(CliExit::Error(_))));
+        assert!(matches!(parse_cli(&vecs(&["--web-tls-key="])), Err(CliExit::Error(_))));
 
         let bind_port = parse_cli(&vecs(&["--web-bind", "0.0.0.0", "--web-port=9090", "--", "-weird.DAT"])).unwrap();
         assert!(bind_port.web);

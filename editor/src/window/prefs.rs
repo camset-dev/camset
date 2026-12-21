@@ -162,6 +162,16 @@ pub(crate) struct Prefs {
     pub(crate) web_local_only: bool,
     #[serde(default)]
     pub(crate) web_at_start: bool,
+    #[serde(default)]
+    pub(crate) web_allow_ftp: bool,
+    #[serde(default)]
+    pub(crate) web_tls: bool,
+    #[serde(default)]
+    pub(crate) web_tls_custom: bool,
+    #[serde(default)]
+    pub(crate) web_tls_cert: Option<String>,
+    #[serde(default)]
+    pub(crate) web_tls_key: Option<String>,
 }
 
 impl Default for Prefs {
@@ -215,6 +225,11 @@ impl Default for Prefs {
             web_port: None,
             web_local_only: true,
             web_at_start: false,
+            web_allow_ftp: false,
+            web_tls: false,
+            web_tls_custom: false,
+            web_tls_cert: None,
+            web_tls_key: None,
         }
     }
 }
@@ -420,6 +435,11 @@ impl Prefs {
             web_port: self.web_port,
             web_local_only: self.web_local_only,
             web_at_start: self.web_at_start,
+            web_allow_ftp: self.web_allow_ftp,
+            web_tls: self.web_tls,
+            web_tls_custom: self.web_tls_custom,
+            web_tls_cert: self.web_tls_cert.clone(),
+            web_tls_key: self.web_tls_key.clone(),
             ..Prefs::default()
         };
     }
@@ -971,6 +991,11 @@ pub(crate) mod prefs_tests {
             web_port: Some(8123),
             web_local_only: true,
             web_at_start: true,
+            web_allow_ftp: true,
+            web_tls: true,
+            web_tls_custom: true,
+            web_tls_cert: Some("/etc/ssl/camset.pem".into()),
+            web_tls_key: Some("/etc/ssl/camset.key".into()),
             folded: Default::default(),
         };
         p.folded.remember("cam_fw1", ["k1".into(), "k2".into()]);
@@ -1004,7 +1029,11 @@ pub(crate) mod prefs_tests {
         assert_eq!(p.camera_mac, "02:00:00:00:00:01");
         assert_eq!(p.cameras.len(), 1);
         assert_eq!(p.read_times.get("network").map(Vec::as_slice), Some(&[3.5][..]));
-        assert_eq!((p.web_port, p.web_local_only, p.web_at_start), (Some(8123), true, true));
+        assert_eq!((p.web_port, p.web_local_only, p.web_at_start, p.web_allow_ftp), (Some(8123), true, true, true));
+        assert_eq!(
+            (p.web_tls, p.web_tls_custom, p.web_tls_cert.as_deref(), p.web_tls_key.as_deref()),
+            (true, true, Some("/etc/ssl/camset.pem"), Some("/etc/ssl/camset.key"))
+        );
     }
 
     #[test]
@@ -1022,6 +1051,11 @@ pub(crate) mod prefs_tests {
             web_port: Some(8123),
             web_local_only: true,
             web_at_start: true,
+            web_allow_ftp: true,
+            web_tls: true,
+            web_tls_custom: true,
+            web_tls_cert: Some("/etc/ssl/camset.pem".into()),
+            web_tls_key: Some("/etc/ssl/camset.key".into()),
             detail_width: Some(460.0),
             window: Some([1400.0, 900.0]),
             ..Default::default()

@@ -28,6 +28,12 @@ const DEFINITION_FILTER: Filter = ("Camera definition", &["json", "JSON"]);
 /// The archive files Sony SDK setup lists.
 const ZIP_FILTER: Filter = ("Sony Camera Remote SDK archive (*.zip)", &["zip", "ZIP"]);
 
+/// The certificate files HTTPS custom certificate selection lists.
+const TLS_CERT_FILTER: Filter = ("TLS certificate (PEM/CRT)", &["pem", "PEM", "crt", "CRT", "cer", "CER"]);
+
+/// The private key files HTTPS custom certificate selection lists.
+const TLS_KEY_FILTER: Filter = ("TLS private key (PEM/KEY)", &["pem", "PEM", "key", "KEY"]);
+
 /// A file dialog the editor opened, carried to its answer (`App::ask`, then `App::on_dialog`).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum DialogKind {
@@ -39,6 +45,10 @@ pub(crate) enum DialogKind {
     SdkFolder,
     /// Settings, Add definition…: a camera definition to copy into the user's folder.
     AddDefinition,
+    /// Settings > Web page: custom PEM certificate chain for HTTPS.
+    WebTlsCert,
+    /// Settings > Web page: custom PEM private key for HTTPS.
+    WebTlsKey,
     /// Open…: file A, the one edited (Edit mode, Compare's A, the welcome page).
     OpenA,
     /// Compare's B: the file compared against A.
@@ -65,6 +75,8 @@ impl DialogKind {
             DialogKind::SdkZip => (Verb::Open, Some(ZIP_FILTER)),
             DialogKind::SdkFolder => (Verb::Folder, None),
             DialogKind::AddDefinition => (Verb::Open, Some(DEFINITION_FILTER)),
+            DialogKind::WebTlsCert => (Verb::Open, Some(TLS_CERT_FILTER)),
+            DialogKind::WebTlsKey => (Verb::Open, Some(TLS_KEY_FILTER)),
             DialogKind::OpenA | DialogKind::OpenB | DialogKind::OpenBase => (Verb::Open, Some(DAT_FILTER)),
             DialogKind::OpenFtp => (Verb::Open, Some(FTP_DAT_FILTER)),
             DialogKind::SaveAs(_, _) => (Verb::Save, Some(DAT_FILTER)),
@@ -144,6 +156,34 @@ impl App {
             }
             DialogKind::AddDefinition => {
                 if let Some(p) = path { self.add_definition(&p, false); }
+            }
+            DialogKind::WebTlsCert => {
+                if let Some(p) = path {
+                    self.prefs.web_tls_cert = Some(p.display().to_string());
+                    self.prefs.web_tls = true;
+                    self.prefs.web_tls_custom = true;
+                    if let Some(cli) = &mut self.web_cli {
+                        cli.transport_active = false;
+                    }
+                    self.prefs.save();
+                    if self.web.is_some() {
+                        self.status = "TLS certificate chosen — click ↻ Restart web page to apply.".into();
+                    }
+                }
+            }
+            DialogKind::WebTlsKey => {
+                if let Some(p) = path {
+                    self.prefs.web_tls_key = Some(p.display().to_string());
+                    self.prefs.web_tls = true;
+                    self.prefs.web_tls_custom = true;
+                    if let Some(cli) = &mut self.web_cli {
+                        cli.transport_active = false;
+                    }
+                    self.prefs.save();
+                    if self.web.is_some() {
+                        self.status = "TLS private key chosen — click ↻ Restart web page to apply.".into();
+                    }
+                }
             }
             DialogKind::OpenA => {
                 if let Some(p) = path { self.open(p); }
@@ -249,6 +289,8 @@ pub(crate) mod dialog_tests {
         assert_eq!(DialogKind::SdkZip.spec(), (Verb::Open, Some(ZIP_FILTER)));
         assert_eq!(DialogKind::SdkFolder.spec(), (Verb::Folder, None));
         assert_eq!(DialogKind::AddDefinition.spec(), (Verb::Open, Some(DEFINITION_FILTER)));
+        assert_eq!(DialogKind::WebTlsCert.spec(), (Verb::Open, Some(TLS_CERT_FILTER)));
+        assert_eq!(DialogKind::WebTlsKey.spec(), (Verb::Open, Some(TLS_KEY_FILTER)));
     }
 
     /// Answers are handled without a window: the layout is written, a cancel says so, and a Save
@@ -271,6 +313,25 @@ pub(crate) mod dialog_tests {
         app.on_dialog(DialogKind::SaveAs(Src::A, PathBuf::from("closed.DAT")), Some(target.clone()));
         assert!(!target.exists());
         assert!(app.status.starts_with("Not saved"), "{}", app.status);
+        app.web_cli = Some(WebCliStart {
+            bind: web::WebBind::Local,
+            port: Some(0),
+            allow_ftp: false,
+            tls: Some(web::WebTlsMode::SelfSigned),
+            print_link: false,
+            transport_active: true,
+        });
+        let cert_path = dir.join("corp-chain.pem");
+        app.on_dialog(DialogKind::WebTlsCert, Some(cert_path.clone()));
+        assert!(app.prefs.web_tls);
+        assert!(app.prefs.web_tls_custom);
+        assert_eq!(app.prefs.web_tls_cert.as_deref(), cert_path.to_str());
+        assert!(!app.web_cli.as_ref().unwrap().transport_active);
+        app.web_cli.as_mut().unwrap().transport_active = true;
+        let key_path = dir.join("corp-key.pem");
+        app.on_dialog(DialogKind::WebTlsKey, Some(key_path.clone()));
+        assert_eq!(app.prefs.web_tls_key.as_deref(), key_path.to_str());
+        assert!(!app.web_cli.as_ref().unwrap().transport_active);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

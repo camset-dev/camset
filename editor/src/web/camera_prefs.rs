@@ -210,9 +210,19 @@ impl App {
             "prefs_path": "the editor's settings folder",
             "theme": p.theme(), "light": p.light, "font": p.font(), "zoom": p.clean_zoom(), "density": p.density,
             "web_at_start": p.web_at_start, "web_local_only": p.web_local_only, "web_port": p.web_port.unwrap_or(DEFAULT_PORT),
+            "web_allow_ftp": p.web_allow_ftp || self.web_cli.as_ref().is_some_and(|c| c.allow_ftp),
+            "web_tls": self.web.as_ref().map_or(p.web_tls, |w| w.tls),
+            "web_tls_mode": match self.web.as_ref().map(|w| &w.tls_mode) {
+                Some(super::tls::WebTlsMode::SelfSigned) => "self-signed",
+                Some(super::tls::WebTlsMode::Custom { .. }) => "custom",
+                Some(super::tls::WebTlsMode::Off) => "off",
+                None if !p.web_tls => "off",
+                None if p.web_tls_custom => "custom",
+                None => "self-signed",
+            },
             "page_sets": WEB_DISPLAY_PREFS,
             "desktop": ["expert", "expert_mode_copies", "expert_tech_details", "expert_unlock_edits", "allow_unobserved", "allow_raw_edits", "backup_on_save", "reopen_last", "definitions_dir", "probe_path",
-                        "theme", "light", "font", "zoom", "density", "web_at_start", "web_local_only", "web_port"],
+                        "theme", "light", "font", "zoom", "density", "web_at_start", "web_local_only", "web_port", "web_allow_ftp", "web_tls", "web_tls_mode"],
         });
         out["expert_mode_copies"] = json!(p.expert_mode_copies);
         out["expert_all_memories"] = json!(p.expert_all_memories);

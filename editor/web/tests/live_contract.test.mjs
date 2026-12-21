@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
+import https from "node:https";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -2251,5 +2252,390 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
     }
   } finally {
     await srv.stop();
+  }
+});
+
+function rawHttpsRequest({ port, ca, method = "GET", reqPath = "/", headers = {}, body = "", rejectUnauthorized = true }) {
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      {
+        host: "127.0.0.1",
+        port,
+        method,
+        path: reqPath,
+        headers,
+        ca,
+        rejectUnauthorized,
+        agent: false,
+      },
+      (res) => {
+        const chunks = [];
+        res.on("data", (c) => chunks.push(c));
+        res.on("end", () => {
+          resolve({
+            status: res.statusCode ?? 0,
+            headers: res.headers,
+            body: Buffer.concat(chunks),
+          });
+        });
+      },
+    );
+    req.on("error", reject);
+    if (body) {
+      req.write(body);
+    }
+    req.end();
+  });
+}
+
+function findGeneratedTlsFiles(tmpDir) {
+  const candidates = [
+    path.join(tmpDir, "xdg-config", "camset_editor", "tls"),
+    path.join(tmpDir, "appdata", "camset_editor", "tls"),
+    path.join(tmpDir, "home", ".config", "camset_editor", "tls"),
+    path.join(tmpDir, "home", "Library", "Application Support", "camset_editor", "tls"),
+  ];
+  for (const dir of candidates) {
+    const certPath = path.join(dir, "self-signed-cert.pem");
+    const keyPath = path.join(dir, "self-signed-key.pem");
+    if (fs.existsSync(certPath) && fs.existsSync(keyPath)) {
+      return { certPath, keyPath };
+    }
+  }
+  return null;
+}
+
+function makeIsolatedEnv(tmpDir, codeFile) {
+  const homeDir = path.join(tmpDir, "home");
+  fs.mkdirSync(homeDir, { recursive: true });
+  return {
+    ...process.env,
+    HOME: homeDir,
+    USERPROFILE: homeDir,
+    XDG_CONFIG_HOME: path.join(tmpDir, "xdg-config"),
+    XDG_CACHE_HOME: path.join(tmpDir, "xdg-cache"),
+    XDG_DATA_HOME: path.join(tmpDir, "xdg-data"),
+    APPDATA: path.join(tmpDir, "appdata"),
+    LOCALAPPDATA: path.join(tmpDir, "localappdata"),
+    CAMSET_WEB_CODE_FILE: codeFile,
+  };
+}
+
+function runExpectExit(bin, args, env, timeoutMs = 15_000) {
+  return new Promise((resolve, reject) => {
+    let out = "";
+    const child = spawn(bin, args, { env, stdio: ["ignore", "pipe", "pipe"] });
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      reject(new Error(`Timed out waiting for ${args.join(" ")} to exit. Output:\n${out}`));
+    }, timeoutMs);
+    child.stdout?.on("data", (d) => {
+      out += d.toString("utf8");
+    });
+    child.stderr?.on("data", (d) => {
+      out += d.toString("utf8");
+    });
+    child.once("error", (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+    child.once("exit", (code, signal) => {
+      clearTimeout(timer);
+      resolve({ code, signal, out });
+    });
+  });
+}
+
+async function stopChild(child, exitPromise, getExitInfo) {
+  if (!getExitInfo()) {
+    child.kill(process.platform === "win32" ? undefined : "SIGTERM");
+    const stopped = await Promise.race([
+      exitPromise.then(() => true),
+      sleep(5_000).then(() => false),
+    ]);
+    if (!stopped && !getExitInfo()) {
+      child.kill("SIGKILL");
+      await exitPromise;
+    }
+  }
+}
+
+test("headless binary serves HTTPS (--web-tls and --web-tls-cert/--web-tls-key), redirects plain HTTP, and honors --web-allow-ftp", async () => {
+  const bin = findEditorBinary();
+  const customDir = fs.mkdtempSync(path.join(os.tmpdir(), "camset-live-custom-tls-"));
+  const customCertPath = path.join(customDir, "custom-cert.pem");
+  const customKeyPath = path.join(customDir, "custom-key.pem");
+
+  try {
+    // Part A: --web-tls (automatic self-signed HTTPS + HTTP->HTTPS 308 redirect)
+    const port1 = await getFreePort();
+    const tmpDir1 = fs.mkdtempSync(path.join(os.tmpdir(), "camset-live-tls-"));
+    const codeFile1 = path.join(tmpDir1, "web-code.txt");
+    const env1 = makeIsolatedEnv(tmpDir1, codeFile1);
+    let logs1 = "";
+    let exitInfo1 = null;
+    const child1 = spawn(bin, ["--headless", "--web-local", `--web-port=${port1}`, "--web-tls"], {
+      env: env1,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    child1.stdout?.on("data", (d) => {
+      logs1 += d.toString("utf8");
+    });
+    child1.stderr?.on("data", (d) => {
+      logs1 += d.toString("utf8");
+    });
+    const exitPromise1 = new Promise((resolve) => {
+      child1.once("exit", (code, signal) => {
+        exitInfo1 = { code, signal };
+        resolve(exitInfo1);
+      });
+    });
+
+    try {
+      const deadline = Date.now() + 20_000;
+      let accessCode1 = "";
+      let tlsFiles = null;
+      let certPem = null;
+      while (Date.now() < deadline) {
+        if (exitInfo1) {
+          throw new Error(`camset_editor --web-tls exited early (${JSON.stringify(exitInfo1)}). Logs:\n${logs1}`);
+        }
+        if (!tlsFiles) {
+          tlsFiles = findGeneratedTlsFiles(tmpDir1);
+          if (tlsFiles) {
+            certPem = fs.readFileSync(tlsFiles.certPath);
+          }
+        }
+        if (!accessCode1 && fs.existsSync(codeFile1)) {
+          accessCode1 = fs.readFileSync(codeFile1, "utf8").trim();
+        }
+        if (accessCode1 && certPem) {
+          try {
+            const res = await rawHttpsRequest({ port: port1, ca: certPem, reqPath: "/" });
+            if (res.status === 200) {
+              break;
+            }
+          } catch {
+            // Still starting.
+          }
+        }
+        await sleep(75);
+      }
+      assert.ok(accessCode1 && tlsFiles && certPem, `Timed out starting --web-tls server. Logs:\n${logs1}`);
+      assert.match(logs1, new RegExp(`https://127\\.0\\.0\\.1:${port1}/#code=`));
+      assert.match(logs1, /HTTPS:\s+self-signed ECDSA P-256/);
+      assert.match(logs1, /Certificate:/);
+
+      await assert.rejects(
+        () => rawHttpsRequest({ port: port1, ca: undefined, reqPath: "/", rejectUnauthorized: true }),
+        "untrusted HTTPS client without CA must be rejected",
+      );
+
+      for (const fontPath of ["/font-noto-emoji.ttf", "/font-icons.ttf"]) {
+        const fontRes = await rawHttpsRequest({ port: port1, ca: certPem, reqPath: fontPath });
+        assert.equal(fontRes.status, 200, `${fontPath} status`);
+        assert.ok(fontRes.body.length > 10_000, `${fontPath} body length`);
+      }
+
+      const badOrigin = await rawHttpsRequest({
+        port: port1,
+        ca: certPem,
+        method: "POST",
+        reqPath: "/api/login",
+        headers: {
+          Host: `127.0.0.1:${port1}`,
+          Origin: `http://127.0.0.1:${port1}`,
+          "X-Camset-Code": accessCode1,
+          "Content-Length": "2",
+        },
+        body: "{}",
+      });
+      assert.equal(badOrigin.status, 403, "http:// Origin must be rejected on HTTPS server");
+
+      const login = await rawHttpsRequest({
+        port: port1,
+        ca: certPem,
+        method: "POST",
+        reqPath: "/api/login",
+        headers: {
+          Host: `127.0.0.1:${port1}`,
+          Origin: `https://127.0.0.1:${port1}`,
+          "X-Camset-Code": accessCode1,
+          "Content-Length": "2",
+        },
+        body: "{}",
+      });
+      assert.equal(login.status, 200, login.body.toString("utf8"));
+      const { session } = JSON.parse(login.body.toString("utf8"));
+      assert.ok(session, "expected session token");
+
+      const stateRes = await rawHttpsRequest({
+        port: port1,
+        ca: certPem,
+        method: "POST",
+        reqPath: "/api/state",
+        headers: {
+          Host: `127.0.0.1:${port1}`,
+          Origin: `https://127.0.0.1:${port1}`,
+          "X-Camset-Session": session,
+          "Content-Length": "2",
+        },
+        body: "{}",
+      });
+      assert.equal(stateRes.status, 200, stateRes.body.toString("utf8"));
+      const state = JSON.parse(stateRes.body.toString("utf8"));
+      assert.equal(state.prefs.web_tls, true);
+      assert.equal(state.prefs.web_tls_mode, "self-signed");
+      assert.equal(state.ftp_allowed, true);
+      assert.equal(state.web_url, `https://127.0.0.1:${port1}`);
+
+      const redir = await rawHttpRequest({
+        port: port1,
+        method: "GET",
+        reqPath: "/index.html?check=tls",
+        headers: { Host: `127.0.0.1:${port1}` },
+      });
+      assert.equal(redir.status, 308);
+      assert.equal(redir.headers.location, `https://127.0.0.1:${port1}/index.html`);
+
+      fs.copyFileSync(tlsFiles.certPath, customCertPath);
+      fs.copyFileSync(tlsFiles.keyPath, customKeyPath);
+    } finally {
+      await stopChild(child1, exitPromise1, () => exitInfo1);
+      fs.rmSync(tmpDir1, { recursive: true, force: true });
+    }
+
+    // Part B: --web-tls-cert + --web-tls-key + --web-allow-ftp
+    const customCertPem = fs.readFileSync(customCertPath);
+    const port2 = await getFreePort();
+    const tmpDir2 = fs.mkdtempSync(path.join(os.tmpdir(), "camset-live-custom-srv-"));
+    const codeFile2 = path.join(tmpDir2, "web-code.txt");
+    const env2 = makeIsolatedEnv(tmpDir2, codeFile2);
+    let logs2 = "";
+    let exitInfo2 = null;
+    const child2 = spawn(
+      bin,
+      [
+        "--headless",
+        "--web-bind=0.0.0.0",
+        `--web-port=${port2}`,
+        `--web-tls-cert=${customCertPath}`,
+        `--web-tls-key=${customKeyPath}`,
+        "--web-allow-ftp",
+      ],
+      { env: env2, stdio: ["ignore", "pipe", "pipe"] },
+    );
+    child2.stdout?.on("data", (d) => {
+      logs2 += d.toString("utf8");
+    });
+    child2.stderr?.on("data", (d) => {
+      logs2 += d.toString("utf8");
+    });
+    const exitPromise2 = new Promise((resolve) => {
+      child2.once("exit", (code, signal) => {
+        exitInfo2 = { code, signal };
+        resolve(exitInfo2);
+      });
+    });
+
+    try {
+      const deadline = Date.now() + 20_000;
+      let accessCode2 = "";
+      while (Date.now() < deadline) {
+        if (exitInfo2) {
+          throw new Error(`camset_editor custom TLS exited early (${JSON.stringify(exitInfo2)}). Logs:\n${logs2}`);
+        }
+        if (!accessCode2 && fs.existsSync(codeFile2)) {
+          accessCode2 = fs.readFileSync(codeFile2, "utf8").trim();
+        }
+        if (accessCode2) {
+          try {
+            const res = await rawHttpsRequest({
+              port: port2,
+              ca: customCertPem,
+              reqPath: "/",
+              headers: { Host: `127.0.0.1:${port2}` },
+            });
+            if (res.status === 200) {
+              break;
+            }
+          } catch {
+            // Still starting.
+          }
+        }
+        await sleep(75);
+      }
+      assert.ok(accessCode2, `Timed out starting custom TLS server. Logs:\n${logs2}`);
+
+      const login2 = await rawHttpsRequest({
+        port: port2,
+        ca: customCertPem,
+        method: "POST",
+        reqPath: "/api/login",
+        headers: {
+          Host: `127.0.0.1:${port2}`,
+          Origin: `https://127.0.0.1:${port2}`,
+          "X-Camset-Code": accessCode2,
+          "Content-Length": "2",
+        },
+        body: "{}",
+      });
+      assert.equal(login2.status, 200, login2.body.toString("utf8"));
+      const { session: session2 } = JSON.parse(login2.body.toString("utf8"));
+
+      const stateRes2 = await rawHttpsRequest({
+        port: port2,
+        ca: customCertPem,
+        method: "POST",
+        reqPath: "/api/state",
+        headers: {
+          Host: `127.0.0.1:${port2}`,
+          Origin: `https://127.0.0.1:${port2}`,
+          "X-Camset-Session": session2,
+          "Content-Length": "2",
+        },
+        body: "{}",
+      });
+      assert.equal(stateRes2.status, 200, stateRes2.body.toString("utf8"));
+      const state2 = JSON.parse(stateRes2.body.toString("utf8"));
+      assert.equal(state2.prefs.web_tls, true);
+      assert.equal(state2.prefs.web_tls_mode, "custom");
+      assert.equal(state2.prefs.web_allow_ftp, true);
+      assert.equal(state2.ftp_allowed, true);
+    } finally {
+      await stopChild(child2, exitPromise2, () => exitInfo2);
+      fs.rmSync(tmpDir2, { recursive: true, force: true });
+    }
+
+    // Part C: CLI validation errors
+    const tmpDir3 = fs.mkdtempSync(path.join(os.tmpdir(), "camset-live-tls-err-"));
+    try {
+      const env3 = makeIsolatedEnv(tmpDir3, path.join(tmpDir3, "unused.txt"));
+      const missingKey = await runExpectExit(
+        bin,
+        ["--headless", "--web-local", `--web-tls-cert=${customCertPath}`],
+        env3,
+      );
+      assert.equal(missingKey.code, 2, missingKey.out);
+      assert.match(missingKey.out, /--web-tls-cert/);
+      assert.match(missingKey.out, /--web-tls-key/);
+
+      const badKey = await runExpectExit(
+        bin,
+        [
+          "--headless",
+          "--web-local",
+          "--web-port=0",
+          `--web-tls-cert=${customCertPath}`,
+          `--web-tls-key=${customCertPath}`,
+        ],
+        env3,
+      );
+      assert.equal(badKey.code, 1, badKey.out);
+    } finally {
+      fs.rmSync(tmpDir3, { recursive: true, force: true });
+    }
+  } finally {
+    fs.rmSync(customDir, { recursive: true, force: true });
   }
 });

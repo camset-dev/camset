@@ -153,9 +153,18 @@ async function closeCompareSlot(src) {
 }
 
 async function closeAllCompare() {
-  const total = (state && (state.total_edits ?? state.edits)) || 0;
-  if (total && !(await ask("Close all files", `Closing all open files discards ${total} unsaved edit(s).`, "Close all files"))) return;
-  await act("close_all", { discard: true });
+  const s = state || {};
+  const c = s.compare || {};
+  const total = (s.total_edits ?? s.edits) || 0;
+  const onlyA = !!(s.file && !(c.b || c.base));
+  if (total) {
+    const ok = onlyA
+      ? await ask("Close file", `Closing ${s.file.name} discards its ${unsavedNoun(total, s.file)}. Use Save / Download first to keep them.`, "Close file")
+      : await ask("Close all files", `Closing all open files discards ${total} unsaved edit(s).`, "Close all files");
+    if (!ok) return;
+  }
+  if (s.file || c.b || c.base) await act("close_all", { discard: true });
+  if (state && state.ftp) await act("ftp_close");
 }
 
 function readFromCameraB() {
@@ -1435,9 +1444,25 @@ function cmpShowMenu(x, y, items, touch, from = document.activeElement) {
   cmpHideMenu();
   while (items.length && items[items.length - 1] === "-") items.pop();
   if (!items.length) return;
-  const box = el("div", { class: "cmp-menu", role: "menu" }, ...items.map((it) => (it === "-" ? el("hr")
-    : typeof it === "string" ? el("div", { class: "small weak cmp-menu-label" }, it)
-      : el("button", { role: "menuitem", title: it[1], onclick: () => { cmpHideMenu(keyboardFocus()); it[2](); }, onkeydown: heldKey }, plain(it[0])))));
+  const box = el("div", { class: "cmp-menu", role: "menu" }, ...items.map((it) => {
+    if (it === "-") return el("hr");
+    if (typeof it === "string") return el("div", { class: "small weak cmp-menu-label" }, it);
+    const opts = it[3] || {};
+    const btn = el("button", {
+      role: "menuitem",
+      class: opts.on ? "on" : null,
+      "aria-checked": opts.on ? "true" : null,
+      title: opts.off || it[1],
+      onclick: () => {
+        if (saysWhy(btn)) return;
+        cmpHideMenu(keyboardFocus());
+        it[2]();
+      },
+      onkeydown: heldKey,
+    }, plain(it[0]));
+    if (opts.off) greyOut(btn, opts.off);
+    return btn;
+  }));
   menuKeys(box, cmpHideMenu);
   document.body.append(box);
   placeAt(box, x, y);

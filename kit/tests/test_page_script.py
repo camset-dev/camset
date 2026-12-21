@@ -6430,3 +6430,278 @@ console.log(JSON.stringify({
     assert got["tableSized"] is True and got["gridHeadInsideContent"] is False
 
 
+@needs_node
+def test_file_menu_close_and_open_with_override(tmp_path):
+    """Edit mode's File menu opens .cmp-menu with Open…, Save / Download, Revert all edits, and Close file (posting
+    close_all to return to Welcome), and Expert mode's Open with… button posts override_definition."""
+    got = run(tmp_path, """
+(async () => {
+state = {
+  rev: "1",
+  file: { name: "CAMSET01.DAT", source: "disk", model: "ILCE-1M2", model_words: "ILCE-1M2 · α1 II",
+    firmware: "4.00", editable: true, changes: 2, can_save: true, can_save_as: true,
+    definition: { text: "ILCE-1M2 fw 4.00", tip: "tip", model: "ILCE-1M2", firmware: "4.00", source: "built-in", chosen: false } },
+  compare: { b: null, base: null },
+  prefs: { expert: true, expert_tech_details: true },
+  targets: [[0, "Live", true]],
+  tabs: ["Shoot"],
+  recent: [{ name: "OLD.DAT", path: "OLD.DAT" }],
+  sample: true,
+  samples: [{ model: "ILCE-1M2", model_words: "ILCE-1M2", firmware: "4.00", draft: false, partly_verified: false }],
+  schemas: [
+    { model: "ILCE-1M2", firmwares: "4.00", origin: "built-in", overridden: false, active: true, src: "ILCE-1M2_fw4.00.json" },
+    { model: "ILCE-1", firmwares: "4.00", origin: "built-in", overridden: false, active: false, src: "ILCE-1_fw4.00.json" },
+  ],
+  link: { text: "USB", state: "idle", up: null },
+  camera: { link: true, button: { text: "USB", up: null, tip: "USB" } },
+  edits: 2, total_edits: 2, history: 2,
+};
+view.mode = "edit";
+$("b-file").click();
+const menuLabels = [...document.querySelectorAll(".cmp-menu button")].map((b) => b.textContent.trim());
+const closeBtn = [...document.querySelectorAll(".cmp-menu button")].find((b) => b.textContent.includes("Close file"));
+const sentActions = [];
+act = async (name, body) => {
+  sentActions.push([name, body]);
+  if (name === "close_all") { state.file = null; state.edits = 0; state.total_edits = 0; }
+  return { ok: true };
+};
+ask = async () => true;
+closeBtn.click();
+await tick();
+await tick();
+const afterCloseWelcome = onWelcomePage();
+
+// Test Expert Open with… menu
+state.file = { name: "CAMSET01.DAT", source: "disk", model: "ILCE-1M2", firmware: "4.00", editable: true, changes: 0,
+  definition: { text: "ILCE-1M2 fw 4.00", tip: "tip", model: "ILCE-1M2", firmware: "4.00", source: "built-in", chosen: false } };
+drawFile(state.file);
+const owBtn = $("file").querySelector("#b-open-with");
+if (owBtn) owBtn.click();
+const owLabels = [...document.querySelectorAll(".cmp-menu button")].map((b) => b.textContent.trim());
+const pickAlt = [...document.querySelectorAll(".cmp-menu button")].find((b) => b.textContent.includes("ILCE-1 firmware 4.00"));
+if (pickAlt) pickAlt.click();
+await tick();
+await tick();
+console.log(JSON.stringify({ menuLabels, sentActions, afterCloseWelcome, hasOpenWith: !!owBtn, owLabels }));
+})();
+""")
+    assert any("Open…" in x for x in got["menuLabels"]), got["menuLabels"]
+    assert any("Read FTP from camera" in x for x in got["menuLabels"]), got["menuLabels"]
+    assert any("Save / Download" in x for x in got["menuLabels"]), got["menuLabels"]
+    assert any("Revert all edits (2)" in x for x in got["menuLabels"]), got["menuLabels"]
+    assert any("Close file" in x for x in got["menuLabels"]), got["menuLabels"]
+    assert got["afterCloseWelcome"] is True
+    assert ["close_all", {"discard": True}] in got["sentActions"], got["sentActions"]
+    assert got["hasOpenWith"] is True
+    assert ["override_definition", {"index": 1}] in got["sentActions"], got["sentActions"]
+
+
+@needs_node
+def test_desktop_and_web_welcome_connect_and_file_menu_parity(tmp_path):
+    """Decision 29 parity check: Web Welcome cards, Connect footer button, and File menu mirror Desktop
+    (`main_page.rs`, `connect.rs`, `top_bar.rs`), and non-loopback `ftp_allowed: false` disables FTP items cleanly."""
+    main_rs = (ROOT / "editor" / "src" / "pages" / "main_page.rs").read_text(encoding="utf-8")
+    welcome_src = main_rs.split("pub(crate) fn welcome_view", 1)[1].split("pub(crate) fn sample_groups_by_tier", 1)[0]
+    card_titles = list(dict.fromkeys(re.findall(r'Self::welcome_card\(ui,\s*"([^"]+)"', welcome_src)))
+    assert card_titles == ["⬇ Read from camera", "📂 Open a settings file", "✨ Explore a sample"], card_titles
+    assert "FTP" not in welcome_src
+    missing_helper_sub = re.search(r'else\s*\{\s*"([^"]+)"\.to_string\(\)\s*\}', welcome_src).group(1)
+
+    connect_rs = (ROOT / "editor" / "src" / "camera" / "connect.rs").read_text(encoding="utf-8")
+    connect_src = connect_rs.split("pub(crate) fn connect_window", 1)[1]
+    connect_buttons = re.findall(r'egui::Button::new\("([^"]+)"\)', connect_src)
+    assert connect_buttons == ["Connect and read from camera"], connect_buttons
+    assert "Read FTP from camera" not in connect_src
+
+    top_bar_rs = (ROOT / "editor" / "src" / "window" / "top_bar.rs").read_text(encoding="utf-8")
+    file_menu_src = top_bar_rs.split("fn file_menu", 1)[1].split("fn recent_menu", 1)[0]
+    for desktop_label in (
+        "Open…",
+        "📡 FTP Settings (FTPSET.DAT)…",
+        "⬇ Read FTP from camera",
+        "Recent",
+        "Samples",
+        "Export CSV…",
+        "📂 Backups…",
+        "🕓 Edit history…",
+        "Close file",
+    ):
+        assert desktop_label in file_menu_src, f"missing {desktop_label!r} in top_bar.rs:file_menu"
+
+    ftp_rs = (ROOT / "editor" / "src" / "pages" / "ftp.rs").read_text(encoding="utf-8")
+    ftp_empty_src = ftp_rs.split("pub(crate) fn ftp_page", 1)[1].split("let server_count =", 1)[0]
+    assert "FTP Transfer Settings" in ftp_empty_src
+    assert "Open FTPSET.DAT…" in ftp_empty_src
+    assert "⬇ Read FTP from camera" in ftp_empty_src
+
+    got = run(tmp_path, """
+(async () => {
+  const baseState = (hasHelper, ftpAllowed = true) => ({
+    rev: "1",
+    file: null,
+    compare: { b: null, base: null },
+    prefs: {},
+    targets: [[0, "Live", true]],
+    tabs: [],
+    recent: [],
+    sample: true,
+    samples: [{ model: "ILCE-1M2", model_words: "ILCE-1M2", firmware: "4.00", draft: false, partly_verified: false }],
+    link: { text: "USB", state: "idle", up: null, has_helper: hasHelper },
+    camera: { link: hasHelper, button: hasHelper ? { text: "USB", up: null, tip: "USB" } : null },
+    read_sub: "Studio camera over the network",
+    open_sub: "A settings file the camera saved.",
+    not_sony: "Not affiliated with Sony.",
+    ftp_allowed: ftpAllowed,
+    ftp_disabled_why: ftpAllowed ? null : "Encrypted FTP settings stay on the desktop.",
+    edits: 0,
+    total_edits: 0,
+    can_undo: false,
+    can_redo: false,
+  });
+
+  state = baseState(true);
+  const wWith = welcome();
+  const cardsWith = wWith.querySelectorAll(".cards .card .ct").map((n) => n.textContent.trim());
+
+  state = baseState(false);
+  const wWithout = welcome();
+  const cardsWithout = wWithout.querySelectorAll(".cards .card .ct").map((n) => n.textContent.trim());
+  const readCardWithout = wWithout.querySelectorAll(".cards .card")[1].textContent;
+
+  // Connect dialog footer matches Desktop (no Read FTP from camera button)
+  state = baseState(true);
+  xp.camera = { link: "usb", found: [], known: [], steps: [], checks: [], steps_open: false, helper: "camset_probe" };
+  drawConnect();
+  const connectBtns = $("connect").querySelectorAll(".set-row button").map((b) => b.textContent.trim());
+
+  // File menu parity (loopback allowed)
+  state = baseState(true, true);
+  view.mode = "edit";
+  $("b-file").click();
+  const menuAllowed = [...document.querySelectorAll(".cmp-menu button")].map((b) => ({
+    text: b.textContent.trim(),
+    off: b.classList.contains("off"),
+    title: b.title || "",
+  }));
+
+  // File menu parity (LAN blocked): close the open trigger menu first so the click reopens it
+  $("b-file").click();
+  state = baseState(true, false);
+  $("b-file").click();
+  const menuBlocked = [...document.querySelectorAll(".cmp-menu button")].map((b) => ({
+    text: b.textContent.trim(),
+    off: b.classList.contains("off"),
+    title: b.title || "",
+  }));
+
+  // pages.ftp.load avoids /api/ftp_state when ftp_allowed is false
+  const ftpApiCalls = [];
+  api = async (name, body) => { ftpApiCalls.push([name, body]); return { open: false }; };
+  const ftpPayload = await pages.ftp.load();
+  const ftpNodes = pages.ftp.draw(ftpPayload);
+  $("content").replaceChildren(...ftpNodes);
+  const ftpHeading = $("content").querySelector("h1").textContent;
+  const ftpBtns = $("content").querySelectorAll("button").map((b) => ({ text: b.textContent.trim(), disabled: !!b.disabled }));
+  const ftpWarn = $("content").querySelector(".warn").textContent;
+
+  // Empty state with has_helper: false omits Read FTP button
+  state = baseState(false, true);
+  $("content").replaceChildren(...drawFtp({ open: false }));
+  const ftpBtnsNoHelper = $("content").querySelectorAll("button").map((b) => b.textContent.trim());
+
+  console.log(JSON.stringify({
+    cardsWith,
+    cardsWithout,
+    readCardWithout,
+    connectBtns,
+    menuAllowed,
+    menuBlocked,
+    ftpApiCalls,
+    ftpHeading,
+    ftpBtns,
+    ftpWarn,
+    ftpBtnsNoHelper,
+  }));
+})();
+""")
+
+    norm = lambda s: s.replace("\ufe0e", "")
+    cards_with = [norm(t) for t in got["cardsWith"]]
+    cards_without = [norm(t) for t in got["cardsWithout"]]
+    assert cards_with == card_titles, got["cardsWith"]
+    assert cards_without == [card_titles[1], card_titles[0], card_titles[2]], got["cardsWithout"]
+    assert missing_helper_sub in got["readCardWithout"], got["readCardWithout"]
+    assert not any("FTP" in t for t in cards_with + cards_without)
+    assert "Connect and read from camera" in got["connectBtns"], got["connectBtns"]
+    assert not any("Read FTP" in t for t in got["connectBtns"]), got["connectBtns"]
+
+    allowed_texts = [norm(x["text"]) for x in got["menuAllowed"]]
+    for expected in (
+        "Open…",
+        "📡 FTP Settings (FTPSET.DAT)…",
+        "⬇ Read FTP from camera",
+        "Recent",
+        "Samples…",
+        "Save / Download",
+        "Export CSV…",
+        "📂 Backups…",
+        "🕓 Edit history…",
+        "Close file",
+    ):
+        assert expected in allowed_texts, f"missing {expected!r} in {allowed_texts}"
+    ftp_open_allowed = next(x for x in got["menuAllowed"] if norm(x["text"]) == "📡 FTP Settings (FTPSET.DAT)…")
+    ftp_read_allowed = next(x for x in got["menuAllowed"] if norm(x["text"]) == "⬇ Read FTP from camera")
+    assert ftp_open_allowed["off"] is False and ftp_read_allowed["off"] is False
+
+    ftp_open_blocked = next(x for x in got["menuBlocked"] if norm(x["text"]) == "📡 FTP Settings (FTPSET.DAT)…")
+    ftp_read_blocked = next(x for x in got["menuBlocked"] if norm(x["text"]) == "⬇ Read FTP from camera")
+    assert ftp_open_blocked["off"] is True and ftp_read_blocked["off"] is True
+    assert "desktop" in ftp_open_blocked["title"] and "desktop" in ftp_read_blocked["title"]
+
+    assert got["ftpApiCalls"] == [], got["ftpApiCalls"]
+    assert got["ftpHeading"] == "FTP Transfer Settings", got["ftpHeading"]
+    assert got["ftpWarn"] == "Encrypted FTP settings stay on the desktop.", got["ftpWarn"]
+    assert [{"text": norm(b["text"]), "disabled": b["disabled"]} for b in got["ftpBtns"]] == [
+        {"text": "Open FTPSET.DAT…", "disabled": True},
+        {"text": "⬇ Read FTP from camera", "disabled": True},
+    ], got["ftpBtns"]
+    assert [norm(t) for t in got["ftpBtnsNoHelper"]] == ["Open FTPSET.DAT…"], got["ftpBtnsNoHelper"]
+
+
+@needs_node
+def test_web_settings_shows_https_status_and_plain_http_warning(tmp_path):
+    """Web Settings > Camera support & web page displays read-only HTTPS (TLS) status for off, self-signed, and custom."""
+    got = run(tmp_path, """
+(() => {
+  const renderTab = (tls, mode) => {
+    state = {
+      rev: "1",
+      prefs: { web_port: 8642, web_local_only: false, web_at_start: false, web_allow_ftp: false, web_tls: tls, web_tls_mode: mode },
+      settings_tabs: [["Appearance", ""], ["Camera", ""], ["Editing", ""], ["Files", ""], ["Definitions", ""], ["About", ""]],
+      schemas: [],
+      dirs: { originals: "orig", camera: "cam" },
+      web_url: tls ? "https://studio.local:8642" : "http://studio.local:8642",
+    };
+    xp.windows.settings = true;
+    xp.settingsTab = 4;
+    xp.keys.settings = null;
+    drawSettings();
+    return $("settings").textContent;
+  };
+  console.log(JSON.stringify({
+    off: renderTab(false, "off"),
+    selfSigned: renderTab(true, "self-signed"),
+    custom: renderTab(true, "custom"),
+  }));
+})();
+""")
+    assert "HTTPS (TLS) off (plain HTTP)" in got["off"], got["off"]
+    assert "plain HTTP" in got["off"]
+    assert "HTTPS (TLS) on (self-signed certificate)" in got["selfSigned"], got["selfSigned"]
+    assert "encrypted on the network" in got["selfSigned"]
+    assert "HTTPS (TLS) on (custom certificate)" in got["custom"], got["custom"]
+
+
+
+

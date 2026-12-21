@@ -21,7 +21,7 @@ function el(tag, attrs = {}, ...kids) {
 }
 
 /** The editor draws ✔ ⚠ ⬇ ⬆ ↩ as plain symbols; a browser may draw them as coloured emoji unless asked not to. */
-const plain = (s) => String(s).replace(/([←-⇿☀-➿⬀-⯿])(?!︎)/g, "$1︎");
+const plain = (s) => String(s).replace(/([\u2190-\u21ff\u23f4-\u23f7\u2600-\u27bf\u2b00-\u2bff])(?!\ufe0e)/g, "$1\ufe0e");
 
 /** Put a text into an element only when it changed: the status bar's live regions are then not read out again, nor
  *  the toolbar measured again, for the same words at every poll. */

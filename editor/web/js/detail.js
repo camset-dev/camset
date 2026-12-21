@@ -707,7 +707,7 @@ function drawRow(r) {
   // view only outside Expert mode (a copy the camera keeps of another setting, or a setting no menu writes): why, in
   // the window's words, the definition's own reason on hover
   if (r.locked) under.push(el("div", { class: "note", "data-locked": "", title: r.locked_why || undefined }, plain(r.locked)));
-  // a value the camera keeps in more than one record: compact badge + ⓘ full details + optional inline share toggle
+  // a value the camera keeps in more than one record: compact badge + ℹ full details + optional inline share toggle
   if (r.copy_badge && r.copy_badge.kind !== "out_of_step") {
     let infoOpen = false;
     const fullNote = el("div", { class: "note copy-full", "data-copy-note": "", hidden: true, title: r.copy_note_why || undefined }, plain(r.copy_note || ""));
@@ -720,7 +720,7 @@ function drawRow(r) {
         fullNote.hidden = !infoOpen;
         infoBtn.setAttribute("aria-expanded", String(infoOpen));
       },
-    }, "ⓘ");
+    }, plain("ℹ"));
     let swEl = null;
     if (r.share_switch) {
       const sw = r.share_switch;

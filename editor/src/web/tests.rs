@@ -4642,7 +4642,69 @@ fn web_wave2_ftp_peer_gate_throttling_col_cap_and_stale_request_skip() {
     assert_eq!(remote_reply.status, 403);
     assert_eq!(app.web_answer_ftp("ftp_state", "192.168.1.50", &json!({}), "test").status, 403);
 
+    // Web client cannot self-enable `web_allow_ftp`.
+    assert!(app.web_set_pref("web_allow_ftp", &json!(true)).is_err());
+
+    // State reports per-peer FTP availability cleanly so the Web UI can grey out FTP items without firing 403s.
+    let remote_state_req = WebRequest {
+        name: "state".into(),
+        file_name: String::new(),
+        discard: false,
+        body: vec![],
+        peer: "192.0.2.50".into(),
+        reply: std::sync::mpsc::channel().0,
+        deadline: std::time::Instant::now() + std::time::Duration::from_secs(5),
+        abandoned: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    };
+    let remote_state_reply = app.web_answer(&remote_state_req);
+    assert_eq!(remote_state_reply.status, 200);
+    let remote_state: Value = serde_json::from_slice(&remote_state_reply.body).unwrap();
+    assert_eq!(remote_state["ftp_allowed"], json!(false));
+    assert_eq!(remote_state["ftp_disabled_why"].as_str(), Some(crate::web::ftp::WEB_FTP_IN_DESKTOP));
+    assert!(remote_state["ftp"].is_null());
+
+    // Explicit desktop opt-in allows non-loopback peers on a trusted LAN.
+    app.prefs.web_allow_ftp = true;
+    let opted_in_state: Value = serde_json::from_slice(&app.web_answer(&remote_state_req).body).unwrap();
+    assert_eq!(opted_in_state["ftp_allowed"], json!(true));
+    assert!(opted_in_state["ftp_disabled_why"].is_null());
+    assert_eq!(app.web_try_ftp_open(&remote_open).unwrap().status, 200);
+    assert_eq!(app.web_answer_ftp("ftp_state", "192.0.2.50", &json!({}), "test").status, 200);
+    app.prefs.web_allow_ftp = false;
+
+    // HTTPS (TLS) automatically allows FTP over non-loopback connections even when `web_allow_ftp` is false.
+    let tls_srv = crate::web::server::WebServer::start_with_options(
+        0,
+        crate::web::server::WebBind::Addr(std::net::IpAddr::from([0, 0, 0, 0])),
+        crate::web::WebTlsMode::SelfSigned,
+        false,
+        "ABCD-EFGH",
+        egui::Context::default(),
+    )
+    .unwrap();
+    let plain_srv = app.web.replace(tls_srv);
+    let tls_state: Value = serde_json::from_slice(&app.web_answer(&remote_state_req).body).unwrap();
+    assert_eq!(tls_state["ftp_allowed"], json!(true));
+    assert_eq!(app.web_answer_ftp("ftp_state", "192.0.2.50", &json!({}), "test").status, 200);
+    app.web = plain_srv;
+
     // Loopback peer is allowed even when `everyone` is true.
+    let local_state_req = WebRequest {
+        name: "state".into(),
+        file_name: String::new(),
+        discard: false,
+        body: vec![],
+        peer: "127.0.0.1".into(),
+        reply: std::sync::mpsc::channel().0,
+        deadline: std::time::Instant::now() + std::time::Duration::from_secs(5),
+        abandoned: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    };
+    let local_state_reply = app.web_answer(&local_state_req);
+    assert_eq!(local_state_reply.status, 200);
+    let local_state: Value = serde_json::from_slice(&local_state_reply.body).unwrap();
+    assert_eq!(local_state["ftp_allowed"], json!(true));
+    assert!(local_state["ftp_disabled_why"].is_null());
+
     remote_open.peer = "127.0.0.1".into();
     let local_reply = app.web_try_ftp_open(&remote_open).unwrap();
     assert_eq!(local_reply.status, 200);
@@ -5043,4 +5105,302 @@ fn all_16_definitions_web_panels_and_memories_parity() {
             assert_eq!(row["sampled"], json!(true), "{model}: expected sampled=true on {}", ss.key);
         }
     }
+}
+
+#[test]
+fn web_override_definition_requires_expert_and_guards_unsaved() {
+    let mut app = App::new(vec![], Prefs::default());
+    assert_eq!(answer(&mut app, "override_definition", json!({ "index": 0 })).status, 409, "no file A open");
+    ask_upload(&mut app, "open", include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT"), "ovr_A.DAT");
+    // Find a second definition sharing the same container block (or any other definition if present).
+    let cur_origin = app.schema.origin.clone();
+    let other_i = app.defs.list.iter().position(|s| s.origin != cur_origin && s.camera.file == app.schema.camera.file)
+        .or_else(|| app.defs.list.iter().position(|s| s.origin != cur_origin))
+        .expect("at least two bundled definitions");
+    assert_eq!(answer(&mut app, "override_definition", json!({ "index": other_i })).status, 403, "needs expert_tech_details");
+
+    app.prefs.expert = true;
+    app.prefs.expert_tech_details = true;
+    let st = ask(&mut app, "state", json!({}));
+    assert!(st["schemas"][other_i]["origin"].is_string() && st["schemas"][other_i]["overridden"].is_boolean());
+    assert_eq!(answer(&mut app, "override_definition", json!({ "index": 9999 })).status, 400);
+
+    // Unsaved edit blocks switching by hand.
+    let (_, setting, other_val) = changed_sample(&app);
+    ask(&mut app, "set", json!({ "target": 0, "key": setting.key, "value": other_val }));
+    assert_eq!(answer(&mut app, "override_definition", json!({ "index": other_i })).status, 409);
+    ask(&mut app, "revert_all", json!({ "src": "a" }));
+
+    let ok = answer(&mut app, "override_definition", json!({ "index": other_i }));
+    assert_eq!(ok.status, 200, "{}", String::from_utf8_lossy(&ok.body));
+    assert_eq!(app.doc.as_ref().unwrap().override_def.as_ref(), Some(&app.defs.list[other_i].origin));
+    assert_eq!(ask(&mut app, "state", json!({}))["file"]["definition"]["chosen"], true);
+
+    assert_eq!(answer(&mut app, "override_definition", json!({ "index": Value::Null })).status, 200);
+    assert!(app.doc.as_ref().unwrap().override_def.is_none());
+    assert_eq!(ask(&mut app, "state", json!({}))["file"]["definition"]["chosen"], false);
+}
+
+#[test]
+fn web_settings_toggle_https_shows_restart_and_restarts_server() {
+    let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let free_port = probe.local_addr().unwrap().port();
+    drop(probe);
+
+    let prefs = Prefs {
+        web_local_only: true,
+        web_port: Some(free_port),
+        web_tls: false,
+        ..Default::default()
+    };
+    let mut app = App::new(vec![], prefs);
+    let ctx = egui::Context::default();
+    app.web_switch(true, true, &ctx);
+    assert!(app.web.as_ref().is_some_and(|w| !w.tls && w.url.starts_with("http://")));
+
+    // Toggle HTTPS preference while server is running and verify warning + restart button appear.
+    app.prefs.web_tls = true;
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(960.0, 640.0))),
+        ..Default::default()
+    };
+    let out1 = ctx.run(input.clone(), |c| {
+        egui::CentralPanel::default().show(c, |ui| {
+            let _ = app.web_settings(ui);
+        });
+    });
+    let mut restart_center = None;
+    let mut saw_changed_text = false;
+    for clipped in &out1.shapes {
+        if let egui::Shape::Text(t) = &clipped.shape {
+            let txt = t.galley.job.text.as_str();
+            if txt.contains("Web page settings changed") {
+                saw_changed_text = true;
+            }
+            if txt.contains("Restart web page") && !txt.contains("changed") {
+                restart_center = Some(t.visual_bounding_rect().center());
+            }
+        }
+    }
+    assert!(saw_changed_text, "expected needs_restart warning text in web_settings");
+    let pos = restart_center.expect("expected Restart web page button rect");
+
+    // Click Restart web page and confirm the server restarts over HTTPS.
+    let mut click_down = input.clone();
+    click_down.events = vec![
+        egui::Event::PointerMoved(pos),
+        egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE },
+    ];
+    let _ = ctx.run(click_down, |c| {
+        egui::CentralPanel::default().show(c, |ui| {
+            let _ = app.web_settings(ui);
+        });
+    });
+    let mut click_up = input;
+    click_up.events = vec![
+        egui::Event::PointerMoved(pos),
+        egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE },
+    ];
+    let _ = ctx.run(click_up, |c| {
+        egui::CentralPanel::default().show(c, |ui| {
+            let _ = app.web_settings(ui);
+        });
+    });
+    let w = app.web.as_ref().expect("web server should be running after restart");
+    assert!(w.tls && w.url.starts_with("https://"), "expected HTTPS after restart, got {}", w.url);
+    assert_eq!(w.bind_addr.port(), free_port);
+}
+
+fn free_loopback_port() -> u16 {
+    let probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    probe.local_addr().unwrap().port()
+}
+
+fn web_settings_input() -> egui::RawInput {
+    egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(960.0, 640.0))),
+        ..Default::default()
+    }
+}
+
+fn render_web_settings_texts(ctx: &egui::Context, app: &mut App) -> Vec<(String, egui::Pos2)> {
+    let out = ctx.run(web_settings_input(), |c| {
+        egui::CentralPanel::default().show(c, |ui| {
+            let _ = app.web_settings(ui);
+        });
+    });
+    out.shapes
+        .iter()
+        .filter_map(|clipped| {
+            if let egui::Shape::Text(t) = &clipped.shape {
+                Some((t.galley.job.text.clone(), t.visual_bounding_rect().center()))
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+fn click_web_settings_text(ctx: &egui::Context, app: &mut App, needle: &str) {
+    let texts = render_web_settings_texts(ctx, app);
+    let pos = texts
+        .iter()
+        .find(|(txt, _)| txt.contains(needle) && !(needle == "Restart web page" && txt.contains("changed")))
+        .map(|(_, p)| *p)
+        .unwrap_or_else(|| panic!("expected {needle:?} button in web_settings; saw {texts:?}"));
+    let mut down = web_settings_input();
+    down.events = vec![
+        egui::Event::PointerMoved(pos),
+        egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE },
+    ];
+    let _ = ctx.run(down, |c| {
+        egui::CentralPanel::default().show(c, |ui| {
+            let _ = app.web_settings(ui);
+        });
+    });
+    let mut up = web_settings_input();
+    up.events = vec![
+        egui::Event::PointerMoved(pos),
+        egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE },
+    ];
+    let _ = ctx.run(up, |c| {
+        egui::CentralPanel::default().show(c, |ui| {
+            let _ = app.web_settings(ui);
+        });
+    });
+}
+
+#[test]
+fn web_cli_https_new_code_and_allow_ftp_keep_gui_in_sync() {
+    let ctx = egui::Context::default();
+    let mut app = App::new_with_cli(
+        CliOptions { web: true, web_port: Some(0), web_tls: true, ..Default::default() },
+        Prefs::default(),
+    );
+    app.web_poll(&ctx);
+    let (old_code, old_port) = {
+        let w = app.web.as_ref().expect("CLI HTTPS server should start");
+        assert!(w.tls && w.url.starts_with("https://127.0.0.1:"), "{}", w.url);
+        (w.code.clone(), w.bind_addr.port())
+    };
+    assert!(app.web_ftp_allowed_for_peer("192.0.2.50"), "HTTPS allows FTP automatically");
+
+    let texts = render_web_settings_texts(&ctx, &mut app);
+    assert!(!texts.iter().any(|(t, _)| t.contains("Web page settings changed")), "CLI HTTPS start should not report needs_restart: {texts:?}");
+    assert!(!texts.iter().any(|(t, _)| t.contains("Turned on as the editor started")), "CLI start should not show web_at_start hint: {texts:?}");
+
+    click_web_settings_text(&ctx, &mut app, "New code");
+    let w_after = app.web.as_ref().expect("server should remain running after New code");
+    assert!(w_after.tls, "New code should preserve HTTPS");
+    assert_eq!(w_after.bind_addr.port(), old_port, "New code should preserve active port");
+    assert_ne!(w_after.code, old_code, "New code should rotate the access code");
+
+    let texts_after = render_web_settings_texts(&ctx, &mut app);
+    assert!(!texts_after.iter().any(|(t, _)| t.contains("Web page settings changed")), "New code should keep needs_restart false: {texts_after:?}");
+    drop(app);
+
+    let mut lan_default = App::new_with_cli(
+        CliOptions {
+            web: true,
+            web_bind: Some("0.0.0.0".parse().unwrap()),
+            web_port: Some(0),
+            web_allow_ftp: false,
+            ..Default::default()
+        },
+        Prefs::default(),
+    );
+    lan_default.web_poll(&ctx);
+    assert!(!lan_default.web_ftp_allowed_for_peer("192.0.2.50"));
+    assert!(lan_default.web_ftp_allowed_for_peer("127.0.0.1"));
+    drop(lan_default);
+
+    let mut lan_allowed = App::new_with_cli(
+        CliOptions {
+            web: true,
+            web_bind: Some("0.0.0.0".parse().unwrap()),
+            web_port: Some(0),
+            web_allow_ftp: true,
+            ..Default::default()
+        },
+        Prefs::default(),
+    );
+    lan_allowed.web_poll(&ctx);
+    assert!(lan_allowed.web_ftp_allowed_for_peer("192.0.2.50"));
+}
+
+#[test]
+fn web_settings_custom_pem_clear_regenerate_and_port_restart() {
+    let dir = std::env::temp_dir().join(format!("camset_web_settings_tls_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let port1 = free_loopback_port();
+    let mut port2 = free_loopback_port();
+    while port2 == port1 {
+        port2 = free_loopback_port();
+    }
+
+    let ctx = egui::Context::default();
+    let mut app = App::new(
+        vec![],
+        Prefs { web_local_only: true, web_port: Some(port1), ..Default::default() },
+    );
+    app.web_switch(true, true, &ctx);
+    assert!(app.web.as_ref().is_some_and(|w| !w.tls && w.bind_addr.port() == port1));
+
+    // Missing custom cert & key paths: warning appears, Restart refuses startup with descriptive error.
+    app.prefs.web_tls = true;
+    app.prefs.web_tls_custom = true;
+    let texts = render_web_settings_texts(&ctx, &mut app);
+    assert!(texts.iter().any(|(t, _)| t.contains("Web page settings changed")));
+    click_web_settings_text(&ctx, &mut app, "Restart web page");
+    assert!(app.web.is_none());
+    assert!(app.web_error.contains("choose both a PEM certificate file and a private key file"), "{}", app.web_error);
+
+    // Valid custom cert + key starts with WebTlsMode::Custom.
+    let generated = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into(), "localhost".into()]).unwrap();
+    let cert_path = dir.join("cert.pem");
+    let key_path = dir.join("key.pem");
+    std::fs::write(&cert_path, generated.cert.pem()).unwrap();
+    std::fs::write(&key_path, generated.signing_key.serialize_pem()).unwrap();
+    app.prefs.web_tls_cert = Some(cert_path.display().to_string());
+    app.prefs.web_tls_key = Some(key_path.display().to_string());
+    app.web_switch(true, true, &ctx);
+    assert!(app.web_error.is_empty(), "{}", app.web_error);
+    assert!(matches!(app.web.as_ref().unwrap().tls_mode, WebTlsMode::Custom { .. }));
+
+    // Clear removes at least one path and flags needs_restart.
+    click_web_settings_text(&ctx, &mut app, "Clear");
+    assert!(app.prefs.web_tls_cert.is_none() || app.prefs.web_tls_key.is_none());
+    let after_clear = render_web_settings_texts(&ctx, &mut app);
+    assert!(after_clear.iter().any(|(t, _)| t.contains("Web page settings changed")));
+
+    // Switch to automatic self-signed, restart, and regenerate while running.
+    app.prefs.web_tls_custom = false;
+    click_web_settings_text(&ctx, &mut app, "Restart web page");
+    assert!(matches!(app.web.as_ref().unwrap().tls_mode, WebTlsMode::SelfSigned));
+    let sum1 = app.web.as_ref().unwrap().tls_summary.clone().unwrap();
+
+    click_web_settings_text(&ctx, &mut app, "Regenerate self-signed certificate");
+    assert!(matches!(app.web.as_ref().unwrap().tls_mode, WebTlsMode::SelfSigned));
+    let sum2 = app.web.as_ref().unwrap().tls_summary.clone().unwrap();
+    assert_ne!(sum2, sum1, "regenerating self-signed cert while running should rotate fingerprint");
+
+    // Regenerate while stopped updates status with a new fingerprint.
+    app.web_switch(false, true, &ctx);
+    assert!(app.web.is_none());
+    click_web_settings_text(&ctx, &mut app, "Regenerate self-signed certificate");
+    assert!(app.status.starts_with("Generated new self-signed ECDSA P-256"), "{}", app.status);
+    assert_ne!(app.status, format!("Generated new {sum2}"));
+
+    // Changing port while running + Restart web page moves to the new port.
+    app.web_switch(true, true, &ctx);
+    assert_eq!(app.web.as_ref().unwrap().bind_addr.port(), port1);
+    app.prefs.web_port = Some(port2);
+    let port_texts = render_web_settings_texts(&ctx, &mut app);
+    assert!(port_texts.iter().any(|(t, _)| t.contains("Web page settings changed")));
+    click_web_settings_text(&ctx, &mut app, "Restart web page");
+    assert_eq!(app.web.as_ref().unwrap().bind_addr.port(), port2);
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

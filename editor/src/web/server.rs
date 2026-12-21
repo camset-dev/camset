@@ -152,7 +152,7 @@ pub(crate) enum WebBind {
 /// The server while the web page is on: the listening thread and the requests it hands over.
 /// Dropping it answers the requests still waiting (`WebReply::closed`) and closes the port.
 pub(crate) struct WebServer {
-    /// The address to open in a browser, e.g. http://192.168.1.20:8642
+    /// The address to open in a browser, e.g. http://192.168.1.20:8642 or https://192.168.1.20:8642
     pub(crate) url: String,
     /// When bound to `0.0.0.0` / `::` and `url` shows a detected LAN address, the loopback address too.
     pub(crate) local_url: Option<String>,
@@ -162,6 +162,14 @@ pub(crate) struct WebServer {
     pub(crate) code: String,
     /// Open to the network (on this computer's network address or all interfaces), or to this computer only.
     pub(crate) everyone: bool,
+    /// True when serving HTTPS (TLS).
+    pub(crate) tls: bool,
+    /// Active TLS mode (`Off`, `SelfSigned`, or `Custom`).
+    pub(crate) tls_mode: super::tls::WebTlsMode,
+    /// Short human-readable description of the active TLS certificate.
+    pub(crate) tls_summary: Option<String>,
+    /// Path to the active TLS certificate file (for "Show certificate file").
+    pub(crate) tls_cert_path: Option<PathBuf>,
     stop: Arc<AtomicBool>,
     gate: Arc<Gate>,
     open: Arc<AtomicUsize>,
@@ -178,6 +186,8 @@ pub(crate) enum StartError {
     NoNetwork,
     /// The port could not be opened, and the system's own words for why.
     Port(u16, std::io::Error),
+    /// TLS certificate or key could not be loaded or generated.
+    Tls(String),
 }
 
 impl StartError {
@@ -192,13 +202,14 @@ impl StartError {
                 K::AddrNotAvailable => "this computer's network address changed as the page started: try again.".into(),
                 _ => format!("port {port} could not be opened: try again, or choose another port."),
             },
+            StartError::Tls(msg) => msg.clone(),
         }
     }
 
     /// The system's own words, for Expert mode (`details`); none for a computer on no network.
     pub(crate) fn system_words(&self) -> Option<String> {
         match self {
-            StartError::NoNetwork => None,
+            StartError::NoNetwork | StartError::Tls(_) => None,
             StartError::Port(port, e) => Some(format!("port {port}: {e}")),
         }
     }
@@ -227,33 +238,65 @@ impl WebServer {
         Self::start_with(port, if everyone { WebBind::Lan } else { WebBind::Local }, code, ctx)
     }
 
-    /// Listen on `port` using an explicit [`WebBind`] target (loopback, LAN address, or `0.0.0.0`/specific IP).
+    /// Listen on `port` using an explicit [`WebBind`] target (plain HTTP).
+    #[cfg(test)]
     pub(crate) fn start_with(port: u16, bind: WebBind, code: &str, ctx: egui::Context) -> Result<WebServer, StartError> {
+        Self::start_with_options(port, bind, super::tls::WebTlsMode::Off, false, code, ctx)
+    }
+
+    /// Listen on `port` using an explicit [`WebBind`] target and optional HTTPS/TLS configuration.
+    pub(crate) fn start_with_options(
+        port: u16,
+        bind: WebBind,
+        tls_mode: super::tls::WebTlsMode,
+        regenerate_self_signed: bool,
+        code: &str,
+        ctx: egui::Context,
+    ) -> Result<WebServer, StartError> {
         let host = match bind {
             WebBind::Local => IpAddr::from([127, 0, 0, 1]),
             WebBind::Lan => lan_address().ok_or(StartError::NoNetwork)?,
             WebBind::Addr(ip) => ip,
         };
+        let names = host_names();
+        // Validate custom PEM files before grabbing the port.
+        let preloaded_custom = if matches!(tls_mode, super::tls::WebTlsMode::Custom { .. }) {
+            super::tls::load_tls(&tls_mode, host, lan_address(), &names, false).map_err(StartError::Tls)?
+        } else {
+            None
+        };
         let listener = TcpListener::bind((host, port)).map_err(|e| StartError::Port(port, e))?;
         listener.set_nonblocking(true).map_err(|e| StartError::Port(port, e))?;
         let bound = listener.local_addr().map_err(|e| StartError::Port(port, e))?;
+        let loaded_tls = match preloaded_custom {
+            Some(t) => Some(t),
+            None => super::tls::load_tls(&tls_mode, bound.ip(), lan_address(), &names, regenerate_self_signed)
+                .map_err(StartError::Tls)?,
+        };
+        let tls_cfg = loaded_tls.as_ref().map(|t| t.config.clone());
+        let tls = loaded_tls.is_some();
+        let tls_summary = loaded_tls.as_ref().map(|t| t.summary.clone());
+        let tls_cert_path = loaded_tls.as_ref().map(|t| t.cert_path.clone());
+        let scheme = if tls { "https" } else { "http" };
         let (url, local_url) = if bound.ip().is_unspecified() {
             let loop_url = if bound.is_ipv6() {
-                format!("http://[::1]:{}", bound.port())
+                format!("{scheme}://[::1]:{}", bound.port())
             } else {
-                format!("http://127.0.0.1:{}", bound.port())
+                format!("{scheme}://127.0.0.1:{}", bound.port())
             };
             match lan_address() {
-                Some(lan) => (format!("http://{}", SocketAddr::new(lan, bound.port())), Some(loop_url)),
+                Some(lan) => (format!("{scheme}://{}", SocketAddr::new(lan, bound.port())), Some(loop_url)),
                 None => (loop_url, None),
             }
         } else {
-            (format!("http://{}", SocketAddr::new(bound.ip(), bound.port())), None)
+            (format!("{scheme}://{}", SocketAddr::new(bound.ip(), bound.port())), None)
         };
         let everyone = !bound.ip().is_loopback();
         let stop = Arc::new(AtomicBool::new(false));
         let (tx, requests) = mpsc::sync_channel(MAX_CONNECTIONS);
-        let gate = Arc::new(Gate::new_on(code, bound.ip(), bound.port()));
+        let mut g = Gate::new_on(code, bound.ip(), bound.port());
+        g.tls = tls;
+        let gate = Arc::new(g);
         let open = Arc::new(AtomicUsize::new(0));
         let (stop2, gate2, open2) = (stop.clone(), gate.clone(), open.clone());
         let thread = std::thread::Builder::new()
@@ -277,12 +320,12 @@ impl WebServer {
                             }
                             open2.fetch_add(1, Ordering::AcqRel);
                             let guard = SlotGuard(open2.clone(), by_address.clone(), ip);
-                            let (tx, ctx, gate) = (tx.clone(), ctx.clone(), gate2.clone());
+                            let (tx, ctx, gate, tls_cfg) = (tx.clone(), ctx.clone(), gate2.clone(), tls_cfg.clone());
                             if let Err(e) = std::thread::Builder::new()
                                 .name("camset-web-conn".into())
                                 .spawn(move || {
                                     let _guard = guard;
-                                    let _ = serve(stream, peer, &gate, &tx, &ctx);
+                                    let _ = serve(stream, peer, &gate, &tx, &ctx, tls_cfg);
                                 })
                             {
                                 // Dropping `guard` immediately decrements connection counters on spawn failure.
@@ -301,6 +344,10 @@ impl WebServer {
             bind_addr: bound,
             code: code.to_string(),
             everyone,
+            tls,
+            tls_mode,
+            tls_summary,
+            tls_cert_path,
             stop,
             gate,
             open,
@@ -338,7 +385,7 @@ impl Drop for WebServer {
 
 /// This computer's address on the network its default route goes out on (no packet is sent:
 /// connecting a UDP socket only picks the route).
-fn lan_address() -> Option<std::net::IpAddr> {
+pub(super) fn lan_address() -> Option<std::net::IpAddr> {
     let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
     s.connect("192.0.2.1:9").ok()?;
     s.local_addr().ok().map(|a| a.ip()).filter(|ip| !ip.is_unspecified())
@@ -364,25 +411,78 @@ fn new_token() -> String {
     camset_editor::ftpset::random_bytes::<16>().iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// Expand raw OS host names into deduplicated lowercase match forms (stripping `.local` / `.localdomain`).
+fn expand_host_names(raw: &[String]) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut push = |s: String| {
+        if !s.is_empty() && !names.contains(&s) {
+            names.push(s);
+        }
+    };
+    for entry in raw {
+        let name = entry.trim().trim_end_matches('.').to_ascii_lowercase();
+        if name.is_empty() {
+            continue;
+        }
+        let short = name
+            .strip_suffix(".local")
+            .or_else(|| name.strip_suffix(".localdomain"))
+            .unwrap_or(&name)
+            .to_string();
+        push(name);
+        if !short.is_empty() {
+            push(format!("{short}.local"));
+            push(short);
+        }
+    }
+    names
+}
+
+/// Extract `LocalHostName` and `HostName` from macOS's XML `/Library/Preferences/SystemConfiguration/preferences.plist`.
+#[cfg(any(target_os = "macos", test))]
+fn macos_plist_host_names(xml: &str) -> Vec<String> {
+    let scope = xml
+        .split_once("<key>HostNames</key>")
+        .and_then(|(_, rest)| rest.split_once("</dict>"))
+        .map_or(xml, |(dict, _)| dict);
+    let mut out = Vec::new();
+    for key in ["LocalHostName", "HostName"] {
+        let tag = format!("<key>{key}</key>");
+        if let Some(val) = scope
+            .split_once(&tag)
+            .and_then(|(_, rest)| rest.split_once('<'))
+            .and_then(|(_, rest)| rest.strip_prefix("string>"))
+            .and_then(|rest| rest.split_once("</string>"))
+            .map(|(v, _)| v.trim())
+            .filter(|v| !v.is_empty() && v.len() <= 253 && v.chars().all(|c| !c.is_control()))
+        {
+            out.push(val.to_string());
+        }
+    }
+    out
+}
+
 /// This computer's own names, as a browser on the network may reach it ("studio", "studio.local"), lower case.
-fn host_names() -> Vec<String> {
+pub(super) fn host_names() -> Vec<String> {
+    let mut raw = Vec::new();
     #[cfg(unix)]
-    let name = {
+    {
         let mut buf = [0u8; 256];
         // SAFETY: gethostname writes at most buf.len() bytes into buf
         let ok = unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len()) } == 0;
-        if ok { String::from_utf8_lossy(&buf[..buf.iter().position(|&b| b == 0).unwrap_or(buf.len())]).to_string() } else { String::new() }
-    };
-    #[cfg(not(unix))]
-    let name = std::env::var("COMPUTERNAME").unwrap_or_default();
-    let name = name.trim().trim_end_matches('.').to_ascii_lowercase();
-    if name.is_empty() {
-        return Vec::new();
+        if ok {
+            raw.push(String::from_utf8_lossy(&buf[..buf.iter().position(|&b| b == 0).unwrap_or(buf.len())]).to_string());
+        }
     }
-    let short = name.strip_suffix(".local").unwrap_or(&name).to_string();
-    let mut names = vec![name.clone(), format!("{short}.local"), short];
-    names.dedup();
-    names
+    #[cfg(not(unix))]
+    if let Ok(n) = std::env::var("COMPUTERNAME") {
+        raw.push(n);
+    }
+    #[cfg(target_os = "macos")]
+    if let Ok(xml) = std::fs::read_to_string("/Library/Preferences/SystemConfiguration/preferences.plist") {
+        raw.extend(macos_plist_host_names(&xml));
+    }
+    expand_host_names(&raw)
 }
 
 /// What the server thread checks before a request reaches the editor: where it was sent (`Host`), which page sent
@@ -398,6 +498,8 @@ pub(super) struct Gate {
     /// `SESSION_IDLE` and `WRONG_WINDOW` (shorter in the tests).
     session_idle: Duration,
     wrong_window: Duration,
+    /// True when serving HTTPS (Origin must match `https://`).
+    tls: bool,
     /// The page is being turned off, or the editor quits.
     closing: AtomicBool,
 }
@@ -405,7 +507,7 @@ pub(super) struct Gate {
 impl Gate {
     fn new(code: &str, port: u16) -> Gate {
         Gate { code: normal_code(code), port, bound: None, names: host_names(), sessions: Mutex::default(), wrong: Mutex::default(),
-               session_idle: SESSION_IDLE, wrong_window: WRONG_WINDOW, closing: AtomicBool::new(false) }
+               session_idle: SESSION_IDLE, wrong_window: WRONG_WINDOW, tls: false, closing: AtomicBool::new(false) }
     }
 
     fn new_on(code: &str, bound: IpAddr, port: u16) -> Gate {
@@ -582,16 +684,106 @@ impl Request {
     }
 }
 
-fn serve(mut stream: TcpStream, peer: SocketAddr, gate: &Gate, tx: &mpsc::SyncSender<WebRequest>, ctx: &egui::Context) -> std::io::Result<()> {
+enum WebStream {
+    Plain(TcpStream),
+    Tls(Box<rustls::StreamOwned<rustls::ServerConnection, TcpStream>>),
+}
+
+impl WebStream {
+    fn set_read_timeout(&mut self, dur: Option<Duration>) -> std::io::Result<()> {
+        match self {
+            WebStream::Plain(s) => s.set_read_timeout(dur),
+            WebStream::Tls(s) => s.sock.set_read_timeout(dur),
+        }
+    }
+
+    fn finish(&mut self) -> std::io::Result<()> {
+        match self {
+            WebStream::Plain(s) => {
+                s.flush()?;
+                s.shutdown(std::net::Shutdown::Write)
+            }
+            WebStream::Tls(s) => {
+                s.conn.send_close_notify();
+                s.flush()?;
+                s.sock.shutdown(std::net::Shutdown::Write)
+            }
+        }
+    }
+}
+
+impl Read for WebStream {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        match self {
+            WebStream::Plain(s) => s.read(buf),
+            WebStream::Tls(s) => s.read(buf),
+        }
+    }
+}
+
+impl Write for WebStream {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        match self {
+            WebStream::Plain(s) => s.write(buf),
+            WebStream::Tls(s) => s.write(buf),
+        }
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        match self {
+            WebStream::Plain(s) => s.flush(),
+            WebStream::Tls(s) => s.flush(),
+        }
+    }
+}
+
+fn write_https_redirect(s: &mut WebStream, host: &str, path: &str) -> std::io::Result<()> {
+    let clean_path = if path.starts_with('/') && !path.contains(['\r', '\n']) { path } else { "/" };
+    let target = format!("https://{}{clean_path}", host.trim());
+    let head = format!(
+        "HTTP/1.1 308 Permanent Redirect\r\nLocation: {target}\r\nContent-Length: 0\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n"
+    );
+    s.write_all(head.as_bytes())?;
+    s.finish()
+}
+
+fn serve(
+    stream: TcpStream,
+    peer: SocketAddr,
+    gate: &Gate,
+    tx: &mpsc::SyncSender<WebRequest>,
+    ctx: &egui::Context,
+    tls_cfg: Option<Arc<rustls::ServerConfig>>,
+) -> std::io::Result<()> {
     // an accepted socket can inherit the listener's non-blocking mode
     stream.set_nonblocking(false)?;
     stream.set_write_timeout(Some(Duration::from_secs(30)))?;
+    let mut stream = if let Some(cfg) = tls_cfg {
+        stream.set_read_timeout(Some(HEAD_DEADLINE))?;
+        let mut first = [0u8; 1];
+        if matches!(stream.peek(&mut first), Ok(1)) && first[0] != 0x16 {
+            let mut plain = WebStream::Plain(stream);
+            if let Ok((req, _, _)) = read_head(&mut plain) {
+                let host = req.header("host");
+                if gate.host_ok(host, peer.ip()) && matches!(req.method.as_str(), "GET" | "HEAD") {
+                    return write_https_redirect(&mut plain, host, &req.path);
+                }
+            }
+            let reply = WebReply::error(400, "This port speaks HTTPS: open https:// instead of http://.");
+            return write_reply(plain, &reply);
+        }
+        let conn = rustls::ServerConnection::new(cfg).map_err(std::io::Error::other)?;
+        WebStream::Tls(Box::new(rustls::StreamOwned::new(conn, stream)))
+    } else {
+        WebStream::Plain(stream)
+    };
     let reply = match read_head(&mut stream) {
         Ok((mut req, extra, len)) => match check_head(&req, peer, gate, len) {
             Ready::Reply(reply) => reply,
             Ready::Api { name } => {
                 if len > 0 && req.header("expect").eq_ignore_ascii_case("100-continue") {
                     stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n")?;
+                    stream.flush()?;
                 }
                 match read_body(&mut stream, extra, len) {
                     Ok(body) => {
@@ -604,11 +796,11 @@ fn serve(mut stream: TcpStream, peer: SocketAddr, gate: &Gate, tx: &mpsc::SyncSe
         },
         Err((status, why)) => WebReply::error(status, &why),
     };
-    write_reply(&mut stream, &reply)
+    write_reply(stream, &reply)
 }
 
 /// Wait for the next bytes until `until` at most: a request that trickles in does not hold its connection for long.
-fn read_by(s: &mut TcpStream, buf: &mut [u8], until: Instant) -> Result<usize, String> {
+fn read_by(s: &mut WebStream, buf: &mut [u8], until: Instant) -> Result<usize, String> {
     let left = until.saturating_duration_since(Instant::now());
     if left.is_zero() {
         return Err("the request took too long to arrive".into());
@@ -617,7 +809,7 @@ fn read_by(s: &mut TcpStream, buf: &mut [u8], until: Instant) -> Result<usize, S
     s.read(buf).map_err(|e| e.to_string())
 }
 
-fn read_head(s: &mut TcpStream) -> Result<(Request, Vec<u8>, usize), (u16, String)> {
+fn read_head(s: &mut WebStream) -> Result<(Request, Vec<u8>, usize), (u16, String)> {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 16 << 10];
     let head_by = Instant::now() + HEAD_DEADLINE;
@@ -668,7 +860,7 @@ fn read_head(s: &mut TcpStream) -> Result<(Request, Vec<u8>, usize), (u16, Strin
     Ok((req, buf[head_end + 4..].to_vec(), len))
 }
 
-fn read_body(s: &mut TcpStream, mut body: Vec<u8>, len: usize) -> Result<Vec<u8>, (u16, String)> {
+fn read_body(s: &mut WebStream, mut body: Vec<u8>, len: usize) -> Result<Vec<u8>, (u16, String)> {
     if body.len() >= len {
         body.truncate(len);
         return Ok(body);
@@ -700,7 +892,8 @@ fn check_head(req: &Request, peer: SocketAddr, gate: &Gate, body_len: usize) -> 
         return Ready::Reply(WebReply::error(403, "Open the page at the address the editor shows."));
     }
     let origin = req.header("origin");
-    let same_origin = origin.is_empty() || origin.eq_ignore_ascii_case(&format!("http://{}", host.trim()));
+    let scheme = if gate.tls { "https" } else { "http" };
+    let same_origin = origin.is_empty() || origin.eq_ignore_ascii_case(&format!("{scheme}://{}", host.trim()));
     let cross_site = req.header("sec-fetch-site").eq_ignore_ascii_case("cross-site");
     let small = body_len > 1024;
     if cross_site && (req.method == "POST" || (req.method == "GET" && req.path != "/" && req.path != "/index.html")) {
@@ -736,6 +929,8 @@ fn check_head(req: &Request, peer: SocketAddr, gate: &Gate, body_len: usize) -> 
         ("GET", "/font-inter.ttf") => Ready::Reply(WebReply { keep: true, ..WebReply::fixed("font/ttf", crate::INTER_REGULAR_TTF) }),
         ("GET", "/font-ubuntu.ttf") => Ready::Reply(WebReply::font("Ubuntu-Light")),
         ("GET", "/font-hack.ttf") => Ready::Reply(WebReply::font("Hack")),
+        ("GET", "/font-noto-emoji.ttf") => Ready::Reply(WebReply::font("NotoEmoji-Regular")),
+        ("GET", "/font-icons.ttf") => Ready::Reply(WebReply::font("emoji-icon-font")),
         ("GET", _) => Ready::Reply(WebReply::error(404, "not found")),
         _ => Ready::Reply(WebReply::error(405, "not allowed")),
     }
@@ -785,6 +980,7 @@ fn route(req: Request, peer: SocketAddr, gate: &Gate, tx: &mpsc::SyncSender<WebR
 fn reason(status: u16) -> &'static str {
     match status {
         200 => "OK",
+        308 => "Permanent Redirect",
         400 => "Bad Request",
         401 => "Unauthorized",
         403 => "Forbidden",
@@ -799,7 +995,7 @@ fn reason(status: u16) -> &'static str {
     }
 }
 
-fn write_reply(s: &mut TcpStream, r: &WebReply) -> std::io::Result<()> {
+fn write_reply(mut s: WebStream, r: &WebReply) -> std::io::Result<()> {
     let reason = reason(r.status);
     let cache = if r.keep { "public, max-age=31536000" } else { "no-store" };
     let mut head = format!(
@@ -815,8 +1011,7 @@ fn write_reply(s: &mut TcpStream, r: &WebReply) -> std::io::Result<()> {
     head += "\r\n";
     s.write_all(head.as_bytes())?;
     s.write_all(&r.body)?;
-    s.flush()?;
-    s.shutdown(std::net::Shutdown::Write)
+    s.finish()
 }
 
 /// Only letters, digits, dots, dashes and underscores, for a file name; dot-only names and Windows DOS device names become empty.
@@ -1007,6 +1202,19 @@ mod tests {
         assert!(gate.wrong.lock().unwrap().is_empty(), "refused before any code is looked at");
     }
 
+    #[test]
+    fn expand_host_names_handles_localdomain_and_bonjour() {
+        let names = expand_host_names(&["Mac.localdomain".into(), "studio-mac".into()]);
+        for want in ["mac.localdomain", "mac.local", "mac", "studio-mac", "studio-mac.local"] {
+            assert!(names.iter().any(|n| n == want), "missing {want} in {names:?}");
+        }
+        let mut gate = Gate::new_on("ABCD-EFGH", "0.0.0.0".parse().unwrap(), 8642);
+        gate.names = names;
+        assert!(gate.host_ok("studio-mac.local:8642", "192.168.1.50".parse().unwrap()));
+        let plist = "<plist><dict><key>System</key><dict><key>Network</key><dict><key>HostNames</key><dict>\n\t<key>LocalHostName</key>\n\t<string>studio-mac</string>\n\t<key>HostName</key>\n\t<string>studio-box.local</string>\n</dict></dict></dict></dict></plist>";
+        assert_eq!(macos_plist_host_names(plist), vec!["studio-mac".to_string(), "studio-box.local".to_string()]);
+    }
+
     /// The code is exchanged once for a session, which every later request carries; a session ends at logout, or after
     /// 12 hours unused. Wrong codes count per client address, decay after a minute, and never stop another device or
     /// a session; a request with no code at all is not counted.
@@ -1057,6 +1265,7 @@ mod tests {
             include_str!("compare.rs"),
             include_str!("memories.rs"),
             include_str!("camera_prefs.rs"),
+            include_str!("tls.rs"),
             include_str!("server.rs"),
         ].concat();
         let mut sent: Vec<u16> = vec![200];
@@ -1108,6 +1317,217 @@ mod tests {
         assert!(out.starts_with("HTTP/1.1 503") && out.contains("\"closed\":true"), "{out}");
     }
 
+    fn tls_roundtrip(port: u16, cert_pem: &[u8], raw_req: &str) -> String {
+        use rustls_pki_types::pem::PemObject;
+        use rustls_pki_types::{CertificateDer, ServerName};
+        let mut roots = rustls::RootCertStore::empty();
+        for cert in CertificateDer::pem_slice_iter(cert_pem) {
+            roots.add(cert.unwrap()).unwrap();
+        }
+        #[allow(deprecated)]
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let cfg = Arc::new(
+            rustls::ClientConfig::builder_with_provider(provider)
+                .with_safe_default_protocol_versions()
+                .unwrap()
+                .with_root_certificates(roots)
+                .with_no_client_auth(),
+        );
+        let server_name = ServerName::try_from("127.0.0.1".to_string()).unwrap();
+        let conn = rustls::ClientConnection::new(cfg, server_name).unwrap();
+        let tcp = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let mut tls = rustls::StreamOwned::new(conn, tcp);
+        tls.write_all(raw_req.as_bytes()).unwrap();
+        tls.flush().unwrap();
+        let mut out = String::new();
+        let _ = tls.read_to_string(&mut out);
+        out
+    }
+
+    #[test]
+    fn self_signed_tls_serves_https_checks_origin_and_redirects_plain_http() {
+        let w = WebServer::start_with_options(
+            0,
+            WebBind::Local,
+            super::super::tls::WebTlsMode::SelfSigned,
+            true,
+            "ABCD-EFGH",
+            egui::Context::default(),
+        )
+        .unwrap();
+        assert!(w.tls && w.url.starts_with("https://127.0.0.1:"));
+        let port = w.bind_addr.port();
+        let cert_pem = std::fs::read(w.tls_cert_path.as_ref().unwrap()).unwrap();
+
+        let home = tls_roundtrip(port, &cert_pem, &format!("GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"));
+        assert!(home.starts_with("HTTP/1.1 200"), "{home}");
+
+        let ok_origin = tls_roundtrip(
+            port,
+            &cert_pem,
+            &format!("POST /api/login HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: https://127.0.0.1:{port}\r\nX-Camset-Code: ABCD-EFGH\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"),
+        );
+        assert!(ok_origin.starts_with("HTTP/1.1 200"), "{ok_origin}");
+
+        let bad_origin = tls_roundtrip(
+            port,
+            &cert_pem,
+            &format!("POST /api/login HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\nX-Camset-Code: ABCD-EFGH\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"),
+        );
+        assert!(bad_origin.starts_with("HTTP/1.1 403"), "{bad_origin}");
+
+        let mut plain = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        plain
+            .write_all(format!("GET /index.html HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n").as_bytes())
+            .unwrap();
+        let mut redir = String::new();
+        plain.read_to_string(&mut redir).unwrap();
+        assert!(redir.starts_with("HTTP/1.1 308"), "{redir}");
+        assert!(redir.contains(&format!("Location: https://127.0.0.1:{port}/index.html")), "{redir}");
+    }
+
+    #[test]
+    fn custom_tls_cert_and_key_loads_and_rejects_mismatch() {
+        let dir = std::env::temp_dir().join(format!("camset_custom_tls_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let c1 = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into(), "localhost".into()]).unwrap();
+        let c2 = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into(), "localhost".into()]).unwrap();
+        let cert1 = dir.join("cert1.pem");
+        let key1 = dir.join("key1.pem");
+        let key2 = dir.join("key2.pem");
+        std::fs::write(&cert1, c1.cert.pem()).unwrap();
+        std::fs::write(&key1, c1.signing_key.serialize_pem()).unwrap();
+        std::fs::write(&key2, c2.signing_key.serialize_pem()).unwrap();
+
+        let err = WebServer::start_with_options(
+            0,
+            WebBind::Local,
+            super::super::tls::WebTlsMode::Custom { cert: cert1.clone(), key: key2 },
+            false,
+            "ABCD-EFGH",
+            egui::Context::default(),
+        )
+        .err()
+        .expect("mismatched key must be refused");
+        assert!(matches!(err, StartError::Tls(_)) && err.words().contains("do not match"), "{}", err.words());
+
+        let w = WebServer::start_with_options(
+            0,
+            WebBind::Local,
+            super::super::tls::WebTlsMode::Custom { cert: cert1.clone(), key: key1 },
+            false,
+            "ABCD-EFGH",
+            egui::Context::default(),
+        )
+        .unwrap();
+        let reply = tls_roundtrip(
+            w.bind_addr.port(),
+            &std::fs::read(&cert1).unwrap(),
+            &format!("GET / HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\r\n", w.bind_addr.port()),
+        );
+        assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn corporate_three_tier_ca_chain_custom_tls_serves_client_trusting_only_root_ca() {
+        use rcgen::{
+            BasicConstraints, CertificateParams, CertifiedIssuer, DistinguishedName, DnType,
+            ExtendedKeyUsagePurpose, IsCa, KeyPair, KeyUsagePurpose,
+        };
+        use rustls_pki_types::pem::PemObject;
+        use rustls_pki_types::{CertificateDer, ServerName};
+
+        let dir = std::env::temp_dir().join(format!("camset_corp_pki_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let mut root_params = CertificateParams::default();
+        root_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        root_params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
+        let mut root_dn = DistinguishedName::new();
+        root_dn.push(DnType::CommonName, "Example Corp Root CA");
+        root_params.distinguished_name = root_dn;
+        let root_ca = CertifiedIssuer::self_signed(root_params, KeyPair::generate().unwrap()).unwrap();
+
+        let mut inter_params = CertificateParams::default();
+        inter_params.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
+        inter_params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
+        let mut inter_dn = DistinguishedName::new();
+        inter_dn.push(DnType::CommonName, "Example Corp Issuing CA");
+        inter_params.distinguished_name = inter_dn;
+        let inter_ca = CertifiedIssuer::signed_by(inter_params, KeyPair::generate().unwrap(), &root_ca).unwrap();
+
+        let mut leaf_params = CertificateParams::new(vec!["localhost".into(), "127.0.0.1".into()]).unwrap();
+        leaf_params.is_ca = IsCa::NoCa;
+        leaf_params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
+        leaf_params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
+        let mut leaf_dn = DistinguishedName::new();
+        leaf_dn.push(DnType::CommonName, "camset.corp.example");
+        leaf_params.distinguished_name = leaf_dn;
+        let leaf_key = KeyPair::generate().unwrap();
+        let leaf_cert = leaf_params.signed_by(&leaf_key, &inter_ca).unwrap();
+
+        let fullchain_path = dir.join("fullchain.pem");
+        let leaf_only_path = dir.join("leaf_only.pem");
+        let key_path = dir.join("leaf_key.pem");
+        std::fs::write(&fullchain_path, format!("{}{}", leaf_cert.pem(), inter_ca.pem())).unwrap();
+        std::fs::write(&leaf_only_path, leaf_cert.pem()).unwrap();
+        std::fs::write(&key_path, leaf_key.serialize_pem()).unwrap();
+
+        let w = WebServer::start_with_options(
+            0,
+            WebBind::Local,
+            super::super::tls::WebTlsMode::Custom { cert: fullchain_path, key: key_path.clone() },
+            false,
+            "ABCD-EFGH",
+            egui::Context::default(),
+        )
+        .unwrap();
+        let reply = tls_roundtrip(
+            w.bind_addr.port(),
+            root_ca.pem().as_bytes(),
+            &format!("GET / HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\r\n", w.bind_addr.port()),
+        );
+        assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+        drop(w);
+
+        let w_incomplete = WebServer::start_with_options(
+            0,
+            WebBind::Local,
+            super::super::tls::WebTlsMode::Custom { cert: leaf_only_path, key: key_path },
+            false,
+            "ABCD-EFGH",
+            egui::Context::default(),
+        )
+        .unwrap();
+        let mut roots = rustls::RootCertStore::empty();
+        for cert in CertificateDer::pem_slice_iter(root_ca.pem().as_bytes()) {
+            roots.add(cert.unwrap()).unwrap();
+        }
+        #[allow(deprecated)]
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let cfg = Arc::new(
+            rustls::ClientConfig::builder_with_provider(provider)
+                .with_safe_default_protocol_versions()
+                .unwrap()
+                .with_root_certificates(roots)
+                .with_no_client_auth(),
+        );
+        let server_name = ServerName::try_from("127.0.0.1".to_string()).unwrap();
+        let conn = rustls::ClientConnection::new(cfg, server_name).unwrap();
+        let tcp = TcpStream::connect(("127.0.0.1", w_incomplete.bind_addr.port())).unwrap();
+        let mut tls = rustls::StreamOwned::new(conn, tcp);
+        let req = format!("GET / HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\r\n", w_incomplete.bind_addr.port());
+        let incomplete_ok = tls.write_all(req.as_bytes()).is_ok() && {
+            let mut out = String::new();
+            tls.read_to_string(&mut out).is_ok() && out.starts_with("HTTP/1.1 200")
+        };
+        assert!(!incomplete_ok, "client trusting only Root CA must reject leaf without intermediate CA");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// The window's fonts are served from the program for the page, and kept by the browser.
     #[test]
     fn fonts_from_the_program() {
@@ -1118,7 +1538,12 @@ mod tests {
             (r_inter.status, r_inter.content_type, r_inter.keep, r_inter.body.len()),
             (200, "font/ttf", true, crate::INTER_REGULAR_TTF.len())
         );
-        for (path, name) in [("/font-ubuntu.ttf", "Ubuntu-Light"), ("/font-hack.ttf", "Hack")] {
+        for (path, name) in [
+            ("/font-ubuntu.ttf", "Ubuntu-Light"),
+            ("/font-hack.ttf", "Hack"),
+            ("/font-noto-emoji.ttf", "NotoEmoji-Regular"),
+            ("/font-icons.ttf", "emoji-icon-font"),
+        ] {
             let font = egui_font(name);
             assert!(font.len() > 10_000, "{name} is not in the program");
             assert_eq!(&font[..4], &[0, 1, 0, 0], "{name} is not a TrueType font");
@@ -1130,6 +1555,51 @@ mod tests {
             assert!(!get(path).keep, "{path}");
         }
         assert_eq!(get("/font-other.ttf").status, 404);
+    }
+
+    /// Every non-ASCII symbol drawn by the web page, its scripts, and Settings tab labels exists in at least one
+    /// font of each web font stack (Inter, Ubuntu, Hack + NotoEmoji + emoji-icon-font).
+    #[test]
+    fn web_fonts_cover_every_non_ascii_glyph_in_web_ui() {
+        use ab_glyph::Font;
+        let inter = ab_glyph::FontRef::try_from_slice(crate::INTER_REGULAR_TTF).expect("Inter TTF");
+        let ubuntu = ab_glyph::FontRef::try_from_slice(egui_font("Ubuntu-Light")).expect("Ubuntu TTF");
+        let hack = ab_glyph::FontRef::try_from_slice(egui_font("Hack")).expect("Hack TTF");
+        let noto = ab_glyph::FontRef::try_from_slice(egui_font("NotoEmoji-Regular")).expect("NotoEmoji TTF");
+        let icons = ab_glyph::FontRef::try_from_slice(egui_font("emoji-icon-font")).expect("emoji-icon-font TTF");
+
+        let mut chars = std::collections::BTreeSet::new();
+        let mut collect = |s: &str| {
+            for ch in s.chars() {
+                if !ch.is_ascii() && !ch.is_control() && !ch.is_whitespace() && !matches!(ch, '\u{fe0e}' | '\u{fe0f}') {
+                    chars.insert(ch);
+                }
+            }
+        };
+        collect(PAGE);
+        for (_, script) in SCRIPTS {
+            collect(script);
+        }
+        for tab in crate::SettingsTab::ALL {
+            collect(tab.label());
+        }
+        for ch in ['\u{23f5}', '\u{23f6}', '\u{23f7}'] {
+            chars.insert(ch);
+        }
+
+        let stacks: [(&str, Vec<&ab_glyph::FontRef<'_>>); 3] = [
+            ("inter", vec![&inter, &hack, &noto, &icons]),
+            ("ubuntu", vec![&ubuntu, &inter, &hack, &noto, &icons]),
+            ("hack", vec![&hack, &inter, &noto, &icons]),
+        ];
+        for (name, stack) in stacks {
+            let missing: Vec<String> = chars
+                .iter()
+                .filter(|&&ch| stack.iter().all(|f| f.glyph_id(ch).0 == 0))
+                .map(|&ch| format!("{ch:?} (U+{:04X})", ch as u32))
+                .collect();
+            assert!(missing.is_empty(), "Web font stack '{name}' is missing glyphs: {missing:?}");
+        }
     }
 
     #[test]

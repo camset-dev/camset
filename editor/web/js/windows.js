@@ -546,15 +546,21 @@ function settingsDefinitions() {
     setCard("Web page for a phone or tablet",
       el("div", { class: "small weak" }, "Use this editor from a browser on another computer, a tablet or a phone: read the camera, change settings and send them. For a camera far away on a network, run the editor on a computer on that network and open the page from wherever you are. The page works on the file open here, so edits show in both."),
       deskBox(true, `Web page on, port ${p.web_port}, ${p.web_local_only ? "this computer only" : "from the network"}`),
+      deskBox(!!p.web_tls, p.web_tls
+        ? `HTTPS (TLS) on (${p.web_tls_mode === "custom" ? "custom certificate" : "self-signed certificate"})`
+        : "HTTPS (TLS) off (plain HTTP)"),
       el("div", { class: "set-row" }, "Open", el("strong", { class: "mono" }, s.web_url || location.origin), "and enter the access code shown in the desktop app."),
-      el("div", { class: "small weak" }, "The port, who may connect, the access code and turning the page off are set in the desktop app: changed from here, they would cut this page off."),
-      el("div", { class: "small http-warn" }, "Anyone who can reach this computer and has the code can change the camera's settings and send them. The page is plain HTTP, so the code and the settings cross the network unencrypted: on a network you do not trust, or across the internet, use a VPN or an SSH tunnel, and do not open the port on a router."),
+      el("div", { class: "small weak" }, "The port, who may connect, HTTPS certificates, the access code and turning the page off are set in the desktop app: changed from here, they would cut this page off."),
+      el("div", { class: p.web_tls ? "small ok" : "small http-warn" }, p.web_tls
+        ? "This connection uses HTTPS (TLS), so the access code, settings and FTP files are encrypted on the network. Anyone who can reach this computer and has the code can change the camera's settings and send them."
+        : "Anyone who can reach this computer and has the code can change the camera's settings and send them. The page is plain HTTP, so the code and the settings cross the network unencrypted: on a network you do not trust, or across the internet, turn on HTTPS (TLS), use a VPN or an SSH tunnel, and do not open the port on a router."),
       el("div", { class: "set-row" },
         el("button", { onclick: signOut, title: "This browser forgets the access code and its session; the page asks for the code again" }, "Sign out"),
         el("span", { class: "small weak" }, session.token
           ? `This browser keeps a session, not the code; it ends after ${Math.round(session.idle / 3600e3)} hours unused. New code in the desktop app signs every browser out.`
           : "This browser keeps the access code until you sign out here or New code is pressed in the desktop app.")),
-      deskBox(p.web_at_start, "Turn the web page on when the editor starts")),
+      deskBox(p.web_at_start, "Turn the web page on when the editor starts"),
+      deskBox(!!p.web_allow_ftp, "Allow FTP settings (FTPSET.DAT and live FTP) over the local network")),
   ].filter(Boolean);
 }
 
@@ -736,7 +742,6 @@ function drawConnect() {
     el("hr"),
     el("div", { class: "set-row" },
       el("button", { disabled: !!s.job, onclick: () => { closeWindow("connect"); $("b-read").click(); } }, "Connect and read from camera"),
-      el("button", { disabled: !!s.job, onclick: () => { closeWindow("connect"); act("ftp_read"); } }, "Read FTP from camera"),
       el("span", { class: "small weak" }, "A Camera link window then reports what happened.")));
 }
 

@@ -3743,3 +3743,19 @@ console.log(JSON.stringify({
     assert res["mw"] == ["240px", "310px", "420px"]
     assert "null" not in res["fileText"]
 
+
+def test_proof_viewer_html_avoids_missing_mobile_font_glyphs():
+    """Standalone proof_viewer.html ships without /font-icons.ttf, so it must not use glyphs missing from standard fonts."""
+    from pathlib import Path
+
+    html = (Path(__file__).resolve().parents[1] / "tools" / "proof_viewer.html").read_text(encoding="utf-8")
+    forbidden = {
+        "\u23f4": "U+23F4",
+        "\u23f5": "U+23F5",
+        "\u23f6": "U+23F6",
+        "\u23f7": "U+23F7",
+        "\u24d8": "U+24D8",
+    }
+    found = [f"{ch} ({name})" for ch, name in forbidden.items() if ch in html]
+    assert not found, f"proof_viewer.html contains glyphs missing from standard fonts: {found}"
+
