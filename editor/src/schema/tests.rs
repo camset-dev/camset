@@ -935,6 +935,9 @@ fn a_file_picks_its_definition() {
     let mut other = sample.clone();
     other[..5].copy_from_slice(b"SONY2");
     assert_eq!(d.open(&other, false).unwrap_err(), CamSetError::NotCamSet);
+    let mut older = b"SON?!".to_vec();
+    older.resize(9216, 0);
+    assert_eq!(d.open(&older, false).unwrap_err(), CamSetError::OlderFormat);
     assert!(!d.is_settings_file(&other) && d.is_settings_file(&sample));
     let mut damaged = sample.clone();
     damaged[0x100] ^= 0xff;

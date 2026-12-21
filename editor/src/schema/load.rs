@@ -567,7 +567,7 @@ impl Definitions {
     /// covers is read with the first block whose magic matched and that frames it, and matches none.
     pub fn open(&self, d: &[u8], shipped_only: bool) -> Result<Opened, CamSetError> {
         let pool = |s: &Schema| if shipped_only { s.origin.is_shipped() } else { !s.overridden };
-        let mut err = CamSetError::NotCamSet;
+        let mut err = if crate::camset::is_older_son_format(d) { CamSetError::OlderFormat } else { CamSetError::NotCamSet };
         // framed with `block`, its trailer checksum holding; else why not, kept for the end
         let mut frame = |block: &FileFormat| match CamSet::read(d, &Arc::new(block.clone())) {
             Ok(s) if s.trailer_checksum_ok() => Some(s),

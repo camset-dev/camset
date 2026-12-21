@@ -236,6 +236,7 @@ impl App {
         let said = match e {
             LoadError::Io(io) => io_words(io, false).to_string(),
             LoadError::Parse(camset::CamSetError::NotCamSet) => format!("no camera definition describes this file.{}", self.no_definitions_note()),
+            LoadError::Parse(camset::CamSetError::OlderFormat) => "this settings file uses Sony's older unnumbered format (SON?!), which Camset does not support.".to_string(),
             LoadError::Parse(_) => "the file is damaged, or it was not saved by a camera.".to_string(),
         };
         if self.expert_tech_details() { format!("{said} (Details: {}: {e})", path.display()) } else { said }

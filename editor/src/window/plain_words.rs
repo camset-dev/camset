@@ -94,6 +94,7 @@ pub(crate) fn file_problem(e: &camset::CamSetError) -> &'static str {
     use camset::CamSetError as E;
     match e {
         E::NotCamSet => "this is not a camera settings file any camera definition describes. Choose a settings file the camera saved",
+        E::OlderFormat => "this settings file uses Sony's older unnumbered format (SON?!), which Camset does not support",
         E::Truncated(_) | E::BadMarker(_) | E::BadChecksum { .. } | E::BadHeaderChecksum { .. } | E::TrailingData(_) =>
             "this settings file is damaged or incomplete; it may have been cut short when it was copied. Copy it from the card again",
         E::NotScalar(_) | E::OutOfRange { .. } => "a value in this file does not fit where it is kept",
@@ -240,6 +241,15 @@ pub(crate) mod plain_words_tests {
         let e = app.load(&damaged).unwrap_err();
         assert!(e.starts_with("CAMSET07.DAT: ") && e.contains("damaged or incomplete") && !e.contains("0x"), "{e}");
         assert!(app.load(&other).unwrap_err().contains("not a camera settings file any camera definition describes"));
+        let mut older_bytes = b"SON?!".to_vec();
+        older_bytes.resize(9216, 0);
+        let older = dir.join("OLD.DAT");
+        std::fs::write(&older, &older_bytes).unwrap();
+        let older_load = app.load(&older).unwrap_err();
+        assert!(older_load.contains("older unnumbered format (SON?!)") && !older_load.contains("No camera definition"), "{older_load}");
+        assert!(app.open_now(older.clone()).is_err() && app.status.contains("older unnumbered format (SON?!)"), "{}", app.status);
+        assert!(app.open_compare_now(older.clone()).unwrap_err().contains("older unnumbered format (SON?!)"));
+        assert!(app.load_words(&older, &LoadError::Parse(camset::CamSetError::OlderFormat)).contains("older unnumbered format (SON?!)"));
         assert!(app.load(&dir.join("GONE.DAT")).unwrap_err().contains("not there any more"));
         app.prefs.expert = true;
         let e = app.load(&damaged).unwrap_err();

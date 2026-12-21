@@ -4803,3 +4803,20 @@ def test_prove_run_tables_samples_pickers_by_default_and_full_disables_it(tmp_pa
             P.main()
 
     assert len(sampled_calls) == 1
+
+
+def test_older_son_format_gives_clear_error_in_camset_and_identify(tmp_path):
+    from camkit import camset
+    import identify
+
+    older = b"SON?!" + b"\x00" * 9211
+    f = tmp_path / "CAMSET01.DAT"
+    f.write_bytes(older)
+    assert camset.is_older_son_format(older)
+    assert not camset.is_older_son_format(b"SONY1" + b"\x00" * 100)
+    for fn in (camset.parse, camset.peek, camset.peek_video_system):
+        with pytest.raises(ValueError, match=r"older unnumbered.*SON\?!"):
+            fn(older)
+    desc = identify.describe(f)
+    assert "SON?!" in desc and "older unnumbered" in desc
+    assert "A draft from" not in desc

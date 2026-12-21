@@ -594,6 +594,8 @@ function readByTrial(buf, cams) {
     const f = frame(B);
     if (f) return { f, cam: null, how: "none", model, fw, block: B, via: cams.find((c) => sameBlock(c.file, B)) };
   }
+  if (!matched && d.length >= 5 && d[0] === 0x53 && d[1] === 0x4f && d[2] === 0x4e && d[3] === 0x3f && d[4] === 0x21)
+    throw Object.assign(new Error("this settings file uses Sony's older unnumbered format (SON?!), which Camset does not support"), { matched: false, olderFormat: true });
   throw Object.assign(err || new Error("not a camera settings file"), { matched });
 }
 // a file kept in this tab's session storage for the next start of the page (false when the browser keeps none), and
@@ -2389,8 +2391,11 @@ function parseCamset(buf, B = FMT) {
   // byte-order mark kept), as the editor's from_utf8_lossy reads it
   const str = (a, b) => { let e = a; while (e < b && e < size && u8[e]) e++; return new TextDecoder("utf-8", { ignoreBOM: true }).decode(u8.subarray(a, e)); };
   const m0 = P(B.magic.at);
-  if (str(m0, m0 + B.magic.bytes.length) !== B.magic.bytes)
+  if (str(m0, m0 + B.magic.bytes.length) !== B.magic.bytes) {
+    if (str(0, 5) === "SON?!")
+      throw Object.assign(new Error("this settings file uses Sony's older unnumbered format (SON?!), which Camset does not support"), { olderFormat: true });
     throw new Error(`not a settings file this definition describes (it does not start with '${B.magic.bytes}')`);
+  }
   const start = P(B.sections_start), end = P(B.trailer_checksum.at), marker = parseInt(B.records.marker, 16);
   if (!(end >= start && size >= start)) throw new Error("shorter than its header and trailer");
   const f = { u8, dv, size, model: str(P(B.model.at), P(B.model.to)), saved: str(P(B.saved.at), P(B.saved.to)), sections: [],
@@ -3957,6 +3962,7 @@ function intro() {
 // describes, or one that is damaged
 function unreadable(err, name) {
   const known = VIEWER.cameras.map((c) => `${c.name}, firmware ${c.firmware}`).join("; ");
+  if (err && err.olderFormat) return el("span", { class: "warn", title: err.message }, `${name}: ${err.message}.`);
   return el("span", { class: "warn", title: err.message }, err.matched
     ? `${name}: this settings file is damaged or incomplete; it may have been cut short when it was copied. Copy it from the card again.`
     : `${name}: this is not a settings file this viewer can read: it reads files laid out like those of the cameras it knows (${known}).`);

@@ -1852,10 +1852,15 @@ TRIAL = """
 const B = DEFS[0].file;
 const bytes = (k) => { const s = Buffer.from(FILES[k], "base64"); return s.buffer.slice(s.byteOffset, s.byteOffset + s.length); };
 const said = (k, cams) => { try { const g = readByTrial(bytes(k), cams); return [g.cam && g.cam.key, g.how, g.model, g.fw, g.via ? g.via.key : null, g.f.sections.length]; }
-  catch (e) { return ["refused", !!e.matched, e.message]; } };
+  catch (e) { return ["refused", !!e.matched, e.message, !!e.olderFormat]; } };
+const VIEWER = { cameras: DEFS };
+const el = (tag, attrs = {}, ...kids) => ({ tag, attrs, kids });
+const olderUnreadable = (() => { try { readByTrial(bytes("older"), DEFS); return null; } catch (e) { return unreadable(e, "OLD.DAT").kids.join(""); } })();
+const olderParse = (() => { try { parseCamset(bytes("older"), B); return null; } catch (e) { return [e.message, !!e.olderFormat]; } })();
 const two = [...DEFS, { key: "ILCE-1M2_fw3.00", model: "ILCE-1M2", firmware: "3.00", file: B }];
 console.log(JSON.stringify({ sample: said("sample", DEFS), near: said("near", DEFS), other: said("other", DEFS), foreign: said("foreign", DEFS),
-  garbage: said("garbage", DEFS), damaged: said("damaged", DEFS), short: said("short", DEFS), none: said("none", DEFS),
+  garbage: said("garbage", DEFS), older: said("older", DEFS), older_unreadable: olderUnreadable, older_parse: olderParse,
+  damaged: said("damaged", DEFS), short: said("short", DEFS), none: said("none", DEFS),
   near_of_two: said("near", two), tie: said("tie", two), exact_of_two: said("old", two), utf8: said("utf8", DEFS), lossy: said("lossy", DEFS),
   bom: said("bom", DEFS) }));
 """
@@ -1865,7 +1870,8 @@ def sample_files(**more) -> dict:
     """The files the page's tests open: the sample, and files made from it."""
     good = SAMPLE.read_bytes()
     return {"sample": good, "near": made_file(fw=(3, 1)), "other": made_file("ILCE-7M4", (3, 0)), "foreign": made_file("ILCE-0X0"),
-            "garbage": b"not a settings file " * 40, "damaged": good[:5000] + bytes([good[5000] ^ 0xFF]) + good[5001:],
+            "garbage": b"not a settings file " * 40, "older": b"SON?!" + b"\x00" * 9211,
+            "damaged": good[:5000] + bytes([good[5000] ^ 0xFF]) + good[5001:],
             "short": good[:4000], "tie": made_file(fw=(3, 50)), "old": made_file(fw=(3, 0)), "none": reframed(lambda i, recs: None),
             "utf8": made_file("ILCE-Ä1".encode()), "lossy": made_file(b"ILCE-\xff\xfe"), "bom": made_file(b"\xef\xbb\xbfILCE-1M2"), **more}
 
@@ -1881,7 +1887,7 @@ def test_a_file_finds_its_definition_as_the_editor_picks_it(viewer):
     code = (f"const DEFS = {json.dumps(cams)};\nconst FILES = {json.dumps({k: base64.b64encode(v).decode() for k, v in sample_files().items()})};\n"
             + page_line("sameBlock") + page_line("fwNumber")
             + "".join(page_function(n) for n in ("own", "peekRange", "peekText", "decodeFirmware", "peekFirmware", "magicMatches", "pickCamera", "readByTrial",
-                                                 "placeOf", "checksumOf", "parseCamset")) + TRIAL)
+                                                 "placeOf", "checksumOf", "parseCamset", "unreadable")) + TRIAL)
     (viewer / "trial.js").write_text(code, encoding="utf-8")          # too long for a command line
     r = subprocess.run(["node", str(viewer / "trial.js")], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr
@@ -1891,7 +1897,10 @@ def test_a_file_finds_its_definition_as_the_editor_picks_it(viewer):
     assert got["other"] == [OTHER, "exact", "ILCE-7M4", "3.00", None, 13]
     assert got["foreign"] == [None, "none", "ILCE-0X0", "4.00", A1, 13], "read with the a1 II's block, nothing named"
     assert got["garbage"][:2] == ["refused", False] and got["damaged"][:2] == ["refused", True] and got["short"][:2] == ["refused", True]
-    assert got["none"] == ["refused", True, "it holds no section of settings"]
+    assert got["older"][:2] == ["refused", False] and got["older"][3] is True and "older unnumbered format (SON?!)" in got["older"][2]
+    assert "OLD.DAT:" in got["older_unreadable"] and "older unnumbered format (SON?!)" in got["older_unreadable"]
+    assert got["older_parse"][1] is True and "older unnumbered format (SON?!)" in got["older_parse"][0]
+    assert got["none"][:3] == ["refused", True, "it holds no section of settings"]
     assert got["near_of_two"][:2] == ["ILCE-1M2_fw3.00", "near"] and got["tie"][:2] == [A1, "near"]
     assert got["exact_of_two"][:2] == ["ILCE-1M2_fw3.00", "exact"]
     assert got["utf8"][2] == "ILCE-Ä1" and got["lossy"][2] == "ILCE-\ufffd\ufffd"

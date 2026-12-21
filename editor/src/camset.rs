@@ -782,9 +782,18 @@ pub struct CamSet {
     trailer_ok: bool,
 }
 
+/// Magic prefix of Sony's older pre-record ~9 KB settings files (`SON?!`), which have no numbered records.
+pub const OLDER_SON_MAGIC: &[u8] = b"SON?!";
+
+/// Whether `d` starts with Sony's older unnumbered settings file magic (`SON?!`).
+pub fn is_older_son_format(d: &[u8]) -> bool {
+    d.starts_with(OLDER_SON_MAGIC)
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum CamSetError {
     NotCamSet,
+    OlderFormat,
     Truncated(usize),
     BadMarker(usize),
     BadChecksum { stored: u32, computed: u32 },
@@ -798,6 +807,7 @@ impl fmt::Display for CamSetError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NotCamSet => write!(f, "not a camera settings file any definition describes (its first bytes are not the ones a definition names)"),
+            Self::OlderFormat => write!(f, "older unnumbered Sony settings file format (SON?!), which Camset does not support"),
             Self::Truncated(o) => write!(f, "file ends early at offset 0x{o:x}"),
             Self::BadMarker(o) => write!(f, "unexpected record marker at offset 0x{o:x}"),
             Self::BadChecksum { stored, computed } => {
@@ -845,7 +855,7 @@ impl CamSet {
         let f = &**format;
         let start = f.sections_start.at(d.len()).ok_or(CamSetError::NotCamSet)?;
         if !f.magic_matches(d) || d.len() < start {
-            return Err(CamSetError::NotCamSet);
+            return Err(if is_older_son_format(d) { CamSetError::OlderFormat } else { CamSetError::NotCamSet });
         }
         let t = &f.trailer_checksum;
         let end = t.at.at(d.len()).filter(|&e| e >= start).ok_or(CamSetError::NotCamSet)?;
@@ -1221,6 +1231,12 @@ pub(crate) mod tests {
         d[0x100] ^= 0xff;
         assert!(matches!(parse(&d), Err(CamSetError::BadChecksum { .. }) | Err(CamSetError::BadMarker(_))));
         assert_eq!(parse(b"nope").unwrap_err(), CamSetError::NotCamSet);
+        let mut older = b"SON?!".to_vec();
+        older.resize(9216, 0);
+        assert!(is_older_son_format(&older));
+        assert!(!is_older_son_format(b"SONY1"));
+        assert_eq!(parse(&older).unwrap_err(), CamSetError::OlderFormat);
+        assert!(CamSetError::OlderFormat.to_string().contains("SON?!"));
         // a damaged header: read, with its checksum named as failing; refused where both must hold
         let mut d = std::fs::read(samples().last().unwrap()).unwrap();
         d[0x20] ^= 0x01;

@@ -769,3 +769,35 @@ def test_all_16_definitions_and_single_section_draft_render_status_and_memory_ma
     m_one = build_docs.memory_map_md(ref_doc, sample=single_dat)
     assert "| A memory set |" not in s_one
     assert "sections 1-12" not in m_one and "## Memory set" not in m_one and "| proved |" not in m_one
+
+
+def test_pmca_project_yaml_is_valid_and_unbracketed_for_pmca_parser():
+    """pmca-project.yaml must be valid YAML 1.2 AND match pmca-re-reloaded's plain key: value + comma-split parser
+    (which does not strip YAML square brackets and silently drops bracketed tokens)."""
+    import yaml
+
+    path = ROOT / "pmca-project.yaml"
+    raw = path.read_text(encoding="utf-8")
+    doc = yaml.safe_load(raw)
+    assert isinstance(doc, dict) and doc["format"] == 1 and doc["name"] == "camset"
+
+    parsed = {}
+    for line in raw.splitlines():
+        s = line.strip()
+        if not s or s.startswith("#"):
+            continue
+        key, val = s.split(":", 1)
+        parsed[key.strip()] = val.strip()
+
+    platforms = [item.strip() for item in parsed["platforms"].split(",") if item.strip()]
+    cameras = [item.strip() for item in parsed["cameras"].split(",") if item.strip()]
+    for item in platforms + cameras:
+        assert "[" not in item and "]" not in item, f"pmca-re-reloaded parser does not strip brackets: {item!r}"
+    assert platforms == ["windows", "macos", "linux", "web"]
+    assert len(cameras) <= 20
+    expected_models = {
+        json.loads(p.read_text(encoding="utf-8"))["model"]
+        for p in (ROOT / "editor" / "definitions").glob("*.json")
+    }
+    assert set(cameras) == expected_models and len(cameras) == len(expected_models)
+    assert parsed["homepage"].startswith("https://")

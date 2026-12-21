@@ -591,6 +591,17 @@ def block_of(camera: str) -> Block:
     raise ValueError(f"no camera file or definition of {camera} holds a container block (\"file\")")
 
 
+OLDER_SON_MAGIC = b"SON?!"
+OLDER_SON_MESSAGE = (
+    "older unnumbered Sony settings file format ('SON?!'), which Camset does not support"
+)
+
+
+def is_older_son_format(d: bytes) -> bool:
+    """Whether ``d`` starts with Sony's older pre-record settings magic ('SON?!')."""
+    return bytes(d[:len(OLDER_SON_MAGIC)]) == OLDER_SON_MAGIC
+
+
 def _pick_with_frame(d: bytes, check: bool = True) -> tuple:
     """(Block, framed_sections, checksums_verified) for the known block that describes `d`."""
     known = blocks()
@@ -612,6 +623,8 @@ def _pick_with_frame(d: bytes, check: bool = True) -> tuple:
         raise ValueError("checksum mismatch")
     if not known:
         raise ValueError("no camera file in data/ holds a container block, so no file can be read")
+    if is_older_son_format(d):
+        raise ValueError(OLDER_SON_MESSAGE)
     raise ValueError("not a settings file any known container block describes")
 
 
@@ -628,6 +641,8 @@ def peek(d: bytes) -> tuple:
     for b in blocks():
         if len(d) >= b.header_length() and b.magic_matches(d):
             return b.text(d, "model"), b.firmware_text(d)
+    if is_older_son_format(d):
+        raise ValueError(OLDER_SON_MESSAGE)
     raise ValueError("not a settings file any known container block describes")
 
 
@@ -637,6 +652,8 @@ def peek_video_system(d: bytes) -> str:
     for b in blocks():
         if len(d) >= b.header_length() and b.magic_matches(d):
             return b.video_system_text(d)
+    if is_older_son_format(d):
+        raise ValueError(OLDER_SON_MESSAGE)
     raise ValueError("not a settings file any known container block describes")
 
 

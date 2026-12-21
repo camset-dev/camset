@@ -113,6 +113,8 @@ def describe(path: Path) -> str:
     try:
         cs = camset.parse(data, check=False, name=str(path))
     except ValueError as e:
+        if camset.is_older_son_format(data):
+            return f"{path}\n  {e}"
         return "\n".join([f"{path}", f"  {e}"] + draft(data))
     b = cs.block
     counts = [len(s) for s in cs.sections]
