@@ -6703,5 +6703,249 @@ def test_web_settings_shows_https_status_and_plain_http_warning(tmp_path):
     assert "HTTPS (TLS) on (custom certificate)" in got["custom"], got["custom"]
 
 
+@needs_node
+def test_desktop_and_web_compare_ftp_settings_and_windows_parity(tmp_path):
+    """Compare toolbar/menus, open FTP workspace, and Settings web-vs-desktop permissions stay coupled to Rust source."""
+    import re
+
+    top_bar_rs = (ROOT / "editor" / "src" / "window" / "top_bar.rs").read_text(encoding="utf-8")
+    for label in (
+        "Edit",
+        "Compare",
+        "File ⏷",
+        "Save",
+        "↺ Undo",
+        "↻ Redo",
+        "⬇ Read",
+        "⬆ Write…",
+        "⚙ Settings",
+        "Editing:",
+        "Compare ⏷",
+        "Base ⏷",
+        "{letter} ⏷",
+        "⇄ Swap A ↔ B",
+        "Save All",
+        "Export CSV…",
+        "Show raw values",
+        "Record map",
+        "Move B to File A (for Edit)",
+        "Close all files",
+        "Close Base",
+        "⬇ Read from camera",
+        "↩ Revert all edits",
+        "Close {letter}",
+    ):
+        assert label in top_bar_rs, f"missing {label!r} in top_bar.rs"
+
+    ftp_rs = (ROOT / "editor" / "src" / "pages" / "ftp.rs").read_text(encoding="utf-8")
+    for label in (
+        "FTP Settings",
+        "⬇ Read FTP from camera",
+        "⬆ Write FTP to camera…",
+        "Revert all",
+        "Close FTP",
+        "Reveal masked fields",
+        "FTP Server Profiles (",
+    ):
+        assert label in ftp_rs, f"missing {label!r} in ftp.rs"
+
+    web_mod_rs = (ROOT / "editor" / "src" / "web" / "mod.rs").read_text(encoding="utf-8")
+    m_page_sets = re.search(r"const WEB_DISPLAY_PREFS:\s*\[&str;\s*\d+\]\s*=\s*\[(.*?)\];", web_mod_rs, re.S)
+    assert m_page_sets, "Could not parse WEB_DISPLAY_PREFS in editor/src/web/mod.rs"
+    page_sets = re.findall(r'"([^"]+)"', m_page_sets.group(1))
+    assert len(page_sets) >= 12, page_sets
+
+    camera_prefs_rs = (ROOT / "editor" / "src" / "web" / "camera_prefs.rs").read_text(encoding="utf-8")
+    m_desktop = re.search(r'"desktop":\s*\[(.*?)\]', camera_prefs_rs, re.S)
+    assert m_desktop, "Could not parse desktop list in editor/src/web/camera_prefs.rs"
+    desktop_prefs = re.findall(r'"([^"]+)"', m_desktop.group(1))
+    assert "expert" in desktop_prefs and "web_tls" in desktop_prefs, desktop_prefs
+
+    got = run(tmp_path, f"""
+(async () => {{
+  const pageSets = {json.dumps(page_sets)};
+  const desktopPrefs = {json.dumps(desktop_prefs)};
+  const fileA = {{ name: "A.DAT", model: "ILCE-1M2", model_words: "ILCE-1M2", saved: "today", changes: 2, editable: true, send_blocked: false, source: "disk", badge: {{ kind: "ok", text: "ok" }} }};
+  const fileB = {{ name: "B.DAT", model: "ILCE-1M2", model_words: "ILCE-1M2", saved: "today", changes: 1, editable: true, send_blocked: false, source: "disk", badge: {{ kind: "ok", text: "ok" }} }};
+  const baseF = {{ name: "BASE.DAT", model: "ILCE-1M2", model_words: "ILCE-1M2", saved: "today", badge: {{ kind: "ok", text: "ok" }} }};
+  state = {{
+    rev: "1",
+    file: fileA,
+    compare: {{ b: fileB, base: baseF, cols: [["base", 0], ["a", 0], ["b", 0]] }},
+    prefs: {{
+      expert: true,
+      expert_mode_copies: false,
+      expert_all_memories: false,
+      expert_hidden_settings: false,
+      expert_record_pages: true,
+      expert_tech_details: false,
+      expert_unlock_edits: false,
+      expert_quiet_link: false,
+      show_record_ids: false,
+      show_proof: false,
+      show_raw: false,
+      flat_list: false,
+      show_no_record: false,
+      matrix_only_diff: false,
+      all_memory_cols: false,
+      search_all_tabs: false,
+      allow_unobserved: false,
+      allow_raw_edits: false,
+      backup_on_save: true,
+      reopen_last: false,
+      page_sets: pageSets,
+      desktop: desktopPrefs,
+      web_port: 8642,
+      web_local_only: false,
+      web_at_start: false,
+      web_allow_ftp: false,
+      web_tls: false,
+      web_tls_mode: "off",
+    }},
+    targets: [[0, "Live", true]],
+    all_column_sets: [0],
+    tabs: [],
+    recent: [{{ name: "CAMSET01.DAT", path: "CAMSET01.DAT" }}],
+    history: 2,
+    edits: 2,
+    total_edits: 3,
+    settings_tabs: {SETTINGS_TABS},
+    schemas: [],
+    dirs: {{ originals: "orig", camera: "cam" }},
+    link: {{ text: "USB", state: "idle", up: null, has_helper: true }},
+    camera: {{ link: true, button: {{ text: "USB", up: null, tip: "USB" }} }},
+    places: true,
+    ftp_allowed: true,
+  }};
+
+  cmpRender(state, fileA);
+  view.mode = "compare";
+  cmpRender(state, fileA);
+  const grabMenu = (id) => {{
+    const btn = $(id);
+    btn.click();
+    const items = [...document.querySelectorAll(".cmp-menu button")].map((b) => b.textContent.trim());
+    btn.click();
+    return items;
+  }};
+  const cmpMenu = grabMenu("b-cmp-menu");
+  const baseMenu = grabMenu("b-menu-base");
+  const aMenu = grabMenu("b-menu-a");
+  const bMenu = grabMenu("b-menu-b");
+
+  const ftpNodes = drawFtp({{
+    open: true,
+    name: "FTPSET01.DAT",
+    model: "ILCE-1M2",
+    firmware: "4.00",
+    records: 12,
+    edits: 1,
+    has_helper: true,
+    busy: false,
+    live_servers: true,
+    servers: [{{ index: 0, label: "Server 1", summary: "ftp.example.com", edits: 1 }}],
+    live_server: {{
+      slot: 0, server_id: 1, display_name: "Studio", host_name: "ftp.example.com", port: 21,
+      destination_dir: "/", user_name: "cam", password_exists: true, password_entered: true,
+      passive_mode: 1, secure_protocol: 0, directory_hierarchy: 0, overwrite: 0, root_cert_error: 0,
+      changed_fields: ["host_name"],
+    }},
+    live_choices: {{}},
+    general_fields: [{{ record_id: 1, id_hex: "0x0001", slot: 0, label: "Auto FTP", kind: "flag", uint: 1, changed: false, choices: [] }}],
+  }});
+  $("content").replaceChildren(...ftpNodes);
+  const ftpButtons = $("content").querySelectorAll(".ftp-bar button").map((b) => b.textContent.trim());
+  const ftpText = $("content").textContent;
+
+  const settingsCheckboxes = [];
+  const settingsButtons = [];
+  for (let tab = 0; tab < 6; tab++) {{
+    xp.windows.settings = true;
+    xp.settingsTab = tab;
+    xp.keys.settings = null;
+    drawSettings();
+    for (const lbl of $("settings").querySelectorAll("label.check")) {{
+      const input = lbl.querySelector("input[type=checkbox]");
+      if (input) settingsCheckboxes.push({{ tab, label: lbl.textContent.trim(), disabled: !!input.disabled }});
+    }}
+    for (const btn of $("settings").querySelectorAll("button")) {{
+      settingsButtons.push({{ tab, text: btn.textContent.trim(), disabled: !!btn.disabled }});
+    }}
+  }}
+  view.page = "tab";
+  view.tab = "Shooting";
+  const scopeBtns = scopeSwitch({{ all_tabs: true }}).querySelectorAll("button").map((b) => ({{
+    text: b.textContent.trim(),
+    disabled: !!b.disabled,
+  }}));
+
+  console.log(JSON.stringify({{ cmpMenu, baseMenu, aMenu, bMenu, ftpButtons, ftpText, settingsCheckboxes, settingsButtons, scopeBtns }}));
+}})();
+""")
+
+    norm = lambda s: s.replace("\ufe0e", "")
+    cmp_menu = [norm(x) for x in got["cmpMenu"]]
+    for want in ("Save All (download A & B)", "Swap A ↔ B", "Export CSV…", "📂 Backups…", "Close all files"):
+        assert want in cmp_menu, f"missing {want!r} in Compare menu: {cmp_menu}"
+    base_menu = [norm(x) for x in got["baseMenu"]]
+    for want in ("Open…", "CAMSET01.DAT", "Close Base"):
+        assert want in base_menu, f"missing {want!r} in Base menu: {base_menu}"
+    for label, menu in (("A", got["aMenu"]), ("B", got["bMenu"])):
+        normed = [norm(x) for x in menu]
+        for want in ("Open…", "⬇ Read from camera", f"Download {label}", "⬆ Write to camera…", "🕓 Edit history…", f"Close {label}"):
+            assert want in normed, f"missing {want!r} in {label} menu: {normed}"
+        assert any(x.startswith("↩ Revert all edits (") for x in normed), normed
+
+    ftp_btns = [norm(x) for x in got["ftpButtons"]]
+    for want in ("Download Encrypted…", "⬇ Read FTP from camera", "⬆ Write FTP to camera…", "↩ Revert all", "Close FTP"):
+        assert want in ftp_btns, f"missing {want!r} in FTP toolbar: {ftp_btns}"
+    assert "Reveal masked fields" in got["ftpText"]
+    assert "FTP Server Profiles (1 slots)" in got["ftpText"]
+    assert "General FTP Settings (1)" in got["ftpText"]
+
+    boxes = got["settingsCheckboxes"]
+    def box_for(substr):
+        matches = [b for b in boxes if substr in b["label"]]
+        assert matches, f"missing Settings checkbox containing {substr!r}; saw {[b['label'] for b in boxes]}"
+        return matches[0]
+
+    # Web-editable display preferences are enabled in Settings (plus segmented layoutSwitch/scopeSwitch controls).
+    for substr in (
+        "Show each setting's record number",
+        "Show whether each setting was proved",
+        "Show raw values",
+        "Show rows the file does not hold",
+        "Compare starts with only the rows that differ",
+        "Compare starts with a second shooting mode's memories",
+        "Show every memory set",
+        "Show internal, derived, and split settings",
+        "Show Unmapped records and Record map pages",
+        "Skip camera connection popups",
+    ):
+        assert box_for(substr)["disabled"] is False, f"expected enabled Web toggle for {substr!r}"
+    for text in ("As on the camera", "Flat list"):
+        matches = [b for b in got["settingsButtons"] if b["text"] == text]
+        assert matches and matches[0]["disabled"] is False, f"expected enabled {text!r} layoutSwitch button"
+    assert got["scopeBtns"] == [
+        {"text": "All tabs", "disabled": False},
+        {"text": "This tab", "disabled": False},
+    ], got["scopeBtns"]
+
+    # Desktop-only security / persistence toggles remain disabled in Web Settings.
+    for substr in (
+        "Expert mode (master switch",
+        "Separate shooting-mode copies",
+        "Show mapping notes, record addresses",
+        "Unlock view-only, unproved, and protected settings",
+        "Offer values not checked on the camera yet",
+        "Allow changing the stored number",
+        "Keep a copy of a file before Save As",
+        "Reopen the last files, mode and page at start",
+        "Allow FTP settings (FTPSET.DAT and live FTP) over the local network",
+    ):
+        assert box_for(substr)["disabled"] is True, f"expected disabled desktop-only toggle for {substr!r}"
+
+
+
 
 

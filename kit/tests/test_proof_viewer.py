@@ -3759,3 +3759,19 @@ def test_proof_viewer_html_avoids_missing_mobile_font_glyphs():
     found = [f"{ch} ({name})" for ch, name in forbidden.items() if ch in html]
     assert not found, f"proof_viewer.html contains glyphs missing from standard fonts: {found}"
 
+
+@needs_node
+def test_proof_viewer_real_chromium_layout_and_column_resize(built_public_viewer):
+    """Run real headless Chromium checks (overflow, .notdef glyphs, drag resizing, tablet/mobile) on the public viewer."""
+    _, out_single = built_public_viewer
+    res = subprocess.run(
+        ["node", str(ROOT / "kit" / "tests" / "proof_viewer_browser.mjs"), str(out_single)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if res.returncode == 77:
+        pytest.skip(res.stdout.strip() or "Chromium/Chrome/Edge not found")
+    assert res.returncode == 0, f"stdout:\n{res.stdout}\nstderr:\n{res.stderr}"
+
+

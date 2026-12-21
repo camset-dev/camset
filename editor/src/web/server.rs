@@ -1557,8 +1557,8 @@ mod tests {
         assert_eq!(get("/font-other.ttf").status, 404);
     }
 
-    /// Every non-ASCII symbol drawn by the web page, its scripts, and Settings tab labels exists in at least one
-    /// font of each web font stack (Inter, Ubuntu, Hack + NotoEmoji + emoji-icon-font).
+    /// Every non-ASCII symbol drawn by the web page, its scripts, Settings tab labels, and all bundled camera
+    /// definitions exists in at least one font of each web font stack (respecting `@font-face` `unicode-range`).
     #[test]
     fn web_fonts_cover_every_non_ascii_glyph_in_web_ui() {
         use ab_glyph::Font;
@@ -1567,6 +1567,15 @@ mod tests {
         let hack = ab_glyph::FontRef::try_from_slice(egui_font("Hack")).expect("Hack TTF");
         let noto = ab_glyph::FontRef::try_from_slice(egui_font("NotoEmoji-Regular")).expect("NotoEmoji TTF");
         let icons = ab_glyph::FontRef::try_from_slice(egui_font("emoji-icon-font")).expect("emoji-icon-font TTF");
+
+        assert!(
+            PAGE.contains(r#"font-family: "egui NotoEmoji"; src: url("/font-noto-emoji.ttf") format("truetype"); font-weight: 100 900; font-display: swap; unicode-range: U+2000-32FF, U+1F000-1FAFF;"#),
+            "editor/web/index.html NotoEmoji unicode-range changed; update this test to match"
+        );
+        assert!(
+            PAGE.contains(r#"font-family: "egui Icons"; src: url("/font-icons.ttf") format("truetype"); font-weight: 100 900; font-display: swap; unicode-range: U+2000-2BFF, U+1F000-1FAFF;"#),
+            "editor/web/index.html Icons unicode-range changed; update this test to match"
+        );
 
         let mut chars = std::collections::BTreeSet::new();
         let mut collect = |s: &str| {
@@ -1583,19 +1592,61 @@ mod tests {
         for tab in crate::SettingsTab::ALL {
             collect(tab.label());
         }
-        for ch in ['\u{23f5}', '\u{23f6}', '\u{23f7}'] {
-            chars.insert(ch);
+        collect("\u{23f5}\u{23f6}\u{23f7}");
+
+        fn collect_json(v: &Value, collect: &mut dyn FnMut(&str)) {
+            match v {
+                Value::String(s) => collect(s),
+                Value::Array(arr) => {
+                    for x in arr {
+                        collect_json(x, collect);
+                    }
+                }
+                Value::Object(map) => {
+                    for (k, x) in map {
+                        collect(k);
+                        collect_json(x, collect);
+                    }
+                }
+                _ => {}
+            }
         }
+        let defs_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("definitions");
+        let mut def_count = 0usize;
+        for entry in std::fs::read_dir(&defs_dir).expect("definitions directory") {
+            let path = entry.expect("dir entry").path();
+            if path.extension().and_then(|e| e.to_str()) == Some("json") {
+                let bytes = std::fs::read(&path).expect("read definition json");
+                let val: Value = serde_json::from_slice(&bytes).expect("parse definition json");
+                collect_json(&val, &mut collect);
+                def_count += 1;
+            }
+        }
+        assert!(def_count >= 16, "expected at least 16 bundled definitions, scanned {def_count}");
+
+        let in_noto = |ch: char| {
+            let u = ch as u32;
+            (0x2000..=0x32FF).contains(&u) || (0x1F000..=0x1FAFF).contains(&u)
+        };
+        let in_icons = |ch: char| {
+            let u = ch as u32;
+            (0x2000..=0x2BFF).contains(&u) || (0x1F000..=0x1FAFF).contains(&u)
+        };
 
         let stacks: [(&str, Vec<&ab_glyph::FontRef<'_>>); 3] = [
-            ("inter", vec![&inter, &hack, &noto, &icons]),
-            ("ubuntu", vec![&ubuntu, &inter, &hack, &noto, &icons]),
-            ("hack", vec![&hack, &inter, &noto, &icons]),
+            ("inter", vec![&inter, &hack]),
+            ("ubuntu", vec![&ubuntu, &inter, &hack]),
+            ("hack", vec![&hack, &inter]),
         ];
-        for (name, stack) in stacks {
+        for (name, base_fonts) in stacks {
             let missing: Vec<String> = chars
                 .iter()
-                .filter(|&&ch| stack.iter().all(|f| f.glyph_id(ch).0 == 0))
+                .filter(|&&ch| {
+                    let base_has = base_fonts.iter().any(|f| f.glyph_id(ch).0 != 0);
+                    let noto_has = in_noto(ch) && noto.glyph_id(ch).0 != 0;
+                    let icons_has = in_icons(ch) && icons.glyph_id(ch).0 != 0;
+                    !(base_has || noto_has || icons_has)
+                })
                 .map(|&ch| format!("{ch:?} (U+{:04X})", ch as u32))
                 .collect();
             assert!(missing.is_empty(), "Web font stack '{name}' is missing glyphs: {missing:?}");

@@ -133,7 +133,8 @@ def test_cargo_rust_version_and_msrv_step(tmp_path, monkeypatch):
     assert msrv_cmds[1] == ["cargo", "+1.88", "check", "--manifest-path", "editor/Cargo.toml", "--locked"]
 
 
-def test_install_pre_push_hook_gates_only_github_non_deletes(tmp_path):
+def test_install_pre_push_hook_gates_gitea_fast_and_github_stamped(tmp_path):
+    import json
     import os
     import shutil
 
@@ -143,10 +144,11 @@ def test_install_pre_push_hook_gates_only_github_non_deletes(tmp_path):
     repo = _init_release_repo(tmp_path, "0.5.1")
     tools_dir = repo / "kit" / "tools"
     tools_dir.mkdir(parents=True)
-    marker = repo / "verify_calls.log"
+    calls_log = repo / "verify_calls.jsonl"
     (tools_dir / "verify_ci.py").write_text(
-        f"import pathlib\np = pathlib.Path({str(marker)!r})\n"
-        "p.write_text((p.read_text() if p.exists() else '') + 'called\\n')\n",
+        f"import json, pathlib, sys\np = pathlib.Path({str(calls_log)!r})\n"
+        "lines = p.read_text() if p.exists() else ''\n"
+        "p.write_text(lines + json.dumps(sys.argv[1:]) + '\\n')\n",
         encoding="utf-8",
     )
 
@@ -157,42 +159,50 @@ def test_install_pre_push_hook_gates_only_github_non_deletes(tmp_path):
 
     real_oid = "1" * 40
     zero_oid = "0" * 40
+    base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True).stdout.strip()
 
-    # Gitea push exits immediately without calling verify_ci.py
+    # Delete-only push on either remote skips verify_ci.py
+    for remote, url in (
+        ("gitea", "https://git.example.org/camset/camset.git"),
+        ("github", "https://github.com/camset-dev/camset.git"),
+    ):
+        del_res = subprocess.run(
+            [sh_exe, str(hook), remote, url],
+            cwd=repo,
+            input=f"(delete) {zero_oid} refs/heads/old {real_oid}\n",
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        assert del_res.returncode == 0, del_res.stderr
+    assert not calls_log.exists()
+
+    # Gitea push runs fast --push-range gate without --all
     gitea_res = subprocess.run(
         [sh_exe, str(hook), "gitea", "https://git.example.org/camset/camset.git"],
         cwd=repo,
-        input=f"refs/heads/main {real_oid} refs/heads/main {zero_oid}\n",
+        input=f"refs/heads/main {real_oid} refs/heads/main {base}\n",
         text=True,
         capture_output=True,
         check=False,
     )
     assert gitea_res.returncode == 0, gitea_res.stderr
-    assert not marker.exists()
 
-    # Delete-only push to GitHub skips verify_ci.py
-    del_res = subprocess.run(
-        [sh_exe, str(hook), "github", "https://github.com/camset-dev/camset.git"],
-        cwd=repo,
-        input=f"(delete) {zero_oid} refs/heads/old {real_oid}\n",
-        text=True,
-        capture_output=True,
-        check=False,
-    )
-    assert del_res.returncode == 0, del_res.stderr
-    assert not marker.exists()
-
-    # Non-delete push to GitHub runs verify_ci.py
+    # GitHub push runs full --all --if-unverified --push-range gate
     gh_res = subprocess.run(
         [sh_exe, str(hook), "github", "https://github.com/camset-dev/camset.git"],
         cwd=repo,
-        input=f"refs/heads/main {real_oid} refs/heads/main {zero_oid}\n",
+        input=f"refs/heads/main {real_oid} refs/heads/main {base}\n",
         text=True,
         capture_output=True,
         check=False,
     )
     assert gh_res.returncode == 0, gh_res.stderr
-    assert marker.read_text(encoding="utf-8") == "called\n"
+    recorded = [json.loads(line) for line in calls_log.read_text(encoding="utf-8").splitlines()]
+    assert recorded == [
+        ["--push-range", f"{base}..{real_oid}"],
+        ["--all", "--if-unverified", "--push-range", f"{base}..{real_oid}"],
+    ]
 
 
 def test_push_range_check_enforces_dco_and_forwards_range_from_pre_push_hook(tmp_path):
@@ -217,7 +227,7 @@ def test_push_range_check_enforces_dco_and_forwards_range_from_pre_push_hook(tmp
     (repo / "README.md").write_text("# Doc 2\n", encoding="utf-8")
     subprocess.run(["git", "add", "README.md"], cwd=repo, check=True, capture_output=True)
     subprocess.run(["git", "commit", "-m", "unsigned doc update"], cwd=repo, check=True, capture_output=True)
-    unsigned_head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True).stdout.strip()
+    unsigned_head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
     assert verify_ci.push_range_check(f"{signed_head}..{unsigned_head}", sys.executable, root=repo) != 0
 
     sh_exe = shutil.which("sh")
@@ -237,4 +247,33 @@ def test_push_range_check_enforces_dco_and_forwards_range_from_pre_push_hook(tmp
         check=False,
     )
     assert res.returncode == 0, res.stderr.decode("utf-8", "replace")
-    assert json.loads(argv_log.read_text(encoding="utf-8")) == ["--all", "--push-range", f"{base}..{unsigned_head}"]
+    assert json.loads(argv_log.read_text(encoding="utf-8")) == [
+        "--all", "--if-unverified", "--push-range", f"{base}..{unsigned_head}",
+    ]
+
+
+def test_workspace_digest_stamp_skips_duplicate_rebuild_and_invalidates_on_edit(tmp_path):
+    repo = _init_release_repo(tmp_path, "0.5.1")
+    ok, _ = verify_ci.has_fresh_verify_stamp(repo)
+    assert ok is False
+
+    # Edit file, write stamp, then commit identical bytes -> stamp stays valid!
+    (repo / "README.md").write_text("hello\n", encoding="utf-8")
+    verify_ci.write_verify_stamp(repo)
+    ok_dirty, _ = verify_ci.has_fresh_verify_stamp(repo)
+    assert ok_dirty is True
+
+    subprocess.run(["git", "add", "README.md"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-s", "-m", "add readme"], cwd=repo, check=True, capture_output=True)
+    ok_committed, _ = verify_ci.has_fresh_verify_stamp(repo)
+    assert ok_committed is True
+
+    # Modify tracked file -> stamp invalidates
+    (repo / "README.md").write_text("changed\n", encoding="utf-8")
+    assert verify_ci.has_fresh_verify_stamp(repo)[0] is False
+
+    # Restore tracked file -> valid again; add untracked file -> invalidates
+    (repo / "README.md").write_text("hello\n", encoding="utf-8")
+    assert verify_ci.has_fresh_verify_stamp(repo)[0] is True
+    (repo / "extra.txt").write_text("new\n", encoding="utf-8")
+    assert verify_ci.has_fresh_verify_stamp(repo)[0] is False

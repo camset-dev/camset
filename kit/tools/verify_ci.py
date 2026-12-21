@@ -21,7 +21,9 @@ Runs the same checks as .github/workflows/kit-ci.yml, editor-ci.yml, and docs.ym
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.util
+import json
 import os
 from pathlib import Path
 import re
@@ -262,12 +264,12 @@ fi
 
 remote_name="${1:-}"
 remote_url="${2:-}"
+is_github=0
 case "$remote_name" in
-    github) ;;
+    github) is_github=1 ;;
     *)
         case "$remote_url" in
-            *://github.com/*|*github.com:*) ;;
-            *) exit 0 ;;
+            *://github.com/*|*github.com:*) is_github=1 ;;
         esac
         ;;
 esac
@@ -284,7 +286,8 @@ while IFS=" $cr" read -r _local_ref local_sha _remote_ref remote_sha; do
                     && [ "$(git cat-file -t "$remote_sha" 2>/dev/null || true)" = "commit" ]; then
                 push_range="$remote_sha..$local_sha"
             else
-                base=$(git merge-base "$local_sha" refs/remotes/github/main 2>/dev/null \
+                base=$(git merge-base "$local_sha" "refs/remotes/$remote_name/main" 2>/dev/null \
+                    || git merge-base "$local_sha" refs/remotes/github/main 2>/dev/null \
                     || git merge-base "$local_sha" main 2>/dev/null || true)
                 if [ -n "$base" ] && [ "$base" != "$local_sha" ]; then
                     push_range="$base..$local_sha"
@@ -311,16 +314,24 @@ else
     py="python"
 fi
 
-echo "Running Camset CI-parity verification before push to GitHub ($remote_name)..."
-if [ -n "$push_range" ]; then
-    exec "$py" "$repo_root/kit/tools/verify_ci.py" --all --push-range "$push_range"
+if [ "$is_github" -eq 1 ]; then
+    echo "Running Camset CI-parity verification before push to GitHub ($remote_name)..."
+    if [ -n "$push_range" ]; then
+        exec "$py" "$repo_root/kit/tools/verify_ci.py" --all --if-unverified --push-range "$push_range"
+    fi
+    exec "$py" "$repo_root/kit/tools/verify_ci.py" --all --if-unverified
 fi
-exec "$py" "$repo_root/kit/tools/verify_ci.py"
+
+echo "Running fast public + DCO verification before push to $remote_name..."
+if [ -n "$push_range" ]; then
+    exec "$py" "$repo_root/kit/tools/verify_ci.py" --push-range "$push_range"
+fi
+exec "$py" "$repo_root/kit/tools/check_public.py" --all
 """
 
 
 def install_pre_push_hook(root: Path = ROOT) -> Path:
-    """Install a pre-push hook that runs verify_ci.py on pushes to GitHub while keeping Gitea pushes instant."""
+    """Install a pre-push hook with fast public/DCO checks on Gitea and stamped full CI-parity checks on GitHub."""
     res = subprocess.run(
         ["git", "rev-parse", "--git-path", "hooks"],
         cwd=root,
@@ -337,6 +348,80 @@ def install_pre_push_hook(root: Path = ROOT) -> Path:
     if os.name != "nt":
         hook_path.chmod(0o755)
     return hook_path
+
+
+def compute_workspace_digest(root: Path = ROOT) -> str | None:
+    """Hash all tracked and non-ignored untracked file paths and contents so clean commits match pre-commit runs."""
+    res = subprocess.run(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        cwd=root,
+        capture_output=True,
+        check=False,
+    )
+    if res.returncode != 0:
+        return None
+    rels = sorted({p.decode("utf-8", "surrogateescape") for p in res.stdout.split(b"\0") if p})
+    h = hashlib.sha256()
+    for rel in rels:
+        h.update(rel.encode("utf-8", "surrogateescape"))
+        h.update(b"\0")
+        p = root / rel
+        if p.is_symlink():
+            h.update(b"L")
+            h.update(os.readlink(p).encode("utf-8", "surrogateescape"))
+        elif p.is_file():
+            h.update(b"F")
+            with p.open("rb") as f:
+                while chunk := f.read(65536):
+                    h.update(chunk)
+        else:
+            h.update(b"MISSING")
+        h.update(b"\0")
+    return h.hexdigest()
+
+
+def _stamp_path(root: Path = ROOT) -> Path | None:
+    res = subprocess.run(
+        ["git", "rev-parse", "--git-path", "camset_verify_ci_stamp.json"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if res.returncode != 0:
+        return None
+    p = Path(res.stdout.strip())
+    return p if p.is_absolute() else (root / p).resolve()
+
+
+def write_verify_stamp(root: Path = ROOT) -> None:
+    """Record a passing full verify_ci.py stamp for the current workspace digest inside .git/."""
+    digest = compute_workspace_digest(root)
+    stamp = _stamp_path(root)
+    if digest is None or stamp is None:
+        return
+    stamp.parent.mkdir(parents=True, exist_ok=True)
+    stamp.write_text(json.dumps({"digest": digest, "timestamp": time.time()}), encoding="utf-8")
+
+
+def has_fresh_verify_stamp(root: Path = ROOT, max_age_secs: int = 86_400) -> tuple[bool, float]:
+    """Return (True, age_secs) if the current workspace digest matches a recent passing full verify_ci.py stamp."""
+    stamp = _stamp_path(root)
+    if stamp is None or not stamp.is_file():
+        return (False, 0.0)
+    try:
+        data = json.loads(stamp.read_text(encoding="utf-8"))
+        saved_digest = data.get("digest")
+        ts = float(data.get("timestamp", 0.0))
+    except (OSError, ValueError, TypeError):
+        return (False, 0.0)
+    age = time.time() - ts
+    if not isinstance(saved_digest, str) or age < 0 or age >= max_age_secs:
+        return (False, 0.0)
+    cur = compute_workspace_digest(root)
+    if cur is None or cur != saved_digest:
+        return (False, 0.0)
+    return (True, age)
 
 
 DCO_RE = re.compile(r"^Signed-off-by:\s+\S.*<[^@\s]+@[^>\s]+>\s*$", re.M)
@@ -538,7 +623,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--list", action="store_true", help="Print planned steps and commands without executing them")
     ap.add_argument("--python", default=None, help="Python interpreter for kit commands (default: .venv Python)")
     ap.add_argument("--install-pre-push", action="store_true",
-                    help="Install git pre-push hook that runs verify_ci.py on GitHub pushes only")
+                    help="Install git pre-push hook (fast public/DCO gate on Gitea; stamped full CI-parity on GitHub)")
+    ap.add_argument("--if-unverified", action="store_true",
+                    help="Skip the full build/test suite when this exact workspace tree already passed verify_ci.py recently (still runs --push-range and check_public.py --all)")
     ap.add_argument("--release-check", action="store_true",
                     help="Also verify clean tree, Cargo/lock/CHANGELOG/docs version sync, and unused release tag")
     return ap.parse_args(argv)
@@ -558,6 +645,15 @@ def main(argv: list[str] | None = None) -> int:
             return rc
         if not (args.kit_only or args.editor_only or args.full):
             print(f"Push range checks (check_public + DCO) passed for {args.push_range}.")
+            return 0
+
+    if args.if_unverified and not args.list and (args.full or not (args.kit_only or args.editor_only)):
+        ok, age = has_fresh_verify_stamp(ROOT)
+        if ok:
+            res = subprocess.run([python_exe, "kit/tools/check_public.py", "--all"], cwd=ROOT, check=False)
+            if res.returncode != 0:
+                return res.returncode
+            print(f"[PASS] Workspace tree already passed full verify_ci.py {age:.0f}s ago; skipping duplicate rebuild.")
             return 0
 
     if args.release_check:
@@ -602,7 +698,10 @@ def main(argv: list[str] | None = None) -> int:
             require_about=bool(args.release_check),
             cpp_dir=Path(tmp),
         )
-        return run_steps(steps, root=ROOT)
+        rc = run_steps(steps, root=ROOT)
+        if rc == 0 and not (args.kit_only or args.editor_only or args.no_docs):
+            write_verify_stamp(ROOT)
+        return rc
 
 
 if __name__ == "__main__":

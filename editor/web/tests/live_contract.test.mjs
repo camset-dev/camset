@@ -1862,8 +1862,13 @@ async function launchHeadlessChrome(chromeBin) {
 
     let nextId = 1;
     const pending = new Map();
+    const errors = [];
     ws.addEventListener("message", (ev) => {
       const msg = JSON.parse(String(ev.data));
+      if (msg.method === "Runtime.exceptionThrown") {
+        const d = msg.params?.exceptionDetails;
+        errors.push(`exception: ${d?.exception?.description || d?.text || "unknown"}`);
+      }
       if (msg.id && pending.has(msg.id)) {
         const { resolve, reject } = pending.get(msg.id);
         pending.delete(msg.id);
@@ -1901,7 +1906,7 @@ async function launchHeadlessChrome(chromeBin) {
       return res.result?.value;
     };
 
-    return { cdp, evalJs, stop };
+    return { cdp, evalJs, errors, stop };
   } catch (err) {
     await stop();
     throw err;
@@ -1929,6 +1934,70 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
     try {
     await browser.cdp("Page.enable");
     await browser.cdp("Runtime.enable");
+    const cdpDrag = async (x0, y0, dx) => {
+      const sx = Math.round(x0);
+      const sy = Math.round(y0);
+      const mx = sx + Math.round(dx / 2);
+      const ex = sx + Math.round(dx);
+      await browser.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: sx, y: sy, button: "none", buttons: 0 });
+      await browser.cdp("Input.dispatchMouseEvent", { type: "mousePressed", x: sx, y: sy, button: "left", buttons: 1, clickCount: 1 });
+      await browser.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: mx, y: sy, button: "left", buttons: 1 });
+      await browser.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: ex, y: sy, button: "left", buttons: 1 });
+      await browser.cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x: ex, y: sy, button: "left", buttons: 0, clickCount: 1 });
+    };
+    const auditPopupMenu = async (triggerSel, expectedItemText, label, menuSel = ".cmp-menu") => {
+      const check = await browser.evalJs(`(async () => {
+        const trigger = document.querySelector(${JSON.stringify(triggerSel)});
+        if (!trigger) return { present: false };
+        const ts = getComputedStyle(trigger);
+        if (trigger.hidden || ts.display === "none" || ts.visibility === "hidden" || trigger.getBoundingClientRect().width < 1) {
+          return { present: false };
+        }
+        trigger.click();
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const menu = document.querySelector(${JSON.stringify(menuSel)});
+        if (!menu || menu.hidden) return { present: true, opened: false };
+        const mr = menu.getBoundingClientRect();
+        const vw = window.innerWidth, vh = window.innerHeight;
+        const inViewport = mr.left >= -2 && mr.top >= -2 && mr.right <= vw + 2 && mr.bottom <= vh + 2;
+        const btns = [...menu.querySelectorAll("button")].filter((b) => {
+          const r = b.getBoundingClientRect();
+          return !b.hidden && getComputedStyle(b).display !== "none" && r.width > 1 && r.height > 1;
+        });
+        const overlaps = [];
+        for (let i = 0; i < btns.length; i++) {
+          for (let j = i + 1; j < btns.length; j++) {
+            const a = btns[i].getBoundingClientRect(), b = btns[j].getBoundingClientRect();
+            if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2) {
+              overlaps.push([btns[i].textContent.trim(), btns[j].textContent.trim()]);
+            }
+          }
+        }
+        const want = ${JSON.stringify(expectedItemText)};
+        const targetBtn = want ? btns.find((b) => (b.textContent || "").includes(want)) : btns[0];
+        let hitOk = false;
+        let hitDesc = null;
+        if (targetBtn) {
+          const tr = targetBtn.getBoundingClientRect();
+          const cx = tr.left + tr.width / 2, cy = tr.top + tr.height / 2;
+          const hit = document.elementFromPoint(cx, cy);
+          hitOk = !!hit && (hit === targetBtn || targetBtn.contains(hit));
+          hitDesc = hit ? (hit.tagName + "#" + hit.id + "." + hit.className) : "null";
+        }
+        trigger.click();
+        await new Promise((r) => requestAnimationFrame(r));
+        const closedMenu = document.querySelector(${JSON.stringify(menuSel)});
+        const closedOk = !closedMenu || closedMenu.hidden;
+        return { present: true, opened: true, inViewport, mr, vw, vh, overlaps, hasTarget: !!targetBtn, hitOk, hitDesc, closedOk };
+      })()`);
+      if (!check.present) return;
+      assert.equal(check.opened, true, `${label}: ${triggerSel} did not open ${menuSel}`);
+      assert.equal(check.inViewport, true, `${label}: ${menuSel} clipped outside viewport (${JSON.stringify(check.mr)} in ${check.vw}x${check.vh})`);
+      assert.deepEqual(check.overlaps, [], `${label}: overlapping buttons inside ${menuSel}`);
+      assert.equal(check.hasTarget, true, `${label}: expected item ${JSON.stringify(expectedItemText)} in ${menuSel}`);
+      assert.equal(check.hitOk, true, `${label}: item ${JSON.stringify(expectedItemText)} blocked by ${check.hitDesc}`);
+      assert.equal(check.closedOk, true, `${label}: clicking ${triggerSel} again did not close ${menuSel}`);
+    };
     await browser.cdp("Emulation.setDeviceMetricsOverride", {
       width: 1280,
       height: 860,
@@ -2136,6 +2205,12 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
       })()`);
       assert.equal(openedSample, true, `${vpName}: opening sample did not populate sidebar tabs`);
 
+      // Audit Edit-mode File popup menu (or Mobile More popup menu)
+      await auditPopupMenu("#b-file", "Close file", `${vpName} File menu`);
+      if (mobile) {
+        await auditPopupMenu("#b-more", "", `${vpName} More menu`, "#moremenu");
+      }
+
       // Check Main and Memories
       await browser.evalJs(`(async () => {
         const mainBtn = [...document.querySelectorAll('#side button')].find((b) => (b.textContent || "").trim() === "Main");
@@ -2174,6 +2249,56 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
         assert.equal(tabReady, true, `${vpName}: missing tab ${tabName}`);
         await audit(`${vpName} ${tabName}`);
 
+        if (!mobile && tabName === "Shooting") {
+          // Real mouse drag on #side-split
+          const sideBefore = await browser.evalJs(`(() => {
+            const sp = document.getElementById("side-split");
+            const side = document.getElementById("side");
+            if (!sp || !side || getComputedStyle(sp).display === "none") return null;
+            const r = sp.getBoundingClientRect();
+            const sx = r.left + r.width / 2, sy = r.top + Math.min(r.height / 2, 120);
+            const hit = document.elementFromPoint(sx, sy);
+            return { w: side.getBoundingClientRect().width, sx, sy, hitOk: hit === sp || sp.contains(hit) };
+          })()`);
+          if (sideBefore) {
+            assert.equal(sideBefore.hitOk, true, `${vpName}: #side-split failed elementFromPoint hit-test`);
+            await cdpDrag(sideBefore.sx, sideBefore.sy, 55);
+            const sideAfter = await browser.evalJs(`({
+              w: document.getElementById("side").getBoundingClientRect().width,
+              docW: document.documentElement.scrollWidth,
+              vw: window.innerWidth,
+            })`);
+            assert.ok(sideAfter.w >= sideBefore.w + 40, `${vpName}: #side-split drag did not widen #side (${sideBefore.w} -> ${sideAfter.w})`);
+            assert.ok(sideAfter.docW <= sideAfter.vw + 2, `${vpName}: #side-split drag overflowed viewport`);
+            await browser.evalJs(`document.getElementById("side-split").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))`);
+          }
+
+          // Real mouse drag on #grid-head .colgrip[data-gcol="name"]
+          const gridBefore = await browser.evalJs(`(() => {
+            const head = document.getElementById("grid-head");
+            if (!head || head.hidden || getComputedStyle(head).display === "none") return null;
+            const g = head.querySelector('.colgrip[data-gcol="name"]');
+            const col = head.querySelector(".colh");
+            if (!g || !col) return null;
+            const r = g.getBoundingClientRect();
+            const gx = r.left + r.width / 2, gy = r.top + r.height / 2;
+            const hit = document.elementFromPoint(gx, gy);
+            return { w: col.getBoundingClientRect().width, gx, gy, hitOk: hit === g || g.contains(hit) };
+          })()`);
+          if (gridBefore) {
+            assert.equal(gridBefore.hitOk, true, `${vpName}: #grid-head .colgrip[data-gcol="name"] failed hit-test (likely clipped)`);
+            await cdpDrag(gridBefore.gx, gridBefore.gy, 50);
+            const gridAfter = await browser.evalJs(`({
+              w: document.querySelector("#grid-head .colh").getBoundingClientRect().width,
+              docW: document.documentElement.scrollWidth,
+              vw: window.innerWidth,
+            })`);
+            assert.ok(gridAfter.w >= gridBefore.w + 35, `${vpName}: #grid-head grip drag did not widen Setting column (${gridBefore.w} -> ${gridAfter.w})`);
+            assert.ok(gridAfter.docW <= gridAfter.vw + 2, `${vpName}: #grid-head grip drag overflowed viewport`);
+            await browser.evalJs(`(() => { store.remove("gh_name_w"); document.getElementById("app").style.removeProperty("--gh-name-w"); syncGridHead(); })()`);
+          }
+        }
+
         if (tabName === "Exposure/Color") {
           const wbInfo = await browser.evalJs(`(() => {
             const c = document.querySelector(".wb-canvas");
@@ -2210,6 +2335,31 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
       })()`);
       assert.equal(cmpReady, true, `${vpName}: Compare mode did not become active`);
       await audit(`${vpName} Compare`);
+      await auditPopupMenu("#b-cmp-menu", "Close all files", `${vpName} Compare menu`);
+      await auditPopupMenu("#b-menu-a", "Close A", `${vpName} Compare A menu`);
+      await auditPopupMenu("#b-menu-b", "Close B", `${vpName} Compare B menu`);
+      if (!mobile) {
+        const cmpGripBefore = await browser.evalJs(`(() => {
+          const g = document.querySelector("#content table th .colgrip");
+          if (!g) return null;
+          const th = g.closest("th");
+          const r = g.getBoundingClientRect();
+          const tx = r.left + r.width / 2, ty = r.top + r.height / 2;
+          const hit = document.elementFromPoint(tx, ty);
+          return { w: th.getBoundingClientRect().width, tx, ty, hitOk: hit === g || g.contains(hit) };
+        })()`);
+        if (cmpGripBefore) {
+          assert.equal(cmpGripBefore.hitOk, true, `${vpName}: Compare table .colgrip failed hit-test`);
+          await cdpDrag(cmpGripBefore.tx, cmpGripBefore.ty, 50);
+          const cmpGripAfter = await browser.evalJs(`({
+            w: document.querySelector("#content table th .colgrip").closest("th").getBoundingClientRect().width,
+            docW: document.documentElement.scrollWidth,
+            vw: window.innerWidth,
+          })`);
+          assert.ok(cmpGripAfter.w >= cmpGripBefore.w + 35, `${vpName}: Compare .colgrip drag did not widen column (${cmpGripBefore.w} -> ${cmpGripAfter.w})`);
+          assert.ok(cmpGripAfter.docW <= cmpGripAfter.vw + 2, `${vpName}: Compare .colgrip drag overflowed viewport`);
+        }
+      }
 
       // Switch back to Edit and open Settings -> Hack font + 130% text size
       await browser.evalJs(`(async () => {
@@ -2236,6 +2386,60 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
       })()`);
       await audit(`${vpName} Settings (Hack 130%)`);
 
+      if (!mobile) {
+        const tofuCheck = await browser.evalJs(`(async () => {
+          const checkFont = async (fontName) => {
+            await document.fonts.ready;
+            const glyphs = new Set(["⏷","⏶","⏵","ℹ","⚙","📷","⬇","⬆","↺","↻","⇄","↔","📂","🕓","📡","✏","✔","⚠","✖","★","▶","⏹"]);
+            for (const ch of (document.body.textContent || "")) {
+              const cp = ch.codePointAt(0);
+              if (cp > 127 && !/\\s/.test(ch) && cp !== 0xfe0e && cp !== 0xfe0f) glyphs.add(ch);
+            }
+            const canvas = document.createElement("canvas");
+            canvas.width = 40;
+            canvas.height = 40;
+            const ctx = canvas.getContext("2d", { willReadFrequently: true });
+            ctx.font = getComputedStyle(document.body).font;
+            ctx.textBaseline = "top";
+            ctx.fillStyle = "#000";
+            const sig = (ch) => {
+              ctx.clearRect(0, 0, 40, 40);
+              ctx.fillText(ch, 4, 4);
+              const data = ctx.getImageData(0, 0, 40, 40).data;
+              let hasInk = false;
+              for (let i = 3; i < data.length; i += 4) {
+                if (data[i] > 0) { hasInk = true; break; }
+              }
+              return { hasInk, data };
+            };
+            const notdef = sig("\\u0378");
+            const samePixels = (a, b) => {
+              for (let i = 3; i < a.length; i += 4) {
+                if (Math.abs(a[i] - b[i]) > 2) return false;
+              }
+              return true;
+            };
+            const missing = [];
+            for (const ch of glyphs) {
+              const s = sig(ch);
+              if (!s.hasInk || (notdef.hasInk && samePixels(s.data, notdef.data))) {
+                missing.push(fontName + ": " + ch + " (U+" + ch.codePointAt(0).toString(16).toUpperCase() + ")");
+              }
+            }
+            return missing;
+          };
+          const hackMissing = await checkFont("Hack");
+          const s = document.getElementById("settings");
+          const interBtn = [...s.querySelectorAll("button")].find((b) => (b.textContent || "").trim() === "Inter");
+          interBtn?.click();
+          await document.fonts.load("14px 'Camset Inter'").catch(() => {});
+          await new Promise((r) => setTimeout(r, 60));
+          const interMissing = await checkFont("Inter");
+          return [...hackMissing, ...interMissing];
+        })()`);
+        assert.deepEqual(tofuCheck, [], `Web UI glyphs rendered blank or .notdef in Chromium: ${tofuCheck.join(", ")}`);
+      }
+
       await browser.evalJs(`(() => {
         const s = document.getElementById("settings");
         const pickBtn = (label) => [...s.querySelectorAll("button")].find((b) => (b.textContent || "").trim() === label);
@@ -2247,6 +2451,85 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
 
     await auditViewport("desktop", 1280, 860, false);
     await auditViewport("mobile", 390, 844, true);
+
+    // Live --web-tls (https://) session check in real Chromium
+    const bin = findEditorBinary();
+    const tlsPort = await getFreePort();
+    const tlsTmp = fs.mkdtempSync(path.join(os.tmpdir(), "camset-chrome-tls-"));
+    const tlsCodeFile = path.join(tlsTmp, "web-code.txt");
+    const tlsEnv = makeIsolatedEnv(tlsTmp, tlsCodeFile);
+    let tlsLogs = "";
+    let tlsExit = null;
+    const tlsChild = spawn(bin, ["--headless", "--web-local", `--web-port=${tlsPort}`, "--web-tls"], {
+      env: tlsEnv,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    tlsChild.stdout?.on("data", (d) => { tlsLogs += d.toString("utf8"); });
+    tlsChild.stderr?.on("data", (d) => { tlsLogs += d.toString("utf8"); });
+    const tlsExitPromise = new Promise((resolve) => {
+      tlsChild.once("exit", (code, signal) => {
+        tlsExit = { code, signal };
+        resolve(tlsExit);
+      });
+    });
+    try {
+      const deadline = Date.now() + 20_000;
+      let tlsCode = "";
+      let tlsFiles = null;
+      let certPem = null;
+      while (Date.now() < deadline) {
+        if (tlsExit) throw new Error(`camset_editor --web-tls exited early (${JSON.stringify(tlsExit)}). Logs:\n${tlsLogs}`);
+        if (!tlsFiles) {
+          tlsFiles = findGeneratedTlsFiles(tlsTmp);
+          if (tlsFiles) certPem = fs.readFileSync(tlsFiles.certPath);
+        }
+        if (!tlsCode && fs.existsSync(tlsCodeFile)) tlsCode = fs.readFileSync(tlsCodeFile, "utf8").trim();
+        if (tlsCode && certPem) {
+          try {
+            const res = await rawHttpsRequest({ port: tlsPort, ca: certPem, reqPath: "/" });
+            if (res.status === 200) break;
+          } catch {}
+        }
+        await sleep(75);
+      }
+      assert.ok(tlsCode && tlsFiles, `Timed out starting --web-tls for Chromium test. Logs:\n${tlsLogs}`);
+
+      await browser.cdp("Security.setIgnoreCertificateErrors", { ignore: true });
+      await browser.cdp("Emulation.setDeviceMetricsOverride", { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });
+      await browser.cdp("Page.navigate", { url: `https://127.0.0.1:${tlsPort}/#code=${tlsCode}` });
+
+      const tlsReady = await browser.evalJs(`(async () => {
+        for (let i = 0; i < 120; i++) {
+          const app = document.getElementById("app");
+          if (app && !app.hidden && document.querySelector(".welcome")) return true;
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        return false;
+      })()`);
+      assert.equal(tlsReady, true, "Chromium failed to auto-login via #code= fragment over HTTPS");
+      const tlsInfo = await browser.evalJs(`(async () => {
+        await document.fonts.load("14px 'Camset Inter'");
+        openSettings(4);
+        await new Promise((r) => requestAnimationFrame(r));
+        return {
+          protocol: window.location.protocol,
+          secure: window.isSecureContext,
+          hash: window.location.hash,
+          interLoaded: document.fonts.check("14px 'Camset Inter'"),
+          settingsText: document.getElementById("settings")?.textContent || "",
+        };
+      })()`);
+      assert.equal(tlsInfo.protocol, "https:");
+      assert.equal(tlsInfo.secure, true);
+      assert.equal(tlsInfo.hash, "", "Expected #code= fragment scrubbed after login over HTTPS");
+      assert.equal(tlsInfo.interLoaded, true);
+      assert.match(tlsInfo.settingsText, /HTTPS \(TLS\) on \(self-signed certificate\)/);
+    } finally {
+      await stopChild(tlsChild, tlsExitPromise, () => tlsExit);
+      fs.rmSync(tlsTmp, { recursive: true, force: true });
+    }
+
+    assert.deepEqual(browser.errors, [], `Uncaught browser JS exceptions: ${browser.errors.join("; ")}`);
     } finally {
       await browser.stop().catch(() => {});
     }
