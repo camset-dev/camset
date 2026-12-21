@@ -651,7 +651,7 @@ impl App {
             }
             "camera_cards" => cards(self),
             "camera_report" => match &self.link_ui.camera_report {
-                _ if !self.expert_tech_details() => WebReply::error(409, "The camera link's own messages are shown in Expert mode, set in the desktop app."),
+                _ if !self.expert_tech_details() => WebReply::error(409, "The camera link's own messages are shown in Expert mode (⚙ Settings > Editing & Compare)."),
                 Some(r) => WebReply::json(json!({ "probe": if r.probe.trim().is_empty() { "(nothing)" } else { r.probe.trim() } })),
                 None => WebReply::error(409, "No camera report is open."),
             },

@@ -11,7 +11,7 @@ Standalone editor downloads (the macOS `.dmg`, Linux tarball, and Windows instal
 1. Open **Connect to the camera** (the **📷** button) and click **⚙ Set up from Sony SDK…**.
 2. Check **1. Build tools** (macOS: Xcode Command Line Tools + CMake; Linux: C++ compiler/`build-essential` + CMake; Windows: Visual Studio C++ build tools + CMake) and click **Re-check** if you install anything.
 3. Download the Camera Remote SDK zip for your OS from Sony's [Camera Remote SDK page](https://support.d-imaging.sony.co.jp/app/sdk/l/index.php) (free, subject to Sony's terms).
-4. Click **Select Sony SDK zip & build…** and pick your downloaded `CrSDK_v..._<OS>.zip` (on macOS, if Safari already unzipped the download into a folder, click **Select unpacked SDK folder & build…** instead).
+4. Click **Select Sony SDK zip & build…** and pick your downloaded `CrSDK_v..._<OS>.zip` (on macOS, if Safari already unzipped the download into a folder, click **Select unpacked SDK folder & build…** instead). In the Web UI, upload your downloaded `CrSDK_v..._<OS>.zip` directly from the browser (**Upload Sony SDK .zip & build**) to unpack and build `camset_probe` on the host computer.
 5. Camset Editor unpacks the SDK into your local settings folder (`~/.config/camset_editor/camera_link/` on macOS/Linux, `%APPDATA%\camset_editor\camera_link\` on Windows), builds `camset_probe`, verifies it, and starts using it automatically — even across app upgrades. When a newer Editor release updates the embedded helper source code, **Connect to the camera** displays an outdated-helper notice so you can rebuild `camset_probe` in place.
 
 ### Option 2: Build from a source checkout (`kit/setup.py`)
@@ -47,7 +47,7 @@ When **Network (wired LAN or Wi-Fi)** is selected and a camera IP address is ent
 
 For network cameras using access authentication:
 
-- Enter the camera's user name and password under **Camera login** and click **Save**. Credentials stay local in `network.json` ([Where the editor keeps files](backups-and-recovery.md#what-the-editor-keeps-on-this-computer)), never inside settings files. On macOS and Linux, the helper refuses a `network.json` file readable by other users (`chmod 600`).
+- Enter the camera's user name and password under **Camera login** and click **Save**. Credentials stay local in `network.json` ([Where the editor keeps files](backups-and-recovery.md#what-the-editor-keeps-on-this-computer)), never inside settings files. On macOS and Linux, the helper refuses a `network.json` file readable by other users (`chmod 600`). From the Web UI, camera login updates are write-only (available on `localhost`, over HTTPS, or with `--web-allow-ftp`, and never echoed back to the browser).
 - **Login lookup order:** Looks up saved credentials by your camera's MAC address (detected over the camera link, your computer's network table, or `CAMSET_MAC`), or falls back to your default login pair.
 - **Trusted camera verification (`known_cameras.json`):** On first successful login, the helper saves the camera's security fingerprint (SSH host-key fingerprint) by MAC and IP. If a different fingerprint appears later, login is refused and credentials are not sent. After a network reset on the camera, click **Forget** in **Known cameras** and reconnect to trust the new key.
 

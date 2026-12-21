@@ -196,11 +196,11 @@ impl App {
                     }
                     if w.everyone {
                         if w.tls {
-                            eprintln!("  Note: listening over HTTPS (TLS) on the local network; FTP settings are encrypted on the wire and camera network logins stay desktop-only.");
+                            eprintln!("  Note: listening over HTTPS (TLS) on the local network; FTP settings and write-only camera login updates are encrypted on the wire.");
                         } else if self.prefs.web_allow_ftp || self.web_cli.as_ref().is_some_and(|c| c.allow_ftp) {
-                            eprintln!("  Note: listening over plain HTTP on the local network with FTP settings allowed (--web-allow-ftp); camera network logins stay desktop-only.");
+                            eprintln!("  Note: listening over plain HTTP on the local network with FTP settings and write-only camera login updates allowed (--web-allow-ftp).");
                         } else {
-                            eprintln!("  Note: listening over plain HTTP on the local network; encrypted FTP files and camera logins stay desktop-only.");
+                            eprintln!("  Note: listening over plain HTTP on the local network; encrypted FTP settings and camera login updates stay disabled off localhost without HTTPS or --web-allow-ftp.");
                         }
                     }
                     let _ = std::io::stdout().flush();
@@ -532,7 +532,7 @@ impl App {
         }
         let mut allow_ftp = self.prefs.web_allow_ftp || self.web_cli.as_ref().is_some_and(|c| c.allow_ftp);
         if ui.checkbox(&mut allow_ftp, "Allow FTP settings (FTPSET.DAT and live FTP) over plain HTTP on the local network")
-            .on_hover_text("Off by default for plain HTTP. HTTPS (TLS) already allows FTP settings automatically; camera network logins remain desktop-only.")
+            .on_hover_text("Off by default for plain HTTP off localhost. HTTPS (TLS) and localhost already allow FTP settings and write-only camera login updates automatically.")
             .changed()
         {
             self.prefs.web_allow_ftp = allow_ftp;
