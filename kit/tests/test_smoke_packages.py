@@ -52,6 +52,8 @@ def test_linux_docker_plan_supports_local_remote_and_sdk_zip(capsys):
     assert "--features cli --root /usr/local cargo-about" in smoke_packages.LINUX_DOCKERFILE
     assert "google-chrome-stable" in smoke_packages.LINUX_DOCKERFILE
     assert "kaitai-struct-compiler" in smoke_packages.LINUX_DOCKERFILE
+    for pkg in ("fonts-noto-core", "fonts-symbola", "fonts-noto-color-emoji", "fonts-dejavu-core", "fc-cache -f"):
+        assert pkg in smoke_packages.LINUX_DOCKERFILE
 
     inner = smoke_packages.linux_container_inner_script(with_sdk=True)
     assert 'HOME="/tmp/camset home"' in inner

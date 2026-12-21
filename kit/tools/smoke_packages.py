@@ -39,6 +39,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \\
     ca-certificates curl build-essential cmake pkg-config python3 python3-venv python3-pip nodejs unzip git file \\
     desktop-file-utils libxkbcommon-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \\
     libwayland-dev libudev-dev libxml2 libxml2-dev \\
+    fontconfig fonts-ubuntu fonts-dejavu-core fonts-noto-core fonts-noto-color-emoji fonts-symbola \\
+    && fc-cache -f \\
     && rm -rf /var/lib/apt/lists/*
 ENV RUSTUP_HOME=/opt/rust/rustup CARGO_HOME=/opt/rust/cargo PATH=/opt/rust/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 RUN mkdir -p /opt/rust/rustup /opt/rust/cargo \\

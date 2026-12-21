@@ -98,6 +98,12 @@ jobs:
           python -m pip install --no-deps --require-hashes -r kit/requirements-rapidocr.txt    # --no-deps: opencv-python excluded; opencv-python-headless provides cv2
       - name: Check Node.js is available
         run: node --version
+      - name: Linux fonts for headless browser checks
+        if: needs.changes.outputs.kit_full == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fontconfig fonts-ubuntu fonts-dejavu-core fonts-noto-core fonts-noto-color-emoji fonts-symbola
+          sudo fc-cache -f
       # the same check as the pre-commit ruff hook, at the version its rev pins (kit/tests/test_workflows.py checks that
       # the two agree); uv pinned as pip installs it
       - name: ruff over kit/ (the rules in pyproject.toml)

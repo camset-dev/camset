@@ -87,6 +87,11 @@ jobs:
           python -m pip install --no-deps --require-hashes -r kit/requirements-rapidocr.txt
       - name: Check Node.js is available
         run: node --version
+      - name: Linux fonts for headless browser checks
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fontconfig fonts-ubuntu fonts-dejavu-core fonts-noto-core fonts-noto-color-emoji fonts-symbola
+          sudo fc-cache -f
       - name: Python tests
         run: |
           python -m pytest -n auto -q kit/tests
