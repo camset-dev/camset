@@ -146,7 +146,7 @@ jobs:
             editor-release-${{ runner.os }}-
       - name: Tests
         run: cargo test --release --locked
-      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-about@0.9.3
       - name: Third-party licences (the crates built for this system and the fonts egui builds in; every package below carries the page)
@@ -383,7 +383,7 @@ jobs:
         run: |
           shopt -s failglob
           sha256sum -- *.dmg *.tar.gz *.zip *.exe camset-viewer.html | cmp - SHA256SUMS
-      - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           files: |
             dist/*.dmg
