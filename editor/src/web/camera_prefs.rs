@@ -196,11 +196,18 @@ impl App {
         self.revision().map(|r| format!("{r:016x}")).unwrap_or_default()
     }
 
-    /// The editor's preferences the page shows in its Settings. The page changes only how values are shown
-    /// (`WEB_DISPLAY_PREFS`); the rest are shown as set in the desktop app, named in "desktop": Expert mode and its
-    /// two options, which open what can harm the camera, the backup before a save, the window's own and the web page's.
+    /// The editor's preferences the page shows in its Settings. Every switch in `WEB_EDITABLE_PREFS` can be toggled
+    /// from an authenticated browser session (`web_allow_ftp` still requires HTTPS, loopback, or existing opt-in).
+    /// Theme, font, zoom, and row spacing stay per-browser in the web UI.
     pub(super) fn web_prefs(&self) -> Value {
         let p = &self.prefs;
+        let has_custom_paths = p.web_tls_cert.as_deref().is_some_and(|s| !s.trim().is_empty())
+            && p.web_tls_key.as_deref().is_some_and(|s| !s.trim().is_empty());
+        let cli_active = self.web_cli.as_ref().is_some_and(|c| c.transport_active);
+        let eff_port = if cli_active { self.web.as_ref().map_or(p.web_port.unwrap_or(DEFAULT_PORT), |w| w.bind_addr.port()) } else { p.web_port.unwrap_or(DEFAULT_PORT) };
+        let eff_local = if cli_active { self.web.as_ref().map_or(p.web_local_only, |w| !w.everyone) } else { p.web_local_only };
+        let eff_tls = if cli_active { self.web.as_ref().map_or(p.web_tls, |w| w.tls) } else { p.web_tls };
+        let eff_tls_custom = if cli_active { self.web.as_ref().map_or(p.web_tls_custom, |w| matches!(w.tls_mode, super::tls::WebTlsMode::Custom { .. })) } else { p.web_tls_custom };
         let mut out = json!({
             "expert": p.expert, "show_raw": p.show_raw, "show_record_ids": p.show_record_ids, "show_proof": p.show_proof,
             "flat_list": p.flat_list, "show_no_record": p.show_no_record, "search_all_tabs": p.search_all_tabs,
@@ -209,9 +216,11 @@ impl App {
             "reopen_last": p.reopen_last, "definitions_dir": shown_path(&self.defs.user_dir),
             "prefs_path": "the editor's settings folder",
             "theme": p.theme(), "light": p.light, "font": p.font(), "zoom": p.clean_zoom(), "density": p.density,
-            "web_at_start": p.web_at_start, "web_local_only": p.web_local_only, "web_port": p.web_port.unwrap_or(DEFAULT_PORT),
+            "web_at_start": p.web_at_start, "web_local_only": eff_local, "web_port": eff_port,
             "web_allow_ftp": p.web_allow_ftp || self.web_cli.as_ref().is_some_and(|c| c.allow_ftp),
-            "web_tls": self.web.as_ref().map_or(p.web_tls, |w| w.tls),
+            "web_tls": eff_tls,
+            "web_tls_custom": eff_tls_custom,
+            "web_tls_has_custom_paths": has_custom_paths,
             "web_tls_mode": match self.web.as_ref().map(|w| &w.tls_mode) {
                 Some(super::tls::WebTlsMode::SelfSigned) => "self-signed",
                 Some(super::tls::WebTlsMode::Custom { .. }) => "custom",
@@ -220,9 +229,14 @@ impl App {
                 None if p.web_tls_custom => "custom",
                 None => "self-signed",
             },
-            "page_sets": WEB_DISPLAY_PREFS,
-            "desktop": ["expert", "expert_mode_copies", "expert_tech_details", "expert_unlock_edits", "allow_unobserved", "allow_raw_edits", "backup_on_save", "reopen_last", "definitions_dir", "probe_path",
-                        "theme", "light", "font", "zoom", "density", "web_at_start", "web_local_only", "web_port", "web_allow_ftp", "web_tls", "web_tls_mode"],
+            "web_running_port": self.web.as_ref().map(|w| w.bind_addr.port()),
+            "web_running_local_only": self.web.as_ref().map(|w| !w.everyone),
+            "web_running_tls": self.web.as_ref().map(|w| w.tls),
+            "web_running_tls_custom": self.web.as_ref().map(|w| matches!(w.tls_mode, super::tls::WebTlsMode::Custom { .. })),
+            "web_tls_summary": self.web.as_ref().and_then(|w| w.tls_summary.clone()),
+            "web_error": self.web_error,
+            "page_sets": WEB_EDITABLE_PREFS,
+            "desktop": ["theme", "light", "font", "zoom", "density"],
         });
         out["expert_mode_copies"] = json!(p.expert_mode_copies);
         out["expert_all_memories"] = json!(p.expert_all_memories);
@@ -234,10 +248,10 @@ impl App {
         out
     }
 
-    /// Change one of the switches of how values are shown (`WEB_DISPLAY_PREFS`) from the page's Settings, as the
-    /// window's Settings does. Every other one is refused: it is set in the desktop app. What changed, in words.
-    pub(super) fn web_set_pref(&mut self, name: &str, value: &Value) -> Result<String, (u16, String)> {
-        if !WEB_DISPLAY_PREFS.contains(&name) {
+    /// Change any switch in `WEB_EDITABLE_PREFS` from the authenticated page's Settings.
+    /// `web_allow_ftp` stays gated by A2 (HTTPS, loopback, or existing `--web-allow-ftp` opt-in).
+    pub(super) fn web_set_pref(&mut self, name: &str, value: &Value, peer: &str) -> Result<String, (u16, String)> {
+        if !WEB_EDITABLE_PREFS.contains(&name) {
             return Err((400, "That is set in the desktop app.".into()));
         }
         let Some(v) = value.as_bool() else { return Err((400, "Send true or false.".into())) };
@@ -280,6 +294,14 @@ impl App {
                 }
                 "A second shooting mode's memories in the default columns"
             }
+            "expert" => {
+                self.prefs.expert = v;
+                "Expert mode"
+            }
+            "expert_mode_copies" => {
+                self.prefs.expert_mode_copies = v;
+                "Separate shooting-mode copies"
+            }
             "expert_all_memories" => {
                 self.prefs.expert_all_memories = v;
                 "Every memory set in Editing and Compare"
@@ -292,12 +314,53 @@ impl App {
                 self.prefs.expert_record_pages = v;
                 "Unmapped records and Record map pages"
             }
+            "expert_tech_details" => {
+                self.prefs.expert_tech_details = v;
+                "Mapping notes, record addresses, Open with…, and diagnostic logs"
+            }
+            "expert_unlock_edits" => {
+                self.prefs.expert_unlock_edits = v;
+                "Unlock view-only, unproved, and protected settings for editing"
+            }
             "expert_quiet_link" => {
                 self.prefs.expert_quiet_link = v;
                 "Skip camera connection popups"
             }
+            "allow_unobserved" => {
+                self.prefs.allow_unobserved = v;
+                self.allow_unobserved = v;
+                "Offer values not checked on the camera yet"
+            }
+            "allow_raw_edits" => {
+                self.prefs.allow_raw_edits = v;
+                self.allow_raw_edits = v;
+                "Allow raw edits on unmapped records"
+            }
+            "backup_on_save" => {
+                self.prefs.backup_on_save = v;
+                "Keep a copy of a file before Save As replaces it"
+            }
+            "reopen_last" => {
+                self.prefs.reopen_last = v;
+                "Reopen the last files, mode and page at start"
+            }
+            "web_at_start" => {
+                self.prefs.web_at_start = v;
+                "Turn the web page on when the editor starts"
+            }
+            "web_allow_ftp" => {
+                if v && !self.web_ftp_allowed_for_peer(peer) {
+                    return Err((403, super::ftp::WEB_FTP_IN_DESKTOP.into()));
+                }
+                self.prefs.web_allow_ftp = v;
+                if let Some(cli) = &mut self.web_cli {
+                    cli.allow_ftp = v;
+                }
+                "Allow FTP settings over plain HTTP on the local network"
+            }
             _ => return Err((400, "That is set in the desktop app.".into())),
         };
+        self.caches.rows_cache.borrow_mut().clear();
         self.sync_expert_state();
         self.prefs.save();
         Ok(format!("{said}: {}", if v { "on" } else { "off" }))
@@ -496,7 +559,80 @@ impl App {
     /// camera request): the link, the last search and what it found, the setup steps and their ticks, the known
     /// cameras, the address and whether a login is saved for the camera, the helper's file name; and the top bar's
     /// 📷 button.
-    pub(super) fn web_camera(&self) -> Value {
+    /// Sanitized status snapshot of the in-app Sony Camera Remote SDK setup helper for the web UI.
+    pub(super) fn web_sdk_status(&self) -> Value {
+        use crate::camera::sdk_setup::{
+            host_sdk_os, managed_camera_link_dir, managed_probe_outdated, managed_sdk_ready, SdkBuildOutcome, SONY_SDK_URL,
+        };
+        let scrub = |s: &str| {
+            let home = home_folder();
+            let out = if !home.as_os_str().is_empty() {
+                s.replace(&home.display().to_string(), "~")
+            } else {
+                s.to_string()
+            };
+            without_addresses(&out)
+        };
+        let cfg_dir = camset_editor::schema::config_dir();
+        let sdk_cached = if cfg!(test) { false } else { managed_sdk_ready(&cfg_dir) };
+        let probe_outdated = sdk_cached && managed_probe_outdated(&cfg_dir);
+        let tools = self.link_ui.sdk_setup.tools.as_ref().map(|t| {
+            json!({
+                "ready": t.ready,
+                "cmake": { "ok": t.cmake.ok, "name": t.cmake.name, "detail": scrub(&t.cmake.detail), "hint_cmd": t.cmake.hint_cmd, "hint_url": t.cmake.hint_url },
+                "compiler": { "ok": t.compiler.ok, "name": t.compiler.name, "detail": scrub(&t.compiler.detail), "hint_cmd": t.compiler.hint_cmd, "hint_url": t.compiler.hint_url },
+                "extra_note": t.extra_note.as_deref().map(scrub),
+            })
+        });
+        let building = self.link_ui.sdk_setup.building.as_ref().and_then(|b| {
+            b.lock().ok().map(|p| {
+                let tail: String = if p.log.len() > 24_000 {
+                    let start = p.log.char_indices().rev().nth(23_999).map_or(0, |(i, _)| i);
+                    p.log[start..].to_string()
+                } else {
+                    p.log.clone()
+                };
+                json!({
+                    "stage": scrub(&p.stage),
+                    "secs": p.started.elapsed().as_secs(),
+                    "cancelling": p.cancel.load(std::sync::atomic::Ordering::Relaxed),
+                    "log": scrub(&tail),
+                })
+            })
+        });
+        let outcome = self.link_ui.sdk_setup.last_outcome.as_ref().map(|o| match o {
+            SdkBuildOutcome::Ok { probe_path, note } => json!({
+                "ok": true,
+                "probe_path": shown_path(probe_path),
+                "note": note.as_deref().map(scrub),
+            }),
+            SdkBuildOutcome::Err(msg) => json!({
+                "ok": false,
+                "error": scrub(msg),
+            }),
+        });
+        let log_tail = if self.link_ui.sdk_setup.last_log.len() > 24_000 {
+            let start = self.link_ui.sdk_setup.last_log.char_indices().rev().nth(23_999).map_or(0, |(i, _)| i);
+            scrub(&self.link_ui.sdk_setup.last_log[start..])
+        } else {
+            scrub(&self.link_ui.sdk_setup.last_log)
+        };
+        json!({
+            "want_os": host_sdk_os().unwrap_or("OS"),
+            "sony_url": SONY_SDK_URL,
+            "managed_dir": shown_path(&managed_camera_link_dir(&cfg_dir)),
+            "checking_tools": self.link_ui.sdk_setup.checking_tools.is_some(),
+            "tools": tools,
+            "sdk_cached": sdk_cached,
+            "probe_outdated": probe_outdated,
+            "building": building,
+            "outcome": outcome,
+            "log": log_tail,
+            "max_upload_bytes": MAX_SDK_UPLOAD_BODY,
+        })
+    }
+
+    pub(super) fn web_camera(&self, peer: &str) -> Value {
         let (p, expert) = (&self.prefs, self.expert_tech_details());
         let cams = &p.cameras;
         let found: Vec<Value> = self.link_ui.discovered.iter().enumerate().map(|(i, d)| {
@@ -538,6 +674,10 @@ impl App {
         };
         let text = self.camera_button_text(true);
         let which = p.current_camera().and_then(|i| camera_words(&cams[i].name, Some(&self.defs.model_words(&cams[i].model)))).map(|w| format!("{w}\n")).unwrap_or_default();
+        let login_allowed = self.web_ftp_allowed_for_peer(peer);
+        let login_disabled_why = (!login_allowed).then_some(
+            "Camera network logins require HTTPS (TLS), a local loopback connection, or \"Allow FTP settings over plain HTTP\" (--web-allow-ftp).",
+        );
         let mut out = json!({
             "link": p.link, "ip": p.camera_ip, "address_hint": self.schema.camera.text.address_hint.as_deref().filter(|h| !h.is_empty()),
             "busy": self.link_ui.camera_job.is_some(), "msg": self.link_ui.discover_msg, "search_tip": search_tip(),
@@ -549,8 +689,12 @@ impl App {
             "known": known, "learned": LEARNED_ON_CONNECT, "steps": steps, "steps_note": note.filter(|n| !n.is_empty()), "checks": checks,
             "steps_open": if rule != self.link_ui.steps_rule { rule } else { self.link_ui.steps_shown },
             "helper": helper,
+            "probe_custom": p.probe_path.is_some(),
             "credentials_note": (p.link == "network").then_some(login_note),
             "login_saved": own || default,
+            "login_allowed": login_allowed,
+            "login_disabled_why": login_disabled_why,
+            "sdk": self.web_sdk_status(),
             "button": { "text": text, "up": up, "tip": format!("{which}{text} · {state}\n{said}\nClick to open Connect to the camera") },
         });
         let ip = p.camera_ip.trim();

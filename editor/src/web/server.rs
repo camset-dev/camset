@@ -26,6 +26,8 @@ pub(crate) const SCRIPTS: &[(&str, &str)] = &[
 const ICON: &[u8] = include_bytes!("../../assets/icon.png");
 /// The largest request taken (settings files are far smaller).
 const MAX_BODY: usize = 4 << 20;
+/// Largest Sony Camera Remote SDK `.zip` upload accepted post-authentication on `/api/sdk_upload`.
+pub(crate) const MAX_SDK_UPLOAD_BODY: usize = 256 << 20;
 const MAX_HEAD: usize = 32 << 10;
 /// Connections open at once, in all and from one client address.
 const MAX_CONNECTIONS: usize = 64;
@@ -33,6 +35,7 @@ const MAX_PER_ADDRESS: usize = 8;
 /// How long a request's head may take to arrive, and then its body (an upload from a phone).
 const HEAD_DEADLINE: Duration = Duration::from_secs(10);
 const BODY_DEADLINE: Duration = Duration::from_secs(120);
+const SDK_BODY_DEADLINE: Duration = Duration::from_secs(600);
 /// How long a request waits for the editor window to answer it.
 const REPLY_WAIT: Duration = Duration::from_secs(30);
 /// Wrong access codes one client address may send within `WRONG_WINDOW` before its codes are refused until the
@@ -45,10 +48,36 @@ const MAX_COUNTED: usize = 4096;
 const SESSION_IDLE: Duration = Duration::from_secs(12 * 3600);
 const MAX_SESSIONS: usize = 64;
 
+/// RAII guard for a streamed temporary upload file (e.g., `/api/sdk_upload`).
+/// Removed automatically when dropped unless ownership is moved out with `take()`.
+pub(crate) struct TempUpload(pub(crate) Mutex<Option<PathBuf>>);
+
+impl TempUpload {
+    pub(crate) fn new(path: PathBuf) -> Arc<Self> {
+        Arc::new(Self(Mutex::new(Some(path))))
+    }
+
+    pub(crate) fn take(&self) -> Option<PathBuf> {
+        self.0.lock().ok().and_then(|mut g| g.take())
+    }
+}
+
+impl Drop for TempUpload {
+    fn drop(&mut self) {
+        if let Ok(mut g) = self.0.lock() {
+            if let Some(p) = g.take() {
+                let _ = std::fs::remove_file(p);
+            }
+        }
+    }
+}
+
 /// A request for the editor, and where its answer goes.
 pub(crate) struct WebRequest {
     pub(crate) name: String,
     pub(crate) body: Vec<u8>,
+    /// Streamed temporary upload file path (for `/api/sdk_upload`), deleted automatically on drop.
+    pub(crate) temp_upload: Option<Arc<TempUpload>>,
     /// The file name an upload came with (percent-encoded by the page).
     pub(crate) file_name: String,
     /// The page asked the person, who agreed that the request may throw away unsaved edits (a file sent up says so
@@ -70,6 +99,7 @@ impl WebRequest {
         WebRequest {
             name: name.into(),
             body,
+            temp_upload: None,
             file_name: file_name.into(),
             discard,
             peer: "test".into(),
@@ -785,12 +815,23 @@ fn serve(
                     stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n")?;
                     stream.flush()?;
                 }
-                match read_body(&mut stream, extra, len) {
-                    Ok(body) => {
-                        req.body = body;
-                        dispatch(name, req, peer, gate, tx, ctx)
+                if name == "sdk_upload" {
+                    if len == 0 {
+                        WebReply::error(400, "Choose a Sony SDK .zip file to upload.")
+                    } else {
+                        match stream_sdk_upload(&mut stream, extra, len) {
+                            Ok(tmp_path) => dispatch(name, req, Some(TempUpload::new(tmp_path)), peer, gate, tx, ctx),
+                            Err((status, why)) => WebReply::error(status, &why),
+                        }
                     }
-                    Err((status, why)) => WebReply::error(status, &why),
+                } else {
+                    match read_body(&mut stream, extra, len) {
+                        Ok(body) => {
+                            req.body = body;
+                            dispatch(name, req, None, peer, gate, tx, ctx)
+                        }
+                        Err((status, why)) => WebReply::error(status, &why),
+                    }
                 }
             }
         },
@@ -860,6 +901,59 @@ fn read_head(s: &mut WebStream) -> Result<(Request, Vec<u8>, usize), (u16, Strin
     Ok((req, buf[head_end + 4..].to_vec(), len))
 }
 
+fn open_temp_upload_file() -> Result<(PathBuf, std::fs::File), (u16, String)> {
+    static NEXT_UPLOAD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let dir = crate::camera::sdk_setup::managed_camera_link_dir(&camset_editor::schema::config_dir()).join("uploads");
+    std::fs::create_dir_all(&dir).map_err(|e| (500, format!("Could not prepare upload folder: {e}")))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+    }
+    let id = NEXT_UPLOAD.fetch_add(1, Ordering::Relaxed);
+    let path = dir.join(format!("sdk_upload_{}_{id}.zip", std::process::id()));
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        opts.mode(0o600);
+    }
+    let file = opts.open(&path).map_err(|e| (500, format!("Could not create temporary upload file: {e}")))?;
+    Ok((path, file))
+}
+
+fn stream_sdk_upload(s: &mut WebStream, extra: Vec<u8>, len: usize) -> Result<PathBuf, (u16, String)> {
+    let (path, mut file) = open_temp_upload_file()?;
+    let result = (|| -> Result<(), (u16, String)> {
+        let mut written = 0usize;
+        if !extra.is_empty() {
+            let take = extra.len().min(len);
+            file.write_all(&extra[..take]).map_err(|e| (500, format!("Could not write uploaded SDK archive: {e}")))?;
+            written += take;
+        }
+        let mut chunk = [0u8; 64 << 10];
+        let body_by = Instant::now() + SDK_BODY_DEADLINE;
+        while written < len {
+            let want = chunk.len().min(len - written);
+            let n = read_by(s, &mut chunk[..want], body_by).map_err(|e| (400, e))?;
+            if n == 0 {
+                return Err((400, "request cut short".into()));
+            }
+            file.write_all(&chunk[..n]).map_err(|e| (500, format!("Could not write uploaded SDK archive: {e}")))?;
+            written += n;
+        }
+        file.flush().map_err(|e| (500, format!("Could not finish uploaded SDK archive: {e}")))?;
+        Ok(())
+    })();
+    if let Err(err) = result {
+        drop(file);
+        let _ = std::fs::remove_file(&path);
+        return Err(err);
+    }
+    Ok(path)
+}
+
 fn read_body(s: &mut WebStream, mut body: Vec<u8>, len: usize) -> Result<Vec<u8>, (u16, String)> {
     if body.len() >= len {
         body.truncate(len);
@@ -912,7 +1006,8 @@ fn check_head(req: &Request, peer: SocketAddr, gate: &Gate, body_len: usize) -> 
             if gate.closing.load(Ordering::Relaxed) {
                 return Ready::Reply(WebReply::closed());
             }
-            if body_len > MAX_BODY {
+            let limit = if p == "/api/sdk_upload" { MAX_SDK_UPLOAD_BODY } else { MAX_BODY };
+            if body_len > limit {
                 return Ready::Reply(WebReply::error(413, "request too large"));
             }
             Ready::Api { name: p["/api/".len()..].to_string() }
@@ -936,7 +1031,7 @@ fn check_head(req: &Request, peer: SocketAddr, gate: &Gate, body_len: usize) -> 
     }
 }
 
-fn dispatch(name: String, req: Request, peer: SocketAddr, gate: &Gate, tx: &mpsc::SyncSender<WebRequest>, ctx: &egui::Context) -> WebReply {
+fn dispatch(name: String, req: Request, temp_upload: Option<Arc<TempUpload>>, peer: SocketAddr, gate: &Gate, tx: &mpsc::SyncSender<WebRequest>, ctx: &egui::Context) -> WebReply {
     let (reply, answer) = mpsc::channel();
     let discard = req.header("x-camset-discard") == "1";
     let deadline = Instant::now() + REPLY_WAIT;
@@ -946,6 +1041,7 @@ fn dispatch(name: String, req: Request, peer: SocketAddr, gate: &Gate, tx: &mpsc
         file_name: req.header("x-file-name").to_string(),
         discard,
         body: req.body,
+        temp_upload,
         peer: peer.ip().to_string(),
         reply,
         deadline,
@@ -972,7 +1068,23 @@ fn dispatch(name: String, req: Request, peer: SocketAddr, gate: &Gate, tx: &mpsc
 fn route(req: Request, peer: SocketAddr, gate: &Gate, tx: &mpsc::SyncSender<WebRequest>, ctx: &egui::Context) -> WebReply {
     match check_head(&req, peer, gate, req.body.len()) {
         Ready::Reply(reply) => reply,
-        Ready::Api { name } => dispatch(name, req, peer, gate, tx, ctx),
+        Ready::Api { name } => {
+            let mut req = req;
+            let temp = if name == "sdk_upload" && !req.body.is_empty() {
+                let Ok((p, mut f)) = open_temp_upload_file() else {
+                    return WebReply::error(500, "Could not create temporary upload file.");
+                };
+                if f.write_all(&req.body).is_err() {
+                    let _ = std::fs::remove_file(&p);
+                    return WebReply::error(500, "Could not write uploaded SDK archive.");
+                }
+                req.body.clear();
+                Some(TempUpload::new(p))
+            } else {
+                None
+            };
+            dispatch(name, req, temp, peer, gate, tx, ctx)
+        }
     }
 }
 

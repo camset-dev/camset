@@ -911,6 +911,8 @@ pub(crate) fn validate_simplecli(root: &Path) -> Result<(), String> {
 #[derive(Clone, Debug)]
 pub(crate) enum SdkSource {
     Zip(PathBuf),
+    /// Temporary archive uploaded from the web UI; unconditionally deleted when the build finishes.
+    UploadedZip(PathBuf),
     Folder(PathBuf),
     ExistingSdk,
 }

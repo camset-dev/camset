@@ -1297,8 +1297,11 @@ test("headless binary serves web assets, enforces auth/CSRF, completes API contr
     assert.equal(reloadRes.status, 200);
     assert.ok(reloadRes.json.n >= 16);
 
-    // Prefs: desktop-only prefs stay refused over web (400); display prefs toggle cleanly
-    assert.equal((await api("prefs", { name: "expert", value: true })).status, 400);
+    // Prefs: per-browser theme stays refused over web (400); authenticated editing/display prefs toggle cleanly
+    assert.equal((await api("prefs", { name: "theme", value: "dark" })).status, 400);
+    assert.equal((await api("prefs", { name: "expert", value: true })).status, 200);
+    assert.equal((await api("state")).json.prefs.expert, true);
+    assert.equal((await api("prefs", { name: "expert", value: false })).status, 200);
     const idsOn = await api("prefs", { name: "show_record_ids", value: true });
     assert.equal(idsOn.status, 200);
     assert.equal((await api("state")).json.prefs.show_record_ids, true);
@@ -2523,7 +2526,7 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
       assert.equal(tlsInfo.secure, true);
       assert.equal(tlsInfo.hash, "", "Expected #code= fragment scrubbed after login over HTTPS");
       assert.equal(tlsInfo.interLoaded, true);
-      assert.match(tlsInfo.settingsText, /HTTPS \(TLS\) on \(self-signed certificate\)/);
+      assert.match(tlsInfo.settingsText, /Active TLS:\s*self-signed ECDSA P-256/);
     } finally {
       await stopChild(tlsChild, tlsExitPromise, () => tlsExit);
       fs.rmSync(tlsTmp, { recursive: true, force: true });
@@ -2885,6 +2888,59 @@ test("headless binary serves HTTPS (--web-tls and --web-tls-cert/--web-tls-key),
       assert.equal(state2.prefs.web_tls_mode, "custom");
       assert.equal(state2.prefs.web_allow_ftp, true);
       assert.equal(state2.ftp_allowed, true);
+
+      // Option 3 live contract: /api/prefs (expert), /api/camera_login (write-only), /api/add_definition, /api/sdk_status + /api/sdk_upload cleanup.
+      const httpsPost = async (reqPath, payload, extraHeaders = {}) => {
+        const bodyBuf = Buffer.isBuffer(payload) ? payload : Buffer.from(JSON.stringify(payload));
+        const res = await rawHttpsRequest({
+          port: port2,
+          ca: customCertPem,
+          method: "POST",
+          reqPath,
+          headers: {
+            Host: `127.0.0.1:${port2}`,
+            Origin: `https://127.0.0.1:${port2}`,
+            "X-Camset-Session": session2,
+            "Content-Type": Buffer.isBuffer(payload) ? "application/octet-stream" : "application/json",
+            "Content-Length": String(bodyBuf.length),
+            ...extraHeaders,
+          },
+          body: bodyBuf,
+        });
+        return { status: res.status, text: res.body.toString("utf8"), json: JSON.parse(res.body.toString("utf8")) };
+      };
+
+      const expRes = await httpsPost("/api/prefs", { name: "expert", value: true });
+      assert.equal(expRes.status, 200, expRes.text);
+      assert.equal(expRes.json.prefs.expert, true);
+
+      const loginCam = await httpsPost("/api/camera_login", { user: "liveuser", password: "livepassword" });
+      assert.equal(loginCam.status, 200, loginCam.text);
+      assert.equal(loginCam.json.camera.login_saved, true);
+      assert.ok(!loginCam.text.includes("liveuser") && !loginCam.text.includes("livepassword"), "credentials must never be echoed");
+
+      const defBytes = fs.readFileSync(path.join(EDITOR_DIR, "definitions", "ILCE-1M2_fw4.00.json"));
+      const addDef = await httpsPost("/api/add_definition", defBytes, { "X-File-Name": "ILCE-1M2_fw4.00.json" });
+      assert.equal(addDef.status, 200, addDef.text);
+      assert.equal(addDef.json.ok, true);
+
+      const sdkStat = await httpsPost("/api/sdk_status", {});
+      assert.equal(sdkStat.status, 200, sdkStat.text);
+      assert.equal(sdkStat.json.sdk.max_upload_bytes, 256 * 1024 * 1024);
+
+      const badZip = await httpsPost("/api/sdk_upload", Buffer.from("not a zip archive"), { "X-File-Name": "bad.zip" });
+      assert.equal(badZip.status, 400, badZip.text);
+      const uploadDirCandidates = [
+        path.join(tmpDir2, "xdg-config", "camset_editor", "camera_link", "uploads"),
+        path.join(tmpDir2, "appdata", "camset_editor", "camera_link", "uploads"),
+        path.join(tmpDir2, "home", ".config", "camset_editor", "camera_link", "uploads"),
+        path.join(tmpDir2, "home", "Library", "Application Support", "camset_editor", "camera_link", "uploads"),
+      ];
+      for (const ud of uploadDirCandidates) {
+        if (fs.existsSync(ud)) {
+          assert.deepEqual(fs.readdirSync(ud), [], `temp SDK upload leaked in ${ud}`);
+        }
+      }
     } finally {
       await stopChild(child2, exitPromise2, () => exitInfo2);
       fs.rmSync(tmpDir2, { recursive: true, force: true });

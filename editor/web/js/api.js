@@ -88,6 +88,54 @@ async function api(name, body = {}, file = null) {
   return json ? j : r;
 }
 
+/** Upload a large binary file (such as Sony's SDK .zip) with live progress callback using XMLHttpRequest. */
+async function uploadWithProgress(name, file, onProgress) {
+  if (typeof XMLHttpRequest !== "function") {
+    return api(name, {}, file);
+  }
+  const withSession = !!session.token;
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/" + name, true);
+    const hdrs = session.headers();
+    for (const [k, v] of Object.entries(hdrs)) xhr.setRequestHeader(k, v);
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    xhr.setRequestHeader("X-File-Name", encodeURIComponent(file.name));
+    if (xhr.upload && typeof onProgress === "function") {
+      xhr.upload.addEventListener("progress", (ev) => {
+        if (ev.lengthComputable && ev.total > 0) {
+          onProgress(Math.min(100, Math.round((ev.loaded / ev.total) * 100)));
+        }
+      });
+    }
+    xhr.addEventListener("error", () => reject(new Offline(UNREACHABLE)));
+    xhr.addEventListener("abort", () => reject(new Refused("Upload cancelled.", 0, null)));
+    xhr.addEventListener("load", () => {
+      const ct = xhr.getResponseHeader("Content-Type") || "";
+      let j = null;
+      if (ct.startsWith("application/json")) {
+        try { j = JSON.parse(xhr.responseText || "{}"); } catch { j = {}; }
+      }
+      const said = (j && j.error) || `${xhr.status} ${xhr.statusText}`;
+      if (xhr.status === 401) {
+        if (withSession || (j && j.session === "ended")) {
+          session.forget();
+          reject(new CodeError((j && j.error) || "Your session ended: enter the access code again."));
+        } else {
+          reject(new CodeError(wherePut((j && j.error) || "The access code was not accepted.")));
+        }
+        return;
+      }
+      if (xhr.status === 429) { reject(new TooMany(wherePut(said))); return; }
+      if (xhr.status === 503) { reject(new Offline(said, Boolean(j && j.closed))); return; }
+      if (xhr.status < 200 || xhr.status >= 300) { reject(new Refused(said, xhr.status, j)); return; }
+      session.touch();
+      resolve(j || {});
+    });
+    xhr.send(file);
+  });
+}
+
 let toastTimer = null;
 /** A message at the foot of the page for 7 seconds (10 with Undo, which `undo` adds: one tap takes the change back). */
 function toast(text, undo = false) {

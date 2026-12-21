@@ -1,5 +1,12 @@
 use super::*;
 
+struct UploadCleanup(PathBuf);
+impl Drop for UploadCleanup {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
 impl SdkSetupState {
     pub(crate) fn is_busy(&self) -> bool {
         self.checking_tools.is_some() || self.building.is_some()
@@ -789,6 +796,11 @@ pub(super) fn run_sdk_build_sync_with_tools(
     dirs: &[PathBuf],
     path_env: &OsStr,
 ) -> SdkBuildOutcome {
+    let _uploaded_cleanup = match &source {
+        SdkSource::UploadedZip(p) => Some(UploadCleanup(p.clone())),
+        _ => None,
+    };
+
     let cancel = prog
         .lock()
         .map(|p| p.cancel.clone())
@@ -808,7 +820,7 @@ pub(super) fn run_sdk_build_sync_with_tools(
     }
 
     let sdk_res = match &source {
-        SdkSource::Zip(zip) => stage_sdk_zip(&cmake, path_env, zip, &sdk_dir, prog, &cancel),
+        SdkSource::Zip(zip) | SdkSource::UploadedZip(zip) => stage_sdk_zip(&cmake, path_env, zip, &sdk_dir, prog, &cancel),
         SdkSource::Folder(dir) => stage_sdk_folder(&cmake, path_env, dir, &sdk_dir, prog, &cancel),
         SdkSource::ExistingSdk => {
             push_log(prog, Some("Checking installed Sony SDK…"), &format!("Validating {}", sdk_dir.join("SimpleCli").display()));

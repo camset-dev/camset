@@ -1053,6 +1053,8 @@ struct App {
     web: Option<web::WebServer>,
     web_error: String,
     web_start_pending: bool,
+    /// Deferred web server restart/code rotation executed right after replying to `/api/web_server`.
+    pending_web_action: Option<(std::time::Instant, web::PendingWebAction)>,
     /// CLI-requested web server startup parameters (bind address, port, and whether to print the code link once).
     web_cli: Option<WebCliStart>,
     /// The web page's Write, from its read of the camera until it writes or the read ends it (`WebWrite`).
@@ -1209,6 +1211,7 @@ impl App {
             web: None,
             web_error: String::new(),
             web_start_pending: false,
+            pending_web_action: None,
             web_cli: cli.web.then(|| {
                 let tls = match (cli.web_tls_cert, cli.web_tls_key) {
                     (Some(cert), Some(key)) => Some(web::WebTlsMode::Custom { cert, key }),
@@ -1522,6 +1525,8 @@ impl App {
             }
             self.poll_camera_job();
             self.poll_net_check();
+            self.poll_sdk_setup();
+            self.poll_pending_web_action(&egui::Context::default());
             self.note_foreign();
             let _ = self.journal_at(std::time::Instant::now());
             self.log_status();

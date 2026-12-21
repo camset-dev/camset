@@ -383,8 +383,9 @@ function deskButton(label, where) {
 function drawSettings() {
   const s = state;
   const tabs = s.settings_tabs || [];
-  const key = JSON.stringify([xp.settingsTab, xp.settingsResetAsk, s.prefs, !!s.places, camData(), !!s.job, s.recent, s.schemas, s.dirs, s.web_url, pageTheme(), pageDensity(), getFontScale(), session.token,
-    s.version, s.version_short, s.build, s.works_with, s.not_sony, s.about]);
+  const key = JSON.stringify([xp.settingsTab, xp.settingsResetAsk, xp.defReplace && xp.defReplace.fileName, xp.webNewCode, xp.webRestarting,
+    xp.sdkSetupOpen, xp.sdkUploading, s.prefs, s.ftp_allowed, !!s.places, camData(), !!s.job, s.recent, s.schemas, s.dirs, s.web_url,
+    pageTheme(), pageDensity(), getFontScale(), session.token, s.version, s.version_short, s.build, s.works_with, s.not_sony, s.about]);
   if (drawnFor("settings", key)) return;
   const tab = Math.max(0, Math.min(xp.settingsTab, tabs.length - 1));
   const draw = [settingsAppearance, () => cameraCards("settings"), settingsEditing, settingsFiles, settingsDefinitions, settingsAbout][tab] || (() => []);
@@ -441,8 +442,8 @@ function settingsAppearance() {
       prefBox("show_no_record", "Show rows the file does not hold",
         { title: "The camera's menu has this row, but a settings file does not hold it. Shown so the menu reads as the camera draws it; nothing on it is saved, changed or compared." })),
     setCard("Reset to defaults",
-      el("div", { class: "small weak" }, "Resets this browser's theme, font, text size, row spacing, column/split widths, folded sections, and shared menu/compare display switches. Keeps your sign-in session, open files, recent files, saved cameras, backups, and desktop-only settings."),
-      xp.settingsResetAsk
+      el("div", { class: "small weak" }, "Reset display & layout defaults keeps your saved cameras, backups, and desktop settings. Reset all preferences restores every preference (keeping open files, backups, and camera login)."),
+      xp.settingsResetAsk === "display"
         ? el("div", { class: "set-row" },
             el("span", { class: "strong" }, "Reset display & layout defaults?"),
             el("button", { onclick: () => {
@@ -458,9 +459,25 @@ function settingsAppearance() {
               });
             } }, "Confirm reset"),
             el("button", { onclick: () => { xp.settingsResetAsk = false; drawSettings(); } }, "Cancel"))
-        : el("div", { class: "buttons" },
-            el("button", { onclick: () => { xp.settingsResetAsk = true; drawSettings(); } }, "Reset display & layout defaults…"),
-            deskButton("Reset all preferences…", "Resets saved cameras, recent files, window size, and all desktop preferences: available in the desktop app"))),
+        : xp.settingsResetAsk === "all"
+          ? el("div", { class: "set-row" },
+              el("span", { class: "strong warn" }, "Reset all preferences (keeps open files, backups, and camera login)?"),
+              el("button", { onclick: () => {
+                xp.settingsResetAsk = false;
+                resetPageDisplayDefaults();
+                drawSettings();
+                act("reset_all_prefs", {}, null, {
+                  done: (j) => {
+                    if (j && j.prefs && state) state.prefs = j.prefs;
+                    toast("All preferences reset to defaults.");
+                    drawSettings();
+                  },
+                });
+              } }, "Confirm reset all"),
+              el("button", { onclick: () => { xp.settingsResetAsk = false; drawSettings(); } }, "Cancel"))
+          : el("div", { class: "buttons" },
+              el("button", { onclick: () => { xp.settingsResetAsk = "display"; drawSettings(); } }, "Reset display & layout defaults…"),
+              el("button", { onclick: () => { xp.settingsResetAsk = "all"; drawSettings(); } }, "Reset all preferences…"))),
   ];
 }
 
@@ -489,7 +506,7 @@ function settingsEditing() {
         prefBox("expert_unlock_edits", "Unlock view-only, unproved, and protected settings for editing", { disabled: off }),
         prefBox("allow_unobserved", "Offer values not checked on the camera yet (the camera may refuse a file holding one)", { disabled: off }),
         prefBox("allow_raw_edits", "Allow changing the stored number of the settings without a name yet", { disabled: off }))),
-    el("div", { class: "small weak" }, "Display switches update the editor window too. Master Expert mode and switches that can change mode copies or unproved records are set in the desktop app."),
+    el("div", { class: "small weak" }, "All switches update the editor immediately and stay saved on the host computer."),
   ];
 }
 
@@ -505,7 +522,7 @@ function settingsFiles() {
         el("button", { onclick: () => openWindow("backups") }, "📂 View backups…"),
         deskButton("Open backups folder", "The folder is on the editor's computer: opened from the desktop app"))),
     setCard("Start-up and recent files",
-      deskBox(s.prefs.reopen_last, "Reopen the last files, mode and page at start"),
+      prefBox("reopen_last", "Reopen the last files, mode and page at start"),
       el("div", { class: "strong" }, "Recent files:"),
       recent.length ? null : el("div", { class: "weak" }, "none yet"),
       ...recent.map((r, i) => el("div", { class: "set-row" },
@@ -514,15 +531,151 @@ function settingsFiles() {
   ];
 }
 
+function uploadDefinitionFile(file, discard = false) {
+  if (!file) return;
+  act("add_definition", { discard }, file, {
+    done: (j) => {
+      if (j && j.confirm_replace) {
+        xp.defReplace = { file, model: j.model, firmware: j.firmware, fileName: j.file };
+        xp.keys.settings = null;
+        drawSettings();
+      } else {
+        xp.defReplace = null;
+        if (j && j.message) toast(j.message);
+        else if (j && j.added) toast(`Added ${j.added}.`);
+        xp.keys.settings = null;
+        refresh();
+      }
+    },
+  });
+}
+
+function webTransportDirty(p) {
+  if (p.web_running_port == null) return false;
+  return Number(p.web_port) !== Number(p.web_running_port)
+    || Boolean(p.web_local_only) !== Boolean(p.web_running_local_only)
+    || Boolean(p.web_tls) !== Boolean(p.web_running_tls)
+    || (Boolean(p.web_tls) && Boolean(p.web_tls_custom) !== Boolean(p.web_running_tls_custom));
+}
+
+function webServerConfig(patch) {
+  act("web_server", { op: "config", ...patch }, null, {
+    done: (j) => {
+      if (j && j.prefs && state) state.prefs = j.prefs;
+      xp.keys.settings = null;
+      drawSettings();
+    },
+  });
+}
+
+async function webServerRestart(op = "restart") {
+  xp.webRestarting = true;
+  xp.keys.settings = null;
+  drawSettings();
+  try {
+    const j = await api("web_server", { op });
+    clearTimeout(pollTimer);
+    polls += 1;
+    const scheme = (j && j.scheme) || (state.prefs.web_tls ? "https" : "http");
+    const port = (j && j.port) || state.prefs.web_port || 8642;
+    const curPort = String(location.port || (location.protocol === "https:" ? 443 : 80));
+    const sameOrigin = `${scheme}:` === location.protocol && String(port) === curPort;
+    toast(sameOrigin ? "Restarting web page…" : `Restarting at ${scheme}://${location.hostname}:${port}/…`);
+    setTimeout(async () => {
+      xp.webRestarting = false;
+      if (!sameOrigin && typeof location !== "undefined" && location.hostname) {
+        const frag = j && j.code ? `#code=${encodeURIComponent(j.code)}` : "";
+        location.href = `${scheme}://${location.hostname}:${port}/${frag}`;
+        return;
+      }
+      if (j && j.code) {
+        try {
+          code = j.code;
+          session.forget();
+          session.take(await api("login"));
+        } catch { /* fall through to refresh */ }
+      }
+      xp.keys.settings = null;
+      refresh();
+    }, 450);
+  } catch (e) {
+    xp.webRestarting = false;
+    xp.keys.settings = null;
+    drawSettings();
+    failed(e);
+  }
+}
+
+async function webServerNewCode() {
+  try {
+    const j = await api("web_server", { op: "new_code" });
+    if (!j || !j.new_code) return;
+    clearTimeout(pollTimer);
+    polls += 1;
+    xp.webNewCode = j.new_code;
+    xp.keys.settings = null;
+    drawSettings();
+    toast(`New access code: ${j.new_code}`);
+    setTimeout(async () => {
+      try {
+        code = j.new_code;
+        session.forget();
+        session.take(await api("login"));
+      } catch { /* fall through to refresh */ }
+      refresh();
+    }, 400);
+  } catch (e) {
+    failed(e);
+  }
+}
+
 function settingsDefinitions() {
   const s = state;
   const p = s.prefs;
+  const defInput = el("input", { type: "file", accept: ".json,application/json", hidden: true });
+  defInput.addEventListener("change", () => {
+    const f = defInput.files && defInput.files[0];
+    defInput.value = "";
+    if (f) uploadDefinitionFile(f, false);
+  });
+  const portInput = el("input", { type: "number", min: "1024", max: "65535", value: String(p.web_port || 8642),
+    "aria-label": "Web page port", style: { width: "6.5rem" } });
+  const applyPort = () => {
+    const v = Number(portInput.value);
+    if (!Number.isInteger(v) || v < 1024 || v > 65535) {
+      toast("Choose a port between 1024 and 65535.");
+      return;
+    }
+    webServerConfig({ port: v });
+  };
+  portInput.addEventListener("change", applyPort);
+  const netRadio = (localOnly, label, tip) => {
+    const r = el("input", { type: "radio", name: "web-bind-scope" });
+    r.checked = Boolean(p.web_local_only) === localOnly;
+    r.addEventListener("click", () => { if (Boolean(p.web_local_only) !== localOnly) webServerConfig({ local_only: localOnly }); });
+    return el("label", { class: "check", title: tip }, r, label);
+  };
+  const tlsBox = el("input", { type: "checkbox" });
+  tlsBox.checked = !!p.web_tls;
+  tlsBox.addEventListener("change", () => webServerConfig({ tls: tlsBox.checked }));
+  const tlsCustomRadio = (useCustom, label) => {
+    const r = el("input", { type: "radio", name: "web-tls-kind" });
+    r.checked = Boolean(p.web_tls_custom) === useCustom;
+    r.addEventListener("click", () => { if (Boolean(p.web_tls_custom) !== useCustom) webServerConfig({ tls_custom: useCustom }); });
+    return el("label", { class: "check" }, r, label);
+  };
+  const dirty = webTransportDirty(p);
   return [
     setCard("Camera definitions",
-      el("div", { class: "small weak" }, "A camera definition tells the editor what every record of one camera model and firmware means. The built-in ones come with the editor; your own, added in the desktop app, are used in place of a built-in one of the same model and firmware."),
+      el("div", { class: "small weak" }, "A camera definition tells the editor what every record of one camera model and firmware means. The built-in ones come with the editor; your own, uploaded here or added in the desktop app, are used in place of a built-in one of the same model and firmware."),
       el("div", { class: "set-row" },
-        deskButton("Add definition…", "A file on the editor's computer: added in the desktop app"),
+        defInput,
+        el("button", { onclick: () => defInput.click() }, "Add definition…"),
         el("button", { onclick: () => act("reload_schemas") }, "Reload")),
+      xp.defReplace ? el("div", { class: "set-row" },
+        el("span", { class: "strong warn" }, `Replace ${xp.defReplace.model} firmware ${xp.defReplace.firmware} (${xp.defReplace.fileName})?`),
+        el("button", { onclick: () => uploadDefinitionFile(xp.defReplace.file, true) }, "Replace"),
+        el("button", { onclick: () => { xp.defReplace = null; xp.keys.settings = null; drawSettings(); } }, "Cancel")) : null,
       el("div", { class: "mono" }, `Yours: ${p.definitions_dir || ""}`),
       (() => { const t = el("table", { class: "egrid" },
         el("thead", {}, el("tr", {}, ...["Model", "Firmware", "Status", "Settings", "File"].map((h) => el("th", {}, h)))),
@@ -544,23 +697,36 @@ function settingsDefinitions() {
         ? el("div", { class: "set-row" }, deskButton("Open proof viewer", "A local file on the editor's computer: opened in the desktop app"))
         : el("div", { class: "mono small weak" }, "Build it with: python3 kit/tools/proof_viewer.py --open")) : null,
     setCard("Web page for a phone or tablet",
-      el("div", { class: "small weak" }, "Use this editor from a browser on another computer, a tablet or a phone: read the camera, change settings and send them. For a camera far away on a network, run the editor on a computer on that network and open the page from wherever you are. The page works on the file open here, so edits show in both."),
-      deskBox(true, `Web page on, port ${p.web_port}, ${p.web_local_only ? "this computer only" : "from the network"}`),
-      deskBox(!!p.web_tls, p.web_tls
-        ? `HTTPS (TLS) on (${p.web_tls_mode === "custom" ? "custom certificate" : "self-signed certificate"})`
-        : "HTTPS (TLS) off (plain HTTP)"),
-      el("div", { class: "set-row" }, "Open", el("strong", { class: "mono" }, s.web_url || location.origin), "and enter the access code shown in the desktop app."),
-      el("div", { class: "small weak" }, "The port, who may connect, HTTPS certificates, the access code and turning the page off are set in the desktop app: changed from here, they would cut this page off."),
+      el("div", { class: "small weak" }, "Use this editor from a browser on another computer, a tablet or a phone: read the camera, change settings and send them. The page works on the file open on the host, so edits show in both."),
+      el("div", { class: "set-row" }, "Port:", portInput,
+        el("button", { class: "small", onclick: applyPort }, "Apply"),
+        netRadio(false, "from the network", "Other computers and phones on the network may open the page"),
+        netRadio(true, "this computer only", "Accept connections from loopback (127.0.0.1) only")),
+      el("div", { class: "set-row" },
+        el("label", { class: "check wrap" }, tlsBox, "Use HTTPS (TLS)"),
+        p.web_tls && p.web_tls_has_custom_paths ? tlsCustomRadio(false, "Automatic self-signed") : null,
+        p.web_tls && p.web_tls_has_custom_paths ? tlsCustomRadio(true, "Custom PEM") : null,
+        p.web_tls ? el("button", { class: "small", disabled: xp.webRestarting, onclick: () => webServerRestart("regenerate_tls") }, "Regenerate self-signed certificate") : null),
+      p.web_tls_summary ? el("div", { class: "small weak mono" }, `Active TLS: ${p.web_tls_summary}`) : null,
+      dirty ? el("div", { class: "small warn" }, plain("⚠ Web page settings changed — click ↻ Restart web page to apply.")) : null,
+      p.web_error ? el("div", { class: "small warn" }, plain(p.web_error)) : null,
+      el("div", { class: "set-row" },
+        el("button", { disabled: xp.webRestarting, onclick: () => webServerRestart("restart") }, plain(dirty ? "↻ Restart web page" : "↻ Restart web page")),
+        el("button", { disabled: xp.webRestarting, onclick: webServerNewCode }, "New code"),
+        xp.webRestarting ? el("span", { class: "spinner" }) : null,
+        xp.webNewCode ? el("span", { class: "mono strong" }, `New code: ${xp.webNewCode}`) : null),
+      el("div", { class: "set-row" }, "Open", el("strong", { class: "mono" }, s.web_url || location.origin)),
       el("div", { class: p.web_tls ? "small ok" : "small http-warn" }, p.web_tls
-        ? "This connection uses HTTPS (TLS), so the access code, settings and FTP files are encrypted on the network. Anyone who can reach this computer and has the code can change the camera's settings and send them."
-        : "Anyone who can reach this computer and has the code can change the camera's settings and send them. The page is plain HTTP, so the code and the settings cross the network unencrypted: on a network you do not trust, or across the internet, turn on HTTPS (TLS), use a VPN or an SSH tunnel, and do not open the port on a router."),
+        ? "This connection uses HTTPS (TLS), so the access code, settings, FTP files, and camera logins are encrypted on the network."
+        : "The page is plain HTTP, so the code and settings cross the network unencrypted: on an untrusted network, turn on HTTPS (TLS), use a VPN or SSH tunnel, and do not expose the port on a router."),
       el("div", { class: "set-row" },
         el("button", { onclick: signOut, title: "This browser forgets the access code and its session; the page asks for the code again" }, "Sign out"),
         el("span", { class: "small weak" }, session.token
-          ? `This browser keeps a session, not the code; it ends after ${Math.round(session.idle / 3600e3)} hours unused. New code in the desktop app signs every browser out.`
-          : "This browser keeps the access code until you sign out here or New code is pressed in the desktop app.")),
-      deskBox(p.web_at_start, "Turn the web page on when the editor starts"),
-      deskBox(!!p.web_allow_ftp, "Allow FTP settings (FTPSET.DAT and live FTP) over the local network")),
+          ? `This browser keeps a session, not the code; it ends after ${Math.round(session.idle / 3600e3)} hours unused. New code signs every other browser out.`
+          : "This browser keeps the access code until you sign out here or New code is pressed.")),
+      prefBox("web_at_start", "Turn the web page on when the editor starts"),
+      prefBox("web_allow_ftp", "Allow FTP settings (FTPSET.DAT and live FTP) over plain HTTP on the local network",
+        { disabled: !s.ftp_allowed && !p.web_allow_ftp, title: (!s.ftp_allowed && s.ftp_disabled_why) || undefined })),
   ].filter(Boolean);
 }
 
@@ -630,37 +796,166 @@ function cameraCards(where) {
           el("td", {}, nameField(k.name, false, (name) => act("camera_name", { known: k.index, name }))),
           el("td", {}, k.model), el("td", {}, idCell(k.serial, c.learned)), el("td", {}, idCell(k.mac, c.learned)),
           el("td", {}, k.link), el("td", {}, k.last_seen),
-          el("td", {}, el("button", { class: "small", title: "Take this camera off the list. Its user name and password, and the trust in it, stay on the editor's computer until Forget in the desktop app",
+          el("td", {}, el("button", { class: "small", title: "Remove this camera, its saved login, and the host-key trust in it from the editor's computer",
             onclick: () => act("camera_forget", { index: k.index }) }, "Forget"))))));
         wireTableGrips(t, "known_cameras", [160, 120, 120, 140, 120, 100, 80]); return el("div", { class: "scrollx" }, t); })()])));
 
   if (net) {
-    // the page picks among the addresses the editor has met a camera at; a new one is typed in the desktop app, or
-    // found with Search, so the page cannot send the camera's login to an address of its choosing
     const curIp = String(c.ip || "").trim();
     const met = [...new Set([curIp, ...(c.known || []).map((k) => k.ip)].map((x) => String(x || "").trim()).filter(Boolean))];
-    let ip;
-    if (met.length > 1 || (met.length === 1 && met[0] !== curIp)) {
-      ip = el("select", { "aria-label": "Camera IP address", onchange: () => act("camera_link", { link: "network", ip: ip.value }) },
-        !curIp ? el("option", { value: "", disabled: true }, "Choose an address…") : null,
+    const ipInput = el("input", { type: "text", class: "mono", maxlength: 64, placeholder: "e.g. 192.168.1.50", value: curIp,
+      autocomplete: "off", spellcheck: "false", "aria-label": "Camera IP address" });
+    const applyIp = () => act("camera_link", { link: "network", ip: ipInput.value.trim() });
+    ipInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); applyIp(); } });
+    let ipPick = null;
+    if (met.length > 0) {
+      ipPick = el("select", { "aria-label": "Known camera addresses", onchange: () => {
+        if (ipPick.value) { ipInput.value = ipPick.value; act("camera_link", { link: "network", ip: ipPick.value }); }
+      } },
+        el("option", { value: "" }, "Known addresses…"),
         ...met.map((a) => el("option", { value: a }, a)));
-      ip.value = curIp;
-      ip = el("span", { class: "combo narrow" }, ip);
-    } else ip = el("strong", { class: "mono" }, curIp || "none yet");
-    // the user name and password are typed in the desktop app only: the page is plain HTTP and never sends them
+    }
+    const loginRows = [];
+    if (c.login_allowed) {
+      const userInput = el("input", { type: "text", maxlength: 128, placeholder: "User name", autocomplete: "off", spellcheck: "false", "aria-label": "Camera user name" });
+      const passInput = el("input", { type: "password", maxlength: 256, placeholder: "Password", autocomplete: "new-password", "aria-label": "Camera password" });
+      const saveLogin = () => {
+        const user = userInput.value.trim();
+        const password = passInput.value;
+        if (!user || !password) {
+          toast("Enter both a camera user name and password.");
+          return;
+        }
+        act("camera_login", { user, password }, null, {
+          done: (j) => {
+            userInput.value = "";
+            passInput.value = "";
+            if (j && j.camera) keepCamera(j);
+            toast("Camera login saved (write-only).");
+            drawWindows();
+          },
+        });
+      };
+      passInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); saveLogin(); } });
+      loginRows.push(
+        el("div", { class: "set-row" }, userInput, passInput, el("button", { onclick: saveLogin }, "Save login")),
+        el("div", { class: "small weak" }, "Write-only: saved securely on the host computer (mode 600 on macOS/Linux) and never sent back to the browser."));
+    } else if (c.login_disabled_why) {
+      loginRows.push(el("div", { class: "small weak" }, c.login_disabled_why));
+    }
     cards.push(setCard("Network address and camera login",
-      el("div", { class: "set-row" }, "Camera IP address:", ip, c.address_hint ? el("span", { class: "small weak" }, `(${c.address_hint})`) : null),
-      el("div", { class: "small weak" }, "A new address is typed in the desktop app, or found with 🔍 Search for cameras."),
-      el("div", { class: "set-row" }, "Camera login:", el("span", {}, [loginKept(c), `The camera's user name and password are entered in the desktop app (${DESK_LOGIN}); they never cross the network from this page.`].filter(Boolean).join(" ")))));
+      el("div", { class: "set-row" }, "Camera IP address:", ipInput, el("button", { class: "small", onclick: applyIp }, "Apply"),
+        ipPick ? el("span", { class: "combo narrow" }, ipPick) : null,
+        c.address_hint ? el("span", { class: "small weak" }, `(${c.address_hint})`) : null),
+      el("div", { class: "set-row" }, "Camera login:", el("span", {}, loginKept(c) || "")),
+      ...loginRows));
   }
 
+  const sdk = c.sdk || null;
+  if (xp.sdkSetupOpen && sdk && (sdk.checking_tools || sdk.building) && !cameraCards._sdkPoll) {
+    cameraCards._sdkPoll = setTimeout(() => {
+      cameraCards._sdkPoll = null;
+      if (xp.sdkSetupOpen && (xp.windows.connect || (xp.windows.settings && xp.settingsTab === 1))) loadSdkStatus();
+    }, 600);
+  }
   cards.push(setCard("Camera link program",
-    el("div", { class: "small weak" }, "Reading and writing go through the camera link program (camset_probe). You can build it directly inside the desktop app from Sony's SDK zip, or select kit/probe/build/camset_probe."),
+    el("div", { class: "small weak" }, "Reading and writing go through the camera link program (camset_probe). You can check build tools and build it from Sony's SDK zip right here."),
     el("div", { class: "set-row" }, "Program:",
-      deskButton("Set up from Sony SDK…", "Builds camset_probe on the editor's computer: open Connect to the camera in the desktop app"),
-      deskButton("Choose…", "A program on the editor's computer: chosen in the desktop app")),
-    el("div", { class: "mono" }, c.helper)));
+      el("button", { onclick: () => {
+        xp.sdkSetupOpen = !xp.sdkSetupOpen;
+        xp.keys.connect = xp.keys.settings = null;
+        if (xp.sdkSetupOpen) loadSdkStatus();
+        drawWindows();
+      } }, plain(xp.sdkSetupOpen ? "Hide SDK setup" : "⚙ Set up from Sony SDK…")),
+      c.probe_custom ? el("button", { onclick: () => act("sdk_auto_probe") }, "Find automatically") : null),
+    el("div", { class: "mono" }, c.helper),
+    xp.sdkSetupOpen ? sdkSetupPanel(sdk) : null));
   return cards;
+}
+
+async function loadSdkStatus() {
+  const round = loginRound;
+  try {
+    const j = await api("sdk_status");
+    if (round !== loginRound) return;
+    if (j && j.camera) keepCamera(j);
+    else if (j && j.sdk && xp.camera) {
+      xp.camera.sdk = j.sdk;
+      xp.keys.connect = xp.keys.settings = null;
+    }
+  } catch (e) {
+    if (round !== loginRound) return;
+    failed(e);
+  }
+  if (round === loginRound) drawWindows();
+}
+
+async function uploadSdkZip(file) {
+  if (!file) return;
+  xp.sdkUploading = { name: file.name, pct: 0 };
+  xp.keys.connect = xp.keys.settings = null;
+  drawWindows();
+  try {
+    const j = await uploadWithProgress("sdk_upload", file, (pct) => {
+      xp.sdkUploading = { name: file.name, pct };
+      xp.keys.connect = xp.keys.settings = null;
+      drawWindows();
+    });
+    xp.sdkUploading = null;
+    if (j && j.camera) keepCamera(j);
+    else if (j && j.sdk && xp.camera) xp.camera.sdk = j.sdk;
+    toast("Sony SDK uploaded — building camset_probe…");
+    loadSdkStatus();
+  } catch (e) {
+    xp.sdkUploading = null;
+    failed(e);
+  }
+  xp.keys.connect = xp.keys.settings = null;
+  drawWindows();
+}
+
+function sdkSetupPanel(sdk) {
+  if (!sdk) return el("div", { class: "small weak" }, "Checking build tools…");
+  const zipInput = el("input", { type: "file", accept: ".zip,application/zip", hidden: true });
+  zipInput.addEventListener("change", () => {
+    const f = zipInput.files && zipInput.files[0];
+    zipInput.value = "";
+    if (f) uploadSdkZip(f);
+  });
+  const busy = Boolean(sdk.building || xp.sdkUploading);
+  const toolsReady = Boolean(sdk.tools && sdk.tools.ready);
+  const toolRow = (t) => !t ? null : el("div", { class: "set-row" },
+    el("span", { class: t.ok ? "ok strong" : "warn strong" }, plain(`${t.ok ? "✔" : "⚠"} ${t.name}:`)),
+    el("span", {}, t.detail || ""),
+    t.hint_cmd ? el("code", { class: "mono small" }, t.hint_cmd) : null,
+    t.hint_url ? el("a", { href: t.hint_url, target: "_blank", rel: "noopener noreferrer" }, "Download CMake") : null);
+  const logText = (sdk.building && sdk.building.log) || sdk.log || "";
+  return el("div", { class: "set-indent" },
+    el("hr"),
+    el("div", { class: "strong" }, "1. Build tools"),
+    el("div", { class: "set-row" },
+      el("button", { class: "small", disabled: sdk.checking_tools || busy, onclick: () => act("sdk_recheck", {}, null, { done: (j) => { if (j && j.camera) keepCamera(j); drawWindows(); } }) }, "Re-check"),
+      sdk.checking_tools ? el("span", { class: "spinner" }) : null),
+    sdk.tools ? toolRow(sdk.tools.cmake) : null,
+    sdk.tools ? toolRow(sdk.tools.compiler) : null,
+    sdk.tools && sdk.tools.extra_note ? el("div", { class: "small warn" }, sdk.tools.extra_note) : null,
+    el("div", { class: "strong" }, "2. Download Sony's Camera Remote SDK"),
+    el("div", { class: "small weak" }, `Download CrSDK_v..._${sdk.want_os || "OS"}.zip (matching the host OS) from Sony, then upload it below:`),
+    el("a", { href: sdk.sony_url, target: "_blank", rel: "noopener noreferrer" }, "Sony's Camera Remote SDK page"),
+    el("div", { class: "strong" }, "3. Build camset_probe"),
+    el("div", { class: "small weak mono" }, `Builds into: ${sdk.managed_dir || ""}`),
+    sdk.probe_outdated ? el("div", { class: "small warn" }, plain("⚠ Camera link helper source updated — click Rebuild with installed SDK.")) : null,
+    el("div", { class: "set-row" },
+      zipInput,
+      el("button", { disabled: !toolsReady || busy, onclick: () => zipInput.click(),
+        title: !toolsReady ? "Install CMake and a C++ compiler on the host first, then click Re-check" : "Upload your downloaded Sony Camera Remote SDK .zip (up to 256 MB) and build camset_probe" }, "Upload Sony SDK zip & build…"),
+      sdk.sdk_cached ? el("button", { disabled: !toolsReady || busy, onclick: () => act("sdk_rebuild", {}, null, { done: (j) => { if (j && j.camera) keepCamera(j); drawWindows(); } }) }, "Rebuild with installed SDK") : null,
+      sdk.building && !sdk.building.cancelling ? el("button", { class: "small", onclick: () => act("sdk_cancel") }, "Cancel") : null),
+    xp.sdkUploading ? el("div", { class: "set-row" }, el("span", { class: "spinner" }), el("span", {}, `Uploading ${xp.sdkUploading.name}: ${xp.sdkUploading.pct}%`)) : null,
+    sdk.building ? el("div", { class: "set-row" }, el("span", { class: "spinner" }), el("span", { class: "strong" }, `${sdk.building.stage} (${sdk.building.secs} s)`)) : null,
+    sdk.outcome ? el("div", { class: sdk.outcome.ok ? "small ok" : "small warn" },
+      plain(sdk.outcome.ok ? `✔ Camera link built: ${sdk.outcome.probe_path || ""}${sdk.outcome.note ? ` — ${sdk.outcome.note}` : ""}` : `⚠ ${sdk.outcome.error || "Build failed."}`)) : null,
+    logText.trim() ? folding("sdk-build-log", "Build log", el("pre", { class: "small weak" }, logText)) : null);
 }
 
 /** Whether the editor's computer keeps a login for the chosen camera, in the page's words: `login_saved`, and from the
@@ -737,7 +1032,7 @@ function foundTable(c, found) {
 /** Connect to the camera: the camera cards and a button that connects and reads. */
 function drawConnect() {
   const s = state;
-  if (drawnFor("connect", JSON.stringify([camData(), !!s.job, expOpt(s.prefs, "expert_tech_details")]))) return;
+  if (drawnFor("connect", JSON.stringify([camData(), !!s.job, expOpt(s.prefs, "expert_tech_details"), xp.sdkSetupOpen, xp.sdkUploading]))) return;
   fillWindow("connect", "Connect to the camera", ...cameraCards("connect"),
     el("hr"),
     el("div", { class: "set-row" },

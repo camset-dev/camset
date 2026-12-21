@@ -31,12 +31,16 @@ fn the_page_reads_the_changelog() {
     assert_eq!(blocks(&ask(&mut app, "changelog", json!({}))), changelog_blocks(CHANGELOG));
 }
 
+fn answer_upload(app: &mut App, name: &str, bytes: &[u8], file_name: &str, discard: bool) -> WebReply {
+    let (reply, _rx) = mpsc::channel();
+    let r = WebRequest::test_req(name, bytes.to_vec(), file_name, discard, reply);
+    app.web_answer(&r)
+}
+
 /// A file the page sends up (`api(name, {}, file)` in app.js): its bytes as the body, its name as
 /// the page sends it (percent-encoded); the answer must be a 200.
 fn ask_upload(app: &mut App, name: &str, bytes: &[u8], file_name: &str) -> Value {
-    let (reply, _rx) = mpsc::channel();
-    let r = WebRequest::test_req(name, bytes.to_vec(), file_name, false, reply);
-    let a = app.web_answer(&r);
+    let a = answer_upload(app, name, bytes, file_name, false);
     assert_eq!(a.status, 200, "{name}: {}", String::from_utf8_lossy(&a.body));
     serde_json::from_slice(&a.body).unwrap()
 }
@@ -765,35 +769,32 @@ fn changeable(app: &App) -> (Setting, i64, i64) {
     (s, cur, other)
 }
 
-/// Expert mode and its two options, and Edit anyway, are the desktop app's: they open what can harm the camera,
-/// so the page cannot turn them on (it shows them as set in the desktop app). The Expert pages answer only while
-/// the desktop has Expert mode on, every set becomes one to edit, and the page notices the switch.
+/// Expert mode and its options are unlocked for authenticated browser sessions; theme/font/zoom/density stay per-browser.
 #[test]
 fn expert_pages_follow_the_pref() {
     let mut app = App::new(vec![], Prefs::default());
     app.open_sample();
     let s = ask(&mut app, "state", json!({}));
     assert_eq!(s["prefs"]["expert"], false);
-    for name in ["expert", "allow_raw_edits", "allow_unobserved", "backup_on_save"] {
-        assert_eq!(answer(&mut app, "prefs", json!({ "name": name, "value": true })).status, 400, "{name} from the page");
-        assert!(s["prefs"]["desktop"].as_array().unwrap().contains(&json!(name)), "{name} shown as the desktop's");
+    for name in ["theme", "light", "font", "zoom", "density"] {
+        assert_eq!(answer(&mut app, "prefs", json!({ "name": name, "value": true })).status, 400, "{name} stays per-browser");
+        assert!(s["prefs"]["desktop"].as_array().unwrap().contains(&json!(name)), "{name} listed in desktop");
     }
     assert!(!app.prefs.expert && !app.allow_raw_edits && !app.allow_unobserved && app.prefs.backup_on_save);
     for page in ["unmapped", "records"] {
         assert_eq!(answer(&mut app, page, json!({ "target": 0 })).status, 409, "{page} outside Expert mode");
     }
-    // the desktop turns Expert mode on
-    app.prefs.expert = true;
+    // Authenticated browser toggles Expert mode on and sees every section immediately.
+    assert_eq!(ask(&mut app, "prefs", json!({ "name": "expert", "value": true }))["ok"], true);
     let on = ask(&mut app, "state", json!({}));
-    assert_ne!(on["rev"], s["rev"], "the page would not notice the switch");
+    assert_ne!(on["rev"], s["rev"], "the page notices the switch");
     assert_eq!(on["targets"].as_array().unwrap().len(), app.n_sections());
     for page in ["unmapped", "records"] {
         ask(&mut app, page, json!({ "target": 0 }));
     }
-    assert_eq!(answer(&mut app, "prefs", json!({ "name": "expert", "value": false })).status, 400);
-    assert!(app.prefs.expert);
-    // the switches of how values are shown are the page's to change
-    for name in WEB_DISPLAY_PREFS {
+    assert_eq!(ask(&mut app, "prefs", json!({ "name": "expert", "value": false }))["ok"], true);
+    assert!(!app.prefs.expert);
+    for name in WEB_EDITABLE_PREFS {
         assert_eq!(ask(&mut app, "prefs", json!({ "name": name, "value": true }))["ok"], true, "{name}");
     }
 }
@@ -814,8 +815,7 @@ fn unmapped_and_raw_edits() {
     let id = row["id"].as_u64().unwrap() as u16;
     let new = if row["int"] == 0 { 1 } else { 0 };
     assert_eq!(answer(&mut app, "raw_set", json!({ "target": 0, "id": id, "value": new })).status, 409);
-    assert_eq!(answer(&mut app, "prefs", json!({ "name": "allow_raw_edits", "value": true })).status, 400, "the desktop's to turn on");
-    app.allow_raw_edits = true;   // turned on in the desktop app
+    assert_eq!(ask(&mut app, "prefs", json!({ "name": "allow_raw_edits", "value": true }))["ok"], true);
     assert_eq!(ask(&mut app, "unmapped", json!({ "target": 0 }))["editable"], true);
     ask(&mut app, "raw_set", json!({ "target": 0, "id": id, "value": new }));
     assert_eq!(app.doc.as_ref().unwrap().value(0, (id, None)), Some(new));
@@ -927,7 +927,7 @@ fn rows_carry_the_detail_panel() {
             }
         }
     }
-    for name in ["probe_path", "definitions_dir", "reopen_last", "theme", "light", "zoom", "density", "web_at_start", "web_port", "web_code", "expert", "allow_raw_edits", "allow_unobserved", "backup_on_save", "no_such"] {
+    for name in ["probe_path", "definitions_dir", "theme", "light", "zoom", "density", "web_port", "web_code", "no_such"] {
         assert_eq!(answer(&mut app, "prefs", json!({ "name": name, "value": true })).status, 400, "{name}");
     }
     assert_eq!(answer(&mut app, "prefs", json!({ "name": "show_raw", "value": "yes" })).status, 400);
@@ -1809,7 +1809,11 @@ fn camera_cards_from_the_page() {
     let r = ask(&mut app, "camera_link", json!({ "link": "network", "ip": "192.0.2.10" }));
     assert_eq!((app.prefs.link.as_str(), app.prefs.camera_ip.as_str()), ("network", "192.0.2.10"));
     assert_eq!(r["camera"]["button"]["text"], "📷 Network 192.0.2.10", "every camera request answers with the cards");
-    assert_eq!(answer(&mut app, "camera_link", json!({ "link": "network", "ip": "192.0.2.99" })).status, 409, "an address typed on the page");
+    // Typing a new address is allowed from an authenticated session (still rejecting malformed characters).
+    let typed = ask(&mut app, "camera_link", json!({ "link": "network", "ip": "192.0.2.99" }));
+    assert_eq!(typed["camera"]["ip"], "192.0.2.99");
+    assert_eq!(app.prefs.camera_ip, "192.0.2.99");
+    ask(&mut app, "camera_link", json!({ "link": "network", "ip": "192.0.2.10" }));
     assert_eq!(app.prefs.camera_ip, "192.0.2.10");
     // the state, asked every few seconds, names no address, serial number or MAC address; the cards do
     let s = ask(&mut app, "state", json!({}));
@@ -1854,18 +1858,24 @@ fn camera_cards_from_the_page() {
     // the search's hover says what its progress line says
     assert_eq!(ask(&mut app, "camera_cards", json!({}))["camera"]["search_tip"], search_tip());
     assert!(search_tip().ends_with(&format!("(about {SEARCH_TIME})")));
+    // Write-only camera login works on loopback/test peer and never echoes user or password.
+    let saved_login = ask(&mut app, "camera_login", json!({ "user": "alice", "password": "secret-password" }));
+    assert_eq!(saved_login["ok"], json!(true));
+    assert!(!saved_login.to_string().contains("alice") && !saved_login.to_string().contains("secret-password"));
+    assert!(app.link_ui.net_user.is_empty() && app.link_ui.net_pass.is_empty());
+    assert_eq!(saved_login["camera"]["login_saved"], json!(true));
+    assert_eq!(answer(&mut app, "camera_login", json!({ "user": "", "password": "p" })).status, 400);
+    assert_eq!(answer(&mut app, "camera_login", json!({ "user": "u", "password": "" })).status, 400);
+    // Forget removes the camera, its credentials, and its host-key trust (same as Desktop Forget).
     ask(&mut app, "camera_forget", json!({ "index": 0 }));
     assert!(app.prefs.cameras.is_empty());
     assert!(app.prefs.camera_ip.is_empty(), "forgetting the active camera clears its stale IP");
-    assert!(app.status.contains("taken off the list"), "{}", app.status);
+    assert!(app.status.contains("forgotten") || app.status.contains("removed") || app.status.contains("Forgot"), "{}", app.status);
     assert_eq!(ask(&mut app, "state", json!({}))["read_sub"], "Over USB or the network. Usually about 5 seconds.");
     for (name, body) in [("camera_use", json!({ "index": 0 })), ("camera_forget", json!({ "index": 0 })), ("camera_name", json!({ "found": 0, "name": "x" })),
                          ("camera_name", json!({ "name": "x" }))] {
         assert_eq!(answer(&mut app, name, body).status, 400, "{name}");
     }
-    // the camera's login is entered in the desktop app only: the page has no request that takes one
-    assert_ne!(answer(&mut app, "camera_login", json!({ "user": "u", "password": "p" })).status, 200);
-    assert!(app.link_ui.net_user.is_empty() && app.link_ui.net_pass.is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -2989,10 +2999,11 @@ fn granular_expert_web_prefs_and_guards() {
     for k in ["expert_mode_copies", "expert_all_memories", "expert_hidden_settings", "expert_record_pages", "expert_tech_details", "expert_unlock_edits"] {
         assert_eq!(st["prefs"][k], json!(true), "{k}");
     }
-    let desk = st["prefs"]["desktop"].as_array().unwrap();
-    assert!(desk.contains(&json!("expert_mode_copies")) && desk.contains(&json!("expert_tech_details")) && desk.contains(&json!("expert_unlock_edits")));
+    let page_sets = st["prefs"]["page_sets"].as_array().unwrap();
+    assert!(page_sets.contains(&json!("expert_mode_copies")) && page_sets.contains(&json!("expert_tech_details")) && page_sets.contains(&json!("expert_unlock_edits")));
     for name in ["expert_mode_copies", "expert_tech_details", "expert_unlock_edits"] {
-        assert_eq!(answer(&mut app, "prefs", json!({ "name": name, "value": false })).status, 400, "{name} is desktop-only");
+        assert_eq!(answer(&mut app, "prefs", json!({ "name": name, "value": false })).status, 200, "{name} editable from authenticated web");
+        assert_eq!(answer(&mut app, "prefs", json!({ "name": name, "value": true })).status, 200, "{name} restore");
     }
 
     app.prefs.expert = true;
@@ -3008,10 +3019,9 @@ fn granular_expert_web_prefs_and_guards() {
         assert_eq!(answer(&mut app, page, json!({ "target": 0 })).status, 409, "{page} blocked when expert_record_pages is false");
     }
 
-    // Turn off tech details in desktop prefs: note & records drop from row JSON while proof & record_id stay active
+    // Turn off tech details from web: note & records drop from row JSON while proof & record_id stay active
     let rev_before = ask(&mut app, "state", json!({}))["rev"].clone();
-    app.prefs.expert_tech_details = false;
-    app.sync_expert_state();
+    assert_eq!(ask(&mut app, "prefs", json!({ "name": "expert_tech_details", "value": false }))["ok"], json!(true));
     let rev_after = ask(&mut app, "state", json!({}))["rev"].clone();
     assert_ne!(rev_before, rev_after);
 
@@ -4279,7 +4289,11 @@ fn web_reset_display_prefs_resets_only_web_allowed_switches() {
     assert_eq!(app.prefs.expert_record_pages, d.expert_record_pages);
     assert_eq!(app.prefs.expert_quiet_link, d.expert_quiet_link);
 
-    for name in WEB_DISPLAY_PREFS {
+    for name in [
+        "show_record_ids", "show_proof", "show_raw", "flat_list", "show_no_record", "matrix_only_diff",
+        "all_memory_cols", "search_all_tabs", "expert_all_memories", "expert_hidden_settings",
+        "expert_record_pages", "expert_quiet_link",
+    ] {
         let def_val = matches!(
             name,
             "show_no_record" | "search_all_tabs" | "matrix_only_diff"
@@ -4633,6 +4647,7 @@ fn web_wave2_ftp_peer_gate_throttling_col_cap_and_stale_request_skip() {
         file_name: "FTPSET.DAT".into(),
         discard: false,
         body: enc.clone(),
+        temp_upload: None,
         peer: "192.168.1.50".into(),
         reply: std::sync::mpsc::channel().0,
         deadline: std::time::Instant::now() + std::time::Duration::from_secs(5),
@@ -4642,8 +4657,22 @@ fn web_wave2_ftp_peer_gate_throttling_col_cap_and_stale_request_skip() {
     assert_eq!(remote_reply.status, 403);
     assert_eq!(app.web_answer_ftp("ftp_state", "192.168.1.50", &json!({}), "test").status, 403);
 
-    // Web client cannot self-enable `web_allow_ftp`.
-    assert!(app.web_set_pref("web_allow_ftp", &json!(true)).is_err());
+    // A2: plain-HTTP non-loopback client cannot self-enable `web_allow_ftp` or submit `camera_login`.
+    assert_eq!(app.web_set_pref("web_allow_ftp", &json!(true), "192.0.2.50").unwrap_err().0, 403);
+    let remote_login_req = WebRequest {
+        name: "camera_login".into(),
+        file_name: String::new(),
+        discard: false,
+        body: json!({ "user": "remote_u", "password": "remote_p" }).to_string().into_bytes(),
+        temp_upload: None,
+        peer: "192.0.2.50".into(),
+        reply: std::sync::mpsc::channel().0,
+        deadline: std::time::Instant::now() + std::time::Duration::from_secs(5),
+        abandoned: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    };
+    let remote_login_reply = app.web_answer(&remote_login_req);
+    assert_eq!(remote_login_reply.status, 403);
+    assert!(app.link_ui.net_user.is_empty() && app.link_ui.net_pass.is_empty());
 
     // State reports per-peer FTP availability cleanly so the Web UI can grey out FTP items without firing 403s.
     let remote_state_req = WebRequest {
@@ -4651,6 +4680,7 @@ fn web_wave2_ftp_peer_gate_throttling_col_cap_and_stale_request_skip() {
         file_name: String::new(),
         discard: false,
         body: vec![],
+        temp_upload: None,
         peer: "192.0.2.50".into(),
         reply: std::sync::mpsc::channel().0,
         deadline: std::time::Instant::now() + std::time::Duration::from_secs(5),
@@ -4694,6 +4724,7 @@ fn web_wave2_ftp_peer_gate_throttling_col_cap_and_stale_request_skip() {
         file_name: String::new(),
         discard: false,
         body: vec![],
+        temp_upload: None,
         peer: "127.0.0.1".into(),
         reply: std::sync::mpsc::channel().0,
         deadline: std::time::Instant::now() + std::time::Duration::from_secs(5),
@@ -4730,6 +4761,7 @@ fn web_wave2_ftp_peer_gate_throttling_col_cap_and_stale_request_skip() {
         file_name: String::new(),
         discard: false,
         body: vec![],
+        temp_upload: None,
         peer: "127.0.0.1".into(),
         reply: rtx,
         deadline: std::time::Instant::now() - std::time::Duration::from_secs(1),
@@ -5402,5 +5434,93 @@ fn web_settings_custom_pem_clear_regenerate_and_port_restart() {
     click_web_settings_text(&ctx, &mut app, "Restart web page");
     assert_eq!(app.web.as_ref().unwrap().bind_addr.port(), port2);
 
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn web_option3_reset_all_add_definition_server_control_and_sdk_upload() {
+    let dir = std::env::temp_dir().join(format!("camset_web_opt3_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let mut app = App::new(vec![], Prefs { expert: true, allow_raw_edits: true, reopen_last: true, ..Default::default() });
+    app.defs.user_dir = dir.join("user_defs");
+
+    // 1. reset_all_prefs restores preferences to default.
+    let reset_res = ask(&mut app, "reset_all_prefs", json!({}));
+    assert_eq!(reset_res["ok"], json!(true));
+    assert!(!app.prefs.expert && !app.prefs.allow_raw_edits && !app.prefs.reopen_last);
+
+    // 2. add_definition validates JSON, accepts valid definitions, and asks confirm_replace on changed overwrite.
+    assert_eq!(answer_upload(&mut app, "add_definition", b"{bad json", "bad.json", false).status, 400);
+    let sample_def = include_bytes!("../../definitions/ILCE-1M2_fw4.00.DAT");
+    assert_eq!(answer_upload(&mut app, "add_definition", sample_def, "not_def.json", false).status, 400);
+    let def_json = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("definitions/ILCE-1M2_fw4.00.json")).unwrap();
+    let added = answer_upload(&mut app, "add_definition", def_json.as_bytes(), "ILCE-1M2_fw4.00.json", false);
+    assert_eq!(added.status, 200, "{}", String::from_utf8_lossy(&added.body));
+    let added_v: Value = serde_json::from_slice(&added.body).unwrap();
+    assert_eq!(added_v["ok"], json!(true));
+    let modified = def_json.replacen("\n", "\r\n", 1);
+    let confirm = answer_upload(&mut app, "add_definition", modified.as_bytes(), "ILCE-1M2_fw4.00.json", false);
+    assert_eq!(confirm.status, 200);
+    assert_eq!(serde_json::from_slice::<Value>(&confirm.body).unwrap()["confirm_replace"], json!(true));
+    let replaced = answer_upload(&mut app, "add_definition", modified.as_bytes(), "ILCE-1M2_fw4.00.json", true);
+    assert_eq!(replaced.status, 200);
+    assert_eq!(serde_json::from_slice::<Value>(&replaced.body).unwrap()["ok"], json!(true));
+
+    // 3. web_server config, validation, restart scheduling, and new_code rotation.
+    assert_eq!(answer(&mut app, "web_server", json!({ "op": "config", "port": 80 })).status, 400);
+    assert_eq!(answer(&mut app, "web_server", json!({ "op": "config", "tls_custom": true })).status, 400);
+    let cfg = ask(&mut app, "web_server", json!({ "op": "config", "port": 9443, "local_only": true, "tls": true }));
+    assert_eq!(cfg["prefs"]["web_port"], json!(9443));
+    assert_eq!(cfg["prefs"]["web_tls"], json!(true));
+    let rst = ask(&mut app, "web_server", json!({ "op": "restart" }));
+    assert_eq!(rst["restarting"], json!(true));
+    assert_eq!(rst["scheme"], json!("https"));
+    assert_eq!(rst["port"], json!(9443));
+    assert!(app.pending_web_action.is_some());
+    let rot = ask(&mut app, "web_server", json!({ "op": "new_code" }));
+    assert!(rot["new_code"].as_str().is_some_and(|s| s.len() == 9 && s.contains('-')));
+    app.pending_web_action = None;
+
+    // 4. sdk_status + sdk_upload rejects non-ZIP archives with 400 and cleans up the temp file.
+    let st = ask(&mut app, "sdk_status", json!({}));
+    assert_eq!(st["sdk"]["max_upload_bytes"], json!(MAX_SDK_UPLOAD_BODY));
+    let bad_zip = dir.join("fake_sdk.zip");
+    std::fs::write(&bad_zip, b"not a zip file").unwrap();
+    let (tx, _rx) = std::sync::mpsc::channel();
+    let mut up_req = WebRequest::test_req("sdk_upload", vec![], "fake_sdk.zip", false, tx);
+    up_req.temp_upload = Some(TempUpload::new(bad_zip.clone()));
+    let up_rep = app.web_answer(&up_req);
+    assert_eq!(up_rep.status, 400, "{}", String::from_utf8_lossy(&up_rep.body));
+    assert!(!bad_zip.exists(), "invalid uploaded SDK zip must be deleted immediately");
+
+    // 5. HTTPS peer is allowed to toggle web_allow_ftp and submit write-only camera_login.
+    let tls_srv = crate::web::server::WebServer::start_with_options(
+        0,
+        crate::web::server::WebBind::Addr(std::net::IpAddr::from([0, 0, 0, 0])),
+        crate::web::WebTlsMode::SelfSigned,
+        false,
+        "ABCD-EFGH",
+        egui::Context::default(),
+    )
+    .unwrap();
+    app.web = Some(tls_srv);
+    assert!(app.web_set_pref("web_allow_ftp", &json!(true), "192.0.2.50").is_ok());
+    let tls_login_req = WebRequest {
+        name: "camera_login".into(),
+        file_name: String::new(),
+        discard: false,
+        body: json!({ "user": "camuser", "password": "campassword" }).to_string().into_bytes(),
+        temp_upload: None,
+        peer: "192.0.2.50".into(),
+        reply: std::sync::mpsc::channel().0,
+        deadline: std::time::Instant::now() + std::time::Duration::from_secs(5),
+        abandoned: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    };
+    let tls_login_rep = app.web_answer(&tls_login_req);
+    assert_eq!(tls_login_rep.status, 200, "{}", String::from_utf8_lossy(&tls_login_rep.body));
+    let tls_body = String::from_utf8_lossy(&tls_login_rep.body);
+    assert!(!tls_body.contains("camuser") && !tls_body.contains("campassword"));
     let _ = std::fs::remove_dir_all(&dir);
 }

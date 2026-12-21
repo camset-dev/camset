@@ -42,10 +42,10 @@ pub(super) use server::{WebBind, WebServer};
 pub(super) use tls::WebTlsMode;
 use server::*;
 
-/// The preferences the page may change: how values are shown. Expert mode, its options (values no proof established, raw edits)
-/// and Edit anyway open what can harm the camera, so they are set in the desktop app only; theme, text size and row
-/// spacing are the page's own, kept in its browser.
-const WEB_DISPLAY_PREFS: [&str; 12] = [
+/// The preferences the page may change once authenticated. Visual theme/font/zoom/density stay per-browser in the web
+/// UI (`theme`, `light`, `font`, `zoom`, `density`). `web_allow_ftp` still enforces A2 (HTTPS, loopback, or existing
+/// `--web-allow-ftp` opt-in).
+const WEB_EDITABLE_PREFS: [&str; 22] = [
     "show_record_ids",
     "show_proof",
     "show_raw",
@@ -58,7 +58,25 @@ const WEB_DISPLAY_PREFS: [&str; 12] = [
     "expert_hidden_settings",
     "expert_record_pages",
     "expert_quiet_link",
+    "expert",
+    "expert_mode_copies",
+    "expert_tech_details",
+    "expert_unlock_edits",
+    "allow_unobserved",
+    "allow_raw_edits",
+    "backup_on_save",
+    "reopen_last",
+    "web_at_start",
+    "web_allow_ftp",
 ];
+
+/// Web server lifecycle action deferred slightly so `/api/web_server` finishes sending its reply first.
+#[derive(Clone, Debug)]
+pub(super) enum PendingWebAction {
+    Restart,
+    RegenerateSelfSigned,
+    RotateCode(String),
+}
 /// Files sent up from the page kept in the editor's camera/web folder (the latest; one open now is never removed).
 const WEB_UPLOADS_KEPT: usize = 20;
 /// Search results shown at most.
@@ -72,10 +90,9 @@ fn css_color(c: Color32) -> String {
 const WEB_ON: &str = "Web page on at";
 const WEB_ON_FOR_PAGE: &str = "Web page on (its address is shown in the desktop app's Settings)";
 
-/// What the page says where only the desktop app can help: the login is entered there, and a camera is forgotten (so
-/// it is trusted again) there; the page has no button for either.
-const WEB_LOGIN_IN_DESKTOP: &str = "The camera's user name and password are entered on the computer that runs the editor: Connect to the camera, Network address and camera login. The page never sends them.";
-const WEB_FORGET_IN_DESKTOP: &str = "Forget the camera in the desktop app (Connect to the camera, Known cameras): forgetting it on this page takes it off the list only.";
+/// What the page says when a camera action needs a saved login or a fresh host-key trust.
+const WEB_LOGIN_IN_DESKTOP: &str = "Save the camera's user name and password in Connect to the camera > Network address and camera login (over HTTPS, loopback, or when --web-allow-ftp is on; otherwise in the desktop app).";
+const WEB_FORGET_IN_DESKTOP: &str = "Forget the camera in Connect to the camera > Known cameras to remove its saved login and trust so the next connection trusts it again.";
 
 impl App {
     /// Resolve configured desktop preferences into a [`WebTlsMode`].
@@ -102,10 +119,10 @@ impl App {
     /// there) only when the person turns it on (`by_hand`) with "from the network" chosen; turned on as the editor
     /// starts from preferences, it is for this computer only.
     pub(super) fn web_switch(&mut self, on: bool, by_hand: bool, ctx: &egui::Context) {
-        self.web_switch_full(on, by_hand, None, None, None, false, false, ctx);
+        self.web_switch_full(on, by_hand, None, None, None, false, false, None, ctx);
     }
 
-    /// Turn the web page on or off with optional explicit bind address / port / TLS overrides (for CLI `--web*`).
+    /// Turn the web page on or off with optional explicit bind address / port / TLS / code overrides.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn web_switch_full(
         &mut self,
@@ -116,6 +133,7 @@ impl App {
         tls_override: Option<WebTlsMode>,
         regenerate_self_signed: bool,
         print_cli: bool,
+        code_override: Option<&str>,
         ctx: &egui::Context,
     ) {
         if !on {
@@ -151,7 +169,7 @@ impl App {
                 }
             },
         };
-        let code = new_code();
+        let code = code_override.map(str::to_owned).unwrap_or_else(new_code);
         match WebServer::start_with_options(port, bind, tls_mode, regenerate_self_signed, &code, ctx.clone()) {
             Ok(w) => {
                 // test hook, for tests and screenshots only: CAMSET_WEB_CODE_FILE=path writes each new access code to
@@ -209,12 +227,15 @@ impl App {
             if let Some(cli) = self.web_cli.as_mut().filter(|c| c.transport_active) {
                 let (bind, port, tls, print_link) = (cli.bind, cli.port, cli.tls.clone(), cli.print_link);
                 cli.print_link = false;
-                self.web_switch_full(true, true, Some(bind), port, tls, false, print_link, ctx);
+                self.web_switch_full(true, true, Some(bind), port, tls, false, print_link, None, ctx);
             } else {
                 self.web_switch(true, false, ctx);
             }
         }
-        let Some(w) = &self.web else { return };
+        let Some(w) = &self.web else {
+            self.poll_pending_web_action(ctx);
+            return;
+        };
         let requests: Vec<WebRequest> = w.requests.try_iter().collect();
         for r in requests {
             if r.is_stale() {
@@ -225,6 +246,58 @@ impl App {
                 w.last = Some((r.peer.clone(), local_stamp()));
             }
             let _ = r.reply.send(reply);
+        }
+        self.poll_pending_web_action(ctx);
+    }
+
+    /// Run a deferred web server restart / TLS regeneration / code rotation once its reply has had time to flush.
+    pub(super) fn poll_pending_web_action(&mut self, ctx: &egui::Context) {
+        let Some((due, _)) = &self.pending_web_action else { return };
+        if Instant::now() < *due {
+            ctx.request_repaint_after(due.saturating_duration_since(Instant::now()));
+            return;
+        }
+        let (_, action) = self.pending_web_action.take().expect("checked");
+        let Some(prev) = self.web.take() else { return };
+        let prev_bind_ip = prev.bind_addr.ip();
+        let prev_bind = WebBind::Addr(prev_bind_ip);
+        let prev_port = prev.bind_addr.port();
+        let prev_tls = prev.tls_mode.clone();
+        let prev_code = prev.code.clone();
+        let print_cli = self.web_cli.is_some();
+        drop(prev);
+
+        match action {
+            PendingWebAction::RotateCode(fresh) => {
+                self.web_switch_full(true, true, Some(prev_bind), Some(prev_port), Some(prev_tls.clone()), false, print_cli, Some(&fresh), ctx);
+                if self.web.is_none() {
+                    let err = self.web_error.clone();
+                    self.web_switch_full(true, true, Some(prev_bind), Some(prev_port), Some(prev_tls), false, false, Some(&prev_code), ctx);
+                    self.web_error = err;
+                }
+            }
+            PendingWebAction::Restart | PendingWebAction::RegenerateSelfSigned => {
+                let regen = matches!(action, PendingWebAction::RegenerateSelfSigned);
+                if let Some(cli) = &mut self.web_cli {
+                    cli.transport_active = false;
+                }
+                let want_bind = if self.prefs.web_local_only {
+                    WebBind::Local
+                } else if prev_bind_ip.is_unspecified() {
+                    WebBind::Addr(prev_bind_ip)
+                } else {
+                    WebBind::Lan
+                };
+                let want_port = self.prefs.web_port.unwrap_or(DEFAULT_PORT);
+                let want_tls = if regen { Some(WebTlsMode::SelfSigned) } else { None };
+                self.web_switch_full(true, true, Some(want_bind), Some(want_port), want_tls, regen, print_cli, Some(&prev_code), ctx);
+                if self.web.is_none() {
+                    let err = self.web_error.clone();
+                    self.web_switch_full(true, true, Some(prev_bind), Some(prev_port), Some(prev_tls), false, false, Some(&prev_code), ctx);
+                    self.status = format!("Web page restart failed (previous listener restored): {err}");
+                    self.web_error = err;
+                }
+            }
         }
     }
 
@@ -478,7 +551,7 @@ impl App {
                 }
                 let prev = self.web.take();
                 drop(prev);
-                self.web_switch_full(true, true, None, None, Some(WebTlsMode::SelfSigned), true, false, ui.ctx());
+                self.web_switch_full(true, true, None, None, Some(WebTlsMode::SelfSigned), true, false, None, ui.ctx());
             } else {
                 let bind_ip = if self.prefs.web_local_only {
                     std::net::IpAddr::from([127, 0, 0, 1])
@@ -515,7 +588,7 @@ impl App {
                 let port = prev.bind_addr.port();
                 let tls_mode = prev.tls_mode.clone();
                 drop(prev);
-                self.web_switch_full(true, true, Some(bind), Some(port), Some(tls_mode), false, false, ui.ctx());
+                self.web_switch_full(true, true, Some(bind), Some(port), Some(tls_mode), false, false, None, ui.ctx());
             }
         } else if let Some(on) = switch {
             if changed {
@@ -524,7 +597,7 @@ impl App {
             if !on {
                 self.web_switch(false, true, ui.ctx());
             } else if let Some(cli) = self.web_cli.clone().filter(|c| c.transport_active) {
-                self.web_switch_full(true, true, Some(cli.bind), cli.port, cli.tls, false, true, ui.ctx());
+                self.web_switch_full(true, true, Some(cli.bind), cli.port, cli.tls, false, true, None, ui.ctx());
             } else {
                 self.web_switch(true, true, ui.ctx());
             }
@@ -748,6 +821,15 @@ impl App {
         self.prefs.zoom.to_bits().hash(&mut h);
         self.ftp.ftp_doc.as_ref().map(|f| f.changed_count()).hash(&mut h);
         self.prefs.web_allow_ftp.hash(&mut h);
+        self.prefs.web_local_only.hash(&mut h);
+        self.prefs.web_port.hash(&mut h);
+        self.prefs.web_tls.hash(&mut h);
+        self.prefs.web_tls_custom.hash(&mut h);
+        self.prefs.web_at_start.hash(&mut h);
+        self.prefs.reopen_last.hash(&mut h);
+        self.prefs.backup_on_save.hash(&mut h);
+        self.web_error.hash(&mut h);
+        self.link_ui.sdk_setup.is_busy().hash(&mut h);
         self.web_cli.as_ref().map(|c| c.allow_ftp).hash(&mut h);
         self.web.as_ref().map(|w| w.tls).hash(&mut h);
         self.recent_sig().hash(&mut h);

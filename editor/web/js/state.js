@@ -224,7 +224,12 @@ const xp = {
   changelog: null, changelogFailed: false,                    // the changelog the Changes window shows, and whether asking failed
   historyAsked: 0,                                            // the newest Edit history request; older answers are dropped
   settingsTab: 0,                                             // the Settings tab shown (`SETTINGS_ABOUT` the last)
-  settingsResetAsk: false,                                    // inline confirmation inside Settings > Appearance > Reset to defaults
+  settingsResetAsk: false,                                    // false | "display" | "all" inline confirmation inside Settings > Appearance
+  defReplace: null,                                           // pending definition replacement prompt { file, model, firmware, fileName }
+  webNewCode: null,                                           // freshly rotated access code shown after pressing New code
+  webRestarting: false,                                       // true while the server is restarting with new port/TLS settings
+  sdkSetupOpen: false,                                        // inline Sony SDK setup panel inside Camera link program card
+  sdkUploading: null,                                         // null or { name, pct } while uploading a Sony SDK zip
   folds: new Set(),                                           // the folding parts of the windows left open
   rowFolds: new Set(),                                        // the camera's rows folded in the "As on the camera" layout
   fnTab: new Map(),                                           // Fn Menu active prefix tab per heading fold key

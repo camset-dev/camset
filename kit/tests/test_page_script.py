@@ -4540,8 +4540,8 @@ def test_strips_and_fn_grid_keyboard_navigation(tmp_path):
 @needs_node
 def test_settings_reset_display_defaults(tmp_path):
     """Settings -> Appearance -> Reset to defaults clears browser display/layout/column-width keys,
-    keeps auth session/code, confirms before acting, dispatches reset_display_prefs, and leaves
-    Reset all preferences as a desktop-only button."""
+    keeps auth session/code, confirms before acting, dispatches reset_display_prefs, and also offers
+    confirmed Reset all preferences."""
     got = run(tmp_path, """
 state.settings_tabs = [["🎨 Appearance", "Theme, text size..."]];
 state.dirs = {}; state.recent = []; state.schemas = [];
@@ -4564,7 +4564,7 @@ const resetBtn = () => $("settings").querySelectorAll("button").find((b) => b.te
 const allBtn = () => $("settings").querySelectorAll("button").find((b) => b.textContent === "Reset all preferences…");
 const out = {
   initialEnabled: !!resetBtn() && !resetBtn().disabled,
-  allDisabled: !!allBtn() && !!allBtn().disabled,
+  allEnabled: !!allBtn() && !allBtn().disabled,
 };
 
 // Cancel leaves storage and sent actions intact
@@ -4594,11 +4594,16 @@ out.afterConfirm = {
   code: localStorage.getItem("camset_code"),
   foldsSize: xp.folds.size,
   askOpen: xp.settingsResetAsk,
-  sent,
+  sent: [...sent],
 };
+
+// Confirm Reset all preferences dispatches reset_all_prefs
+allBtn().click();
+$("settings").querySelectorAll("button").find((b) => b.textContent === "Confirm reset all").click();
+out.afterResetAll = [...sent];
 console.log(JSON.stringify(out));
 """)
-    assert got["initialEnabled"] is True and got["allDisabled"] is True
+    assert got["initialEnabled"] is True and got["allEnabled"] is True
     assert got["askVisible"] is True
     assert got["afterCancel"] == {"theme": "dracula", "scale": "1.30", "cw": "[120,240]", "sent": 0}
     assert got["afterConfirm"] == {
@@ -4614,6 +4619,7 @@ console.log(JSON.stringify(out));
         "askOpen": False,
         "sent": [["reset_display_prefs", {}]],
     }
+    assert got["afterResetAll"] == [["reset_display_prefs", {}], ["reset_all_prefs", {}]]
 
 
 @needs_node
@@ -6671,13 +6677,19 @@ def test_desktop_and_web_welcome_connect_and_file_menu_parity(tmp_path):
 
 @needs_node
 def test_web_settings_shows_https_status_and_plain_http_warning(tmp_path):
-    """Web Settings > Camera support & web page displays read-only HTTPS (TLS) status for off, self-signed, and custom."""
+    """Web Settings > Camera support & web page displays live HTTPS (TLS) controls and status summaries."""
     got = run(tmp_path, """
 (() => {
-  const renderTab = (tls, mode) => {
+  const renderTab = (tls, mode, summary, customPaths = false) => {
     state = {
       rev: "1",
-      prefs: { web_port: 8642, web_local_only: false, web_at_start: false, web_allow_ftp: false, web_tls: tls, web_tls_mode: mode },
+      prefs: {
+        web_port: 8642, web_running_port: 8642, web_local_only: false, web_running_local_only: false,
+        web_at_start: false, web_allow_ftp: false, web_tls: tls, web_running_tls: tls,
+        web_tls_custom: mode === "custom", web_running_tls_custom: mode === "custom",
+        web_tls_has_custom_paths: customPaths, web_tls_mode: mode, web_tls_summary: summary,
+      },
+      ftp_allowed: tls,
       settings_tabs: [["Appearance", ""], ["Camera", ""], ["Editing", ""], ["Files", ""], ["Definitions", ""], ["About", ""]],
       schemas: [],
       dirs: { originals: "orig", camera: "cam" },
@@ -6690,17 +6702,18 @@ def test_web_settings_shows_https_status_and_plain_http_warning(tmp_path):
     return $("settings").textContent;
   };
   console.log(JSON.stringify({
-    off: renderTab(false, "off"),
-    selfSigned: renderTab(true, "self-signed"),
-    custom: renderTab(true, "custom"),
+    off: renderTab(false, "off", null),
+    selfSigned: renderTab(true, "self-signed", "self-signed ECDSA P-256 (SHA-256 abcd)"),
+    custom: renderTab(true, "custom", "custom certificate (cert.pem, SHA-256 1234)", true),
   }));
 })();
 """)
-    assert "HTTPS (TLS) off (plain HTTP)" in got["off"], got["off"]
+    assert "Use HTTPS (TLS)" in got["off"]
     assert "plain HTTP" in got["off"]
-    assert "HTTPS (TLS) on (self-signed certificate)" in got["selfSigned"], got["selfSigned"]
+    assert "Active TLS: self-signed ECDSA P-256" in got["selfSigned"], got["selfSigned"]
     assert "encrypted on the network" in got["selfSigned"]
-    assert "HTTPS (TLS) on (custom certificate)" in got["custom"], got["custom"]
+    assert "Active TLS: custom certificate (cert.pem" in got["custom"], got["custom"]
+    assert "Custom PEM" in got["custom"]
 
 
 @needs_node
@@ -6750,16 +6763,16 @@ def test_desktop_and_web_compare_ftp_settings_and_windows_parity(tmp_path):
         assert label in ftp_rs, f"missing {label!r} in ftp.rs"
 
     web_mod_rs = (ROOT / "editor" / "src" / "web" / "mod.rs").read_text(encoding="utf-8")
-    m_page_sets = re.search(r"const WEB_DISPLAY_PREFS:\s*\[&str;\s*\d+\]\s*=\s*\[(.*?)\];", web_mod_rs, re.S)
-    assert m_page_sets, "Could not parse WEB_DISPLAY_PREFS in editor/src/web/mod.rs"
+    m_page_sets = re.search(r"const WEB_EDITABLE_PREFS:\s*\[&str;\s*\d+\]\s*=\s*\[(.*?)\];", web_mod_rs, re.S)
+    assert m_page_sets, "Could not parse WEB_EDITABLE_PREFS in editor/src/web/mod.rs"
     page_sets = re.findall(r'"([^"]+)"', m_page_sets.group(1))
-    assert len(page_sets) >= 12, page_sets
+    assert len(page_sets) >= 22, page_sets
 
     camera_prefs_rs = (ROOT / "editor" / "src" / "web" / "camera_prefs.rs").read_text(encoding="utf-8")
     m_desktop = re.search(r'"desktop":\s*\[(.*?)\]', camera_prefs_rs, re.S)
     assert m_desktop, "Could not parse desktop list in editor/src/web/camera_prefs.rs"
     desktop_prefs = re.findall(r'"([^"]+)"', m_desktop.group(1))
-    assert "expert" in desktop_prefs and "web_tls" in desktop_prefs, desktop_prefs
+    assert set(desktop_prefs) == {"theme", "light", "font", "zoom", "density"}, desktop_prefs
 
     got = run(tmp_path, f"""
 (async () => {{
@@ -6909,7 +6922,7 @@ def test_desktop_and_web_compare_ftp_settings_and_windows_parity(tmp_path):
         assert matches, f"missing Settings checkbox containing {substr!r}; saw {[b['label'] for b in boxes]}"
         return matches[0]
 
-    # Web-editable display preferences are enabled in Settings (plus segmented layoutSwitch/scopeSwitch controls).
+    # All 22 authenticated Web settings toggles are enabled in Settings when ftp_allowed is true.
     for substr in (
         "Show each setting's record number",
         "Show whether each setting was proved",
@@ -6921,6 +6934,16 @@ def test_desktop_and_web_compare_ftp_settings_and_windows_parity(tmp_path):
         "Show internal, derived, and split settings",
         "Show Unmapped records and Record map pages",
         "Skip camera connection popups",
+        "Expert mode (master switch",
+        "Separate shooting-mode copies",
+        "Show mapping notes, record addresses",
+        "Unlock view-only, unproved, and protected settings",
+        "Offer values not checked on the camera yet",
+        "Allow changing the stored number",
+        "Keep a copy of a file before Save As",
+        "Reopen the last files, mode and page at start",
+        "Turn the web page on when the editor starts",
+        "Allow FTP settings (FTPSET.DAT and live FTP) over plain HTTP on the local network",
     ):
         assert box_for(substr)["disabled"] is False, f"expected enabled Web toggle for {substr!r}"
     for text in ("As on the camera", "Flat list"):
@@ -6931,19 +6954,68 @@ def test_desktop_and_web_compare_ftp_settings_and_windows_parity(tmp_path):
         {"text": "This tab", "disabled": False},
     ], got["scopeBtns"]
 
-    # Desktop-only security / persistence toggles remain disabled in Web Settings.
-    for substr in (
-        "Expert mode (master switch",
-        "Separate shooting-mode copies",
-        "Show mapping notes, record addresses",
-        "Unlock view-only, unproved, and protected settings",
-        "Offer values not checked on the camera yet",
-        "Allow changing the stored number",
-        "Keep a copy of a file before Save As",
-        "Reopen the last files, mode and page at start",
-        "Allow FTP settings (FTPSET.DAT and live FTP) over the local network",
-    ):
-        assert box_for(substr)["disabled"] is True, f"expected disabled desktop-only toggle for {substr!r}"
+
+@needs_node
+def test_web_option3_camera_login_sdk_panel_and_definition_upload(tmp_path):
+    """Unlocked Web UI renders 0 desktop-only badges in Editing, active Add definition, IP typing, write-only login, and inline SDK setup."""
+    got = run(tmp_path, """
+(() => {
+  state = {
+    ...state,
+    prefs: {
+      expert: true, expert_mode_copies: true, expert_all_memories: true, expert_hidden_settings: true,
+      expert_record_pages: true, expert_tech_details: true, expert_unlock_edits: true, expert_quiet_link: false,
+      show_record_ids: false, show_proof: false, show_raw: false, allow_unobserved: false, allow_raw_edits: false,
+      backup_on_save: true, reopen_last: false, web_port: 8642, web_running_port: 8642,
+      web_local_only: false, web_running_local_only: false, web_tls: true, web_running_tls: true,
+      web_tls_custom: false, web_running_tls_custom: false, web_tls_has_custom_paths: false,
+      web_at_start: false, web_allow_ftp: false,
+      page_sets: ["show_record_ids","show_proof","show_raw","flat_list","show_no_record","matrix_only_diff","all_memory_cols","search_all_tabs","expert_all_memories","expert_hidden_settings","expert_record_pages","expert_quiet_link","expert","expert_mode_copies","expert_tech_details","expert_unlock_edits","allow_unobserved","allow_raw_edits","backup_on_save","reopen_last","web_at_start","web_allow_ftp"],
+      desktop: ["theme","light","font","zoom","density"],
+    },
+    ftp_allowed: true,
+    settings_tabs: [["Appearance", ""], ["Camera", ""], ["Editing", ""], ["Files", ""], ["Definitions", ""], ["About", ""]],
+    schemas: [],
+    dirs: { originals: "orig", camera: "cam" },
+  };
+  const editText = el("div", {}, ...settingsEditing()).textContent;
+  xp.camera = {
+    link: "network", ip: "192.0.2.10", busy: false, msg: "", detail: "", text: "",
+    found: [], found_line: "", known: [], learned: "", steps: [], checks: [], steps_open: false,
+    helper: "(found) camset_probe", probe_custom: true, credentials_note: "", login_saved: false,
+    login_allowed: true, login_disabled_why: null,
+    sdk: {
+      want_os: "Mac", sony_url: "https://support.d-imaging.sony.co.jp/app/sdk/l/index.php",
+      managed_dir: "~/camera_link", checking_tools: false,
+      tools: { ready: true, cmake: { ok: true, name: "CMake", detail: "cmake 3.30" }, compiler: { ok: true, name: "C++ compiler", detail: "clang++" } },
+      sdk_cached: true, probe_outdated: false, building: null, outcome: null, log: "",
+    },
+    button: { text: "Network", up: null, tip: "" },
+  };
+  xp.sdkSetupOpen = true;
+  const camNodes = el("div", {}, ...cameraCards("connect"));
+  const camText = camNodes.textContent;
+  const camButtons = camNodes.querySelectorAll("button").map((b) => [b.textContent.trim(), !!b.disabled]);
+  const ipInput = camNodes.querySelectorAll("input").find((i) => i.getAttribute("aria-label") === "Camera IP address");
+  ipInput.value = "192.0.2.55";
+  camNodes.querySelectorAll("button").find((b) => b.textContent.trim() === "Apply").click();
+  const uIn = camNodes.querySelectorAll("input").find((i) => i.getAttribute("aria-label") === "Camera user name");
+  const pIn = camNodes.querySelectorAll("input").find((i) => i.getAttribute("aria-label") === "Camera password");
+  uIn.value = "alice";
+  pIn.value = "secret123";
+  camNodes.querySelectorAll("button").find((b) => b.textContent.trim() === "Save login").click();
+  const defNodes = el("div", {}, ...settingsDefinitions());
+  const addDefBtn = defNodes.querySelectorAll("button").find((b) => b.textContent.trim() === "Add definition…");
+  console.log(JSON.stringify({ editHasDesktopBadge: editText.includes("set in the desktop app"), camText, camButtons, addDefEnabled: !!addDefBtn && !addDefBtn.disabled, sent }));
+})();
+""")
+    assert got["editHasDesktopBadge"] is False
+    assert got["addDefEnabled"] is True
+    assert "Upload Sony SDK zip & build…" in got["camText"]
+    assert "Rebuild with installed SDK" in got["camText"]
+    assert ["Find automatically", False] in got["camButtons"]
+    assert ["camera_link", {"link": "network", "ip": "192.0.2.55"}] in got["sent"]
+    assert ["camera_login", {"user": "alice", "password": "secret123"}] in got["sent"]
 
 
 

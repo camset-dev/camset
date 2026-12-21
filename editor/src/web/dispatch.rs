@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 impl App {
     pub(crate) fn web_answer(&mut self, r: &WebRequest) -> WebReply {
         self.poll_net_check();
+        self.poll_sdk_setup();
         let body: Value = serde_json::from_slice(&r.body).unwrap_or(Value::Null);
         let action = body["action"].as_str().unwrap_or(r.name.as_str());
         let target = body["target"].as_u64().unwrap_or(0) as usize;
@@ -15,9 +16,11 @@ impl App {
         );
         let needs_any = !edit_only && !matches!(action,
             "state" | "read" | "read_b" | "open" | "dismiss" | "retry" | "put_back" | "sample" | "backups" | "open_backup"
-            | "prefs" | "reset_display_prefs" | "changelog" | "open_recent" | "clear_recent" | "reload_schemas" | "camera_link" | "camera_search"
-            | "camera_use" | "camera_name" | "camera_forget" | "camera_check" | "camera_steps" | "switch_usb"
+            | "prefs" | "reset_display_prefs" | "reset_all_prefs" | "add_definition" | "web_server"
+            | "changelog" | "open_recent" | "clear_recent" | "reload_schemas" | "camera_link" | "camera_search"
+            | "camera_use" | "camera_name" | "camera_forget" | "camera_login" | "camera_check" | "camera_steps" | "switch_usb"
             | "camera_cards" | "camera_net_check" | "camera_report" | "open_last_report" | "send_cancel"
+            | "sdk_status" | "sdk_recheck" | "sdk_rebuild" | "sdk_cancel" | "sdk_auto_probe" | "sdk_upload"
             | "ftp_unlock" | "ftp_unlock_cancel" | "ftp_state" | "ftp_set" | "ftp_set_server" | "ftp_revert"
             | "ftp_revert_server" | "ftp_revert_all" | "ftp_close" | "ftp_download" | "ftp_read" | "ftp_write"
         );
@@ -77,8 +80,9 @@ impl App {
             }
             "read" | "read_b" | "send_check" | "send_cancel" | "send" | "put_back" | "dismiss" | "retry"
             | "switch_usb" | "camera_search" | "camera_net_check" | "camera_cards" | "camera_report" | "open_last_report"
-            | "camera_link" | "camera_use" | "camera_name" | "camera_forget" | "camera_check" | "camera_steps" => {
-                self.web_answer_camera_link(action, discard, &body, &from)
+            | "camera_link" | "camera_use" | "camera_name" | "camera_forget" | "camera_login" | "camera_check" | "camera_steps"
+            | "sdk_status" | "sdk_recheck" | "sdk_rebuild" | "sdk_cancel" | "sdk_auto_probe" | "sdk_upload" => {
+                self.web_answer_camera_link(action, r, discard, &body, &from)
             }
             "ftp_unlock" | "ftp_unlock_cancel" | "ftp_state" | "ftp_set" | "ftp_set_server" | "ftp_revert"
             | "ftp_revert_server" | "ftp_revert_all" | "ftp_close" | "ftp_download" | "ftp_read" | "ftp_write" => {
@@ -574,10 +578,11 @@ impl App {
         WebReply::json(json!({ "ok": true, "n": n, "left": left.total(), "message": self.left_alone(left) }))
     }
 
-    fn web_answer_camera_link(&mut self, action: &str, discard: bool, body: &Value, from: &str) -> WebReply {
+    fn web_answer_camera_link(&mut self, action: &str, r: &WebRequest, discard: bool, body: &Value, from: &str) -> WebReply {
         let idle = self.link_ui.camera_job.is_none();
         let ok = || WebReply::json(json!({ "ok": true }));
-        let cards = |app: &Self| WebReply::json(json!({ "ok": true, "camera": app.web_camera() }));
+        let peer = r.peer.as_str();
+        let cards = |app: &Self| WebReply::json(json!({ "ok": true, "camera": app.web_camera(peer) }));
         let index = |k: &str| body[k].as_u64().and_then(|i| usize::try_from(i).ok());
         match action {
             "read" | "read_b" | "switch_usb" | "camera_search" | "send" | "put_back" if !idle => {
@@ -658,7 +663,7 @@ impl App {
                     WebReply::error(409, "No camera report yet.")
                 }
             }
-            "camera_link" => self.web_answer_camera_link_config(body, from),
+            "camera_link" => self.web_answer_camera_link_config(peer, body, from),
             "camera_use" => match index("index").and_then(|i| self.link_ui.discovered.get(i)).cloned() {
                 Some(d) => { self.use_found_camera(&d); cards(self) }
                 None => WebReply::error(400, "No such camera in the search's list."),
@@ -685,22 +690,99 @@ impl App {
             }
             "camera_forget" => match index("index").filter(|&i| i < self.prefs.cameras.len()) {
                 Some(i) => {
-                    let k = self.prefs.cameras.remove(i);
-                    if k.has_mac(&self.prefs.camera_mac) {
-                        self.prefs.camera_mac.clear();
-                        self.link_ui.before_write = None;
-                    }
-                    if !k.ip.trim().is_empty() && self.prefs.camera_ip.trim() == k.ip.trim() {
-                        self.prefs.camera_ip.clear();
-                        self.link_ui.net_health = None;
-                        self.link_ui.before_write = None;
-                    }
-                    self.prefs.save();
-                    self.status = format!("{} taken off the list {from}", if k.label().is_empty() { "The camera" } else { k.label() });
+                    self.forget_camera(i);
+                    self.status = format!("{} {from}", self.status);
                     cards(self)
                 }
                 None => WebReply::error(400, "No such known camera."),
             },
+            "camera_login" => {
+                if !self.web_ftp_allowed_for_peer(peer) {
+                    return WebReply::error(
+                        403,
+                        "Camera network logins require HTTPS (TLS), a local loopback connection, or \"Allow FTP settings over plain HTTP\" (--web-allow-ftp).",
+                    );
+                }
+                let user = body["user"].as_str().unwrap_or("").trim();
+                let pass = body["password"].as_str().unwrap_or("");
+                if user.is_empty() || user.len() > 128 || user.chars().any(char::is_control) {
+                    return WebReply::error(400, "Enter a valid camera user name.");
+                }
+                if pass.is_empty() || pass.len() > 256 || pass.chars().any(char::is_control) {
+                    return WebReply::error(400, "Enter a valid camera password.");
+                }
+                self.link_ui.net_user = user.to_string();
+                self.link_ui.net_pass = pass.to_string();
+                self.save_credentials();
+                camset_editor::ftpset::wipe_string(&mut self.link_ui.net_user);
+                camset_editor::ftpset::wipe_string(&mut self.link_ui.net_pass);
+                if self.status.starts_with("The camera login was not saved:") {
+                    return WebReply::error(500, &self.page_status());
+                }
+                cards(self)
+            }
+            "sdk_status" => {
+                if self.link_ui.sdk_setup.tools.is_none() && self.link_ui.sdk_setup.checking_tools.is_none() {
+                    self.start_sdk_tool_check();
+                }
+                WebReply::json(json!({ "ok": true, "sdk": self.web_sdk_status(), "camera": self.web_camera(peer) }))
+            }
+            "sdk_recheck" => {
+                self.start_sdk_tool_check();
+                WebReply::json(json!({ "ok": true, "sdk": self.web_sdk_status(), "camera": self.web_camera(peer) }))
+            }
+            "sdk_rebuild" => {
+                if self.link_ui.sdk_setup.building.is_some() {
+                    return WebReply::error(409, "Camera link setup is already running.");
+                }
+                let cfg_dir = camset_editor::schema::config_dir();
+                if !crate::camera::sdk_setup::managed_sdk_ready(&cfg_dir) {
+                    return WebReply::error(409, "No installed Sony SDK was found yet. Upload a Sony Camera Remote SDK .zip first.");
+                }
+                self.start_sdk_build(crate::camera::sdk_setup::SdkSource::ExistingSdk);
+                WebReply::json(json!({ "ok": true, "sdk": self.web_sdk_status(), "camera": self.web_camera(peer) }))
+            }
+            "sdk_cancel" => {
+                if let Some(prog) = &self.link_ui.sdk_setup.building {
+                    if let Ok(mut p) = prog.lock() {
+                        p.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                        p.stage = "Cancelling…".into();
+                    }
+                }
+                WebReply::json(json!({ "ok": true, "sdk": self.web_sdk_status() }))
+            }
+            "sdk_auto_probe" => {
+                self.prefs.probe_path = None;
+                self.caches.helper_seen.set(None);
+                self.prefs.save();
+                self.status = format!("Camera link program set to automatic lookup {from}");
+                cards(self)
+            }
+            "sdk_upload" => {
+                if self.link_ui.sdk_setup.building.is_some() {
+                    return WebReply::error(409, "Camera link setup is already running.");
+                }
+                let Some(zip_path) = r.temp_upload.as_ref().and_then(|t| t.take()) else {
+                    return WebReply::error(400, "Choose a Sony SDK .zip file to upload.");
+                };
+                if let Err(err) = crate::camera::sdk_setup::inspect_zip_archive(
+                    &zip_path,
+                    MAX_SDK_UPLOAD_BODY as u64,
+                    10_000,
+                    1536 << 20,
+                ) {
+                    let _ = std::fs::remove_file(&zip_path);
+                    let home = home_folder();
+                    let cleaned = if !home.as_os_str().is_empty() {
+                        err.replace(&home.display().to_string(), "~")
+                    } else {
+                        err
+                    };
+                    return WebReply::error(400, &without_addresses(&cleaned));
+                }
+                self.start_sdk_build(crate::camera::sdk_setup::SdkSource::UploadedZip(zip_path));
+                WebReply::json(json!({ "ok": true, "sdk": self.web_sdk_status(), "camera": self.web_camera(peer) }))
+            }
             "camera_check" => {
                 let n = self.setup_steps().0.len();
                 let Some(i) = index("index").filter(|&i| i < n) else { return WebReply::error(400, "No such step.") };
@@ -803,7 +885,7 @@ impl App {
         }
     }
 
-    fn web_answer_camera_link_config(&mut self, body: &Value, from: &str) -> WebReply {
+    fn web_answer_camera_link_config(&mut self, peer: &str, body: &Value, from: &str) -> WebReply {
         let link = body["link"].as_str().unwrap_or("");
         if !matches!(link, "usb" | "network") {
             return WebReply::error(400, "Choose usb or network.");
@@ -811,10 +893,6 @@ impl App {
         let ip = body["ip"].as_str().map(str::trim);
         if ip.is_some_and(|ip| ip.len() > 64 || !ip.chars().all(|c| c.is_ascii_alphanumeric() || ".:-_%".contains(c))) {
             return WebReply::error(400, "That is not a network address: type it as the camera shows it, e.g. 192.168.1.50.");
-        }
-        let met = |ip: &str| ip == self.prefs.camera_ip.trim() || self.prefs.cameras.iter().any(|k| k.ip.trim() == ip);
-        if ip.is_some_and(|ip| !ip.is_empty() && !met(ip)) {
-            return WebReply::error(409, "The page can choose an address the editor has met a camera at. Search for the camera, or type a new address in the desktop app.");
         }
         if link != self.prefs.link {
             self.link_ui.connect_checks.clear();
@@ -832,7 +910,7 @@ impl App {
         }
         self.prefs.save();
         self.status = format!("Camera link: {} {from}", if link == "usb" { "USB" } else { "network" });
-        WebReply::json(json!({ "ok": true, "camera": self.web_camera() }))
+        WebReply::json(json!({ "ok": true, "camera": self.web_camera(peer) }))
     }
 
     fn web_answer_files_prefs(&mut self, action: &str, r: &WebRequest, target: usize, discard: bool, body: &Value, from: &str) -> WebReply {
@@ -998,7 +1076,7 @@ impl App {
                 self.status = format!("Record 0x{id:04x} set to {v} {from}");
                 ok()
             }
-            "prefs" => match self.web_set_pref(body["name"].as_str().unwrap_or(""), &body["value"]) {
+            "prefs" => match self.web_set_pref(body["name"].as_str().unwrap_or(""), &body["value"], &r.peer) {
                 Ok(said) => {
                     self.status = format!("{said} {from}");
                     WebReply::json(json!({ "ok": true, "prefs": self.web_prefs() }))
@@ -1010,6 +1088,14 @@ impl App {
                 self.status = format!("{said} {from}");
                 WebReply::json(json!({ "ok": true, "prefs": self.web_prefs() }))
             }
+            "reset_all_prefs" => {
+                let ctx = self.egui_ctx.clone().unwrap_or_default();
+                self.apply_reset_all_prefs(&ctx);
+                self.status = format!("{} {from}", self.status);
+                WebReply::json(json!({ "ok": true, "prefs": self.web_prefs() }))
+            }
+            "add_definition" => self.web_add_definition(r, discard, from),
+            "web_server" => self.web_answer_server_control(body, from),
             "backups" => WebReply::json(self.web_backups()),
             "open_backup" => match Self::listed_backup(Self::list_backups(), body["folder"].as_str(), body["name"].as_str()) {
                 Ok(b) => match Self::parse_src_str(body["src"].as_str()) {
@@ -1113,6 +1199,163 @@ impl App {
                 }
             }
             _ => WebReply::error(404, "The editor has no such request."),
+        }
+    }
+
+    fn web_add_definition(&mut self, r: &WebRequest, replace: bool, from: &str) -> WebReply {
+        let given = percent_decode(&r.file_name);
+        let shown = safe_name(given.rsplit(['/', '\\']).next().unwrap_or("definition.json"));
+        let shown = if shown.is_empty() { "definition.json".to_string() } else { shown };
+        if r.body.is_empty() {
+            return WebReply::error(400, "Choose a camera definition .json file to upload.");
+        }
+        if r.body.len() > camset_editor::schema::MAX_JSON_BYTES {
+            return WebReply::error(413, &format!("{shown} is too large to be a camera definition."));
+        }
+        let Ok(text) = std::str::from_utf8(&r.body) else {
+            return WebReply::error(400, &format!("{shown} was not added: it is not valid UTF-8 text."));
+        };
+        let s = match Schema::from_text(text) {
+            Ok(s) => s,
+            Err(e) => {
+                use camset_editor::schema::{NOT_A_DEFINITION, NOT_JSON};
+                let (plain, reader) = match (e.strip_prefix(NOT_JSON), e.strip_prefix(NOT_A_DEFINITION)) {
+                    (Some(m), _) => ("it is not a readable definition file: it may be damaged, or another kind of file".to_string(), Some(m.trim().trim_start_matches('(').trim_end_matches(')'))),
+                    (_, Some(m)) => ("it is not a camera definition this editor can use: a part every camera definition has is missing or not in the form this editor reads, so it may be damaged, or made for another version of the editor".to_string(), Some(m.trim_start_matches(':').trim())),
+                    _ => (format!("it is not a camera definition this editor can use: {e}"), None),
+                };
+                return WebReply::error(400, &format!("{shown} was not added: {plain}.{}", reader.map(|m| details(self.expert_tech_details(), m)).unwrap_or_default()));
+            }
+        };
+        if !camset_editor::schema::safe_file_part(&s.model) || !camset_editor::schema::safe_file_part(s.firmware()) {
+            return WebReply::error(400, &format!("{shown} was not added: its model or firmware holds characters a file name cannot hold."));
+        }
+        let fname = s.file_name();
+        let dir = self.defs.user_dir.clone();
+        let dest = dir.join(&fname);
+        if dest.exists() && !replace {
+            if std::fs::read_to_string(&dest).is_ok_and(|existing| existing == text) {
+                let msg = format!("{} firmware {} is in your definitions already, as it is in {shown}.", s.model, s.firmware());
+                self.status = msg.clone();
+                return WebReply::json(json!({ "ok": true, "unchanged": true, "message": msg, "n": self.defs.list.len() }));
+            }
+            return WebReply::json(json!({
+                "confirm_replace": true,
+                "model": s.model,
+                "firmware": s.firmware(),
+                "file": fname,
+            }));
+        }
+        if let Err(e) = std::fs::create_dir_all(&dir).and_then(|_| write_atomic(&dest, text.as_bytes())) {
+            let det = details(self.expert_tech_details(), &e);
+            return WebReply::error(500, &format!("{shown} was not added: {}{det}", io_words(&e, true)));
+        }
+        self.reload_definitions();
+        if self.doc.is_some() {
+            self.repick();
+        }
+        let over = if self.defs.shipped(&s.model, s.firmware()).is_some() { " It is used in place of the built-in one." } else { "" };
+        self.status = format!("Added {} firmware {} (yours).{over} {from}", s.model, s.firmware());
+        WebReply::json(json!({
+            "ok": true,
+            "added": format!("{} firmware {}", s.model, s.firmware()),
+            "message": self.page_status(),
+            "n": self.defs.list.len(),
+        }))
+    }
+
+    fn web_answer_server_control(&mut self, body: &Value, from: &str) -> WebReply {
+        let op = body["op"].as_str().unwrap_or("");
+        match op {
+            "config" => {
+                if self.web_cli.as_ref().is_some_and(|c| c.transport_active) {
+                    if let Some(w) = &self.web {
+                        let p = w.bind_addr.port();
+                        self.prefs.web_port = Some(p).filter(|&x| x != DEFAULT_PORT);
+                        self.prefs.web_local_only = !w.everyone;
+                        self.prefs.web_tls = w.tls;
+                        if let WebTlsMode::Custom { cert, key } = &w.tls_mode {
+                            self.prefs.web_tls_custom = true;
+                            self.prefs.web_tls_cert = Some(cert.display().to_string());
+                            self.prefs.web_tls_key = Some(key.display().to_string());
+                        } else {
+                            self.prefs.web_tls_custom = false;
+                        }
+                    }
+                    if let Some(cli) = &mut self.web_cli {
+                        cli.transport_active = false;
+                    }
+                }
+                if let Some(port_v) = body.get("port") {
+                    let Some(port) = port_v.as_u64().and_then(|p| u16::try_from(p).ok()).filter(|&p| p >= 1024) else {
+                        return WebReply::error(400, "Choose a port between 1024 and 65535.");
+                    };
+                    self.prefs.web_port = Some(port).filter(|&p| p != DEFAULT_PORT);
+                }
+                if let Some(local) = body.get("local_only") {
+                    let Some(v) = local.as_bool() else { return WebReply::error(400, "Send true or false for local_only."); };
+                    self.prefs.web_local_only = v;
+                }
+                if let Some(tls) = body.get("tls") {
+                    let Some(v) = tls.as_bool() else { return WebReply::error(400, "Send true or false for tls."); };
+                    self.prefs.web_tls = v;
+                }
+                if let Some(custom) = body.get("tls_custom") {
+                    let Some(v) = custom.as_bool() else { return WebReply::error(400, "Send true or false for tls_custom."); };
+                    if v {
+                        let has_paths = self.prefs.web_tls_cert.as_deref().is_some_and(|s| !s.trim().is_empty())
+                            && self.prefs.web_tls_key.as_deref().is_some_and(|s| !s.trim().is_empty());
+                        if !has_paths {
+                            return WebReply::error(400, "Choose custom PEM certificate and private key paths in the desktop app first.");
+                        }
+                    }
+                    self.prefs.web_tls_custom = v;
+                }
+                self.prefs.save();
+                self.status = format!("Web page settings updated {from}");
+                WebReply::json(json!({ "ok": true, "prefs": self.web_prefs() }))
+            }
+            "restart" => {
+                if let Err(why) = self.prefs_tls_mode() {
+                    return WebReply::error(400, &format!("The web page could not restart: {why}"));
+                }
+                self.pending_web_action = Some((Instant::now() + Duration::from_millis(150), PendingWebAction::Restart));
+                if let Some(ctx) = &self.egui_ctx {
+                    ctx.request_repaint_after(Duration::from_millis(160));
+                }
+                WebReply::json(json!({
+                    "ok": true,
+                    "restarting": true,
+                    "scheme": if self.prefs.web_tls { "https" } else { "http" },
+                    "port": self.prefs.web_port.unwrap_or(DEFAULT_PORT),
+                    "code": self.web.as_ref().map(|w| w.code.clone()),
+                }))
+            }
+            "regenerate_tls" => {
+                self.prefs.web_tls = true;
+                self.prefs.web_tls_custom = false;
+                self.prefs.save();
+                self.pending_web_action = Some((Instant::now() + Duration::from_millis(150), PendingWebAction::RegenerateSelfSigned));
+                if let Some(ctx) = &self.egui_ctx {
+                    ctx.request_repaint_after(Duration::from_millis(160));
+                }
+                WebReply::json(json!({
+                    "ok": true,
+                    "restarting": true,
+                    "scheme": "https",
+                    "port": self.prefs.web_port.unwrap_or(DEFAULT_PORT),
+                    "code": self.web.as_ref().map(|w| w.code.clone()),
+                }))
+            }
+            "new_code" => {
+                let fresh = new_code();
+                self.pending_web_action = Some((Instant::now() + Duration::from_millis(150), PendingWebAction::RotateCode(fresh.clone())));
+                if let Some(ctx) = &self.egui_ctx {
+                    ctx.request_repaint_after(Duration::from_millis(160));
+                }
+                WebReply::json(json!({ "ok": true, "new_code": fresh }))
+            }
+            _ => WebReply::error(400, "Unknown web_server operation."),
         }
     }
 
