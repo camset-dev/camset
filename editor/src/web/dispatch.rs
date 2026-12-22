@@ -819,22 +819,26 @@ impl App {
         if read {
             self.link_ui.before_write = None;
             self.review_src = src;
-            self.web_write = Some(WebWrite::Reading);
-            self.run_job(JobKind::BeforeWrite, None, None, None);
-            if self.link_ui.camera_job.is_none() {
+            if self.expert_skip_pre_write_read() {
                 self.web_write = None;
-                let msg = self.link_ui.camera_report.as_ref().or(self.link_ui.last_camera_report.as_ref())
-                    .map_or_else(|| self.page_status(), |r| r.lines.first().map_or(r.title.clone(), |l| l.0.clone()));
-                return WebReply::error(409, &msg);
+            } else {
+                self.web_write = Some(WebWrite::Reading);
+                self.run_job(JobKind::BeforeWrite, None, None, None);
+                if self.link_ui.camera_job.is_none() {
+                    self.web_write = None;
+                    let msg = self.link_ui.camera_report.as_ref().or(self.link_ui.last_camera_report.as_ref())
+                        .map_or_else(|| self.page_status(), |r| r.lines.first().map_or(r.title.clone(), |l| l.0.clone()));
+                    return WebReply::error(409, &msg);
+                }
+                return WebReply::json(json!({ "reading": true, "src": Self::web_src(src) }));
             }
-            return WebReply::json(json!({ "reading": true, "src": Self::web_src(src) }));
         }
         if let Some(WebWrite::Failed(why)) = &self.web_write {
             let why = why.clone();
             self.web_write = None;
             return WebReply::error(409, &why);
         }
-        if self.fresh_before_write().is_none() || src != self.review_src {
+        if (!self.expert_skip_pre_write_read() && self.fresh_before_write().is_none()) || src != self.review_src {
             return WebReply::error(409, "Press Write again: it reads the camera first, so the window can list what this write changes on the camera now.");
         }
         let rev = self.revision_for(src).map(|r| format!("{r:016x}")).unwrap_or_default();
@@ -851,7 +855,7 @@ impl App {
             let words = json!({ "issues": (flagged > 0).then(|| Self::issues_words(flagged)), "todo": ISSUES_TODO, "all_clear": app.all_clear(),
                 "camera_only": (theirs > 0).then(|| camera_only_words(theirs)) });
             let summary: Vec<Value> = app.send_summary().into_iter().map(|(t, warn)| json!([t, warn])).collect();
-            let leave_on = format!("{}.", check_words(&app.job_timing()));
+            let leave_on = app.leave_on_words();
             (issues, words, summary, app.link_warnings(), leave_on)
         });
         WebReply::json(json!({ "src": Self::web_src(src), "summary": summary, "warnings": warnings, "issues": issues, "words": words, "rev": rev, "leave_on": leave_on }))
@@ -874,12 +878,16 @@ impl App {
             return WebReply::error(409, "Nothing written: the Write window was opened for the other file. Open Write again to check what will be written.");
         }
         let target = self.current_write_target();
-        let Some(before) = self.link_ui.before_write.take().filter(|b| b.came.elapsed() <= BEFORE_WRITE_FRESH && b.target == target) else {
+        let before_path = if let Some(before) = self.link_ui.before_write.take().filter(|b| b.came.elapsed() <= BEFORE_WRITE_FRESH && b.target == target) {
+            Some(before.path)
+        } else if self.expert_skip_pre_write_read() {
+            None
+        } else {
             self.web_write = None;
             return WebReply::error(409, "Nothing written: the camera was read more than five minutes ago. Press Write again: it reads the camera first and lists what it holds now.");
         };
         self.web_write = None;
-        match self.send_with_for(src, Some(before.path)) {
+        match self.send_with_for(src, before_path) {
             Ok(()) => WebReply::json(json!({ "ok": true })),
             Err(why) => WebReply::error(409, &why),
         }

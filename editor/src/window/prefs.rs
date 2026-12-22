@@ -172,6 +172,12 @@ pub(crate) struct Prefs {
     /// Expert feature: skip the Camera link popup after reads/writes/failures and surface status in the bottom bar instead.
     #[serde(default)]
     pub(crate) expert_quiet_link: bool,
+    /// Expert feature: skip downloading the camera's current settings before opening/confirming Write to camera.
+    #[serde(default)]
+    pub(crate) expert_skip_pre_write_read: bool,
+    /// Expert feature: skip waiting for restart and reading the camera back after an upload completes.
+    #[serde(default)]
+    pub(crate) expert_skip_post_write_verify: bool,
     /// Expert feature: how a camera file's menus start when opened (`""`/`"remember"`, `"expanded"`, or `"collapsed"`).
     #[serde(default)]
     pub(crate) expert_menu_open: String,
@@ -263,6 +269,8 @@ impl Default for Prefs {
             expert_tech_details: true,
             expert_unlock_edits: true,
             expert_quiet_link: false,
+            expert_skip_pre_write_read: false,
+            expert_skip_post_write_verify: false,
             expert_menu_open: String::new(),
             expert_camera_menu_open: Default::default(),
             link: String::new(),
@@ -811,6 +819,8 @@ pub(crate) mod prefs_tests {
             expert_tech_details: true,
             expert_unlock_edits: true,
             expert_quiet_link: false,
+            expert_skip_pre_write_read: false,
+            expert_skip_post_write_verify: false,
             expert_menu_open: String::new(),
             expert_camera_menu_open: Default::default(),
             allow_unobserved: true,
@@ -992,6 +1002,25 @@ pub(crate) mod prefs_tests {
     }
 
     #[test]
+    fn expert_fast_write_prefs_opt_in_and_gated_by_expert_mode() {
+        let mut p = Prefs::default();
+        assert!(!p.expert_skip_pre_write_read && !p.expert_skip_post_write_verify);
+        let empty: Prefs = serde_json::from_str("{}").unwrap();
+        assert!(!empty.expert_skip_pre_write_read && !empty.expert_skip_post_write_verify);
+
+        p.expert = false;
+        p.expert_skip_pre_write_read = true;
+        p.expert_skip_post_write_verify = true;
+        let round: Prefs = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+        assert!(round.expert_skip_pre_write_read && round.expert_skip_post_write_verify);
+
+        let mut app = App::new(vec![], round);
+        assert!(!app.expert_skip_pre_write_read() && !app.expert_skip_post_write_verify(), "requires master Expert mode on");
+        app.prefs.expert = true;
+        assert!(app.expert_skip_pre_write_read() && app.expert_skip_post_write_verify());
+    }
+
+    #[test]
     fn detail_width_defaults_to_none_and_round_trips() {
         let p = Prefs::default();
         assert_eq!(p.detail_width, None);
@@ -1046,6 +1075,8 @@ pub(crate) mod prefs_tests {
             expert_tech_details: false,
             expert_unlock_edits: false,
             expert_quiet_link: true,
+            expert_skip_pre_write_read: true,
+            expert_skip_post_write_verify: true,
             expert_menu_open: "expanded".into(),
             expert_camera_menu_open: [("ser:TEST0001".into(), "collapsed".into())].into_iter().collect(),
             reopen_last: true,
@@ -1098,7 +1129,7 @@ pub(crate) mod prefs_tests {
         assert!(p.folded.restore("cam_fw1").is_empty());
         assert!(!p.all_memory_cols);
         assert_eq!((p.window, p.window_pos, p.detail_width), (None, None, None));
-        assert!(!p.expert && p.expert_mode_copies && p.expert_all_memories && p.expert_hidden_settings && p.expert_record_pages && p.expert_tech_details && p.expert_unlock_edits && !p.expert_quiet_link);
+        assert!(!p.expert && p.expert_mode_copies && p.expert_all_memories && p.expert_hidden_settings && p.expert_record_pages && p.expert_tech_details && p.expert_unlock_edits && !p.expert_quiet_link && !p.expert_skip_pre_write_read && !p.expert_skip_post_write_verify);
         assert!(p.expert_menu_open.is_empty() && p.expert_camera_menu_open.is_empty() && p.folded_known.is_empty());
 
         // Preserved non-display preferences

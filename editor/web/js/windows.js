@@ -550,7 +550,9 @@ function settingsEditing() {
         el("div", { class: "small strong weak set-row" }, "Editing overrides (use with care)"),
         prefBox("expert_unlock_edits", "Unlock view-only, unproved, and protected settings for editing", { disabled: off }),
         prefBox("allow_unobserved", "Offer values not checked on the camera yet (the camera may refuse a file holding one)", { disabled: off }),
-        prefBox("allow_raw_edits", "Allow changing the stored number of the settings without a name yet", { disabled: off }))),
+        prefBox("allow_raw_edits", "Allow changing the stored number of the settings without a name yet", { disabled: off }),
+        prefBox("expert_skip_pre_write_read", "Skip pre-write camera read and change check (opens instant confirmation; no automatic backup)", { disabled: off }),
+        prefBox("expert_skip_post_write_verify", "Skip post-write read-back verification after the camera restarts", { disabled: off }))),
     el("div", { class: "small weak" }, "All switches update the editor immediately and stay saved on the host computer."),
   ];
 }

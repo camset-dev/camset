@@ -319,6 +319,12 @@ impl App {
     /// Expert feature: suppress automatic Camera link popups and surface status in the bottom bar pill instead.
     pub(crate) fn expert_quiet_link(&self) -> bool { self.prefs.expert && self.prefs.expert_quiet_link }
 
+    /// Expert feature: skip downloading the camera's current settings before opening/confirming Write to camera.
+    pub(crate) fn expert_skip_pre_write_read(&self) -> bool { self.prefs.expert && self.prefs.expert_skip_pre_write_read }
+
+    /// Expert feature: skip waiting for restart and reading the camera back after an upload completes.
+    pub(crate) fn expert_skip_post_write_verify(&self) -> bool { self.prefs.expert && self.prefs.expert_skip_post_write_verify }
+
     /// Sync runtime flags and active pages/columns after toggling Expert mode or any individual Expert setting.
     pub(crate) fn sync_expert_state(&mut self) {
         if !self.prefs.expert {
@@ -747,6 +753,8 @@ impl App {
                                                 self.prefs.expert_tech_details = false;
                                                 self.prefs.expert_unlock_edits = false;
                                                 self.prefs.expert_quiet_link = false;
+                                                self.prefs.expert_skip_pre_write_read = false;
+                                                self.prefs.expert_skip_post_write_verify = false;
                                                 self.prefs.show_record_ids = false;
                                                 self.prefs.show_proof = false;
                                                 self.prefs.allow_unobserved = false;
@@ -770,6 +778,8 @@ impl App {
                                                 self.prefs.expert_tech_details = true;
                                                 self.prefs.expert_unlock_edits = true;
                                                 self.prefs.expert_quiet_link = false;
+                                                self.prefs.expert_skip_pre_write_read = false;
+                                                self.prefs.expert_skip_post_write_verify = false;
                                                 self.prefs.show_record_ids = false;
                                                 self.prefs.show_proof = false;
                                                 self.prefs.allow_unobserved = false;
@@ -917,6 +927,20 @@ impl App {
                                             }
                                             if ui.checkbox(&mut self.prefs.allow_raw_edits, "Allow changing the stored number of the settings without a name yet").changed() {
                                                 self.allow_raw_edits = self.prefs.expert && self.prefs.allow_raw_edits;
+                                                changed = true;
+                                            }
+                                            if ui.checkbox(&mut self.prefs.expert_skip_pre_write_read, "Skip pre-write camera read and change check (opens instant confirmation; no automatic backup)")
+                                                .on_hover_text("Opens the Write to camera confirmation immediately without downloading the camera's current settings first (~10 s faster). Local file checks and flagged-value warnings still run, but no pre-write backup is saved for Put the camera back and live firmware/NTSC-PAL differences are not checked before uploading.")
+                                                .changed()
+                                            {
+                                                self.sync_expert_state();
+                                                changed = true;
+                                            }
+                                            if ui.checkbox(&mut self.prefs.expert_skip_post_write_verify, "Skip post-write read-back verification after the camera restarts")
+                                                .on_hover_text("Finishes as soon as the camera accepts the upload instead of waiting for the camera to restart and reading its settings back to verify every record.")
+                                                .changed()
+                                            {
+                                                self.sync_expert_state();
                                                 changed = true;
                                             }
                                         });

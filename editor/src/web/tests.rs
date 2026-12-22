@@ -3275,6 +3275,47 @@ mod safety_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn web_instant_send_with_expert_fast_write_toggles() {
+        let dir = std::env::temp_dir().join(format!("camset_web_fast_write_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("CAMSET01.DAT");
+        let stand_in = dir.join("probe_stub");
+        std::fs::write(&file, camera_file()).unwrap();
+        std::fs::write(&stand_in, "").unwrap();
+
+        let mut app = App::new(vec![], Prefs::default());
+        app.open(file);
+        app.prefs.link = "usb".into();
+        app.prefs.probe_path = Some(stand_in.display().to_string());
+        app.prefs.expert = true;
+        app.prefs.expert_skip_pre_write_read = true;
+        app.prefs.expert_skip_post_write_verify = true;
+        app.sync_expert_state();
+
+        let (s, v) = changeable(&app);
+        app.apply(vec![Action::Set(0, s.slot(), v)]);
+
+        // send_check with read: true returns the immediate review JSON without starting BeforeWrite
+        let j = json_of(&request(&mut app, "send_check", json!({ "read": true, "src": "a" }), None));
+        assert!(j.get("reading").is_none(), "expected immediate review payload: {j}");
+        assert!(app.link_ui.camera_job.is_none());
+        assert!(j["summary"].as_array().unwrap().iter().any(|l| l[0].as_str().unwrap().contains("Pre-write camera read is turned off")), "{j}");
+        assert!(j["leave_on"].as_str().unwrap().contains("read-back verification is turned off"), "{j}");
+
+        // Follow-up send_check (e.g. after Revert all flagged) succeeds without before_write
+        let rev = j["rev"].as_str().unwrap().to_string();
+        let again = json_of(&request(&mut app, "send_check", json!({ "src": "a" }), None));
+        assert_eq!(again["rev"].as_str(), Some(rev.as_str()));
+
+        // send launches JobKind::Send with skip_pre_read and skip_verify set and no backup
+        assert_eq!(request(&mut app, "send", json!({ "rev": rev, "src": "a" }), None).status, 200);
+        let job = app.link_ui.camera_job.as_ref().unwrap();
+        assert_eq!((job.kind, job.skip_pre_read, job.skip_verify, job.backup.is_none()), (JobKind::Send, true, true, true));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Wave 1 Item 4: changing connection/address/camera or forgetting invalidates `before_write`, and `"send"` rejects
     /// writing a file source different from what `"send_check"` reviewed.
     #[test]
@@ -4023,6 +4064,9 @@ fn quiet_link_web_pref_and_open_last_report() {
     assert_eq!(answer(&mut app, "prefs", json!({ "name": "expert_quiet_link", "value": "yes" })).status, 400);
     assert_eq!(answer(&mut app, "prefs", json!({ "name": "expert_quiet_link", "value": true })).status, 200);
     assert!(app.expert_quiet_link());
+    assert_eq!(answer(&mut app, "prefs", json!({ "name": "expert_skip_pre_write_read", "value": true })).status, 200);
+    assert_eq!(answer(&mut app, "prefs", json!({ "name": "expert_skip_post_write_verify", "value": true })).status, 200);
+    assert!(app.expert_skip_pre_write_read() && app.expert_skip_post_write_verify());
 
     app.status = "Camera: nothing read (see the Camera link window)".into();
     app.link_ui.link_state = LinkState::Down { why: "not reached".into() };

@@ -63,6 +63,7 @@ impl App {
         let done = job.result.lock().ok().and_then(|mut r| r.take());
         let Some(JobDone { res, wrote, took, ftp_bytes, ftp_servers }) = done else { return };
         let (kind, elapsed, agreed, as_b) = (job.kind, job.started.elapsed().as_secs(), job.agreed, job.as_b);
+        let (skip_pre_read, skip_verify) = (job.skip_pre_read, job.skip_verify);
         let backup = job.backup.clone();
         let job_target = job.target.clone();
         self.link_ui.camera_job = None;
@@ -215,29 +216,65 @@ impl App {
             }
             (JobKind::Send, Ok((p, text))) => {
                 let (model, link) = probe_camera(&text);
-                if let Some(b) = backup.filter(|b| b.is_file()) { self.link_ui.camera_backup = Some((local_stamp(), b)); }
-                self.status = format!("Wrote {} to the camera; it is restarting. Reading it back…", p.file_name().unwrap_or_default().to_string_lossy());
+                self.link_ui.last_send_skipped_pre_read = skip_pre_read;
+                if skip_pre_read {
+                    self.link_ui.camera_backup = None;
+                } else if let Some(b) = backup.filter(|b| b.is_file()) {
+                    self.link_ui.camera_backup = Some((local_stamp(), b));
+                }
+                let allow_put_back = !skip_pre_read;
                 let who = self.report_camera(&name, model.as_deref()).unwrap_or_else(|| "model not named".into());
-                // the check: the camera's restart, then the usual read
-                let t = self.job_timing();
-                let lines = vec![
-                    (format!("The camera ({who}, over {}) accepted {} and is restarting.", link.unwrap_or_else(|| "unknown link".into()), p.file_name().unwrap_or_default().to_string_lossy()), false),
-                    (format!("It is usually back in about {}; the editor then reads its settings back and compares them with what was written, about {} from now.", duration_words(t.restart_s), duration_words(t.restart_s + t.read_s)), false),
-                    ("The camera's settings from just before are kept: ↩ Put the camera back writes them again.".into(), false),
-                ];
-                self.set_camera_report(CameraReport { title: "✔ Written, now checking".into(), ok: true, lines, probe: text, retry: None, offer_usb: false, put_back: true });
+                let link_str = link.unwrap_or_else(|| "unknown link".into());
+                let file_name = p.file_name().unwrap_or_default().to_string_lossy().to_string();
                 self.link_ui.link_state = LinkState::Up { at: now.clone() };
-                self.start_job(JobKind::Verify, None);
+                if skip_verify {
+                    let mut lines = vec![
+                        (format!("The camera ({who}, over {link_str}) accepted {file_name} and is restarting."), false),
+                        ("Post-write read-back verification is turned off (Expert mode), so the editor did not wait for the restart or read the settings back. Leave the camera on until it finishes restarting.".into(), false),
+                    ];
+                    if allow_put_back {
+                        lines.push(("The camera's settings from just before are kept: ↩ Put the camera back writes them again.".into(), false));
+                    }
+                    if let Some((_, sent)) = self.link_ui.sent.as_ref().map(|(sp, s)| (sp.clone(), s.clone())) {
+                        lines.extend(self.with_active_src(self.link_ui.sent_src, |app| app.confirmed_write(&p, sent, link_str, &now, name, serial)));
+                        self.remember_session();
+                    }
+                    self.status = "Camera accepted the file and is restarting (post-write verification skipped)".into();
+                    self.set_camera_report(CameraReport { title: "✔ Upload accepted (read-back skipped)".into(), ok: true, lines, probe: text, retry: None, offer_usb: false, put_back: allow_put_back });
+                } else {
+                    self.status = format!("Wrote {file_name} to the camera; it is restarting. Reading it back…");
+                    // the check: the camera's restart, then the usual read
+                    let t = self.job_timing();
+                    let mut lines = vec![
+                        (format!("The camera ({who}, over {link_str}) accepted {file_name} and is restarting."), false),
+                        (format!("It is usually back in about {}; the editor then reads its settings back and compares them with what was written, about {} from now.", duration_words(t.restart_s), duration_words(t.restart_s + t.read_s)), false),
+                    ];
+                    if allow_put_back {
+                        lines.push(("The camera's settings from just before are kept: ↩ Put the camera back writes them again.".into(), false));
+                    }
+                    self.set_camera_report(CameraReport { title: "✔ Written, now checking".into(), ok: true, lines, probe: text, retry: None, offer_usb: false, put_back: allow_put_back });
+                    self.start_job(JobKind::Verify, None);
+                }
             }
             (JobKind::Send, Err(text)) if wrote == Some(Wrote::Unconfirmed) => {
-                // the camera may have taken the file: keep the copy from just before, offer it back, and read the camera
+                // the camera may have taken the file: keep the copy from just before (unless skipped), offer it back, and check (unless skipped)
                 let (model, link) = probe_camera(&text);
-                if let Some(b) = backup.filter(|b| b.is_file()) { self.link_ui.camera_backup = Some((local_stamp(), b)); }
+                self.link_ui.last_send_skipped_pre_read = skip_pre_read;
+                if skip_pre_read {
+                    self.link_ui.camera_backup = None;
+                } else if let Some(b) = backup.filter(|b| b.is_file()) {
+                    self.link_ui.camera_backup = Some((local_stamp(), b));
+                }
+                let allow_put_back = !skip_pre_read;
                 let file = self.link_ui.sent.as_ref().map(|(p, _)| p.file_name().unwrap_or_default().to_string_lossy().to_string()).unwrap_or_else(|| "the file".into());
                 let who = self.report_camera(&name, model.as_deref()).unwrap_or_else(|| "model not named".into());
                 let mut lines = vec![
                     (format!("The camera ({who}, over {}) did not confirm that it took {file}. It may have been written, and the camera may be restarting.", link.unwrap_or_else(|| "unknown link".into())), true),
-                    (format!("The editor reads the camera's settings back when a restarted camera is usually back, in about {}, and compares them with what was sent: wait for that check before you write again.", duration_words(self.link_timing().restart_s)), false),
+                    (if skip_verify {
+                        "Post-write read-back verification is turned off (Expert mode). Once the camera finishes restarting, press Try again (or Read) to check what it holds.".to_string()
+                    } else {
+                        format!("The editor reads the camera's settings back when a restarted camera is usually back, in about {}, and compares them with what was sent: wait for that check before you write again.", duration_words(self.link_timing().restart_s))
+                    }, false),
                 ];
                 if self.link_ui.camera_backup.is_some() {
                     lines.push(("The camera's settings from just before are kept: ↩ Put the camera back writes them again.".into(), false));
@@ -246,9 +283,14 @@ impl App {
                 if let Some(secs) = helper_timeout(&text) {
                     lines.insert(0, (format!("The camera helper did not answer within {secs} s, so the editor stopped it: the camera may have lost its link."), true));
                 }
-                self.status = "Camera: the file may have been written; checking what the camera holds…".into();
-                self.set_camera_report(CameraReport { title: "⚠ The file may have been written".into(), ok: false, lines, probe: text, retry: None, offer_usb: false, put_back: true });
-                self.start_job(JobKind::Verify, None);
+                if skip_verify {
+                    self.status = "Camera: the file may have been written (read-back skipped)".into();
+                    self.set_camera_report(CameraReport { title: "⚠ The file may have been written".into(), ok: false, lines, probe: text, retry: Some((JobKind::Verify, None)), offer_usb: false, put_back: allow_put_back });
+                } else {
+                    self.status = "Camera: the file may have been written; checking what the camera holds…".into();
+                    self.set_camera_report(CameraReport { title: "⚠ The file may have been written".into(), ok: false, lines, probe: text, retry: None, offer_usb: false, put_back: allow_put_back });
+                    self.start_job(JobKind::Verify, None);
+                }
             }
             (JobKind::Send, Err(text)) => {
                 self.status = "Camera: nothing written (see the Camera link window)".into();
@@ -330,7 +372,7 @@ impl App {
                     self.remember_session();
                 }
                 self.status = if ok { "Camera confirmed: it holds the file that was written".into() } else { "Camera read back with differences (see the Camera link window)".into() };
-                self.set_camera_report(CameraReport { title: if ok { "✔ Camera confirmed".into() } else { "⚠ Camera differs from what was written".into() }, ok, lines, probe: text, retry: None, offer_usb: false, put_back: true });
+                self.set_camera_report(CameraReport { title: if ok { "✔ Camera confirmed".into() } else { "⚠ Camera differs from what was written".into() }, ok, lines, probe: text, retry: None, offer_usb: false, put_back: !self.link_ui.last_send_skipped_pre_read });
             }
             (JobKind::Verify, Err(text)) => {
                 self.status = "Camera: no answer after the write (see the Camera link window)".into();
@@ -347,7 +389,7 @@ impl App {
                 let said = format!("The file was sent, but the camera could not be reached for {} afterwards. If the written file {what}, the camera restarted with the link off: check it on the camera, then read the camera again.", duration_words(self.link_timing().timeout_s));
                 self.set_camera_report(CameraReport { title: "⚠ Written, but the camera did not answer afterwards".into(), ok: false,
                     lines: failure_lines_with(&text, network, vec![(said, true)], self.read_failed_hint(network).as_deref()), probe: text,
-                    retry: Some((JobKind::Verify, None)), offer_usb: network, put_back: true });
+                    retry: Some((JobKind::Verify, None)), offer_usb: network, put_back: !self.link_ui.last_send_skipped_pre_read });
             }
             (JobKind::ReadFtp, Ok((_, text))) => {
                 self.link_ui.link_state = LinkState::Up { at: now.clone() };
@@ -649,7 +691,7 @@ impl App {
         let same = Self::same_records(&d.edited, sent);
         let had = d.changes().len();
         let fits = back.sections.len() == d.edited.sections.len() && back.model() == d.edited.model() && back.layout_signature() == d.signature;
-        let undo = "↩ Put the camera back undoes the write.";
+        let undo = if self.link_ui.last_send_skipped_pre_read { "" } else { " ↩ Put the camera back undoes the write." };
         if let Source::Camera { camera_name: prev_name, serial: prev_serial, .. } = &d.source {
             if fits {
                 if camera_name.is_empty() { camera_name = prev_name.clone(); }
@@ -682,14 +724,14 @@ impl App {
                 (1, _) => format!("{who} now starts from what the camera holds. 1 edit on screen differs from it: it is not on the camera."),
                 (n, _) => format!("{who} now starts from what the camera holds. {n} edits on screen differ from it: they are not on the camera."),
             };
-            return vec![(format!("{line} {undo}"), false)];
+            return vec![(format!("{line}{undo}"), false)];
             }
         }
         if same && had > 0 {
             let name = d.path.file_name().unwrap_or_default().to_string_lossy().to_string();
             self.link_ui.on_camera = Some((src, d.opened, d.rev, sent_path.clone()));
             let edits = if had == 1 { "Your edit is".to_string() } else { format!("Your {had} edits are") };
-            return vec![(format!("{edits} on the camera now, but not saved to {name}: Save As… keeps them in a file. {undo}"), false)];
+            return vec![(format!("{edits} on the camera now, but not saved to {name}: Save As… keeps them in a file.{undo}"), false)];
         }
         Vec::new()
     }

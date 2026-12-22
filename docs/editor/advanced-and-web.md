@@ -4,13 +4,13 @@ Use **Expert mode** for low-level overrides and mapping diagnostics, or enable t
 
 ## Expert mode
 
-Enable **Expert mode** in **Settings > Editing & Compare** for mapping work, diagnostics, or low-level inspection. Use **All off** or **Defaults** to configure the 11 granular toggles across three groups:
+Enable **Expert mode** in **Settings > Editing & Compare** for mapping work, diagnostics, or low-level inspection. Use **All off** or **Defaults** to configure the 13 granular toggles across three groups:
 
 | Group | Options |
 | --- | --- |
 | **Layout & data** | **Separate shooting-mode copies** (show and edit each mode's copy independently) · **Show every memory set in Editing and Compare** · **Show internal, derived, and split settings** · **Show Unmapped records and Record map pages** · **Menu state when opening a file** (`Remember last state`, `Always expanded`, or `Always collapsed`, with per-camera overrides for previously connected bodies) |
 | **Mapping & diagnostics** | **Show mapping notes, record addresses, Open with…, and diagnostic logs** · **Show each setting's record number beside its name** · **Show whether each setting was proved on the camera** · **Skip camera connection popups (show live status in the bottom bar instead)** |
-| **Editing overrides** *(use with care)* | **Unlock view-only, unproved, and protected settings for editing** · **Offer values not checked on the camera yet** · **Allow changing the stored number of the settings without a name yet** |
+| **Editing overrides** *(use with care)* | **Unlock view-only, unproved, and protected settings for editing** · **Offer values not checked on the camera yet** · **Allow changing the stored number of the settings without a name yet** · **Skip pre-write camera read and change check** (opens instant confirmation; no automatic backup) · **Skip post-write read-back verification after the camera restarts** |
 
 Outside Expert mode, you can toggle **Show raw values (number stored beside each value's name)** directly in **Settings > Appearance**, in the **View ⏷** menu, or in the Compare toolbar. Use **View ⏷** on the top bar for one-shot **Expand all in view**, **Collapse all in view**, **Expand entire file (all tabs)**, **Collapse entire file (all tabs)**, **Layout** switching, **Show raw values**, and **Expert mode**.
 

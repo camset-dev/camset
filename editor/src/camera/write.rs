@@ -11,6 +11,11 @@ pub(crate) enum Review {
     Send,
 }
 
+enum PendingAction {
+    Send(Option<PathBuf>),
+    Save(PathBuf),
+}
+
 /// Why a file the sample was made into is not written (`send_blocked`): it came from the sample however it was opened,
 /// as its header says.
 pub(crate) const SAMPLE_NOT_WRITTEN: &str = "This file is the editor's sample, or a file saved from it: no camera wrote it as it is (its personal text was taken out), so it is never written to a camera. Read your camera, or open a settings file your camera saved, and make your edits there.";
@@ -401,10 +406,14 @@ impl App {
             return;
         }
         self.review_src = src;
+        self.link_ui.before_write = None;
         let (issues, rev) = self.with_active_src(src, |app| (app.write_issues(), app.revision()));
         self.review_rev = rev;
         self.pending = Some((Review::Send, issues));
-        self.link_ui.before_write = None;
+        if self.expert_skip_pre_write_read() {
+            self.status = "Review what will be written, then press Write to camera (pre-write camera read skipped).".into();
+            return;
+        }
         self.run_job(JobKind::BeforeWrite, None, None, None);
         if self.link_ui.camera_job.is_none() {
             // the link could not start (no camera link program, no address): its report says why
@@ -420,6 +429,7 @@ impl App {
         let src = self.review_src;
         match self.link_ui.before_write.take() {
             Some(b) if b.came.elapsed() <= BEFORE_WRITE_FRESH => { let _ = self.send_with_for(src, Some(b.path)); }
+            None if self.expert_skip_pre_write_read() => { let _ = self.send_with_for(src, None); }
             _ => {
                 self.send_to_camera_for(src);
                 if self.pending.is_some() {
@@ -527,32 +537,53 @@ impl App {
         if self.pending.is_none() { return; }
         let src = self.review_src;
         match self.with_active_src(src, |app| app.pending_window_inner(ctx)) {
-            Some((true, before_path)) => {
-                let _ = self.send_with_for(src, Some(before_path));
+            Some(PendingAction::Send(before_path)) => {
+                let _ = self.send_with_for(src, before_path);
             }
-            Some((false, save_path)) => {
+            Some(PendingAction::Save(save_path)) => {
                 self.save_to_for(src, save_path);
             }
             None => {}
         }
     }
 
-    fn pending_window_inner(&mut self, ctx: &egui::Context) -> Option<(bool, PathBuf)> {
+    fn write_safety_suffix(&self, sending: bool) -> &'static str {
+        if !sending { return ""; }
+        match (self.expert_skip_pre_write_read(), self.expert_skip_post_write_verify()) {
+            (false, false) => " The editor reads the camera first and reads it back afterwards; ↩ Put the camera back undoes the write.",
+            (true, false) => " The pre-write camera read is turned off, so no fresh backup is kept for ↩ Put the camera back; the editor still reads the camera back afterwards.",
+            (false, true) => " The editor reads the camera first and keeps a backup for ↩ Put the camera back; post-write read-back verification is turned off.",
+            (true, true) => " Both the pre-write camera read and post-write read-back verification are turned off; no fresh backup is kept for ↩ Put the camera back.",
+        }
+    }
+
+    /// Plain-words guidance on leaving the camera powered on after confirming a write (shared by desktop and web).
+    pub(crate) fn leave_on_words(&self) -> String {
+        if self.expert_skip_post_write_verify() {
+            "Leave the camera on until it finishes restarting (post-write read-back verification is turned off in Expert mode).".to_string()
+        } else {
+            format!("{}.", check_words(&self.job_timing()))
+        }
+    }
+
+    fn pending_window_inner(&mut self, ctx: &egui::Context) -> Option<PendingAction> {
         let (what, issues) = self.pending.clone()?;
         let sending = what == Review::Send;
+        let skip_pre = self.expert_skip_pre_write_read();
         let mut actions = Vec::new();
         let mut go = false;
         let mut cancel = false;
         let unchecked = self.doc.as_ref().filter(|d| d.unchecked_ok).map(|d| d.edited.firmware());
-        // a write reads the camera first; Write to camera waits for that read
+        // a write reads the camera first unless skipped in Expert mode; Write to camera waits for that read
         let reading = sending && self.link_ui.camera_job.as_ref().is_some_and(|j| j.kind == JobKind::BeforeWrite);
-        let wait = (sending && self.link_ui.before_write.is_none()).then_some("The camera is read first, so the window can list what the write changes");
+        let wait = (sending && !skip_pre && self.link_ui.before_write.is_none()).then_some("The camera is read first, so the window can list what the write changes");
         let title = match (sending, self.undo_src) {
             (true, Src::B) => "Write file B to camera",
             (true, _) => "Write to camera",
             (false, Src::B) => "Before saving file B",
             (false, _) => "Before saving",
         };
+        let safety_suffix = self.write_safety_suffix(sending);
         egui::Window::new(title).collapsible(false).resizable(true).default_width(640.0).show(ctx, |ui| {
             // the sample, or a file made from it, about to be saved: never for a camera
             if !sending && self.is_sample_doc() {
@@ -560,8 +591,7 @@ impl App {
                 ui.add_space(4.0);
             }
             if let Some(fw) = &unchecked {
-                ui.label(RichText::new(format!("This file is from firmware {fw}, which the camera definition was not checked on: the camera may refuse the file or change values.{}",
-                    if sending { " The editor reads the camera first and reads it back afterwards; ↩ Put the camera back undoes the write." } else { "" }))
+                ui.label(RichText::new(format!("This file is from firmware {fw}, which the camera definition was not checked on: the camera may refuse the file or change values.{safety_suffix}"))
                     .color(tone::caution(ui.visuals())));
                 ui.add_space(4.0);
             }
@@ -573,9 +603,8 @@ impl App {
                 } else {
                     "an unverified draft definition: its settings".to_string()
                 };
-                ui.label(RichText::new(format!("This file uses {} firmware {} under {kind_words} have not been proved on a camera yet, so the camera may refuse the file or change values.{}",
-                    self.schema.model, self.schema.firmwares(),
-                    if sending { " The editor reads the camera first and reads it back afterwards; ↩ Put the camera back undoes the write." } else { "" }))
+                ui.label(RichText::new(format!("This file uses {} firmware {} under {kind_words} have not been proved on a camera yet, so the camera may refuse the file or change values.{safety_suffix}",
+                    self.schema.model, self.schema.firmwares()))
                     .color(tone::caution(ui.visuals())));
                 ui.add_space(4.0);
             }
@@ -688,7 +717,7 @@ impl App {
                 let in_place = std::mem::take(&mut self.review_in_place);
                 if in_place {
                     if let Some(p) = self.doc.as_ref().map(|d| d.path.clone()) {
-                        return Some((false, p));
+                        return Some(PendingAction::Save(p));
                     }
                 } else {
                     self.save_file_dialog(ctx);
@@ -697,7 +726,9 @@ impl App {
                 // another file was opened, or this one edited, while the window was open (from the page, say)
                 self.status = "Nothing written: the file changed while the Write window was open. Press Write again to check what will be written.".into();
             } else if let Some(b) = self.link_ui.before_write.take().filter(|b| b.came.elapsed() <= BEFORE_WRITE_FRESH && b.target == self.current_write_target()) {
-                return Some((true, b.path));
+                return Some(PendingAction::Send(Some(b.path)));
+            } else if skip_pre {
+                return Some(PendingAction::Send(None));
             } else {
                 let issues = self.write_issues();
                 self.review_rev = self.revision();
@@ -724,7 +755,7 @@ impl App {
             ui.add_space(2.0);
             ui.label(format!("An edited file has once made a camera restart over and over. Before you write, save the camera's own copy to its card{save}, so you can load it back on the camera."));
             ui.add_space(2.0);
-            ui.label(format!("{}.", check_words(&self.job_timing())));
+            ui.label(self.leave_on_words());
         });
     }
 
@@ -746,11 +777,20 @@ impl App {
     pub(crate) fn send_summary(&self) -> Vec<(String, bool)> {
         let mut out: Vec<(String, bool)> = self.override_line().map(|l| (l, true)).into_iter().collect();
         let Some(doc) = &self.doc else { return out };
+        let skip_pre = self.expert_skip_pre_write_read();
+        if skip_pre {
+            out.push(("Pre-write camera read is turned off (Expert mode): no fresh backup will be kept for ↩ Put the camera back, and live firmware or NTSC/PAL differences are not checked before uploading.".into(), true));
+        }
         let (cam, when) = match (self.fresh_before_write(), &self.link_ui.last_camera) {
             (Some(b), _) => (&b.cam, None),
             (None, Some((at, cam))) => (cam, Some(when_words(at))),
             (None, None) => {
-                out.push(("The editor has not read this camera since it started, so it cannot list yet what will change: the whole file replaces the camera's settings. When you press Write, it reads the camera first and keeps that copy (↩ Put the camera back writes it again); after the restart it lists every setting that differs from this file.".into(), true));
+                let line = if skip_pre {
+                    "The editor has not read this camera in this session, so it cannot list what differs on the camera: the whole file replaces the camera's settings."
+                } else {
+                    "The editor has not read this camera since it started, so it cannot list yet what will change: the whole file replaces the camera's settings. When you press Write, it reads the camera first and keeps that copy (↩ Put the camera back writes it again); after the restart it lists every setting that differs from this file."
+                };
+                out.push((line.into(), !skip_pre));
                 return out;
             }
         };
@@ -1909,6 +1949,150 @@ pub(crate) mod safety_tests {
         assert_eq!(doc_b.path, dir.join("verify_b.DAT"));
         assert_eq!(doc_b.value(0, s2.slot()), Some(v2));
         assert!(App::same_records(&doc_b.original, &back_b) && App::same_records(&doc_b.edited, &back_b));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn send_direct_job_skips_download_and_refuses_corrupt_file() {
+        let dir = scratch("send_direct");
+        let file = dir.join("SEND_direct.DAT");
+        std::fs::write(&file, SAMPLE).unwrap();
+        let mut downloads = 0;
+        let mut uploads = 0;
+        let mut run = |args: Vec<std::ffi::OsString>| -> (Option<i32>, String) {
+            match args[0].to_str() {
+                Some("download") => { downloads += 1; (Some(0), String::new()) }
+                Some("upload") => { uploads += 1; (Some(0), "Upload accepted.\n".into()) }
+                _ => (Some(2), String::new()),
+            }
+        };
+        let ok = send_direct_job(&mut run, &file, Some(&test_block()));
+        assert_eq!((ok.wrote, downloads, uploads, ok.res.is_ok()), (Some(Wrote::Confirmed), 0, 1, true));
+
+        let bad = dir.join("BAD.DAT");
+        std::fs::write(&bad, b"not a valid settings file").unwrap();
+        let mut bad_uploads = 0;
+        let mut run_bad = |args: Vec<std::ffi::OsString>| -> (Option<i32>, String) {
+            if args[0].to_str() == Some("upload") { bad_uploads += 1; }
+            (Some(0), String::new())
+        };
+        let refused = send_direct_job(&mut run_bad, &bad, Some(&test_block()));
+        assert!(matches!(refused.wrote, Some(Wrote::Mismatch(_))) && refused.res.is_err());
+        let no_fmt = send_direct_job(&mut run_bad, &file, None);
+        assert!(matches!(no_fmt.wrote, Some(Wrote::Mismatch(_))) && no_fmt.res.is_err());
+        assert_eq!(bad_uploads, 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn expert_skip_pre_write_read_opens_instant_review_and_clears_backup() {
+        let dir = scratch("skip_pre_write");
+        let stand_in = dir.join("probe_stub");
+        std::fs::write(&stand_in, "").unwrap();
+        let mut app = opened(&dir, "CAMSET01.DAT", &camera_file());
+        app.prefs.link = "usb".into();
+        app.prefs.probe_path = Some(stand_in.display().to_string());
+        app.prefs.expert = true;
+        app.prefs.expert_skip_pre_write_read = true;
+        app.sync_expert_state();
+
+        let old_backup = dir.join("before_write_old.DAT");
+        std::fs::write(&old_backup, SAMPLE).unwrap();
+        app.link_ui.camera_backup = Some(("20261106_100000".into(), old_backup));
+
+        app.send_to_camera_for(Src::A);
+        assert!(matches!(app.pending, Some((Review::Send, _))));
+        assert!(app.link_ui.camera_job.is_none(), "must not start BeforeWrite download");
+        let summary = app.send_summary();
+        assert!(summary.iter().any(|(l, warn)| *warn && l.contains("Pre-write camera read is turned off")));
+
+        app.pending = None;
+        app.write_confirmed();
+        let job = app.link_ui.camera_job.as_ref().unwrap();
+        assert!(job.kind == JobKind::Send && job.skip_pre_read && !job.skip_verify && job.backup.is_none());
+        assert!(job.progress().1.contains("It takes the file and restarts."));
+        assert!(!job.progress().1.contains("settings from just before are kept"));
+
+        // Completing Send with skip_pre_read clears stale camera_backup and omits put-back
+        let send_path = app.link_ui.sent.as_ref().unwrap().0.clone();
+        let mut done_job = CameraJob::finished(JobKind::Send, Ok((send_path, "Camera: USB\nUpload accepted.\n".into())), Some(Wrote::Confirmed));
+        done_job.skip_pre_read = true;
+        app.link_ui.camera_job = Some(done_job);
+        app.poll_camera_job();
+        assert!(app.link_ui.camera_backup.is_none());
+        assert!(app.link_ui.last_send_skipped_pre_read);
+        let r = app.link_ui.camera_report.as_ref().unwrap();
+        assert!(!r.put_back && r.lines.iter().all(|(l, _)| !l.contains("Put the camera back")), "{:?}", r.lines);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn expert_skip_post_write_verify_handles_confirmed_and_unconfirmed_writes() {
+        let dir = scratch("skip_verify");
+        let stand_in = dir.join("probe_stub");
+        std::fs::write(&stand_in, "").unwrap();
+
+        // Source::Camera + both toggles on: edits clear immediately, no Verify job, no put-back
+        let mut app = opened(&dir, "CAMSET01.DAT", &camera_file());
+        app.prefs.link = "usb".into();
+        app.prefs.probe_path = Some(stand_in.display().to_string());
+        app.prefs.expert = true;
+        app.prefs.expert_skip_pre_write_read = true;
+        app.prefs.expert_skip_post_write_verify = true;
+        app.sync_expert_state();
+        app.doc.as_mut().unwrap().source = Source::Camera {
+            link: "USB".into(), read_at: "20261106_100000".into(), camera_name: String::new(), serial: String::new(),
+        };
+        let _ = edit(&mut app);
+        let sent_doc = app.doc.as_ref().unwrap().edited.clone();
+        let send_path = dir.join("SEND_cam.DAT");
+        std::fs::write(&send_path, sent_doc.to_bytes()).unwrap();
+        app.link_ui.sent = Some((send_path.clone(), sent_doc));
+        let mut job = CameraJob::finished(JobKind::Send, Ok((send_path, "Camera: USB\nUpload accepted.\n".into())), Some(Wrote::Confirmed));
+        job.skip_pre_read = true;
+        job.skip_verify = true;
+        app.link_ui.camera_job = Some(job);
+        app.poll_camera_job();
+        assert!(app.link_ui.camera_job.is_none(), "Verify must not run automatically");
+        assert_eq!(app.unsaved(), 0);
+        let r = app.link_ui.camera_report.as_ref().unwrap();
+        assert!(r.ok && r.title == "✔ Upload accepted (read-back skipped)" && !r.put_back, "{}", r.title);
+        assert!(r.lines.iter().all(|(l, _)| !l.contains("Put the camera back")), "{:?}", r.lines);
+        assert!(app.link_ui.last_camera.is_none(), "must not overwrite last_camera without a real read-back");
+
+        // Source::Disk + skip_verify alone: marks edits as on_camera and keeps backup
+        let mut disk_app = opened(&dir, "DISK.DAT", SAMPLE);
+        disk_app.prefs.expert = true;
+        disk_app.prefs.expert_skip_post_write_verify = true;
+        disk_app.sync_expert_state();
+        let _ = edit(&mut disk_app);
+        let sent_disk = disk_app.doc.as_ref().unwrap().edited.clone();
+        let send_disk = dir.join("SEND_disk.DAT");
+        let before_disk = dir.join("before_write_disk.DAT");
+        std::fs::write(&send_disk, sent_disk.to_bytes()).unwrap();
+        std::fs::write(&before_disk, SAMPLE).unwrap();
+        disk_app.link_ui.sent = Some((send_disk.clone(), sent_disk));
+        let mut job = CameraJob::finished(JobKind::Send, Ok((send_disk, "Camera: USB\nUpload accepted.\n".into())), Some(Wrote::Confirmed));
+        job.skip_verify = true;
+        job.backup = Some(before_disk.clone());
+        disk_app.link_ui.camera_job = Some(job);
+        disk_app.poll_camera_job();
+        assert!(disk_app.link_ui.camera_job.is_none());
+        assert!(disk_app.edits_on_camera() && disk_app.unsaved() == 1);
+        assert_eq!(disk_app.link_ui.camera_backup.as_ref().map(|(_, p)| p.clone()), Some(before_disk));
+        assert!(disk_app.link_ui.camera_report.as_ref().unwrap().put_back);
+
+        // Unconfirmed + skip_verify: does not auto-launch Verify, offers manual retry(Verify)
+        let mut unc = CameraJob::finished(JobKind::Send, Err("No confirmation received; check the camera.\n".into()), Some(Wrote::Unconfirmed));
+        unc.skip_pre_read = true;
+        unc.skip_verify = true;
+        disk_app.link_ui.camera_job = Some(unc);
+        disk_app.poll_camera_job();
+        assert!(disk_app.link_ui.camera_job.is_none());
+        let r = disk_app.link_ui.camera_report.as_ref().unwrap();
+        assert!(!r.ok && r.title == "⚠ The file may have been written" && !r.put_back);
+        assert_eq!(r.retry, Some((JobKind::Verify, None)));
+        assert!(disk_app.link_ui.camera_backup.is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

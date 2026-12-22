@@ -875,6 +875,8 @@ struct CameraLinkState {
     before_write: Option<BeforeWrite>,
     /// The camera's settings read just before the last write (local stamp, file): "Put the camera back".
     camera_backup: Option<(String, PathBuf)>,
+    /// True when the most recent Send job skipped the pre-write camera read (no fresh backup kept).
+    last_send_skipped_pre_read: bool,
     show_sdk_setup: bool,
     sdk_setup: SdkSetupState,
     discovered: Vec<Discovered>,
@@ -1295,6 +1297,7 @@ impl App {
                 last_camera: None,
                 before_write: None,
                 camera_backup: None,
+                last_send_skipped_pre_read: false,
                 show_sdk_setup: false,
                 sdk_setup: SdkSetupState::default(),
                 discovered: Vec::new(),
@@ -1395,7 +1398,7 @@ impl App {
         self.review_rev = self.revision();
         if reading {
             let result = std::sync::Arc::new(std::sync::Mutex::new(None));
-            self.link_ui.camera_job = Some(CameraJob { kind: JobKind::BeforeWrite, started: std::time::Instant::now(), result, backup: None, agreed: None, as_b: false, timing: self.job_timing(), target: self.current_write_target() });
+            self.link_ui.camera_job = Some(CameraJob { kind: JobKind::BeforeWrite, started: std::time::Instant::now(), result, backup: None, agreed: None, as_b: false, timing: self.job_timing(), target: self.current_write_target(), skip_pre_read: false, skip_verify: false });
         } else {
             self.link_ui.before_write = Some(BeforeWrite { came: std::time::Instant::now(), path, cam, target: self.current_write_target() });
         }

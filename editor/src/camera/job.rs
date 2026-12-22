@@ -30,6 +30,10 @@ pub(crate) struct CameraJob {
     pub(crate) timing: LinkTiming,
     /// Which configured camera link target this job was launched against.
     pub(crate) target: WriteTarget,
+    /// A write launched with `expert_skip_pre_write_read`: uploaded directly without a pre-write camera download.
+    pub(crate) skip_pre_read: bool,
+    /// A write launched with `expert_skip_post_write_verify`: skips automatic post-write restart/read-back polling.
+    pub(crate) skip_verify: bool,
 }
 
 /// How many of the last reads `Prefs::read_times` keeps per link.
@@ -400,6 +404,26 @@ pub(crate) fn send_job(run: &mut dyn FnMut(Vec<std::ffi::OsString>) -> (Option<i
     JobDone { res, wrote: Some(wrote), took: None, ftp_bytes: None, ftp_servers: None }
 }
 
+/// Direct write job when `expert_skip_pre_write_read` is on: checks that `file` parses cleanly under `format`
+/// without downloading `before` first, then uploads `file`.
+pub(crate) fn send_direct_job(
+    run: &mut dyn FnMut(Vec<std::ffi::OsString>) -> (Option<i32>, String),
+    file: &Path,
+    format: Option<&std::sync::Arc<FileFormat>>,
+) -> JobDone {
+    let Some(format) = format else {
+        return JobDone { res: Err(String::new()), wrote: Some(Wrote::Mismatch("The file to be written could not be read back, so nothing was written.".into())), took: None, ftp_bytes: None, ftp_servers: None };
+    };
+    let sent = camset_editor::schema::read_bytes_bounded(file, camset_editor::schema::MAX_DAT_BYTES).unwrap_or_default();
+    if CamSet::parse(&sent, format).is_err() {
+        return JobDone { res: Err(String::new()), wrote: Some(Wrote::Mismatch("The file to be written could not be read back, so nothing was written.".into())), took: None, ftp_bytes: None, ftp_servers: None };
+    }
+    let (code, text) = run(vec!["upload".into(), file.into()]);
+    let wrote = upload_outcome(code, &text);
+    let res = if wrote == Wrote::Confirmed { Ok((file.to_path_buf(), text)) } else { Err(text) };
+    JobDone { res, wrote: Some(wrote), took: None, ftp_bytes: None, ftp_servers: None }
+}
+
 pub(crate) type ProbeInputRunner<'a> =
     &'a mut dyn FnMut(Vec<std::ffi::OsString>, Option<&[u8]>) -> (Option<i32>, String);
 
@@ -555,7 +579,15 @@ impl CameraJob {
             JobKind::Discover => ("Looking for cameras…", format!("About {SEARCH_TIME} · {s} s"), None),
             JobKind::ReadFtp => ("Reading FTP settings from camera…", format!("Usually about {read} · {s} s"), None),
             JobKind::WriteFtp => ("Writing FTP settings to camera…", format!("Sending encrypted FTP transfer settings · {s} s"), None),
-            JobKind::Send => ("Writing to the camera…", format!("It takes the file and restarts; its settings from just before are kept. {} · {s} s", check_words(&t)), None),
+            JobKind::Send => {
+                if !self.skip_pre_read && !self.skip_verify {
+                    ("Writing to the camera…", format!("It takes the file and restarts; its settings from just before are kept. {} · {s} s", check_words(&t)), None)
+                } else {
+                    let prefix = if self.skip_pre_read { "It takes the file and restarts." } else { "It takes the file and restarts; its settings from just before are kept." };
+                    let suffix = if self.skip_verify { "Leave the camera on until it finishes restarting".to_string() } else { check_words(&t) };
+                    ("Writing to the camera…", format!("{prefix} {suffix} · {s} s"), None)
+                }
+            }
             JobKind::Verify if secs < t.restart_s as f32 => {
                 // counted down to the first try, when the camera is usually back
                 let left = (u64::from(t.restart_s).saturating_sub(s)).max(1) as u32;
@@ -588,7 +620,7 @@ impl CameraJob {
     /// A job whose thread is done, for tests of what `poll_camera_job` makes of its outcome.
     pub(crate) fn finished(kind: JobKind, res: Result<(PathBuf, String), String>, wrote: Option<Wrote>) -> CameraJob {
         let result = std::sync::Arc::new(std::sync::Mutex::new(Some(JobDone { res, wrote, took: None, ftp_bytes: None, ftp_servers: None })));
-        CameraJob { kind, started: std::time::Instant::now(), result, backup: None, agreed: None, as_b: false, timing: LinkTiming::default(), target: WriteTarget::default() }
+        CameraJob { kind, started: std::time::Instant::now(), result, backup: None, agreed: None, as_b: false, timing: LinkTiming::default(), target: WriteTarget::default(), skip_pre_read: false, skip_verify: false }
     }
 }
 
@@ -939,9 +971,12 @@ impl App {
         let dir = Self::camera_dir();
         let _ = private_dir(&dir);
         // a write keeps the camera's settings from just before it, which "Put the camera back" writes: the copy the
-        // Write window read (`before`), else it reads the camera first
-        let read_first = kind == JobKind::Send && before.is_none();
+        // Write window read (`before`), else it reads the camera first (unless skipped in Expert mode)
+        let skip_pre_read = kind == JobKind::Send && before.is_none() && self.expert_skip_pre_write_read();
+        let skip_verify = kind == JobKind::Send && self.expert_skip_post_write_verify();
+        let read_first = kind == JobKind::Send && before.is_none() && !skip_pre_read;
         let backup = match kind {
+            JobKind::Send if skip_pre_read => None,
             JobKind::Send | JobKind::BeforeWrite => Some(before.unwrap_or_else(|| dir.join(format!("before_write_{}.DAT", file_stamp())))),
             _ => None,
         };
@@ -1013,7 +1048,13 @@ impl App {
                             let res = if code == Some(0) || text.contains("found ") { Ok((PathBuf::new(), text)) } else { Err(text) };
                             JobDone { res, wrote: None, took: None, ftp_bytes: None, ftp_servers: None }
                         }
-                        (JobKind::Send, Some(f)) => send_job(&mut run, &dir, &before, read_first, f, format.as_ref()),
+                        (JobKind::Send, Some(f)) => {
+                            if skip_pre_read {
+                                send_direct_job(&mut run, f, format.as_ref())
+                            } else {
+                                send_job(&mut run, &dir, &before, read_first, f, format.as_ref())
+                            }
+                        }
                         (JobKind::BeforeWrite, _) => {
                             let tag = before.file_stem().unwrap_or_default().to_os_string();
                             let t = std::time::Instant::now();
@@ -1064,7 +1105,7 @@ impl App {
         });
         self.status = what;
         let as_b = kind == JobKind::Read && std::mem::take(&mut self.link_ui.read_as_b);
-        self.link_ui.camera_job = Some(CameraJob { kind, started: std::time::Instant::now(), result, backup, agreed, as_b, timing, target: job_target });
+        self.link_ui.camera_job = Some(CameraJob { kind, started: std::time::Instant::now(), result, backup, agreed, as_b, timing, target: job_target, skip_pre_read, skip_verify });
     }
 
     /// "Try again" on a camera report: the job again; a read before a write opens the Write window again; the
@@ -1553,6 +1594,8 @@ mod helper_limit_tests {
             as_b: false,
             timing: LinkTiming::default(),
             target: WriteTarget::default(),
+            skip_pre_read: false,
+            skip_verify: false,
         });
         app.poll_camera_job();
         assert!(app.link_ui.camera_job.is_none());

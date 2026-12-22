@@ -61,6 +61,8 @@ Press **⬆ Write…** to send the open file to the camera:
 
 **Safety blocks:** The editor refuses to write a file from a different model or firmware (without **Edit anyway…**), a built-in sample or file saved from it, or a file saved under a different video system (**NTSC vs PAL**).
 
+**Optional Expert mode fast-write overrides:** Under **Settings > Editing & Compare > Expert mode > Editing overrides**, you can optionally skip the pre-write camera read (**Skip pre-write camera read and change check** — opens the confirmation dialog immediately with local checks, without saving a fresh backup for **↩ Put the camera back** or checking live firmware/NTSC-PAL differences) and/or skip automatic post-write read-back verification (**Skip post-write read-back verification after the camera restarts**). Both are off by default.
+
 ## FTP settings (`FTPSET.DAT` and live camera FTP)
 
 Open **File > 📡 FTP Settings (FTPSET.DAT)…** (or drag and drop an encrypted `FTPSET.DAT` file onto the window) to inspect and edit Sony FTP transfer profiles alongside `CAMSET*.DAT`:

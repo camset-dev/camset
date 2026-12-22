@@ -1472,6 +1472,42 @@ drawWindows = () => {};
 
 
 @needs_node
+def test_open_send_renders_immediately_when_pre_read_skipped(tmp_path):
+    """When send_check returns the summary directly (expert_skip_pre_write_read), openSend skips the reading spinner."""
+    got = run(tmp_path, """
+$("app").hidden = false;
+api = async (name, body) => {
+  sent.push([name, body]);
+  return {
+    src: "a",
+    summary: [["Pre-write camera read is turned off (Expert mode).", true]],
+    warnings: [],
+    issues: [],
+    words: { all_clear: "Every changed value passed." },
+    rev: "0123456789abcdef",
+    leave_on: "Leave the camera on until it finishes restarting.",
+  };
+};
+(async () => {
+  await openSend("a");
+  const box = $("send");
+  const btn = box.querySelectorAll("button").find((b) => b.textContent.trim() === "Write to camera");
+  console.log(JSON.stringify({
+    sent,
+    hidden: box.hidden,
+    hasSpinner: !!box.querySelector(".spinner"),
+    text: box.textContent,
+    writeEnabled: !!btn && !btn.disabled,
+  }));
+})();
+""")
+    assert got["sent"] == [["send_check", {"read": True, "src": "a"}]], got["sent"]
+    assert got["hidden"] is False and got["hasSpinner"] is False
+    assert "Pre-write camera read is turned off" in got["text"]
+    assert got["writeEnabled"] is True
+
+
+@needs_node
 def test_buttons_that_are_not_buttons_and_the_menus_keys(tmp_path):
     """What acts as a button without being one (the record map's setting and shape cells, a firmware badge) is reached
     with Tab and does its work on Enter and on Space. A compare cell's menu opened with the mouse or the keyboard takes
@@ -3258,10 +3294,12 @@ state.prefs = {
   expert: true,
   expert_mode_copies: true, expert_all_memories: true, expert_hidden_settings: true,
   expert_record_pages: false, expert_tech_details: false, expert_unlock_edits: false, expert_quiet_link: false,
+  expert_skip_pre_write_read: false, expert_skip_post_write_verify: false,
   show_record_ids: true, show_proof: false, show_raw: false,
   allow_unobserved: false, allow_raw_edits: false,
   page_sets: ["show_record_ids", "show_proof", "show_raw", "flat_list", "show_no_record", "matrix_only_diff", "all_memory_cols", "search_all_tabs",
-              "expert_all_memories", "expert_hidden_settings", "expert_record_pages", "expert_tech_details", "expert_quiet_link"],
+              "expert_all_memories", "expert_hidden_settings", "expert_record_pages", "expert_tech_details", "expert_quiet_link",
+              "expert_skip_pre_write_read", "expert_skip_post_write_verify"],
   desktop: ["expert", "expert_mode_copies", "expert_unlock_edits", "allow_unobserved", "allow_raw_edits"],
 };
 const editBox = el("div", {}, ...settingsEditing());
@@ -3309,8 +3347,10 @@ console.log(JSON.stringify({
   emptyOverviewOmitted: !memEmptySummary.querySelector("details.mem-overview"),
 }));
 """)
-    assert got["labelsCount"] == 14
+    assert got["labelsCount"] == 16
     assert any("Skip camera connection popups" in s for s in got["labels"])
+    assert any("Skip pre-write camera read and change check" in s for s in got["labels"])
+    assert any("Skip post-write read-back verification" in s for s in got["labels"])
     assert any("Show raw values" in s for s in got["appearLabels"])
     assert got["headers"] == ["Layout & data", "Mapping & diagnostics", "Editing overrides (use with care)"]
     assert "Unmapped records" not in got["sideHidden"] and "known settings" not in got["sideHidden"]
@@ -6766,7 +6806,7 @@ def test_desktop_and_web_compare_ftp_settings_and_windows_parity(tmp_path):
     m_page_sets = re.search(r"const WEB_EDITABLE_PREFS:\s*\[&str;\s*\d+\]\s*=\s*\[(.*?)\];", web_mod_rs, re.S)
     assert m_page_sets, "Could not parse WEB_EDITABLE_PREFS in editor/src/web/mod.rs"
     page_sets = re.findall(r'"([^"]+)"', m_page_sets.group(1))
-    assert len(page_sets) >= 22, page_sets
+    assert len(page_sets) >= 24, page_sets
 
     camera_prefs_rs = (ROOT / "editor" / "src" / "web" / "camera_prefs.rs").read_text(encoding="utf-8")
     m_desktop = re.search(r'"desktop":\s*\[(.*?)\]', camera_prefs_rs, re.S)
@@ -6794,6 +6834,8 @@ def test_desktop_and_web_compare_ftp_settings_and_windows_parity(tmp_path):
       expert_tech_details: false,
       expert_unlock_edits: false,
       expert_quiet_link: false,
+      expert_skip_pre_write_read: false,
+      expert_skip_post_write_verify: false,
       show_record_ids: false,
       show_proof: false,
       show_raw: false,
@@ -6922,7 +6964,7 @@ def test_desktop_and_web_compare_ftp_settings_and_windows_parity(tmp_path):
         assert matches, f"missing Settings checkbox containing {substr!r}; saw {[b['label'] for b in boxes]}"
         return matches[0]
 
-    # All 22 authenticated Web settings toggles are enabled in Settings when ftp_allowed is true.
+    # All 24 authenticated Web settings toggles are enabled in Settings when ftp_allowed is true.
     for substr in (
         "Show each setting's record number",
         "Show whether each setting was proved",
@@ -6934,6 +6976,8 @@ def test_desktop_and_web_compare_ftp_settings_and_windows_parity(tmp_path):
         "Show internal, derived, and split settings",
         "Show Unmapped records and Record map pages",
         "Skip camera connection popups",
+        "Skip pre-write camera read and change check",
+        "Skip post-write read-back verification",
         "Expert mode (master switch",
         "Separate shooting-mode copies",
         "Show mapping notes, record addresses",
@@ -6965,12 +7009,13 @@ def test_web_option3_camera_login_sdk_panel_and_definition_upload(tmp_path):
     prefs: {
       expert: true, expert_mode_copies: true, expert_all_memories: true, expert_hidden_settings: true,
       expert_record_pages: true, expert_tech_details: true, expert_unlock_edits: true, expert_quiet_link: false,
+      expert_skip_pre_write_read: false, expert_skip_post_write_verify: false,
       show_record_ids: false, show_proof: false, show_raw: false, allow_unobserved: false, allow_raw_edits: false,
       backup_on_save: true, reopen_last: false, web_port: 8642, web_running_port: 8642,
       web_local_only: false, web_running_local_only: false, web_tls: true, web_running_tls: true,
       web_tls_custom: false, web_running_tls_custom: false, web_tls_has_custom_paths: false,
       web_at_start: false, web_allow_ftp: false,
-      page_sets: ["show_record_ids","show_proof","show_raw","flat_list","show_no_record","matrix_only_diff","all_memory_cols","search_all_tabs","expert_all_memories","expert_hidden_settings","expert_record_pages","expert_quiet_link","expert","expert_mode_copies","expert_tech_details","expert_unlock_edits","allow_unobserved","allow_raw_edits","backup_on_save","reopen_last","web_at_start","web_allow_ftp"],
+      page_sets: ["show_record_ids","show_proof","show_raw","flat_list","show_no_record","matrix_only_diff","all_memory_cols","search_all_tabs","expert_all_memories","expert_hidden_settings","expert_record_pages","expert_quiet_link","expert_skip_pre_write_read","expert_skip_post_write_verify","expert","expert_mode_copies","expert_tech_details","expert_unlock_edits","allow_unobserved","allow_raw_edits","backup_on_save","reopen_last","web_at_start","web_allow_ftp"],
       desktop: ["theme","light","font","zoom","density"],
     },
     ftp_allowed: true,
