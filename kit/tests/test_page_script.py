@@ -4173,6 +4173,38 @@ console.log(JSON.stringify({ optgroups, nonExpSelectTip, expSelectTip, grpModes,
 
 
 @needs_node
+def test_cmp_picker_shared_grid_structure_for_mixed_filenames(tmp_path):
+    """cmpPicker wraps Base/A/B rows in .cmp-picks > .cmp-pick > strong[title] + .cmp-pick-btns for aligned columns."""
+    got = run(tmp_path, MENUS + """
+state = {
+  ...state,
+  file: { name: "very_long_camera_profile_filename_2026.DAT", editable: true },
+  compare: { base: { name: "base.DAT" }, b: { name: "b.DAT" } },
+};
+const box = cmpPicker({
+  cols: [{ src: "base", section: 0, mode: null, name: "Base" }, { src: "a", section: 0, mode: null, name: "A" }, { src: "b", section: 0, mode: null, name: "B" }],
+  all_sections: [[0, "Live", "Live settings"], [1, "Still 1", "Still Memory 1"]],
+  section_groups: [{ mode: "Stills", sections: [[1, "1"]] }],
+  modes: [],
+});
+const rows = box.querySelectorAll(".cmp-pick");
+const titles = rows.map((r) => r.querySelector("strong").title);
+const hasBtnsWrap = rows.every((r) => r.querySelectorAll(".cmp-pick-btns").length === 1);
+const liveLabels = box.querySelectorAll(".cmp-pick button").map((b) => b.getAttribute("aria-label"));
+console.log(JSON.stringify({ cls: box.className, rowCount: rows.length, titles, hasBtnsWrap, liveLabels }));
+""")
+    assert got["cls"] == "cmp-picks"
+    assert got["rowCount"] == 3
+    assert got["titles"] == [
+        "Base base.DAT:",
+        "A very_long_camera_profile_filename_2026.DAT:",
+        "B b.DAT:",
+    ]
+    assert got["hasBtnsWrap"] is True
+    assert "Base Still 1" in got["liveLabels"] and "A Still 1" in got["liveLabels"] and "B Still 1" in got["liveLabels"]
+
+
+@needs_node
 def test_beyond_compare_filter_drag_reorder_quick_save_and_beforeunload(tmp_path):
     """Segmented `All | Diffs | Same` filter buttons, drag-and-drop column header reordering, `Cmd/Ctrl+U` Swap,
     Compare per-slot `Save A` / `Save B` & `Save All` controls, and `beforeunload` warning work end to end."""

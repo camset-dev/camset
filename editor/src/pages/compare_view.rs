@@ -124,7 +124,24 @@ impl App {
         let live_lbl = self.schema.camera.short_name(0);
         let menus = self.menus().to_vec();
         let per_mode_live = !self.cmp_mem.compare_records;
-        for src in sources {
+        let src_labels: Vec<(Src, String)> = sources
+            .iter()
+            .map(|&src| (src, format!("{} {}:", src.letter(), self.file_name_of(src))))
+            .collect();
+        let max_label_cap = (ui.available_width() * 0.32).clamp(110.0, 280.0);
+        let label_w = src_labels
+            .iter()
+            .map(|(_, lbl)| {
+                egui::WidgetText::from(RichText::new(lbl).strong())
+                    .into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body)
+                    .size()
+                    .x
+            })
+            .fold(0.0_f32, f32::max)
+            .ceil()
+            .min(max_label_cap);
+        let row_h = ui.spacing().interact_size.y;
+        for (src, full_label) in src_labels {
             let max_sec = self.n_sections_for(src);
             let avail: Vec<usize> = sections.iter().copied().filter(|&s| s < max_sec).collect();
             let (standalone_live, groups) = self.schema.camera.compare_mode_groups(&avail, &menus, per_mode_live);
@@ -141,48 +158,61 @@ impl App {
                     c.mode.is_none() && represented_secs.contains(&c.section)
                 }
             };
-            let file = self.file_name_of(src);
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(format!("{} {file}:", src.letter())).strong().color(src.tone(ui.visuals())));
-                if standalone_live {
-                    self.picker_section_toggle(ui, src, 0, &live_lbl);
-                }
-                for g in &groups {
-                    match &g.label {
-                        Some(mode) => {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 3.0;
-                                ui.label(RichText::new("│").small().color(tone::weak(ui.visuals())));
-                                ui.label(RichText::new(format!("{mode}:")).small().color(tone::weak(ui.visuals())));
-                                if let Some((mi, m_name)) = &g.live_menu {
-                                    self.picker_live_mode_toggle(ui, src, *mi, m_name, unpinned_mi);
+            ui.horizontal_top(|ui| {
+                ui.allocate_ui_with_layout(
+                    egui::vec2(label_w, row_h),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        ui.set_min_width(label_w);
+                        ui.set_max_width(label_w);
+                        ui.add(
+                            egui::Label::new(RichText::new(&full_label).strong().color(src.tone(ui.visuals())))
+                                .truncate(),
+                        )
+                        .on_hover_text(&full_label);
+                    },
+                );
+                ui.horizontal_wrapped(|ui| {
+                    if standalone_live {
+                        self.picker_section_toggle(ui, src, 0, &live_lbl);
+                    }
+                    for g in &groups {
+                        match &g.label {
+                            Some(mode) => {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 3.0;
+                                    ui.label(RichText::new("│").small().color(tone::weak(ui.visuals())));
+                                    ui.label(RichText::new(format!("{mode}:")).small().color(tone::weak(ui.visuals())));
+                                    if let Some((mi, m_name)) = &g.live_menu {
+                                        self.picker_live_mode_toggle(ui, src, *mi, m_name, unpinned_mi);
+                                    }
+                                    for (section, slot_lbl) in &g.sections {
+                                        self.picker_section_toggle(ui, src, *section, slot_lbl);
+                                    }
+                                });
+                            }
+                            None => {
+                                for (section, short) in &g.sections {
+                                    self.picker_section_toggle(ui, src, *section, short);
                                 }
-                                for (section, slot_lbl) in &g.sections {
-                                    self.picker_section_toggle(ui, src, *section, slot_lbl);
-                                }
-                            });
-                        }
-                        None => {
-                            for (section, short) in &g.sections {
-                                self.picker_section_toggle(ui, src, *section, short);
                             }
                         }
                     }
-                }
-                let extra: Vec<Col> = self.cols.iter().copied()
-                    .filter(|c| c.src == src && !is_represented(*c))
-                    .collect();
-                for ec in extra {
-                    let lbl = self.col_name(ec);
-                    if ui.selectable_label(true, RichText::new(format!("{lbl} ×")).small())
-                        .on_hover_text("Click to remove column")
-                        .clicked()
-                    {
-                        self.cols.retain(|x| *x != ec);
-                        self.cmp_mem.diff_cursor = None;
-                        self.cmp_mem.cmp_head = None;
+                    let extra: Vec<Col> = self.cols.iter().copied()
+                        .filter(|c| c.src == src && !is_represented(*c))
+                        .collect();
+                    for ec in extra {
+                        let lbl = self.col_name(ec);
+                        if ui.selectable_label(true, RichText::new(format!("{lbl} ×")).small())
+                            .on_hover_text("Click to remove column")
+                            .clicked()
+                        {
+                            self.cols.retain(|x| *x != ec);
+                            self.cmp_mem.diff_cursor = None;
+                            self.cmp_mem.cmp_head = None;
+                        }
                     }
-                }
+                });
             });
         }
     }

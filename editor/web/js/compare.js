@@ -550,17 +550,19 @@ function cmpPicker(j, perModeLive = true) {
     } else {
       toggles = secs.map(([sec, short, long]) => mkSecBtn(src, letter, sec, short, long, short));
     }
+    const labelText = `${letter} ${name || ""}:`;
     return el("div", { class: "cmp-pick" },
-      el("strong", { class: "cmp-src-" + src }, `${letter} ${name || ""}:`),
-      ...toggles,
-      ...extra.map((ec) => el("button", { class: "sel on cmp-extra-col", title: "Click to remove column", "aria-label": `Remove ${ec.name}`, "aria-pressed": "true", "data-col": cmpColId(ec), onclick: () => {
-        cmp.cols = cmp.cols.filter((x) => !cmpColEq(x, ec));
-        cmp.cursor = null;
-        drawSide();
-        maybeDraw();
-      } }, `${ec.name} ×`)));
+      el("strong", { class: "cmp-src-" + src, title: labelText }, labelText),
+      el("div", { class: "cmp-pick-btns" },
+        ...toggles,
+        ...extra.map((ec) => el("button", { class: "sel on cmp-extra-col", title: "Click to remove column", "aria-label": `Remove ${ec.name}`, "aria-pressed": "true", "data-col": cmpColId(ec), onclick: () => {
+          cmp.cols = cmp.cols.filter((x) => !cmpColEq(x, ec));
+          cmp.cursor = null;
+          drawSide();
+          maybeDraw();
+        } }, `${ec.name} ×`))));
   });
-  return el("div", {}, ...fileRows);
+  return el("div", { class: "cmp-picks" }, ...fileRows);
 }
 
 /** The rows the difference cursor steps over: the rows shown that differ from the baseline. */

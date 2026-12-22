@@ -2341,6 +2341,36 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
       })()`);
       assert.equal(cmpReady, true, `${vpName}: Compare mode did not become active`);
       await audit(`${vpName} Compare`);
+      const pickAlign = await browser.evalJs(`(() => {
+        const wraps = [...document.querySelectorAll("#content .cmp-picks .cmp-pick-btns")];
+        const firstLefts = wraps.map((w) => {
+          const btn = w.querySelector("button");
+          return btn ? Math.round(btn.getBoundingClientRect().left * 10) / 10 : null;
+        }).filter((x) => x !== null);
+        const byKey = {};
+        for (const btn of document.querySelectorAll("#content .cmp-picks .cmp-pick button[aria-label]")) {
+          const lbl = btn.getAttribute("aria-label") || "";
+          const m = lbl.match(/^(?:Base|A|B) (.+)$/);
+          if (!m) continue;
+          const left = Math.round(btn.getBoundingClientRect().left * 10) / 10;
+          (byKey[m[1]] ||= []).push(left);
+        }
+        return { rows: wraps.length, firstLefts, byKey };
+      })()`);
+      assert.ok(pickAlign.rows >= 2, `${vpName}: expected at least 2 .cmp-pick-btns rows, got ${pickAlign.rows}`);
+      const refFirst = pickAlign.firstLefts[0];
+      assert.ok(
+        pickAlign.firstLefts.every((x) => Math.abs(x - refFirst) <= 0.5),
+        `${vpName}: Compare picker toggle rows misaligned across files: ${JSON.stringify(pickAlign)}`,
+      );
+      for (const [k, xs] of Object.entries(pickAlign.byKey)) {
+        if (xs.length >= 2) {
+          assert.ok(
+            xs.every((x) => Math.abs(x - xs[0]) <= 0.5),
+            `${vpName}: Compare picker button ${k} misaligned across files: ${JSON.stringify(xs)}`,
+          );
+        }
+      }
       await auditPopupMenu("#b-cmp-menu", "Close all files", `${vpName} Compare menu`);
       if (!mobile) {
         await auditPopupMenu("#b-view", "Expand entire file", `${vpName} Compare View menu`);

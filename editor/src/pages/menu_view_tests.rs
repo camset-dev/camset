@@ -6167,4 +6167,51 @@ mod menus_window_tests {
 
         done(&dir, &user);
     }
+
+    #[test]
+    fn compare_picker_buttons_align_across_different_filename_lengths() {
+        let (mut app, dir, user) = sample_app("cmp_picker_align", None);
+        let a_path = dir.join("very_long_camera_profile_filename_2026.DAT");
+        let b_path = dir.join("b.DAT");
+        let base_path = dir.join("short.DAT");
+        std::fs::write(&a_path, SAMPLE_BYTES).unwrap();
+        std::fs::write(&b_path, SAMPLE_BYTES).unwrap();
+        std::fs::write(&base_path, SAMPLE_BYTES).unwrap();
+        app.open(a_path);
+        app.open_compare(b_path);
+        app.open_base(base_path);
+        app.mode = Mode::Compare;
+        app.cmp_mem.compare_records = false;
+        app.cols = vec![Col::base(0), Col::a(0), Col::b(0)];
+
+        let mut w = Window::new();
+        let out = settle_check_clashes(&mut w, &mut app, egui::vec2(1280.0, 860.0), "Compare picker alignment");
+        let nodes = out
+            .platform_output
+            .accesskit_update
+            .expect("accesskit update")
+            .nodes;
+        let btn_x = |label: &str| -> f64 {
+            nodes
+                .iter()
+                .find_map(|(_, n)| {
+                    if n.role() == Role::Button && n.label() == Some(label) {
+                        n.bounds().map(|r| r.x0)
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or_else(|| panic!("missing button {label:?}"))
+        };
+        for suffix in ["Still Live", "Still 1", "Still 2", "Still 3"] {
+            let x_base = btn_x(&format!("Base {suffix}"));
+            let x_a = btn_x(&format!("A {suffix}"));
+            let x_b = btn_x(&format!("B {suffix}"));
+            assert!(
+                (x_a - x_base).abs() < 0.5 && (x_b - x_base).abs() < 0.5,
+                "{suffix} misaligned: Base={x_base}, A={x_a}, B={x_b}"
+            );
+        }
+        done(&dir, &user);
+    }
 }

@@ -462,10 +462,13 @@ button.ck-cell.focus { outline: 2px solid var(--strong); }
 .fp-opt.current { background: color-mix(in srgb, var(--strong) 18%, transparent); border-color: var(--strong); font-weight: 600; }
 .fp-opt.unseen { font-style: italic; color: var(--weak); }
 #cmp-letters > span { margin-right: 12px; }
-.cmp-pick, .cmp-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 3px 0; }
+.cmp-picks { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 4px 8px; margin: 3px 0; }
+.cmp-pick { display: contents; }
+.cmp-pick > strong { max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmp-pick-btns, .cmp-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
 .cmp-pick-grp { display: inline-flex; align-items: center; gap: 3px; padding-left: 6px; border-left: 1px solid var(--sep); }
 .cmp-pick-mode { font-size: 0.857rem; color: var(--weak); white-space: nowrap; }
-.cmp-tools { gap: 6px 8px; }
+.cmp-tools { margin: 3px 0; gap: 6px 8px; }
 .cmp-scroll { margin-top: 4px; }
 table.egrid.cmp td, table.egrid.cmp th { padding: 2px 4px; vertical-align: middle; }
 table.egrid.cmp th { vertical-align: bottom; }
@@ -523,6 +526,7 @@ tr.cmp-cursor .cmp-name { color: var(--cmp-cursor); }
   #app.compare #central { padding-right: 20px; }
   #cmp-map { right: 3px; width: 10px; }
   .cmp-scroll { overflow-x: auto; }
+  .cmp-pick > strong { max-width: 8.5rem; }
   .egrid.cmp .cmp-name { min-width: 7rem; max-width: 12rem; }
   .egrid.cmp th.cmp-col { min-width: 6rem; }
   .cmp-v > span { max-width: 13rem; }
