@@ -1494,11 +1494,19 @@ test("headless binary serves web assets, enforces auth/CSRF, completes API contr
       assert.equal(openBForVm.status, 200);
       vmEnv.doc.getElementById("b-compare").click();
       const cmpDeadline = Date.now() + 5_000;
-      while (Date.now() < cmpDeadline && vmEnv.doc.getElementById("bar-compare").hidden) {
+      while (Date.now() < cmpDeadline) {
+        const cmpReady =
+          !vmEnv.doc.getElementById("bar-compare").hidden &&
+          vm.runInContext(
+            "Boolean(typeof shownPage !== 'undefined' && shownPage && shownPage.name === 'compare' && drawn === contentKey())",
+            vmEnv.context,
+          );
+        if (cmpReady) break;
         await sleep(50);
       }
       assert.equal(vmEnv.doc.getElementById("bar-compare").hidden, false, "Compare bar visible in UI");
       assert.ok(vmEnv.doc.getElementById("content").children.length > 0, "Compare rows rendered in #content");
+      assert.ok(Boolean(vmEnv.doc.getElementById("content").querySelector(".cmp-picks")), "Compare picker rendered in #content");
     } finally {
       vmEnv.cleanupTimers();
     }
@@ -2059,7 +2067,11 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
           const waitSettled = async () => {
             for (let i = 0; i < 120; i++) {
               const busy = document.getElementById("busy");
-              if (!busy || busy.hidden) break;
+              const pageSettled =
+                typeof onWelcomePage === "function" && typeof contentKey === "function"
+                  ? (onWelcomePage() ? drawn === welcomeKey() : drawn === contentKey())
+                  : true;
+              if ((!busy || busy.hidden) && pageSettled) break;
               await new Promise((r) => setTimeout(r, 40));
             }
             await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -2221,7 +2233,10 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
       await browser.evalJs(`(async () => {
         const mainBtn = [...document.querySelectorAll('#side button')].find((b) => (b.textContent || "").trim() === "Main");
         if (mainBtn) mainBtn.click();
-        await new Promise((r) => setTimeout(r, 120));
+        for (let i = 0; i < 80; i++) {
+          if (typeof shownPage !== "undefined" && shownPage && shownPage.name === "main" && typeof contentKey === "function" && drawn === contentKey()) break;
+          await new Promise((r) => setTimeout(r, 40));
+        }
         if (typeof foldAll === "function") foldAll(false);
       })()`);
       await audit(`${vpName} Main`);
@@ -2230,7 +2245,8 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
         const memBtn = [...document.querySelectorAll('#side button')].find((b) => (b.textContent || "").includes("Memories"));
         if (memBtn) memBtn.click();
         for (let i = 0; i < 60; i++) {
-          if (document.querySelector('#content h1')?.textContent?.includes("Memories") || document.querySelector('#content .mem-hud, #content .mem-card')) break;
+          const settled = typeof contentKey === "function" ? drawn === contentKey() : true;
+          if (settled && (document.querySelector('#content h1')?.textContent?.includes("Memories") || document.querySelector('#content .mem-hud, #content .mem-card'))) break;
           await new Promise((r) => setTimeout(r, 40));
         }
       })()`);
@@ -2245,7 +2261,8 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
           for (let i = 0; i < 80; i++) {
             const busy = document.getElementById("busy");
             const h1 = document.querySelector("#content h1");
-            if ((!busy || busy.hidden) && h1 && h1.textContent.includes(${JSON.stringify(tabName)})) break;
+            const settled = typeof contentKey === "function" ? drawn === contentKey() : true;
+            if ((!busy || busy.hidden) && settled && h1 && h1.textContent.includes(${JSON.stringify(tabName)})) break;
             await new Promise((r) => setTimeout(r, 40));
           }
           if (typeof foldAll === "function") foldAll(false);
@@ -2331,13 +2348,29 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
         await api("open_b", { discard: true }, file);
         await refresh();
         document.getElementById("b-compare").click();
-        for (let i = 0; i < 80; i++) {
+        for (let i = 0; i < 120; i++) {
           const bar = document.getElementById("bar-compare");
-          if (bar && !bar.hidden && document.querySelector("#content table")) break;
+          const settled = typeof contentKey === "function" ? drawn === contentKey() : true;
+          if (
+            bar &&
+            !bar.hidden &&
+            settled &&
+            typeof shownPage !== "undefined" &&
+            shownPage &&
+            shownPage.name === "compare" &&
+            document.querySelector("#content .cmp-picks") &&
+            document.querySelector("#content table.cmp")
+          ) {
+            break;
+          }
           await new Promise((r) => setTimeout(r, 50));
         }
         if (typeof foldAll === "function") foldAll(false);
-        return !document.getElementById("bar-compare").hidden;
+        return Boolean(
+          !document.getElementById("bar-compare").hidden &&
+          document.querySelector("#content .cmp-picks") &&
+          document.querySelector("#content table.cmp")
+        );
       })()`);
       assert.equal(cmpReady, true, `${vpName}: Compare mode did not become active`);
       await audit(`${vpName} Compare`);
@@ -2379,7 +2412,7 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
       await auditPopupMenu("#b-menu-b", "Close B", `${vpName} Compare B menu`);
       if (!mobile) {
         const cmpGripBefore = await browser.evalJs(`(() => {
-          const g = document.querySelector("#content table th .colgrip");
+          const g = document.querySelector("#content table.cmp th .colgrip");
           if (!g) return null;
           const th = g.closest("th");
           const r = g.getBoundingClientRect();
@@ -2391,7 +2424,7 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
           assert.equal(cmpGripBefore.hitOk, true, `${vpName}: Compare table .colgrip failed hit-test`);
           await cdpDrag(cmpGripBefore.tx, cmpGripBefore.ty, 50);
           const cmpGripAfter = await browser.evalJs(`({
-            w: document.querySelector("#content table th .colgrip").closest("th").getBoundingClientRect().width,
+            w: document.querySelector("#content table.cmp th .colgrip").closest("th").getBoundingClientRect().width,
             docW: document.documentElement.scrollWidth,
             vw: window.innerWidth,
           })`);
@@ -2403,7 +2436,11 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
       // Switch back to Edit and open Settings -> Hack font + 130% text size
       await browser.evalJs(`(async () => {
         document.getElementById("b-edit").click();
-        await new Promise((r) => setTimeout(r, 80));
+        for (let i = 0; i < 80; i++) {
+          const settled = typeof contentKey === "function" ? drawn === contentKey() : true;
+          if (settled) break;
+          await new Promise((r) => setTimeout(r, 40));
+        }
         const sb = document.getElementById("b-settings");
         if (sb && getComputedStyle(sb).display !== "none" && !sb.hidden) sb.click();
         else openWindow("settings");
