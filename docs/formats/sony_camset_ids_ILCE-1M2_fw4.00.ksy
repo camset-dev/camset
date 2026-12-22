@@ -3285,8 +3285,8 @@ enums:
         of 1 settings on it proved on the camera.'
     0x1109:
       id: recog_trgt_select_auto_array
-      doc: 'Recog Trgt Select: Auto [Focus > Subject Recognition]. live settings; 7 of 7 settings on it proved on
-        the camera.'
+      doc: 'Recog Trgt Select: Human [Focus > Subject Recognition]. live settings; 7 of 7 settings on it proved
+        on the camera.'
     0x1126:
       id: recalled_memory_exposure_mode
       doc: 'Recalled memory exposure mode [Setup > Other settings]: 0 Memory recall, 1 Cam.Set1, 2 Cam.Set2, 3 Cam.Set3,

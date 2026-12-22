@@ -1444,8 +1444,8 @@ enums:
       doc: 'AF Assist [Focus > AF/MF]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved on the camera.'
     0x038b:
       id: focus_area
-      doc: 'Focus Area [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center Fix, 3 Spot, 4 Expand Spot, 5 Tracking, 6
-        Custom. live settings; 0 of 1 settings on it proved on the camera.'
+      doc: 'Focus Area (Contrast-detect AF) [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center Fix, 3 Spot, 4 Expand
+        Spot, 5 Tracking, 6 Custom. live settings; 0 of 1 settings on it proved on the camera.'
     0x038d:
       id: switch_v_h_af_area
       doc: 'Switch V/H AF Area [Focus > Focus Area]: 0 Off, 1 AF Point Only, 2 Point + AF Area. live settings; 1
@@ -5547,8 +5547,8 @@ enums:
         it proved on the camera.'
     0x154d:
       id: after_still_img_crt_154d
-      doc: 'after still img crt [Playback > Edit]: 0 Auto Delete, 1 Maintain. live settings; 0 of 1 settings on
-        it proved on the camera.'
+      doc: 'after still img crt (alt) [Playback > Edit]: 0 Auto Delete, 1 Maintain. live settings; 0 of 1 settings
+        on it proved on the camera.'
     0x154e:
       id: grid_line_display_154e
       doc: 'Grid Line Display [Playback > Playback Option]: 0 Off, 1 On. live settings; 0 of 1 settings on it proved
@@ -6649,7 +6649,7 @@ enums:
         settings; 0 of 1 settings on it proved on the camera.'
     0x1a1e:
       id: change_title
-      doc: Change Title [Shooting > Shooting Mode]. live settings; 0 of 1 settings on it proved on the camera.
+      doc: Change Title [Shooting > File]. live settings; 0 of 1 settings on it proved on the camera.
     0x1a20:
       id: automatic_update
       doc: 'Automatic Update [Shooting > Shooting Mode]: 0 On, 1 Off. live settings; 0 of 1 settings on it proved

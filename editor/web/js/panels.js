@@ -1971,6 +1971,24 @@ function groupRows(g, where) {
       items.push({ row: r, short, isTracking: /^tracking/i.test(short), allowVal: pair[0], restrictVal: pair[1] });
     }
     if (items.length < 4) return null;
+    const afAreaRank = (lbl) => {
+      const base = String(lbl || "").trim().toLowerCase().replace(/^tracking[:\s]+/, "");
+      const table = {
+        wide: 0, zone: 1, center: 2, "center fix": 2,
+        "spot: xs": 3, "flexible spot xs": 3,
+        "spot: s": 4, "flexible spot s": 4, "spot s": 4,
+        "spot: m": 5, "flexible spot m": 5, "spot m": 5,
+        "spot: l": 6, "flexible spot l": 6, "spot l": 6,
+        "spot: xl": 7, "flexible spot xl": 7, "spot xl": 7,
+        "flexible spot": 7,
+        "expand spot": 8, "expand flexible spot": 8,
+        "custom 1": 9, "custom 2": 10, "custom 3": 11, custom: 12,
+      };
+      return Object.prototype.hasOwnProperty.call(table, base) ? table[base] : 99;
+    };
+    items.sort((a, b) => (Number(a.isTracking) - Number(b.isTracking))
+      || (afAreaRank(a.short) - afAreaRank(b.short))
+      || a.short.toLowerCase().localeCompare(b.short.toLowerCase()));
     const allowedCount = items.filter((it) => it.row.value === it.allowVal).length;
     const stdItems = items.filter((it) => !it.isTracking);
     const trkItems = items.filter((it) => it.isTracking);

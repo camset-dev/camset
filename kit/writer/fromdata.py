@@ -490,7 +490,7 @@ def menu_list(doc: dict) -> list | None:
         if tb["tab"] not in (doc.get("tabs") or []):
             continue
         for pg in tb.get("pages") or []:
-            g = pg["group"]
+            g = placement._clean_group_label(pg["group"])
             icon = [x for x in groups.get(tb["tab"], ()) if x != g and placement.norm(g)[1:] == placement.norm(x)]
             g = icon[0] if len(set(icon)) == 1 and g not in groups.get(tb["tab"], ()) else g
             for r in pg.get("rows") or []:
@@ -650,6 +650,42 @@ def camera_order(doc: dict) -> None:
                 return (mode_rank, 51 + di * 2 + sub)
         return (mode_rank, 999)
 
+    def _iq_sub_rank(s: dict) -> tuple[int, int]:
+        nm = (s.get("name") or "").lower()
+        slot_r = 1 if "slot 2" in nm else 0
+        if "file format" in nm:
+            pr = 0
+        elif "raw file type" in nm:
+            pr = 1
+        elif "quality" in nm:
+            pr = 2
+        elif "image size" in nm:
+            pr = 3
+        else:
+            pr = 9
+        return (slot_r, pr)
+
+    _fal_order = {
+        "wide": 0, "zone": 1, "center": 2, "center fix": 2,
+        "spot: xs": 3, "flexible spot xs": 3,
+        "spot: s": 4, "flexible spot s": 4, "spot s": 4,
+        "spot: m": 5, "flexible spot m": 5, "spot m": 5,
+        "spot: l": 6, "flexible spot l": 6, "spot l": 6,
+        "spot: xl": 7, "flexible spot xl": 7, "spot xl": 7,
+        "flexible spot": 7,
+        "expand spot": 8, "expand flexible spot": 8,
+        "custom 1": 9, "custom 2": 10, "custom 3": 11, "custom": 12,
+    }
+    _dml_order = {
+        "single shooting": 0, "continuous shooting": 1, "speed priority continuous": 2,
+        "self-timer": 3, "self-timer(single)": 4, "self-timer (single)": 4,
+        "self-timer(cont)": 5, "self-timer (cont)": 5,
+        "cont. bracket": 6, "single bracket": 7, "focus bracket": 8, "wb bracket": 9, "dro bracket": 10,
+    }
+    _recog_sel_order = {
+        "human": 0, "animal/bird": 1, "animal": 2, "bird": 3, "insect": 4, "car/train": 5, "airplane": 6,
+    }
+
     def _order_key(item):
         idx, s = item
         row = s.get("row") or []
@@ -658,6 +694,19 @@ def camera_order(doc: dict) -> None:
             return (s["order"], (0, disp_order.get(suffix, 99)), idx)
         if row and row[0] in ("Custom Key Setting", "Custom Key/Dial Set."):
             return (s["order"], _custom_key_sub_rank(s), idx)
+        if row and row[0] == "Image Quality Settings":
+            return (s["order"], _iq_sub_rank(s), idx)
+        if row and row[0] == "Focus Area Limit":
+            suffix = (s.get("name") or "").split(": ", 1)[-1].strip().lower()
+            is_trk = 1 if suffix.startswith("tracking") else 0
+            base = re.sub(r"^tracking[:\s]+", "", suffix).strip()
+            return (s["order"], (is_trk, _fal_order.get(base, 99)), idx)
+        if row and row[0] == "Drive Mode Limit":
+            suffix = (s.get("name") or "").split(": ", 1)[-1].strip().lower()
+            return (s["order"], (0, _dml_order.get(suffix, 99)), idx)
+        if row and row[0] == "Recog Trgt Select Set":
+            suffix = (s.get("name") or "").split(": ", 1)[-1].strip().lower()
+            return (s["order"], (0, _recog_sel_order.get(suffix, 99)), idx)
         return (s["order"], (0, 0), idx)
 
     doc["settings"] = [s for _, s in sorted(enumerate(settings), key=_order_key)]   # deterministic camera order
@@ -1195,6 +1244,161 @@ def _normalize_dial_customize(settings: list[dict], menu: list[dict], doc_tier: 
             s.pop("expert", None)
 
 
+def _move_group_block(menu: list[dict], tab: str, group: str, move_label: str, *, before: str | None = None, after: tuple[str, ...] = ()) -> None:
+    """Move a top-level row block (and its `path` children) within `(tab, group)` of `doc['menu']`."""
+    idxs = [i for i, m in enumerate(menu) if m.get("tab") == tab and m.get("group") == group]
+    if not idxs:
+        return
+    blocks: list[list[dict]] = []
+    for i in idxs:
+        m = menu[i]
+        if "path" in m and len(m.get("path") or ()) >= 2 and blocks:
+            blocks[-1].append(m)
+        else:
+            blocks.append([m])
+    moving = [b for b in blocks if b[0].get("label") == move_label]
+    if not moving:
+        return
+    rest = [b for b in blocks if b[0].get("label") != move_label]
+    if before is not None:
+        pos = next((k for k, b in enumerate(rest) if b[0].get("label") == before), None)
+        orig_pos = next((k for k, b in enumerate(blocks) if b[0].get("label") == move_label), 0)
+        bef_pos = next((k for k, b in enumerate(blocks) if b[0].get("label") == before), None)
+        if pos is None or bef_pos is None or orig_pos < bef_pos:
+            return
+        new_blocks = rest[:pos] + moving + rest[pos:]
+    elif after:
+        last_aft = max((k for k, b in enumerate(rest) if b[0].get("label") in after), default=None)
+        if last_aft is None:
+            return
+        orig_pos = next((k for k, b in enumerate(blocks) if b[0].get("label") == move_label), len(blocks))
+        last_orig_aft = max((k for k, b in enumerate(blocks) if b[0].get("label") in after), default=-1)
+        if orig_pos == last_orig_aft + 1:
+            return
+        new_blocks = rest[:last_aft + 1] + moving + rest[last_aft + 1:]
+    else:
+        return
+    flat = [m for b in new_blocks for m in b]
+    if len(flat) == len(idxs) and idxs == list(range(idxs[0], idxs[0] + len(idxs))):
+        menu[idxs[0]:idxs[0] + len(idxs)] = flat
+
+
+def _normalize_seed_menu_and_groups(doc: dict, settings: list[dict], doc_tier: str | None) -> None:
+    """Clean OCR group prefixes on all definitions and repair known external-seed menu/group defects on mixed/unverified definitions."""
+    menu = doc.get("menu") or []
+    for m in menu:
+        if m.get("group"):
+            m["group"] = placement._clean_group_label(m["group"])
+    if doc_tier not in ("unverified", "mixed") or not menu:
+        return
+
+    def _rename_group(tab: str, old: str, new: str) -> None:
+        for m in menu:
+            if m.get("tab") == tab and m.get("group") == old:
+                m["group"] = new
+        for s in settings:
+            if s.get("tab") == tab and s.get("group") == old:
+                s["group"] = new
+            if (s.get("row_tab") or s.get("tab")) == tab and s.get("row_group") == old:
+                s["row_group"] = new
+            if isinstance(s.get("row_places"), dict):
+                for rp in s["row_places"].values():
+                    if isinstance(rp, dict) and (rp.get("row_tab") or s.get("row_tab") or s.get("tab")) == tab and rp.get("row_group") == old:
+                        rp["row_group"] = new
+
+    # 1. Network group normalization ("USB LAN/Tethering" -> "USB-LAN/Tethering", ILCE-6700 "Other").
+    _rename_group("Network", "USB LAN/Tethering", "USB-LAN/Tethering")
+    tether_labels = {"USB-LAN", "USB-LAN Connection", "USB Tethering", "Wired LAN", "Tethering Connection"}
+    for m in menu:
+        if m.get("tab") == "Network" and m.get("group") == "Other":
+            lbl = m.get("label") or ""
+            top_lbl = (m.get("path") or [lbl])[0]
+            if lbl == "FTP Transfer Func." or top_lbl == "FTP Transfer Func.":
+                m["group"] = "FTP Transfer"
+            elif lbl in tether_labels or top_lbl in tether_labels:
+                m["group"] = "USB-LAN/Tethering"
+    for s in settings:
+        if (s.get("row_tab") or s.get("tab")) == "Network" and (s.get("row_group") or s.get("group")) == "Other":
+            top_lbl = (s.get("row") or [""])[0]
+            if top_lbl == "FTP Transfer Func." or (s.get("name") or "").startswith("FTP "):
+                if s.get("group") == "Other":
+                    s["group"] = "FTP Transfer"
+                if s.get("row_group") == "Other":
+                    s["row_group"] = "FTP Transfer"
+            elif top_lbl in tether_labels:
+                if s.get("group") == "Other":
+                    s["group"] = "USB-LAN/Tethering"
+                if s.get("row_group") == "Other":
+                    s["row_group"] = "USB-LAN/Tethering"
+
+    # 2. EVF-less bodies: unify Setup > Finder/Monitor into Setup > Monitor.
+    has_evf_row = any(
+        m.get("tab") == "Setup" and (
+            (m.get("label") or "") in ("Finder/Monitor", "Select Finder/Monitor")
+            or ("finder" in (m.get("label") or "").lower() and (m.get("label") or "") != "Finder/Monitor")
+        )
+        for m in menu
+    )
+    if not has_evf_row and any(m.get("tab") == "Setup" and m.get("group") == "Finder/Monitor" for m in menu):
+        _rename_group("Setup", "Finder/Monitor", "Monitor")
+
+    # 3. Shooting > Shooting Mode cleanup (remove mis-homed Change Title; physical-dial row order).
+    menu[:] = [m for m in menu if not (m.get("tab") == "Shooting" and m.get("group") == "Shooting Mode" and (m.get("label") == "Change Title" or (m.get("path") or [""])[0] == "Change Title"))]
+    for s in settings:
+        if (
+            (s.get("proved") or {}).get("evidence_tier") == "unverified"
+            and s.get("tab") == "Shooting"
+            and s.get("group") == "Shooting Mode"
+            and (s.get("name") == "Change Title" or s.get("row") == ["Change Title"])
+        ):
+            s["group"] = "File"
+            if s.get("row_group") == "Shooting Mode":
+                s["row_group"] = "File"
+    if (doc.get("camera") or {}).get("dial"):
+        sm_idxs = [i for i, m in enumerate(menu) if m.get("tab") == "Shooting" and m.get("group") == "Shooting Mode"]
+        if sm_idxs and sm_idxs == list(range(sm_idxs[0], sm_idxs[0] + len(sm_idxs))):
+            sm_rank = {
+                "Recall Camera Setting": 0, "Camera Set. Memory": 1, "Memory/Recall Media": 2,
+                "Reg. Custom Shoot Set": 3, "Shoot Mode": 10, "Exposure Ctrl Type": 11,
+                "Auto Mode": 12, "Scene Selection": 13,
+            }
+            blocks: list[list[dict]] = []
+            for i in sm_idxs:
+                m = menu[i]
+                if "path" in m and len(m.get("path") or ()) >= 2 and blocks:
+                    blocks[-1].append(m)
+                else:
+                    blocks.append([m])
+            blocks = [b for _, b in sorted(enumerate(blocks), key=lambda ib: (sm_rank.get(ib[1][0].get("label"), 5), ib[0]))]
+            menu[sm_idxs[0]:sm_idxs[0] + len(sm_idxs)] = [m for b in blocks for m in b]
+
+    # 4. Setup > Operation Customize: Custom Key/Dial Set. before Custom Key Setting.
+    _move_group_block(menu, "Setup", "Operation Customize", "Custom Key/Dial Set.", before="Custom Key Setting")
+
+    # 5. Shooting > Image Quality/Rec (dual-slot bodies with Image Quality Settings).
+    if any(m.get("tab") == "Shooting" and m.get("group") == "Image Quality/Rec" and m.get("label") == "Image Quality Settings" for m in menu):
+        menu[:] = [
+            m for m in menu
+            if not (
+                m.get("tab") == "Shooting"
+                and m.get("group") == "Image Quality/Rec"
+                and (m.get("label") in ("Frame Rate Settings", "Log Shooting Setting")
+                     or (m.get("path") or [""])[0] in ("Frame Rate Settings", "Log Shooting Setting"))
+            )
+        ]
+        _move_group_block(menu, "Shooting", "Image Quality/Rec", "Aspect Ratio", after=("Image Quality Settings",))
+
+    # 6. Setup > Touch Operation: Touch Sensitivity after Touch Panel/Pad / Panel / Pad Settings.
+    _move_group_block(menu, "Setup", "Touch Operation", "Touch Sensitivity", after=("Touch Panel/Pad", "Touch Panel Settings", "Touch Pad Settings"))
+
+    if menu:
+        start = menu[0].get("order", 1)
+        if not isinstance(start, int) or start < 0:
+            start = 1
+        for i, m in enumerate(menu):
+            m["order"] = start + i
+
+
 def _normalize_setting_metadata(settings: list[dict], menu: list[dict], camera_menus: list[dict] | None) -> None:
     """Apply universal metadata hygiene across all definitions: strip leaked proof `[context]` tags from names,
     normalize OCR-prefixed or table-path group names, fill empty `tab` values, and enforce `row_menus` on placed
@@ -1208,8 +1412,13 @@ def _normalize_setting_metadata(settings: list[dict], menu: list[dict], camera_m
                 s["name"] = cleaned
         for gf in ("group", "row_group"):
             g = s.get(gf) or ""
-            if g.startswith("* "):
-                s[gf] = g[2:].lstrip()
+            cleaned_g = placement._clean_group_label(g)
+            if cleaned_g != g:
+                s[gf] = cleaned_g
+        if isinstance(s.get("row_places"), dict):
+            for rp in s["row_places"].values():
+                if isinstance(rp, dict) and rp.get("row_group"):
+                    rp["row_group"] = placement._clean_group_label(rp["row_group"])
         grp = s.get("group") or ""
         rgrp = s.get("row_group") or ""
         if " / " in grp and rgrp:
@@ -1313,9 +1522,9 @@ def _unify_movie_row_modes(settings: list[dict]) -> None:
 def _fix_mixed_submenu_collisions(settings: list[dict]) -> None:
     """Resolve known submenu row_at[1] collisions on mixed definitions."""
     pb_order = {
-        "Rating": 0,
-        "Protect": 1,
-        "Still Images/Movies": 2,
+        "Still Images/Movies": 0,
+        "Rating": 1,
+        "Protect": 2,
         "Shot Mark": 3,
         "FTP Transfer Status": 4,
         "Smartphone Trans State": 5,
@@ -1342,6 +1551,187 @@ def _fix_mixed_submenu_collisions(settings: list[dict]) -> None:
             ra[1] = 3
         elif pb_collides and r[0] == "Playback Filter Condition" and r[1] in pb_order:
             ra[1] = pb_order[r[1]]
+
+
+def _reorder_submenu_children(settings: list[dict], top_label: str, order_map: dict[str, int], *, compact: bool = False) -> None:
+    """Order level-2 children of `top_label` by `order_map` in both `row_at` and `row_places`, preserving any child subtrees."""
+    kids = []
+    for s in settings:
+        r = s.get("row") or []
+        ra = s.get("row_at")
+        if len(r) >= 2 and r[0] == top_label and isinstance(ra, list) and len(ra) >= 2:
+            kids.append(r[1])
+    if not kids:
+        return
+    uniq = sorted(dict.fromkeys(kids), key=lambda lbl: (order_map.get(lbl, 99), lbl))
+    if sum(1 for lbl in uniq if lbl in order_map) < 2:
+        return
+    idx_of = {lbl: i for i, lbl in enumerate(uniq)} if compact else {lbl: order_map.get(lbl, 99) for lbl in uniq}
+    if not compact:
+        # Compact any unknown items after known entries without colliding with known indices.
+        next_free = max((order_map[lbl] for lbl in uniq if lbl in order_map), default=-1) + 1
+        for lbl in uniq:
+            if lbl not in order_map:
+                idx_of[lbl] = next_free
+                next_free += 1
+        # Keep 0..k-1 contiguous if all matched keys are dense.
+        vals = sorted(set(idx_of.values()))
+        remap = {v: i for i, v in enumerate(vals)}
+        idx_of = {lbl: remap[v] for lbl, v in idx_of.items()}
+    for s in settings:
+        r = s.get("row") or []
+        ra = s.get("row_at")
+        if len(r) >= 2 and r[0] == top_label and isinstance(ra, list) and len(ra) >= 2 and r[1] in idx_of:
+            want = idx_of[r[1]]
+            if ra[1] != want:
+                ra[1] = want
+        if isinstance(s.get("row_places"), dict):
+            for rp in s["row_places"].values():
+                if not isinstance(rp, dict):
+                    continue
+                rr = rp.get("row") or []
+                rpa = rp.get("row_at")
+                if len(rr) >= 2 and rr[0] == top_label and isinstance(rpa, list) and len(rpa) >= 2 and rr[1] in idx_of:
+                    rpa[1] = idx_of[rr[1]]
+
+
+def _normalize_canonical_submenus(settings: list[dict], doc_tier: str | None) -> None:
+    """Enforce camera child order on known submenus and per-mode Marker Display row_places (idempotent on all definitions)."""
+    # Universal (all tiers, matching walked camera checklists / safety-blocked canonical orders)
+    _reorder_submenu_children(settings, "Reg. Flash Shooting Set", {"Shutter Speed Range": 0, "ISO": 1}, compact=True)
+    _reorder_submenu_children(settings, "Playback Filter Condition", {
+        "Still Images/Movies": 0, "Rating": 1, "Protect": 2, "Shot Mark": 3,
+        "FTP Transfer Status": 4, "Smartphone Trans State": 5, "File Format": 6, "Voice Memo": 7,
+    }, compact=True)
+    _reorder_submenu_children(settings, "Screen Reader", {
+        "Screen Reader": 0, "Speed": 1, "Volume": 2, "Long Press to Switch": 3,
+    }, compact=True)
+    _reorder_submenu_children(settings, "Slide Show", {"Repeat": 0, "Interval": 1}, compact=True)
+    for s in settings:
+        r = s.get("row") or []
+        ra = s.get("row_at")
+        if len(r) == 3 and r[:2] == ["S&Q Settings", "Frame Rate Settings"] and isinstance(ra, list) and len(ra) == 3:
+            if r[2] == "Rec Frame Rate":
+                ra[2] = 0
+            elif r[2] == "Frame Rate":
+                ra[2] = 1
+        if isinstance(s.get("row_places"), dict):
+            for rp in s["row_places"].values():
+                if not isinstance(rp, dict):
+                    continue
+                rr = rp.get("row") or []
+                rpa = rp.get("row_at")
+                if len(rr) == 3 and rr[:2] == ["S&Q Settings", "Frame Rate Settings"] and isinstance(rpa, list) and len(rpa) == 3:
+                    if rr[2] == "Rec Frame Rate":
+                        rpa[2] = 0
+                    elif rr[2] == "Frame Rate":
+                        rpa[2] = 1
+
+    if doc_tier not in ("unverified", "mixed"):
+        return
+
+    # Dual-slot Rec. Media Settings: Still Recording Media=0, Movie Recording Media=1, Auto Switch Media*=2.
+    rec_media_rows = [
+        s for s in settings
+        if len(s.get("row") or ()) >= 2 and s["row"][0] == "Rec. Media Settings" and isinstance(s.get("row_at"), list) and len(s["row_at"]) >= 2
+    ]
+    has_still_rm = any(s["row"][1] == "Recording Media" and "Movie" not in (s.get("name") or "") for s in rec_media_rows)
+    has_movie_rm = any(s["row"][1] in ("Recording Media#1", "Recording Media (Movie)") or (s["row"][1] == "Recording Media" and "Movie" in (s.get("name") or "")) for s in rec_media_rows)
+    if has_still_rm and has_movie_rm:
+        for s in rec_media_rows:
+            r1 = s["row"][1]
+            nm = s.get("name") or ""
+            want = None
+            if r1 == "Recording Media" and "Movie" not in nm:
+                want = 0
+            elif r1 in ("Recording Media#1", "Recording Media (Movie)") or (r1 == "Recording Media" and "Movie" in nm):
+                want = 1
+            elif r1 in ("Auto Switch Media", "Auto Switch Media Card"):
+                want = 2
+            elif s["row_at"][1] <= 2:
+                want = s["row_at"][1] + 2
+            if want is not None:
+                s["row_at"][1] = want
+                if isinstance(s.get("row_places"), dict):
+                    for rp in s["row_places"].values():
+                        if isinstance(rp, dict) and len(rp.get("row") or ()) >= 2 and rp["row"][0] == "Rec. Media Settings" and isinstance(rp.get("row_at"), list) and len(rp["row_at"]) >= 2:
+                            rp["row_at"][1] = want
+
+    _reorder_submenu_children(settings, "File/Folder Settings", {
+        "File Number": 0, "Forced File Number Reset": 1, "Set File Name": 2,
+        "Folder Name": 3, "Create New Folder": 4, "IPTC Information": 5,
+        "Copyright Info": 6, "Write Serial Number": 7,
+    }, compact=True)
+    _reorder_submenu_children(settings, "Remote Shoot Setting", {
+        "Still Img. Save Dest.": 0, "Save Image Size": 1, "Save JPEG Size": 2,
+        "RAW+J Save Image": 3, "RAW+H Save Image": 4,
+    }, compact=True)
+    _reorder_submenu_children(settings, "Log Shooting Setting", {
+        "Log Shooting": 0, "Color Gamut": 1, "Embed LUT File": 2,
+    }, compact=True)
+
+    # Recognition Target children: canonical subject order & collision-free parameter order.
+    subj_order = {"Auto": 0, "Human": 1, "Animal/Bird": 2, "Animal": 3, "Bird": 4, "Insect": 5, "Car/Train": 6, "Airplane": 7}
+    param_order = {
+        "Recognition Priority Set.": 0, "Tracking Shift Range": 1, "Tracking Persistence Lvl": 2,
+        "Recognition Sensitivity": 3, "Recognition Part": 4, "Recog. Part Sel. Settings": 5,
+        "Animal: Detailed Setting": 6, "Bird: Detailed Settings": 7,
+    }
+    recog_kids = [
+        s for s in settings
+        if len(s.get("row") or ()) >= 2 and s["row"][0] == "Recognition Target" and isinstance(s.get("row_at"), list) and len(s["row_at"]) >= 2
+    ]
+    if recog_kids:
+        subjs = sorted(dict.fromkeys(s["row"][1] for s in recog_kids), key=lambda x: (subj_order.get(x, 99), x))
+        s_idx = {lbl: i for i, lbl in enumerate(subjs)}
+        for s in recog_kids:
+            s["row_at"][1] = s_idx[s["row"][1]]
+            if len(s["row"]) >= 3 and len(s["row_at"]) >= 3 and s["row"][2] in param_order:
+                s["row_at"][2] = param_order[s["row"][2]]
+            if isinstance(s.get("row_places"), dict):
+                for rp in s["row_places"].values():
+                    if isinstance(rp, dict) and len(rp.get("row") or ()) >= 2 and rp["row"][0] == "Recognition Target" and isinstance(rp.get("row_at"), list) and len(rp["row_at"]) >= 2:
+                        if rp["row"][1] in s_idx:
+                            rp["row_at"][1] = s_idx[rp["row"][1]]
+                        if len(rp["row"]) >= 3 and len(rp["row_at"]) >= 3 and rp["row"][2] in param_order:
+                            rp["row_at"][2] = param_order[rp["row"][2]]
+
+    # Per-mode Marker Display row_places (Movie & S&Q): Marker Display, Center Marker, Aspect Marker, Safety Zone, Guideframe.
+    md_order = {"Marker Display": 0, "Center Marker": 1, "Aspect Marker": 2, "Safety Zone": 3, "Guideframe": 4}
+    md_settings = [
+        s for s in settings
+        if (s.get("row_tab") or s.get("tab")) == "Shooting"
+        and (s.get("row_group") or s.get("group")) == "Marker Display"
+        and s.get("row") and isinstance(s.get("row_at"), list) and s["row_at"]
+        and s["row"][0] in md_order
+    ]
+    if md_settings:
+        distinct_tops = sorted(dict.fromkeys(s["row"][0] for s in md_settings), key=lambda x: md_order[x])
+        slots = sorted({s["row_at"][0] for s in md_settings})
+        if len(slots) == len(distinct_tops):
+            asp_at = min((s["row_at"][0] for s in md_settings if s["row"][0] == "Aspect Marker"), default=None)
+            md_at = min((s["row_at"][0] for s in md_settings if s["row"][0] in ("Marker Display", "Center Marker")), default=None)
+            if asp_at is not None and md_at is not None and asp_at < md_at:
+                want_slot = {lbl: sl for lbl, sl in zip(distinct_tops, slots, strict=True)}
+                for s in md_settings:
+                    for m_name in ("Movie", "S&Q"):
+                        if m_name not in (s.get("row_menus") or ()):
+                            continue
+                        new_at0 = want_slot[s["row"][0]]
+                        new_ra = [new_at0, *s["row_at"][1:]]
+                        rps = s.get("row_places") if isinstance(s.get("row_places"), dict) else {}
+                        if new_ra != s["row_at"]:
+                            rp = dict(rps.get(m_name) or {})
+                            rp["row"] = list(s["row"])
+                            rp["row_at"] = new_ra
+                            rps[m_name] = rp
+                            _set_place_field(s, "row_places", rps)
+                        elif m_name in rps:
+                            rps.pop(m_name, None)
+                            if rps:
+                                _set_place_field(s, "row_places", rps)
+                            else:
+                                s.pop("row_places", None)
 
 
 def _monotone_interp(anchors: list[tuple[float, float]], x: float) -> float:
@@ -1385,9 +1775,38 @@ def _strict_monotone(pairs: list[tuple[float, float]]) -> list[tuple[float, floa
     return list(reversed(seq))
 
 
+_SHOOTING_GROUP_ORDER = (
+    "Image Quality/Rec", "Media", "File", "Shooting Mode", "Drive Mode",
+    "Shutter/Silent", "Audio Recording", "TC/UB", "Image Stabilization",
+    "Zoom", "Shooting Display", "Marker Display", "Shooting Option",
+)
+
+_SEED_ROW_TIE_ORDER = {
+    ("Shooting", "Image Quality/Rec"): {
+        "JPEG/HEIF Switch": 0, "Image Quality Settings": 1, "Aspect Ratio": 2,
+        "File Format": 3, "Movie Settings": 4, "S&Q Settings": 5, "S&Q/Time-lapse": 5,
+        "Proxy Settings": 6, "APS-C S35 Shooting": 7, "Long Exposure NR": 8,
+        "High ISO NR": 9, "HLG Still Image": 10, "Color Space": 11, "Lens Compensation": 12,
+    },
+    ("Shooting", "File"): {
+        "File Settings": 0, "File/Folder Settings": 0, "Write Serial Number": 1,
+    },
+    ("Shooting", "Audio Recording"): {
+        "Audio Recording": 0, "Audio Rec Level": 1,
+    },
+    ("Shooting", "TC/UB"): {
+        "Time Code Preset": 0, "User Bit Preset": 1, "Time Code Format": 2,
+        "Time Code Run": 3, "Time Code Make": 4, "User Bit Time Rec": 5,
+    },
+    ("Shooting", "Shooting Option"): {
+        "AutoCreateStillImage": 0, "Self-timer": 1,
+    },
+}
+
+
 def _reconcile_mixed_places(settings: list[dict], menu: list[dict], doc_tier: str | None) -> None:
-    """Reconcile split/colliding top-level row_at[0], OCR group typos, and Movie row_modes on mixed definitions."""
-    if doc_tier != "mixed":
+    """Reconcile split/colliding top-level row_at[0], OCR group typos, and Movie row_modes on mixed/unverified definitions."""
+    if doc_tier not in ("mixed", "unverified"):
         return
     _snap_mixed_groups(settings, menu)
     _unify_movie_row_modes(settings)
@@ -1408,6 +1827,31 @@ def _reconcile_mixed_places(settings: list[dict], menu: list[dict], doc_tier: st
             ):
                 s["name"] = "Initial Focus Mag. (Movie)"
 
+    # Disambiguate Movie vs S&Q Exposure Mode records sharing one row so they are not flagged as twin_of collisions.
+    em_movie = [s for s in settings if s.get("row") == ["Exposure Mode"] and s.get("name") == "Exposure Mode" and s.get("row_menus") == ["Movie"]]
+    em_sq = [s for s in settings if s.get("row") == ["Exposure Mode"] and s.get("name") == "Exposure Mode" and s.get("row_menus") == ["S&Q"]]
+    if em_movie and em_sq:
+        for s in em_movie:
+            s["name"] = "Exposure Mode (Movie)"
+        for s in em_sq:
+            s["name"] = "Exposure Mode (S&Q)"
+
+    # Disambiguate unverified duplicate 'after still img crt' sharing a row with a proved record.
+    has_proved_crt = any(
+        s.get("row") == ["after still img crt"]
+        and s.get("name") == "after still img crt"
+        and (s.get("proved") or {}).get("evidence_tier") != "unverified"
+        for s in settings
+    )
+    if has_proved_crt:
+        for s in settings:
+            if (
+                s.get("row") == ["after still img crt"]
+                and s.get("name") == "after still img crt"
+                and (s.get("proved") or {}).get("evidence_tier") == "unverified"
+            ):
+                s["name"] = "after still img crt (alt)"
+
     menu_top_by_tab: dict[str, list[dict]] = {}
     for m in menu:
         if "path" not in m and m.get("tab") and m.get("label"):
@@ -1419,53 +1863,68 @@ def _reconcile_mixed_places(settings: list[dict], menu: list[dict], doc_tier: st
         if s.get("row") and t and t not in tabs:
             tabs.append(t)
 
+    # Group-level clustering keeps each group contiguous on the sidebar; Picture Profile PP* stays under Color/Tone.
+    def eff_group(s: dict) -> str:
+        g = s.get("row_group") or s.get("group") or ""
+        return "Color/Tone" if g.startswith("Picture Profile ") else g
+
     for tab in tabs:
         tab_settings = [s for s in settings if (s.get("row_tab") or s.get("tab")) == tab and s.get("row") and isinstance(s.get("row_at"), list) and s["row_at"]]
         tab_menu = menu_top_by_tab.get(tab, [])
         menu_occ_by_key: dict[tuple[str, str], list[int]] = {}
+        label_groups: dict[str, set[str]] = {}
         for idx, m in enumerate(tab_menu):
-            gk = menu_rows.norm(m["group"]) if m["group"] == "Dial Customize" else ""
-            menu_occ_by_key.setdefault((gk, menu_rows.norm(menu_rows.drawn(m["label"]))), []).append(idx)
+            gk = menu_rows.norm(m["group"])
+            lk = menu_rows.norm(menu_rows.drawn(m["label"]))
+            menu_occ_by_key.setdefault((gk, lk), []).append(idx)
+            label_groups.setdefault(lk, set()).add(gk)
 
         groups_map: dict[tuple, list[dict]] = {}
         for s in tab_settings:
-            rg = s.get("row_group") or s.get("group") or ""
-            gk = menu_rows.norm(rg) if rg == "Dial Customize" else ""
+            gk = menu_rows.norm(eff_group(s))
             k: tuple = (gk, menu_rows.norm(menu_rows.drawn(s["row"][0])), tuple(s.get("row_icons") or ()), s.get("row_mode") or "")
-            if len(s["row"]) == 1 and k in groups_map:
-                s_menus = set(s.get("row_menus") or ())
-                s_copies = set(s.get("copies") or ())
-                for prev in groups_map[k]:
-                    if len(prev["row"]) != 1 or s["row_at"][0] == prev["row_at"][0]:
-                        continue
-                    prev_copies = set(prev.get("copies") or ())
-                    is_copy_pair = (
-                        s.get("copy_of") == prev["key"]
-                        or prev.get("copy_of") == s["key"]
-                        or s["key"] in prev_copies
-                        or prev["key"] in s_copies
-                    )
-                    prev_menus = set(prev.get("row_menus") or ())
-                    menus_overlap = (not s_menus) or (not prev_menus) or bool(s_menus & prev_menus)
-                    if not is_copy_pair and menus_overlap:
-                        k = (*k, s["key"])
-                        break
             groups_map.setdefault(k, []).append(s)
 
-        # Check whether this tab already has zero splits, zero distinct-row collisions, and zero menu-order inversions.
+        def _occs_for(kk: tuple, menu_occ_by_key=menu_occ_by_key, label_groups=label_groups) -> list[int] | None:
+            exact = menu_occ_by_key.get((kk[0], kk[1]))
+            if exact:
+                return exact
+            grps = label_groups.get(kk[1])
+            if grps and len(grps) == 1:
+                only_g = next(iter(grps))
+                return menu_occ_by_key.get((only_g, kk[1]))
+            return None
+
+        # Check whether this tab already has zero splits, zero distinct-row collisions, contiguous groups, and zero menu-order inversions.
         has_split = any(len({s["row_at"][0] for s in ss}) > 1 for ss in groups_map.values())
         by_at0_label: dict[int, set[tuple[str, str, tuple]]] = {}
+        by_at0_grp: dict[int, set[str]] = {}
         for k, ss in groups_map.items():
             for s in ss:
                 by_at0_label.setdefault(s["row_at"][0], set()).add((k[0], k[1], k[2]))
+                by_at0_grp.setdefault(s["row_at"][0], set()).add(eff_group(s))
         has_collision = any(len(lbls) > 1 for lbls in by_at0_label.values())
-        menu_rank_by_grp: dict[tuple, tuple[int, int]] = {}
-        # Assign menu indices sequentially per group/icon so repeated labels (Dial Customize Still/Movie) match in order.
+        seen_grps: set[str] = set()
+        last_grp: str | None = None
+        has_non_contiguous = False
+        for at0 in sorted(by_at0_grp):
+            gs = by_at0_grp[at0]
+            if len(gs) > 1:
+                has_non_contiguous = True
+                break
+            g_cur = next(iter(gs))
+            if g_cur != last_grp:
+                if g_cur in seen_grps:
+                    has_non_contiguous = True
+                    break
+                seen_grps.add(g_cur)
+                last_grp = g_cur
+        menu_rank_by_grp: dict[tuple, tuple[int, str]] = {}
         occ_used: dict[tuple[str, str], int] = {}
         for k in sorted(groups_map, key=lambda kk: (min(s["row_at"][0] for s in groups_map[kk]), tuple(kk[2]))):
-            mk = (k[0], k[1])
-            occs = menu_occ_by_key.get(mk)
+            occs = _occs_for(k)
             if occs:
+                mk = (tab_menu[occs[0]]["group"], k[1])
                 u = occ_used.get(mk, 0)
                 pos = occs[min(u, len(occs) - 1)]
                 occ_used[mk] = u + 1
@@ -1481,7 +1940,26 @@ def _reconcile_mixed_places(settings: list[dict], menu: list[dict], doc_tier: st
             if any(items[i][1] > items[i + 1][1] for i in range(len(items) - 1)):
                 has_inversion = True
                 break
-        if not has_split and not has_collision and not has_inversion:
+        if tab == "Shooting" and doc_tier == "mixed":
+            grp_first_at = {}
+            for ss in groups_map.values():
+                gn = eff_group(ss[0])
+                at0 = min(s["row_at"][0] for s in ss)
+                grp_first_at[gn] = min(grp_first_at.get(gn, at0), at0)
+            present_sg = [g for g in _SHOOTING_GROUP_ORDER if g in grp_first_at]
+            if any(grp_first_at[present_sg[i]] > grp_first_at[present_sg[i + 1]] for i in range(len(present_sg) - 1)):
+                has_inversion = True
+            for gname, want_map in _SEED_ROW_TIE_ORDER.items():
+                if gname[0] != tab:
+                    continue
+                pairs = sorted(
+                    (want_map[ss[0]["row"][0]], min(s["row_at"][0] for s in ss))
+                    for ss in groups_map.values()
+                    if eff_group(ss[0]) == gname[1] and ss[0]["row"][0] in want_map
+                )
+                if any(pairs[i][1] > pairs[i + 1][1] for i in range(len(pairs) - 1)):
+                    has_inversion = True
+        if not has_split and not has_collision and not has_non_contiguous and not has_inversion:
             continue
 
         # Re-match menu indices stably in menu_idx order when Still/Movie rows were inverted before sorting.
@@ -1494,11 +1972,12 @@ def _reconcile_mixed_places(settings: list[dict], menu: list[dict], doc_tier: st
                 min(s["row_at"][0] for s in groups_map[kk]),
             ),
         ):
-            occs = menu_occ_by_key.get((k[0], k[1]))
+            occs = _occs_for(k)
             if occs:
-                u = occ_used.get((k[0], k[1]), 0)
+                mk = (tab_menu[occs[0]]["group"], k[1])
+                u = occ_used.get(mk, 0)
                 menu_idx_for_k[k] = occs[min(u, len(occs) - 1)]
-                occ_used[(k[0], k[1])] = u + 1
+                occ_used[mk] = u + 1
 
         # Build monotone mapping from seed base_at -> menu_idx (using unverified seed positions on menu rows),
         # and from proved ov_at -> pos for non-menu Movie/S&Q rows.
@@ -1516,7 +1995,6 @@ def _reconcile_mixed_places(settings: list[dict], menu: list[dict], doc_tier: st
                 base_anchors.append((float(min(unvs)), float(menu_idx_for_k[k])))
         base_anchors = _strict_monotone(base_anchors)
 
-        # Compute base-space rank on the doc['menu'] scale (or synthetic floats in menu_idx space).
         pos_of: dict[tuple, float] = {}
         for k, midx in menu_idx_for_k.items():
             pos_of[k] = float(midx)
@@ -1531,18 +2009,38 @@ def _reconcile_mixed_places(settings: list[dict], menu: list[dict], doc_tier: st
         for k, ovm in ov_at_map.items():
             pos_of.setdefault(k, _monotone_interp(ov_anchors, float(ovm)))
 
-        # Group-level clustering keeps each group contiguous on the sidebar; Picture Profile PP* stays under Color/Tone.
-        def eff_group(s: dict) -> str:
-            g = s.get("row_group") or s.get("group") or ""
-            return "Color/Tone" if g.startswith("Picture Profile ") else g
-
         group_pos: dict[str, float] = {}
+        group_has_menu: set[str] = set()
         for k, ss in groups_map.items():
             gname = eff_group(ss[0])
             p = pos_of[k]
-            if k in menu_idx_for_k or gname not in group_pos:
-                # Prefer min menu position within each menu group.
+            if k in menu_idx_for_k:
+                group_has_menu.add(gname)
                 group_pos[gname] = min(group_pos.get(gname, p), p)
+            elif gname not in group_pos:
+                group_pos[gname] = p
+
+        if tab == "Shooting" and doc_tier == "mixed":
+            sg_idx = {g: i for i, g in enumerate(_SHOOTING_GROUP_ORDER)}
+            for gname in list(group_pos):
+                if gname not in group_has_menu and gname in sg_idx:
+                    gi = sg_idx[gname]
+                    lo_g = max((g for g in _SHOOTING_GROUP_ORDER[:gi] if g in group_has_menu), key=lambda g: sg_idx[g], default=None)
+                    hi_g = min((g for g in _SHOOTING_GROUP_ORDER[gi + 1:] if g in group_has_menu), key=lambda g: sg_idx[g], default=None)
+                    if lo_g is not None and hi_g is not None:
+                        span = sg_idx[hi_g] - sg_idx[lo_g]
+                        group_pos[gname] = group_pos[lo_g] + ((gi - sg_idx[lo_g]) / span) * max(group_pos[hi_g] - group_pos[lo_g], 0.1)
+                    elif lo_g is not None:
+                        group_pos[gname] = group_pos[lo_g] + 0.05 * (gi - sg_idx[lo_g])
+                    elif hi_g is not None:
+                        group_pos[gname] = group_pos[hi_g] - 0.05 * (sg_idx[hi_g] - gi)
+
+        def _tie_rank(k: tuple, ss: list[dict], tab=tab, pos_of=pos_of) -> tuple[int, float]:
+            gn = eff_group(ss[0])
+            wmap = _SEED_ROW_TIE_ORDER.get((tab, gn)) if doc_tier == "mixed" else None
+            if wmap and ss[0]["row"][0] in wmap:
+                return (0, float(wmap[ss[0]["row"][0]]))
+            return (1, pos_of[k])
 
         sorted_ks = [
             k for _, k in sorted(
@@ -1550,6 +2048,7 @@ def _reconcile_mixed_places(settings: list[dict], menu: list[dict], doc_tier: st
                     (
                         group_pos.get(eff_group(ss[0]), pos_of[k]),
                         1 if (ss[0].get("row_group") or ss[0].get("group") or "").startswith("Picture Profile ") else 0,
+                        _tie_rank(k, ss),
                         pos_of[k],
                         menu_idx_for_k.get(k, 10**6),
                         0 if not k[3] else 1,
@@ -1561,13 +2060,11 @@ def _reconcile_mixed_places(settings: list[dict], menu: list[dict], doc_tier: st
             )
         ]
         assigned: dict[tuple, int] = {}
-        slot_by_base_key: dict[tuple[str, str, tuple, str], int] = {}
+        slot_by_base_key: dict[tuple[str, str, tuple], int] = {}
         next_at0 = 0
         for k in sorted_ks:
-            extra_k = k[4] if len(k) > 4 else ""
-            base_k = (k[0], k[1], k[2], extra_k)
-            if base_k in slot_by_base_key and k[3] != "" and not extra_k:
-                # Only share slot if already placed adjacent or mode-twin (SteadyShot).
+            base_k = (k[0], k[1], k[2])
+            if base_k in slot_by_base_key and k[3] != "":
                 at0 = slot_by_base_key[base_k]
             else:
                 at0 = next_at0
@@ -1791,12 +2288,12 @@ def _normalize_iso_and_enlarge(settings: list[dict], menus_rebuilt: bool = True,
     flash_sub = {
         "Reg. Flash Shooting Set: Flash ISO": ("ISO", None, None),
         "Reg. Flash Shooting Set: ISO": ("ISO", None, None),
-        "Reg. Flash Shooting Set: ISO AUTO Min": ("ISO", 0, "ISO AUTO Minimum"),
-        "Reg. Flash Shooting Set: ISO AUTO Max": ("ISO", 0, "ISO AUTO Maximum"),
-        "Reg. Flash Shooting Set: Shutter Speed Min": ("Shutter Speed Range", 1, "Minimum Speed"),
-        "Reg. Flash Shooting Set: Shutter Speed Max": ("Shutter Speed Range", 1, "Maximum Speed"),
-        "SS Range Flash Shooting MIN": ("Shutter Speed Range", 1, "Minimum Speed"),
-        "SS Range Flash Shooting MAX": ("Shutter Speed Range", 1, "Maximum Speed"),
+        "Reg. Flash Shooting Set: ISO AUTO Min": ("ISO", 1, "ISO AUTO Minimum"),
+        "Reg. Flash Shooting Set: ISO AUTO Max": ("ISO", 1, "ISO AUTO Maximum"),
+        "Reg. Flash Shooting Set: Shutter Speed Min": ("Shutter Speed Range", 0, "Minimum Speed"),
+        "Reg. Flash Shooting Set: Shutter Speed Max": ("Shutter Speed Range", 0, "Maximum Speed"),
+        "SS Range Flash Shooting MIN": ("Shutter Speed Range", 0, "Minimum Speed"),
+        "SS Range Flash Shooting MAX": ("Shutter Speed Range", 0, "Maximum Speed"),
     }
     for s in settings:
         nm = s.get("name") or ""
@@ -1809,7 +2306,7 @@ def _normalize_iso_and_enlarge(settings: list[dict], menus_rebuilt: bool = True,
         head_lbl, head_idx, leaf_lbl = spec
         if head_idx is None:
             new_row = ["Reg. Flash Shooting Set", head_lbl]
-            new_at_tail = [0]
+            new_at_tail = [1]
         else:
             leaf_idx = 0 if ("Min" in nm or "MIN" in nm) else 1
             new_row = ["Reg. Flash Shooting Set", head_lbl, leaf_lbl]
@@ -1843,7 +2340,7 @@ def _normalize_iso_and_enlarge(settings: list[dict], menus_rebuilt: bool = True,
                 fc["name"] = "Reg. Flash Shooting Set: ISO"
                 fc["group"] = rf_iso_min.get("row_group") or rf_iso_min.get("group") or "Flash"
                 _set_place_field(fc, "row", ["Reg. Flash Shooting Set", "ISO"])
-                _set_place_field(fc, "row_at", [rf_iso_min["row_at"][0], 0])
+                _set_place_field(fc, "row_at", [rf_iso_min["row_at"][0], 1])
                 if rf_iso_min.get("row_menus"):
                     _set_place_field(fc, "row_menus", list(rf_iso_min["row_menus"]))
                 fc.pop("expert", None)
@@ -1933,39 +2430,52 @@ def _normalize_iso_and_enlarge(settings: list[dict], menus_rebuilt: bool = True,
     )
     if recog_host is not None:
         recog_at0 = recog_host["row_at"][0]
+        host_labels = {str(v[1]).strip() for v in (recog_host.get("values") or ()) if isinstance(v, list) and len(v) > 1}
+        has_combined_ab = "Animal/Bird" in host_labels and "Animal" not in host_labels
         subj_map = {
-            "human": ("Human", 11),
-            "animal bird": ("Animal/Bird", 12),
-            "animal/bird": ("Animal/Bird", 12),
-            "animal": ("Animal", 13),
-            "individual animal": ("Animal", 13),
-            "individual": ("Animal/Bird", 12),
-            "bird": ("Bird", 14),
-            "individual bird": ("Bird", 14),
-            "insect": ("Insect", 15),
-            "car train": ("Car/Train", 16),
-            "car/train": ("Car/Train", 16),
-            "plane": ("Airplane", 17),
-            "airplane": ("Airplane", 17),
+            "human": "Human",
+            "animal bird": "Animal/Bird",
+            "animal/bird": "Animal/Bird",
+            "animal": "Animal/Bird" if has_combined_ab else "Animal",
+            "individual animal": "Animal/Bird" if has_combined_ab else "Animal",
+            "individual": "Animal/Bird",
+            "bird": "Animal/Bird" if has_combined_ab else "Bird",
+            "individual bird": "Animal/Bird" if has_combined_ab else "Bird",
+            "insect": "Insect",
+            "car train": "Car/Train",
+            "car/train": "Car/Train",
+            "plane": "Airplane",
+            "airplane": "Airplane",
         }
         param_idx_map = {
             "Recognition Priority Set.": 0,
-            "Recognition Part": 1,
-            "Tracking Shift Range": 2,
-            "Tracking Persistence Lvl": 3,
-            "Recognition Sensitivity": 4,
+            "Tracking Shift Range": 1,
+            "Tracking Persistence Lvl": 2,
+            "Recognition Sensitivity": 3,
+            "Recognition Part": 4,
+            "Recog. Part Sel. Settings": 5,
+            "Animal: Detailed Setting": 6,
+            "Bird: Detailed Settings": 7,
         }
+        existing_subj_at: dict[str, int] = {}
+        for s in settings:
+            r = s.get("row") or []
+            ra = s.get("row_at") or []
+            if len(r) == 2 and r[0] == "Recognition Target" and len(ra) >= 2:
+                existing_subj_at.setdefault(r[1], ra[1])
+        fallback_subj_idx = {"Auto": 0, "Human": 1, "Animal/Bird": 2, "Animal": 3, "Bird": 4, "Insect": 5, "Car/Train": 6, "Airplane": 7}
         for s in settings:
             row = s.get("row") or []
             if len(row) < 2 or row[0] != "Manage Licenses" or row[1] not in param_idx_map:
                 continue
             p_lbl = row[1]
             if p_lbl == "Recognition Priority Set.":
-                subj_label, subj_idx = ("Animal/Bird", 12)
+                subj_label = "Animal/Bird"
             else:
                 mq = re.search(r"\(([^)]+)\)\s*$", s.get("name") or "")
                 qual = re.sub(r"\s+", " ", mq.group(1).strip().lower()) if mq else ""
-                subj_label, subj_idx = subj_map.get(qual, ("Auto", 10))
+                subj_label = subj_map.get(qual, "Auto")
+            subj_idx = existing_subj_at.get(subj_label, fallback_subj_idx.get(subj_label, 10))
             new_row = ["Recognition Target", subj_label, p_lbl]
             new_at = [recog_at0, subj_idx, param_idx_map[p_lbl]]
             s["tab"] = recog_host.get("tab") or "Focus"
@@ -2155,6 +2665,9 @@ def _from_data(doc: dict, rebuild: bool | str = None) -> dict:
     was = {"settings": [{k: s[k] for k in ("key", "name", "row_menus") if k in s} for s in doc["settings"]]}
     kept = (doc.get("camera") or {}).get("menus")          # the definition's own, for a write that cannot rebuild them
     doc = with_menu(with_camera(doc))
+    for _s in doc.get("settings") or ():
+        if _s.get("group"):
+            _s["group"] = placement._clean_group_label(_s["group"])
     tables = hand_tables.load(definitions.key(doc), evidence=False)       # the public tables: MENUS, HAND_PLACES
     menus = camera_menus(doc, tables.MENUS)
     without_observed(doc, say=False)
@@ -2214,10 +2727,13 @@ def _from_data(doc: dict, rebuild: bool | str = None) -> dict:
     if doc_tier in ("unverified", "mixed"):
         _rehome_manage_licenses(pre_expert, doc.get("menu") or [], doc_tier)
         _normalize_dial_customize(pre_expert, doc.get("menu") or [], doc_tier)
-        _normalize_af_and_reg(pre_expert, doc_tier)
     _normalize_iso_and_enlarge(pre_expert, menus_rebuilt=menus_rebuilt_flag, doc_tier=doc_tier)
-    if doc_tier == "mixed" and not menus_rebuilt_flag:
+    _normalize_seed_menu_and_groups(doc, pre_expert, doc_tier)
+    if doc_tier in ("mixed", "unverified") and not menus_rebuilt_flag:
         _reconcile_mixed_places(pre_expert, doc.get("menu") or [], doc_tier)
+    if doc_tier in ("unverified", "mixed"):
+        _normalize_af_and_reg(pre_expert, doc_tier)
+    _normalize_canonical_submenus(pre_expert, doc_tier)
     _normalize_setting_metadata(pre_expert, doc.get("menu") or [], (doc.get("camera") or {}).get("menus"))
     doc["settings"] = [with_scalar(with_expert(s, slots, mirror, by_hand, tile_keys))
                        for s in pre_expert]

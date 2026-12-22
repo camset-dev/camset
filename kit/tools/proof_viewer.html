@@ -777,24 +777,22 @@ let MENU_NOW = MENU_NAMES[0] || "";          // the camera menu shown, the first
 for (const tabs of Object.values(SETS)) {
   const fill = (rows) => { for (const x of rows) { Object.assign(x, { st: x.st || "", why: x.why || "", opts: x.opts || [], walk: x.walk || [], kids: x.kids || [], recs: x.recs || [], subs: x.subs || [] }); fill(x.kids); } };
   for (const t of tabs) for (const g of t.groups) fill(g.rows);
-  if (DATA.main && DATA.main.modes.length)
+  const hasMain = Boolean(DATA.main && DATA.main.modes.length);
+  if (hasMain)
     tabs.unshift({ tab: DATA.main.title, kind: "main", groups: [], others: [],
       special: DATA.main.modes.map((m, i) => ({ name: m.name, num: i + 1, kind: "main", mode: m })) });
   if (DATA.my_menu) {
-    let t = tabs.find((x) => x.tab === DATA.my_menu.title);
-    if (!t) tabs.push(t = { tab: DATA.my_menu.title, groups: [], others: [] });
+    const oldIdx = tabs.findIndex((x) => x.tab === DATA.my_menu.title);
+    const t = oldIdx >= 0 ? tabs.splice(oldIdx, 1)[0] : { tab: DATA.my_menu.title, groups: [], others: [] };
     t.special = [{ name: "Pages", num: 1, kind: "mmpages" }, { name: "Item names", num: 2, kind: "mmnames" }];
+    tabs.splice(hasMain ? 1 : 0, 0, t);
   }
   const memSpecs = memoryEntries();
   if (memSpecs.length) {
     const nums = memSpecs[0].secs.map((_, i) => i + 1).join(", ");
     const memTab = { tab: nums ? `Memories ${nums}` : "Memories", kind: "memories", groups: [], others: [], special: memSpecs };
-    const mmIdx = DATA.my_menu ? tabs.findIndex((x) => x.tab === DATA.my_menu.title) : -1;
-    if (mmIdx >= 0) tabs.splice(mmIdx + 1, 0, memTab);
-    else {
-      const tailIdx = tabs.findIndex((x) => x.tab === "Not in the menus" || x.tab === "Unmapped records");
-      if (tailIdx >= 0) tabs.splice(tailIdx, 0, memTab); else tabs.push(memTab);
-    }
+    const tailIdx = tabs.findIndex((x) => x.tab === "Not in the menus" || x.tab === "Unmapped records" || x.tab === "Other");
+    if (tailIdx >= 0) tabs.splice(tailIdx, 0, memTab); else tabs.push(memTab);
   }
 }
 // the camera's Memories tab entries derived from DATA.memory_modes / DATA.memory_names (works across multi-mode
@@ -1110,7 +1108,7 @@ $("cmp-show").addEventListener("change", (e) => setCompare(+e.target.value, CMP.
 $("cmp-with").addEventListener("change", (e) => { const v = e.target.value; setCompare(CMP.show, /^\d+$/.test(v) ? +v : v); });
 
 // every visit starts on All: a filter kept from the last visit hid most of the page (2026-11-03)
-const state = { tab: (DATA.menu.find((t) => t.kind !== "main") || DATA.menu[0]).tab, group: null, item: null, filter: "all", q: "", open: new Set(),
+const state = { tab: (DATA.menu.find((t) => !t.special) || DATA.menu[0]).tab, group: null, item: null, filter: "all", q: "", open: new Set(),
   pane: {} };          // pane: a two-pane screen's row (its node id) -> the label of the rail entry whose pane is shown
 function fileLabel(name, fileObj = null) {
   const vs = fileObj ? videoSystem(fileObj) : "";
@@ -1178,6 +1176,7 @@ for (const lab of document.querySelectorAll("label.button")) {
 // what the search and the filter keep: records, and rows (a row stays when it or one of its records does)
 function hasVisibleNode(node) {
   if (node.recs.some((k) => isVisibleRec(R[k])) || node.subs.some((s) => s.keys.some((k) => isVisibleRec(R[k]))) || node.kids.some(hasVisibleNode)) return true;
+  if (!showHidden && node.cam) return true;
   return !(node.recs.length || node.subs.length || node.kids.length);
 }
 function tabVisible(t) {
@@ -1196,6 +1195,7 @@ function keepNode(node) {
   if (!hasVisibleNode(node)) return false;
   const q = state.q.trim().toLowerCase();
   if (recsOf(node).some(keepRec) || node.kids.some(keepNode)) return true;
+  if (!showHidden && node.cam && state.filter === "all") return !q || node.l.toLowerCase().includes(q);
   if (node.recs.length || node.subs.length || node.kids.length) return false;
   if (state.filter !== "all") return false;
   return !q || node.l.toLowerCase().includes(q) || node.opts.some((o) => String(o).toLowerCase().includes(q));
@@ -1388,10 +1388,13 @@ function linesOf(group) {
   const walk = (node, depth, inside, parentId = null) => {
     if (!keepNode(node)) return;
     const { own, ownKept, single, isScreen, foldable, open } = nodeFoldInfo(node, searching);
-    const multiCount = !single && ownKept.length > 0 ? rowsOf(ownKept).length : 0;
+    const camStub = !showHidden && !!node.cam && !recsOf(node).some(keepRec) && !node.kids.some(keepNode);
+    const viewNode = camStub ? { ...node, icon: node.icon || "Camera only", recs: [], kids: [], subs: [] } : node;
+    const multiCount = !camStub && !single && ownKept.length > 0 ? rowsOf(ownKept).length : 0;
     // the row is its setting (one record, or copies of one name): one line, as in the editor
-    lines.push({ inside, id: node.id, parentId, node, depth, rec: single ? own[0] : null, same: single ? own : null,
-      rs: recsOf(node), foldable, toggle: foldable ? node.id : null, open, multiCount });
+    lines.push({ inside, id: node.id, parentId, node: viewNode, depth, rec: camStub ? null : (single ? own[0] : null), same: camStub ? null : (single ? own : null),
+      rs: camStub ? [] : recsOf(node), foldable: camStub ? false : foldable, toggle: camStub ? null : (foldable ? node.id : null), open: camStub ? false : open, multiCount });
+    if (camStub) return;
     if (foldable && !open) return;
     if (!single) for (const row of rowsOf(ownKept)) lines.push({ inside, id: row[0].k, parentId: node.id, rec: row[0], same: row, under: node, depth: depth + 1, rs: row });
     for (const s of node.subs) {
@@ -1429,7 +1432,9 @@ function draw() {
   drawMenuPicker();
   updateHiddenBtn();
   const visTabs = DATA.menu.filter(tabVisible);
-  const tab = visTabs.find((t) => t.tab === state.tab) || visTabs[0] || DATA.menu[0];
+  const tab = visTabs.find((t) => t.tab === state.tab)
+    || visTabs.find((t) => !t.special || t.kind === "main")
+    || visTabs[0] || DATA.menu[0];
   state.tab = tab.tab;
   const tabCounts = new Map(visTabs.map((t) => [t.tab, tabCount(t)]));
   const tabButton = (t) => el("button", { class: "sel", "aria-current": String(t.tab === state.tab), title: t.tab === "Unmapped records" ? TAB_RECORDS : TAB_COUNT,

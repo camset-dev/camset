@@ -296,7 +296,7 @@ def golden_shape(doc, expert: bool = False, in_menu: str | None = None, mode: st
         if menu.has_my_menu and entry == menu.my_menu:
             continue
         groups = []
-        for name, fam, rows in menu.groups(entry, settings):
+        for name, fam, rows in menu.groups(entry, settings, menu=in_menu):
             if fam:
                 groups.append({"group": name, "family": True, "keys": [x["key"] for x in rows[0]]})
                 continue

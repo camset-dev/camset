@@ -945,15 +945,15 @@ enums:
       doc: Rear Dial R [Playback > Playback Option]. live settings; 1 of 1 settings on it proved on the camera.
     0x03d0:
       id: size_of_sending_image
-      doc: 'Size of Sending Image [Network > [Cnct./Remote Sht.]: 0 Original, 1 2M. live settings; 1 of 1 settings
+      doc: 'Size of Sending Image [Network > Cnct./Remote Sht.]: 0 Original, 1 2M. live settings; 1 of 1 settings
         on it proved on the camera.'
     0x03d1:
       id: raw_j_h_send_target
-      doc: 'RAW+J/H Send Target [Network > [Cnct./Remote Sht.]: 0 JPEG & HEIF, 1 RAW, 2 RAW+J & RAW+H. live settings;
+      doc: 'RAW+J/H Send Target [Network > Cnct./Remote Sht.]: 0 JPEG & HEIF, 1 RAW, 2 RAW+J & RAW+H. live settings;
         1 of 1 settings on it proved on the camera.'
     0x03d2:
       id: sending_target
-      doc: 'Sending Target [Network > [Cnct./Remote Sht.]: 0 Proxy Only, 1 Original Only, 2 Proxy & Original. live
+      doc: 'Sending Target [Network > Cnct./Remote Sht.]: 0 Proxy Only, 1 Original Only, 2 Proxy & Original. live
         settings; 1 of 1 settings on it proved on the camera.'
     0x03d3:
       id: cnct_while_power_off
@@ -961,27 +961,27 @@ enums:
         on it proved on the camera.'
     0x03d4:
       id: still_img_save_dest
-      doc: 'Still Img. Save Dest. [Network > [Cnct./Remote Sht.]: 0 Destination Only, 1 Dest.+Camera, 2 Camera Only.
+      doc: 'Still Img. Save Dest. [Network > Cnct./Remote Sht.]: 0 Destination Only, 1 Dest.+Camera, 2 Camera Only.
         live settings; 1 of 1 settings on it proved on the camera.'
     0x03d5:
       id: save_image_size
-      doc: 'Save Image Size [Network > [Cnct./Remote Sht.]: 0 Original, 1 2M. live settings; 1 of 1 settings on
-        it proved on the camera.'
+      doc: 'Save Image Size [Network > Cnct./Remote Sht.]: 0 Original, 1 2M. live settings; 1 of 1 settings on it
+        proved on the camera.'
     0x03d6:
       id: raw_j_save_image
-      doc: 'RAW+J Save Image [Network > [Cnct./Remote Sht.]: 0 RAW & JPEG, 1 JPEG Only, 2 RAW Only. live settings;
+      doc: 'RAW+J Save Image [Network > Cnct./Remote Sht.]: 0 RAW & JPEG, 1 JPEG Only, 2 RAW Only. live settings;
         1 of 1 settings on it proved on the camera.'
     0x03d7:
       id: raw_h_save_image
-      doc: 'RAW+H Save Image [Network > [Cnct./Remote Sht.]: 0 RAW & HEIF, 1 HEIF Only, 2 RAW Only. live settings;
+      doc: 'RAW+H Save Image [Network > Cnct./Remote Sht.]: 0 RAW & HEIF, 1 HEIF Only, 2 RAW Only. live settings;
         1 of 1 settings on it proved on the camera.'
     0x03d8:
       id: save_jpeg_size
-      doc: 'Save JPEG Size [Network > [Cnct./Remote Sht.]: 0 Large Size, 1 Small Size. live settings; 1 of 1 settings
+      doc: 'Save JPEG Size [Network > Cnct./Remote Sht.]: 0 Large Size, 1 Small Size. live settings; 1 of 1 settings
         on it proved on the camera.'
     0x03d9:
       id: save_heif_size
-      doc: 'Save HEIF Size [Network > [Cnct./Remote Sht.]: 0 Large Size, 1 Small Size. live settings; 1 of 1 settings
+      doc: 'Save HEIF Size [Network > Cnct./Remote Sht.]: 0 Large Size, 1 Small Size. live settings; 1 of 1 settings
         on it proved on the camera.'
     0x03f5:
       id: bluetooth_rmt_ctrl
@@ -2681,7 +2681,7 @@ enums:
         the camera.'
     0x103c:
       id: movie_with_shot_mark
-      doc: 'Movie with Shot Mark [Network > [Cnct./Remote Sht.]: 0 Cut to 60 seconds, 1 Cut to 30 seconds, 2 Cut
+      doc: 'Movie with Shot Mark [Network > Cnct./Remote Sht.]: 0 Cut to 60 seconds, 1 Cut to 30 seconds, 2 Cut
         to 15 seconds, 3 Don''t Cut. live settings; 1 of 1 settings on it proved on the camera.'
     0x1040:
       id: swipe_up
@@ -2869,7 +2869,7 @@ enums:
         live settings; 1 of 1 settings on it proved on the camera.'
     0x11b9:
       id: recog_trgt_select_set_auto_array
-      doc: 'Recog Trgt Select Set: Auto [Focus > Subject Recognition]. live settings; 7 of 7 settings on it proved
+      doc: 'Recog Trgt Select Set: Human [Focus > Subject Recognition]. live settings; 7 of 7 settings on it proved
         on the camera.'
     0x11e5:
       id: rec_frame_rate_11e5

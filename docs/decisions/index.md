@@ -35,5 +35,6 @@ Why things are done as they are: one record per decision, dated, in [Michael Nyg
 | 27 | [What "unmapped" means, and what stays private](0027-what-unmapped-means-and-what-stays-private.md) | Which records never changed stays in the mapper's private ledger: the public files say what "unmapped" means and never list or count them. | 2026-11-20 | accepted |
 | 28 | [Editor, Compare, and proof viewer share one menu layout](0028-editor-compare-and-proof-viewer-share-one-menu-layout.md) | The editor, Compare, and proof viewer share one menu layout and mode switchers, and a proof item opens on one confirmation screen (`after OK`). | 2026-11-23 | accepted |
 | 29 | [Every fix sweeps all cameras and surfaces and locks in a check](0029-every-fix-sweeps-all-cameras-and-surfaces-and-locks-in-a-check.md) | Every fix sweeps all camera definitions, twin implementations, UI surfaces and OS targets for the same defect, and adds a regression check. | 2026-12-16 | accepted |
+| 30 | [Camera menu structure and order match the real camera](0030-camera-menu-structure-and-order-match-the-real-camera.md) | Every application surface displays tabs, groups, rows, and submenus in the exact structure and order of the physical camera's own menu. | 2026-12-22 | accepted |
 
 <!-- end of the table -->

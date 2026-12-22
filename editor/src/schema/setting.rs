@@ -1163,4 +1163,6 @@ pub struct MenuRow {
     pub order: i64,
     #[serde(default)]
     pub path: Vec<String>,
+    #[serde(default)]
+    pub menus: Vec<String>,
 }

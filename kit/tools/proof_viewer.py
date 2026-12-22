@@ -591,17 +591,16 @@ def _record_shared_mode(existing: dict, other: dict, mode: str, shared_modes: di
             _record_shared_mode(cand.pop(0), ok, mode, shared_modes)
 
 
-def mode_rows(stills, modes, tabs: list, shared_modes: dict | None = None) -> None:
+def mode_rows(stills, modes, tabs: list, shared_modes: dict | None = None, guide: list | None = None) -> None:
     """Each other shooting mode's rows (`modes`: [(name, placement.Tree)], the menu tree's "modes"), in place: a
-    group's rows only that mode's menu has after the group's Stills rows, in the mode's own order, each top row marked
-    with its mode ("mode": the tree the row is of, which says the camera menus the row is in, split_menus, and the mode
-    a row's own guide was read in, attach_row_help), and
-    a group only a mode has where that mode's menu has it, its rows marked the same (the group too). A row both menus
-    have is the Stills one, and a row S&Q shares with Movie is Movie's, unless records hang on it (placement.reach
-    found it only there): placement.merge_tops numbers every top row of a tab, the rows the menus share alike, so a
-    tab's groups are ordered by their first row's number. A tab the Stills menu does not have (Movie's My Menu, which
-    the page draws from the definition) is left out."""
-    number = placement.merge_tops(stills, modes)
+    group's rows only that mode's menu has merged into the group's camera order (`placement.merge_tops` with `guide`),
+    each top row marked with its mode ("mode": the tree the row is of, which says the camera menus the row is in,
+    split_menus, and the mode a row's own guide was read in, attach_row_help) and per-mode top position (`_mode_pos`),
+    and a group only a mode has where that mode's menu has it, its rows marked the same (the group too). A row both
+    menus have is the Stills one, and a row S&Q shares with Movie is Movie's, unless records hang on it (placement.reach
+    found it only there). A tab the Stills menu does not have (Movie's My Menu, which the page draws from the
+    definition) is left out."""
+    number = placement.merge_tops(stills, modes, guide)
 
     def held(x) -> bool:
         return bool(x["recs"] or x["subs"]) or any(held(k) for k in x["kids"])
@@ -622,17 +621,23 @@ def mode_rows(stills, modes, tabs: list, shared_modes: dict | None = None) -> No
                 if pos:
                     n0 = number.get((None, tab, pos[2][0]))
                     if n0 is not None:
+                        sx["_merged_n"] = n0
+                        sx.setdefault("_mode_pos", {})["Stills"] = pos[2][0]
                         by_num[n0].append(sx)
         for mode, m in modes:
             for mg in (m.by_tab.get(tab) or {}).get("groups") or []:
                 keep = []
                 for x in mg["rows"]:
-                    n = number.get((mode, tab, m.where[x["id"]][2][0]))
+                    pos_m = m.where[x["id"]][2][0]
+                    n = number.get((mode, tab, pos_m))
                     if n not in shown or held(x):
+                        x["_merged_n"] = n if n is not None else 10**6
+                        x.setdefault("_mode_pos", {})[mode] = pos_m
                         keep.append((n, x))
                         shown.add(n)
                     elif shared_modes is not None and by_num.get(n):
                         sx = next((cand for cand in by_num[n] if norm(cand["l"]) == norm(x["l"])), by_num[n][0])
+                        sx.setdefault("_mode_pos", {})[mode] = pos_m
                         _record_shared_mode(sx, x, mode, shared_modes)
                 if not keep:
                     continue
@@ -642,16 +647,23 @@ def mode_rows(stills, modes, tabs: list, shared_modes: dict | None = None) -> No
                     g = {"name": mg["name"], "num": "", "rows": [], "extra": [], "mode": mode}
                     t["groups"].append(g)
                     first[id(g)] = min(n for n, _ in keep)
+                else:
+                    min_k = min(n for n, _ in keep)
+                    first[id(g)] = min_k if first[id(g)] is None else min(first[id(g)], min_k)
                 for n, x in keep:
                     mark(x, mode)
                     g["rows"].append(x)
                     if n is not None:
                         by_num[n].append(x)
+        for g in t["groups"]:
+            g["rows"].sort(key=lambda x: x.get("_merged_n", 10**6))
         at = 0
         for g in t["groups"]:          # a group with no row keeps its place after the one before it
             at = first[id(g)] if first[id(g)] is not None else at
             first[id(g)] = at
         t["groups"].sort(key=lambda g: first[id(g)])
+        for gi, g in enumerate(t["groups"], 1):
+            g["num"] = gi
 
 
 def option_page(r: dict, row: dict) -> bool:
@@ -896,10 +908,13 @@ def tree_menu(doc, recs, here: Path, tree: dict, shared_modes: dict | None = Non
             g["extra"].append(r["k"])
         else:
             other[r["t"]].append(r)
+    placement.order_grown_children(cam_tree, modes)
     for subs in fams.values():
         for _, keys in subs.values():
             keys.sort(key=lambda k: placed.get(k, -1))          # an option page's rows in their places; a family's as read
-    mode_rows(cam_tree, modes, tabs, shared_modes=shared_modes)
+    guide_path = definitions.data_dir(cam) / f"help_guide_menu_{cam}.jsonl"
+    guide = jsonl.read(guide_path, bad="skip") if guide_path.exists() else []
+    mode_rows(cam_tree, modes, tabs, shared_modes=shared_modes, guide=guide)
     # a row the camera tells from a row of its label beside it by its icon alone: the icon's words beside its label, as
     # the definition keeps them (ROW_ICONS, placement.icon_words; the definition's row_icons), its label the camera's
     words = {i: w for m in [cam_tree] + [m for _, m in modes] for i, (_, w) in placement.icon_words(m, tables.ROW_ICONS).items()}
@@ -1042,18 +1057,44 @@ def split_menus(doc, tabs: list, menus: list, shared_modes: dict | None = None) 
     out = []
     for m in menus:
         name, mine = m["name"], []
+        primary_mode = next((md for md in (m.get("modes") or []) if md), None)
         for t in tabs:
             groups = []
             for g in t["groups"]:
-                rows = [c for x in g["rows"] if (c := filter_node(x, name)) is not None]
+                pairs = []
+                for idx, x in enumerate(g["rows"]):
+                    c = filter_node(x, name)
+                    if c is not None:
+                        mpos = (x.get("_mode_pos") or {}).get(primary_mode) if primary_mode else None
+                        sort_k = (0, mpos, idx) if mpos is not None else (1, x.get("_merged_n", idx), idx)
+                        pairs.append((sort_k, c))
+                pairs.sort(key=lambda pair: pair[0])
+                rows = [c for _, c in pairs]
                 extra = [k for k in g.get("extra") or [] if keeps(k, name)]
                 if rows or extra:
-                    groups.append({**without(g, ("rows", "extra", "mode")), "rows": rows, "extra": extra})
+                    groups.append({**without(g, ("rows", "extra", "mode")), "num": len(groups) + 1, "rows": rows, "extra": extra})
             others = [{**o, "keys": [k for k in o["keys"] if keeps(k, name)]} for o in t.get("others") or []]
             others = [o for o in others if o["keys"]]
             if groups or others:
                 mine.append({**without(t, ("groups", "others")), "groups": groups, "others": others})
         out.append(menu_block(m, mine))
+    # Remove temporary sort metadata in place once so shared node objects keep identical Python identity (`is`).
+    stripped: set[int] = set()
+
+    def _drop_sort_keys(node: dict) -> None:
+        if id(node) in stripped:
+            return
+        stripped.add(id(node))
+        node.pop("_merged_n", None)
+        node.pop("_mode_pos", None)
+        for kid in node.get("kids") or ():
+            _drop_sort_keys(kid)
+
+    for block in out:
+        for t in block["tabs"]:
+            for g in t["groups"]:
+                for x in g["rows"]:
+                    _drop_sort_keys(x)
     return out
 
 

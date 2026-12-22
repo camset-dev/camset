@@ -1592,4 +1592,36 @@ pub(crate) mod memory_settings_tests {
 
         done(&dir, &user);
     }
+
+    #[test]
+    fn compare_keeps_screen_members_and_orders_multimode_marker_display() {
+        let (app, dir, user) = sample_app("cmp_screen_order", None);
+        let focus = app.entry_rows_in(Some("Still"), &BarKey::Tab("Focus".into()), "", None);
+        let fa_rows: Vec<&Setting> = focus.iter()
+            .filter(|(_, g, _)| g == "Focus Area")
+            .map(|(_, _, r)| &r[0])
+            .collect();
+        let fa_pos = fa_rows.iter().position(|s| s.screen).expect("Focus Area screen master");
+        let move_amt_pos = fa_rows.iter().position(|s| s.row.first().map(String::as_str) == Some("AF Frame Move Amt")).expect("AF Frame Move Amt");
+        assert!(fa_pos < move_amt_pos, "Focus Area before AF Frame Move Amt");
+        assert!(
+            fa_rows[move_amt_pos + 1..].iter().all(|s| s.row.first().map(String::as_str) != Some("Focus Area")),
+            "no Focus Area screen members dropped after AF Frame Move Amt: {:?}",
+            fa_rows.iter().map(|s| (&s.name, &s.row)).collect::<Vec<_>>(),
+        );
+
+        let union = app.unified_mode_union_rows(&BarKey::Tab("Shooting".into()), "", &["Movie".into(), "S&Q".into()], false, false);
+        let mut md_tops: Vec<String> = Vec::new();
+        for (_, g, r) in &union {
+            if g == "Marker Display" {
+                if let Some(t) = r[0].row.first() {
+                    if !md_tops.contains(t) {
+                        md_tops.push(t.clone());
+                    }
+                }
+            }
+        }
+        assert_eq!(md_tops, vec!["Marker Display", "Center Marker", "Aspect Marker", "Safety Zone", "Guideframe"]);
+        done(&dir, &user);
+    }
 }

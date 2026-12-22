@@ -2364,7 +2364,18 @@ impl App {
                 && self.main_of(s).is_none()
                 && (self.expert_hidden_settings() || !Self::expert_only(s) || self.is_mymenu_place(s))
         };
-        let rank = self.camera_layout().then(|| self.menu_rank());
+        let mode_placed: Vec<Setting> = self.schema.settings.iter()
+            .filter(|s| self.main_of(s).is_none())
+            .map(|s| {
+                let rm = self.menus_of(s);
+                match mode_cols.iter().find(|m| rm.is_empty() || rm.iter().any(|x| x == *m)) {
+                    Some(m) => s.place_in(m),
+                    None => s.clone(),
+                }
+            })
+            .collect();
+        let rank_menu = mode_cols.first().map(String::as_str);
+        let rank = self.camera_layout().then(|| self.rank_over(&mode_placed, rank_menu));
         let at = |s: &Setting| rank.as_ref().and_then(|r| r.get(&s.key).copied()).unwrap_or(s.order);
         let mm_records: &[u16] = self.schema.camera.my_menu.as_ref().map_or(&[], |m| m.records.as_slice());
         let mm_pos = |s: &Setting| {
@@ -2374,10 +2385,17 @@ impl App {
                 (1u8, 0, 0)
             }
         };
+        let placed_tab = |s: &Setting| {
+            let rm = self.menus_of(s);
+            match mode_cols.iter().find(|m| rm.is_empty() || rm.iter().any(|x| x == *m)) {
+                Some(m) => self.entry_here(&s.place_in(m)),
+                None => self.entry_here(s),
+            }
+        };
 
         let mut list: Vec<&Setting> = self.schema.settings.iter().filter(shown).collect();
         list.sort_by_key(|s| (
-            tab_idx(if self.is_mymenu_place(s) { my_menu } else { s.tab.as_str() }),
+            tab_idx(&if self.is_mymenu_place(s) { my_menu.to_string() } else { placed_tab(s) }),
             mm_pos(s),
             at(s),
         ));

@@ -464,7 +464,7 @@ def _child_top_label(block, hpath, rows) -> str:
     return ""
 
 
-def _fill_sub_no_records(seq: list, sub_by_parent: dict, claimed_paths: set, rows) -> list:
+def _fill_sub_no_records(seq: list, sub_by_parent: dict, claimed_counts: dict, rows) -> list:
     out, i = [], 0
     while i < len(seq):
         l = seq[i]
@@ -484,28 +484,42 @@ def _fill_sub_no_records(seq: list, sub_by_parent: dict, claimed_paths: set, row
                 child_blocks.append([x])
             else:
                 child_blocks[-1].append(x)
-        child_blocks = [_fill_sub_no_records(b, sub_by_parent, claimed_paths, rows) for b in child_blocks]
+        child_blocks = [_fill_sub_no_records(b, sub_by_parent, claimed_counts, rows) for b in child_blocks]
         pkey = tuple(norm(drawn(x)) for x in hpath)
         subs = sub_by_parent.get(pkey)
         if not subs:
             for b in child_blocks:
                 out.extend(b)
         else:
-            nxt = 0
+            block_keys = [norm(drawn(_child_top_label(b, hpath, rows))) for b in child_blocks]
+            block_counts = collections.Counter(block_keys)
+            hidden_claims = {}
+            want_keys = []
             for m in subs:
                 want_full = tuple(norm(drawn(x)) for x in m["path"])
                 want = want_full[-1]
-                if want_full in claimed_paths:
-                    j = next((k for k in range(nxt, len(child_blocks))
-                              if norm(drawn(_child_top_label(child_blocks[k], hpath, rows))) == want), None)
-                    if j is not None:
-                        for b in child_blocks[nxt:j + 1]:
-                            out.extend(b)
-                        nxt = j + 1
+                if want_full in claimed_counts and want not in hidden_claims:
+                    hidden_claims[want] = max(0, claimed_counts[want_full] - block_counts[want])
+                want_keys.append(want)
+            used = [False] * len(child_blocks)
+            for wi, m in enumerate(subs):
+                want = want_keys[wi]
+                j = next((k for k in range(len(child_blocks)) if not used[k] and block_keys[k] == want), None)
+                if j is not None:
+                    future_wants = set(want_keys[wi + 1:])
+                    for k in range(j):
+                        if not used[k] and block_keys[k] not in future_wants:
+                            out.extend(child_blocks[k])
+                            used[k] = True
+                    out.extend(child_blocks[j])
+                    used[j] = True
+                elif hidden_claims.get(want, 0) > 0:
+                    hidden_claims[want] -= 1
                 else:
                     out.append(("no_record", m["label"], hdepth + 1, m["order"]))
-            for b in child_blocks[nxt:]:
-                out.extend(b)
+            for k, b in enumerate(child_blocks):
+                if not used[k]:
+                    out.extend(b)
         i = end
     return out
 
@@ -516,7 +530,6 @@ def _with_no_record(rows, placed_rows, menu, lines):
     (m["path"]) interleave inside their matching open heading block."""
     top_menu = [m for m in menu if len(m.get("path") or ()) < 2]
     sub_menu = [m for m in menu if len(m.get("path") or ()) >= 2]
-    claims = {norm(drawn(rows[i][0]["row"][0])) for i in placed_rows}
     split = next((n for n, l in enumerate(lines) if l[0] in ("mode", "more")), len(lines))
     head, tail = lines[:split], lines[split:]
     blocks = []
@@ -537,30 +550,55 @@ def _with_no_record(rows, placed_rows, menu, lines):
             return row[0] if row else ""
         return ""
 
-    out, nxt = [], 0
-    for m in sorted(top_menu, key=lambda m: m["order"]):
-        want = norm(drawn(m["label"]))
-        if want in claims:
-            j = next((k for k in range(nxt, len(blocks)) if norm(drawn(top(blocks[k]))) == want), None)
-            if j is not None:
-                for b in blocks[nxt:j + 1]:
-                    out += b
-                nxt = j + 1
+    walk = sorted(top_menu, key=lambda m: m["order"])
+    block_keys = [norm(drawn(top(b))) for b in blocks]
+    block_counts = collections.Counter(block_keys)
+    placed_slots = collections.defaultdict(set)
+    for i in placed_rows:
+        s = rows[i][0]
+        lbl = norm(drawn(s["row"][0]))
+        ra = s.get("row_at") or []
+        ic = (s.get("row_icons") or [None])[0]
+        placed_slots[lbl].add((ra[0] if ra else None, ic, s.get("row_mode")))
+    hidden_claims = {lbl: max(0, len(slots) - block_counts[lbl]) for lbl, slots in placed_slots.items()}
+    want_keys = [norm(drawn(m["label"])) for m in walk]
+    used = [False] * len(blocks)
+    out = []
+    for wi, m in enumerate(walk):
+        want = want_keys[wi]
+        j = next((k for k in range(len(blocks)) if not used[k] and block_keys[k] == want), None)
+        if j is not None:
+            future_wants = set(want_keys[wi + 1:])
+            for k in range(j):
+                if not used[k] and block_keys[k] not in future_wants:
+                    out += blocks[k]
+                    used[k] = True
+            out += blocks[j]
+            used[j] = True
+        elif hidden_claims.get(want, 0) > 0:
+            hidden_claims[want] -= 1
         else:
             out.append(("no_record", m["label"], 0, m["order"]))
-    for b in blocks[nxt:]:
-        out += b
+    for k, b in enumerate(blocks):
+        if not used[k]:
+            out += b
     if sub_menu:
-        claimed_paths = {
-            tuple(norm(drawn(x)) for x in (rows[i][0].get("row") or ())[:k])
-            for i in placed_rows
-            for k in range(1, len(rows[i][0].get("row") or ()) + 1)
-        }
+        claimed_slots = collections.defaultdict(set)
+        for i in placed_rows:
+            s = rows[i][0]
+            r = s.get("row") or ()
+            ra = s.get("row_at") or ()
+            ics = s.get("row_icons") or ()
+            for k in range(1, len(r) + 1):
+                p = tuple(norm(drawn(x)) for x in r[:k])
+                ic = ics[k - 1] if k - 1 < len(ics) else None
+                claimed_slots[p].add((tuple(ra[:min(k, len(ra))]), ic, s.get("row_mode")))
+        claimed_counts = {p: len(st) for p, st in claimed_slots.items()}
         sub_by_parent = collections.defaultdict(list)
         for m in sorted(sub_menu, key=lambda m: m["order"]):
             pkey = tuple(norm(drawn(x)) for x in m["path"][:-1])
             sub_by_parent[pkey].append(m)
-        out = _fill_sub_no_records(out, sub_by_parent, claimed_paths, rows)
+        out = _fill_sub_no_records(out, sub_by_parent, claimed_counts, rows)
     return out + tail
 
 
@@ -896,7 +934,7 @@ class Menu:
         names += [t for t in (OTHER_TAB, self.off) + ((self.my_menu,) if self.has_my_menu else ()) if mine.get(t)]
         return [(t, mine.get(t, [])) for t in names]
 
-    def groups(self, entry: str, settings: list) -> list:
+    def groups(self, entry: str, settings: list, menu: str | None = None) -> list:
         """[(group, family or None, rows)]: a tab's groups as tab_groups orders them, each a list of rows of linked
         settings; where a family's table is shown (`family_table`: the flat list's and Expert mode's), the family's
         settings first, all in one row (its table), and no group of the family's own beside it; then the camera's
@@ -951,11 +989,25 @@ class Menu:
         if not off and self.camera and self.show_no_record and entry in self.tabs and raw_menu:
             menu_min = {}
             for m in raw_menu:
+                if menu is not None and m.get("menus") and menu not in m["menus"]:
+                    continue
                 if m.get("tab") == entry and m.get("group"):
                     mg = m["group"]
                     menu_min[mg] = min(menu_min.get(mg, m["order"]), m["order"])
-            seen_placed = self.placed_groups.get(entry, set())
-            missing = sorted((ord_v, mg) for mg, ord_v in menu_min.items() if mg not in groups and mg not in seen_placed)
+            first_menu_name = self.menus[0]["name"] if self.menus else None
+            group_menus = collections.defaultdict(set)
+            if menu is not None and menu != first_menu_name:
+                for s in self.doc["settings"]:
+                    if s.get("copy_of") is None and placed_anywhere(s):
+                        ms = set(menus_of(self.doc, s))
+                        for p in [s] + [place_in(s, mm) for mm in s.get("row_places") or {}]:
+                            if placed(p) and camera_tab(p) == entry:
+                                group_menus[camera_group(p)] |= ms
+            excluded_other_mode = {
+                mg for mg, ms in group_menus.items()
+                if menu is not None and menu != first_menu_name and ms and menu not in ms
+            }
+            missing = sorted((ord_v, mg) for mg, ord_v in menu_min.items() if mg not in groups and mg not in excluded_other_mode)
             if missing:
                 def _anchor(item):
                     g_name, fam, rows = item
@@ -970,7 +1022,9 @@ class Menu:
 
                 anchors = [_anchor(it) for it in out]
                 for ord_v, mg in missing:
-                    pos = next((k for k, a in enumerate(anchors) if a is not None and a > ord_v), len(out))
+                    fallback = next((i + 1 for i in range(len(anchors) - 1, -1, -1) if anchors[i] is not None),
+                                    next((i for i, (_, fam, _) in enumerate(out) if not fam), len(out)))
+                    pos = next((k for k, a in enumerate(anchors) if a is not None and a > ord_v), fallback)
                     out.insert(pos, (mg, None, []))
                     anchors.insert(pos, ord_v)
         return out

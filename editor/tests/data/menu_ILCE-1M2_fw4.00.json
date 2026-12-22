@@ -1,7 +1,7 @@
 {"definition": "ILCE-1M2_fw4.00", "menus": [
  {"menu": "Still", "mode": "Stills", "entries": [
   {"entry": "Shooting", "groups": [
-   {"family":false,"group":"Image Quality/Rec","lines":[["row",["global:0x01d8"],0],["row",["global:0x01fe"],0],["row",["global:0x0200"],0,"File Format"],["heading","Movie Settings",0],["row",["global:0x0288"],0],["row",["global:0x028a"],0],["row",["global:0x028c"],0],["row",["global:0x028e"],0],["heading","Lens Compensation",0],["heading","Image Quality Settings",0],["row",["global:0x0286"],0,"APS-C S35 Shooting"]]},
+   {"family":false,"group":"Image Quality/Rec","lines":[["row",["global:0x01d8"],0],["heading","Image Quality Settings",0],["row",["global:0x01fe"],0],["row",["global:0x0200"],0,"File Format"],["heading","Movie Settings",0],["row",["global:0x0286"],0,"APS-C S35 Shooting"],["row",["global:0x0288"],0],["row",["global:0x028a"],0],["row",["global:0x028c"],0],["row",["global:0x028e"],0],["heading","Lens Compensation",0]]},
    {"family":false,"group":"Media","lines":[["no_record","Format",0],["heading","Rec. Media Settings",0],["no_record","Recover Image DB",0],["no_record","Display Media Info.",0]]},
    {"family":false,"group":"File","lines":[["heading","File/Folder Settings",0],["no_record","Select REC Folder",0],["no_record","Create New Folder",0],["no_record","IPTC Information",0],["no_record","Copyright Info",0],["row",["global:0x101d"],0]]},
    {"family":false,"group":"Shooting Mode","lines":[["no_record","Recall Camera Setting",0],["heading","Camera Set. Memory",0],["heading","Shoot Mode",0],["row",["global:0x02b2"],0],["heading","Reg. Custom Shoot Set",0]]},
@@ -71,7 +71,7 @@
  ]},
  {"menu": "Movie", "mode": "Stills", "entries": [
   {"entry": "Shooting", "groups": [
-   {"family":false,"group":"Image Quality/Rec","lines":[["no_record","JPEG/HEIF Switch",0],["no_record","Image Quality Settings",0],["no_record","Aspect Ratio",0],["row",["global:0x0200"],0,"File Format"],["heading","Movie Settings",0],["heading","S&Q Settings",0],["heading","Time-lapse Settings",0],["heading","Log Shooting Setting",0],["heading","Proxy Settings",0],["heading","Lens Compensation",0],["row",["global:0x0286"],0,"APS-C S35 Shooting"],["no_record","Long Exposure NR",0],["no_record","High ISO NR",0],["no_record","HLG Still Image",0],["no_record","Color Space",0]]},
+   {"family":false,"group":"Image Quality/Rec","lines":[["no_record","JPEG/HEIF Switch",0],["no_record","Image Quality Settings",0],["no_record","Aspect Ratio",0],["row",["global:0x0200"],0,"File Format"],["heading","Movie Settings",0],["heading","S&Q Settings",0],["heading","Time-lapse Settings",0],["heading","Log Shooting Setting",0],["heading","Proxy Settings",0],["row",["global:0x0286"],0,"APS-C S35 Shooting"],["no_record","Long Exposure NR",0],["no_record","High ISO NR",0],["no_record","HLG Still Image",0],["no_record","Color Space",0],["heading","Lens Compensation",0]]},
    {"family":false,"group":"Media","lines":[["no_record","Format",0],["heading","Rec. Media Settings",0],["no_record","Recover Image DB",0],["no_record","Display Media Info.",0]]},
    {"family":false,"group":"File","lines":[["no_record","File/Folder Settings",0],["no_record","Select REC Folder",0],["no_record","Create New Folder",0],["no_record","IPTC Information",0],["no_record","Copyright Info",0],["row",["global:0x101d"],0],["heading","File Settings",0]]},
    {"family":false,"group":"Shooting Mode","lines":[["no_record","Recall Camera Setting",0],["row",["global:0x02b0"],0],["heading","Camera Set. Memory",0],["heading","Shoot Mode",0],["row",["global:0x02b2"],0],["no_record","Reg. Custom Shoot Set",0]]},
@@ -81,7 +81,7 @@
    {"family":false,"group":"Image Stabilization","lines":[["row",["global:0x02f9"],0,"SteadyShot"],["row",["global:0x02fb"],0,"SteadyShot Adjust."],["row",["global:0x02fd"],0,"Focal Length"],["row",["global:0x116a"],0]]},
    {"family":false,"group":"Zoom","lines":[["no_record","Zoom",0],["row",["global:0x02ff"],0],["heading","Custom Key Z. Speed",0],["heading","Remote Zoom Speed",0]]},
    {"family":false,"group":"Shooting Display","lines":[["row",["global:0x0068"],0],["row",["global:0x006c"],0],["no_record","Live View Display Set.",0],["row",["global:0x0320"],0]]},
-   {"family":false,"group":"Marker Display","lines":[["row",["global:0x0326"],0,"Aspect Marker"],["no_record","Aspect Marker Type",0],["no_record","Aspect Marker Level",0],["row",["global:0x0322"],0],["row",["global:0x0324"],0],["row",["global:0x0328"],0],["row",["global:0x032a"],0]]},
+   {"family":false,"group":"Marker Display","lines":[["row",["global:0x0322"],0],["row",["global:0x0324"],0],["row",["global:0x0326"],0,"Aspect Marker"],["no_record","Aspect Marker Type",0],["no_record","Aspect Marker Level",0],["row",["global:0x0328"],0],["row",["global:0x032a"],0]]},
    {"family":false,"group":"Shooting Option","lines":[["no_record","Selection/Memo Shot",0],["heading","Self-timer",0],["heading","Auto Framing Settings",0],["row",["global:0x171c"],0,"AutoCreateStillImage"],["row",["global:0x171e"],0,"after still img crt"]]}
   ]},
   {"entry": "Exposure/Color", "groups": [
@@ -140,7 +140,7 @@
  ]},
  {"menu": "S&Q", "mode": "Stills", "entries": [
   {"entry": "Shooting", "groups": [
-   {"family":false,"group":"Image Quality/Rec","lines":[["no_record","JPEG/HEIF Switch",0],["no_record","Image Quality Settings",0],["no_record","Aspect Ratio",0],["row",["global:0x0200"],0,"File Format"],["heading","Movie Settings",0],["heading","S&Q Settings",0],["heading","Time-lapse Settings",0],["heading","Log Shooting Setting",0],["heading","Proxy Settings",0],["heading","Lens Compensation",0],["row",["global:0x0286"],0,"APS-C S35 Shooting"],["no_record","Long Exposure NR",0],["no_record","High ISO NR",0],["no_record","HLG Still Image",0],["no_record","Color Space",0]]},
+   {"family":false,"group":"Image Quality/Rec","lines":[["no_record","JPEG/HEIF Switch",0],["no_record","Image Quality Settings",0],["no_record","Aspect Ratio",0],["row",["global:0x0200"],0,"File Format"],["heading","Movie Settings",0],["heading","S&Q Settings",0],["heading","Time-lapse Settings",0],["heading","Log Shooting Setting",0],["heading","Proxy Settings",0],["row",["global:0x0286"],0,"APS-C S35 Shooting"],["no_record","Long Exposure NR",0],["no_record","High ISO NR",0],["no_record","HLG Still Image",0],["no_record","Color Space",0],["heading","Lens Compensation",0]]},
    {"family":false,"group":"Media","lines":[["no_record","Format",0],["heading","Rec. Media Settings",0],["no_record","Recover Image DB",0],["no_record","Display Media Info.",0]]},
    {"family":false,"group":"File","lines":[["no_record","File/Folder Settings",0],["no_record","Select REC Folder",0],["no_record","Create New Folder",0],["no_record","IPTC Information",0],["no_record","Copyright Info",0],["row",["global:0x101d"],0],["heading","File Settings",0]]},
    {"family":false,"group":"Shooting Mode","lines":[["no_record","Recall Camera Setting",0],["row",["global:0x02b0"],0],["heading","Camera Set. Memory",0],["heading","Shoot Mode",0],["row",["global:0x02b2"],0],["no_record","Reg. Custom Shoot Set",0]]},
@@ -150,7 +150,7 @@
    {"family":false,"group":"Image Stabilization","lines":[["row",["global:0x02f9"],0,"SteadyShot"],["row",["global:0x02fb"],0,"SteadyShot Adjust."],["row",["global:0x02fd"],0,"Focal Length"],["row",["global:0x116a"],0]]},
    {"family":false,"group":"Zoom","lines":[["no_record","Zoom",0],["row",["global:0x02ff"],0],["heading","Custom Key Z. Speed",0],["heading","Remote Zoom Speed",0]]},
    {"family":false,"group":"Shooting Display","lines":[["row",["global:0x0068"],0],["row",["global:0x006c"],0],["no_record","Live View Display Set.",0],["row",["global:0x0320"],0]]},
-   {"family":false,"group":"Marker Display","lines":[["row",["global:0x0326"],0,"Aspect Marker"],["no_record","Aspect Marker Type",0],["no_record","Aspect Marker Level",0],["row",["global:0x0322"],0],["row",["global:0x0324"],0],["row",["global:0x0328"],0],["row",["global:0x032a"],0]]},
+   {"family":false,"group":"Marker Display","lines":[["row",["global:0x0322"],0],["row",["global:0x0324"],0],["row",["global:0x0326"],0,"Aspect Marker"],["no_record","Aspect Marker Type",0],["no_record","Aspect Marker Level",0],["row",["global:0x0328"],0],["row",["global:0x032a"],0]]},
    {"family":false,"group":"Shooting Option","lines":[["no_record","Selection/Memo Shot",0],["heading","Self-timer",0],["heading","Auto Framing Settings",0],["row",["global:0x171c"],0,"AutoCreateStillImage"],["row",["global:0x171e"],0,"after still img crt"]]}
   ]},
   {"entry": "Exposure/Color", "groups": [

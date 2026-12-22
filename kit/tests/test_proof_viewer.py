@@ -2027,7 +2027,9 @@ def test_the_viewer_starts_on_the_first_camera_with_its_sample_and_the_editors_m
     assert first["open"] == "Open your settings file…" and first["privacy"] == "read in this browser, never sent anywhere"
     golden = json.loads((ROOT / "editor" / "tests" / "data" / f"menu_{A1}.json").read_text(encoding="utf-8"))
     entries = golden["menus"][0]["entries"] if "menus" in golden else golden["entries"]          # the first camera menu's
-    assert [t.split("(")[0] for t in first["tabs"][1:len(entries) + 1]] == [e["entry"] for e in entries]
+    assert first["tabs"][0].startswith("Main") and first["tabs"][1].startswith("My Menu")
+    got_entries = [t.split("(")[0] for t in first["tabs"] if not t.startswith(("Main(", "My Menu(", "Memories "))]
+    assert got_entries == [e["entry"] for e in entries]
     assert first["expert"] == "false" and first["expert_text"].startswith("Show hidden (+")
     assert first["menu_btns"] == ["Still", "Movie", "S&Q", "All"] and not first["menus_hidden"]
     hon = first["hidden_on"]
@@ -3353,9 +3355,14 @@ def test_public_viewer_renders_all_16_cameras_and_single_decompression(built_pub
         assert any(t.startswith("Open Memories 1, 2, 3") for t in mres["shortcutTools"]), (cam_key, mres)
         assert mres["memTitle"].startswith("Memories 1, 2, 3"), (cam_key, mres)
         mm_idx = next((i for i, t in enumerate(mres["tabTexts"]) if t.startswith("My Menu")), None)
-        mem_idx = next(i for i, t in enumerate(mres["tabTexts"]) if t.startswith("Memories 1, 2, 3"))
-        if mm_idx is not None:
-            assert mem_idx == mm_idx + 1, (cam_key, mres["tabTexts"])
+        shoot_idx = next((i for i, t in enumerate(mres["tabTexts"]) if t.startswith("Shooting")), None)
+        mem_idx = next((i for i, t in enumerate(mres["tabTexts"]) if t.startswith("Memories 1, 2, 3")), None)
+        if mm_idx is not None and shoot_idx is not None:
+            assert mm_idx < shoot_idx, (cam_key, mres["tabTexts"])
+        if mem_idx is not None:
+            setup_idx = next((i for i, t in enumerate(mres["tabTexts"]) if t.startswith("Setup")), None)
+            if setup_idx is not None:
+                assert setup_idx < mem_idx, (cam_key, mres["tabTexts"])
         assert want_first_group in mres["groups"][0], (cam_key, mres["groups"])
         assert len(mres["rows"]) >= 3 and "differ from Live settings:" in mres["detail"], (cam_key, mres)
 
@@ -3472,7 +3479,7 @@ def test_local_viewer_hidden_toggle_folding_keyboard_hash_and_memories(clone, mo
     - `tree_menu` keeps `'Focus Area'` labeled `'Focus Area'` and primary rows `single: True` with folded `kids`
     - ArrowUp/Down move selection without toggling, ArrowRight/Left expand/step/collapse, #expand-all works
     - `#q` search, `#hash` restore (`fromHash`), and `openInMenu` auto-expand ancestors
-    - `Memories 1, 2, 3` sits after `My Menu`, shows HUD summary + Live diffs, and links from `Recall Camera Setting`."""
+    - `My Menu` sits before `Shooting` (after `Main` when present); `Memories 1, 2, 3` sits after `Setup`, shows HUD summary + Live diffs, and links from `Recall Camera Setting`."""
     mapped_camera(clone / "runs" / A1, a_key(clone))
     monkeypatch.setenv("CAMSET_CAMERA", A1)
     out = build(monkeypatch, capsys, "--values", str(SAMPLE))
@@ -3506,11 +3513,11 @@ def test_local_viewer_hidden_toggle_folding_keyboard_hash_and_memories(clone, mo
 
     assert got["searchHasChild"] and got["parentStartsFoldedAfterClear"]
     assert got["hashMatchedChild"]
-    setup_idx = next(i for i, t in enumerate(got["tabs0"]) if t.startswith("Setup"))
     mm_idx = next(i for i, t in enumerate(got["tabs0"]) if t.startswith("My Menu"))
+    shoot_idx = next(i for i, t in enumerate(got["tabs0"]) if t.startswith("Shooting"))
+    setup_idx = next(i for i, t in enumerate(got["tabs0"]) if t.startswith("Setup"))
     mem_idx = next(i for i, t in enumerate(got["tabs0"]) if t.startswith("Memories 1, 2, 3"))
-    assert setup_idx < mm_idx
-    assert mem_idx == mm_idx + 1
+    assert mm_idx < shoot_idx < setup_idx < mem_idx
     assert any(t.startswith("Open Memories 1, 2, 3") for t in got["recallTools"])
     assert got["activeAfterShortcut"].startswith("Memories 1, 2, 3")
     assert got["cmpState"]["with"] == 0 and got["cmpState"]["show"] >= 1
@@ -3690,7 +3697,13 @@ console.log(JSON.stringify({{
                         if x.get("kids"):
                             walk(x["kids"])
                 walk(g.get("rows") or [])
-    collect(cam_data["menus"][0]["tabs"])
+    raw_tabs = list(cam_data["menus"][0]["tabs"])
+    mm_title = (cam_data.get("my_menu") or {}).get("title")
+    if mm_title:
+        mm_i = next((i for i, t in enumerate(raw_tabs) if t["tab"] == mm_title), None)
+        if mm_i is not None:
+            raw_tabs.insert(0, raw_tabs.pop(mm_i))
+    collect(raw_tabs)
     assert res["idsCount"] == len(want_ids)
     assert res["firstId"] == want_ids[0] and res["lastId"] == want_ids[-1]
     assert "binds per-mode copies as in" not in res["movieNotice"], res["movieNotice"]

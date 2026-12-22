@@ -244,21 +244,22 @@ class Tree:
             for pg in tb["pages"]:
                 if item_page(pg["group"], tb["tab"]):
                     continue                # the owner's own items (decision 16): no place rests on them
-                g = next((x for x in groups if x["name"] == pg["group"]), None)
+                pg_clean = _clean_group_label(pg["group"])
+                g = next((x for x in groups if x["name"] == pg_clean), None)
                 if not g:
-                    g = {"name": pg["group"], "num": len(groups) + 1, "rows": [], "extra": []}
+                    g = {"name": pg_clean, "num": len(groups) + 1, "rows": [], "extra": []}
                     groups.append(g)
                     cands = self.place.groups.get(tb["tab"], ())
                     # a group icon read as a letter in the tree's own breadcrumb ("0Cnct./Remote Sht.", a mode's scan)
-                    lead = [c for c in cands if c != pg["group"] and norm(pg["group"])[1:] == norm(c)]
-                    same = [c for c in cands if c == pg["group"]] or lead or \
-                        [c for c in cands if norm(pg["group"]) in norm(c) or norm(c) in norm(pg["group"])][:1]
+                    lead = [c for c in cands if c != pg_clean and norm(pg_clean)[1:] == norm(c)]
+                    same = [c for c in cands if c == pg_clean] or lead or \
+                        [c for c in cands if norm(pg_clean) in norm(c) or norm(c) in norm(pg_clean)][:1]
                     for c in same:          # the name itself, else the one schema name it is cut from
-                        self.named[(tb["tab"], c)] = pg["group"]
-                        icon = norm(c)[1:].startswith(norm(pg["group"])) and not norm(c).startswith(norm(pg["group"]))
-                        g["name"] = c if c in lead else c[1:] if icon else (c if len(c) >= len(pg["group"]) else pg["group"])
+                        self.named[(tb["tab"], c)] = pg_clean
+                        icon = norm(c)[1:].startswith(norm(pg_clean)) and not norm(c).startswith(norm(pg_clean))
+                        g["name"] = c if c in lead else c[1:] if icon else (c if len(c) >= len(pg_clean) else pg_clean)
                 for r in pg["rows"]:
-                    g["rows"].append(self._node(r, [], [tops], (tb["tab"], g, pg["group"]), walks, n))
+                    g["rows"].append(self._node(r, [], [tops], (tb["tab"], g, pg_clean), walks, n))
                     self.tops[tb["tab"]].append((g["rows"][-1]["l"], g["name"]))
                     tops += 1
             self.tabs.append({"tab": tb["tab"], "groups": groups})
@@ -549,19 +550,104 @@ def grown(t: "Tree", modes: list, leaves: dict, paths: list, tab: str, near, nam
     return m, node
 
 
+def _clean_group_label(s: str) -> str:
+    """Strip leading OCR icon punctuation from a group label while preserving stars (★)."""
+    return re.sub(r"^[*\[({|]+\s*", "", s or "").strip() or (s or "")
+
+
+_UNWALKED_SUBMENU_ORDER = {
+    "screenreader": ["screenreader", "speed", "volume", "longpresstoswitch"],
+    "slideshow": ["repeat", "interval"],
+    "frameratesettings": ["recframerate", "framerate"],
+}
+
+
+def _reindex_node(tr: "Tree", node: dict, at: list) -> None:
+    group, path, _ = tr.where[node["id"]]
+    tr.where[node["id"]] = (group, path, at)
+    for ci, kid in enumerate(node["kids"]):
+        _reindex_node(tr, kid, at + [ci])
+
+
+def order_grown_children(stills: "Tree", modes: list) -> None:
+    """Reorder proof-grown (`made: True`) child lists into walked checklist, other-mode, or canonical submenu order."""
+    all_trees = [stills] + [m for _, m in modes]
+    walked_ref: dict[tuple, list[str]] = {}
+    for tr in all_trees:
+        for tb in tr.tabs:
+            for g in tb["groups"]:
+                for node, _ in tr.nodes(g["rows"]):
+                    _, path, _ = tr.where[node["id"]]
+                    pk = (tb["tab"], tuple(norm(p) for p in path))
+                    if node["kids"] and any(not k.get("made") for k in node["kids"]):
+                        walked_ref.setdefault(pk, [norm(k["l"]) for k in node["kids"]])
+                    elif node.get("opts") and pk not in walked_ref:
+                        drawn = node.get("drawn") or {}
+                        refs = []
+                        for o in node["opts"]:
+                            s_o = str(o)
+                            n_d = norm(drawn.get(s_o, s_o))
+                            if n_d and n_d not in refs:
+                                refs.append(n_d)
+                            n_o = norm(s_o)
+                            if n_o and n_o not in refs:
+                                refs.append(n_o)
+                        if refs:
+                            walked_ref[pk] = refs
+    for tr in all_trees:
+        for tb in tr.tabs:
+            for g in tb["groups"]:
+                for node, _ in tr.nodes(g["rows"]):
+                    kids = node["kids"]
+                    if len(kids) < 2 or not all(k.get("made") for k in kids):
+                        continue
+                    _, path, at = tr.where[node["id"]]
+                    pk = (tb["tab"], tuple(norm(p) for p in path))
+                    ref = None
+                    if node.get("opts"):
+                        drawn = node.get("drawn") or {}
+                        ref = []
+                        for o in node["opts"]:
+                            s_o = str(o)
+                            n_d = norm(drawn.get(s_o, s_o))
+                            if n_d and n_d not in ref:
+                                ref.append(n_d)
+                            n_o = norm(s_o)
+                            if n_o and n_o not in ref:
+                                ref.append(n_o)
+                    if not ref:
+                        ref = walked_ref.get(pk) or _UNWALKED_SUBMENU_ORDER.get(norm(node["l"]))
+                    if not ref:
+                        continue
+                    pos = {lab: i for i, lab in enumerate(ref)}
+                    if sum(1 for k in kids if norm(k["l"]) in pos) < 2:
+                        continue
+                    new_kids = [k for _, k in sorted(enumerate(kids), key=lambda ik: (pos.get(norm(ik[1]["l"]), len(ref)), ik[0]))]
+                    if new_kids != kids:
+                        node["kids"] = new_kids
+                        for ci, k in enumerate(new_kids):
+                            _reindex_node(tr, k, at + [ci])
+
+
 def guide_tops(line: list, tab: str, guide: list) -> list:
     """A tab's merged top rows with each group's rows turned into the Help Guide menu list's item order (`guide`,
     [{tab, group, item, modes}], its items each once in the list's order) where no one menu holds every row of the
     group: the Stills menu and a mode's menu each hold part of it (Focus Assistant's Focus Map is Movie's alone,
     Marker Display's Marker Display and Safety Zone are), so the merge can only guess between the rows one menu
     lacks, and the Guide's list is the tracked order of the group as a whole. A group one menu holds whole keeps
-    that menu's order, as do the rows the Guide does not list (stable, after those it does)."""
+    that menu's order, and rows the Guide does not list (e.g. icon-stripped labels) stay between their matched
+    camera neighbors via monotone interpolation rather than dropping to the end."""
     want = {}
     for e in guide or ():
         if e.get("tab") == tab and e.get("group") and e.get("item"):
-            want.setdefault(norm(e["group"]), [])
-            if norm(e["item"]) not in want[norm(e["group"])]:
-                want[norm(e["group"])].append(norm(e["item"]))
+            ng = norm(e["group"])
+            want.setdefault(ng, [])
+            raw_item = str(e["item"])
+            head_item = raw_item.split(": ", 1)[0]
+            for cand in (head_item, raw_item):
+                nc = norm(cand)
+                if nc and nc not in want[ng]:
+                    want[ng].append(nc)
     if not want:
         return line
     line = list(line)
@@ -571,11 +657,37 @@ def guide_tops(line: list, tab: str, guide: list) -> list:
             continue                    # the group's rows do not stand together: no page to reorder
         block = [line[i] for i in pos]
         order = want.get(g) or []
-        labels = {x[2] for x in block}
-        if len(labels & set(order)) < 2 or any(labels <= {x[2] for x in block if x[0] == m} for m in {x[0] for x in block}):
-            continue                    # one menu holds every row of the group: its own order stands
         key = {lab: i for i, lab in enumerate(order)}
-        block.sort(key=lambda x: key.get(x[2], len(order)))
+        anchors = {}
+        for idx, x in enumerate(block):
+            lab = x[2]
+            if lab in key:
+                anchors[idx] = float(key[lab])
+            elif len(lab) >= 12:
+                hits = [i for i, glab in enumerate(order) if glab.startswith(lab)]
+                if len(hits) == 1:
+                    anchors[idx] = float(hits[0])
+        if len(anchors) < 2 or any({x[2] for x in block} <= {x[2] for x in block if x[0] == m} for m in {x[0] for x in block}):
+            continue                    # one menu holds every row of the group: its own order stands
+        sort_pos = {}
+        for u in range(len(block)):
+            if u in anchors:
+                sort_pos[u] = anchors[u]
+                continue
+            lo = max((i for i in range(u) if i in anchors), default=None)
+            hi = min((i for i in range(u + 1, len(block)) if i in anchors and (lo is None or anchors[i] >= anchors[lo])), default=None)
+            if lo is not None and hi is not None:
+                if anchors[hi] > anchors[lo]:
+                    sort_pos[u] = anchors[lo] + ((u - lo) / (hi - lo)) * (anchors[hi] - anchors[lo])
+                else:
+                    sort_pos[u] = anchors[lo] + 1e-3 * (u - lo)
+            elif hi is not None:
+                sort_pos[u] = anchors[hi] - (hi - u) * 0.01
+            elif lo is not None:
+                sort_pos[u] = anchors[lo] + (u - lo) * 0.01
+            else:
+                sort_pos[u] = float(u)
+        block = [b for _, b in sorted(enumerate(block), key=lambda ib: (sort_pos[ib[0]], ib[0]))]
         line[pos[0]:pos[0] + len(pos)] = block
     return line
 
@@ -921,6 +1033,7 @@ def settings(doc, tree, boxes=None, paths_of=None, guide=None) -> dict:
         m, node = grown(t, modes, leaves, menus(s), tab, near[s["key"]], s.get("name") or "")
         if node:
             hung[s["key"]] = (m, node)
+    order_grown_children(t, modes)
     past = {}                      # key -> what each path to its row names past the row, as read (None: the row itself)
     for s in doc["settings"]:
         k = s["key"]
@@ -1560,6 +1673,17 @@ def by_menu(doc, tree, menus: list, boxes=None, hand=None, top=None, guide=None,
             continue
         m = trees[key]
         nodes = _nodes_at(m, key, number)
+        mode_top_remap = {}
+        if key is not None:
+            for tb in m.tabs:
+                for g in tb["groups"]:
+                    raw_nums = [number.get((key, tb["tab"], m.where[r["id"]][2][0])) for r in g["rows"]]
+                    if len(raw_nums) >= 2 and all(n is not None for n in raw_nums):
+                        want_nums = sorted(raw_nums)
+                        if raw_nums != want_nums:
+                            for old_n, new_n in zip(raw_nums, want_nums, strict=True):
+                                if old_n != new_n:
+                                    mode_top_remap[(tb["tab"], old_n)] = new_n
         own_modes = set(menu.get("modes") or [])
 
         def own(s, own_modes=own_modes, key=key):
@@ -1605,6 +1729,11 @@ def by_menu(doc, tree, menus: list, boxes=None, hand=None, top=None, guide=None,
                         got = {**{f: place[f] for f in PLACE_FIELDS if f in place}, "row_at": head + place["row_at"][d:]}
             if got is None:
                 continue
+            if mode_top_remap and got.get("row_at"):
+                tab_here = got.get("row_tab") or s.get("tab") or "Other"
+                new_at0 = mode_top_remap.get((tab_here, got["row_at"][0]))
+                if new_at0 is not None:
+                    got = {**got, "row_at": [new_at0, *got["row_at"][1:]]}
             entry = out.setdefault(k, {"row_menus": []})
             entry["row_menus"].append(menu["name"])
             differs = place_differs({f: place[f] for f in PLACE_FIELDS if f in place}, got, s)

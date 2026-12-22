@@ -1330,8 +1330,8 @@ enums:
         proved on the camera).'
     0x0359:
       id: initial_focus_mag_0359
-      doc: 'Initial Focus Mag. [Focus > Focus Assistant]: 0 x1.0, 1 x4.0. live settings; 1 draft setting(s) (not
-        yet proved on the camera).'
+      doc: 'Initial Focus Mag. (Movie) [Focus > Focus Assistant]: 0 x1.0, 1 x4.0. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x035b:
       id: peaking_display
       doc: 'Peaking Display [Focus > Peaking Display]: 0 Off, 1 On. live settings; 1 draft setting(s) (not yet proved
@@ -5051,7 +5051,7 @@ enums:
         draft setting(s) (not yet proved on the camera).'
     0x159b:
       id: recog_trgt_select_auto_array
-      doc: 'Recog Trgt Select: Auto [Focus > Subject Recognition]. live settings; 7 draft setting(s) (not yet proved
+      doc: 'Recog Trgt Select: Human [Focus > Subject Recognition]. live settings; 7 draft setting(s) (not yet proved
         on the camera).'
     0x15ab:
       id: step_zoom_mag_4_selecting
@@ -7432,7 +7432,7 @@ enums:
         settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1d49:
       id: change_title
-      doc: Change Title [Shooting > Shooting Mode]. live settings; 1 draft setting(s) (not yet proved on the camera).
+      doc: Change Title [Shooting > File]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x1d4b:
       id: automatic_update
       doc: 'Automatic Update [Shooting > Shooting Mode]: 0 On, 1 Off. live settings; 1 draft setting(s) (not yet

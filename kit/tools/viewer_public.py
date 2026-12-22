@@ -190,9 +190,31 @@ def public_menu(doc, expert: bool = False, cam_menu: dict = None) -> list:
         return x
     nodes_fn = _attr("menu_nodes", _collect_menu_nodes)
     tabs = []
+    active_menu = cam_menu["name"] if cam_menu is not None else (first_menu(doc)["name"] if in_menu and first_menu(doc) is not None else None)
+    by_key_pub = {s["key"]: s for s in doc.get("settings") or []}
+
+    def _is_hidden_rec(k: str) -> bool:
+        s = by_key_pub.get(k)
+        return bool(s and (s.get("expert") or s.get("area") != "global"))
+
+    def _all_hidden(x: dict) -> bool:
+        own = list(x.get("recs") or ()) + [k for sub in x.get("subs") or () for k in sub.get("keys") or ()]
+        kids = x.get("kids") or ()
+        if not own and not kids:
+            return False
+        return all(_is_hidden_rec(k) for k in own) and all(_all_hidden(c) for c in kids)
+
+    def _mark_cam_only(nodes: list, gm_paths: set, prefix: tuple = ()) -> None:
+        for x in nodes:
+            p = prefix + (menu_rows.norm(menu_rows.drawn(x["l"])),)
+            if p in gm_paths and _all_hidden(x):
+                x["cam"] = 1
+            if x.get("kids"):
+                _mark_cam_only(x["kids"], gm_paths, p)
+
     for entry, settings in menu.entries(listed, in_menu=in_menu):
         t = {"tab": entry, "groups": [], "others": []}
-        for name, fam, rows in menu.groups(entry, settings):
+        for name, fam, rows in menu.groups(entry, settings, menu=active_menu):
             g = {"name": name, "num": "", "rows": [], "extra": []}
             t["groups"].append(g)
             if fam:          # its profiles or looks as subsections, in the definition's order of them
@@ -212,7 +234,8 @@ def public_menu(doc, expert: bool = False, cam_menu: dict = None) -> list:
             lead = next((r[0] for r in rows if menu_rows.placed(r[0])), None)
             gm = [m for m in doc.get("menu") or []
                   if m.get("tab") == (menu_rows.camera_tab(lead) if lead is not None else entry)
-                  and m.get("group") == (menu_rows.camera_group(lead) if lead is not None else name)]
+                  and m.get("group") == (menu_rows.camera_group(lead) if lead is not None else name)
+                  and (active_menu is None or not m.get("menus") or active_menu in m["menus"])]
             for line in menu_rows.lay_out(rows, menu=gm):
                 if line[0] == "no_record":
                     # a row of the camera's menu a settings file does not hold: a node with no records, so the page
@@ -295,6 +318,12 @@ def public_menu(doc, expert: bool = False, cam_menu: dict = None) -> list:
                     x["single"] = True
             shown = {k for x, _ in nodes_fn([{"groups": [g]}]) for k in x.get("recs", ())} | set(g["extra"])
             g["extra"] += [s["key"] for r in rows for s in r if s["key"] not in shown]          # none, as the editor lays it out
+            if expert and gm:
+                gm_paths = {
+                    tuple(menu_rows.norm(menu_rows.drawn(seg)) for seg in (m["path"] if m.get("path") else [m["label"]]))
+                    for m in gm if m.get("path") or m.get("label")
+                }
+                _mark_cam_only(g["rows"], gm_paths)
         tabs.append(t)
     return tabs
 

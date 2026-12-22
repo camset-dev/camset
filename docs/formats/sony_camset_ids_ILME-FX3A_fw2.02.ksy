@@ -20,8 +20,8 @@ enums:
       doc: Volume Settings [Setup > Sound Option]. live settings; 1 draft setting(s) (not yet proved on the camera).
     0x0052:
       id: monitor_brightness_brightness_setup_manual
-      doc: 'Monitor Brightness Brightness Setup Manual [Setup > Finder/Monitor]: 0 -2, 1 -1, 2 ±0, 3 +1, 4 +2. live
-        settings; 1 draft setting(s) (not yet proved on the camera).'
+      doc: 'Monitor Brightness Brightness Setup Manual [Setup > Monitor]: 0 -2, 1 -1, 2 ±0, 3 +1, 4 +2. live settings;
+        1 draft setting(s) (not yet proved on the camera).'
     0x0053:
       id: picture_profile
       doc: Picture Profile [Exposure/Color > Color/Tone]. live settings; 1 draft setting(s) (not yet proved on the
@@ -941,12 +941,12 @@ enums:
         camera).
     0x02a3:
       id: exposure_mode
-      doc: 'Exposure Mode [Shooting > Shooting Mode]: 0 Intelligent Auto, 1 Program Auto, 2 Aperture Priority, 3
-        Shutter Priority, 4 Manual Exposure, 5 -. live settings; 1 draft setting(s) (not yet proved on the camera).'
+      doc: 'Exposure Mode (Movie) [Shooting > Shooting Mode]: 0 Intelligent Auto, 1 Program Auto, 2 Aperture Priority,
+        3 Shutter Priority, 4 Manual Exposure, 5 -. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x02a5:
       id: exposure_mode_02a5
-      doc: 'Exposure Mode [Shooting > Shooting Mode]: 0 Intelligent Auto, 1 Program Auto, 2 Aperture Priority, 3
-        Shutter Priority, 4 Manual Exposure, 5 -. live settings; 1 draft setting(s) (not yet proved on the camera).'
+      doc: 'Exposure Mode (S&Q) [Shooting > Shooting Mode]: 0 Intelligent Auto, 1 Program Auto, 2 Aperture Priority,
+        3 Shutter Priority, 4 Manual Exposure, 5 -. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x02a7:
       id: exposure_mode_02a7
       doc: 'Exposure Mode [Shooting > Shooting Mode]: 0 Program Auto, 1 Aperture Priority, 2 Shutter Priority, 3
@@ -1493,8 +1493,8 @@ enums:
         proved on the camera).'
     0x03b2:
       id: initial_focus_mag
-      doc: 'Initial Focus Mag. [Focus > Focus Assistant]: 0 x1.0, 1 x4.0. live settings; 1 draft setting(s) (not
-        yet proved on the camera).'
+      doc: 'Initial Focus Mag. (Movie) [Focus > Focus Assistant]: 0 x1.0, 1 x4.0. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x03b4:
       id: peaking_display
       doc: 'Peaking Display [Focus > Peaking Display]: 0 Off, 1 On. live settings; 1 draft setting(s) (not yet proved
@@ -2046,31 +2046,31 @@ enums:
         on the camera).
     0x0477:
       id: select_finder_monitor
-      doc: 'Select Finder/Monitor [Setup > Finder/Monitor]: 0 Auto, 1 Manual, 2 Viewfinder, 3 Monitor, 4 VF(Manual),
-        5 Monitor(Manual). live settings; 1 draft setting(s) (not yet proved on the camera).'
+      doc: 'Select Finder/Monitor [Setup > Monitor]: 0 Auto, 1 Manual, 2 Viewfinder, 3 Monitor, 4 VF(Manual), 5
+        Monitor(Manual). live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0478:
       id: brightness_setup
-      doc: 'Brightness Setup [Setup > Finder/Monitor]: 0 Auto, 1 Manual, 2 Sunny Weather, 3 Normal, 4 Bright, 5
-        -. live settings; 1 draft setting(s) (not yet proved on the camera).'
+      doc: 'Brightness Setup [Setup > Monitor]: 0 Auto, 1 Manual, 2 Sunny Weather, 3 Normal, 4 Bright, 5 -. live
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0479:
       id: brightness_setup_0479
       doc: 'Brightness Setup [Setup > Display / Finder / Operation / UI]: 0 Auto, 1 Manual. live settings; 1 draft
         setting(s) (not yet proved on the camera).'
     0x047a:
       id: finder_color_temp
-      doc: 'Finder Color Temp. [Setup > Finder/Monitor]: 0 -2, 1 -1, 2 ±0, 3 +1, 4 +2, 5 -. live settings; 1 draft
-        setting(s) (not yet proved on the camera).'
+      doc: 'Finder Color Temp. [Setup > Monitor]: 0 -2, 1 -1, 2 ±0, 3 +1, 4 +2, 5 -. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x047b:
       id: viewfinder_magnifi
-      doc: 'Viewfinder Magnifi. [Setup > Finder/Monitor]: 0 Standard, 1 Zoom Out. live settings; 1 draft setting(s)
-        (not yet proved on the camera).'
+      doc: 'Viewfinder Magnifi. [Setup > Monitor]: 0 Standard, 1 Zoom Out. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x047c:
       id: display_quality
       doc: 'Display Quality [Setup > Monitor]: 0 High, 1 Standard, 2 -. live settings; 1 draft setting(s) (not yet
         proved on the camera).'
     0x047d:
       id: finder_frame_rate
-      doc: 'Finder Frame Rate [Setup > Finder/Monitor]: 0 Standard, 1 High, 2 Higher. live settings; 1 draft setting(s)
+      doc: 'Finder Frame Rate [Setup > Monitor]: 0 Standard, 1 High, 2 Higher. live settings; 1 draft setting(s)
         (not yet proved on the camera).'
     0x047e:
       id: tc_ub_disp_setting
@@ -3020,8 +3020,8 @@ enums:
         (not yet proved on the camera).
     0x0ccb:
       id: viewfinder_brightness_manual_value
-      doc: 'Viewfinder Brightness Manual Value [Setup > Finder/Monitor]: 0 Minus 2, 1 Minus 1, 2 0, 3 Plus 1, 4
-        Plus 2. live settings; 1 draft setting(s) (not yet proved on the camera).'
+      doc: 'Viewfinder Brightness Manual Value [Setup > Monitor]: 0 Minus 2, 1 Minus 1, 2 0, 3 Plus 1, 4 Plus 2.
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0ccc:
       id: my_menu_1_item_1_array
       doc: 'My Menu 1: item 1 [Setup > My Menu]. live settings; 7 draft setting(s) (not yet proved on the camera).'
@@ -4332,7 +4332,7 @@ enums:
         draft setting(s) (not yet proved on the camera).'
     0x1456:
       id: recog_trgt_select_auto_array
-      doc: 'Recog Trgt Select: Auto [Focus > Subject Recognition]. live settings; 7 draft setting(s) (not yet proved
+      doc: 'Recog Trgt Select: Human [Focus > Subject Recognition]. live settings; 7 draft setting(s) (not yet proved
         on the camera).'
     0x1467:
       id: step_zoom_mag_4_selecting

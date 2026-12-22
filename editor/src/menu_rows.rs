@@ -466,7 +466,12 @@ fn child_top_label(block: &[Line], hpath: &[String], rows: &[Vec<Setting>]) -> S
     }
 }
 
-fn fill_sub_no_records(seq: Vec<Line>, sub_by_parent: &BTreeMap<Vec<String>, Vec<&MenuRow>>, claimed_paths: &HashSet<Vec<String>>, rows: &[Vec<Setting>]) -> Vec<Line> {
+fn fill_sub_no_records(
+    seq: Vec<Line>,
+    sub_by_parent: &BTreeMap<Vec<String>, Vec<&MenuRow>>,
+    claimed_counts: &HashMap<Vec<String>, usize>,
+    rows: &[Vec<Setting>],
+) -> Vec<Line> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < seq.len() {
@@ -491,27 +496,49 @@ fn fill_sub_no_records(seq: Vec<Line>, sub_by_parent: &BTreeMap<Vec<String>, Vec
             }
         }
         child_blocks = child_blocks.into_iter()
-            .map(|b| fill_sub_no_records(b, sub_by_parent, claimed_paths, rows))
+            .map(|b| fill_sub_no_records(b, sub_by_parent, claimed_counts, rows))
             .collect();
         let pkey: Vec<String> = hpath.iter().map(|x| norm(drawn(x))).collect();
         if let Some(subs) = sub_by_parent.get(&pkey) {
-            let mut nxt = 0;
+            let block_keys: Vec<String> = child_blocks.iter().map(|b| norm(drawn(&child_top_label(b, hpath, rows)))).collect();
+            let mut block_counts: HashMap<String, usize> = HashMap::new();
+            for bk in &block_keys {
+                *block_counts.entry(bk.clone()).or_default() += 1;
+            }
+            let mut hidden_claims: HashMap<String, usize> = HashMap::new();
+            let mut want_keys: Vec<String> = Vec::with_capacity(subs.len());
             for m in subs {
                 let want_full: Vec<String> = m.path.iter().map(|x| norm(drawn(x))).collect();
                 let want = want_full.last().cloned().unwrap_or_default();
-                if claimed_paths.contains(&want_full) {
-                    if let Some(j) = (nxt..child_blocks.len()).find(|&k| norm(drawn(&child_top_label(&child_blocks[k], hpath, rows))) == want) {
-                        for b in &mut child_blocks[nxt..=j] {
-                            out.extend(std::mem::take(b));
+                if let Some(&total) = claimed_counts.get(&want_full) {
+                    let bc = block_counts.get(&want).copied().unwrap_or(0);
+                    hidden_claims.entry(want.clone()).or_insert_with(|| total.saturating_sub(bc));
+                }
+                want_keys.push(want);
+            }
+            let mut used = vec![false; child_blocks.len()];
+            for (wi, m) in subs.iter().enumerate() {
+                let want = &want_keys[wi];
+                if let Some(j) = (0..child_blocks.len()).find(|&k| !used[k] && block_keys[k] == *want) {
+                    let future_wants: HashSet<&str> = want_keys[wi + 1..].iter().map(String::as_str).collect();
+                    for k in 0..j {
+                        if !used[k] && !future_wants.contains(block_keys[k].as_str()) {
+                            out.extend(std::mem::take(&mut child_blocks[k]));
+                            used[k] = true;
                         }
-                        nxt = j + 1;
                     }
+                    out.extend(std::mem::take(&mut child_blocks[j]));
+                    used[j] = true;
+                } else if let Some(c) = hidden_claims.get_mut(want).filter(|c| **c > 0) {
+                    *c -= 1;
                 } else {
                     out.push(Line::NoRecord { label: m.label.clone(), depth: hdepth + 1, at: m.order });
                 }
             }
-            for b in &mut child_blocks[nxt..] {
-                out.extend(std::mem::take(b));
+            for (k, b) in child_blocks.iter_mut().enumerate() {
+                if !used[k] {
+                    out.extend(std::mem::take(b));
+                }
             }
         } else {
             for b in child_blocks {
@@ -526,9 +553,6 @@ fn fill_sub_no_records(seq: Vec<Line>, sub_by_parent: &BTreeMap<Vec<String>, Vec
 fn with_no_record(rows: &[Vec<Setting>], placed: &[usize], menu: &[MenuRow], lines: Vec<Line>) -> Vec<Line> {
     let top_menu: Vec<&MenuRow> = menu.iter().filter(|m| m.path.len() < 2).collect();
     let sub_menu: Vec<&MenuRow> = menu.iter().filter(|m| m.path.len() >= 2).collect();
-    // what the group's placed rows claim — every placed row, a mode's and one shown beside its owner's options too:
-    // the camera has the row, it is only no line of its own here. Compared as the kit compares menu labels.
-    let claims: HashSet<String> = placed.iter().map(|&i| norm(drawn(&rows[i][0].row[0]))).collect();
     let split = lines.iter().position(|l| matches!(l, Line::Mode(_) | Line::More)).unwrap_or(lines.len());
     let tail = lines[split..].to_vec();
     let mut blocks: Vec<Vec<Line>> = Vec::new();
@@ -550,31 +574,71 @@ fn with_no_record(rows: &[Vec<Setting>], placed: &[usize], menu: &[MenuRow], lin
     };
     let mut walk: Vec<&MenuRow> = top_menu;
     walk.sort_by_key(|m| m.order);
-    let (mut out, mut next) = (Vec::new(), 0);
-    for m in walk {
-        let want = norm(drawn(&m.label));
-        if claims.contains(&want) {
-            if let Some(j) = (next..blocks.len()).find(|&j| norm(drawn(&top(&blocks[j]))) == want) {
-                for b in &mut blocks[next..=j] {
-                    out.extend(std::mem::take(b));
+    let block_keys: Vec<String> = blocks.iter().map(|b| norm(drawn(&top(b)))).collect();
+    let mut block_counts: HashMap<String, usize> = HashMap::new();
+    for bk in &block_keys {
+        *block_counts.entry(bk.clone()).or_default() += 1;
+    }
+    // Count distinct placed top-level rows claiming each normalized label (handles duplicate-label icon rows and
+    // placed rows without a top block such as mode-only or beside_owner rows).
+    type TopSlot<'a> = (Option<i64>, Option<&'a str>, Option<&'a str>);
+    let mut placed_slots: HashMap<String, HashSet<TopSlot<'_>>> = HashMap::new();
+    for &i in placed {
+        let s = &rows[i][0];
+        let lbl = norm(drawn(&s.row[0]));
+        let slot = (
+            s.row_at.first().copied(),
+            s.row_icons.first().and_then(|o| o.as_deref()),
+            s.row_mode.as_deref(),
+        );
+        placed_slots.entry(lbl).or_default().insert(slot);
+    }
+    let mut hidden_claims: HashMap<String, usize> = placed_slots
+        .into_iter()
+        .map(|(lbl, slots)| {
+            let bc = block_counts.get(&lbl).copied().unwrap_or(0);
+            (lbl, slots.len().saturating_sub(bc))
+        })
+        .collect();
+    let want_keys: Vec<String> = walk.iter().map(|m| norm(drawn(&m.label))).collect();
+    let mut used = vec![false; blocks.len()];
+    let mut out = Vec::new();
+    for (wi, m) in walk.iter().enumerate() {
+        let want = &want_keys[wi];
+        if let Some(j) = (0..blocks.len()).find(|&k| !used[k] && block_keys[k] == *want) {
+            let future_wants: HashSet<&str> = want_keys[wi + 1..].iter().map(String::as_str).collect();
+            for k in 0..j {
+                if !used[k] && !future_wants.contains(block_keys[k].as_str()) {
+                    out.extend(std::mem::take(&mut blocks[k]));
+                    used[k] = true;
                 }
-                next = j + 1;
             }
+            out.extend(std::mem::take(&mut blocks[j]));
+            used[j] = true;
+        } else if let Some(c) = hidden_claims.get_mut(want).filter(|c| **c > 0) {
+            *c -= 1;
         } else {
             out.push(Line::NoRecord { label: m.label.clone(), depth: 0, at: m.order });
         }
     }
-    for b in &mut blocks[next..] {
-        out.extend(std::mem::take(b));
+    for (k, b) in blocks.iter_mut().enumerate() {
+        if !used[k] {
+            out.extend(std::mem::take(b));
+        }
     }
     if !sub_menu.is_empty() {
-        let mut claimed_paths: HashSet<Vec<String>> = HashSet::new();
+        type PathSlot<'a> = (Vec<i64>, Option<&'a str>, Option<&'a str>);
+        let mut claimed_slots: HashMap<Vec<String>, HashSet<PathSlot<'_>>> = HashMap::new();
         for &i in placed {
-            let r = &rows[i][0].row;
-            for k in 1..=r.len() {
-                claimed_paths.insert(r[..k].iter().map(|x| norm(drawn(x))).collect());
+            let s = &rows[i][0];
+            for k in 1..=s.row.len() {
+                let p: Vec<String> = s.row[..k].iter().map(|x| norm(drawn(x))).collect();
+                let at_prefix = s.row_at[..k.min(s.row_at.len())].to_vec();
+                let ic = s.row_icons.get(k - 1).and_then(|o| o.as_deref());
+                claimed_slots.entry(p).or_default().insert((at_prefix, ic, s.row_mode.as_deref()));
             }
         }
+        let claimed_counts: HashMap<Vec<String>, usize> = claimed_slots.into_iter().map(|(p, st)| (p, st.len())).collect();
         let mut sub_sorted = sub_menu;
         sub_sorted.sort_by_key(|m| m.order);
         let mut sub_by_parent: BTreeMap<Vec<String>, Vec<&MenuRow>> = BTreeMap::new();
@@ -582,7 +646,7 @@ fn with_no_record(rows: &[Vec<Setting>], placed: &[usize], menu: &[MenuRow], lin
             let pkey: Vec<String> = m.path[..m.path.len() - 1].iter().map(|x| norm(drawn(x))).collect();
             sub_by_parent.entry(pkey).or_default().push(m);
         }
-        out = fill_sub_no_records(out, &sub_by_parent, &claimed_paths, rows);
+        out = fill_sub_no_records(out, &sub_by_parent, &claimed_counts, rows);
     }
     out.extend(tail);
     out
@@ -1165,5 +1229,20 @@ mod tests {
         assert_eq!(hidden(&lines, &r, all), vec![false, true, true, true, false, false]);
         assert_eq!(headings_above(&lines, &r, 3), vec![vec!["Bracket Settings@32".to_string()], vec!["Bracket Settings@32".to_string(), "Focus Bracket Settings@3".to_string()]]);
         assert!(headings_above(&lines, &r, 0).is_empty());
+    }
+
+    #[test]
+    fn with_no_record_preserves_menu_order_for_out_of_order_blocks() {
+        let r = rows(vec![
+            s("a", "Alpha", &["Alpha"], &[0], None, &[]),
+            s("c", "Gamma", &["Gamma"], &[1], None, &[]),
+            s("b", "Beta", &["Beta"], &[9], None, &[]),
+        ]);
+        let menu = vec![
+            MenuRow { tab: "Shooting".into(), group: "Drive Mode".into(), label: "Alpha".into(), order: 1, path: vec![], menus: vec![] },
+            MenuRow { tab: "Shooting".into(), group: "Drive Mode".into(), label: "Beta".into(), order: 2, path: vec![], menus: vec![] },
+            MenuRow { tab: "Shooting".into(), group: "Drive Mode".into(), label: "Gamma".into(), order: 3, path: vec![], menus: vec![] },
+        ];
+        assert_eq!(order(&lay_out(&r, &menu, true)), vec![0, 2, 1]);
     }
 }

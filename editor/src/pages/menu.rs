@@ -978,13 +978,13 @@ impl App {
         only_changed: bool,
     ) -> std::rc::Rc<TabGroupList> {
         if only_changed {
-            return std::rc::Rc::new(self.groups_of(self.visible_in(target, menu, Some(tab), q, true), tab, q, true));
+            return std::rc::Rc::new(self.groups_of(self.visible_in(target, menu, Some(tab), q, true), tab, q, true, menu));
         }
         let key = self.tab_groups_key(target, menu, tab, q);
         if let Some((_, cached)) = self.caches.menus_cache.borrow().tab_groups.iter().find(|(k, _)| *k == key) {
             return cached.clone();
         }
-        let built = std::rc::Rc::new(self.groups_of(self.visible_in(target, menu, Some(tab), q, false), tab, q, false));
+        let built = std::rc::Rc::new(self.groups_of(self.visible_in(target, menu, Some(tab), q, false), tab, q, false, menu));
         let mut cache = self.caches.menus_cache.borrow_mut();
         if cache.tab_groups.len() >= TAB_GROUPS_KEPT {
             cache.tab_groups.remove(0);
@@ -1000,7 +1000,8 @@ impl App {
     /// group of the row whose option opens them (`layout_group`: Color/Tone's Picture Profile row), laid out as that
     /// page under it (`menu_rows::lay_out`), so the tab holds the camera's own groups alone.
     pub(crate) fn tab_groups(&self, tab: &str) -> Vec<(String, bool, Vec<Vec<Setting>>)> {
-        self.groups_of(self.visible_settings(Some(tab)), tab, &self.search, self.only_changed)
+        let menu = self.menu_shown();
+        self.groups_of(self.visible_settings(Some(tab)), tab, &self.search, self.only_changed, menu.as_deref())
     }
 
     /// `tab_groups` for set `target` in menu `menu` (None: no menu shown), with the search `q` and Only edited: the
@@ -1008,11 +1009,11 @@ impl App {
     /// lays it out (`listed`): its rows in that menu's order, titled as the camera draws them, and a row of a setting
     /// the camera keeps a copy of per shooting mode showing the record for that menu (`row_record`).
     pub(crate) fn tab_groups_in(&self, target: usize, menu: Option<&str>, tab: &str, q: &str, only_changed: bool) -> Vec<(String, bool, Vec<Vec<Setting>>)> {
-        self.groups_of(self.visible_in(target, menu, Some(tab), q, only_changed), tab, q, only_changed)
+        self.groups_of(self.visible_in(target, menu, Some(tab), q, only_changed), tab, q, only_changed, menu)
     }
 
     /// The groups of Menu entry `tab` that `list` (its settings, as the layout in use has them) makes: `tab_groups`.
-    fn groups_of(&self, list: Vec<Setting>, tab: &str, q: &str, only_changed: bool) -> Vec<(String, bool, Vec<Vec<Setting>>)> {
+    fn groups_of(&self, list: Vec<Setting>, tab: &str, q: &str, only_changed: bool, menu: Option<&str>) -> Vec<(String, bool, Vec<Vec<Setting>>)> {
         let camera = self.camera_layout();
         let off = camera && tab == self.schema.camera.text.off_menu_name();
         // a family's table first, where one is shown (`family_table`): its settings by the definition's groups,
@@ -1064,22 +1065,50 @@ impl App {
         if !off && camera && self.prefs.show_no_record && q.trim().is_empty() && !only_changed
             && self.schema.tabs.iter().any(|t| t == tab) && !self.schema.menu.is_empty()
         {
+            let norm_menu = menu.filter(|m| self.menu_named(m).is_some());
             let mut menu_min: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
             for m in &self.schema.menu {
+                if let Some(mname) = norm_menu {
+                    if !m.menus.is_empty() && !m.menus.iter().any(|x| x == mname) {
+                        continue;
+                    }
+                }
                 if m.tab == tab && !m.group.is_empty() {
                     let e = menu_min.entry(m.group.clone()).or_insert(m.order);
                     *e = (*e).min(m.order);
                 }
             }
-            // Exclude groups claimed by placed settings in ANY mode so mode-scoped groups (like Flash) don't leak into Movie/S&Q.
-            let mut seen_placed: std::collections::HashSet<String> = std::collections::HashSet::new();
-            for s in &self.schema.settings {
-                if s.placed() && menu_rows::camera_tab(s) == tab {
-                    seen_placed.insert(menu_rows::camera_group(s).to_string());
+            // Exclude a missing camera group only in non-primary modes (Movie/S&Q) when all its placed settings
+            // live in other modes (e.g. Flash in Movie/S&Q). Never suppress hidden-only groups (e.g. Area/Date).
+            let first_menu = self.menus().first().map(|m| m.name.as_str());
+            let mut group_menus: std::collections::HashMap<String, std::collections::HashSet<String>> = std::collections::HashMap::new();
+            if let Some(mname) = norm_menu {
+                if Some(mname) != first_menu {
+                    for s in &self.schema.settings {
+                        if s.copy_of.is_none() && s.placed_anywhere() {
+                            let ms = self.menus_of(s);
+                            if menu_rows::camera_tab(s) == tab {
+                                group_menus.entry(menu_rows::camera_group(s).to_string()).or_default().extend(ms.iter().cloned());
+                            }
+                            for rp_menu in s.row_places.keys() {
+                                let p = s.place_in(rp_menu);
+                                if p.placed() && menu_rows::camera_tab(&p) == tab {
+                                    group_menus.entry(menu_rows::camera_group(&p).to_string()).or_default().extend(ms.iter().cloned());
+                                }
+                            }
+                        }
+                    }
                 }
             }
+            let is_other_mode_only = |mg: &str| -> bool {
+                let Some(mname) = norm_menu else { return false };
+                if Some(mname) == first_menu {
+                    return false;
+                }
+                group_menus.get(mg).is_some_and(|ms| !ms.is_empty() && !ms.contains(mname))
+            };
             let mut missing: Vec<(i64, String)> = menu_min.iter()
-                .filter(|(mg, _)| !present_groups.contains(mg.as_str()) && !seen_placed.contains(mg.as_str()))
+                .filter(|(mg, _)| !present_groups.contains(mg.as_str()) && !is_other_mode_only(mg.as_str()))
                 .map(|(mg, ord)| (*ord, mg.clone()))
                 .collect();
             missing.sort();
@@ -1099,7 +1128,9 @@ impl App {
                     menu_min.get(g_name).copied()
                 }).collect();
                 for (ord, mg) in missing {
-                    let pos = anchors.iter().position(|a| a.is_some_and(|v| v > ord)).unwrap_or(out.len());
+                    let fallback = anchors.iter().rposition(Option::is_some)
+                        .map_or_else(|| out.iter().position(|(_, fam, _)| !*fam).unwrap_or(out.len()), |i| i + 1);
+                    let pos = anchors.iter().position(|a| a.is_some_and(|v| v > ord)).unwrap_or(fallback);
                     out.insert(pos, (mg, false, Vec::new()));
                     anchors.insert(pos, Some(ord));
                 }
@@ -1120,6 +1151,7 @@ impl App {
     }
 
     /// A group's rows as drawn: as on the camera (`menu_rows::lay_out`), or the flat list in the definition's order.
+    #[cfg(test)]
     pub(crate) fn group_lines(&self, rows: &[Vec<Setting>]) -> Vec<Line> {
         if self.camera_layout() {
             menu_rows::lay_out(rows, &[], true)
@@ -1128,15 +1160,34 @@ impl App {
         }
     }
 
-    /// The definition's camera menu rows of `(tab, group)` (or the camera tab/group of `rows`' placed settings).
-    /// A 0-record camera group still resolves its menu rows from `(tab, group)`.
-    pub(crate) fn group_menu_for(&self, tab: &str, group: &str, rows: &[Vec<Setting>]) -> Vec<MenuRow> {
+    /// A group's rows laid out with its `Schema::menu` entries for `(tab, group)` in `menu`.
+    pub(crate) fn group_lines_for(&self, menu: Option<&str>, tab: &str, group: &str, rows: &[Vec<Setting>]) -> Vec<Line> {
+        if self.camera_layout() {
+            menu_rows::lay_out(rows, &self.group_menu_in(menu, tab, group, rows), true)
+        } else {
+            (0..rows.len()).map(|index| Line::Row { index, depth: 0 }).collect()
+        }
+    }
+
+    /// The definition's camera menu rows of `(tab, group)` (or the camera tab/group of `rows`' placed settings)
+    /// filtered by `menu` when provided.
+    pub(crate) fn group_menu_in(&self, menu: Option<&str>, tab: &str, group: &str, rows: &[Vec<Setting>]) -> Vec<MenuRow> {
         let (t, g) = if let Some(s) = rows.iter().map(|r| &r[0]).find(|s| s.placed()) {
             (menu_rows::camera_tab(s), menu_rows::camera_group(s))
         } else {
             (tab, group)
         };
-        self.schema.menu.iter().filter(|m| m.tab == t && m.group == g).cloned().collect()
+        let norm_menu = menu.filter(|m| self.menu_named(m).is_some());
+        self.schema.menu.iter().filter(|m| {
+            m.tab == t && m.group == g
+                && norm_menu.is_none_or(|mn| m.menus.is_empty() || m.menus.iter().any(|x| x == mn))
+        }).cloned().collect()
+    }
+
+    /// The definition's camera menu rows of `(tab, group)` for the currently shown menu.
+    pub(crate) fn group_menu_for(&self, tab: &str, group: &str, rows: &[Vec<Setting>]) -> Vec<MenuRow> {
+        let shown = self.menu_shown();
+        self.group_menu_in(shown.as_deref(), tab, group, rows)
     }
 
     /// `Rc`-cached version of `view_lines` for a resting group under `!self.only_changed`.
@@ -1438,13 +1489,13 @@ impl App {
                 return rank.clone();
             }
         }
-        let rank = std::rc::Rc::new(self.rank_over(&self.schema.settings));
+        let rank = std::rc::Rc::new(self.rank_over(&self.schema.settings, None));
         *self.caches.rank_cache.borrow_mut() = Some((self.schema_gen, rank.clone()));
         rank
     }
 
     /// `menu_rank` of the settings `list` (the definition's, or one menu's as it lays them out), by key.
-    fn rank_over(&self, list: &[Setting]) -> std::collections::HashMap<String, i64> {
+    pub(crate) fn rank_over(&self, list: &[Setting], menu: Option<&str>) -> std::collections::HashMap<String, i64> {
         let tab_idx = |t: &str| self.schema.tabs.iter().position(|x| x == t).unwrap_or(usize::MAX);
         let mut groups: BTreeMap<(usize, String, i64, String), Vec<Setting>> = BTreeMap::new();
         let mut first: std::collections::HashMap<(String, String), i64> = Default::default();
@@ -1465,7 +1516,7 @@ impl App {
         groups.sort_by_cached_key(|((t, _, order, name), items)| (*t, !family(name) || items.iter().any(Setting::on_page), menu_rows::group_key(*order, name, items)));
         let mut rank = std::collections::HashMap::new();
         let mut n = 0i64;
-        for (_, items) in groups {
+        for ((_, t, _, _), items) in groups {
             let mut rows: Vec<Vec<Setting>> = Vec::new();
             for s in items {
                 match rows.iter_mut().find(|r| r[0].links_with(&s)) {
@@ -1474,9 +1525,10 @@ impl App {
                 }
             }
             let firsts: Vec<&Setting> = rows.iter().map(|r| &r[0]).collect();
+            let g_name = rows.first().and_then(|r| r.first()).map(menu_rows::camera_group).unwrap_or("");
             // the laid-out order; a screen's line brings its panes' and also-kept rows with it, right after its
             // master's, which `order` alone would leave out (they are no lines of their own)
-            let lines = menu_rows::lay_out(&rows, &[], true);
+            let lines = self.group_lines_for(menu, &t, g_name, &rows);
             let mut seq: Vec<usize> = Vec::new();
             for l in &lines {
                 match l {
@@ -1528,7 +1580,7 @@ impl App {
             return r.clone();
         }
         let listed = self.listed(menu, bind);
-        let mut rank = self.rank_over(&listed.rows);
+        let mut rank = self.rank_over(&listed.rows, Some(menu));
         for (k, &i) in &listed.by_key {
             if let Some(&r) = rank.get(&listed.rows[i].key) {
                 rank.entry(k.clone()).or_insert(r);
@@ -2476,7 +2528,7 @@ impl App {
                 // (`tile_records`), so Main's rows are All's; none twice
                 let held: std::collections::HashSet<String> = list.iter().map(|s| s.key.clone()).collect();
                 list.extend(self.tile_records(&q).into_iter().filter(|s| self.entry_here(s) == *t && !held.contains(&s.key) && (mem.is_some() || s.area != "set")).map(|s| match menu { Some(m) => s.place_in(m), None => s }));
-                let groups = self.groups_of(list, t, &q, false);
+                let groups = self.groups_of(list, t, &q, false, menu);
                 // a family's setting on the page an option opens comes with that page's group, not again in the family's
                 let on_pages: std::collections::HashSet<String> = groups.iter().filter(|(_, family, _)| !family).flat_map(|(_, _, rows)| rows.iter().flatten().map(|s| s.key.clone())).collect();
                 let mut out = Vec::new();
@@ -2495,10 +2547,10 @@ impl App {
                         }
                         continue;
                     }
-                    let lines = self.group_lines(&rows);
+                    let lines = self.group_lines_for(menu, t, &group, &rows);
                     let firsts: Vec<&Setting> = rows.iter().map(|r| &r[0]).collect();
                     let mut done = vec![false; rows.len()];
-                    for i in menu_rows::order(&lines) {
+                    let mut emit_row = |i: usize| {
                         if !std::mem::replace(&mut done[i], true) {
                             out.push((t.clone(), group.clone(), rows[i].clone()));
                         }
@@ -2509,6 +2561,23 @@ impl App {
                                     out.push((t.clone(), group.clone(), rows[j].clone()));
                                 }
                             }
+                        }
+                    };
+                    for l in &lines {
+                        match l {
+                            Line::Row { index, .. } => emit_row(*index),
+                            Line::Screen { index, .. } => {
+                                emit_row(*index);
+                                for p in menu_rows::screen_panes(&rows[*index][0], &rows) {
+                                    for i in p.rows {
+                                        emit_row(i);
+                                    }
+                                }
+                                for i in menu_rows::also_kept(&rows[*index][0], &rows) {
+                                    emit_row(i);
+                                }
+                            }
+                            _ => {}
                         }
                     }
                     out.extend((0..rows.len()).filter(|&i| !done[i]).map(|i| (t.clone(), group.clone(), rows[i].clone())));

@@ -2426,4 +2426,29 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&user);
     }
+
+    #[test]
+    fn menu_order_matches_camera_for_a1ii_and_a7m5() {
+        let (a1, d1, u1) = crate::test_support::sample_app("order_a1ii", Some(crate::test_support::stub_menus));
+        let shoot = a1.tab_groups_in(0, Some("Still"), "Shooting", "", false);
+        let (_, _, iq_rows) = shoot.iter().find(|(g, _, _)| g == "Image Quality/Rec").expect("Image Quality/Rec group");
+        let lines = a1.group_lines_for(Some("Still"), "Shooting", "Image Quality/Rec", iq_rows);
+        let tops: Vec<String> = lines.iter().filter_map(|l| match l {
+            Line::Row { index, depth: 0 } | Line::Screen { index, depth: 0 } => iq_rows[*index][0].row.first().cloned(),
+            Line::Heading { label, depth: 0, .. } | Line::NoRecord { label, depth: 0, .. } => Some(label.clone()),
+            _ => None,
+        }).collect();
+        assert_eq!(tops.first().map(String::as_str), Some("JPEG/HEIF Switch"), "{tops:?}");
+        assert_eq!(tops.get(1).map(String::as_str), Some("Image Quality Settings"), "{tops:?}");
+        crate::test_support::done(&d1, &u1);
+
+        let user_m5 = crate::definitions::definitions_tests::scratch("order_a7m5_user");
+        let mut m5 = crate::definitions::definitions_tests::app_with(&user_m5);
+        m5.open_sample_by_camera_now("ILCE-7M5", "2.00");
+        m5.prefs.expert = false;
+        let setup = m5.tab_groups_in(0, Some("Still"), "Setup", "", false);
+        assert_eq!(setup.first().map(|(g, _, _)| g.as_str()), Some("Area/Date"), "{:?}", setup.iter().map(|(g, _, _)| g).collect::<Vec<_>>());
+        assert!(!setup.iter().any(|(g, _, _)| g.starts_with('*')), "no OCR-prefixed duplicate group");
+        let _ = std::fs::remove_dir_all(&user_m5);
+    }
 }
