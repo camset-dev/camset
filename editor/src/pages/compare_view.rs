@@ -39,36 +39,289 @@ impl App {
             .or(Some(0))
     }
 
-    fn all_modes_and_memories_cols(&self, all_secs: &[usize]) -> Vec<Col> {
-        let (standalone_live, groups) = self.schema.camera.compare_mode_groups(all_secs, self.menus(), !self.cmp_mem.compare_records);
+    fn open_compare_sources(&self) -> Vec<Src> {
         let mut out = Vec::new();
-        if standalone_live {
-            out.push(Col::a(0));
+        if self.base.is_some() { out.push(Src::Base); }
+        if self.doc.is_some() { out.push(Src::A); }
+        if self.compare.is_some() { out.push(Src::B); }
+        out
+    }
+
+    fn src_order_rank(src: Src) -> usize {
+        match src {
+            Src::Base => 0,
+            Src::A => 1,
+            Src::B => 2,
+        }
+    }
+
+    fn available_cmp_scopes(&self) -> Vec<(CmpScope, &'static str, Vec<Src>)> {
+        let has_base = self.base.is_some();
+        let has_a = self.doc.is_some();
+        let has_b = self.compare.is_some();
+        let mut out = Vec::new();
+        if has_a { out.push((CmpScope::A, "A", vec![Src::A])); }
+        if has_b { out.push((CmpScope::B, "B", vec![Src::B])); }
+        if has_a && has_b { out.push((CmpScope::AB, "A ↔ B", vec![Src::A, Src::B])); }
+        if has_base && has_a { out.push((CmpScope::BaseA, "Base ↔ A", vec![Src::Base, Src::A])); }
+        if has_base && has_b { out.push((CmpScope::BaseB, "Base ↔ B", vec![Src::Base, Src::B])); }
+        if has_base && has_a && has_b { out.push((CmpScope::BaseAB, "Base ↔ A ↔ B", vec![Src::Base, Src::A, Src::B])); }
+        out
+    }
+
+    fn effective_cmp_scope(&self) -> (CmpScope, Vec<Src>) {
+        let open = self.open_compare_sources();
+        if open.len() <= 1 {
+            return (CmpScope::Auto, open);
+        }
+        let scopes = self.available_cmp_scopes();
+        if let Some((sc, _, srcs)) = scopes.iter().find(|(sc, _, _)| *sc == self.cmp_mem.cmp_scope) {
+            return (*sc, srcs.clone());
+        }
+        for want in [CmpScope::BaseAB, CmpScope::AB, CmpScope::BaseA, CmpScope::BaseB] {
+            if let Some((sc, _, srcs)) = scopes.iter().find(|(sc, _, _)| *sc == want) {
+                return (*sc, srcs.clone());
+            }
+        }
+        (CmpScope::Auto, open)
+    }
+
+    fn canonical_slot_order(&self, all_secs: &[usize], per_mode_live: bool) -> Vec<(usize, Option<usize>)> {
+        let (standalone_live, groups) = self.schema.camera.compare_mode_groups(all_secs, self.menus(), per_mode_live);
+        let mut out = Vec::new();
+        if standalone_live && all_secs.contains(&0) {
+            out.push((0, None));
         }
         for g in groups {
             if let Some((mi, _)) = g.live_menu {
-                out.push(Col::with_mode(Src::A, 0, Some(mi)));
+                out.push((0, Some(mi)));
             }
             for (sec, _) in g.sections {
-                out.push(Col::a(sec));
+                out.push((sec, None));
             }
         }
         out
     }
 
-    fn picker_section_toggle(&mut self, ui: &mut egui::Ui, src: Src, section: usize, short_lbl: &str) {
-        let c = Col::with_mode(src, section, None);
-        let mut on = self.cols.contains(&c);
-        let tip = self.col_hover(c);
-        let full_short = self.schema.camera.short_name(section);
-        let a11y = format!("{} {full_short}", src.letter());
-        if named(ui.toggle_value(&mut on, short_lbl), &a11y).on_hover_text(tip).changed() {
-            if on { self.cols.push(c); } else { self.cols.retain(|x| *x != c); }
-            self.cmp_mem.diff_cursor = None;
-            self.cmp_mem.cmp_head = None;
+    fn order_compare_cols(
+        &self,
+        raw: Vec<Col>,
+        all_secs: &[usize],
+        per_mode_live: bool,
+        pair_by_slot: bool,
+    ) -> Vec<Col> {
+        let open = self.open_compare_sources();
+        let has_mode_live = raw.iter().any(|c| c.section == 0 && c.mode.is_some());
+        let unpinned_mi = if has_mode_live { self.unpinned_live_menu_idx() } else { None };
+        let mut cols: Vec<Col> = Vec::new();
+        for mut c in raw {
+            if !open.contains(&c.src) || c.section >= self.n_sections_for(c.src) {
+                continue;
+            }
+            if c.section == 0 && c.mode.is_none() {
+                if let Some(umi) = unpinned_mi {
+                    c.mode = Some(umi);
+                }
+            }
+            if !cols.contains(&c) {
+                cols.push(c);
+            }
+        }
+        let order = self.canonical_slot_order(all_secs, per_mode_live);
+        let slot_rank = |c: Col| -> usize {
+            order
+                .iter()
+                .position(|&(s, m)| s == c.section && m == c.mode)
+                .unwrap_or_else(|| {
+                    order
+                        .iter()
+                        .position(|&(s, _)| s == c.section)
+                        .unwrap_or(order.len() + c.section)
+                })
+        };
+        if pair_by_slot {
+            cols.sort_by_key(|&c| (slot_rank(c), Self::src_order_rank(c.src)));
+        } else {
+            cols.sort_by_key(|&c| (Self::src_order_rank(c.src), slot_rank(c)));
+        }
+        cols.truncate(64);
+        cols
+    }
+
+    fn expand_slots_for_sources(
+        &self,
+        sources: &[Src],
+        slots: &[(usize, Option<usize>)],
+        all_secs: &[usize],
+        per_mode_live: bool,
+    ) -> Vec<Col> {
+        let mut raw = Vec::new();
+        for &src in sources {
+            let max_sec = self.n_sections_for(src);
+            for &(sec, mode) in slots {
+                if sec < max_sec {
+                    raw.push(Col::with_mode(src, sec, mode));
+                }
+            }
+        }
+        self.order_compare_cols(raw, all_secs, per_mode_live, self.cmp_mem.cmp_pair_by_slot)
+    }
+
+    fn col_to_saved(&self, c: Col) -> SavedCompareCol {
+        let src = match c.src {
+            Src::A => "a",
+            Src::B => "b",
+            Src::Base => "base",
+        };
+        SavedCompareCol {
+            src: src.to_string(),
+            section: c.section,
+            mode: self.col_mode_name(c).map(str::to_string),
         }
     }
 
+    fn resolve_saved_preset(&self, p: &SavedComparePreset) -> Vec<Col> {
+        let mut out = Vec::new();
+        for sc in &p.cols {
+            let src = match sc.src.as_str() {
+                "a" => Src::A,
+                "b" => Src::B,
+                "base" => Src::Base,
+                _ => continue,
+            };
+            if self.set_for(src).is_none() || sc.section >= self.n_sections_for(src) {
+                continue;
+            }
+            let mode = match sc.mode.as_deref() {
+                None => None,
+                Some(name) => match self.mode_index(name) {
+                    Some(mi) => Some(mi),
+                    None => continue,
+                },
+            };
+            let c = Col::with_mode(src, sc.section, mode);
+            if !out.contains(&c) {
+                out.push(c);
+            }
+        }
+        out
+    }
+
+    fn all_modes_and_memories_cols(&self, all_secs: &[usize], sources: &[Src]) -> Vec<Col> {
+        let per_mode_live = !self.cmp_mem.compare_records;
+        let slots = self.canonical_slot_order(all_secs, per_mode_live);
+        self.expand_slots_for_sources(sources, &slots, all_secs, per_mode_live)
+    }
+
+    fn apply_compare_cols(&mut self, next: Vec<Col>) {
+        self.cols = next;
+        self.cmp_mem.diff_cursor = None;
+        self.cmp_mem.cmp_head = None;
+    }
+
+    fn apply_slot_toggle(
+        &mut self,
+        sources: &[Src],
+        slots: &[(usize, Option<usize>)],
+        all_secs: &[usize],
+        per_mode_live: bool,
+        solo: bool,
+        multi_file_op: bool,
+    ) {
+        let has_mode = slots.iter().any(|&(sec, m)| sec == 0 && m.is_some());
+        let unpinned_mi = if has_mode { self.unpinned_live_menu_idx() } else { None };
+        let matches_slot = |col: Col, sec: usize, mode: Option<usize>| -> bool {
+            if col.section == sec && col.mode == mode {
+                return true;
+            }
+            sec == 0 && col.section == 0 && col.mode.is_none() && unpinned_mi == mode && mode.is_some()
+        };
+        let target_cols: Vec<Col> = sources
+            .iter()
+            .copied()
+            .flat_map(|src| {
+                let max_sec = self.n_sections_for(src);
+                slots
+                    .iter()
+                    .copied()
+                    .filter(move |&(sec, _)| sec < max_sec)
+                    .map(move |(sec, mode)| Col::with_mode(src, sec, mode))
+            })
+            .collect();
+        if target_cols.is_empty() {
+            return;
+        }
+        if solo {
+            let next = if multi_file_op {
+                self.order_compare_cols(target_cols, all_secs, per_mode_live, self.cmp_mem.cmp_pair_by_slot)
+            } else {
+                target_cols
+            };
+            self.apply_compare_cols(next);
+            return;
+        }
+        let all_on = target_cols.iter().all(|t| self.cols.iter().any(|&c| c.src == t.src && matches_slot(c, t.section, t.mode)));
+        if all_on {
+            let next: Vec<Col> = self
+                .cols
+                .iter()
+                .copied()
+                .filter(|&c| !target_cols.iter().any(|t| c.src == t.src && matches_slot(c, t.section, t.mode)))
+                .collect();
+            self.apply_compare_cols(next);
+        } else {
+            let mut next = self.cols.clone();
+            if let Some(umi) = unpinned_mi {
+                for col in &mut next {
+                    if col.section == 0 && col.mode.is_none() {
+                        col.mode = Some(umi);
+                    }
+                }
+            }
+            for t in target_cols {
+                if !next.contains(&t) {
+                    next.push(t);
+                }
+            }
+            if multi_file_op {
+                next = self.order_compare_cols(next, all_secs, per_mode_live, self.cmp_mem.cmp_pair_by_slot);
+            } else {
+                let mut seen = Vec::new();
+                next.retain(|col| {
+                    let keep = !seen.contains(col);
+                    if keep { seen.push(*col); }
+                    keep
+                });
+            }
+            self.apply_compare_cols(next);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn picker_section_toggle(
+        &mut self,
+        ui: &mut egui::Ui,
+        src: Src,
+        section: usize,
+        short_lbl: &str,
+        open_sources: &[Src],
+        all_secs: &[usize],
+        per_mode_live: bool,
+    ) {
+        let c = Col::with_mode(src, section, None);
+        let mut on = self.cols.contains(&c);
+        let tip = format!("{}\nAlt-click (or Solo): show only this · Shift-click: all open files", self.col_hover(c));
+        let full_short = self.schema.camera.short_name(section);
+        let a11y = format!("{} {full_short}", src.letter());
+        if named(ui.toggle_value(&mut on, short_lbl), &a11y).on_hover_text(tip).changed() {
+            let (alt, shift) = ui.input(|i| (i.modifiers.alt, i.modifiers.shift));
+            let solo = alt || self.cmp_mem.cmp_solo;
+            let targets = if shift && open_sources.len() >= 2 { open_sources } else { std::slice::from_ref(&src) };
+            self.apply_slot_toggle(targets, &[(section, None)], all_secs, per_mode_live, solo, shift && open_sources.len() >= 2);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn picker_live_mode_toggle(
         &mut self,
         ui: &mut egui::Ui,
@@ -76,51 +329,80 @@ impl App {
         menu_idx: usize,
         menu_name: &str,
         unpinned_mi: Option<usize>,
+        open_sources: &[Src],
+        all_secs: &[usize],
+        per_mode_live: bool,
     ) {
         let c = Col::with_mode(src, 0, Some(menu_idx));
         let unpinned = Col::with_mode(src, 0, None);
         let unpinned_match = unpinned_mi == Some(menu_idx);
         let mut on = self.cols.contains(&c) || (unpinned_match && self.cols.contains(&unpinned));
-        let tip = self.col_hover(c);
+        let tip = format!("{}\nAlt-click (or Solo): show only this · Shift-click: all open files", self.col_hover(c));
         let live_short = self.schema.camera.short_name(0);
         let a11y = format!("{} {menu_name} {live_short}", src.letter());
         if named(ui.toggle_value(&mut on, &live_short), &a11y).on_hover_text(tip).changed() {
-            if on {
-                if let Some(umi) = unpinned_mi {
-                    for col in &mut self.cols {
-                        if col.section == 0 && col.mode.is_none() {
-                            col.mode = Some(umi);
-                        }
-                    }
-                    let mut seen = Vec::new();
-                    self.cols.retain(|col| {
-                        let keep = !seen.contains(col);
-                        if keep {
-                            seen.push(*col);
-                        }
-                        keep
-                    });
-                }
-                if !self.cols.contains(&c) {
-                    self.cols.push(c);
-                }
-            } else {
-                self.cols.retain(|x| *x != c && !(unpinned_match && *x == unpinned));
-            }
-            self.cmp_mem.diff_cursor = None;
-            self.cmp_mem.cmp_head = None;
+            let (alt, shift) = ui.input(|i| (i.modifiers.alt, i.modifiers.shift));
+            let solo = alt || self.cmp_mem.cmp_solo;
+            let targets = if shift && open_sources.len() >= 2 { open_sources } else { std::slice::from_ref(&src) };
+            self.apply_slot_toggle(targets, &[(0, Some(menu_idx))], all_secs, per_mode_live, solo, shift && open_sources.len() >= 2);
         }
     }
 
-    /// Unified column picker: per-mode Live toggles and memory sections grouped by shooting mode per open file,
-    /// plus removable chips only for any column outside those groups.
+    #[allow(clippy::too_many_arguments)]
+    fn picker_mode_group_toggle(
+        &mut self,
+        ui: &mut egui::Ui,
+        prefix: &str,
+        mode: &str,
+        slots: &[(usize, Option<usize>)],
+        sources: &[Src],
+        open_sources: &[Src],
+        all_secs: &[usize],
+        per_mode_live: bool,
+        all_row: bool,
+    ) {
+        let unpinned_mi = if slots.iter().any(|&(sec, m)| sec == 0 && m.is_some()) {
+            self.unpinned_live_menu_idx()
+        } else {
+            None
+        };
+        let mut grp_on = !slots.is_empty()
+            && sources.iter().all(|&src| {
+                let max_sec = self.n_sections_for(src);
+                let avail_slots: Vec<_> = slots.iter().copied().filter(|&(sec, _)| sec < max_sec).collect();
+                !avail_slots.is_empty()
+                    && avail_slots.iter().all(|&(sec, mode_i)| {
+                        self.cols.contains(&Col::with_mode(src, sec, mode_i))
+                            || (sec == 0 && mode_i.is_some() && unpinned_mi == mode_i && self.cols.contains(&Col::with_mode(src, 0, None)))
+                    })
+            });
+        let tip = if all_row {
+            format!("Toggle all {mode} columns across all open files\nAlt-click (or Solo): show only these")
+        } else {
+            format!("Toggle all {mode} columns for {prefix}\nAlt-click (or Solo): show only these · Shift-click: all open files")
+        };
+        let a11y = format!("{prefix} {mode} group");
+        if named(ui.toggle_value(&mut grp_on, RichText::new(format!("{mode}:")).small()), &a11y)
+            .on_hover_text(tip)
+            .changed()
+        {
+            let (alt, shift) = ui.input(|i| (i.modifiers.alt, i.modifiers.shift));
+            let solo = alt || self.cmp_mem.cmp_solo;
+            let targets = if all_row || (shift && open_sources.len() >= 2) { open_sources } else { sources };
+            self.apply_slot_toggle(targets, slots, all_secs, per_mode_live, solo, all_row || (shift && open_sources.len() >= 2));
+        }
+    }
+
+    /// Unified column picker: optional aligned `All files:` matrix row (when 2+ files are open), clickable mode labels,
+    /// per-mode Live toggles and memory sections grouped by shooting mode per open file, plus removable chips for extras.
     fn column_picker(&mut self, ui: &mut egui::Ui) {
         self.prune_cols();
         let sections = self.all_compare_sections();
-        let mut sources = Vec::new();
-        if self.base.is_some() { sources.push(Src::Base); }
-        if self.doc.is_some() { sources.push(Src::A); }
-        if self.compare.is_some() { sources.push(Src::B); }
+        let sources = self.open_compare_sources();
+        if sources.is_empty() {
+            return;
+        }
+        let show_all_row = sources.len() >= 2;
         let live_lbl = self.schema.camera.short_name(0);
         let menus = self.menus().to_vec();
         let per_mode_live = !self.cmp_mem.compare_records;
@@ -129,18 +411,109 @@ impl App {
             .map(|&src| (src, format!("{} {}:", src.letter(), self.file_name_of(src))))
             .collect();
         let max_label_cap = (ui.available_width() * 0.32).clamp(110.0, 280.0);
+        let measure = |lbl: &str| {
+            egui::WidgetText::from(RichText::new(lbl).strong())
+                .into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body)
+                .size()
+                .x
+        };
         let label_w = src_labels
             .iter()
-            .map(|(_, lbl)| {
-                egui::WidgetText::from(RichText::new(lbl).strong())
-                    .into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body)
-                    .size()
-                    .x
-            })
+            .map(|(_, lbl)| measure(lbl))
+            .chain(show_all_row.then(|| measure("All files:")))
             .fold(0.0_f32, f32::max)
             .ceil()
             .min(max_label_cap);
         let row_h = ui.spacing().interact_size.y;
+
+        if show_all_row {
+            let (standalone_live, groups) = self.schema.camera.compare_mode_groups(&sections, &menus, per_mode_live);
+            let unpinned_mi = if standalone_live { None } else { self.unpinned_live_menu_idx() };
+            ui.horizontal_top(|ui| {
+                ui.allocate_ui_with_layout(
+                    egui::vec2(label_w, row_h),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        ui.set_min_width(label_w);
+                        ui.set_max_width(label_w);
+                        ui.add(egui::Label::new(RichText::new("All files:").strong().color(tone::weak(ui.visuals()))).truncate())
+                            .on_hover_text("Toggle a slot or mode across every open file");
+                    },
+                );
+                ui.horizontal_wrapped(|ui| {
+                    if standalone_live {
+                        let mut on = sources.iter().all(|&s| self.cols.contains(&Col::with_mode(s, 0, None)));
+                        let a11y = format!("All files {live_lbl}");
+                        if named(ui.toggle_value(&mut on, &live_lbl), &a11y)
+                            .on_hover_text("Toggle Live across all open files\nAlt-click (or Solo): show only these")
+                            .changed()
+                        {
+                            let solo = ui.input(|i| i.modifiers.alt) || self.cmp_mem.cmp_solo;
+                            self.apply_slot_toggle(&sources, &[(0, None)], &sections, per_mode_live, solo, true);
+                        }
+                    }
+                    for g in &groups {
+                        match &g.label {
+                            Some(mode) => {
+                                let mut grp_slots: Vec<(usize, Option<usize>)> = Vec::new();
+                                if let Some((mi, _)) = &g.live_menu {
+                                    grp_slots.push((0, Some(*mi)));
+                                }
+                                for (sec, _) in &g.sections {
+                                    grp_slots.push((*sec, None));
+                                }
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 3.0;
+                                    ui.label(RichText::new("│").small().color(tone::weak(ui.visuals())));
+                                    self.picker_mode_group_toggle(ui, "All files", mode, &grp_slots, &sources, &sources, &sections, per_mode_live, true);
+                                    if let Some((mi, m_name)) = &g.live_menu {
+                                        let mut on = sources.iter().all(|&s| {
+                                            self.cols.contains(&Col::with_mode(s, 0, Some(*mi)))
+                                                || (unpinned_mi == Some(*mi) && self.cols.contains(&Col::with_mode(s, 0, None)))
+                                        });
+                                        let a11y = format!("All files {m_name} {live_lbl}");
+                                        if named(ui.toggle_value(&mut on, &live_lbl), &a11y)
+                                            .on_hover_text(format!("Toggle {m_name} {live_lbl} across all open files\nAlt-click (or Solo): show only these"))
+                                            .changed()
+                                        {
+                                            let solo = ui.input(|i| i.modifiers.alt) || self.cmp_mem.cmp_solo;
+                                            self.apply_slot_toggle(&sources, &[(0, Some(*mi))], &sections, per_mode_live, solo, true);
+                                        }
+                                    }
+                                    for (section, slot_lbl) in &g.sections {
+                                        let full_short = self.schema.camera.short_name(*section);
+                                        let mut on = sources.iter().filter(|&&s| *section < self.n_sections_for(s)).all(|&s| self.cols.contains(&Col::with_mode(s, *section, None)));
+                                        let a11y = format!("All files {full_short}");
+                                        if named(ui.toggle_value(&mut on, slot_lbl), &a11y)
+                                            .on_hover_text(format!("Toggle {full_short} across all open files\nAlt-click (or Solo): show only these"))
+                                            .changed()
+                                        {
+                                            let solo = ui.input(|i| i.modifiers.alt) || self.cmp_mem.cmp_solo;
+                                            self.apply_slot_toggle(&sources, &[(*section, None)], &sections, per_mode_live, solo, true);
+                                        }
+                                    }
+                                });
+                            }
+                            None => {
+                                for (section, short) in &g.sections {
+                                    let full_short = self.schema.camera.short_name(*section);
+                                    let mut on = sources.iter().filter(|&&s| *section < self.n_sections_for(s)).all(|&s| self.cols.contains(&Col::with_mode(s, *section, None)));
+                                    let a11y = format!("All files {full_short}");
+                                    if named(ui.toggle_value(&mut on, short), &a11y)
+                                        .on_hover_text(format!("Toggle {full_short} across all open files\nAlt-click (or Solo): show only these"))
+                                        .changed()
+                                    {
+                                        let solo = ui.input(|i| i.modifiers.alt) || self.cmp_mem.cmp_solo;
+                                        self.apply_slot_toggle(&sources, &[(*section, None)], &sections, per_mode_live, solo, true);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                });
+            });
+        }
+
         for (src, full_label) in src_labels {
             let max_sec = self.n_sections_for(src);
             let avail: Vec<usize> = sections.iter().copied().filter(|&s| s < max_sec).collect();
@@ -174,26 +547,33 @@ impl App {
                 );
                 ui.horizontal_wrapped(|ui| {
                     if standalone_live {
-                        self.picker_section_toggle(ui, src, 0, &live_lbl);
+                        self.picker_section_toggle(ui, src, 0, &live_lbl, &sources, &sections, per_mode_live);
                     }
                     for g in &groups {
                         match &g.label {
                             Some(mode) => {
+                                let mut grp_slots: Vec<(usize, Option<usize>)> = Vec::new();
+                                if let Some((mi, _)) = &g.live_menu {
+                                    grp_slots.push((0, Some(*mi)));
+                                }
+                                for (sec, _) in &g.sections {
+                                    grp_slots.push((*sec, None));
+                                }
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = 3.0;
                                     ui.label(RichText::new("│").small().color(tone::weak(ui.visuals())));
-                                    ui.label(RichText::new(format!("{mode}:")).small().color(tone::weak(ui.visuals())));
+                                    self.picker_mode_group_toggle(ui, src.letter(), mode, &grp_slots, std::slice::from_ref(&src), &sources, &sections, per_mode_live, false);
                                     if let Some((mi, m_name)) = &g.live_menu {
-                                        self.picker_live_mode_toggle(ui, src, *mi, m_name, unpinned_mi);
+                                        self.picker_live_mode_toggle(ui, src, *mi, m_name, unpinned_mi, &sources, &sections, per_mode_live);
                                     }
                                     for (section, slot_lbl) in &g.sections {
-                                        self.picker_section_toggle(ui, src, *section, slot_lbl);
+                                        self.picker_section_toggle(ui, src, *section, slot_lbl, &sources, &sections, per_mode_live);
                                     }
                                 });
                             }
                             None => {
                                 for (section, short) in &g.sections {
-                                    self.picker_section_toggle(ui, src, *section, short);
+                                    self.picker_section_toggle(ui, src, *section, short, &sources, &sections, per_mode_live);
                                 }
                             }
                         }
@@ -568,40 +948,133 @@ impl App {
         }
     }
 
-    /// Quick 1-click preset chips for unified Compare (`Live vs Dial`, `Live modes`, `All modes & memories`, `A vs B`).
+    /// Two-axis `Files:` × `Presets:` bar with `Order:` (`Pair by slot` / `Group by file`), saved custom presets,
+    /// `Solo` latch toggle, and `Clear`.
     fn compare_presets_bar(&mut self, ui: &mut egui::Ui) {
-        let menus: Vec<String> = self.menus().iter().map(|m| m.name.clone()).collect();
-        let all_secs = self.all_compare_sections();
-        let dial_secs: Vec<usize> = self.dial_sets().into_iter().filter(|&s| s < self.n_sections()).collect();
-        let has_modes = menus.len() >= 2;
-        let has_all = all_secs.len() > dial_secs.len() + 1 || (has_modes && all_secs.len() > 1);
-        let has_b = self.compare.is_some();
-        if dial_secs.is_empty() && !has_modes && !has_all && !has_b {
+        let open_sources = self.open_compare_sources();
+        if open_sources.is_empty() {
             return;
         }
+        let all_secs = self.all_compare_sections();
+        let per_mode_live = !self.cmp_mem.compare_records;
+        let max_scope_sec = open_sources.iter().map(|&s| self.n_sections_for(s)).max().unwrap_or(0);
+        let menus: Vec<String> = self.menus().iter().map(|m| m.name.clone()).collect();
+        let dial_secs: Vec<usize> = self.dial_sets().into_iter().filter(|&s| s < max_scope_sec).collect();
+        let has_modes = menus.len() >= 2;
+        let has_all = all_secs.len() > dial_secs.len() + 1 || (has_modes && all_secs.len() > 1);
+        let (active_scope, scope_sources) = self.effective_cmp_scope();
+        let (standalone_live, mode_groups) = self.schema.camera.compare_mode_groups(&all_secs, self.menus(), per_mode_live);
+        let groups_with_secs = mode_groups.iter().filter(|g| !g.sections.is_empty()).count();
+
+        if open_sources.len() >= 2 {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new("Files:").strong());
+                for (sc, label, srcs) in self.available_cmp_scopes() {
+                    if ui.selectable_label(active_scope == sc, label)
+                        .on_hover_text("Apply presets across these open files (also re-projects the currently selected slots)")
+                        .clicked()
+                    {
+                        self.cmp_mem.cmp_scope = sc;
+                        let mut slots: Vec<(usize, Option<usize>)> = Vec::new();
+                        for &c in &self.cols {
+                            let s = (c.section, c.mode);
+                            if !slots.contains(&s) {
+                                slots.push(s);
+                            }
+                        }
+                        if slots.is_empty() {
+                            slots.push((0, None));
+                        }
+                        let next = self.expand_slots_for_sources(&srcs, &slots, &all_secs, per_mode_live);
+                        self.apply_compare_cols(next);
+                    }
+                }
+                ui.separator();
+                ui.label(RichText::new("Order:").small().strong().color(tone::weak(ui.visuals())));
+                if ui.selectable_label(self.cmp_mem.cmp_pair_by_slot, "Pair by slot")
+                    .on_hover_text("Place matching slots side by side across files (A 1 │ B 1) so copy arrows connect them directly")
+                    .clicked()
+                {
+                    self.cmp_mem.cmp_pair_by_slot = true;
+                    if self.cols.len() >= 2 {
+                        let next = self.order_compare_cols(self.cols.clone(), &all_secs, per_mode_live, true);
+                        self.apply_compare_cols(next);
+                    }
+                }
+                if ui.selectable_label(!self.cmp_mem.cmp_pair_by_slot, "Group by file")
+                    .on_hover_text("Keep all columns of each file grouped together (A 1, A 2 │ B 1, B 2)")
+                    .clicked()
+                {
+                    self.cmp_mem.cmp_pair_by_slot = false;
+                    if self.cols.len() >= 2 {
+                        let next = self.order_compare_cols(self.cols.clone(), &all_secs, per_mode_live, false);
+                        self.apply_compare_cols(next);
+                    }
+                }
+            });
+        }
+
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new("Presets:").strong());
+            if scope_sources.len() >= 2 {
+                let target = self.expand_slots_for_sources(&scope_sources, &[(0, None)], &all_secs, per_mode_live);
+                if ui.selectable_label(self.cols == target, "Live")
+                    .on_hover_text("Compare Live settings across the scoped files")
+                    .clicked()
+                {
+                    self.apply_compare_cols(target);
+                }
+            }
             if !dial_secs.is_empty() {
-                let target: Vec<Col> = std::iter::once(0).chain(dial_secs.iter().copied()).map(Col::a).collect();
+                let slots: Vec<(usize, Option<usize>)> = std::iter::once((0, None))
+                    .chain(dial_secs.iter().map(|&s| (s, None)))
+                    .collect();
+                let target = self.expand_slots_for_sources(&scope_sources, &slots, &all_secs, per_mode_live);
                 if ui.selectable_label(self.cols == target, "Live vs Dial")
                     .on_hover_text("Compare Live settings against the Dial memories")
                     .clicked()
                 {
-                    self.cols = target;
-                    self.cmp_mem.diff_cursor = None;
-                    self.cmp_mem.cmp_head = None;
+                    self.apply_compare_cols(target);
+                }
+                let dial_slots: Vec<(usize, Option<usize>)> = dial_secs.iter().map(|&s| (s, None)).collect();
+                let dial_target = self.expand_slots_for_sources(&scope_sources, &dial_slots, &all_secs, per_mode_live);
+                if dial_target.len() >= 2 {
+                    let dial_lbl = if dial_secs == [1, 2, 3] { "Dial 1–3" } else { "Dial only" };
+                    if ui.selectable_label(self.cols == dial_target, dial_lbl)
+                        .on_hover_text("Compare the Dial memories without Live")
+                        .clicked()
+                    {
+                        self.apply_compare_cols(dial_target);
+                    }
                 }
             }
             if has_modes {
                 let label = menus.join(" · ");
-                let target: Vec<Col> = (0..menus.len()).map(|mi| Col::with_mode(Src::A, 0, Some(mi))).collect();
+                let slots: Vec<(usize, Option<usize>)> = (0..menus.len()).map(|mi| (0, Some(mi))).collect();
+                let target = self.expand_slots_for_sources(&scope_sources, &slots, &all_secs, per_mode_live);
                 if ui.selectable_label(self.cols == target, format!("Live modes ({label})"))
                     .on_hover_text("Compare live non-memory settings across shooting modes side by side")
                     .clicked()
                 {
-                    self.cols = target;
-                    self.cmp_mem.diff_cursor = None;
-                    self.cmp_mem.cmp_head = None;
+                    self.apply_compare_cols(target);
+                }
+            }
+            if !standalone_live && groups_with_secs >= 2 {
+                for g in &mode_groups {
+                    if let (Some(mode_lbl), Some((mi, _))) = (&g.label, &g.live_menu) {
+                        if g.sections.is_empty() { continue; }
+                        let mut slots = vec![(0, Some(*mi))];
+                        for (sec, _) in &g.sections {
+                            slots.push((*sec, None));
+                        }
+                        let target = self.expand_slots_for_sources(&scope_sources, &slots, &all_secs, per_mode_live);
+                        if target.len() >= 2 && ui.selectable_label(self.cols == target, format!("{mode_lbl} all"))
+                            .on_hover_text(format!("Compare all {mode_lbl} Live and memory columns"))
+                            .clicked()
+                        {
+                            self.apply_compare_cols(target);
+                        }
+                    }
                 }
             }
             if has_all {
@@ -610,30 +1083,93 @@ impl App {
                 } else {
                     ("All memories", "Compare Live settings and every memory bank")
                 };
-                let target = self.all_modes_and_memories_cols(&all_secs);
+                let target = self.all_modes_and_memories_cols(&all_secs, &scope_sources);
                 if ui.selectable_label(self.cols == target, label)
                     .on_hover_text(tip)
                     .clicked()
                 {
-                    self.cols = target;
-                    self.cmp_mem.diff_cursor = None;
-                    self.cmp_mem.cmp_head = None;
+                    self.apply_compare_cols(target);
                 }
             }
-            if has_b {
-                let (label, target) = if self.base.is_some() {
-                    ("Base vs A vs B", vec![Col::base(0), Col::a(0), Col::b(0)])
+
+            let saved = self.prefs.compare_presets.clone();
+            let mut delete_name: Option<String> = None;
+            for preset in saved {
+                let resolved = self.resolve_saved_preset(&preset);
+                let ok = resolved.len() >= 2;
+                let active = ok && self.cols == resolved;
+                let hover = if ok {
+                    format!("Saved preset: {} column(s)", resolved.len())
                 } else {
-                    ("A vs B", vec![Col::a(0), Col::b(0)])
+                    "Open the missing file(s) (e.g. File B or Base) to apply this saved preset".to_string()
                 };
-                if ui.selectable_label(self.cols == target, label)
-                    .on_hover_text("Compare open files' Live settings side by side")
-                    .clicked()
-                {
-                    self.cols = target;
-                    self.cmp_mem.diff_cursor = None;
-                    self.cmp_mem.cmp_head = None;
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 1.0;
+                    if ui.add_enabled_ui(ok, |ui| ui.selectable_label(active, format!("★ {}", preset.name))).inner
+                        .on_hover_text(hover)
+                        .clicked()
+                    {
+                        self.apply_compare_cols(resolved);
+                    }
+                    if named(ui.small_button("×"), &format!("Delete saved preset {}", preset.name))
+                        .on_hover_text(format!("Delete saved preset \"{}\"", preset.name))
+                        .clicked()
+                    {
+                        delete_name = Some(preset.name);
+                    }
+                });
+            }
+            if let Some(name) = delete_name {
+                if self.prefs.delete_compare_preset(&name) {
+                    self.prefs.save();
+                    self.status = format!("Deleted saved Compare preset \"{name}\"");
                 }
+            }
+
+            if self.cmp_mem.cmp_preset_save_open {
+                let resp = ui.add(
+                    egui::TextEdit::singleline(&mut self.cmp_mem.cmp_preset_name)
+                        .desired_width(130.0)
+                        .hint_text("Preset name"),
+                );
+                let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                let esc = ui.input(|i| i.key_pressed(egui::Key::Escape));
+                let save_clicked = ui.small_button("Save").clicked();
+                let cancel_clicked = ui.small_button("Cancel").clicked();
+                if enter || save_clicked {
+                    let saved_cols: Vec<SavedCompareCol> = self.cols.iter().copied().map(|c| self.col_to_saved(c)).collect();
+                    let name = self.cmp_mem.cmp_preset_name.clone();
+                    match self.prefs.save_compare_preset(&name, saved_cols) {
+                        Ok(kept) => {
+                            self.prefs.save();
+                            self.cmp_mem.cmp_preset_save_open = false;
+                            self.cmp_mem.cmp_preset_name.clear();
+                            self.status = format!("Saved Compare preset \"{kept}\"");
+                        }
+                        Err(why) => {
+                            self.status = why;
+                        }
+                    }
+                } else if esc || cancel_clicked {
+                    self.cmp_mem.cmp_preset_save_open = false;
+                    self.cmp_mem.cmp_preset_name.clear();
+                }
+            } else if ui.add_enabled(self.cols.len() >= 2, egui::Button::new("+ Save preset…"))
+                .on_hover_text("Save the current Compare columns and order as a reusable 1-click preset")
+                .clicked()
+            {
+                self.cmp_mem.cmp_preset_save_open = true;
+                self.cmp_mem.cmp_preset_name.clear();
+            }
+
+            ui.separator();
+            ui.toggle_value(&mut self.cmp_mem.cmp_solo, "Solo")
+                .on_hover_text("When on, clicking any slot or mode isolates only that selection (same as Alt-click)");
+            if ui.add_enabled(!self.cols.is_empty(), egui::Button::new("Clear"))
+                .on_hover_text("Clear all selected Compare columns")
+                .clicked()
+            {
+                self.apply_compare_cols(Vec::new());
             }
         });
         ui.add_space(2.0);

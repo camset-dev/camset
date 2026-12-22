@@ -194,6 +194,7 @@ impl App {
         // in the window's words; the page's own "Only the rows shown" box says when a copy is narrowed
         json!({ "cols": cols, "files": files, "sections": sections, "all_sections": all_sections,
             "section_groups": section_groups, "standalone_live": standalone_live, "modes": modes, "dial": dial,
+            "saved_presets": self.prefs.compare_presets,
             "mixed_systems": self.video_systems_note().is_some(),
             "editable": self.editable(), "editable_a": self.editable(), "editable_b": self.editable_src(Src::B),
             "whole_sets": self.web_whole_sets(false) })

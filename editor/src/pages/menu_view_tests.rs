@@ -1353,7 +1353,7 @@ mod menus_window_tests {
             for bnd in &btn_bounds {
                 let bh = (bnd.y1 - bnd.y0) as f32;
                 assert!(bh >= min_btn_h - 0.5, "button height {bh:.1} < min {min_btn_h:.1}");
-                if (bnd.y0 as f32) < 0.0 || (bnd.y1 as f32) > 820.0 {
+                if (bnd.y0 as f32) < 0.0 || (bnd.y1 as f32) > 1050.0 {
                     continue;
                 }
                 let ym = (bnd.y0 + bnd.y1) as f32 * 0.5;
@@ -6204,14 +6204,90 @@ mod menus_window_tests {
                 .unwrap_or_else(|| panic!("missing button {label:?}"))
         };
         for suffix in ["Still Live", "Still 1", "Still 2", "Still 3"] {
+            let x_all = btn_x(&format!("All files {suffix}"));
             let x_base = btn_x(&format!("Base {suffix}"));
             let x_a = btn_x(&format!("A {suffix}"));
             let x_b = btn_x(&format!("B {suffix}"));
             assert!(
-                (x_a - x_base).abs() < 0.5 && (x_b - x_base).abs() < 0.5,
-                "{suffix} misaligned: Base={x_base}, A={x_a}, B={x_b}"
+                (x_base - x_all).abs() < 0.5 && (x_a - x_all).abs() < 0.5 && (x_b - x_all).abs() < 0.5,
+                "{suffix} misaligned: All={x_all}, Base={x_base}, A={x_a}, B={x_b}"
             );
         }
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn compare_two_axis_scopes_order_all_files_solo_clear_and_saved_presets() {
+        let (mut app, dir, user) = sample_app("cmp_presets_suite", None);
+        let a_path = dir.join("A.DAT");
+        let b_path = dir.join("B.DAT");
+        let base_path = dir.join("BASE.DAT");
+        std::fs::write(&a_path, SAMPLE_BYTES).unwrap();
+        std::fs::write(&b_path, SAMPLE_BYTES).unwrap();
+        std::fs::write(&base_path, SAMPLE_BYTES).unwrap();
+        app.open(a_path);
+        app.open_compare(b_path);
+        app.open_base(base_path);
+        app.mode = Mode::Compare;
+        app.cmp_mem.compare_records = false;
+        app.cols = vec![Col::base(0), Col::a(0), Col::b(0)];
+
+        let mut w = Window::new();
+        let (_, said0) = w.settle(&mut app);
+
+        // Option 1: Files scope + Dial 1–3 with Pair by slot (default) vs Group by file
+        let (_, said1) = w.click(&mut app, &said0, Role::Button, "Dial 1–3");
+        assert_eq!(
+            app.cols,
+            vec![
+                Col::base(1), Col::a(1), Col::b(1),
+                Col::base(2), Col::a(2), Col::b(2),
+                Col::base(3), Col::a(3), Col::b(3),
+            ],
+            "Pair by slot should interleave matching slots across Base, A, B"
+        );
+        let (_, said2) = w.click(&mut app, &said1, Role::Button, "Group by file");
+        assert_eq!(
+            app.cols,
+            vec![
+                Col::base(1), Col::base(2), Col::base(3),
+                Col::a(1), Col::a(2), Col::a(3),
+                Col::b(1), Col::b(2), Col::b(3),
+            ],
+            "Group by file should cluster each file's columns together"
+        );
+        let (_, said3) = w.click(&mut app, &said2, Role::Button, "Pair by slot");
+        let (_, said4) = w.click(&mut app, &said3, Role::Button, "A ↔ B");
+        assert_eq!(
+            app.cols,
+            vec![Col::a(1), Col::b(1), Col::a(2), Col::b(2), Col::a(3), Col::b(3)],
+            "A ↔ B scope re-projects active slots onto A and B"
+        );
+
+        // Option 2: All files row toggles slot 2 across all 3 open files
+        let (_, said5) = w.click(&mut app, &said4, Role::Button, "All files Still 2");
+        assert!(app.cols.contains(&Col::base(2)) && app.cols.contains(&Col::a(2)) && app.cols.contains(&Col::b(2)));
+
+        // Option 3: Solo latch isolates a single slot across all open files
+        let (_, said6) = w.click(&mut app, &said5, Role::Button, "Solo");
+        let (_, said7) = w.click(&mut app, &said6, Role::Button, "All files Still 2");
+        assert_eq!(app.cols, vec![Col::base(2), Col::a(2), Col::b(2)]);
+        let (_, said8) = w.click(&mut app, &said7, Role::Button, "Solo");
+
+        // Option 4: Save custom preset, Clear, recall preset, and delete preset
+        let (_, said9) = w.click(&mut app, &said8, Role::Button, "+ Save preset…");
+        app.cmp_mem.cmp_preset_name = "Bank 2 All".into();
+        let (_, said10) = w.click(&mut app, &said9, Role::Button, "Save");
+        assert_eq!(app.prefs.compare_presets.len(), 1);
+        assert_eq!(app.prefs.compare_presets[0].name, "Bank 2 All");
+
+        let (_, said11) = w.click(&mut app, &said10, Role::Button, "Clear");
+        assert!(app.cols.is_empty());
+        let (_, said12) = w.click(&mut app, &said11, Role::Button, "★ Bank 2 All");
+        assert_eq!(app.cols, vec![Col::base(2), Col::a(2), Col::b(2)]);
+
+        let _ = w.click(&mut app, &said12, Role::Button, "Delete saved preset Bank 2 All");
+        assert!(app.prefs.compare_presets.is_empty());
         done(&dir, &user);
     }
 }

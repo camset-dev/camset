@@ -188,7 +188,9 @@ const cmp = { cols: null, q: "", entry: "all", only: null, filter: null, raw: nu
   kept: null, pick: null,
   // the column header that holds the header row's one Tab stop: its column (`cmpColId`) and its place, which a header
   // takes when its column is removed (null: the first)
-  head: null };
+  head: null,
+  // 2-axis Files scope, ordering mode, Solo latch, and inline saved-preset form
+  scope: "auto", pairBySlot: true, solo: false, savingPreset: false, presetDraft: "" };
 let pollTimer = null;
 let askOpen = null;        // how the question shown ends (with false when another takes its place or the login comes up)
 let polls = 0;             // the newest state request; an older one answered later is dropped, so it cannot undo a newer state

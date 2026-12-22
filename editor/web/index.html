@@ -463,11 +463,14 @@ button.ck-cell.focus { outline: 2px solid var(--strong); }
 .fp-opt.unseen { font-style: italic; color: var(--weak); }
 #cmp-letters > span { margin-right: 12px; }
 .cmp-picks { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 4px 8px; margin: 3px 0; }
-.cmp-pick { display: contents; }
-.cmp-pick > strong { max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmp-pick, .cmp-pick-all { display: contents; }
+.cmp-pick > strong, .cmp-pick-all > strong { max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmp-pick-all > strong { color: var(--weak); }
 .cmp-pick-btns, .cmp-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
 .cmp-pick-grp { display: inline-flex; align-items: center; gap: 3px; padding-left: 6px; border-left: 1px solid var(--sep); }
-.cmp-pick-mode { font-size: 0.857rem; color: var(--weak); white-space: nowrap; }
+.cmp-pick-mode { font-size: 0.857rem; color: var(--weak); white-space: nowrap; cursor: pointer; padding: 1px 4px; border-radius: 3px; }
+.cmp-pick-mode:hover { background: var(--h-bg); color: var(--strong); }
+.cmp-pick-mode.on { color: var(--strong); background: color-mix(in srgb, var(--sel-fg) 16%, transparent); }
 .cmp-tools { margin: 3px 0; gap: 6px 8px; }
 .cmp-scroll { margin-top: 4px; }
 table.egrid.cmp td, table.egrid.cmp th { padding: 2px 4px; vertical-align: middle; }
@@ -482,7 +485,12 @@ th.cmp-col.cmp-dragging { opacity: 0.45; }
 th.cmp-col.cmp-drop-left { box-shadow: inset 3px 0 0 var(--sel-fg); }
 th.cmp-col.cmp-drop-right { box-shadow: inset -3px 0 0 var(--sel-fg); }
 .cmp-head-chev { color: var(--weak); font-size: 0.85em; margin-left: 2px; }
-.cmp-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 6px; padding-bottom: 6px; border-bottom: 1px solid var(--sep); }
+.cmp-presets-wrap { display: flex; flex-direction: column; gap: 4px; margin: 2px 0 6px; padding-bottom: 6px; border-bottom: 1px solid var(--sep); }
+.cmp-presets-scope, .cmp-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.cmp-saved-chip { display: inline-flex; align-items: center; gap: 1px; }
+.cmp-saved-del { padding: 1px 5px; min-height: 0; }
+.cmp-save-form { display: inline-flex; align-items: center; gap: 4px; }
+.cmp-save-in { width: 9rem; max-width: 100%; }
 .cmp-group-copy { margin-left: 10px; }
 table.egrid.cmp .cmp-gap, table.egrid.mem .cmp-gap { padding: 0 3px; width: 48px; min-width: 48px; text-align: center; vertical-align: middle; white-space: nowrap; background: color-mix(in srgb, var(--text) 3.5%, transparent); }
 th.cmp-gap { font-weight: 600; color: var(--weak); font-size: 0.929rem; }
@@ -526,7 +534,7 @@ tr.cmp-cursor .cmp-name { color: var(--cmp-cursor); }
   #app.compare #central { padding-right: 20px; }
   #cmp-map { right: 3px; width: 10px; }
   .cmp-scroll { overflow-x: auto; }
-  .cmp-pick > strong { max-width: 8.5rem; }
+  .cmp-pick > strong, .cmp-pick-all > strong { max-width: 8.5rem; }
   .egrid.cmp .cmp-name { min-width: 7rem; max-width: 12rem; }
   .egrid.cmp th.cmp-col { min-width: 6rem; }
   .cmp-v > span { max-width: 13rem; }

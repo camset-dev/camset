@@ -5623,3 +5623,43 @@ fn web_menu_open_policy_and_fold_entire_file_privacy() {
     assert!(st["fold_scope"].as_str().is_some_and(|s| s.starts_with("def:")));
     assert_eq!(st["effective_menu_open"], json!("collapsed"));
 }
+
+#[test]
+fn web_compare_preset_save_update_delete_and_validation() {
+    let mut app = App::new(vec![], Prefs::default());
+    app.open_sample();
+
+    // Validation errors
+    assert_eq!(answer(&mut app, "compare_preset", json!({ "op": "bogus" })).status, 400);
+    assert_eq!(answer(&mut app, "compare_preset", json!({ "op": "save", "name": "", "cols": [["a", 0], ["a", 1]] })).status, 400);
+    assert_eq!(answer(&mut app, "compare_preset", json!({ "op": "save", "name": "TooFew", "cols": [["a", 0]] })).status, 400);
+    assert_eq!(answer(&mut app, "compare_preset", json!({ "op": "save", "name": "BadSrc", "cols": [["z", 0], ["a", 1]] })).status, 400);
+    assert_eq!(answer(&mut app, "compare_preset", json!({ "op": "delete", "name": "Missing" })).status, 404);
+
+    // Save tuple columns and overwrite case-insensitively with object columns
+    let r1 = ask(&mut app, "compare_preset", json!({
+        "op": "save",
+        "name": "My Dial",
+        "cols": [["a", 0, "Still"], ["b", 1]],
+    }));
+    assert_eq!(r1["ok"], json!(true));
+    assert_eq!(r1["saved_presets"].as_array().unwrap().len(), 1);
+    assert_eq!(app.prefs.compare_presets[0].cols[0].mode.as_deref(), Some("Still"));
+
+    let r2 = ask(&mut app, "compare_preset", json!({
+        "op": "save",
+        "name": "my dial",
+        "cols": [{ "src": "base", "section": 2 }, { "src": "a", "section": 2 }, { "src": "b", "section": 2 }],
+    }));
+    assert_eq!(r2["saved_presets"].as_array().unwrap().len(), 1);
+    assert_eq!(r2["saved_presets"][0]["cols"].as_array().unwrap().len(), 3);
+
+    // /api/compare includes saved_presets
+    let cmp = ask(&mut app, "compare", json!({ "cols": [["a", 0], ["a", 1]] }));
+    assert_eq!(cmp["saved_presets"], r2["saved_presets"]);
+
+    // Delete removes it
+    let del = ask(&mut app, "compare_preset", json!({ "op": "delete", "name": "MY DIAL" }));
+    assert_eq!(del["ok"], json!(true));
+    assert!(del["saved_presets"].as_array().unwrap().is_empty());
+}

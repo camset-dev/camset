@@ -56,6 +56,25 @@ impl MenuOpenMode {
     }
 }
 
+/// One saved column inside a custom Compare preset (`src`: `"a"`, `"b"`, or `"base"`, optional shooting `mode`).
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub(crate) struct SavedCompareCol {
+    pub(crate) src: String,
+    pub(crate) section: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) mode: Option<String>,
+}
+
+/// A named custom Compare column preset stored in `prefs.json`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub(crate) struct SavedComparePreset {
+    pub(crate) name: String,
+    pub(crate) cols: Vec<SavedCompareCol>,
+}
+
+pub(crate) const MAX_COMPARE_PRESETS: usize = 24;
+pub(crate) const MAX_COMPARE_PRESET_NAME_CHARS: usize = 48;
+
 /// User preferences and session state, kept in the user's config folder.
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Prefs {
@@ -224,6 +243,9 @@ pub(crate) struct Prefs {
     pub(crate) web_tls_cert: Option<String>,
     #[serde(default)]
     pub(crate) web_tls_key: Option<String>,
+    /// Saved custom Compare column presets (preserved across Reset display & layout defaults).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) compare_presets: Vec<SavedComparePreset>,
 }
 
 impl Default for Prefs {
@@ -287,6 +309,7 @@ impl Default for Prefs {
             web_tls_custom: false,
             web_tls_cert: None,
             web_tls_key: None,
+            compare_presets: Vec::new(),
         }
     }
 }
@@ -527,6 +550,7 @@ impl Prefs {
             web_tls_custom: self.web_tls_custom,
             web_tls_cert: self.web_tls_cert.clone(),
             web_tls_key: self.web_tls_key.clone(),
+            compare_presets: self.compare_presets.clone(),
             ..Prefs::default()
         };
     }
@@ -557,6 +581,52 @@ impl Prefs {
         self.recent.retain(|r| r != &s);
         self.recent.insert(0, s);
         self.recent.truncate(12);
+    }
+
+    /// Save or overwrite (case-insensitively by name) a custom Compare column preset.
+    pub(crate) fn save_compare_preset(
+        &mut self,
+        name: &str,
+        cols: Vec<SavedCompareCol>,
+    ) -> Result<String, String> {
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return Err("Enter a name for the preset.".into());
+        }
+        if trimmed.chars().count() > MAX_COMPARE_PRESET_NAME_CHARS {
+            return Err(format!("Preset name must be {MAX_COMPARE_PRESET_NAME_CHARS} characters or fewer."));
+        }
+        if cols.len() < 2 {
+            return Err("Pick at least two columns before saving a preset.".into());
+        }
+        if cols.len() > 64 {
+            return Err("A preset can keep at most 64 columns.".into());
+        }
+        if let Some(existing) = self
+            .compare_presets
+            .iter_mut()
+            .find(|p| p.name.eq_ignore_ascii_case(trimmed))
+        {
+            existing.name = trimmed.to_string();
+            existing.cols = cols;
+        } else {
+            if self.compare_presets.len() >= MAX_COMPARE_PRESETS {
+                return Err(format!("At most {MAX_COMPARE_PRESETS} saved presets are kept; delete one first."));
+            }
+            self.compare_presets.push(SavedComparePreset {
+                name: trimmed.to_string(),
+                cols,
+            });
+        }
+        Ok(trimmed.to_string())
+    }
+
+    /// Delete a saved custom Compare column preset by name (case-insensitive). Returns whether one was removed.
+    pub(crate) fn delete_compare_preset(&mut self, name: &str) -> bool {
+        let target = name.trim();
+        let before = self.compare_presets.len();
+        self.compare_presets.retain(|p| !p.name.eq_ignore_ascii_case(target));
+        self.compare_presets.len() < before
     }
 }
 
@@ -1033,6 +1103,49 @@ pub(crate) mod prefs_tests {
     }
 
     #[test]
+    fn compare_presets_save_update_delete_and_limits() {
+        let mut p = Prefs::default();
+        assert!(p.compare_presets.is_empty());
+        let empty: Prefs = serde_json::from_str("{}").unwrap();
+        assert!(empty.compare_presets.is_empty());
+
+        let cols = vec![
+            SavedCompareCol { src: "a".into(), section: 0, mode: Some("Still".into()) },
+            SavedCompareCol { src: "b".into(), section: 1, mode: None },
+        ];
+        assert!(p.save_compare_preset("   ", cols.clone()).is_err());
+        assert!(p.save_compare_preset(&"x".repeat(MAX_COMPARE_PRESET_NAME_CHARS + 1), cols.clone()).is_err());
+        assert!(p.save_compare_preset("One", cols[..1].to_vec()).is_err());
+
+        assert_eq!(p.save_compare_preset("  Wildlife  ", cols.clone()).unwrap(), "Wildlife");
+        assert_eq!(p.compare_presets.len(), 1);
+
+        let round: Prefs = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+        assert_eq!(round.compare_presets, p.compare_presets);
+
+        // Case-insensitive overwrite keeps count at 1
+        let cols2 = vec![
+            SavedCompareCol { src: "base".into(), section: 1, mode: None },
+            SavedCompareCol { src: "a".into(), section: 1, mode: None },
+            SavedCompareCol { src: "b".into(), section: 1, mode: None },
+        ];
+        assert_eq!(p.save_compare_preset("wildlife", cols2.clone()).unwrap(), "wildlife");
+        assert_eq!(p.compare_presets.len(), 1);
+        assert_eq!(p.compare_presets[0].cols, cols2);
+
+        for i in 1..MAX_COMPARE_PRESETS {
+            assert!(p.save_compare_preset(&format!("P{i}"), cols.clone()).is_ok());
+        }
+        assert!(p.save_compare_preset("Overflow", cols).is_err());
+        assert!(p.delete_compare_preset("WILDLIFE"));
+        assert!(!p.delete_compare_preset("missing"));
+        assert_eq!(p.compare_presets.len(), MAX_COMPARE_PRESETS - 1);
+
+        p.reset_all();
+        assert!(p.compare_presets.is_empty());
+    }
+
+    #[test]
     fn prefs_font_defaults_to_inter_and_normalizes_unknown() {
         let legacy: Prefs = serde_json::from_str("{}").unwrap();
         assert_eq!(legacy.font(), "inter");
@@ -1112,6 +1225,13 @@ pub(crate) mod prefs_tests {
             web_tls_key: Some("/etc/ssl/camset.key".into()),
             folded: Default::default(),
             folded_known: Default::default(),
+            compare_presets: vec![SavedComparePreset {
+                name: "Custom AB".into(),
+                cols: vec![
+                    SavedCompareCol { src: "a".into(), section: 0, mode: None },
+                    SavedCompareCol { src: "b".into(), section: 0, mode: None },
+                ],
+            }],
         };
         p.folded.remember("cam_fw1", ["k1".into(), "k2".into()]);
 
@@ -1144,6 +1264,8 @@ pub(crate) mod prefs_tests {
         assert_eq!(p.camera_ip, "192.0.2.10");
         assert_eq!(p.camera_mac, "02:00:00:00:00:01");
         assert_eq!(p.cameras.len(), 1);
+        assert_eq!(p.compare_presets.len(), 1);
+        assert_eq!(p.compare_presets[0].name, "Custom AB");
         assert_eq!(p.read_times.get("network").map(Vec::as_slice), Some(&[3.5][..]));
         assert_eq!((p.web_port, p.web_local_only, p.web_at_start, p.web_allow_ftp), (Some(8123), true, true, true));
         assert_eq!(

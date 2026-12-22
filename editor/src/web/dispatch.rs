@@ -16,7 +16,7 @@ impl App {
         );
         let needs_any = !edit_only && !matches!(action,
             "state" | "read" | "read_b" | "open" | "dismiss" | "retry" | "put_back" | "sample" | "backups" | "open_backup"
-            | "prefs" | "menu_open" | "reset_display_prefs" | "reset_all_prefs" | "add_definition" | "web_server"
+            | "prefs" | "menu_open" | "compare_preset" | "reset_display_prefs" | "reset_all_prefs" | "add_definition" | "web_server"
             | "changelog" | "open_recent" | "clear_recent" | "reload_schemas" | "camera_link" | "camera_search"
             | "camera_use" | "camera_name" | "camera_forget" | "camera_login" | "camera_check" | "camera_steps" | "switch_usb"
             | "camera_cards" | "camera_net_check" | "camera_report" | "open_last_report" | "send_cancel"
@@ -1102,6 +1102,83 @@ impl App {
                     }))
                 }
                 Err((status, why)) => WebReply::error(status, &why),
+            },
+            "compare_preset" => match body["op"].as_str().unwrap_or("") {
+                "save" => {
+                    let name = body["name"].as_str().unwrap_or("");
+                    let Some(raw_cols) = body["cols"].as_array() else {
+                        return WebReply::error(400, "Send a list of columns to save.");
+                    };
+                    let mut parsed_cols = Vec::with_capacity(raw_cols.len());
+                    for entry in raw_cols {
+                        let (src, section, mode) = if let Some(arr) = entry.as_array() {
+                            (
+                                arr.first().and_then(Value::as_str),
+                                arr.get(1).and_then(Value::as_u64),
+                                arr.get(2).and_then(Value::as_str),
+                            )
+                        } else if let Some(obj) = entry.as_object() {
+                            (
+                                obj.get("src").and_then(Value::as_str),
+                                obj.get("section").and_then(Value::as_u64),
+                                obj.get("mode").and_then(Value::as_str),
+                            )
+                        } else {
+                            return WebReply::error(400, "Each saved column must be [src, section] or [src, section, mode].");
+                        };
+                        let Some(src) = src.filter(|s| matches!(*s, "a" | "b" | "base")) else {
+                            return WebReply::error(400, "Column source must be \"a\", \"b\", or \"base\".");
+                        };
+                        let Some(sec_u64) = section.filter(|&s| s < 64) else {
+                            return WebReply::error(400, "Column section index must be between 0 and 63.");
+                        };
+                        let mode_clean = match mode {
+                            None => None,
+                            Some(m) => {
+                                let t = m.trim();
+                                if t.is_empty() || t.chars().count() > 32 {
+                                    return WebReply::error(400, "Column mode name must be 1 to 32 characters.");
+                                }
+                                Some(t.to_string())
+                            }
+                        };
+                        parsed_cols.push(SavedCompareCol {
+                            src: src.to_string(),
+                            section: sec_u64 as usize,
+                            mode: mode_clean,
+                        });
+                    }
+                    match self.prefs.save_compare_preset(name, parsed_cols) {
+                        Ok(kept) => {
+                            self.prefs.save();
+                            self.status = format!("Saved Compare preset \"{kept}\" {from}");
+                            WebReply::json(json!({
+                                "ok": true,
+                                "saved_presets": self.prefs.compare_presets,
+                                "prefs": self.web_prefs(),
+                            }))
+                        }
+                        Err(why) => WebReply::error(400, &why),
+                    }
+                }
+                "delete" => {
+                    let name = body["name"].as_str().unwrap_or("");
+                    if name.trim().is_empty() {
+                        return WebReply::error(400, "Specify the preset name to delete.");
+                    }
+                    let removed = self.prefs.delete_compare_preset(name);
+                    if !removed {
+                        return WebReply::error(404, "Saved preset not found.");
+                    }
+                    self.prefs.save();
+                    self.status = format!("Deleted saved Compare preset \"{}\" {from}", name.trim());
+                    WebReply::json(json!({
+                        "ok": true,
+                        "saved_presets": self.prefs.compare_presets,
+                        "prefs": self.web_prefs(),
+                    }))
+                }
+                _ => WebReply::error(400, "Use op \"save\" or \"delete\"."),
             },
             "fold_entire_file" => {
                 let collapse = body["collapse"].as_bool().unwrap_or(false);

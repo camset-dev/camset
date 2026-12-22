@@ -441,22 +441,207 @@ function cmpModeGroups(j, allSecs, perModeLive = true) {
   return { standaloneLive: false, groups: merged };
 }
 
-function cmpAllModesAndMemoriesCols(j, src, allSecs) {
-  const { standaloneLive, groups } = cmpModeGroups(j, allSecs, true);
+function cmpOpenSources(j) {
+  const c = (state && state.compare) || {};
+  const f = (state && state.file) || null;
+  const jf = (j && j.files) || null;
+  const hasBase = jf ? !!jf.base : !!c.base;
+  const hasA = jf ? !!jf.a : !!f;
+  const hasB = jf ? !!jf.b : !!c.b;
   const out = [];
-  if (standaloneLive) out.push([src, 0]);
+  if (hasBase) out.push("base");
+  if (hasA) out.push("a");
+  if (hasB) out.push("b");
+  return out;
+}
+
+function cmpSrcRank(src) {
+  return src === "base" ? 0 : src === "a" ? 1 : 2;
+}
+
+function cmpAvailableScopes(openSources) {
+  const hasBase = openSources.includes("base");
+  const hasA = openSources.includes("a");
+  const hasB = openSources.includes("b");
+  const out = [];
+  if (hasA) out.push(["a", "A", ["a"]]);
+  if (hasB) out.push(["b", "B", ["b"]]);
+  if (hasA && hasB) out.push(["ab", "A ↔ B", ["a", "b"]]);
+  if (hasBase && hasA) out.push(["base_a", "Base ↔ A", ["base", "a"]]);
+  if (hasBase && hasB) out.push(["base_b", "Base ↔ B", ["base", "b"]]);
+  if (hasBase && hasA && hasB) out.push(["base_ab", "Base ↔ A ↔ B", ["base", "a", "b"]]);
+  return out;
+}
+
+function cmpEffectiveScope(j) {
+  const open = cmpOpenSources(j);
+  if (open.length <= 1) return { id: "auto", sources: open };
+  const scopes = cmpAvailableScopes(open);
+  const found = scopes.find(([id]) => id === cmp.scope);
+  if (found) return { id: found[0], sources: found[2] };
+  for (const want of ["base_ab", "ab", "base_a", "base_b"]) {
+    const m = scopes.find(([id]) => id === want);
+    if (m) return { id: m[0], sources: m[2] };
+  }
+  return { id: "auto", sources: open };
+}
+
+function cmpCanonicalSlots(j, allSecs, perModeLive = true) {
+  const { standaloneLive, groups } = cmpModeGroups(j, allSecs, perModeLive);
+  const out = [];
+  if (standaloneLive && allSecs.some(([s]) => s === 0)) out.push([0, null]);
   for (const g of groups) {
-    if (g.liveMenu) out.push([src, 0, g.liveMenu]);
-    for (const [sec] of g.sections) out.push([src, sec]);
+    if (g.liveMenu) out.push([0, g.liveMenu]);
+    for (const [sec] of g.sections) out.push([sec, null]);
   }
   return out;
 }
 
-/** The unified column picker: per-mode Live toggles and memory sections grouped by shooting mode per open file,
- *  plus removable chips only for any column outside those groups. */
+function cmpOrderCols(j, rawCols, pairBySlot = true, perModeLive = true) {
+  const open = new Set(cmpOpenSources(j));
+  const allSecs = (j && (j.all_sections || j.sections)) || [];
+  const hasModeLive = rawCols.some((c) => {
+    const t = cmpColTuple(c);
+    return t[1] === 0 && !!t[2];
+  });
+  const unpinnedMenu = hasModeLive ? cmpDefaultLiveMenu(j) : null;
+  const dedup = [];
+  const seen = new Set();
+  for (const c of rawCols) {
+    const t = cmpColTuple(c);
+    if (!open.has(t[0])) continue;
+    const mode = (t[1] === 0 && !t[2] && unpinnedMenu) ? unpinnedMenu : (t[2] || null);
+    const id = `${t[0]}:${t[1]}:${mode || ""}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    dedup.push(mode ? [t[0], t[1], mode] : [t[0], t[1]]);
+  }
+  const order = cmpCanonicalSlots(j, allSecs, perModeLive);
+  const rank = (t) => {
+    const mode = t[2] || null;
+    const idx = order.findIndex(([s, m]) => s === t[1] && (m || null) === mode);
+    if (idx >= 0) return idx;
+    const bySec = order.findIndex(([s]) => s === t[1]);
+    return bySec >= 0 ? bySec : order.length + t[1];
+  };
+  dedup.sort((a, b) => {
+    const sa = rank(a), sb = rank(b);
+    const fa = cmpSrcRank(a[0]), fb = cmpSrcRank(b[0]);
+    return pairBySlot ? (sa - sb || fa - fb) : (fa - fb || sa - sb);
+  });
+  return dedup.slice(0, 64);
+}
+
+function cmpExpandSlots(j, sources, slots, pairBySlot = true, perModeLive = true) {
+  const raw = [];
+  for (const src of sources) {
+    for (const [sec, mode] of slots) {
+      raw.push(mode ? [src, sec, mode] : [src, sec]);
+    }
+  }
+  return cmpOrderCols(j, raw, pairBySlot, perModeLive);
+}
+
+function cmpAllModesAndMemoriesCols(j, primary, allSecs) {
+  const sources = Array.isArray(primary) ? primary : [primary];
+  const slots = cmpCanonicalSlots(j, allSecs, true);
+  return cmpExpandSlots(j, sources, slots, cmp.pairBySlot, true);
+}
+
+function cmpResolveSavedPreset(j, preset) {
+  if (!preset || !Array.isArray(preset.cols)) return [];
+  const open = new Set(cmpOpenSources(j));
+  const menus = cmpModeMenus(j);
+  const out = [];
+  const seen = new Set();
+  for (const sc of preset.cols) {
+    const src = sc.src;
+    const sec = Number(sc.section);
+    const mode = sc.mode || null;
+    if (!open.has(src) || !Number.isInteger(sec) || sec < 0) continue;
+    if (mode && menus.length && !menus.includes(mode)) continue;
+    const id = `${src}:${sec}:${mode || ""}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push(mode ? [src, sec, mode] : [src, sec]);
+  }
+  return out;
+}
+
+function cmpApplyCols(next) {
+  cmp.cols = next;
+  cmp.cursor = null;
+  drawSide();
+  maybeDraw();
+}
+
+function cmpToggleSlots(j, sources, slots, { solo = false, multiFile = false, perModeLive = true } = {}) {
+  const hasMode = slots.some(([sec, m]) => sec === 0 && !!m);
+  const unpinnedMenu = hasMode ? cmpDefaultLiveMenu(j) : null;
+  const matchesSlot = (col, sec, mode) => {
+    const t = cmpColTuple(col);
+    const cm = t[2] || null;
+    if (t[1] === sec && cm === (mode || null)) return true;
+    return sec === 0 && t[1] === 0 && !cm && !!mode && unpinnedMenu === mode;
+  };
+  const targets = [];
+  for (const src of sources) {
+    for (const [sec, mode] of slots) {
+      targets.push(mode ? [src, sec, mode] : [src, sec]);
+    }
+  }
+  if (!targets.length) return;
+  if (solo) {
+    cmpApplyCols(multiFile ? cmpOrderCols(j, targets, cmp.pairBySlot, perModeLive) : targets);
+    return;
+  }
+  const cur = cmp.cols || [];
+  const allOn = targets.every((tgt) => {
+    const tt = cmpColTuple(tgt);
+    return cur.some((col) => cmpColTuple(col)[0] === tt[0] && matchesSlot(col, tt[1], tt[2] || null));
+  });
+  if (allOn) {
+    const next = cur.filter((col) => {
+      const ct = cmpColTuple(col);
+      return !targets.some((tgt) => {
+        const tt = cmpColTuple(tgt);
+        return ct[0] === tt[0] && matchesSlot(col, tt[1], tt[2] || null);
+      });
+    });
+    cmpApplyCols(next);
+    return;
+  }
+  let next = cur.slice();
+  if (unpinnedMenu) {
+    next = next.map((x) => {
+      const t = cmpColTuple(x);
+      return (t[1] === 0 && !t[2]) ? [t[0], 0, unpinnedMenu] : x;
+    });
+  }
+  for (const tgt of targets) {
+    if (!next.some((x) => cmpColEq(x, tgt))) next.push(tgt);
+  }
+  if (multiFile) {
+    next = cmpOrderCols(j, next, cmp.pairBySlot, perModeLive);
+  } else {
+    const seen = new Set();
+    next = next.filter((x) => {
+      const t = cmpColTuple(x);
+      const id = `${t[0]}:${t[1]}:${t[2] || ""}`;
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+  }
+  cmpApplyCols(next);
+}
+
+/** The unified column picker: optional aligned `All files:` matrix row (when 2+ files are open), clickable mode
+ *  labels, per-mode Live toggles and memory sections grouped by shooting mode per open file, plus removable chips
+ *  only for any column outside those groups. */
 function cmpPicker(j, perModeLive = true) {
-  const c = state.compare || {};
-  const f = state.file;
+  const c = (state && state.compare) || {};
+  const f = state && state.file;
   const secs = j.all_sections || j.sections || [];
   const secMap = new Map(secs.map(([sec, short, long]) => [sec, [short, long]]));
   const { standaloneLive, groups } = cmpModeGroups(j, secs, perModeLive);
@@ -471,85 +656,103 @@ function cmpPicker(j, perModeLive = true) {
     return !col.mode && representedSecs.has(col.section);
   };
   const files = [["base", "Base", c.base && c.base.name], ["a", "A", f && f.name], ["b", "B", c.b && c.b.name]].filter(([, , name]) => !!name);
-  const mkSecBtn = (src, letter, sec, short, long, displayLbl) => {
-    const targetCol = [src, sec];
-    const on = (cmp.cols || []).some((x) => cmpColEq(x, targetCol));
-    const title = cmpSecTip(sec, long);
+  const openSrcs = files.map(([src]) => src);
+  const slotIsOn = (src, sec, mode) => (cmp.cols || []).some((x) => {
+    const t = cmpColTuple(x);
+    if (t[0] !== src) return false;
+    if (t[1] === sec && (t[2] || null) === (mode || null)) return true;
+    return sec === 0 && t[1] === 0 && !t[2] && !!mode && unpinnedMenu === mode;
+  });
+  const mkSecBtn = (src, letter, sec, short, long, displayLbl, isAll = false) => {
+    const targets = isAll ? openSrcs : [src];
+    const on = targets.length > 0 && targets.every((s) => slotIsOn(s, sec, null));
+    const title = isAll
+      ? `Toggle ${cmpSecTip(sec, long)} across all open files (Alt-click or Solo: isolate)`
+      : `${cmpSecTip(sec, long)} (Alt-click or Solo: isolate · Shift-click: all open files)`;
     const ariaLabel = `${letter} ${short}`;
-    const dataCol = cmpColId({ src, section: sec, mode: null });
-    return el("button", { class: "sel" + (on ? " on" : ""), title, "aria-label": ariaLabel, "aria-pressed": String(on), "data-col": dataCol, onclick: () => {
-      cmp.cols = on ? cmp.cols.filter((x) => !cmpColEq(x, targetCol)) : [...cmp.cols, targetCol];
-      cmp.cursor = null;
-      drawSide();
-      maybeDraw();
+    const dataCol = isAll ? `all:${sec}` : cmpColId({ src, section: sec, mode: null });
+    return el("button", { class: "sel" + (on ? " on" : ""), title, "aria-label": ariaLabel, "aria-pressed": String(on), "data-col": dataCol, onclick: (e) => {
+      const solo = !!((e && e.altKey) || cmp.solo);
+      const multi = isAll || (!!(e && e.shiftKey) && openSrcs.length >= 2);
+      cmpToggleSlots(j, multi ? openSrcs : [src], [[sec, null]], { solo, multiFile: multi, perModeLive });
     } }, displayLbl);
   };
-  const mkLiveBtn = (src, letter, menuName) => {
+  const mkLiveBtn = (src, letter, menuName, isAll = false) => {
     const [liveShort, liveLong] = secMap.get(0) || ["Live", "Live settings"];
-    const targetCol = [src, 0, menuName];
-    const unpinnedCol = [src, 0];
-    const unpinnedMatch = unpinnedMenu === menuName;
-    const on = (cmp.cols || []).some((x) => cmpColEq(x, targetCol) || (unpinnedMatch && cmpColEq(x, unpinnedCol)));
-    const title = `${menuName} · ${cmpSecTip(0, liveLong)}`;
+    const targets = isAll ? openSrcs : [src];
+    const on = targets.length > 0 && targets.every((s) => slotIsOn(s, 0, menuName));
+    const title = isAll
+      ? `Toggle ${menuName} ${cmpSecTip(0, liveLong)} across all open files (Alt-click or Solo: isolate)`
+      : `${menuName} · ${cmpSecTip(0, liveLong)} (Alt-click or Solo: isolate · Shift-click: all open files)`;
     const ariaLabel = `${letter} ${menuName} ${liveShort}`;
-    const dataCol = cmpColId({ src, section: 0, mode: menuName });
-    return el("button", { class: "sel" + (on ? " on" : ""), title, "aria-label": ariaLabel, "aria-pressed": String(on), "data-col": dataCol, onclick: () => {
-      if (on) {
-        cmp.cols = (cmp.cols || []).filter((x) => !cmpColEq(x, targetCol) && !(unpinnedMatch && cmpColEq(x, unpinnedCol)));
-      } else {
-        let next = (cmp.cols || []).slice();
-        if (unpinnedMenu) {
-          next = next.map((x) => {
-            const t = cmpColTuple(x);
-            return (t[1] === 0 && !t[2]) ? [t[0], 0, unpinnedMenu] : x;
-          });
-          const seen = new Set();
-          next = next.filter((x) => {
-            const t = cmpColTuple(x);
-            const id = `${t[0]}:${t[1]}:${t[2] || ""}`;
-            if (seen.has(id)) return false;
-            seen.add(id);
-            return true;
-          });
-        }
-        if (!next.some((x) => cmpColEq(x, targetCol))) next.push(targetCol);
-        cmp.cols = next;
-      }
-      cmp.cursor = null;
-      drawSide();
-      maybeDraw();
+    const dataCol = isAll ? `all:0:${menuName}` : cmpColId({ src, section: 0, mode: menuName });
+    return el("button", { class: "sel" + (on ? " on" : ""), title, "aria-label": ariaLabel, "aria-pressed": String(on), "data-col": dataCol, onclick: (e) => {
+      const solo = !!((e && e.altKey) || cmp.solo);
+      const multi = isAll || (!!(e && e.shiftKey) && openSrcs.length >= 2);
+      cmpToggleSlots(j, multi ? openSrcs : [src], [[0, menuName]], { solo, multiFile: multi, perModeLive });
     } }, liveShort);
   };
-  const fileRows = files.map(([src, letter, name]) => {
-    const extra = (j.cols || []).filter((col) => col.src === src && !isRepresented(col));
+  const mkModeLabel = (src, letter, g, items, isAll = false) => {
+    const grpSlots = [];
+    if (g.liveMenu) grpSlots.push([0, g.liveMenu]);
+    for (const [sec] of items) grpSlots.push([sec, null]);
+    const targets = isAll ? openSrcs : [src];
+    const grpOn = grpSlots.length > 0 && targets.length > 0 && targets.every((s) => grpSlots.every(([sec, m]) => slotIsOn(s, sec, m)));
+    const tip = isAll
+      ? `Toggle all ${g.mode} columns across all open files (Alt-click or Solo: isolate)`
+      : `Toggle all ${g.mode} columns for ${letter} (Alt-click or Solo: isolate · Shift-click: all open files)`;
+    const lbl = el("span", {
+      class: "cmp-pick-mode" + (grpOn ? " on" : ""),
+      title: tip,
+      "aria-label": `${letter} ${g.mode} group`,
+      "aria-pressed": String(grpOn),
+      "data-mode-grp": `${isAll ? "all" : src}:${g.mode}`,
+    }, `${g.mode}:`);
+    return pressable(lbl, (e) => {
+      const solo = !!((e && e.altKey) || cmp.solo);
+      const multi = isAll || (!!(e && e.shiftKey) && openSrcs.length >= 2);
+      cmpToggleSlots(j, multi ? openSrcs : [src], grpSlots, { solo, multiFile: multi, perModeLive });
+    });
+  };
+  const buildToggles = (src, letter, isAll) => {
     let toggles;
     if (groups.length) {
       toggles = [];
       if (standaloneLive && secMap.has(0)) {
         const [short, long] = secMap.get(0);
-        toggles.push(mkSecBtn(src, letter, 0, short, long, short));
+        toggles.push(mkSecBtn(src, letter, 0, short, long, short, isAll));
       }
       for (const g of groups) {
         const items = (g.sections || []).filter(([sec]) => secMap.has(sec));
         if (!g.liveMenu && !items.length) continue;
         if (g.mode) {
           toggles.push(el("span", { class: "cmp-pick-grp" },
-            el("span", { class: "cmp-pick-mode" }, `${g.mode}:`),
-            g.liveMenu ? mkLiveBtn(src, letter, g.liveMenu) : null,
+            mkModeLabel(src, letter, g, items, isAll),
+            g.liveMenu ? mkLiveBtn(src, letter, g.liveMenu, isAll) : null,
             ...items.map(([sec, slotLbl]) => {
               const [short, long] = secMap.get(sec);
-              return mkSecBtn(src, letter, sec, short, long, slotLbl);
+              return mkSecBtn(src, letter, sec, short, long, slotLbl, isAll);
             })));
         } else {
           for (const [sec] of items) {
             const [short, long] = secMap.get(sec);
-            toggles.push(mkSecBtn(src, letter, sec, short, long, short));
+            toggles.push(mkSecBtn(src, letter, sec, short, long, short, isAll));
           }
         }
       }
     } else {
-      toggles = secs.map(([sec, short, long]) => mkSecBtn(src, letter, sec, short, long, short));
+      toggles = secs.map(([sec, short, long]) => mkSecBtn(src, letter, sec, short, long, short, isAll));
     }
+    return toggles;
+  };
+  const allRow = files.length >= 2
+    ? el("div", { class: "cmp-pick-all" },
+      el("strong", { class: "cmp-src-all", title: "Toggle a slot or mode across every open file" }, "All files:"),
+      el("div", { class: "cmp-pick-btns" }, ...buildToggles("all", "All files", true)))
+    : null;
+  const fileRows = files.map(([src, letter, name]) => {
+    const extra = (j.cols || []).filter((col) => col.src === src && !isRepresented(col));
+    const toggles = buildToggles(src, letter, false);
     const labelText = `${letter} ${name || ""}:`;
     return el("div", { class: "cmp-pick" },
       el("strong", { class: "cmp-src-" + src, title: labelText }, labelText),
@@ -562,7 +765,7 @@ function cmpPicker(j, perModeLive = true) {
           maybeDraw();
         } }, `${ec.name} ×`))));
   });
-  return el("div", { class: "cmp-picks" }, ...fileRows);
+  return el("div", { class: "cmp-picks" }, allRow, ...fileRows);
 }
 
 /** The rows the difference cursor steps over: the rows shown that differ from the baseline. */
@@ -655,49 +858,180 @@ function cmpGroupCopyItems(j, grpRows, group) {
   return items;
 }
 
-/** Structural 1-click preset chips for unified Compare. */
+/** Two-axis `Files:` × `Presets:` bar with `Order:` (`Pair by slot` / `Group by file`), saved custom presets,
+ *  `Solo` latch, and `Clear`. */
 function cmpPresetsBar(j) {
+  const openSources = cmpOpenSources(j);
+  if (!openSources.length) return null;
   const menus = cmpModeMenus(j);
   const dial = j.dial || [];
   const allSecs = j.all_sections || j.sections || [];
-  const files = j.files || {};
-  const primary = files.a ? "a" : (files.b ? "b" : null);
   const hasModes = menus.length >= 2;
   const hasAll = allSecs.length > dial.length + 1 || (hasModes && allSecs.length > 1);
+  const { id: activeScope, sources: scopeSources } = cmpEffectiveScope(j);
+  const { standaloneLive, groups: modeGroups } = cmpModeGroups(j, allSecs, true);
+  const groupsWithSecs = modeGroups.filter((g) => (g.sections || []).length > 0).length;
+  const isOn = (target) => target.length > 0 && (cmp.cols || []).length === target.length && target.every((t, k) => cmpColEq(t, cmp.cols[k]));
+  const applyPreset = (target) => {
+    cmpHideMenu();
+    cmpPickClose();
+    cmpApplyCols(target.map((x) => x.slice()));
+  };
+
+  let scopeBar = null;
+  if (openSources.length >= 2) {
+    const scopes = cmpAvailableScopes(openSources);
+    const pairBtn = selButton(cmp.pairBySlot, "Pair by slot", () => {
+      cmp.pairBySlot = true;
+      if ((cmp.cols || []).length >= 2) cmpApplyCols(cmpOrderCols(j, cmp.cols, true, true));
+      else redrawCompare();
+    });
+    pairBtn.title = "Place matching slots side by side across files (A 1 │ B 1) so copy arrows connect them directly";
+    const groupBtn = selButton(!cmp.pairBySlot, "Group by file", () => {
+      cmp.pairBySlot = false;
+      if ((cmp.cols || []).length >= 2) cmpApplyCols(cmpOrderCols(j, cmp.cols, false, true));
+      else redrawCompare();
+    });
+    groupBtn.title = "Keep all columns of each file grouped together (A 1, A 2 │ B 1, B 2)";
+    scopeBar = el("div", { class: "cmp-presets-scope" },
+      el("strong", {}, "Files:"),
+      ...scopes.map(([scId, label, srcs]) => {
+        const b = selButton(activeScope === scId, label, () => {
+          cmp.scope = scId;
+          const slots = [];
+          const seen = new Set();
+          for (const col of (cmp.cols || [])) {
+            const t = cmpColTuple(col);
+            const k = `${t[1]}:${t[2] || ""}`;
+            if (!seen.has(k)) { seen.add(k); slots.push([t[1], t[2] || null]); }
+          }
+          if (!slots.length) slots.push([0, null]);
+          applyPreset(cmpExpandSlots(j, srcs, slots, cmp.pairBySlot, true));
+        });
+        b.title = "Apply presets across these open files (also re-projects the currently selected slots)";
+        return b;
+      }),
+      el("span", { class: "vsep", "aria-hidden": "true" }),
+      el("span", { class: "small strong weak" }, "Order:"),
+      pairBtn,
+      groupBtn);
+  }
+
   const presets = [];
-  if (primary && dial.length) {
-    presets.push(["Live vs Dial", "Compare Live settings against the Dial memories", [[primary, 0], ...dial.map(([sec]) => [primary, sec])]]);
+  if (scopeSources.length >= 2) {
+    presets.push(["Live", "Compare Live settings across the scoped files", cmpExpandSlots(j, scopeSources, [[0, null]], cmp.pairBySlot, true)]);
   }
-  if (primary && hasModes) {
-    presets.push([`Live modes (${menus.join(" · ")})`, "Compare live non-memory settings across shooting modes side by side", menus.map((m) => [primary, 0, m])]);
-  }
-  if (primary && hasAll) {
-    if (hasModes) {
-      presets.push(["All modes & memories", "Compare every shooting mode's Live settings and all memory banks", cmpAllModesAndMemoriesCols(j, primary, allSecs)]);
-    } else {
-      presets.push(["All memories", "Compare Live settings and every memory bank", allSecs.map(([sec]) => [primary, sec])]);
+  if (dial.length) {
+    const dialSlots = dial.map(([sec]) => [sec, null]);
+    presets.push(["Live vs Dial", "Compare Live settings against the Dial memories", cmpExpandSlots(j, scopeSources, [[0, null], ...dialSlots], cmp.pairBySlot, true)]);
+    const dialTarget = cmpExpandSlots(j, scopeSources, dialSlots, cmp.pairBySlot, true);
+    if (dialTarget.length >= 2) {
+      const dialLbl = (dial.length === 3 && dial[0][0] === 1 && dial[1][0] === 2 && dial[2][0] === 3) ? "Dial 1–3" : "Dial only";
+      presets.push([dialLbl, "Compare the Dial memories without Live", dialTarget]);
     }
   }
-  if (files.a && files.b) {
-    if (files.base) presets.push(["Base vs A vs B", "Compare open files' Live settings side by side", [["base", 0], ["a", 0], ["b", 0]]]);
-    else presets.push(["A vs B", "Compare open files' Live settings side by side", [["a", 0], ["b", 0]]]);
+  if (hasModes) {
+    presets.push([`Live modes (${menus.join(" · ")})`, "Compare live non-memory settings across shooting modes side by side", cmpExpandSlots(j, scopeSources, menus.map((m) => [0, m]), cmp.pairBySlot, true)]);
   }
-  if (!presets.length) return null;
-  const isOn = (target) => (cmp.cols || []).length === target.length && target.every((t, k) => cmpColEq(t, cmp.cols[k]));
-  return el("div", { class: "cmp-presets" },
+  if (!standaloneLive && groupsWithSecs >= 2) {
+    for (const g of modeGroups) {
+      if (!g.mode || !g.liveMenu || !(g.sections || []).length) continue;
+      const gSlots = [[0, g.liveMenu], ...g.sections.map(([sec]) => [sec, null])];
+      const gTarget = cmpExpandSlots(j, scopeSources, gSlots, cmp.pairBySlot, true);
+      if (gTarget.length >= 2) presets.push([`${g.mode} all`, `Compare all ${g.mode} Live and memory columns`, gTarget]);
+    }
+  }
+  if (hasAll) {
+    const target = cmpAllModesAndMemoriesCols(j, scopeSources, allSecs);
+    if (hasModes) presets.push(["All modes & memories", "Compare every shooting mode's Live settings and all memory banks", target]);
+    else presets.push(["All memories", "Compare Live settings and every memory bank", target]);
+  }
+
+  const savedPresets = Array.isArray(j.saved_presets) ? j.saved_presets : ((state && state.prefs && state.prefs.compare_presets) || []);
+  const savedNodes = savedPresets.map((preset) => {
+    const resolved = cmpResolveSavedPreset(j, preset);
+    const ok = resolved.length >= 2;
+    const b = selButton(ok && isOn(resolved), `★ ${preset.name}`, () => applyPreset(resolved));
+    b.disabled = !ok;
+    b.title = ok ? `Saved preset: ${resolved.length} column(s)` : "Open the missing file(s) (e.g. File B or Base) to apply this saved preset";
+    const del = el("button", {
+      class: "small cmp-saved-del",
+      "aria-label": `Delete saved preset ${preset.name}`,
+      title: `Delete saved preset "${preset.name}"`,
+      onclick: async () => {
+        try {
+          const res = await api("compare_preset", { op: "delete", name: preset.name });
+          if (state && state.prefs && res && res.prefs) state.prefs = res.prefs;
+          if (cmp.last && res && Array.isArray(res.saved_presets)) cmp.last.saved_presets = res.saved_presets;
+          redrawCompare();
+        } catch (e) { failed(e); }
+      },
+    }, "×");
+    return el("span", { class: "cmp-saved-chip" }, b, del);
+  });
+
+  const submitSave = async () => {
+    const name = String(cmp.presetDraft || "").trim();
+    if (!name) { toast("Enter a name for the preset."); return; }
+    try {
+      const res = await api("compare_preset", { op: "save", name, cols: cmp.cols || [] });
+      if (state && state.prefs && res && res.prefs) state.prefs = res.prefs;
+      if (cmp.last && res && Array.isArray(res.saved_presets)) cmp.last.saved_presets = res.saved_presets;
+      cmp.savingPreset = false;
+      cmp.presetDraft = "";
+      redrawCompare();
+    } catch (e) { failed(e); }
+  };
+
+  let saveNode;
+  if (cmp.savingPreset) {
+    const input = el("input", {
+      type: "text",
+      class: "cmp-save-in",
+      placeholder: "Preset name",
+      maxlength: "48",
+      value: cmp.presetDraft || "",
+      "aria-label": "Saved preset name",
+      oninput: (e) => { cmp.presetDraft = e.target.value; },
+      onkeydown: (e) => {
+        if (e.key === "Enter") { e.preventDefault(); submitSave(); }
+        else if (e.key === "Escape") { e.preventDefault(); cmp.savingPreset = false; cmp.presetDraft = ""; redrawCompare(); }
+      },
+    });
+    saveNode = el("span", { class: "cmp-save-form" },
+      input,
+      el("button", { class: "small", onclick: submitSave }, "Save"),
+      el("button", { class: "small", onclick: () => { cmp.savingPreset = false; cmp.presetDraft = ""; redrawCompare(); } }, "Cancel"));
+  } else {
+    saveNode = el("button", {
+      disabled: (cmp.cols || []).length < 2,
+      title: "Save the current Compare columns and order as a reusable 1-click preset",
+      onclick: () => { cmp.savingPreset = true; cmp.presetDraft = ""; redrawCompare(); const inp = document.querySelector(".cmp-save-in"); if (inp) inp.focus(); },
+    }, "+ Save preset…");
+  }
+
+  const soloBtn = selButton(!!cmp.solo, "Solo", () => { cmp.solo = !cmp.solo; redrawCompare(); });
+  soloBtn.title = "When on, clicking any slot or mode isolates only that selection (same as Alt-click)";
+  const clearBtn = el("button", {
+    disabled: !(cmp.cols || []).length,
+    title: "Clear all selected Compare columns",
+    onclick: () => applyPreset([]),
+  }, "Clear");
+
+  const presetsRow = el("div", { class: "cmp-presets" },
     el("strong", {}, "Presets:"),
     ...presets.map(([label, title, target]) => {
-      const b = selButton(isOn(target), label, () => {
-        cmpHideMenu();
-        cmpPickClose();
-        cmp.cols = target.map((x) => x.slice());
-        cmp.cursor = null;
-        drawSide();
-        maybeDraw();
-      });
+      const b = selButton(isOn(target), label, () => applyPreset(target));
       b.title = title;
       return b;
-    }));
+    }),
+    ...savedNodes,
+    saveNode,
+    el("span", { class: "vsep", "aria-hidden": "true" }),
+    soloBtn,
+    clearBtn);
+
+  return el("div", { class: "cmp-presets-wrap" }, scopeBar, presetsRow);
 }
 
 /** First adjacent left/right copy pairs available on the active cursor row. */

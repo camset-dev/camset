@@ -736,6 +736,7 @@ impl App {
         self.prefs.flat_list.hash(&mut h);          // the rows' layout: as on the camera, or the flat list
         self.prefs.show_no_record.hash(&mut h);     // and whether it draws the camera's rows the file does not hold
         self.prefs.search_all_tabs.hash(&mut h);    // and the search's scope: every tab, or the one shown
+        self.prefs.compare_presets.hash(&mut h);
         let (a, b) = self.true_docs();
         for d in [a, b].into_iter().flatten() {
             d.path.hash(&mut h);

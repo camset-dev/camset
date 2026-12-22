@@ -249,6 +249,7 @@ impl App {
         out["expert_skip_post_write_verify"] = json!(p.expert_skip_post_write_verify);
         out["expert_menu_open"] = json!(p.clean_menu_open().slug());
         out["camera_menu_open"] = json!(self.web_camera_open_targets());
+        out["compare_presets"] = json!(p.compare_presets);
         out
     }
 

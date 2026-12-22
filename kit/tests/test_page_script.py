@@ -2993,7 +2993,7 @@ state.proof_viewer = { ready: true, camera: "ILCE-1M2_fw4.00" };
 const withPv = settingsDefinitions().find((c) => c.textContent.includes("Proof viewer"))?.textContent || "";
 console.log(JSON.stringify({ sources, expanded, collapsed, noPv, withPv }));
 """)
-    assert got["sources"] == ["Base", "A", "B"]
+    assert got["sources"] == ["All", "Base", "A", "B"]
     assert got["expanded"] == 1 and got["collapsed"] == 0
     assert not got["noPv"] and "Open proof viewer" in got["withPv"]
 
@@ -3584,7 +3584,16 @@ replies.recall = () => ({ ok: true, n: 2, left: 0, message: "" });
   }));
 })();
 """)
-    assert got["presetTabs"] == ["Live vs Dial", "Live modes (Still · Movie · S&Q)", "All modes & memories"]
+    assert got["presetTabs"] == [
+        "Live vs Dial",
+        "Live modes (Still · Movie · S&Q)",
+        "Stills all",
+        "S&Q all",
+        "All modes & memories",
+        "+ Save preset…",
+        "Solo",
+        "Clear",
+    ]
     assert not got["hasOldSessionBar"]
     assert not got["inlineWholeSets"]
     assert got["headChevCount"] == 2
@@ -4168,8 +4177,8 @@ console.log(JSON.stringify({ optgroups, nonExpSelectTip, expSelectTip, grpModes,
     assert got["grpModes"] == ["Stills:", "Movie:", "Time-lapse:"]
     assert got["slotTexts"] == ["1", "1", "1"]
     assert got["ariaLabels"] == ["A Still 1", "A Movie 1", "A TL 1"]
-    assert got["nonExpPickTip"] == "Movie Memory 1"
-    assert got["expPickTip"] == "Movie Memory 1 (section 4)"
+    assert got["nonExpPickTip"].startswith("Movie Memory 1") and "(section 4)" not in got["nonExpPickTip"]
+    assert got["expPickTip"].startswith("Movie Memory 1 (section 4)")
 
 
 @needs_node
@@ -4202,6 +4211,131 @@ console.log(JSON.stringify({ cls: box.className, rowCount: rows.length, titles, 
     ]
     assert got["hasBtnsWrap"] is True
     assert "Base Still 1" in got["liveLabels"] and "A Still 1" in got["liveLabels"] and "B Still 1" in got["liveLabels"]
+
+
+@needs_node
+def test_compare_two_axis_scope_all_files_modifiers_and_saved_presets(tmp_path):
+    """2-axis Files x Presets, Pair-by-slot vs Group-by-file, All files row, clickable mode labels, Solo/Shift, and saved presets."""
+    got = run(tmp_path, MENUS + """
+state = {
+  ...state,
+  file: { name: "A.DAT", editable: true },
+  compare: { base: { name: "BASE.DAT" }, b: { name: "B.DAT" } },
+  menus: [{ name: "Still" }, { name: "Movie" }],
+  menu: "Still",
+  prefs: { compare_presets: [] },
+};
+cmp.cols = [["base", 0], ["a", 0], ["b", 0]];
+cmp.scope = "auto";
+cmp.pairBySlot = true;
+cmp.solo = false;
+cmp.savingPreset = false;
+const payload = {
+  cols: [
+    { src: "base", section: 0, mode: null, name: "Base Live", editable: false },
+    { src: "a", section: 0, mode: null, name: "A Live", editable: true },
+    { src: "b", section: 0, mode: null, name: "B Live", editable: true },
+  ],
+  files: { base: { name: "BASE.DAT" }, a: { name: "A.DAT" }, b: { name: "B.DAT" } },
+  all_sections: [[0, "Live", "Live"], [1, "M1", "Memory 1"], [2, "M2", "Memory 2"], [3, "M3", "Memory 3"]],
+  section_groups: [
+    { mode: "Still", live_menu: "Still", sections: [[1, "1"], [2, "2"], [3, "3"]] },
+    { mode: "Movie", live_menu: "Movie", sections: [] },
+  ],
+  standalone_live: false,
+  modes: ["Still", "Movie"],
+  dial: [[1, "Memory 1"], [2, "Memory 2"], [3, "Memory 3"]],
+  saved_presets: [],
+};
+cmp.last = payload;
+let savedCalls = [];
+api = async (name, body) => {
+  savedCalls.push([name, body]);
+  if (name === "compare_preset" && body.op === "save") {
+    const entry = { name: body.name, cols: body.cols.map((c) => ({ src: c[0], section: c[1], ...(c[2] ? { mode: c[2] } : {}) })) };
+    payload.saved_presets = [entry];
+    state.prefs.compare_presets = [entry];
+    return { ok: true, saved_presets: [entry], prefs: state.prefs };
+  }
+  if (name === "compare_preset" && body.op === "delete") {
+    payload.saved_presets = [];
+    state.prefs.compare_presets = [];
+    return { ok: true, saved_presets: [], prefs: state.prefs };
+  }
+  return {};
+};
+redrawCompare = () => {};
+maybeDraw = () => {};
+
+(async () => {
+  const bar1 = cmpPresetsBar(payload);
+  bar1.querySelectorAll("button").find((b) => b.textContent === "Dial 1–3").click();
+  const pairedDial = cmp.cols.slice();
+  bar1.querySelectorAll("button").find((b) => b.textContent === "Group by file").click();
+  const groupedDial = cmp.cols.slice();
+  bar1.querySelectorAll("button").find((b) => b.textContent === "Pair by slot").click();
+  bar1.querySelectorAll("button").find((b) => b.textContent === "A ↔ B").click();
+  const abDial = cmp.cols.slice();
+
+  // All files row toggles slot 2 across Base, A, B
+  const picker1 = cmpPicker(payload);
+  picker1.querySelector('.cmp-pick-all button[data-col="all:2"]').click();
+  const afterAllRow2 = cmp.cols.slice();
+
+  // Shift-click on A's slot 3 toggles slot 3 across all open files
+  picker1.querySelector('.cmp-pick button[data-col="a:3"]').dispatchEvent({ type: "click", shiftKey: true, altKey: false });
+  const afterShift3 = cmp.cols.slice();
+
+  // Alt-click on All files Still 2 isolates only Base 2, A 2, B 2
+  picker1.querySelector('.cmp-pick-all button[data-col="all:2"]').dispatchEvent({ type: "click", shiftKey: false, altKey: true });
+  const afterAltSolo2 = cmp.cols.slice();
+
+  // Clickable Movie mode label toggles Movie Live across A & B when Shift-clicked
+  picker1.querySelector('[data-mode-grp="a:Movie"]').click();
+  const afterMovieA = cmp.cols.slice();
+
+  // Save custom preset & delete it via API
+  cmp.cols = [["base", 2], ["a", 2], ["b", 2]];
+  cmp.savingPreset = true;
+  cmp.presetDraft = "Bank 2 All";
+  const barSave = cmpPresetsBar(payload);
+  barSave.querySelectorAll("button").find((b) => b.textContent === "Save").click();
+  await tick(); await tick();
+  const savedAfter = payload.saved_presets.slice();
+  const barWithSaved = cmpPresetsBar(payload);
+  const starBtn = barWithSaved.querySelectorAll("button").find((b) => b.textContent === "★ Bank 2 All");
+  cmp.cols = [];
+  starBtn.click();
+  const recalledCols = cmp.cols.slice();
+  barWithSaved.querySelector('.cmp-saved-del').click();
+  await tick(); await tick();
+  const savedAfterDel = payload.saved_presets.slice();
+
+  console.log(JSON.stringify({
+    pairedDial, groupedDial, abDial, afterAllRow2, afterShift3, afterAltSolo2, afterMovieA,
+    savedAfter, recalledCols, savedAfterDel, calls: savedCalls.map(([n, b]) => [n, b.op, b.name]),
+  }));
+})();
+""")
+    assert got["pairedDial"] == [
+        ["base", 1], ["a", 1], ["b", 1],
+        ["base", 2], ["a", 2], ["b", 2],
+        ["base", 3], ["a", 3], ["b", 3],
+    ]
+    assert got["groupedDial"] == [
+        ["base", 1], ["base", 2], ["base", 3],
+        ["a", 1], ["a", 2], ["a", 3],
+        ["b", 1], ["b", 2], ["b", 3],
+    ]
+    assert got["abDial"] == [["a", 1], ["b", 1], ["a", 2], ["b", 2], ["a", 3], ["b", 3]]
+    assert ["base", 2] in got["afterAllRow2"] and ["a", 2] in got["afterAllRow2"] and ["b", 2] in got["afterAllRow2"]
+    assert ["base", 3] in got["afterShift3"] and ["a", 3] in got["afterShift3"] and ["b", 3] in got["afterShift3"]
+    assert got["afterAltSolo2"] == [["base", 2], ["a", 2], ["b", 2]]
+    assert ["a", 0, "Movie"] in got["afterMovieA"]
+    assert len(got["savedAfter"]) == 1 and got["savedAfter"][0]["name"] == "Bank 2 All"
+    assert got["recalledCols"] == [["base", 2], ["a", 2], ["b", 2]]
+    assert got["savedAfterDel"] == []
+    assert got["calls"] == [["compare_preset", "save", "Bank 2 All"], ["compare_preset", "delete", "Bank 2 All"]]
 
 
 @needs_node

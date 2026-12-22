@@ -790,6 +790,19 @@ struct CopyTxnState {
     last_edit: Option<LastEdit>,
 }
 
+/// Active file-scope selection for Compare's 2-axis `Files:` × `Presets:` bar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum CmpScope {
+    #[default]
+    Auto,
+    A,
+    B,
+    AB,
+    BaseA,
+    BaseB,
+    BaseAB,
+}
+
 struct CompareAndMemState {
     three_filter: ThreeFilter,
     /// Compare view: the row the difference cursor is on (index into the rows shown), the focused
@@ -844,6 +857,12 @@ struct CompareAndMemState {
     cmp_key_copy: i32,
     /// Compare view: show every record in file order (mapped or not) instead of the settings list.
     compare_records: bool,
+    /// Compare 2-axis `Files:` scope, column ordering (`Pair by slot` vs `Group by file`), Solo latch, and inline save form.
+    cmp_scope: CmpScope,
+    cmp_pair_by_slot: bool,
+    cmp_solo: bool,
+    cmp_preset_save_open: bool,
+    cmp_preset_name: String,
 }
 
 struct CameraLinkState {
@@ -1280,6 +1299,11 @@ impl App {
                 matrix_only_same: false,
                 cmp_key_copy: 0,
                 compare_records: std::env::var("CAMSET_VIEW").is_ok_and(|v| v == "compare_records"),
+                cmp_scope: CmpScope::Auto,
+                cmp_pair_by_slot: true,
+                cmp_solo: false,
+                cmp_preset_save_open: false,
+                cmp_preset_name: String::new(),
             },
             link_ui: CameraLinkState {
                 sent_src: Src::A,
