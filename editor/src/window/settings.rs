@@ -343,6 +343,11 @@ impl App {
             }
             self.cols.retain(|c| allowed.contains(&c.section));
         }
+        if self.doc.is_some()
+            && (!self.prefs.expert_menu_open.is_empty() || !self.prefs.expert_camera_menu_open.is_empty())
+        {
+            self.apply_open_fold_policy();
+        }
     }
 
     /// What turning Expert mode off hides again: its pages, the other memory sets, the raw switches, and a
@@ -358,6 +363,11 @@ impl App {
         self.cols.retain(|c| c.section == 0 || primary.contains(&c.section));
         self.allow_unobserved = false;
         self.allow_raw_edits = false;
+        if self.doc.is_some()
+            && (!self.prefs.expert_menu_open.is_empty() || !self.prefs.expert_camera_menu_open.is_empty())
+        {
+            self.apply_open_fold_policy();
+        }
     }
 
     /// Apply display & layout defaults while keeping open/recent files, saved cameras, backups, and web server settings.
@@ -741,7 +751,12 @@ impl App {
                                                 self.prefs.show_proof = false;
                                                 self.prefs.allow_unobserved = false;
                                                 self.prefs.allow_raw_edits = false;
+                                                let had_open_mode = !self.prefs.expert_menu_open.is_empty();
+                                                self.prefs.expert_menu_open.clear();
                                                 self.sync_expert_state();
+                                                if had_open_mode && self.doc.is_some() {
+                                                    self.apply_open_fold_policy();
+                                                }
                                                 changed = true;
                                             }
                                             if ui.small_button("Defaults")
@@ -759,7 +774,12 @@ impl App {
                                                 self.prefs.show_proof = false;
                                                 self.prefs.allow_unobserved = false;
                                                 self.prefs.allow_raw_edits = false;
+                                                let had_open_mode = !self.prefs.expert_menu_open.is_empty();
+                                                self.prefs.expert_menu_open.clear();
                                                 self.sync_expert_state();
+                                                if had_open_mode && self.doc.is_some() {
+                                                    self.apply_open_fold_policy();
+                                                }
                                                 changed = true;
                                             }
                                         }
@@ -782,6 +802,89 @@ impl App {
                                             if ui.checkbox(&mut self.prefs.expert_record_pages, "Show Unmapped records and Record map pages").changed() {
                                                 self.sync_expert_state();
                                                 changed = true;
+                                            }
+                                            ui.add_space(4.0);
+                                            ui.label("Menu state when opening a file:")
+                                                .on_hover_text("Choose whether menus start expanded, collapsed, or as last left when opening a file");
+                                            let cur_open = self.prefs.clean_menu_open();
+                                            ui.horizontal_wrapped(|ui| {
+                                                for mode in [MenuOpenMode::Remember, MenuOpenMode::Expanded, MenuOpenMode::Collapsed] {
+                                                    if ui.selectable_label(cur_open == mode, mode.label()).clicked() {
+                                                        self.prefs.expert_menu_open = if mode == MenuOpenMode::Remember {
+                                                            String::new()
+                                                        } else {
+                                                            mode.slug().to_string()
+                                                        };
+                                                        if self.doc.is_some() {
+                                                            self.apply_open_fold_policy();
+                                                        }
+                                                        changed = true;
+                                                    }
+                                                }
+                                            });
+                                            let mut cam_targets: Vec<(String, String)> = Vec::new();
+                                            for k in &self.prefs.cameras {
+                                                let key = k.scope_key();
+                                                if cam_targets.iter().any(|(ek, _)| ek == &key) {
+                                                    continue;
+                                                }
+                                                let base = if !k.name.trim().is_empty() {
+                                                    k.name.trim().to_string()
+                                                } else {
+                                                    self.defs.model_words(&k.model)
+                                                };
+                                                let link = k.link_text();
+                                                let label = if link.is_empty() { base } else { format!("{base} ({link})") };
+                                                cam_targets.push((key, label));
+                                            }
+                                            if let Some(def) = self.fold_def_id() {
+                                                if self.active_known_camera_for(None).is_none()
+                                                    && !cam_targets.iter().any(|(ek, _)| ek == &def)
+                                                {
+                                                    let label = format!("{} (fw {}, file definition)", self.schema.model_words(), self.schema.firmware());
+                                                    cam_targets.push((def, label));
+                                                }
+                                            }
+                                            for key in self.prefs.expert_camera_menu_open.keys() {
+                                                if !cam_targets.iter().any(|(ek, _)| ek == key) {
+                                                    cam_targets.push((key.clone(), key.clone()));
+                                                }
+                                            }
+                                            if cam_targets.is_empty() {
+                                                ui.indent("cam_menu_open_empty", |ui| {
+                                                    ui.label(RichText::new("Connect a camera or open a file to set per-camera overrides.").small().color(tone::weak(ui.visuals())));
+                                                });
+                                            } else {
+                                                ui.indent("cam_menu_open_rows", |ui| {
+                                                    ui.label(RichText::new("Per-camera overrides").small().color(tone::weak(ui.visuals())));
+                                                    for (key, label) in cam_targets {
+                                                        let current = self.prefs.camera_menu_open_override(&key);
+                                                        let shown = current.map_or("Follow default", MenuOpenMode::label);
+                                                        let mut picked: Option<&'static str> = None;
+                                                        ui.horizontal(|ui| {
+                                                            ui.label(RichText::new(&label).small());
+                                                            egui::ComboBox::from_id_salt(("cam_menu_open", &key))
+                                                                .selected_text(shown)
+                                                                .show_ui(ui, |ui| {
+                                                                    if ui.selectable_label(current.is_none(), "Follow default").clicked() {
+                                                                        picked = Some("");
+                                                                    }
+                                                                    for m in [MenuOpenMode::Remember, MenuOpenMode::Expanded, MenuOpenMode::Collapsed] {
+                                                                        if ui.selectable_label(current == Some(m), m.label()).clicked() {
+                                                                            picked = Some(m.slug());
+                                                                        }
+                                                                    }
+                                                                });
+                                                        });
+                                                        if let Some(slug) = picked {
+                                                            self.prefs.set_camera_menu_open_override(&key, slug);
+                                                            if self.doc.is_some() {
+                                                                self.apply_open_fold_policy();
+                                                            }
+                                                            changed = true;
+                                                        }
+                                                    }
+                                                });
                                             }
                                             ui.add_space(4.0);
                                             ui.label(RichText::new("Mapping & diagnostics").small().strong().color(tone::weak(ui.visuals())));

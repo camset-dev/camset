@@ -2208,8 +2208,11 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
       })()`);
       assert.equal(openedSample, true, `${vpName}: opening sample did not populate sidebar tabs`);
 
-      // Audit Edit-mode File popup menu (or Mobile More popup menu)
+      // Audit Edit-mode File and View popup menus (or Mobile More popup menu)
       await auditPopupMenu("#b-file", "Close file", `${vpName} File menu`);
+      if (!mobile) {
+        await auditPopupMenu("#b-view", "Expand entire file", `${vpName} View menu`);
+      }
       if (mobile) {
         await auditPopupMenu("#b-more", "", `${vpName} More menu`, "#moremenu");
       }
@@ -2339,6 +2342,9 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
       assert.equal(cmpReady, true, `${vpName}: Compare mode did not become active`);
       await audit(`${vpName} Compare`);
       await auditPopupMenu("#b-cmp-menu", "Close all files", `${vpName} Compare menu`);
+      if (!mobile) {
+        await auditPopupMenu("#b-view", "Expand entire file", `${vpName} Compare View menu`);
+      }
       await auditPopupMenu("#b-menu-a", "Close A", `${vpName} Compare A menu`);
       await auditPopupMenu("#b-menu-b", "Close B", `${vpName} Compare B menu`);
       if (!mobile) {

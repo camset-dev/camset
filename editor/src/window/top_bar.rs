@@ -232,8 +232,9 @@ impl App {
             match self.mode {
                 Mode::Edit => {
                     let ftp_active = self.ftp.ftp_doc.is_some() && (self.view == View::Ftp || self.doc.is_none());
-                    // File group: File menu + Save button directly on the bar
+                    // File group: File menu + View menu + Save button directly on the bar
                     self.file_menu(ui, can_save, can_save_as, has_edits);
+                    self.view_menu(ui);
                     let ctx = ui.ctx().clone();
                     if ftp_active {
                         let tip = format!("Choose an encryption password and save as an encrypted FTPSET.DAT file ({})", format_shortcut(&ctx, &KEY_SAVE));
@@ -316,6 +317,7 @@ impl App {
                 Mode::Compare => {
                     let mut layout: Option<String> = None; // a badge's Describe for support… was clicked
                     self.compare_menu_bar(ui);
+                    self.view_menu(ui);
                     if has_any {
                         ui.separator();
                         let ctx = ui.ctx().clone();
@@ -574,6 +576,81 @@ impl App {
     }
 
     /// The File menu: opening (and the recent files and bundled samples), saving, exporting, the kept copies, the edit history, closing.
+    /// The View dropdown menu: one-shot expand/collapse (current view and entire file) and quick display toggles.
+    fn view_menu(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        let has_doc = self.doc.is_some();
+        let has_any = has_doc || self.compare.is_some() || self.base.is_some();
+        ui.menu_button("View ⏷", |ui| {
+            ui.set_min_width(240.0);
+            if ui.add_enabled(has_any, egui::Button::new("Expand all in view").shortcut_text(format_shortcut(&ctx, &KEY_EXPAND_ALL)))
+                .on_hover_text("Expand every foldable group in the current view")
+                .clicked()
+            {
+                self.fold_all(false);
+                ui.close_menu();
+            }
+            if ui.add_enabled(has_any, egui::Button::new("Collapse all in view").shortcut_text(format_shortcut(&ctx, &KEY_COLLAPSE_ALL)))
+                .on_hover_text("Collapse every foldable group in the current view")
+                .clicked()
+            {
+                self.fold_all(true);
+                ui.close_menu();
+            }
+            ui.separator();
+            if ui.add_enabled(has_doc, egui::Button::new("Expand entire file (all tabs)"))
+                .on_hover_text("Expand every tab, group, menu heading, and screen across the open file")
+                .clicked()
+            {
+                self.fold_entire_file(false);
+                ui.close_menu();
+            }
+            if ui.add_enabled(has_doc, egui::Button::new("Collapse entire file (all tabs)"))
+                .on_hover_text("Collapse every tab, group, and menu heading across the open file")
+                .clicked()
+            {
+                self.fold_entire_file(true);
+                ui.close_menu();
+            }
+            if self.mode == Mode::Edit && has_doc && self.places() {
+                ui.separator();
+                if ui.selectable_label(!self.prefs.flat_list, "Layout: As on the camera")
+                    .on_hover_text("Show rows grouped and ordered as they appear on the camera")
+                    .clicked()
+                {
+                    self.set_flat_list(false);
+                    ui.close_menu();
+                }
+                if ui.selectable_label(self.prefs.flat_list, "Layout: Flat list")
+                    .on_hover_text("Show each group's rows as a single flat list")
+                    .clicked()
+                {
+                    self.set_flat_list(true);
+                    ui.close_menu();
+                }
+            }
+            ui.separator();
+            if ui.selectable_label(self.prefs.show_raw, "Show raw values")
+                .on_hover_text("Show the stored number beside each value's name")
+                .clicked()
+            {
+                self.prefs.show_raw = !self.prefs.show_raw;
+                self.show_raw = self.prefs.show_raw;
+                self.prefs.save();
+                ui.close_menu();
+            }
+            if ui.selectable_label(self.prefs.expert, "Expert mode")
+                .on_hover_text("Turn Expert mode options on or off (individual options are in Settings > Editing)")
+                .clicked()
+            {
+                self.prefs.expert = !self.prefs.expert;
+                self.sync_expert_state();
+                self.prefs.save();
+                ui.close_menu();
+            }
+        }).response.on_hover_text("Expand or collapse menus and quick display options");
+    }
+
     fn file_menu(&mut self, ui: &mut egui::Ui, can_save: bool, can_save_as: bool, has_edits: bool) {
         let ctx = ui.ctx().clone();
         let has_doc = self.doc.is_some();

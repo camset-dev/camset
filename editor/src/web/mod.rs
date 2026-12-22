@@ -1092,6 +1092,8 @@ impl App {
         // other ones too), whether menus are shown or not: the page keeps a choice of menu for this opening only (a file
         // opened since, while the flat list is on too, opens on its own menu, as in the window)
         out["opened"] = json!(self.primary_doc().map(|d| format!("{}:{}", std::process::id(), d.opened)));
+        out["fold_scope"] = json!(self.web_fold_scope());
+        out["effective_menu_open"] = json!(self.effective_menu_open_mode().slug());
         let shown_src = if self.doc.is_some() { Src::A } else { Src::B };
         if self.set_for(shown_src).is_some() {
             let n_secs = self.n_sections_for(shown_src);

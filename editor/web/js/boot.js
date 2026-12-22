@@ -94,6 +94,8 @@ function moreItems() {
       out.push([to.textContent, to.title, () => to.click()]);
     } else if (x.id === "b-file") {
       out.push(["File ⏷", x.title, () => openCmpTriggerMenu($("b-more"), fileMenuItems())]);
+    } else if (x.id === "b-view") {
+      out.push(["View ⏷", x.title, () => openCmpTriggerMenu($("b-more"), viewMenuItems())]);
     } else if (x.id === "b-recent-box") {
       (state.recent || []).forEach((r, i) => out.push([`Recent: ${r.name}`, "Open a file opened before", () => openRecent(i)]));
     } else if (x.id === "font-scale") {
@@ -234,6 +236,7 @@ function foldAll(collapse) {
       if (h._show) h._show();
     }
     foldRows($("content").querySelector(".grid"));
+    if (typeof saveWebFolds === "function") saveWebFolds();
     return true;
   }
   for (const d of allTabs) {
@@ -285,7 +288,71 @@ function foldAll(collapse) {
   if (shutTab && !shutTab.open && !shutTab.firstChild.contains(a)) { shutTab.firstChild.focus(); return true; }
   const shut = a && a.closest && a.closest("details.grp");
   if (shut && !shut.open && !shut.firstChild.contains(a)) shut.firstChild.focus();
+  if (typeof saveWebFolds === "function") saveWebFolds();
   return true;
+}
+
+/** One-shot expand or collapse of every tab, group, menu heading, screen, and secondary list across the entire file. */
+function foldEntireFile(collapse, syncServer = true) {
+  xp.foldMode = collapse ? "all-closed" : "all-open";
+  if (xp.foldSeeded) xp.foldSeeded.clear();
+  openGroups.clear();
+  allTabsClosed.clear();
+  xp.rowFolds.clear();
+  xp.screenOpen.clear();
+  xp.screenAlso.clear();
+  if (collapse) {
+    const tabs = (state && (state.tabs || (state.tab_info || []).map((t) => t.name))) || [];
+    for (const t of tabs) allTabsClosed.add(t);
+    if (typeof cmp !== "undefined" && cmp.last && cmp.last.rows) {
+      for (const r of cmp.last.rows) for (const k of foldKeys(r)) cmp.folded.add(k);
+    }
+    if (typeof memView !== "undefined" && memView.rows) {
+      for (const r of memView.rows) memView.closed.add(`${r.tab} > ${r.group}`);
+    }
+    if (xp.rm && xp.rm.open) xp.rm.open.clear();
+    if (xp.detail) xp.detail.clear();
+  } else {
+    if (typeof cmp !== "undefined" && cmp.folded) cmp.folded.clear();
+    if (typeof memView !== "undefined" && memView.closed) memView.closed.clear();
+  }
+  if (typeof saveWebFolds === "function") saveWebFolds();
+  if (drawn) {
+    if (view.mode === "compare" && typeof redrawCompare === "function") redrawCompare();
+    else if (typeof redraw === "function") redraw();
+  }
+  if (syncServer) {
+    act("fold_entire_file", { collapse }, null, { done: () => {} });
+  }
+}
+
+/** Apply the server's effective open-fold policy for the active file/camera without overwriting saved `remember` state. */
+function applyWebOpenPolicy(s) {
+  if (!s) return;
+  xp.foldScope = s.fold_scope || null;
+  xp.lastEffectiveOpen = s.effective_menu_open || "remember";
+  if (!s.file) {
+    xp.foldMode = "normal";
+    if (xp.foldSeeded) xp.foldSeeded.clear();
+    openGroups.clear();
+    allTabsClosed.clear();
+    xp.rowFolds.clear();
+    xp.screenOpen.clear();
+    xp.screenAlso.clear();
+    return;
+  }
+  if (xp.lastEffectiveOpen === "expanded") {
+    foldEntireFile(false, false);
+  } else if (xp.lastEffectiveOpen === "collapsed") {
+    foldEntireFile(true, false);
+  } else {
+    if (typeof restoreWebFolds === "function") restoreWebFolds(xp.foldScope);
+    if (xp.foldSeeded) xp.foldSeeded.clear();
+    if (drawn) {
+      if (view.mode === "compare" && typeof redrawCompare === "function") redrawCompare();
+      else if (typeof redraw === "function") redraw();
+    }
+  }
 }
 
 /** A text field with the caret in it (`a`, the focused element): a box to type in, not a tick box, a radio button or a
@@ -387,6 +454,7 @@ $("login-form").addEventListener("submit", (e) => {
 $("b-edit").addEventListener("click", () => { if (!saysWhy($("b-edit"))) cmpSetMode("edit"); });
 $("b-compare").addEventListener("click", () => cmpSetMode("compare"));
 $("b-file").addEventListener("click", () => openCmpTriggerMenu($("b-file"), fileMenuItems()));
+$("b-view").addEventListener("click", () => openCmpTriggerMenu($("b-view"), viewMenuItems()));
 $("b-open").addEventListener("click", () => $("f-open").click());
 $("b-cmp-menu").addEventListener("click", () => openCmpTriggerMenu($("b-cmp-menu"), cmpTopMenuItems()));
 $("b-menu-base").addEventListener("click", () => openCmpTriggerMenu($("b-menu-base"), cmpBaseMenuItems()));

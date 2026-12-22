@@ -21,6 +21,41 @@ fn default_true() -> bool {
     true
 }
 
+/// Expert setting: how a camera file's menus start when opened.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum MenuOpenMode {
+    #[default]
+    Remember,
+    Expanded,
+    Collapsed,
+}
+
+impl MenuOpenMode {
+    pub(crate) fn from_slug(s: &str) -> Self {
+        match s.trim() {
+            "expanded" => Self::Expanded,
+            "collapsed" => Self::Collapsed,
+            _ => Self::Remember,
+        }
+    }
+
+    pub(crate) fn slug(self) -> &'static str {
+        match self {
+            Self::Remember => "remember",
+            Self::Expanded => "expanded",
+            Self::Collapsed => "collapsed",
+        }
+    }
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Remember => "Remember last state",
+            Self::Expanded => "Always expanded",
+            Self::Collapsed => "Always collapsed",
+        }
+    }
+}
+
 /// User preferences and session state, kept in the user's config folder.
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Prefs {
@@ -85,6 +120,10 @@ pub(crate) struct Prefs {
     /// `prefs.json.bad`), the known cameras and the recent files with it.
     #[serde(default)]
     pub(crate) folded: menu_rows::Folds,
+    /// Fold scopes whose state has been explicitly saved at least once, so an empty `folded` entry means
+    /// "all expanded" rather than "never opened".
+    #[serde(default)]
+    pub(crate) folded_known: std::collections::BTreeSet<String>,
     #[serde(default)]
     pub(crate) all_memory_cols: bool,
     #[serde(default)]
@@ -133,6 +172,13 @@ pub(crate) struct Prefs {
     /// Expert feature: skip the Camera link popup after reads/writes/failures and surface status in the bottom bar instead.
     #[serde(default)]
     pub(crate) expert_quiet_link: bool,
+    /// Expert feature: how a camera file's menus start when opened (`""`/`"remember"`, `"expanded"`, or `"collapsed"`).
+    #[serde(default)]
+    pub(crate) expert_menu_open: String,
+    /// Expert feature: per-camera or per-definition overrides for `expert_menu_open`, keyed by `KnownCamera::scope_key()`
+    /// or `<model>_fw<fw>`.
+    #[serde(default)]
+    pub(crate) expert_camera_menu_open: BTreeMap<String, String>,
     /// Camera link: "usb" or "network".
     #[serde(default)]
     pub(crate) link: String,
@@ -197,6 +243,7 @@ impl Default for Prefs {
             search_all_tabs: true,
             search_tab: None,
             folded: Default::default(),
+            folded_known: Default::default(),
             all_memory_cols: false,
             last_a: None,
             last_b: None,
@@ -216,6 +263,8 @@ impl Default for Prefs {
             expert_tech_details: true,
             expert_unlock_edits: true,
             expert_quiet_link: false,
+            expert_menu_open: String::new(),
+            expert_camera_menu_open: Default::default(),
             link: String::new(),
             probe_path: None,
             camera_ip: String::new(),
@@ -343,6 +392,36 @@ impl Prefs {
             "ubuntu" => "ubuntu",
             "hack" => "hack",
             _ => "inter",
+        }
+    }
+
+    /// Global Expert menu-opening policy, falling back to `MenuOpenMode::Remember` for unknown or empty values.
+    pub(crate) fn clean_menu_open(&self) -> MenuOpenMode {
+        MenuOpenMode::from_slug(&self.expert_menu_open)
+    }
+
+    /// Per-camera or per-definition override for `expert_menu_open`, if explicitly configured.
+    pub(crate) fn camera_menu_open_override(&self, key: &str) -> Option<MenuOpenMode> {
+        let slug = self.expert_camera_menu_open.get(key)?.trim();
+        match slug {
+            "remember" | "expanded" | "collapsed" => Some(MenuOpenMode::from_slug(slug)),
+            _ => None,
+        }
+    }
+
+    /// Set or clear a per-camera/per-definition override (`""` or `"default"` clears it).
+    pub(crate) fn set_camera_menu_open_override(&mut self, key: &str, slug: &str) {
+        let k = key.trim();
+        if k.is_empty() {
+            return;
+        }
+        match slug.trim() {
+            "remember" | "expanded" | "collapsed" => {
+                self.expert_camera_menu_open.insert(k.to_string(), slug.trim().to_string());
+            }
+            _ => {
+                self.expert_camera_menu_open.remove(k);
+            }
         }
     }
 
@@ -732,6 +811,8 @@ pub(crate) mod prefs_tests {
             expert_tech_details: true,
             expert_unlock_edits: true,
             expert_quiet_link: false,
+            expert_menu_open: String::new(),
+            expert_camera_menu_open: Default::default(),
             allow_unobserved: true,
             allow_raw_edits: true,
             all_memory_cols: false,
@@ -965,6 +1046,8 @@ pub(crate) mod prefs_tests {
             expert_tech_details: false,
             expert_unlock_edits: false,
             expert_quiet_link: true,
+            expert_menu_open: "expanded".into(),
+            expert_camera_menu_open: [("ser:TEST0001".into(), "collapsed".into())].into_iter().collect(),
             reopen_last: true,
             backup_on_save: false,
             last_a: Some("/tmp/A.DAT".into()),
@@ -997,6 +1080,7 @@ pub(crate) mod prefs_tests {
             web_tls_cert: Some("/etc/ssl/camset.pem".into()),
             web_tls_key: Some("/etc/ssl/camset.key".into()),
             folded: Default::default(),
+            folded_known: Default::default(),
         };
         p.folded.remember("cam_fw1", ["k1".into(), "k2".into()]);
 
@@ -1015,6 +1099,7 @@ pub(crate) mod prefs_tests {
         assert!(!p.all_memory_cols);
         assert_eq!((p.window, p.window_pos, p.detail_width), (None, None, None));
         assert!(!p.expert && p.expert_mode_copies && p.expert_all_memories && p.expert_hidden_settings && p.expert_record_pages && p.expert_tech_details && p.expert_unlock_edits && !p.expert_quiet_link);
+        assert!(p.expert_menu_open.is_empty() && p.expert_camera_menu_open.is_empty() && p.folded_known.is_empty());
 
         // Preserved non-display preferences
         assert!(p.reopen_last && !p.backup_on_save);

@@ -1372,7 +1372,7 @@ impl App {
         menu_rows::fold_id(&labels, &s.row_at)
     }
 
-    fn also_id(s: &Setting) -> Vec<String> {
+    pub(crate) fn also_id(s: &Setting) -> Vec<String> {
         let mut id = Self::screen_id(s);
         id.push(menu_rows::ALSO_KEPT.to_string());
         id

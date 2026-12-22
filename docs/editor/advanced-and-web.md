@@ -8,11 +8,11 @@ Enable **Expert mode** in **Settings > Editing & Compare** for mapping work, dia
 
 | Group | Options |
 | --- | --- |
-| **Layout & data** | **Separate shooting-mode copies** (show and edit each mode's copy independently) · **Show every memory set in Editing and Compare** · **Show internal, derived, and split settings** · **Show Unmapped records and Record map pages** |
+| **Layout & data** | **Separate shooting-mode copies** (show and edit each mode's copy independently) · **Show every memory set in Editing and Compare** · **Show internal, derived, and split settings** · **Show Unmapped records and Record map pages** · **Menu state when opening a file** (`Remember last state`, `Always expanded`, or `Always collapsed`, with per-camera overrides for previously connected bodies) |
 | **Mapping & diagnostics** | **Show mapping notes, record addresses, Open with…, and diagnostic logs** · **Show each setting's record number beside its name** · **Show whether each setting was proved on the camera** · **Skip camera connection popups (show live status in the bottom bar instead)** |
 | **Editing overrides** *(use with care)* | **Unlock view-only, unproved, and protected settings for editing** · **Offer values not checked on the camera yet** · **Allow changing the stored number of the settings without a name yet** |
 
-Outside Expert mode, you can toggle **Show raw values (number stored beside each value's name)** directly in **Settings > Appearance** or in the Compare toolbar.
+Outside Expert mode, you can toggle **Show raw values (number stored beside each value's name)** directly in **Settings > Appearance**, in the **View ⏷** menu, or in the Compare toolbar. Use **View ⏷** on the top bar for one-shot **Expand all in view**, **Collapse all in view**, **Expand entire file (all tabs)**, **Collapse entire file (all tabs)**, **Layout** switching, **Show raw values**, and **Expert mode**.
 
 !!! warning "Risk of unverified or unmapped edits"
     Settings without camera proofs—and especially **unmapped records**, which no camera menu row has explained—are edited at your own risk. The camera may reject the whole file, silently change values, or enter a restart loop ([If the camera restarts over and over](backups-and-recovery.md#if-the-camera-restarts-over-and-over)).

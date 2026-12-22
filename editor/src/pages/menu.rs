@@ -1214,33 +1214,206 @@ impl App {
         out
     }
 
-    /// Every fold key of the camera layout (`fold_key`): each heading's and each own row's that holds records under it,
-    /// over every tab's groups. The fold state a definition starts with when none was kept for it — every opener folded,
-    /// so each group opens as the camera's flush top rows (`use_definition`); opening one takes its key out.
-    pub(crate) fn all_fold_keys(&self) -> std::collections::HashSet<String> {
+    fn fold_keys_for_all_tabs(&self, expanded: bool) -> std::collections::HashSet<String> {
         let mut out = std::collections::HashSet::new();
         if !self.camera_layout() {
             return out;
         }
-        for tab in self.menu_tabs() {
-            for (gname, family, rows) in self.tab_groups_shared(&tab).iter() {
-                if *family {
-                    continue;
-                }
-                let lines = self.cached_view_lines(&tab, gname, rows);
-                for (li, l) in lines.iter().enumerate() {
-                    let ids: Vec<Vec<String>> = match l {
-                        Line::Heading { path, at, .. } => vec![menu_rows::fold_id(path, at)],
-                        Line::Row { .. } => menu_rows::own_row_fold_id(&lines, rows, li).into_iter().collect(),
-                        _ => Vec::new(),
+        let clean_mode = !self.expert_hidden_settings();
+        let shown = self.menu_shown();
+        let menu_names: Vec<Option<String>> = if self.menus().is_empty() {
+            vec![None]
+        } else {
+            self.menus().iter().map(|m| Some(m.name.clone())).collect()
+        };
+        let tabs = self.menu_tabs();
+        for menu in &menu_names {
+            for tab in &tabs {
+                let groups = self.tab_groups_in_shared(self.target, menu.as_deref(), tab, "", false);
+                for (gname, family, rows) in groups.iter() {
+                    if *family {
+                        continue;
+                    }
+                    let lines = if menu.is_none() || menu.as_deref() == shown.as_deref() {
+                        self.cached_view_lines(tab, gname, rows)
+                    } else {
+                        std::rc::Rc::new(self.view_lines(tab, gname, rows))
                     };
-                    for id in ids {
-                        out.insert(Self::fold_key(&tab, gname, &id));
+                    let def_names: Vec<String> = if !expanded && clean_mode {
+                        rows.iter().map(|r| self.def_of(&r[0]).name.clone()).collect()
+                    } else {
+                        Vec::new()
+                    };
+                    for (li, l) in lines.iter().enumerate() {
+                        if expanded {
+                            if let Line::Screen { index, .. } = l {
+                                let s = &rows[*index][0];
+                                out.insert(Self::fold_key(tab, gname, &Self::screen_id(s)));
+                                out.insert(Self::fold_key(tab, gname, &Self::also_id(s)));
+                            }
+                        } else {
+                            let ids: Vec<Vec<String>> = match l {
+                                Line::Heading { path, at, .. } => vec![menu_rows::fold_id(path, at)],
+                                Line::Row { index, depth } => {
+                                    let mut ids: Vec<Vec<String>> = menu_rows::own_row_fold_id(&lines, rows, li).into_iter().collect();
+                                    if clean_mode && *depth == 0
+                                        && crate::pages::image_quality::single_slot_image_quality_block(&lines, rows, &def_names, li).is_some()
+                                    {
+                                        ids.push(menu_rows::fold_id(&["Image Quality Settings".into()], &rows[*index][0].row_at));
+                                    }
+                                    ids
+                                }
+                                _ => Vec::new(),
+                            };
+                            for id in ids {
+                                out.insert(Self::fold_key(tab, gname, &id));
+                            }
+                        }
                     }
                 }
             }
         }
         out
+    }
+
+    /// Every fold key of the camera layout (`fold_key`): each heading's and each own row's that holds records under it,
+    /// over every tab's groups (and every menu when the definition defines several). The fold state a definition starts
+    /// with when none was kept for it — every opener folded, so each group opens as the camera's flush top rows.
+    pub(crate) fn all_fold_keys(&self) -> std::collections::HashSet<String> {
+        self.fold_keys_for_all_tabs(false)
+    }
+
+    /// The fold keys needed to start every screen and `"Also kept"` section open (since `Line::Screen` inverts
+    /// `self.folded`: key present = open).
+    pub(crate) fn all_expanded_fold_keys(&self) -> std::collections::HashSet<String> {
+        self.fold_keys_for_all_tabs(true)
+    }
+
+    /// Fill or clear secondary view fold sets (`all_closed`, `matrix_closed`, `mem_closed`, inline & record folds).
+    fn set_secondary_folds(&mut self, collapse: bool) {
+        if collapse {
+            self.detail_nav.inline_fold_cmd.set(Some(false));
+            self.head_fold = Some(true);
+            let groups = self.all_edit_groups_shared();
+            for g in groups.iter() {
+                self.all_closed.insert((g.tab.clone(), String::new()));
+                self.all_closed.insert((g.tab.clone(), g.group.clone()));
+                let lead_refs: Vec<&Setting> = g.rows.iter().map(|r| &r[0]).collect();
+                for sub in Self::resolve_group_sub_sections(&g.group, &lead_refs).into_iter().flatten() {
+                    self.all_closed.insert((g.tab.clone(), format!("{}\0{sub}", g.group)));
+                }
+            }
+            if matches!(self.view, View::All) && self.all_head.is_none() {
+                let active_tab = groups.iter().find(|g| {
+                    g.rows.iter().any(|r| {
+                        self.item_key.as_deref().is_some_and(|k| r[0].key == k)
+                            || (Some(&g.group) == self.group.as_ref() && self.item.as_ref() == Some(&r[0].name))
+                    })
+                }).or_else(|| groups.first()).map(|g| g.tab.clone());
+                if let Some(t) = active_tab {
+                    self.all_head = Some((t, String::new()));
+                    self.item = None;
+                    self.item_key = None;
+                    self.all_scroll_to = true;
+                }
+            }
+            let mem_groups: Vec<String> = self.matrix_rows_shared("", None).iter()
+                .filter(|r| r.2[0].in_sets)
+                .map(|(t, g, _)| format!("{t} > {g}"))
+                .collect();
+            self.cmp_mem.mem_closed.extend(mem_groups);
+            if self.primary_doc().is_some() {
+                let rows = self.compare_rows(None, &self.compare_key(), "");
+                let mut group_slice: Vec<crate::pages::compare::Row> = Vec::new();
+                let mut last_tg: Option<(String, String)> = None;
+                fn flush_subs(
+                    closed: &mut std::collections::HashSet<(String, String)>,
+                    slice: &mut Vec<crate::pages::compare::Row>,
+                    tg: Option<(String, String)>,
+                ) {
+                    if let Some((t, g)) = tg.filter(|(_, g)| !g.is_empty()) {
+                        for sub in App::resolve_rows_sub_sections(slice).into_iter().flatten() {
+                            closed.insert((t.clone(), format!("{g}\0{sub}")));
+                        }
+                    }
+                    slice.clear();
+                }
+                for row in rows.iter() {
+                    let (t, g, _) = row;
+                    self.cmp_mem.matrix_closed.insert((t.clone(), String::new()));
+                    if !g.is_empty() {
+                        self.cmp_mem.matrix_closed.insert((t.clone(), g.clone()));
+                    }
+                    let cur_tg = (t.clone(), g.clone());
+                    if last_tg.as_ref() != Some(&cur_tg) {
+                        flush_subs(&mut self.cmp_mem.matrix_closed, &mut group_slice, last_tg.replace(cur_tg));
+                    }
+                    group_slice.push(row.clone());
+                }
+                flush_subs(&mut self.cmp_mem.matrix_closed, &mut group_slice, last_tg);
+            }
+        } else {
+            self.all_closed.clear();
+            self.cmp_mem.matrix_closed.clear();
+            self.cmp_mem.mem_closed.clear();
+            self.detail_nav.inline_fold_cmd.set(Some(true));
+            self.head_fold = Some(false);
+        }
+    }
+
+    /// Apply the effective Expert open-fold policy for the current file/camera without overwriting saved folds.
+    pub(crate) fn apply_open_fold_policy(&mut self) {
+        match self.effective_menu_open_mode() {
+            MenuOpenMode::Remember => {
+                self.folded = self.restore_remembered_folds();
+            }
+            MenuOpenMode::Expanded => {
+                self.folded = self.all_expanded_fold_keys();
+                self.set_secondary_folds(false);
+            }
+            MenuOpenMode::Collapsed => {
+                self.folded = self.all_fold_keys();
+                self.set_secondary_folds(true);
+            }
+        }
+        self.keep_selection_visible_after_fold();
+    }
+
+    /// One-shot expand or collapse of every tab, group, menu heading, screen, and secondary list across the entire file.
+    pub(crate) fn fold_entire_file(&mut self, collapse: bool) {
+        self.folded = if collapse {
+            self.all_fold_keys()
+        } else {
+            self.all_expanded_fold_keys()
+        };
+        self.set_secondary_folds(collapse);
+        self.keep_selection_visible_after_fold();
+        if self.effective_menu_open_mode() == MenuOpenMode::Remember {
+            self.remember_folds();
+        }
+    }
+
+    /// If the currently selected row in a `View::Tab` group became hidden by a fold, move selection to the nearest
+    /// visible row (or its enclosing heading).
+    fn keep_selection_visible_after_fold(&mut self) {
+        let View::Tab(tab) = self.view.clone() else { return };
+        let groups = self.tab_groups_shared(&tab);
+        let Some((gname, family, rows)) = groups.iter().find(|(n, _, _)| Some(n) == self.group.as_ref()).or(groups.first()) else { return };
+        if *family {
+            return;
+        }
+        let lines = self.cached_view_lines(&tab, gname, rows);
+        let hidden = menu_rows::hidden(&lines, rows, |p| self.folded.contains(&Self::fold_key(&tab, gname, p)));
+        let cur = Self::pick_row(rows, self.item.as_ref(), self.item_key.as_ref());
+        if let Some(at) = lines.iter().position(|l| matches!(l, Line::Row { index, .. } | Line::Screen { index, .. } if Some(*index) == cur)).filter(|&a| hidden[a]) {
+            let shown = |a: &usize| !hidden[*a] && matches!(lines[*a], Line::Row { .. } | Line::Screen { .. });
+            let near = (0..at).rev().find(shown).or_else(|| (at..lines.len()).find(shown));
+            let row = near.and_then(|a| match lines[a] { Line::Row { index, .. } | Line::Screen { index, .. } => Some(rows[index][0].clone()), _ => None });
+            self.select(None, Some(gname.clone()), row.as_ref().map(|s| (s.name.as_str(), s.key.as_str())));
+            if row.is_none() {
+                self.item_head = (0..at).rev().find_map(|a| match &lines[a] { Line::Heading { path, at: places, .. } if !hidden[a] => Some(menu_rows::fold_id(path, places)), _ => None });
+            }
+        }
     }
 
     /// The row the selection names: the one called `item`, and of two so called, the one holding `item_key`.

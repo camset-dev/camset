@@ -112,13 +112,17 @@ function resetPageDisplayDefaults() {
       const dead = [];
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
-        if (k && k.startsWith("camset_cw_")) dead.push(k);
+        if (k && (k.startsWith("camset_cw_") || k.startsWith("camset_folds_"))) dead.push(k);
       }
       for (const k of dead) localStorage.removeItem(k);
     }
   } catch {}
   xp.folds.clear();
   xp.rowFolds.clear();
+  xp.foldMode = "normal";
+  if (xp.foldSeeded) xp.foldSeeded.clear();
+  xp.foldScope = null;
+  xp.lastEffectiveOpen = null;
   xp.detail.clear();
   xp.fnTab.clear();
   xp.ckSurface.clear();
@@ -532,6 +536,32 @@ function fileMenuItems() {
       { off: !(f || cmpB || cmpBase || s.ftp) ? "No file is open right now." : "" },
     ]);
   }
+  return items;
+}
+
+/** Items for the top bar's `View ⏷` menu (matching desktop `top_bar.rs:view_menu`). */
+function viewMenuItems() {
+  const s = state || {};
+  const f = s.file;
+  const c = s.compare || {};
+  const hasDoc = !!f;
+  const hasAny = !!(f || c.b || c.base);
+  const p = s.prefs || {};
+  const items = [
+    ["Expand all in view", `Expand every foldable group in the current view (${FOLD_KEYS[1]})`, () => foldAll(false), { off: !hasAny ? "Open a settings file first." : "" }],
+    ["Collapse all in view", `Collapse every foldable group in the current view (${FOLD_KEYS[0]})`, () => foldAll(true), { off: !hasAny ? "Open a settings file first." : "" }],
+    "-",
+    ["Expand entire file (all tabs)", "Expand every tab, group, menu heading, and screen across the open file", () => foldEntireFile(false), { off: !hasDoc ? "Open a settings file first." : "" }],
+    ["Collapse entire file (all tabs)", "Collapse every tab, group, and menu heading across the open file", () => foldEntireFile(true), { off: !hasDoc ? "Open a settings file first." : "" }],
+  ];
+  if (view.mode === "edit" && hasDoc && s.places) {
+    items.push("-");
+    items.push(["Layout: As on the camera", "Show rows grouped and ordered as they appear on the camera", () => { if (p.flat_list) { view.sub = null; act("prefs", { name: "flat_list", value: false }); } }, { on: !p.flat_list }]);
+    items.push(["Layout: Flat list", "Show each group's rows as a single flat list", () => { if (!p.flat_list) { view.sub = null; act("prefs", { name: "flat_list", value: true }); } }, { on: !!p.flat_list }]);
+  }
+  items.push("-");
+  items.push(["Show raw values", "Show the stored number beside each value's name", () => act("prefs", { name: "show_raw", value: !p.show_raw }), { on: !!p.show_raw }]);
+  items.push(["Expert mode", "Turn Expert mode options on or off (individual options are in Settings > Editing)", () => act("prefs", { name: "expert", value: !p.expert }), { on: !!p.expert }]);
   return items;
 }
 

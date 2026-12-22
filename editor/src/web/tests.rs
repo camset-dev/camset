@@ -5524,3 +5524,58 @@ fn web_option3_reset_all_add_definition_server_control_and_sdk_upload() {
     assert!(!tls_body.contains("camuser") && !tls_body.contains("campassword"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn web_menu_open_policy_and_fold_entire_file_privacy() {
+    let mut app = App::new(vec![], Prefs { expert: true, ..Default::default() });
+    app.open_sample_now();
+    let model = app.schema.model.clone();
+    let cam = KnownCamera {
+        name: "Studio Body".into(),
+        model,
+        serial: "2345678".into(),
+        mac: "00:11:22:33:44:55".into(),
+        macs: vec!["00:11:22:33:44:55".into()],
+        ip: "192.0.2.42".into(),
+        link: "network".into(),
+        last_seen: "20261222_120000".into(),
+    };
+    app.prefs.cameras = vec![cam.clone()];
+
+    // web_prefs exposes opaque hashed camera ids and never leaks raw IP, MAC, or serial.
+    let prefs_v = app.web_prefs();
+    let raw_prefs = prefs_v.to_string();
+    assert!(!raw_prefs.contains("2345678"), "serial leaked in web_prefs");
+    assert!(!raw_prefs.contains("00:11:22:33:44:55"), "MAC leaked in web_prefs");
+    assert!(!raw_prefs.contains("192.0.2.42"), "IP leaked in web_prefs");
+    let cam_list = prefs_v["camera_menu_open"].as_array().expect("camera_menu_open list");
+    let opaque_id = cam.web_scope_id();
+    assert!(opaque_id.starts_with("cam:") && opaque_id.len() == 20);
+    assert!(cam_list.iter().any(|c| c["id"] == json!(opaque_id) && c["label"] == json!("Studio Body (Network)")));
+
+    // menu_open rejects invalid modes and updates both global and per-camera overrides.
+    assert_eq!(answer(&mut app, "menu_open", json!({ "mode": "bogus" })).status, 400);
+    assert_eq!(answer(&mut app, "menu_open", json!({ "camera": "cam:0000000000000000", "mode": "expanded" })).status, 404);
+    let g = ask(&mut app, "menu_open", json!({ "mode": "collapsed" }));
+    assert_eq!(g["prefs"]["expert_menu_open"], json!("collapsed"));
+    assert_eq!(g["effective_menu_open"], json!("collapsed"));
+
+    let p = ask(&mut app, "menu_open", json!({ "camera": opaque_id, "mode": "expanded" }));
+    assert_eq!(app.prefs.camera_menu_open_override(&cam.scope_key()), Some(MenuOpenMode::Expanded));
+    assert!(p["prefs"]["camera_menu_open"].as_array().unwrap().iter().any(|c| c["id"] == json!(opaque_id) && c["mode"] == json!("expanded")));
+
+    // fold_entire_file expands and collapses the whole document cleanly.
+    let exp = ask(&mut app, "fold_entire_file", json!({ "collapse": false }));
+    assert_eq!(exp["ok"], json!(true));
+    assert_eq!(app.folded, app.all_expanded_fold_keys());
+    let col = ask(&mut app, "fold_entire_file", json!({ "collapse": true }));
+    assert_eq!(col["ok"], json!(true));
+    assert_eq!(app.folded, app.all_fold_keys());
+
+    // /api/state exposes opaque fold_scope and effective_menu_open without leaking identifiers.
+    let st = ask(&mut app, "state", json!({}));
+    let st_raw = st.to_string();
+    assert!(!st_raw.contains("2345678") && !st_raw.contains("00:11:22:33:44:55") && !st_raw.contains("192.0.2.42"));
+    assert!(st["fold_scope"].as_str().is_some_and(|s| s.starts_with("def:")));
+    assert_eq!(st["effective_menu_open"], json!("collapsed"));
+}

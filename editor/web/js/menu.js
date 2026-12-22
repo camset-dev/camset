@@ -61,6 +61,55 @@ function drawTile(t) {
 
 const knownRowsByKey = new Map();
 
+/** Persist per-scope fold state in browser storage only when the effective policy is `remember`. */
+function canRememberWebFolds() {
+  return !state || !state.effective_menu_open || state.effective_menu_open === "remember";
+}
+
+function saveWebFolds() {
+  if (!canRememberWebFolds()) return;
+  const scope = (xp && xp.foldScope) || (state && state.fold_scope);
+  if (!scope) return;
+  const data = {
+    foldMode: (xp && xp.foldMode) || "normal",
+    openGroups: [...openGroups.entries()].map(([k, set]) => [k, [...set]]),
+    allTabsClosed: [...allTabsClosed],
+    rowFolds: [...xp.rowFolds],
+    screenOpen: [...xp.screenOpen],
+    screenAlso: [...xp.screenAlso],
+  };
+  store.set("folds_" + scope, JSON.stringify(data));
+}
+
+function restoreWebFolds(scope) {
+  openGroups.clear();
+  allTabsClosed.clear();
+  xp.rowFolds.clear();
+  xp.screenOpen.clear();
+  xp.screenAlso.clear();
+  xp.foldMode = "normal";
+  if (xp.foldSeeded) xp.foldSeeded.clear();
+  if (!scope) return false;
+  let raw = null;
+  try { raw = JSON.parse(store.get("folds_" + scope) || "null"); } catch {}
+  if (!raw || typeof raw !== "object") return false;
+  if (raw.foldMode === "all-open" || raw.foldMode === "all-closed" || raw.foldMode === "normal") {
+    xp.foldMode = raw.foldMode;
+  }
+  if (Array.isArray(raw.openGroups)) {
+    for (const pair of raw.openGroups) {
+      if (Array.isArray(pair) && typeof pair[0] === "string" && Array.isArray(pair[1])) {
+        openGroups.set(pair[0], new Set(pair[1]));
+      }
+    }
+  }
+  if (Array.isArray(raw.allTabsClosed)) for (const t of raw.allTabsClosed) allTabsClosed.add(t);
+  if (Array.isArray(raw.rowFolds)) for (const k of raw.rowFolds) xp.rowFolds.add(k);
+  if (Array.isArray(raw.screenOpen)) for (const k of raw.screenOpen) xp.screenOpen.add(k);
+  if (Array.isArray(raw.screenAlso)) for (const k of raw.screenAlso) xp.screenAlso.add(k);
+  return true;
+}
+
 // --- a tab: its groups, a setting's row and what its details say, the family tables ---
 
 /** The settings with edits only, when Only edited is ticked. */
@@ -91,12 +140,25 @@ function drawAll(j = {}) {
   }
   const sections = buckets.map((b, bi) => {
     const where = `all:${b.tab}`;
-    if (!openGroups.has(where)) openGroups.set(where, bi === 0 && b.groups.length ? new Set([b.groups[0].name]) : new Set());
+    if (!openGroups.has(where)) {
+      openGroups.set(where, xp.foldMode === "all-open"
+        ? new Set(b.groups.map((g) => g.name))
+        : xp.foldMode === "all-closed"
+          ? new Set()
+          : (bi === 0 && b.groups.length ? new Set([b.groups[0].name]) : new Set()));
+    }
+    const tabSeedKey = `tab:${b.tab}`;
+    if (xp.foldSeeded && xp.foldMode && xp.foldMode !== "normal" && !xp.foldSeeded.has(tabSeedKey)) {
+      xp.foldSeeded.add(tabSeedKey);
+      if (xp.foldMode === "all-closed") allTabsClosed.add(b.tab);
+      else allTabsClosed.delete(b.tab);
+    }
     const body = el("div", { class: "all-tab-body" }, ...drawGroups(b.groups, where, view.only));
     const d = el("details", { class: "all-tab", open: !allTabsClosed.has(b.tab), "data-tab": b.tab },
       el("summary", { style: { "--c": b.color } }, ...allTabHead(b.tab, b.groups)), body);
     d.addEventListener("toggle", () => {
       if (d.open) allTabsClosed.delete(b.tab); else allTabsClosed.add(b.tab);
+      if (typeof saveWebFolds === "function") saveWebFolds();
     });
     return d;
   });
@@ -231,7 +293,13 @@ function layoutSwitch(flat) {
  *  on the camera a family's settings are the rows under the row whose option opens them. A group's rows are made
  *  when it is first opened: a tab can hold a thousand settings. */
 function drawGroups(groups, where, allOpen) {
-  if (!openGroups.has(where)) openGroups.set(where, new Set(groups.length ? [groups[0].name] : []));
+  if (!openGroups.has(where)) {
+    openGroups.set(where, xp.foldMode === "all-open"
+      ? new Set(groups.map((g) => g.name))
+      : xp.foldMode === "all-closed"
+        ? new Set()
+        : new Set(groups.length ? [groups[0].name] : []));
+  }
   const open = openGroups.get(where);
   return groups.map((g) => {
     if (g.family) return Object.assign(drawFamily(g, open, allOpen), { _where: where });
@@ -244,6 +312,7 @@ function drawGroups(groups, where, allOpen) {
     if (d.open) fill();
     d.addEventListener("toggle", () => {
       if (d.open) { open.add(g.name); fill(); } else open.delete(g.name);
+      if (typeof saveWebFolds === "function") saveWebFolds();
     });
     const sum = d.querySelector(":scope > summary");
     const firstItemFocus = () => {
@@ -408,6 +477,7 @@ function screenBlock(l, g, where, byKey, cleanMode = true) {
   if (!isOpen) masterRow.classList.add("folded");
   const setMasterFolded = (wantFolded) => {
     if (wantFolded) xp.screenOpen.delete(id); else xp.screenOpen.add(id);
+    if (typeof saveWebFolds === "function") saveWebFolds();
     const body = masterRow.parentElement;
     if (body) {
       body.replaceChildren(...groupRows(g, where));
@@ -504,6 +574,7 @@ function screenBlock(l, g, where, byKey, cleanMode = true) {
     };
     const setAlsoFolded = (wantFolded) => {
       if (wantFolded) xp.screenAlso.delete(alsoId); else xp.screenAlso.add(alsoId);
+      if (typeof saveWebFolds === "function") saveWebFolds();
       rerender();
     };
     head._setFolded = setAlsoFolded;
@@ -563,6 +634,7 @@ function rowHead(l, g, where, summary = null) {
   head._show = show;
   const setHeadFolded = (wantFolded) => {
     if (wantFolded) xp.rowFolds.add(key); else xp.rowFolds.delete(key);
+    if (typeof saveWebFolds === "function") saveWebFolds();
     show();
     foldRows(head.parentElement);
   };

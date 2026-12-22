@@ -2312,4 +2312,118 @@ mod tests {
         assert!(!std::rc::Rc::ptr_eq(&a1, &a_edited), "editing doc must invalidate all_edit_groups_shared");
         let _ = std::fs::remove_dir_all(&user);
     }
+
+    #[test]
+    fn view_menu_and_per_camera_expert_open_fold_policy() {
+        let (mut app, dir, user) = crate::test_support::sample_app("view_menu_open_policy", None);
+        let all_closed = app.all_fold_keys();
+        let all_open = app.all_expanded_fold_keys();
+        assert!(!all_closed.is_empty(), "shipped sample should expose foldable headings");
+        assert!(all_open.is_disjoint(&all_closed), "expanded screen keys and collapsed heading keys are disjoint");
+
+        // Switch from Sample to a Disk doc so camera-scoped matching activates.
+        let model = app.schema.model.clone();
+        let fw = app.schema.firmware().to_string();
+        let def_id = format!("{model}_fw{fw}");
+        let cam_a = KnownCamera {
+            name: "Body A".into(),
+            model: model.clone(),
+            serial: "1234567".into(),
+            mac: "02:00:00:00:00:01".into(),
+            macs: vec!["02:00:00:00:00:01".into()],
+            ip: "192.0.2.10".into(),
+            link: "network".into(),
+            last_seen: "20261222_120000".into(),
+        };
+        let cam_b = KnownCamera {
+            name: "Body B".into(),
+            model: model.clone(),
+            serial: "7654321".into(),
+            mac: String::new(),
+            macs: vec![],
+            ip: String::new(),
+            link: "usb".into(),
+            last_seen: "20261222_120100".into(),
+        };
+        app.prefs.cameras = vec![cam_a.clone(), cam_b.clone()];
+        app.prefs.link = "network".into();
+        app.prefs.camera_mac = "02:00:00:00:00:01".into();
+        if let Some(d) = &mut app.doc {
+            d.source = Source::Camera {
+                link: "network".into(),
+                read_at: "20261222_120000".into(),
+                camera_name: "Body A".into(),
+                serial: "1234567".into(),
+            };
+        }
+        assert_eq!(app.active_camera_scope_key().as_deref(), Some(cam_a.scope_key().as_str()));
+
+        // Remember mode preserves an explicitly saved empty/all-expanded fold set via folded_known.
+        app.prefs.expert = false;
+        app.prefs.expert_menu_open = "collapsed".into();
+        app.prefs.set_camera_menu_open_override(&cam_a.scope_key(), "expanded");
+        assert_eq!(app.effective_menu_open_mode(), MenuOpenMode::Remember, "policy stays inactive when Expert mode is off");
+
+        app.fold_entire_file(false);
+        assert_eq!(app.folded, all_open);
+        assert!(app.all_closed.is_empty());
+        assert!(app.cmp_mem.matrix_closed.is_empty());
+        assert!(app.cmp_mem.mem_closed.is_empty());
+        let saved_scope = app.fold_scope_id().unwrap();
+        assert!(app.prefs.folded_known.contains(&saved_scope), "explicitly saved fold state marks scope known");
+        app.folded.clear();
+        app.remember_folds();
+        let back: Prefs = serde_json::from_str(&serde_json::to_string(&app.prefs).unwrap()).unwrap();
+        app.prefs = back;
+        app.apply_open_fold_policy();
+        assert!(app.folded.is_empty(), "empty saved fold set must stay expanded instead of snapping back to all_fold_keys");
+
+        // Enabling Expert applies Body A's per-camera Expanded override over the global Collapsed default,
+        // without overwriting Body A's remembered folds.
+        app.prefs.expert = true;
+        assert_eq!(app.effective_menu_open_mode(), MenuOpenMode::Expanded);
+        app.apply_open_fold_policy();
+        assert_eq!(app.folded, all_open);
+
+        // Switching to Body B falls back to the global Collapsed default.
+        if let Some(d) = &mut app.doc {
+            d.source = Source::Camera {
+                link: "usb".into(),
+                read_at: "20261222_120100".into(),
+                camera_name: "Body B".into(),
+                serial: "7654321".into(),
+            };
+        }
+        assert_eq!(app.effective_menu_open_mode(), MenuOpenMode::Collapsed);
+        app.apply_open_fold_policy();
+        let expert_closed = app.all_fold_keys();
+        assert!(!expert_closed.is_empty());
+        assert_eq!(app.folded, expert_closed);
+        assert_ne!(expert_closed, all_closed, "Expert mode exposes a different set of foldable headings than clean mode");
+        assert!(!app.all_closed.is_empty());
+        assert!(!app.cmp_mem.mem_closed.is_empty());
+
+        // Switching back to Body A and turning Expert off restores Body A's remembered empty fold set.
+        if let Some(d) = &mut app.doc {
+            d.source = Source::Camera {
+                link: "network".into(),
+                read_at: "20261222_120200".into(),
+                camera_name: "Body A".into(),
+                serial: "1234567".into(),
+            };
+        }
+        app.prefs.expert = false;
+        app.sync_expert_state();
+        assert_eq!(app.effective_menu_open_mode(), MenuOpenMode::Remember);
+        assert!(app.folded.is_empty(), "turning Expert off restores Body A's remembered state");
+
+        // Sample docs never bind to a physical camera's override.
+        if let Some(d) = &mut app.doc {
+            d.source = Source::Sample;
+        }
+        assert_eq!(app.active_known_camera_for(None), None);
+        assert_eq!(app.fold_scope_id().as_deref(), Some(def_id.as_str()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&user);
+    }
 }

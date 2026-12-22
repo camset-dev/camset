@@ -245,7 +245,123 @@ impl App {
         out["expert_tech_details"] = json!(p.expert_tech_details);
         out["expert_unlock_edits"] = json!(p.expert_unlock_edits);
         out["expert_quiet_link"] = json!(p.expert_quiet_link);
+        out["expert_menu_open"] = json!(p.clean_menu_open().slug());
+        out["camera_menu_open"] = json!(self.web_camera_open_targets());
         out
+    }
+
+    /// Privacy-safe list of per-camera/per-definition targets for `expert_camera_menu_open` over the Web API.
+    /// Never exposes IP addresses, MAC addresses, or body serial numbers.
+    pub(super) fn web_camera_open_targets(&self) -> Vec<Value> {
+        let mut counts: std::collections::BTreeMap<(String, String), usize> = Default::default();
+        let base_of = |k: &KnownCamera| {
+            if !k.name.trim().is_empty() {
+                k.name.trim().to_string()
+            } else {
+                self.defs.model_words(&k.model)
+            }
+        };
+        for k in &self.prefs.cameras {
+            *counts.entry((base_of(k), k.link.clone())).or_insert(0) += 1;
+        }
+        let mut seen_idx: std::collections::BTreeMap<(String, String), usize> = Default::default();
+        let mut seen_raw: std::collections::BTreeSet<String> = Default::default();
+        let mut out = Vec::new();
+        for k in &self.prefs.cameras {
+            let scope = k.scope_key();
+            if !seen_raw.insert(scope.clone()) {
+                continue;
+            }
+            let key_pair = (base_of(k), k.link.clone());
+            let total = counts.get(&key_pair).copied().unwrap_or(1);
+            let idx = if total > 1 {
+                let n = seen_idx.entry(key_pair).or_insert(0);
+                let cur = *n;
+                *n += 1;
+                Some(cur)
+            } else {
+                None
+            };
+            let mode = self.prefs.camera_menu_open_override(&scope).map_or("", MenuOpenMode::slug);
+            out.push(json!({
+                "id": k.web_scope_id(),
+                "label": k.safe_web_label(&self.defs.model_words(&k.model), idx),
+                "mode": mode,
+            }));
+        }
+        if let Some(def) = self.fold_def_id() {
+            if self.active_known_camera_for(None).is_none() && seen_raw.insert(def.clone()) {
+                let mode = self.prefs.camera_menu_open_override(&def).map_or("", MenuOpenMode::slug);
+                out.push(json!({
+                    "id": format!("def:{def}"),
+                    "label": format!("{} (fw {}, file definition)", self.schema.model_words(), self.schema.firmware()),
+                    "mode": mode,
+                }));
+            }
+        }
+        for raw_key in self.prefs.expert_camera_menu_open.keys() {
+            if !seen_raw.insert(raw_key.clone()) {
+                continue;
+            }
+            let mode = self.prefs.camera_menu_open_override(raw_key).map_or("", MenuOpenMode::slug);
+            let (id, label) = if raw_key.starts_with("ser:") || raw_key.starts_with("mac:") || raw_key.starts_with("ip:") || raw_key.starts_with("model:") {
+                (format!("cam:{:016x}", fnv1a(raw_key.as_bytes())), "Saved camera".to_string())
+            } else {
+                (format!("def:{raw_key}"), raw_key.replace("_fw", " fw "))
+            };
+            out.push(json!({ "id": id, "label": label, "mode": mode }));
+        }
+        out
+    }
+
+    fn web_resolve_menu_open_target(&self, id: &str) -> Result<String, (u16, String)> {
+        if id.starts_with("cam:") {
+            if let Some(k) = self.prefs.cameras.iter().find(|k| k.web_scope_id() == id) {
+                return Ok(k.scope_key());
+            }
+            if let Some(k) = self.prefs.expert_camera_menu_open.keys().find(|raw| format!("cam:{:016x}", fnv1a(raw.as_bytes())) == id) {
+                return Ok(k.clone());
+            }
+            return Err((404, "Unknown camera override.".into()));
+        }
+        if let Some(def) = id.strip_prefix("def:") {
+            let trimmed = def.trim();
+            if trimmed.is_empty() || trimmed.contains(['/', '\\', '\0']) {
+                return Err((400, "Invalid camera definition override.".into()));
+            }
+            return Ok(trimmed.to_string());
+        }
+        Err((400, "Invalid camera override id.".into()))
+    }
+
+    /// Update the global or per-camera Expert menu-opening policy from the Web UI.
+    pub(super) fn web_set_menu_open(&mut self, body: &Value) -> Result<String, (u16, String)> {
+        let mode_raw = body["mode"].as_str().unwrap_or("").trim();
+        let cam_opt = body["camera"].as_str().map(str::trim).filter(|s| !s.is_empty());
+        let valid = matches!(mode_raw, "" | "default" | "remember" | "expanded" | "collapsed");
+        if !valid {
+            return Err((400, "Choose remember, expanded, or collapsed.".into()));
+        }
+        let said = if let Some(cam_id) = cam_opt {
+            let key = self.web_resolve_menu_open_target(cam_id)?;
+            self.prefs.set_camera_menu_open_override(&key, mode_raw);
+            if matches!(mode_raw, "" | "default") {
+                "Per-camera menu state: follow default".to_string()
+            } else {
+                format!("Per-camera menu state: {}", MenuOpenMode::from_slug(mode_raw).label())
+            }
+        } else {
+            self.prefs.expert_menu_open = match mode_raw {
+                "" | "default" | "remember" => String::new(),
+                other => other.to_string(),
+            };
+            format!("Menu state when opening a file: {}", self.prefs.clean_menu_open().label())
+        };
+        if self.doc.is_some() {
+            self.apply_open_fold_policy();
+        }
+        self.prefs.save();
+        Ok(said)
     }
 
     /// Change any switch in `WEB_EDITABLE_PREFS` from the authenticated page's Settings.
@@ -388,8 +504,13 @@ impl App {
         self.prefs.expert_hidden_settings = d.expert_hidden_settings;
         self.prefs.expert_record_pages = d.expert_record_pages;
         self.prefs.expert_quiet_link = d.expert_quiet_link;
+        self.prefs.expert_menu_open = d.expert_menu_open;
+        self.prefs.expert_camera_menu_open = d.expert_camera_menu_open;
         self.caches.rows_cache.borrow_mut().clear();
         self.sync_expert_state();
+        if self.doc.is_some() {
+            self.apply_open_fold_policy();
+        }
         self.prefs.save();
         "Display preferences reset to defaults".into()
     }

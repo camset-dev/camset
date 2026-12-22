@@ -148,6 +148,56 @@ impl KnownCamera {
             _ => String::new(),
         }
     }
+
+    /// Stable local preference key identifying this camera body across sessions.
+    pub(crate) fn scope_key(&self) -> String {
+        let ser = norm_serial(&self.serial);
+        if !ser.is_empty() {
+            return format!("ser:{ser}");
+        }
+        if let Some(mac) = self.all_macs().into_iter().next() {
+            return format!("mac:{mac}");
+        }
+        let ip = self.ip.trim();
+        if !ip.is_empty() {
+            return format!("ip:{ip}");
+        }
+        format!("model:{}:{}", self.model.trim(), self.link.trim())
+    }
+
+    /// Opaque privacy-safe identifier for this camera scope over the Web API (`cam:<16-hex>`).
+    pub(crate) fn web_scope_id(&self) -> String {
+        format!("cam:{:016x}", fnv1a(self.scope_key().as_bytes()))
+    }
+
+    /// Privacy-safe label for the Web UI (never includes IP, MAC, or serial number).
+    pub(crate) fn safe_web_label(&self, model_words: &str, index_among_same: Option<usize>) -> String {
+        let base = if !self.name.trim().is_empty() {
+            self.name.trim().to_string()
+        } else if !model_words.trim().is_empty() {
+            model_words.trim().to_string()
+        } else if !self.model.trim().is_empty() {
+            self.model.trim().to_string()
+        } else {
+            "Camera".to_string()
+        };
+        let link = match self.link.as_str() {
+            "usb" => "USB",
+            "network" => "Network",
+            _ => "",
+        };
+        match (link.is_empty(), index_among_same) {
+            (false, Some(i)) => format!("{base} ({link}, #{})", i + 1),
+            (false, None) => format!("{base} ({link})"),
+            (true, Some(i)) => format!("{base} (#{})", i + 1),
+            (true, None) => base,
+        }
+    }
+}
+
+/// Normalize a body serial number for comparison and preference keying.
+pub(crate) fn norm_serial(s: &str) -> String {
+    s.trim().trim_start_matches('0').to_ascii_uppercase()
 }
 
 /// A MAC address as the helper prints it: upper-case hex pairs joined by ':' ('-' read as ':'); empty when the
@@ -216,8 +266,7 @@ pub(crate) fn preferred_serial(existing: &str, incoming: &str) -> String {
 /// Two serial numbers name the same body: equal but for case and leading zeros, the one the end of the other
 /// (a USB id that pads the body's serial number), or a 12-hex USB id matching the decimal body serial.
 fn same_serial(a: &str, b: &str) -> bool {
-    let n = |s: &str| s.trim().trim_start_matches('0').to_ascii_uppercase();
-    let (na, nb) = (n(a), n(b));
+    let (na, nb) = (norm_serial(a), norm_serial(b));
     let (short, long) = if na.len() <= nb.len() { (&na, &nb) } else { (&nb, &na) };
     (!short.is_empty() && (short == long || (short.len() >= 6 && long.ends_with(short.as_str()))))
         || hex_matches_decimal_serial(a, b)

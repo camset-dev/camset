@@ -285,6 +285,8 @@ impl App {
                 self.target = self.target.min(c.sections.len().saturating_sub(1));
                 self.fit_cols(c.sections.len());
                 self.doc = Some(Doc { path, original: c.clone(), baseline: c.clone(), edited: c, signature, source: Source::Disk, unchecked_ok: false, draft_ok: false, how: o.how, override_def: None, opened: next_open(), rev: next_open(), saved: false, recovered: 0, changes_cache: Default::default() });
+                self.apply_open_fold_policy();
+                *self.caches.menus_cache.borrow_mut() = Default::default();
                 self.close_unlike_compare();
                 self.remember_session();
                 self.prompt_unlock_if_needed(Src::A);
@@ -353,6 +355,8 @@ impl App {
                 self.target = self.target.min(c.sections.len().saturating_sub(1));
                 self.fit_cols(c.sections.len());
                 self.doc = Some(Doc { path: PathBuf::from(label), original: c.clone(), baseline: c.clone(), edited: c, signature, unchecked_ok: false, draft_ok: false, how: o.how, override_def: None, source: Source::Sample, opened: next_open(), rev: next_open(), saved: false, recovered: 0, changes_cache: Default::default() });
+                self.apply_open_fold_policy();
+                *self.caches.menus_cache.borrow_mut() = Default::default();
                 self.close_unlike_compare();
                 self.remember_session();
                 self.prompt_unlock_if_needed(Src::A);

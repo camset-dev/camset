@@ -484,6 +484,49 @@ function settingsAppearance() {
 function settingsEditing() {
   const p = state.prefs;
   const off = !p.expert;
+  const curOpen = p.expert_menu_open || "remember";
+  const openOpts = [
+    ["remember", "Remember last state"],
+    ["expanded", "Always expanded"],
+    ["collapsed", "Always collapsed"],
+  ];
+  const setOpenMode = (camera, mode) => act("menu_open", camera ? { camera, mode } : { mode }, null, {
+    done: (j) => {
+      if (j && j.prefs && state) state.prefs = j.prefs;
+      if (j && state) {
+        if ("fold_scope" in j) state.fold_scope = j.fold_scope;
+        if ("effective_menu_open" in j) state.effective_menu_open = j.effective_menu_open;
+        if (typeof applyWebOpenPolicy === "function") applyWebOpenPolicy(state);
+      }
+      xp.keys.settings = null;
+      drawSettings();
+    },
+  });
+  const openModeRow = el("div", { class: "set-row", title: "Choose whether menus start expanded, collapsed, or as last left when opening a file" },
+    el("span", { class: off ? "weak" : "" }, "Menu state when opening a file:"),
+    ...openOpts.map(([slug, label]) => {
+      const b = selButton(curOpen === slug, label, () => setOpenMode(null, slug));
+      b.disabled = off;
+      return b;
+    }));
+  const camTargets = Array.isArray(p.camera_menu_open) ? p.camera_menu_open : [];
+  const camRows = camTargets.length
+    ? el("div", { class: "set-indent" },
+        el("div", { class: "small strong weak set-row" }, "Per-camera overrides"),
+        ...camTargets.map((cam) => {
+          const sel = el("select", {
+            disabled: off,
+            "aria-label": `Menu state for ${cam.label}`,
+            onchange: () => setOpenMode(cam.id, sel.value),
+          },
+          el("option", { value: "" }, "Follow default"),
+          ...openOpts.map(([slug, label]) => el("option", { value: slug }, label)));
+          sel.value = cam.mode || "";
+          return el("div", { class: "set-row" },
+            el("span", { class: "small" + (off ? " weak" : "") }, cam.label),
+            el("span", { class: "combo narrow" + (off ? " off" : "") }, sel));
+        }))
+    : el("div", { class: "set-indent small weak set-row" }, "Connect a camera or open a file to set per-camera overrides.");
   return [
     setCard("Compare and Memories",
       prefBox("matrix_only_diff", "Compare starts with only the rows that differ"),
@@ -497,6 +540,8 @@ function settingsEditing() {
         prefBox("expert_all_memories", "Show every memory set in Editing and Compare", { disabled: off }),
         prefBox("expert_hidden_settings", "Show internal, derived, and split settings", { disabled: off }),
         prefBox("expert_record_pages", "Show Unmapped records and Record map pages", { disabled: off }),
+        openModeRow,
+        camRows,
         el("div", { class: "small strong weak set-row" }, "Mapping & diagnostics"),
         prefBox("expert_tech_details", "Show mapping notes, record addresses, Open with…, and diagnostic logs", { disabled: off }),
         prefBox("show_record_ids", "Show each setting's record number beside its name (for mapping work)", { disabled: off }),

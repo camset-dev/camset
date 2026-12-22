@@ -515,6 +515,10 @@ impl App {
             if !d.edited.header_checksum_ok() { ok = false; lines.push((format!("The file looks damaged ({checksum_name} does not match)."), true)); }
             if d.edited.header_checksum_ok() && !editable { lines.push((view_only, true)); }
         }
+        if target == Src::A {
+            self.apply_open_fold_policy();
+            *self.caches.menus_cache.borrow_mut() = Default::default();
+        }
         self.status = if target == Src::B && self.doc.is_some() {
             "Your edits stay open as file A; file B is what the camera holds.".into()
         } else {

@@ -12,6 +12,29 @@ function groupRows(g, where) {
   if (!g.layout) return famStrip ? [famStrip, ...g.rows.map(drawRow)] : g.rows.map(drawRow);
   const byKey = new Map(g.rows.map((r) => [r.key, r]));
   const lines = g.layout.filter((l) => !("key" in l) && !("screen" in l) || byKey.has(l.key || l.screen));
+  if (xp && xp.foldMode && xp.foldMode !== "normal" && xp.foldSeeded) {
+    const seedKey = JSON.stringify([where, g.name]);
+    if (!xp.foldSeeded.has(seedKey)) {
+      xp.foldSeeded.add(seedKey);
+      const collapse = xp.foldMode === "all-closed";
+      for (const l of lines) {
+        if ("head" in l && typeof rowFoldKey === "function") {
+          const k = rowFoldKey(where, g.name, l);
+          if (collapse) xp.rowFolds.add(k); else xp.rowFolds.delete(k);
+        } else if (l.fold_id) {
+          const fk = JSON.stringify([where, g.name, l.fold_id]);
+          if (collapse) xp.rowFolds.add(fk); else xp.rowFolds.delete(fk);
+        } else if ("screen" in l) {
+          const scrId = JSON.stringify([where, g.name, l.screen]);
+          if (collapse) xp.screenOpen.delete(scrId); else xp.screenOpen.add(scrId);
+          if ((l.also || []).length) {
+            const alsoId = JSON.stringify([where, g.name, l.screen, "also"]);
+            if (collapse) xp.screenAlso.delete(alsoId); else xp.screenAlso.add(alsoId);
+          }
+        }
+      }
+    }
+  }
   const cleanMode = !!g.clean_mode && !expOpt(state.prefs, "expert_hidden_settings");
   const hiddenInternal = (key) => {
     const r = byKey.get(key);
@@ -2287,6 +2310,7 @@ function groupRows(g, where) {
           };
           const setFolded = (wantFolded) => {
             if (wantFolded) xp.rowFolds.add(fk); else xp.rowFolds.delete(fk);
+            if (typeof saveWebFolds === "function") saveWebFolds();
             show();
             foldRows(rowNode.parentElement);
           };

@@ -232,6 +232,10 @@ const xp = {
   sdkUploading: null,                                         // null or { name, pct } while uploading a Sony SDK zip
   folds: new Set(),                                           // the folding parts of the windows left open
   rowFolds: new Set(),                                        // the camera's rows folded in the "As on the camera" layout
+  foldMode: "normal",                                         // "normal" | "all-open" | "all-closed" (whole-file one-shot / open policy)
+  foldSeeded: new Set(),                                      // groups/tabs already initialized from foldMode
+  foldScope: null,                                            // opaque fold scope from server (`state.fold_scope`)
+  lastEffectiveOpen: null,                                    // last applied `state.effective_menu_open`
   fnTab: new Map(),                                           // Fn Menu active prefix tab per heading fold key
   ckSurface: new Map(),                                       // Custom Key active surface filter per heading fold key
   ckCrossMode: new Map(),                                     // Custom Key cross-mode matrix toggle per group

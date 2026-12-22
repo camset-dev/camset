@@ -105,11 +105,126 @@ impl App {
         (!self.schema.model.is_empty()).then(|| format!("{}_fw{}", self.schema.model, self.schema.firmware()))
     }
 
+    /// Match the open file (or a serial hint) to a previously connected `KnownCamera`, if unambiguous.
+    /// Sample files never bind to a physical camera's override.
+    pub(crate) fn active_known_camera_for(&self, serial_hint: Option<&str>) -> Option<usize> {
+        if let Some(d) = &self.doc {
+            if d.source == Source::Sample && serial_hint.is_none() {
+                return None;
+            }
+        } else if serial_hint.is_none() {
+            return None;
+        }
+        let model = self.doc.as_ref()
+            .map(|d| d.edited.model())
+            .filter(|m| !m.is_empty())
+            .unwrap_or_else(|| self.schema.model.clone());
+        let serial = serial_hint
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or_else(|| self.doc.as_ref().and_then(|d| match &d.source {
+                Source::Camera { serial, .. } if !serial.trim().is_empty() => Some(serial.trim()),
+                _ => None,
+            }));
+        if let Some(ser) = serial {
+            if let Some(idx) = self.prefs.cameras.iter().position(|k| !k.serial.trim().is_empty() && k.matches(ser, "", "")) {
+                return Some(idx);
+            }
+        }
+        if !model.is_empty() {
+            if let Some(idx) = self.prefs.current_camera() {
+                if self.prefs.cameras[idx].model.trim() == model.trim() {
+                    return Some(idx);
+                }
+            }
+            let same_model: Vec<usize> = self.prefs.cameras.iter().enumerate()
+                .filter(|(_, k)| k.model.trim() == model.trim())
+                .map(|(i, _)| i)
+                .collect();
+            if same_model.len() == 1 {
+                return Some(same_model[0]);
+            }
+        }
+        None
+    }
+
+    /// The per-camera override key for the open file, when matched to a known camera.
+    pub(crate) fn active_camera_scope_key(&self) -> Option<String> {
+        self.active_known_camera_for(None).map(|i| self.prefs.cameras[i].scope_key())
+    }
+
+    /// The fold persistence scope for the open file: `<camera_scope>:<model>_fw<fw>` when matched to a known camera,
+    /// else `<model>_fw<fw>`.
+    pub(crate) fn fold_scope_id(&self) -> Option<String> {
+        let def = self.fold_def_id()?;
+        if let Some(cam) = self.active_camera_scope_key() {
+            Some(format!("{cam}:{def}"))
+        } else {
+            Some(def)
+        }
+    }
+
+    /// Privacy-safe opaque fold scope identifier for the Web UI (`cam:<16-hex>:<def>` or `def:<def>`).
+    pub(crate) fn web_fold_scope(&self) -> Option<String> {
+        let def = self.fold_def_id()?;
+        if let Some(i) = self.active_known_camera_for(None) {
+            Some(format!("{}:{def}", self.prefs.cameras[i].web_scope_id()))
+        } else {
+            Some(format!("def:{def}"))
+        }
+    }
+
+    /// Effective menu-opening policy for the open file. Always `Remember` when Expert mode is off.
+    pub(crate) fn effective_menu_open_mode(&self) -> MenuOpenMode {
+        if !self.prefs.expert {
+            return MenuOpenMode::Remember;
+        }
+        if let Some(cam_key) = self.active_camera_scope_key() {
+            if let Some(mode) = self.prefs.camera_menu_open_override(&cam_key) {
+                return mode;
+            }
+        }
+        if let Some(def) = self.fold_def_id() {
+            if let Some(mode) = self.prefs.camera_menu_open_override(&def) {
+                return mode;
+            }
+        }
+        self.prefs.clean_menu_open()
+    }
+
+    /// Restore the remembered fold set for the current scope (or definition fallback), distinguishing an explicitly
+    /// saved empty set (all expanded) via `folded_known` from a never-opened scope (all headings folded).
+    pub(crate) fn restore_remembered_folds(&self) -> std::collections::HashSet<String> {
+        if let Some(scope) = self.fold_scope_id() {
+            if self.prefs.folded_known.contains(&scope) {
+                return self.prefs.folded.restore(&scope);
+            }
+            let saved = self.prefs.folded.restore(&scope);
+            if !saved.is_empty() {
+                return saved;
+            }
+        }
+        if let Some(def) = self.fold_def_id() {
+            if self.prefs.folded_known.contains(&def) {
+                return self.prefs.folded.restore(&def);
+            }
+            let saved = self.prefs.folded.restore(&def);
+            if !saved.is_empty() {
+                return saved;
+            }
+        }
+        self.all_fold_keys()
+    }
+
     /// The folds as they now stand into the preferences, and saved: what every fold of the camera's rows calls, so a
     /// restart brings the groups back as the person left them (`Prefs::save` writes only when they changed).
     pub(crate) fn remember_folds(&mut self) {
-        if let Some(id) = self.fold_def_id() {
-            self.prefs.folded.remember(&id, self.folded.iter().cloned());
+        if self.effective_menu_open_mode() != MenuOpenMode::Remember {
+            return;
+        }
+        if let Some(scope) = self.fold_scope_id() {
+            self.prefs.folded.remember(&scope, self.folded.iter().cloned());
+            self.prefs.folded_known.insert(scope);
             self.prefs.save();
         }
     }
@@ -118,15 +233,13 @@ impl App {
     /// tab the new one does not have gives way to its first.
     pub(crate) fn use_definition(&mut self, s: Schema) {
         let another = s.origin != self.schema.origin;
-        // the definition going out keeps the folds as the person left them; the one coming in brings its own back
-        self.remember_folds();
+        // the definition going out keeps the folds as the person left them only when remembering is active
+        if self.effective_menu_open_mode() == MenuOpenMode::Remember {
+            self.remember_folds();
+        }
         self.schema = s;
         self.schema_gen += 1;
-        self.folded = self.fold_def_id().map_or_else(Default::default, |id| self.prefs.folded.restore(&id));
-        // none kept for it: every opener folded, so each group opens as the camera's flush top rows (`all_fold_keys`)
-        if self.folded.is_empty() {
-            self.folded = self.all_fold_keys();
-        }
+        self.apply_open_fold_policy();
         if let View::Tab(t) = &self.view {
             if !self.schema.tabs.contains(t) {
                 self.view = View::Tab(self.schema.tabs.first().cloned().unwrap_or_default());

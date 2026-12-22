@@ -16,7 +16,7 @@ impl App {
         );
         let needs_any = !edit_only && !matches!(action,
             "state" | "read" | "read_b" | "open" | "dismiss" | "retry" | "put_back" | "sample" | "backups" | "open_backup"
-            | "prefs" | "reset_display_prefs" | "reset_all_prefs" | "add_definition" | "web_server"
+            | "prefs" | "menu_open" | "reset_display_prefs" | "reset_all_prefs" | "add_definition" | "web_server"
             | "changelog" | "open_recent" | "clear_recent" | "reload_schemas" | "camera_link" | "camera_search"
             | "camera_use" | "camera_name" | "camera_forget" | "camera_login" | "camera_check" | "camera_steps" | "switch_usb"
             | "camera_cards" | "camera_net_check" | "camera_report" | "open_last_report" | "send_cancel"
@@ -1083,6 +1083,24 @@ impl App {
                 }
                 Err((status, why)) => WebReply::error(status, &why),
             },
+            "menu_open" => match self.web_set_menu_open(body) {
+                Ok(said) => {
+                    self.status = format!("{said} {from}");
+                    WebReply::json(json!({
+                        "ok": true,
+                        "prefs": self.web_prefs(),
+                        "fold_scope": self.web_fold_scope(),
+                        "effective_menu_open": self.effective_menu_open_mode().slug(),
+                    }))
+                }
+                Err((status, why)) => WebReply::error(status, &why),
+            },
+            "fold_entire_file" => {
+                let collapse = body["collapse"].as_bool().unwrap_or(false);
+                self.fold_entire_file(collapse);
+                self.status = format!("{} {from}", if collapse { "Collapsed entire file" } else { "Expanded entire file" });
+                WebReply::json(json!({ "ok": true }))
+            }
             "reset_display_prefs" => {
                 let said = self.web_reset_display_prefs();
                 self.status = format!("{said} {from}");

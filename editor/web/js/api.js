@@ -297,7 +297,8 @@ async function poll() {
       return;
     }
     // a file opened since the camera's menu was picked opens on its own menu, as in the window: asked for again so
-    if (s.opened !== xp.opened) {
+    const openedChanged = s.opened !== xp.opened;
+    if (openedChanged) {
       const was = xp.opened;
       xp.opened = s.opened;
       if (was !== undefined && view.menu) {
@@ -305,10 +306,14 @@ async function poll() {
         return poll();
       }
     }
+    const nextScope = s.fold_scope || null;
+    const nextPolicy = s.effective_menu_open || "remember";
+    const policyChanged = openedChanged || nextScope !== xp.foldScope || nextPolicy !== xp.lastEffectiveOpen;
     // a menu picked that the camera's menus no longer hold (another definition): the one the editor names from now on
     if (view.menu && s.menus && !s.menus.some((m) => m.name === view.menu)) view.menu = null;
     if (!state || state.rev !== s.rev) xp.inlineCache.clear();
     state = s;
+    if (policyChanged && typeof applyWebOpenPolicy === "function") applyWebOpenPolicy(s);
     away.slow = false;
     backAgain(s);
     $("status").classList.remove("bad");

@@ -7018,6 +7018,84 @@ def test_web_option3_camera_login_sdk_panel_and_definition_upload(tmp_path):
     assert ["camera_login", {"user": "alice", "password": "secret123"}] in got["sent"]
 
 
+@needs_node
+def test_view_menu_fold_entire_file_and_per_camera_open_policy(tmp_path):
+    """View menu exposes whole-file expand/collapse, localStorage folds stay per-scope in remember mode, and Settings shows per-camera overrides."""
+    got = run(tmp_path, """
+(() => {
+  state = {
+    ...state,
+    file: { name: "CAMSET01.DAT", model: "TST-1" },
+    places: true,
+    tabs: ["Shooting", "Setup"],
+    effective_menu_open: "remember",
+    fold_scope: "cam:0123456789abcdef:TST-1_fw1.00",
+    prefs: {
+      expert: true,
+      flat_list: false,
+      show_raw: false,
+      expert_menu_open: "expanded",
+      camera_menu_open: [
+        { id: "cam:0123456789abcdef", label: "Studio Body (Network)", mode: "collapsed" },
+      ],
+    },
+  };
+  view.mode = "edit";
+  const editLabels = viewMenuItems().filter((x) => Array.isArray(x)).map((x) => x[0]);
+  view.mode = "compare";
+  const cmpLabels = viewMenuItems().filter((x) => Array.isArray(x)).map((x) => x[0]);
+  view.mode = "edit";
+
+  // Save/restore per scope only when effective_menu_open === "remember".
+  xp.foldScope = state.fold_scope;
+  xp.foldMode = "normal";
+  openGroups.set("Shooting", new Set(["Image Quality"]));
+  saveWebFolds();
+  state.effective_menu_open = "collapsed";
+  openGroups.set("Shooting", new Set(["ShouldNotOverwrite"]));
+  saveWebFolds();
+  state.effective_menu_open = "remember";
+  restoreWebFolds(state.fold_scope);
+  const restored = [...(openGroups.get("Shooting") || [])];
+
+  // One-shot whole-file collapse / expand updates foldMode and sends fold_entire_file.
+  foldEntireFile(true, true);
+  const afterCollapse = { mode: xp.foldMode, tabsClosed: [...allTabsClosed] };
+  foldEntireFile(false, true);
+  const afterExpand = { mode: xp.foldMode, tabsClosed: [...allTabsClosed] };
+
+  // settingsEditing renders Menu state when opening a file + per-camera override select.
+  const editNode = el("div", {}, ...settingsEditing());
+  const editText = editNode.textContent;
+  const sel = editNode.querySelectorAll("select").find((s) => s.getAttribute("aria-label") === "Menu state for Studio Body (Network)");
+  if (sel) { sel.value = "expanded"; sel.dispatchEvent({ type: "change" }); }
+  const offState = (() => {
+    state.prefs.expert = false;
+    const node = el("div", {}, ...settingsEditing());
+    const s = node.querySelectorAll("select").find((x) => x.getAttribute("aria-label") === "Menu state for Studio Body (Network)");
+    return s ? !!s.disabled : null;
+  })();
+
+  console.log(JSON.stringify({ editLabels, cmpLabels, restored, afterCollapse, afterExpand, editText, offDisabled: offState, sent }));
+})();
+""")
+    assert "Expand entire file (all tabs)" in got["editLabels"]
+    assert "Collapse entire file (all tabs)" in got["editLabels"]
+    assert "Layout: As on the camera" in got["editLabels"]
+    assert "Layout: As on the camera" not in got["cmpLabels"]
+    assert "Expand entire file (all tabs)" in got["cmpLabels"]
+    assert got["restored"] == ["Image Quality"]
+    assert got["afterCollapse"] == {"mode": "all-closed", "tabsClosed": ["Shooting", "Setup"]}
+    assert got["afterExpand"] == {"mode": "all-open", "tabsClosed": []}
+    assert "Menu state when opening a file:" in got["editText"]
+    assert "Studio Body (Network)" in got["editText"]
+    assert got["offDisabled"] is True
+    assert ["fold_entire_file", {"collapse": True}] in got["sent"]
+    assert ["fold_entire_file", {"collapse": False}] in got["sent"]
+    assert ["menu_open", {"camera": "cam:0123456789abcdef", "mode": "expanded"}] in got["sent"]
+
+
+
 
 
 
