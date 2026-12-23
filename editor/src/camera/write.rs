@@ -34,7 +34,7 @@ pub(crate) const ALL_CLEAR: &str = "✔ Every changed value was checked on the c
 pub(crate) const ALL_CLEAR_SHARED: &str = "✔ Every changed value is in a list proved on the camera, and none is one it is known to refuse. Some of the settings you changed had part of their list proved on another setting with the same list (another key, slot or copy of the same kind), not on the setting itself.";
 
 /// What to do about the values listed (`acceptance_issues`), the window's and the page's.
-pub(crate) const ISSUES_TODO: &str = "What to do: Revert the flagged values, the safe choice. Written anyway, the camera may refuse the whole file or store other values; before writing, save the camera's own copy to its card.";
+pub(crate) const ISSUES_TODO: &str = "What to do: Revert the flagged values, the safe choice. Written anyway, the camera may refuse the whole file or store other values.";
 
 /// What a changed value is, when the camera is not known to take it (`App::acceptance_issues`): the heading the Write
 /// and Before saving windows list it under, in their order.
@@ -97,6 +97,34 @@ pub(crate) const REVERT_TO_CAMERA: &str = "Revert to what the camera wrote";
 /// The windows' button that puts the copies in step with a setting back at its value, where none of them holds it
 /// (`App::issue_fix`): the window's and the page's word for it.
 pub(crate) const COPIES_BACK_IN_STEP: &str = "Put its copies back in step";
+
+/// A compact status chip summarizing a non-default condition in the Write/Save review dialog.
+pub(crate) struct ContextChip {
+    pub(crate) label: String,
+    pub(crate) tooltip: String,
+}
+
+/// One named setting change row for the Write dialog's diff card.
+pub(crate) struct WriteChangeRow {
+    pub(crate) name: String,
+    pub(crate) before: String,
+    pub(crate) after: String,
+}
+
+/// Structured diff state for the Write dialog's Changes card (shared by desktop and web).
+pub(crate) enum WriteChanges {
+    Unread { text: String, warn: bool },
+    NoChanges { heading: String, text: String },
+    Diff { heading: String, rows: Vec<WriteChangeRow>, more_named: usize },
+}
+
+/// Single-source-of-truth view model for the streamlined Write/Save review dialog.
+pub(crate) struct WriteReviewModel {
+    pub(crate) chips: Vec<ContextChip>,
+    pub(crate) changes: Option<WriteChanges>,
+    pub(crate) footer_summary: String,
+    pub(crate) safety_bullets: Vec<String>,
+}
 
 /// A value the camera is not known to take as written (`App::acceptance_issues`), found before a save or send: where it
 /// is (what puts it back, if anything does, is `App::issue_fix`), its name, value and why, and what it is.
@@ -407,6 +435,7 @@ impl App {
         }
         self.review_src = src;
         self.link_ui.before_write = None;
+        self.show_write_safety_tip = false;
         let (issues, rev) = self.with_active_src(src, |app| (app.write_issues(), app.revision()));
         self.review_rev = rev;
         self.pending = Some((Review::Send, issues));
@@ -523,6 +552,11 @@ impl App {
         self.link_ui.sent_src = src;
         self.link_ui.sent_rev = rev;
         self.run_job(JobKind::Send, Some(f), None, before);
+        if !self.prefs.write_safety_seen {
+            self.prefs.write_safety_seen = true;
+            self.prefs.save();
+        }
+        self.show_write_safety_tip = false;
         Ok(())
     }
 
@@ -547,14 +581,124 @@ impl App {
         }
     }
 
-    fn write_safety_suffix(&self, sending: bool) -> &'static str {
-        if !sending { return ""; }
-        match (self.expert_skip_pre_write_read(), self.expert_skip_post_write_verify()) {
-            (false, false) => " The editor reads the camera first and reads it back afterwards; ↩ Put the camera back undoes the write.",
-            (true, false) => " The pre-write camera read is turned off, so no fresh backup is kept for ↩ Put the camera back; the editor still reads the camera back afterwards.",
-            (false, true) => " The editor reads the camera first and keeps a backup for ↩ Put the camera back; post-write read-back verification is turned off.",
-            (true, true) => " Both the pre-write camera read and post-write read-back verification are turned off; no fresh backup is kept for ↩ Put the camera back.",
+    /// Build the structured, deduplicated view model for the Write/Save review dialog (shared by desktop and web).
+    pub(crate) fn write_review_model(&self, issues: &[Issue], sending: bool) -> WriteReviewModel {
+        let mut chips = Vec::new();
+        if let Some(fw) = self.doc.as_ref().filter(|d| d.unchecked_ok).map(|d| d.edited.firmware()) {
+            chips.push(ContextChip {
+                label: format!("⚠ Firmware {fw} (unchecked)"),
+                tooltip: format!("This file is from firmware {fw}, which this camera definition was not checked on. The camera may refuse the file or change values."),
+            });
         }
+        let show_draft_caution = self.schema.is_unverified_draft()
+            || (self.schema.is_mixed_draft() && issues.iter().any(|x| x.kind == IssueKind::NotChecked));
+        if show_draft_caution {
+            if self.schema.is_mixed_draft() {
+                let proved = self.schema.proved();
+                let total = self.schema.settings.len();
+                chips.push(ContextChip {
+                    label: format!("⚠ Partly verified ({proved}/{total} proved)"),
+                    tooltip: format!("{} firmware {} uses a partly verified definition ({proved} of {total} settings proved on camera). Unverified edits are flagged below.", self.schema.model, self.schema.firmwares()),
+                });
+            } else {
+                chips.push(ContextChip {
+                    label: "⚠ Unverified draft definition".to_string(),
+                    tooltip: format!("{} firmware {} uses an unverified draft definition not yet proved on a camera. Edits are flagged below.", self.schema.model, self.schema.firmwares()),
+                });
+            }
+        }
+        if let Some(line) = self.override_line() {
+            chips.push(ContextChip {
+                label: format!("⚙ Override: {} fw {}", self.schema.model, self.schema.firmware()),
+                tooltip: line,
+            });
+        }
+        let skip_pre = self.expert_skip_pre_write_read();
+        let skip_verify = self.expert_skip_post_write_verify();
+        if sending {
+            match (skip_pre, skip_verify) {
+                (true, false) => chips.push(ContextChip {
+                    label: "⚡ Pre-write read skipped (no ↩ undo backup)".into(),
+                    tooltip: "Pre-write camera read is turned off in Expert mode: no fresh backup is kept for ↩ Put the camera back, and live firmware or NTSC/PAL differences are not checked before uploading.".into(),
+                }),
+                (false, true) => chips.push(ContextChip {
+                    label: "⚡ Post-write check skipped".into(),
+                    tooltip: "Post-write read-back verification is turned off in Expert mode. Pre-write backup is still kept for ↩ Put the camera back.".into(),
+                }),
+                (true, true) => chips.push(ContextChip {
+                    label: "⚡ Pre-read & post-check skipped (no ↩ undo backup)".into(),
+                    tooltip: "Both pre-write camera read and post-write read-back verification are turned off in Expert mode; no fresh backup is kept for ↩ Put the camera back.".into(),
+                }),
+                (false, false) => {}
+            }
+        }
+        let changes = if !sending {
+            None
+        } else {
+            self.doc.as_ref().map(|doc| {
+                let (cam, when) = match (self.fresh_before_write(), &self.link_ui.last_camera) {
+                    (Some(b), _) => (&b.cam, None),
+                    (None, Some((at, cam))) => (cam, Some(when_words(at))),
+                    (None, None) => {
+                        return if skip_pre {
+                            WriteChanges::Unread {
+                                text: "Camera not read in this session — uploading the whole file without a diff check.".into(),
+                                warn: false,
+                            }
+                        } else {
+                            WriteChanges::Unread {
+                                text: "Camera not read yet — pressing Write reads and backs up the camera first.".into(),
+                                warn: true,
+                            }
+                        };
+                    }
+                };
+                let diffs = self.edit_lines(cam, &doc.edited);
+                if diffs.is_empty() {
+                    let text = match &when {
+                        None => "No setting changes — this file matches what the camera holds now.".to_string(),
+                        Some(w) => format!("No setting changes compared with the last camera read ({w})."),
+                    };
+                    return WriteChanges::NoChanges {
+                        heading: "Changes on camera (0)".into(),
+                        text,
+                    };
+                }
+                let named: Vec<&EditLine> = diffs.iter().filter(|d| d.key.is_some()).collect();
+                let unmapped = diffs.len() - named.len();
+                let n = if named.len() == 1 { "1 setting".to_string() } else { format!("{} settings", named.len()) };
+                let extra = if unmapped > 0 { format!(", +{unmapped} unnamed") } else { String::new() };
+                let heading = match &when {
+                    None => format!("Changes on camera ({n}{extra})"),
+                    Some(w) => format!("Changes vs. last read {w} ({n}{extra})"),
+                };
+                let rows = named
+                    .iter()
+                    .take(50)
+                    .map(|l| WriteChangeRow {
+                        name: self.placed_name(l.si, &l.name),
+                        before: l.before.clone(),
+                        after: l.after.clone(),
+                    })
+                    .collect();
+                let more_named = named.len().saturating_sub(50);
+                WriteChanges::Diff { heading, rows, more_named }
+            })
+        };
+        let t = self.job_timing();
+        let footer_summary = match (skip_pre, skip_verify) {
+            (false, false) => format!("Replaces all camera settings and restarts (~{}) · ↩ Undo backup saved", duration_words(t.restart_s + t.read_s)),
+            (true, false) => format!("Replaces all camera settings and restarts (~{}) · No ↩ undo backup", duration_words(t.restart_s + t.read_s)),
+            (false, true) => format!("Replaces all camera settings and restarts (~{}) · ↩ Undo backup saved · read-back off", duration_words(t.restart_s)),
+            (true, true) => format!("Replaces all camera settings and restarts (~{}) · No ↩ undo backup · read-back off", duration_words(t.restart_s)),
+        };
+        let save = self.schema.camera.text.save_load_path.as_deref().filter(|p| !p.is_empty()).map(|p| format!(" ({p})")).unwrap_or_default();
+        let safety_bullets = vec![
+            "Writing replaces every setting on the camera (including memories and custom keys) and restarts the camera.".into(),
+            format!("Save the camera's own copy to its SD card first{save} so you can reload it on the camera if an edited file ever causes a restart loop."),
+            self.leave_on_words(),
+        ];
+        WriteReviewModel { chips, changes, footer_summary, safety_bullets }
     }
 
     /// Plain-words guidance on leaving the camera powered on after confirming a write (shared by desktop and web).
@@ -573,7 +717,6 @@ impl App {
         let mut actions = Vec::new();
         let mut go = false;
         let mut cancel = false;
-        let unchecked = self.doc.as_ref().filter(|d| d.unchecked_ok).map(|d| d.edited.firmware());
         // a write reads the camera first unless skipped in Expert mode; Write to camera waits for that read
         let reading = sending && self.link_ui.camera_job.as_ref().is_some_and(|j| j.kind == JobKind::BeforeWrite);
         let wait = (sending && !skip_pre && self.link_ui.before_write.is_none()).then_some("The camera is read first, so the window can list what the write changes");
@@ -583,56 +726,113 @@ impl App {
             (false, Src::B) => "Before saving file B",
             (false, _) => "Before saving",
         };
-        let safety_suffix = self.write_safety_suffix(sending);
+        let review = self.write_review_model(&issues, sending);
         egui::Window::new(title).collapsible(false).resizable(true).default_width(640.0).show(ctx, |ui| {
             // the sample, or a file made from it, about to be saved: never for a camera
             if !sending && self.is_sample_doc() {
                 ui.label(RichText::new(SAMPLE_NOT_FOR_A_CAMERA).color(tone::caution(ui.visuals())).strong());
                 ui.add_space(4.0);
             }
-            if let Some(fw) = &unchecked {
-                ui.label(RichText::new(format!("This file is from firmware {fw}, which the camera definition was not checked on: the camera may refuse the file or change values.{safety_suffix}"))
-                    .color(tone::caution(ui.visuals())));
-                ui.add_space(4.0);
-            }
-            let show_draft_caution = self.schema.is_unverified_draft()
-                || (self.schema.is_mixed_draft() && issues.iter().any(|x| x.kind == IssueKind::NotChecked));
-            if show_draft_caution {
-                let kind_words = if self.schema.is_mixed_draft() {
-                    format!("a partly verified definition ({} of {} settings proved on camera): any unverified settings", self.schema.proved(), self.schema.settings.len())
-                } else {
-                    "an unverified draft definition: its settings".to_string()
-                };
-                ui.label(RichText::new(format!("This file uses {} firmware {} under {kind_words} have not been proved on a camera yet, so the camera may refuse the file or change values.{safety_suffix}",
-                    self.schema.model, self.schema.firmwares()))
-                    .color(tone::caution(ui.visuals())));
-                ui.add_space(4.0);
-            }
-            // a write lists it first among what it changes (`send_summary`); a save, and a write still reading, here
-            if let Some(line) = self.override_line().filter(|_| !sending || reading) {
-                ui.label(RichText::new(line).color(tone::caution(ui.visuals())).strong());
-                ui.add_space(4.0);
-            }
-            if sending && reading {
-                ui.horizontal(|ui| {
-                    busy_spinner(ui);
-                    ui.label(RichText::new("Reading the camera, to list what this write changes…").strong());
+            // Zone 1: compact context chips strip (empty on standard verified writes)
+            if !review.chips.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    let v = ui.visuals().clone();
+                    let warn = tone::caution(&v);
+                    for chip in &review.chips {
+                        let resp = egui::Frame::new()
+                            .fill(tone::raised(&v))
+                            .stroke(egui::Stroke::new(1.0_f32, warn.gamma_multiply(0.45)))
+                            .corner_radius(99.0)
+                            .inner_margin(egui::Margin::symmetric(8, 2))
+                            .show(ui, |ui| {
+                                ui.label(RichText::new(&chip.label).small().color(warn));
+                            });
+                        resp.response.on_hover_text(&chip.tooltip);
+                    }
                 });
-                ui.label(RichText::new(format!("Usually about {}. Nothing is written until you press Write to camera.", self.read_words())).small().color(tone::weak(ui.visuals())));
-                ui.add_space(6.0);
-            } else if sending {
-                for (line, warn) in self.send_summary() {
-                    if warn { ui.label(RichText::new(line).color(tone::caution(ui.visuals()))); } else { ui.label(line); }
-                }
                 ui.add_space(6.0);
             }
+            // Zone 2: structured Changes on camera card
             if sending {
-                self.write_warning_ui(ui);
-                ui.add_space(4.0);
-                for w in self.link_warnings() {
-                    ui.label(RichText::new(w).color(tone::caution(ui.visuals())).strong());
-                }
+                let v = ui.visuals().clone();
+                egui::Frame::new()
+                    .fill(tone::boxed(&v))
+                    .stroke(egui::Stroke::new(1.0_f32, v.widgets.noninteractive.bg_stroke.color))
+                    .corner_radius(5.0)
+                    .inner_margin(10.0)
+                    .show(ui, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        if reading {
+                            ui.horizontal(|ui| {
+                                busy_spinner(ui);
+                                ui.label(RichText::new("Reading the camera, to list what this write changes…").strong());
+                            });
+                            ui.label(RichText::new(format!("Usually about {}. Nothing is written until you press Write to camera.", self.read_words())).small().color(tone::weak(&v)));
+                        } else if let Some(changes) = &review.changes {
+                            match changes {
+                                WriteChanges::Unread { text, warn } => {
+                                    ui.label(RichText::new("Changes on camera").strong());
+                                    ui.add_space(2.0);
+                                    if *warn {
+                                        ui.label(RichText::new(text).color(tone::caution(&v)));
+                                    } else {
+                                        ui.label(RichText::new(text).small().color(tone::weak(&v)));
+                                    }
+                                }
+                                WriteChanges::NoChanges { heading, text } => {
+                                    ui.label(RichText::new(heading).strong());
+                                    ui.add_space(2.0);
+                                    ui.label(RichText::new(text).small().color(tone::weak(&v)));
+                                }
+                                WriteChanges::Diff { heading, rows, more_named } => {
+                                    ui.label(RichText::new(heading).strong());
+                                    ui.add_space(4.0);
+                                    egui::ScrollArea::vertical().id_salt("write_changes_scroll").max_height(180.0).show(ui, |ui| {
+                                        egui::Grid::new("write_changes_grid")
+                                            .num_columns(2)
+                                            .striped(true)
+                                            .spacing([14.0, 4.0])
+                                            .show(ui, |ui| {
+                                                for r in rows {
+                                                    ui.label(&r.name);
+                                                    ui.horizontal_wrapped(|ui| {
+                                                        ui.label(RichText::new(&r.before).color(tone::weak(&v)));
+                                                        ui.label(RichText::new("➡").color(tone::weak(&v)));
+                                                        ui.label(RichText::new(&r.after).strong().color(tone::edit(&v)));
+                                                    });
+                                                    ui.end_row();
+                                                }
+                                            });
+                                        if *more_named > 0 {
+                                            ui.add_space(4.0);
+                                            ui.label(RichText::new(format!("… and {more_named} more (see All edits for the full list)")).small().color(tone::weak(&v)));
+                                        }
+                                    });
+                                }
+                            }
+                        }
+                    });
                 ui.add_space(6.0);
+            }
+            // Zone 3: actionable link hazards and pre-flight safety verdict
+            if sending {
+                let warnings = self.link_warnings();
+                if !warnings.is_empty() {
+                    let v = ui.visuals().clone();
+                    let warn = tone::caution(&v);
+                    egui::Frame::new()
+                        .fill(tone::raised(&v))
+                        .stroke(egui::Stroke::new(1.0_f32, warn))
+                        .corner_radius(5.0)
+                        .inner_margin(egui::Margin::symmetric(10, 8))
+                        .show(ui, |ui| {
+                            ui.set_min_width(ui.available_width());
+                            for w in warnings {
+                                ui.label(RichText::new(w).color(warn).strong());
+                            }
+                        });
+                    ui.add_space(6.0);
+                }
             }
             // what only the camera's copy shows is no flagged value, though it keeps the all-clear away
             let flagged = issues.iter().filter(|is| is.kind != IssueKind::CameraOnly).count();
@@ -648,7 +848,7 @@ impl App {
                     ui.label(RichText::new(camera_only_words(theirs)).color(tone::caution(ui.visuals())));
                 }
                 ui.add_space(4.0);
-                egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                egui::ScrollArea::vertical().id_salt("write_issues_scroll").max_height(220.0).show(ui, |ui| {
                     // under what each is, in the order of `IssueKind`
                     let mut last: Option<IssueKind> = None;
                     for (i, is) in issues.iter().enumerate() {
@@ -672,6 +872,56 @@ impl App {
                                 }
                             }
                         });
+                    }
+                });
+            }
+            // Zone 4: first-time / on-demand safety briefing and compact 1-line footer
+            if sending {
+                ui.add_space(6.0);
+                let first_time = !self.prefs.write_safety_seen;
+                let show_tip = first_time || self.show_write_safety_tip;
+                if show_tip {
+                    let v = ui.visuals().clone();
+                    egui::Frame::new()
+                        .fill(tone::raised(&v))
+                        .corner_radius(5.0)
+                        .inner_margin(10.0)
+                        .show(ui, |ui| {
+                            ui.set_min_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                let head = if first_time {
+                                    "First-time safety tip — full settings replacement"
+                                } else {
+                                    "Safety tips — full settings replacement"
+                                };
+                                ui.label(RichText::new(head).strong());
+                                if first_time {
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        if ui.small_button("Got it")
+                                            .on_hover_text("Hide this tip on future writes (you can still open ℹ Safety tips anytime)")
+                                            .clicked()
+                                        {
+                                            self.prefs.write_safety_seen = true;
+                                            self.show_write_safety_tip = false;
+                                            self.prefs.save();
+                                        }
+                                    });
+                                }
+                            });
+                            ui.add_space(2.0);
+                            for b in &review.safety_bullets {
+                                ui.label(RichText::new(format!("• {b}")).small());
+                            }
+                        });
+                    ui.add_space(4.0);
+                }
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(&review.footer_summary).small().color(tone::weak(ui.visuals())));
+                    if self.prefs.write_safety_seen {
+                        let tip_btn = if self.show_write_safety_tip { "ℹ Hide tips" } else { "ℹ Safety tips" };
+                        if ui.small_button(tip_btn).clicked() {
+                            self.show_write_safety_tip = !self.show_write_safety_tip;
+                        }
                     }
                 });
             }
@@ -707,6 +957,7 @@ impl App {
             self.pending = None;
             self.review_rev = None;
             self.review_in_place = false;
+            self.show_write_safety_tip = false;
             if !sending {
                 self.save_queue.clear();
                 if self.after_save.take().is_some() { self.status = "Not saved: your edits stay open.".into(); }
@@ -743,20 +994,6 @@ impl App {
             }
         }
         None
-    }
-
-    /// The Write window's warning, in normal-size text: what a write replaces, the restart loop an edited file
-    /// once caused, the camera's own copy to save on its card first, and to leave the camera on and connected.
-    pub(crate) fn write_warning_ui(&self, ui: &mut egui::Ui) {
-        let save = self.schema.camera.text.save_load_path.as_deref().filter(|p| !p.is_empty()).map(|p| format!(" ({p})")).unwrap_or_default();
-        egui::Frame::new().fill(tone::raised(ui.visuals())).corner_radius(4.0).inner_margin(10.0).show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            ui.label(RichText::new("Writing replaces every setting on the camera, memories and custom keys included, and the camera restarts.").strong());
-            ui.add_space(2.0);
-            ui.label(format!("An edited file has once made a camera restart over and over. Before you write, save the camera's own copy to its card{save}, so you can load it back on the camera."));
-            ui.add_space(2.0);
-            ui.label(self.leave_on_words());
-        });
     }
 
     /// The buttons at the foot of the Write and Before saving windows: the go-ahead as the main button (off, with
@@ -2093,6 +2330,50 @@ pub(crate) mod safety_tests {
         assert!(!r.ok && r.title == "⚠ The file may have been written" && !r.put_back);
         assert_eq!(r.retry, Some((JobKind::Verify, None)));
         assert!(disk_app.link_ui.camera_backup.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn write_window_shows_safety_tip_once_and_deduplicates_context_chips() {
+        let dir = scratch("safety_tip_once");
+        let stand_in = dir.join("probe_stub");
+        std::fs::write(&stand_in, "").unwrap();
+        let mut app = opened(&dir, "CAMSET01.DAT", &camera_file());
+        app.prefs.link = "usb".into();
+        app.prefs.probe_path = Some(stand_in.display().to_string());
+        app.prefs.expert = true;
+        app.prefs.expert_skip_pre_write_read = true;
+        app.prefs.expert_skip_post_write_verify = true;
+        app.sync_expert_state();
+        let _ = edit(&mut app);
+
+        assert!(!app.prefs.write_safety_seen);
+        app.send_to_camera_for(Src::A);
+        let first = window_texts(&mut app);
+        assert!(first.iter().any(|t| t == "First-time safety tip — full settings replacement"), "{first:?}");
+        assert!(first.iter().any(|t| t == "Got it"), "{first:?}");
+        assert!(first.iter().any(|t| t == "⚡ Pre-read & post-check skipped (no ↩ undo backup)"), "{first:?}");
+        assert!(
+            first.iter().filter(|t| t.contains("read-back verification is turned off")).count() <= 1,
+            "must not repeat skip warning across multiple banners: {first:?}"
+        );
+
+        // Confirming a write marks write_safety_seen so future writes collapse to a 1-line footer + toggle.
+        app.send_with_for(Src::A, None).unwrap();
+        assert!(app.prefs.write_safety_seen);
+        app.link_ui.camera_job = None;
+
+        app.send_to_camera_for(Src::A);
+        let second = window_texts(&mut app);
+        assert!(!second.iter().any(|t| t == "First-time safety tip — full settings replacement"), "{second:?}");
+        assert!(!second.iter().any(|t| t.contains("restart loop")), "{second:?}");
+        assert!(second.iter().any(|t| t == "ℹ Safety tips"), "{second:?}");
+
+        app.show_write_safety_tip = true;
+        let expanded = window_texts(&mut app);
+        assert!(expanded.iter().any(|t| t == "Safety tips — full settings replacement"), "{expanded:?}");
+        assert!(expanded.iter().any(|t| t.contains("restart loop")), "{expanded:?}");
+        assert!(expanded.iter().any(|t| t == "ℹ Hide tips"), "{expanded:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -612,6 +612,17 @@ td.mem-td.take:hover .mem-v, td.mem-td.take:focus-visible .mem-v { outline: 1px 
 .window > .wbody { padding: 8px; }
 .window .big { font-size: 1.286rem; color: var(--strong); margin-bottom: 6px; }
 .window.alarm { border-color: var(--bad); }
+.send-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.send-chip { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 0.857rem; background: var(--card); border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--sep)); color: var(--warn); }
+.send-card { border: 1px solid var(--sep); border-radius: 5px; padding: 8px 10px; margin: 6px 0; background: var(--boxed); }
+.send-card-head { font-weight: 600; color: var(--strong); margin-bottom: 4px; }
+.send-diff-scroll { max-height: 12.5rem; overflow-y: auto; }
+.send-warn { border: 1px solid var(--warn); border-radius: 5px; padding: 8px 10px; margin: 6px 0; background: var(--card); }
+.send-safety { border: 1px solid var(--sep); border-radius: 5px; padding: 8px 10px; margin: 8px 0 4px; background: var(--card); }
+.send-safety-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.send-safety ul { margin: 4px 0 0; padding-left: 1.25rem; font-size: 0.857rem; }
+.send-safety li + li { margin-top: 3px; }
+.send-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-top: 6px; }
 .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 /* About's links to the project's pages, in the link colour the welcome page's recent files have */
 .about-links a { color: var(--link); }

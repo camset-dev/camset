@@ -958,6 +958,7 @@ struct App {
     show_history: bool,
     show_backups: bool,
     show_samples: bool,
+    pub(crate) show_write_safety_tip: bool,
     /// The window that turns editing on for a file from a firmware not checked.
     show_unchecked: bool,
     /// The window that turns editing on for settings from an unverified draft definition.
@@ -1170,6 +1171,7 @@ impl App {
             show_history: false,
             show_backups: false,
             show_samples: false,
+            show_write_safety_tip: false,
             show_unchecked: false,
             show_draft_unlock: false,
             open_draft_unlock: std::cell::Cell::new(false),

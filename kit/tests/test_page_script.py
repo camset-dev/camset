@@ -1508,6 +1508,103 @@ api = async (name, body) => {
 
 
 @needs_node
+def test_write_window_review_cards_and_show_once_safety_tip(tmp_path):
+    """Structured review payload renders context chips, diff table, first-time safety tip with Got it, and toggleable ℹ Safety tips."""
+    got = run(tmp_path, """
+api = async (name, body) => { sent.push([name, body]); return { ok: true }; };
+drawSend({
+  src: "a",
+  summary: [],
+  warnings: [],
+  issues: [],
+  words: { all_clear: "✔ Every changed value was checked on the camera and is one it takes." },
+  rev: "r1",
+  leave_on: "",
+  review: {
+    chips: [{ label: "⚡ Post-write check skipped", tooltip: "Post-write read-back is off." }],
+    changes: {
+      kind: "diff",
+      heading: "Changes on camera (1 setting)",
+      rows: [{ name: "ISO", before: "100", after: "400" }],
+      more: 0,
+    },
+    footer: "Replaces all camera settings and restarts (~15 s) · ↩ Undo backup saved · read-back off",
+    safety_seen: false,
+    safety_bullets: [
+      "Replaces every setting on the camera.",
+      "Save a copy to the SD card first.",
+      "Leave the camera on.",
+    ],
+  },
+});
+const box = $("send");
+const chip = box.querySelector(".send-chip");
+const diffCells = box.querySelectorAll(".send-diff-scroll td").map((td) => td.textContent);
+const safety = box.querySelector(".send-safety");
+const initialHidden = safety.hidden;
+const gotIt = box.querySelectorAll("button").find((b) => b.textContent === "Got it");
+const tipBtn = box.querySelectorAll("button").find((b) => b.textContent.includes("Safety tips") || b.textContent.includes("Hide tips"));
+const tipHiddenInitially = tipBtn.hidden;
+gotIt.click();
+const afterGotIt = {
+  safetyHidden: safety.hidden,
+  tipHidden: tipBtn.hidden,
+  tipText: tipBtn.textContent,
+  tipExpanded: tipBtn.getAttribute("aria-expanded"),
+  gotItHidden: gotIt.hidden,
+};
+tipBtn.click();
+const afterOpen = {
+  safetyHidden: safety.hidden,
+  tipText: tipBtn.textContent,
+  tipExpanded: tipBtn.getAttribute("aria-expanded"),
+};
+tipBtn.click();
+const afterClose = {
+  safetyHidden: safety.hidden,
+  tipText: tipBtn.textContent,
+  tipExpanded: tipBtn.getAttribute("aria-expanded"),
+};
+(async () => {
+  await tick();
+  console.log(JSON.stringify({
+    chipLabel: chip.textContent,
+    chipTitle: chip.title,
+    diffCells,
+    initialHidden,
+    tipHiddenInitially,
+    afterGotIt,
+    afterOpen,
+    afterClose,
+    sent,
+  }));
+})();
+""")
+    assert got["chipLabel"] == "⚡\ufe0e Post-write check skipped" or "Post-write check skipped" in got["chipLabel"]
+    assert got["chipTitle"] == "Post-write read-back is off."
+    assert got["diffCells"][0] == "ISO" and "100" in got["diffCells"][1] and "400" in got["diffCells"][1]
+    assert got["initialHidden"] is False and got["tipHiddenInitially"] is True
+    assert got["afterGotIt"] == {
+        "safetyHidden": True,
+        "tipHidden": False,
+        "tipText": "ℹ Safety tips",
+        "tipExpanded": "false",
+        "gotItHidden": True,
+    }
+    assert got["afterOpen"] == {
+        "safetyHidden": False,
+        "tipText": "ℹ Hide tips",
+        "tipExpanded": "true",
+    }
+    assert got["afterClose"] == {
+        "safetyHidden": True,
+        "tipText": "ℹ Safety tips",
+        "tipExpanded": "false",
+    }
+    assert got["sent"] == [["prefs", {"name": "write_safety_seen", "value": True}]], got["sent"]
+
+
+@needs_node
 def test_buttons_that_are_not_buttons_and_the_menus_keys(tmp_path):
     """What acts as a button without being one (the record map's setting and shape cells, a firmware badge) is reached
     with Tab and does its work on Enter and on Space. A compare cell's menu opened with the mouse or the keyboard takes

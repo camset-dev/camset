@@ -119,12 +119,79 @@ function drawSend(j) {
     }
   };
   box.classList.toggle("alarm", risky);
+  const rv = j.review;
+  const topNodes = [];
+  const footNodes = [];
+  if (rv) {
+    if (Array.isArray(rv.chips) && rv.chips.length) {
+      topNodes.push(el("div", { class: "send-chips" }, ...rv.chips.map((c) =>
+        el("span", { class: "send-chip", title: c.tooltip || undefined }, plain(c.label)))));
+    }
+    const ch = rv.changes;
+    if (ch) {
+      if (ch.kind === "diff") {
+        const diffRows = (ch.rows || []).map((r) =>
+          el("tr", {},
+            el("td", {}, r.name),
+            el("td", {}, el("span", { class: "weak" }, r.before), " ", plain("➡"), " ", el("strong", { class: "now" }, r.after))));
+        topNodes.push(el("div", { class: "send-card" },
+          el("div", { class: "send-card-head" }, plain(ch.heading || "Changes on camera")),
+          el("div", { class: "send-diff-scroll" },
+            el("table", { class: "egrid" }, el("tbody", {}, ...diffRows)),
+            ch.more > 0 ? el("p", { class: "small weak" }, `… and ${ch.more} more (see All edits for the full list)`) : null)));
+      } else {
+        topNodes.push(el("div", { class: "send-card" },
+          el("div", { class: "send-card-head" }, plain(ch.heading || "Changes on camera")),
+          el("p", { class: ch.warn ? "warn" : "small weak" }, plain(ch.text || ""))));
+      }
+    }
+    let tipOpen = !rv.safety_seen;
+    const safetyTitle = el("strong", {}, rv.safety_seen ? "Safety tips — full settings replacement" : "First-time safety tip — full settings replacement");
+    let gotItBtn = null;
+    const tipBtn = el("button", {
+      class: "small",
+      hidden: !rv.safety_seen,
+      "aria-expanded": String(tipOpen),
+      onclick: () => {
+        tipOpen = !tipOpen;
+        safetyBox.hidden = !tipOpen;
+        tipBtn.textContent = tipOpen ? "ℹ Hide tips" : "ℹ Safety tips";
+        tipBtn.setAttribute("aria-expanded", String(tipOpen));
+      },
+    }, tipOpen ? "ℹ Hide tips" : "ℹ Safety tips");
+    const safetyBox = el("div", { class: "send-safety", hidden: !tipOpen },
+      el("div", { class: "send-safety-head" }, safetyTitle, gotItBtn = !rv.safety_seen
+        ? el("button", {
+            class: "small",
+            title: "Hide this tip on future writes (you can still open ℹ Safety tips anytime)",
+            onclick: () => {
+              rv.safety_seen = true;
+              tipOpen = false;
+              safetyBox.hidden = true;
+              gotItBtn.hidden = true;
+              safetyTitle.textContent = "Safety tips — full settings replacement";
+              tipBtn.hidden = false;
+              tipBtn.textContent = "ℹ Safety tips";
+              tipBtn.setAttribute("aria-expanded", "false");
+              api("prefs", { name: "write_safety_seen", value: true }).catch(() => {});
+            },
+          }, "Got it")
+        : null),
+      el("ul", {}, ...(rv.safety_bullets || []).map((b) => el("li", {}, plain(b)))));
+    footNodes.push(safetyBox);
+    footNodes.push(el("div", { class: "send-foot" },
+      el("span", { class: "small weak" }, plain(rv.footer || "")),
+      tipBtn));
+  } else {
+    topNodes.push(el("div", {}, ...j.summary.map(([t, warn]) => el("p", { class: warn ? "edit" : "" }, plain(t)))));
+    topNodes.push(el("p", { class: "small weak" }, "The whole file is written and the camera restarts; memories, custom keys and everything else in the file are replaced by what the file holds."));
+    if (j.leave_on) topNodes.push(el("p", {}, plain(j.leave_on)));
+  }
   showWindow(box, title, close,
-    el("div", {}, ...j.summary.map(([t, warn]) => el("p", { class: warn ? "edit" : "" }, plain(t)))),
-    el("p", { class: "small weak" }, "The whole file is written and the camera restarts; memories, custom keys and everything else in the file are replaced by what the file holds."),
-    // how long to leave the camera on: its restart, then the check (the window's words)
-    j.leave_on ? el("p", {}, plain(j.leave_on)) : null,
-    ...j.warnings.map((w) => el("p", { class: "edit" }, plain(w))),
+    ...topNodes,
+    j.warnings.length
+      ? el("div", { class: rv ? "send-warn" : undefined }, ...j.warnings.map((w) => el("p", { class: "edit" }, plain(w))))
+      : null,
     risky ? el("label", { class: "check", style: { "white-space": "normal" } }, sure, " I understand the camera may drop off the network, and that someone has to reach it to turn the link back on.") : null,
     j.issues.length
       ? el("div", { class: "issues" },
@@ -134,6 +201,7 @@ function drawSend(j) {
           ...issueGroups(j.issues),
           j.issues.some((i) => i.edited !== false && !i.camera_only) ? el("div", { class: "buttons" }, el("button", { onclick: again }, "Revert all flagged")) : null)
       : el("p", { class: "ok" }, plain(words.all_clear || "✔ Every changed value was checked on the camera and is one it takes.")),
+    ...footNodes,
     el("div", { class: "buttons" }, go, el("button", { onclick: close }, "Cancel")));
 }
 

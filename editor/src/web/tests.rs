@@ -3316,6 +3316,64 @@ mod safety_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn web_send_check_includes_structured_review_and_marks_safety_seen() {
+        let dir = std::env::temp_dir().join(format!("camset_web_review_model_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("CAMSET01.DAT");
+        let stand_in = dir.join("probe_stub");
+        let copy = dir.join("before_write_review.DAT");
+        std::fs::write(&file, camera_file()).unwrap();
+        std::fs::write(&stand_in, "").unwrap();
+        std::fs::write(&copy, camera_file()).unwrap();
+
+        let mut app = App::new(vec![], Prefs::default());
+        app.open(file);
+        app.prefs.link = "usb".into();
+        app.prefs.probe_path = Some(stand_in.display().to_string());
+        app.prefs.expert = true;
+        app.prefs.expert_skip_post_write_verify = true;
+        app.sync_expert_state();
+
+        let (s, v) = changeable(&app);
+        app.apply(vec![Action::Set(0, s.slot(), v)]);
+
+        app.link_ui.camera_job = Some(CameraJob::finished(JobKind::BeforeWrite, Ok((copy, "Camera: USB\n".into())), None));
+        app.poll_camera_job();
+        app.web_write = Some(WebWrite::Read);
+
+        let j = json_of(&request(&mut app, "send_check", json!({ "src": "a" }), None));
+        let rv = &j["review"];
+        assert_eq!(rv["chips"].as_array().unwrap().len(), 1, "{rv}");
+        assert_eq!(rv["chips"][0]["label"], "⚡ Post-write check skipped");
+        assert_eq!(rv["changes"]["kind"], "diff", "{rv}");
+        assert_eq!(rv["changes"]["rows"].as_array().unwrap().len(), 1, "{rv}");
+        assert_eq!(rv["safety_seen"], false, "{rv}");
+        assert_eq!(rv["safety_bullets"].as_array().unwrap().len(), 3, "{rv}");
+        assert!(rv["footer"].as_str().unwrap().contains("Replaces all camera settings and restarts"), "{rv}");
+
+        // Confirming send marks write_safety_seen true.
+        let rev = j["rev"].as_str().unwrap().to_string();
+        assert_eq!(request(&mut app, "send", json!({ "rev": rev, "src": "a" }), None).status, 200);
+        assert!(app.prefs.write_safety_seen);
+        app.link_ui.camera_job = None;
+
+        // Toggling via prefs API works cleanly in both directions.
+        assert_eq!(request(&mut app, "prefs", json!({ "name": "write_safety_seen", "value": false }), None).status, 200);
+        assert!(!app.prefs.write_safety_seen);
+        assert_eq!(request(&mut app, "prefs", json!({ "name": "write_safety_seen", "value": true }), None).status, 200);
+        assert!(app.prefs.write_safety_seen);
+        let copy2 = dir.join("before_write_review_2.DAT");
+        std::fs::write(&copy2, camera_file()).unwrap();
+        app.link_ui.camera_job = Some(CameraJob::finished(JobKind::BeforeWrite, Ok((copy2, "Camera: USB\n".into())), None));
+        app.poll_camera_job();
+        app.web_write = Some(WebWrite::Read);
+        let after = json_of(&request(&mut app, "send_check", json!({ "src": "a" }), None));
+        assert_eq!(after["review"]["safety_seen"], true, "{after}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Wave 1 Item 4: changing connection/address/camera or forgetting invalidates `before_write`, and `"send"` rejects
     /// writing a file source different from what `"send_check"` reviewed.
     #[test]

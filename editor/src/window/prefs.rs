@@ -197,6 +197,9 @@ pub(crate) struct Prefs {
     /// Expert feature: skip waiting for restart and reading the camera back after an upload completes.
     #[serde(default)]
     pub(crate) expert_skip_post_write_verify: bool,
+    /// Whether the first-time full Write to camera safety & SD-card backup tip has been acknowledged or completed.
+    #[serde(default)]
+    pub(crate) write_safety_seen: bool,
     /// Expert feature: how a camera file's menus start when opened (`""`/`"remember"`, `"expanded"`, or `"collapsed"`).
     #[serde(default)]
     pub(crate) expert_menu_open: String,
@@ -293,6 +296,7 @@ impl Default for Prefs {
             expert_quiet_link: false,
             expert_skip_pre_write_read: false,
             expert_skip_post_write_verify: false,
+            write_safety_seen: false,
             expert_menu_open: String::new(),
             expert_camera_menu_open: Default::default(),
             link: String::new(),
@@ -551,6 +555,7 @@ impl Prefs {
             web_tls_cert: self.web_tls_cert.clone(),
             web_tls_key: self.web_tls_key.clone(),
             compare_presets: self.compare_presets.clone(),
+            write_safety_seen: self.write_safety_seen,
             ..Prefs::default()
         };
     }
@@ -891,6 +896,7 @@ pub(crate) mod prefs_tests {
             expert_quiet_link: false,
             expert_skip_pre_write_read: false,
             expert_skip_post_write_verify: false,
+            write_safety_seen: false,
             expert_menu_open: String::new(),
             expert_camera_menu_open: Default::default(),
             allow_unobserved: true,
@@ -1190,6 +1196,7 @@ pub(crate) mod prefs_tests {
             expert_quiet_link: true,
             expert_skip_pre_write_read: true,
             expert_skip_post_write_verify: true,
+            write_safety_seen: true,
             expert_menu_open: "expanded".into(),
             expert_camera_menu_open: [("ser:TEST0001".into(), "collapsed".into())].into_iter().collect(),
             reopen_last: true,
@@ -1266,6 +1273,7 @@ pub(crate) mod prefs_tests {
         assert_eq!(p.cameras.len(), 1);
         assert_eq!(p.compare_presets.len(), 1);
         assert_eq!(p.compare_presets[0].name, "Custom AB");
+        assert!(p.write_safety_seen);
         assert_eq!(p.read_times.get("network").map(Vec::as_slice), Some(&[3.5][..]));
         assert_eq!((p.web_port, p.web_local_only, p.web_at_start, p.web_allow_ftp), (Some(8123), true, true, true));
         assert_eq!(
@@ -1296,9 +1304,11 @@ pub(crate) mod prefs_tests {
             web_tls_key: Some("/etc/ssl/camset.key".into()),
             detail_width: Some(460.0),
             window: Some([1400.0, 900.0]),
+            write_safety_seen: true,
             ..Default::default()
         };
         p.reset_all();
+        assert!(!p.write_safety_seen);
         assert_eq!(serde_json::to_value(&p).unwrap(), serde_json::to_value(Prefs::default()).unwrap());
     }
 

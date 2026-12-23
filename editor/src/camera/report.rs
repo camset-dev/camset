@@ -623,6 +623,7 @@ impl App {
         if open {
             self.pending = None;
             self.review_rev = None;
+            self.show_write_safety_tip = false;
         }
         open
     }

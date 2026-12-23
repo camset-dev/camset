@@ -842,7 +842,7 @@ impl App {
             return WebReply::error(409, "Press Write again: it reads the camera first, so the window can list what this write changes on the camera now.");
         }
         let rev = self.revision_for(src).map(|r| format!("{r:016x}")).unwrap_or_default();
-        let (issues, words, summary, warnings, leave_on) = self.with_active_src(src, |app| {
+        let (issues, words, summary, warnings, leave_on, review) = self.with_active_src(src, |app| {
             let listed = app.write_issues();
             let issues: Vec<Value> = listed.iter().map(|is| {
                 let (head, line) = is.kind.heading();
@@ -856,9 +856,28 @@ impl App {
                 "camera_only": (theirs > 0).then(|| camera_only_words(theirs)) });
             let summary: Vec<Value> = app.send_summary().into_iter().map(|(t, warn)| json!([t, warn])).collect();
             let leave_on = app.leave_on_words();
-            (issues, words, summary, app.link_warnings(), leave_on)
+            let model = app.write_review_model(&listed, true);
+            let changes_json = match model.changes {
+                Some(WriteChanges::Unread { text, warn }) => json!({ "kind": "unread", "heading": "Changes on camera", "text": text, "warn": warn }),
+                Some(WriteChanges::NoChanges { heading, text }) => json!({ "kind": "none", "heading": heading, "text": text }),
+                Some(WriteChanges::Diff { heading, rows, more_named }) => json!({
+                    "kind": "diff",
+                    "heading": heading,
+                    "rows": rows.into_iter().map(|r| json!({ "name": r.name, "before": r.before, "after": r.after })).collect::<Vec<_>>(),
+                    "more": more_named,
+                }),
+                None => Value::Null,
+            };
+            let review = json!({
+                "chips": model.chips.into_iter().map(|c| json!({ "label": c.label, "tooltip": c.tooltip })).collect::<Vec<_>>(),
+                "changes": changes_json,
+                "footer": model.footer_summary,
+                "safety_seen": app.prefs.write_safety_seen,
+                "safety_bullets": model.safety_bullets,
+            });
+            (issues, words, summary, app.link_warnings(), leave_on, review)
         });
-        WebReply::json(json!({ "src": Self::web_src(src), "summary": summary, "warnings": warnings, "issues": issues, "words": words, "rev": rev, "leave_on": leave_on }))
+        WebReply::json(json!({ "src": Self::web_src(src), "summary": summary, "warnings": warnings, "issues": issues, "words": words, "rev": rev, "leave_on": leave_on, "review": review }))
     }
 
     fn web_answer_send(&mut self, body: &Value) -> WebReply {

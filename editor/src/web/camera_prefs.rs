@@ -247,6 +247,7 @@ impl App {
         out["expert_quiet_link"] = json!(p.expert_quiet_link);
         out["expert_skip_pre_write_read"] = json!(p.expert_skip_pre_write_read);
         out["expert_skip_post_write_verify"] = json!(p.expert_skip_post_write_verify);
+        out["write_safety_seen"] = json!(p.write_safety_seen);
         out["expert_menu_open"] = json!(p.clean_menu_open().slug());
         out["camera_menu_open"] = json!(self.web_camera_open_targets());
         out["compare_presets"] = json!(p.compare_presets);
@@ -452,6 +453,10 @@ impl App {
             "expert_skip_post_write_verify" => {
                 self.prefs.expert_skip_post_write_verify = v;
                 "Skip post-write read-back verification"
+            }
+            "write_safety_seen" => {
+                self.prefs.write_safety_seen = v;
+                "Write safety tip acknowledged"
             }
             "allow_unobserved" => {
                 self.prefs.allow_unobserved = v;
