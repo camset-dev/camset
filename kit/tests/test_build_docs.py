@@ -542,7 +542,10 @@ def test_the_published_record_names_keep_their_records():
                        "iso_auto_max_0e02": 0x0E02,
                        "iso_auto_max_0e04": 0x0E04,
                        "exposure_mode_movie_alternate_numbering": 0x13E1,
-                       "enlarge_screen_setting": 0x1465}
+                       "enlarge_screen_setting": 0x1465,
+                       "metering_spot_metering_size": 0x04D4,
+                       "metering_spot_metering_size_remembered_copy_2": 0x0E0A,
+                       "metering_spot_metering_size_remembered_copy": 0x0E0C}
     assert not set(retired) & set(kept.values())
     assert (kept[0x01EA], kept[0x01EE], kept[0x1126]) == ("jpeg_heif_quality", "jpeg_heif_image_size", "recalled_memory_exposure_mode")
     path = camset_ksy.ids_path(A1).relative_to(ROOT).as_posix()

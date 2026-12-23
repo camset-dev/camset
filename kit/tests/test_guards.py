@@ -1411,6 +1411,8 @@ def definition_labels() -> list:
     doc = json.loads((ROOT / "editor" / "definitions" / "ILCE-1M2_fw4.00.json").read_text(encoding="utf-8"))
     out = {m.get("label") for m in doc.get("menu") or [] if isinstance(m, dict)}
     out |= {x for s in doc.get("settings") or [] if isinstance(s, dict) for x in s.get("row") or []}
+    out |= {x for s in doc.get("settings") or [] if isinstance(s, dict)
+            for ar in s.get("also_rows") or [] if isinstance(ar, dict) for x in ar.get("row") or []}
     return sorted(x for x in out if isinstance(x, str) and x.strip())
 
 
