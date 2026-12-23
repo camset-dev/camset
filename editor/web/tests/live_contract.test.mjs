@@ -1515,9 +1515,63 @@ test("headless binary serves web assets, enforces auth/CSRF, completes API contr
   }
 });
 
+function findHeadlessShellBinary() {
+  const exe = process.platform === "win32" ? "chrome-headless-shell.exe" : "chrome-headless-shell";
+  const pathDirs = (process.env.PATH || "").split(path.delimiter).filter(Boolean);
+  for (const dir of pathDirs) {
+    const full = path.join(dir, exe);
+    if (fs.existsSync(full)) return full;
+  }
+  const home = os.homedir();
+  const roots = [
+    process.env.XDG_CACHE_HOME && path.join(process.env.XDG_CACHE_HOME, "camset", "browsers", "chrome-headless-shell"),
+    path.join(home, ".cache", "camset", "browsers", "chrome-headless-shell"),
+    path.join(home, ".cache", "puppeteer", "chrome-headless-shell"),
+    path.join(home, "Library", "Caches", "ms-playwright"),
+    process.env.XDG_CACHE_HOME && path.join(process.env.XDG_CACHE_HOME, "ms-playwright"),
+  ];
+  if (process.platform === "win32" && process.env.LOCALAPPDATA) {
+    roots.push(
+      path.join(process.env.LOCALAPPDATA, "camset", "browsers", "chrome-headless-shell"),
+      path.join(process.env.LOCALAPPDATA, "ms-playwright"),
+    );
+  }
+  const found = [];
+  const walk = (dir, depth) => {
+    if (depth > 4) return;
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const ent of entries) {
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) {
+        walk(full, depth + 1);
+      } else if (ent.isFile() && ent.name === exe) {
+        try {
+          if (process.platform !== "win32") fs.accessSync(full, fs.constants.X_OK);
+          const stat = fs.statSync(full);
+          found.push({ path: full, mtimeMs: stat.mtimeMs });
+        } catch {}
+      }
+    }
+  };
+  for (const root of new Set(roots.filter(Boolean))) {
+    walk(root, 0);
+  }
+  found.sort((a, b) => (b.mtimeMs - a.mtimeMs) || b.path.localeCompare(a.path));
+  return found[0]?.path || null;
+}
+
 function findChromeBinary() {
+  if (process.env.CHROME_BIN && fs.existsSync(process.env.CHROME_BIN)) {
+    return process.env.CHROME_BIN;
+  }
+  const headlessShell = findHeadlessShellBinary();
+  if (headlessShell) return headlessShell;
   const candidates = [
-    process.env.CHROME_BIN,
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     "/Applications/Chromium.app/Contents/MacOS/Chromium",
     "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
@@ -1784,10 +1838,11 @@ const CdpWebSocket =
 
 async function launchHeadlessChrome(chromeBin) {
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "camset-chrome-cdp-"));
+  const isHeadlessShell = /^chrome-headless-shell(?:\.exe)?$/i.test(path.basename(chromeBin));
   const proc = spawn(
     chromeBin,
     [
-      "--headless=new",
+      isHeadlessShell ? "--headless" : "--headless=new",
       "--disable-gpu",
       "--no-first-run",
       "--no-default-browser-check",

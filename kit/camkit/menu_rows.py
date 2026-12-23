@@ -231,7 +231,7 @@ def sub_choices(own, among) -> list:
         if not same_row(s, own) or s["key"] == own["key"] or on_page(s) or opt is None or nests_option(own, opt) or opt not in labels:
             continue
         out.append((labels.index(opt), s, opt))
-    out.sort(key=lambda x: (x[0], x[1].get("order", 0), x[1].get("name") or ""))
+    out.sort(key=lambda x: (x[0], x[1].get("order", 0)))
     seen, kept = [], []
     for _, s, opt in out:
         if not any(links_with(o, s) for o in seen):
@@ -290,35 +290,64 @@ def _screens(rows: list, placed_rows: list) -> tuple:
 
 
 def _nest(rows: list, firsts: list, placed_rows: list, mode, strip, screens: tuple, lines: list, own_by_row=None) -> None:
-    def node_at(s, k, n):
-        return tuple(s["row_at"][k:k + n]), tuple(s["row"][k:k + n])
-    here, deeper = collections.defaultdict(set), set()
-    # the words each of the camera's rows is drawn with (row_icons): those every setting on or under it agrees on, none
-    # where one has other words or none
-    words, unset = {}, object()
-    stripped = {}
-    for i in placed_rows:
-        s = rows[i][0]
-        k = strip(s)
-        stripped[i] = k
-        row_len = len(s["row"]) - k
-        here[node_at(s, k, row_len)].add(row_of(s) if on_page(s) else s["key"])
-        for n in range(1, row_len):
-            deeper.add(node_at(s, k, n))
-        for n in range(1, row_len + 1):
-            nd = node_at(s, k, n)
-            for linked in rows[i]:
-                w = row_words(linked, k + n - 1)
-                prev = words.get(nd, unset)
-                words[nd] = w if prev is unset or prev == w else None
-    opened, row_here = [], None
     masters, members = screens
-    for i in sorted(placed_rows, key=lambda i: _key(rows, firsts, i, own_by_row)):
+    placements = []
+    for i in placed_rows:
         if i in members:
             continue                    # a screen's record: its ("screen", ...) line stands for it
         s = rows[i][0]
-        k = stripped[i]
-        path = list(zip(s["row_at"][k:], s["row"][k:], strict=True))
+        k = strip(s)
+        placements.append((i, s.get("row") or [], s.get("row_at") or [], s.get("row_icons") or [], k, False))
+        if i not in masters:
+            for ar in s.get("also_rows") or ():
+                arow = ar.get("row") or []
+                arat = ar.get("row_at") or []
+                if len(arow) == len(arat) and len(arow) > k:
+                    placements.append((i, arow, arat, ar.get("row_icons") or [], k, True))
+
+    def node_at(row, ra, k, n):
+        return tuple(ra[k:k + n]), tuple(row[k:k + n])
+    here, deeper = collections.defaultdict(set), set()
+    words, unset = {}, object()
+    for i, row, ra, ics, k, is_also in placements:
+        s = rows[i][0]
+        row_len = len(row) - k
+        here[node_at(row, ra, k, row_len)].add(row_of(s) if on_page(s) else s["key"])
+        for n in range(1, row_len):
+            deeper.add(node_at(row, ra, k, n))
+        for n in range(1, row_len + 1):
+            nd = node_at(row, ra, k, n)
+            if is_also:
+                idx = k + n - 1
+                raw = ics[idx] if idx < len(ics) else None
+                w = raw.strip() if isinstance(raw, str) and raw.strip() else None
+                prev = words.get(nd, unset)
+                words[nd] = w if prev is unset or prev == w else None
+            else:
+                for linked in rows[i]:
+                    w = row_words(linked, k + n - 1)
+                    prev = words.get(nd, unset)
+                    words[nd] = w if prev is unset or prev == w else None
+
+    def pkey(p):
+        i, row, ra, _, k, is_also = p
+        s = rows[i][0]
+        own_here = bool(row and norm(drawn(s.get("name") or "")) == norm(drawn(row[-1]))) if is_also else is_own(s)
+        out_k = list(ra[k:])
+        if own_here:
+            out_k += [-3, 0]
+        elif s.get("under_option") is not None:
+            o = _owner_indexed(own_by_row, s) if own_by_row is not None else owner(firsts, s)
+            labels = [lab for _, lab in (o or {}).get("values") or []]
+            out_k += [-2, labels.index(s["under_option"]) if s["under_option"] in labels else 2 ** 63 - 1]
+        else:
+            out_k += [-1, 0]
+        return out_k + [i]
+
+    opened, row_here = [], None
+    for i, row, ra, _, k, is_also in sorted(placements, key=pkey):
+        s = rows[i][0]
+        path = list(zip(ra[k:], row[k:], strict=True))
         common = 0
         while common < min(len(opened), len(path)) and opened[common] == path[common]:
             common += 1
@@ -327,16 +356,17 @@ def _nest(rows: list, firsts: list, placed_rows: list, mode, strip, screens: tup
             lines.append(("row", i, len(path) - 1 if row_here == path else len(path)))
             continue
         row_here = None
+        own_here = bool(row and norm(drawn(s.get("name") or "")) == norm(drawn(row[-1]))) if is_also else is_own(s)
         for level in range(common, len(path)):
-            mine = node_at(s, k, level + 1)
+            mine = node_at(row, ra, k, level + 1)
             label = with_words(path[level][1], words.get(mine))
             labels = ([mode] if mode else []) + [p[1] for p in path[:level + 1]]
             opened.append(path[level])
             if level + 1 < len(path):
                 lines.append(("heading", label, level, labels))
-            elif i in masters:
+            elif not is_also and i in masters:
                 lines.append(("screen", i, level))
-            elif is_own(s) or ((s.get("under_option") is None or on_page(s)) and len(here.get(mine, ())) == 1 and mine not in deeper):
+            elif own_here or ((s.get("under_option") is None or on_page(s)) and len(here.get(mine, ())) == 1 and mine not in deeper):
                 lines.append(("row", i, level))          # its own setting, or one alone on it with no rows under it
                 if on_page(s):
                     row_here = list(path)
@@ -556,10 +586,15 @@ def _with_no_record(rows, placed_rows, menu, lines):
     placed_slots = collections.defaultdict(set)
     for i in placed_rows:
         s = rows[i][0]
-        lbl = norm(drawn(s["row"][0]))
-        ra = s.get("row_at") or []
-        ic = (s.get("row_icons") or [None])[0]
-        placed_slots[lbl].add((ra[0] if ra else None, ic, s.get("row_mode")))
+        for prow, prat, pics in [(s["row"], s.get("row_at") or [], s.get("row_icons") or [])] + [
+            (ar["row"], ar["row_at"], ar.get("row_icons") or []) for ar in s.get("also_rows") or ()
+            if len(ar.get("row") or ()) == len(ar.get("row_at") or ())
+        ]:
+            if not prow:
+                continue
+            lbl = norm(drawn(prow[0]))
+            ic = pics[0] if pics else None
+            placed_slots[lbl].add((prat[0] if prat else None, ic, s.get("row_mode")))
     hidden_claims = {lbl: max(0, len(slots) - block_counts[lbl]) for lbl, slots in placed_slots.items()}
     want_keys = [norm(drawn(m["label"])) for m in walk]
     used = [False] * len(blocks)
@@ -586,13 +621,14 @@ def _with_no_record(rows, placed_rows, menu, lines):
         claimed_slots = collections.defaultdict(set)
         for i in placed_rows:
             s = rows[i][0]
-            r = s.get("row") or ()
-            ra = s.get("row_at") or ()
-            ics = s.get("row_icons") or ()
-            for k in range(1, len(r) + 1):
-                p = tuple(norm(drawn(x)) for x in r[:k])
-                ic = ics[k - 1] if k - 1 < len(ics) else None
-                claimed_slots[p].add((tuple(ra[:min(k, len(ra))]), ic, s.get("row_mode")))
+            for r, ra, ics in [(s.get("row") or (), s.get("row_at") or (), s.get("row_icons") or ())] + [
+                (ar["row"], ar["row_at"], ar.get("row_icons") or ()) for ar in s.get("also_rows") or ()
+                if len(ar.get("row") or ()) == len(ar.get("row_at") or ())
+            ]:
+                for k in range(1, len(r) + 1):
+                    p = tuple(norm(drawn(x)) for x in r[:k])
+                    ic = ics[k - 1] if k - 1 < len(ics) else None
+                    claimed_slots[p].add((tuple(ra[:min(k, len(ra))]), ic, s.get("row_mode")))
         claimed_counts = {p: len(st) for p, st in claimed_slots.items()}
         sub_by_parent = collections.defaultdict(list)
         for m in sorted(sub_menu, key=lambda m: m["order"]):
@@ -669,9 +705,15 @@ def _heading_fold_id(lines: list, rows: list, at: int):
             if n <= 0:
                 return fold_id(labels, [])
             want = labels[lead:]
-            row = s.get("row") or []
-            start = next((k for k in range(len(row) - n + 1) if row[k:k + n] == want), 0)
-            return fold_id(labels, s["row_at"][start:start + n])
+            cands = [(s.get("row") or [], s.get("row_at") or [])] + [
+                (ar["row"], ar["row_at"]) for ar in s.get("also_rows") or ()
+                if len(ar.get("row") or ()) == len(ar.get("row_at") or ())
+            ]
+            for row, ra in cands:
+                start = next((k for k in range(len(row) - n + 1) if row[k:k + n] == want), None)
+                if start is not None:
+                    return fold_id(labels, ra[start:start + n])
+            return fold_id(labels, [])
     return None
 
 

@@ -525,6 +525,7 @@ $("only").addEventListener("change", () => {
   drawSide();
   maybeDraw();
 });
+if ($("show-hidden")) $("show-hidden").addEventListener("change", () => act("show_hidden", { on: $("show-hidden").checked }));
 
 // the Compare bar
 onFile("f-open-a", (f) => replaceAct("open", {}, f, "Open a settings file", opening(`${f.name} as file A`), "Open anyway"));
@@ -555,6 +556,7 @@ for (const [id, filterMode] of [["cmp-f-all", "all"], ["cmp-f-diff", "diff"], ["
   }
 }
 $("cmp-raw").addEventListener("change", () => { cmp.raw = $("cmp-raw").checked; maybeDraw(); });
+if ($("cmp-hidden")) $("cmp-hidden").addEventListener("change", () => act("show_hidden", { on: $("cmp-hidden").checked }));
 $("cmp-records").addEventListener("change", () => { cmp.records = $("cmp-records").checked; render(); });
 $("cmp-map").addEventListener("pointerdown", (e) => { e.preventDefault(); $("cmp-map").setPointerCapture(e.pointerId); cmpMapAt(e); });
 $("cmp-map").addEventListener("pointermove", (e) => { if ($("cmp-map").hasPointerCapture(e.pointerId)) cmpMapAt(e); });

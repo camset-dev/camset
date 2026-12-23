@@ -52,6 +52,15 @@ pub(crate) fn busy_spinner(ui: &mut egui::Ui) -> egui::Response {
     busy_spinner_sized(ui, size, None)
 }
 
+/// Restore full popup width and justified row hit-boxes inside `egui::ComboBox::show_ui`
+/// (egui 0.31's internal `ScrollArea::vertical()` shrinks horizontally to text width otherwise,
+/// breaking mouse-wheel scrolling and clicks on the right side of the dropdown popup).
+pub(crate) fn full_width_combo_menu<R>(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let w = ui.available_width();
+    ui.set_min_width(w);
+    ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), add_contents).inner
+}
+
 /// Row height for an `egui_extras::TableBuilder` row holding framed interactive controls
 /// (`ComboBox`, `Button`, `DragValue`, `TextEdit`), leaving room for hover expansion and strokes
 /// so `.clip(true)` cells and outside edit rings never clip or overlap adjacent rows.

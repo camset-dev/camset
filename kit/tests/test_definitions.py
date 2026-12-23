@@ -1309,9 +1309,11 @@ def test_the_expert_settings_are_the_78_the_editor_once_picked():
     # - 5 promoted out of "Unknown (...)" (0x04e2, set:0x00cb, 0x0392, 0x1126, 0x13d1), 2026-11-30
     # + 17 internal/remembered companion state records and duplicate shooting-family flags hidden from main view, 2026-12-14
     # + 22 playback-filter never-set flags, unplaced AF Area Reg. box sizes, composite network block, and live DISP/lock state records, 2026-12-23
-    assert len([s for s in DOC["settings"] if S.expert(s, hand=hand)]) == 78 + 27 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 26 + 26 + 6 - 1 + 7 + 27 - 5 + 17 + 22
-    assert len([s for s in DOC["settings"] if S.expert(s, mirror=mirror, hand=hand)]) == 78 + 3 + 60 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 2 + 26 + 6 - 1 + 7 + 27 - 5 + 17 + 22   # + the live copy
-    assert len(flagged) == 78 + 3 + 60 + 42 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 2 + 26 + 6 - 1 + 7 + 27 - 5 + 17 + 22
+    # + 1 Drive Mode (menu choice) internal companion mirror (global:0x13d4), 2026-12-23
+    # - 3 Spot Metering Size main + stills/movie copies (global:0x04d4, 0x0e0a, 0x0e0c) renamed out of "(remembered)" and shown under Metering Mode > Spot, 2026-12-23
+    assert len([s for s in DOC["settings"] if S.expert(s, hand=hand)]) == 78 + 27 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 26 + 26 + 6 - 1 + 7 + 27 - 5 + 17 + 22 + 1 - 3
+    assert len([s for s in DOC["settings"] if S.expert(s, mirror=mirror, hand=hand)]) == 78 + 3 + 60 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 2 + 26 + 6 - 1 + 7 + 27 - 5 + 17 + 22 + 1 - 3   # + the live copy
+    assert len(flagged) == 78 + 3 + 60 + 42 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 2 + 26 + 6 - 1 + 7 + 27 - 5 + 17 + 22 + 1 - 3
     assert not ({"global:0x12c4", "global:0x12c5", "global:0x12c6", "global:0x12c7"} & set(flagged))
     assert {s["key"] for s in DOC["settings"] if s["name"].endswith("copy)")} <= set(flagged)
     assert {"set:0x0180@260", "set:0x0180@262", "set:0x0180@272", "set:0x0180@274"} <= set(flagged)

@@ -385,17 +385,19 @@ impl App {
                     let r = egui::ComboBox::from_id_salt("other_sets")
                         .selected_text(if others.contains(&self.target) { self.schema.camera.target_name(self.target) } else { "Other memories".into() })
                         .show_ui(ui, |ui| {
-                            for (idx, g) in other_groups.iter().enumerate() {
-                                if idx > 0 {
-                                    ui.separator();
+                            full_width_combo_menu(ui, |ui| {
+                                for (idx, g) in other_groups.iter().enumerate() {
+                                    if idx > 0 {
+                                        ui.separator();
+                                    }
+                                    if let Some(mode) = &g.mode {
+                                        ui.label(RichText::new(mode).small().strong().color(tone::weak(ui.visuals())));
+                                    }
+                                    for (s, lbl, tip) in &g.items {
+                                        ui.selectable_value(&mut self.target, *s, lbl).on_hover_text(tip);
+                                    }
                                 }
-                                if let Some(mode) = &g.mode {
-                                    ui.label(RichText::new(mode).small().strong().color(tone::weak(ui.visuals())));
-                                }
-                                for (s, lbl, tip) in &g.items {
-                                    ui.selectable_value(&mut self.target, *s, lbl).on_hover_text(tip);
-                                }
-                            }
+                            });
                         });
                     named(r.response, "Other memories to edit").on_hover_text(combo_tip);
                 }
@@ -413,8 +415,15 @@ impl App {
                     }
                 }
                 ui.checkbox(&mut self.only_changed, "Only edited");
+                let mut show_hidden = self.expert_hidden_settings();
+                if ui.checkbox(&mut show_hidden, "Show hidden")
+                    .on_hover_text("Show off-menu and internal camera records hidden from the normal camera menu")
+                    .changed()
+                {
+                    self.set_show_hidden_settings(show_hidden);
+                }
 
-                let badge_min_w = 435.0
+                let badge_min_w = 530.0
                     + if self.doc.as_ref().is_some_and(|d| self.offers_edit_draft(d) || self.offers_edit_anyway(d)) { 115.0 } else { 0.0 }
                     + if self.expert_tech_details() { 95.0 } else { 0.0 };
                 if ui.available_width() >= badge_min_w {
@@ -482,6 +491,13 @@ impl App {
                 if ui.checkbox(&mut self.show_raw, "Show raw values").changed() {
                     self.prefs.show_raw = self.show_raw;
                     self.prefs.save();
+                }
+                let mut show_hidden = self.expert_hidden_settings();
+                if ui.checkbox(&mut show_hidden, "Show hidden")
+                    .on_hover_text("Show off-menu and internal camera records hidden from the normal camera menu")
+                    .changed()
+                {
+                    self.set_show_hidden_settings(show_hidden);
                 }
                 if self.expert_record_pages() {
                     ui.checkbox(&mut self.cmp_mem.compare_records, "Record map")
@@ -652,6 +668,20 @@ impl App {
                 self.prefs.show_raw = !self.prefs.show_raw;
                 self.show_raw = self.prefs.show_raw;
                 self.prefs.save();
+                ui.close_menu();
+            }
+            if ui.selectable_label(self.expert_hidden_settings(), "Show hidden settings")
+                .on_hover_text("Show off-menu and internal camera records hidden from the normal camera menu")
+                .clicked()
+            {
+                self.set_show_hidden_settings(!self.expert_hidden_settings());
+                ui.close_menu();
+            }
+            if ui.selectable_label(self.expert_unlock_edits(), "Unlock unproved edits")
+                .on_hover_text("Allow editing settings not yet proved on a camera (Save and Write to camera still flag unchecked values)")
+                .clicked()
+            {
+                self.set_unlock_unproved_edits(!self.expert_unlock_edits());
                 ui.close_menu();
             }
             if ui.selectable_label(self.prefs.expert, "Expert mode")

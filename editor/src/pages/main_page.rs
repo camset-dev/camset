@@ -291,17 +291,27 @@ impl App {
         if !self.show_samples || self.on_welcome() { return; }
         let mut shown = true;
         let mut pick: Option<(String, String)> = None;
-        egui::Window::new("Sample cameras").open(&mut shown).resizable(true).default_width(520.0).show(ctx, |ui| {
+        let resp = Self::prepare_window(
+            &self.prefs,
+            ctx,
+            "samples",
+            egui::Id::new("Sample cameras"),
+            egui::Window::new("Sample cameras").open(&mut shown),
+            [540.0, 460.0],
+            [400.0, 280.0],
+        )
+        .show(ctx, |ui| {
             ui.add(egui::Label::new(
                 RichText::new("Open a bundled scrubbed camera file to explore the editor without connecting a camera. Never load a sample file onto a real camera.")
                     .small()
                     .color(tone::weak(ui.visuals())),
             ).wrap());
             ui.add_space(8.0);
-            egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 self.draw_sample_tiers_ui(ui, "samples", &mut pick);
             });
         });
+        self.record_sub_window_rect("samples", resp.as_ref());
         if !shown { self.show_samples = false; }
         if let Some((m, fw)) = pick {
             self.show_samples = false;
@@ -435,22 +445,29 @@ impl App {
                             });
                             ui.data_mut(|d| d.insert_temp(id.with("num"), v));
                         } else {
-                            for (v, label) in self.offered_values(&s, target) {
-                                let grey = self.option_grey(&s, v, target, self.menu_shown().as_deref());
-                                let shown = if grey.is_some() { format!("{label} (greyed)") } else { label };
-                                let text = if grey.is_some() && cur != Some(v) {
-                                    RichText::new(shown).color(tone::weak(ui.visuals()))
-                                } else {
-                                    RichText::new(shown)
-                                };
-                                let mut resp = ui.selectable_label(cur == Some(v), text);
-                                if let Some((why, _)) = grey {
-                                    resp = resp.on_hover_text(why);
-                                }
-                                if resp.clicked() && cur != Some(v) {
-                                    set_to = Some(v);
-                                }
-                            }
+                            egui::ScrollArea::vertical()
+                                .id_salt(("tile_pop_scroll", caption))
+                                .max_height(ui.spacing().combo_height)
+                                .auto_shrink([false, true])
+                                .show(ui, |ui| {
+                                    ui.set_min_width(ui.available_width());
+                                    for (v, label) in self.offered_values(&s, target) {
+                                        let grey = self.option_grey(&s, v, target, self.menu_shown().as_deref());
+                                        let shown = if grey.is_some() { format!("{label} (greyed)") } else { label };
+                                        let text = if grey.is_some() && cur != Some(v) {
+                                            RichText::new(shown).color(tone::weak(ui.visuals()))
+                                        } else {
+                                            RichText::new(shown)
+                                        };
+                                        let mut resp = ui.selectable_label(cur == Some(v), text);
+                                        if let Some((why, _)) = grey {
+                                            resp = resp.on_hover_text(why);
+                                        }
+                                        if resp.clicked() && cur != Some(v) {
+                                            set_to = Some(v);
+                                        }
+                                    }
+                                });
                         }
                     });
                     if let Some(v) = set_to { actions.push(Action::Set(target, s.slot(), v)); }

@@ -170,6 +170,94 @@ pub(crate) struct StarRatingBlock {
     pub(crate) extra_lines: Vec<usize>,
 }
 
+pub(crate) struct CopyFormBlock {
+    pub(crate) target_group: Option<usize>,
+    pub(crate) media_type: Option<usize>,
+    pub(crate) star_items: Vec<StarRatingItem>,
+    pub(crate) target_movie: Option<usize>,
+    pub(crate) target_protect: Option<usize>,
+    pub(crate) extra_rows: Vec<usize>,
+}
+
+impl CopyFormBlock {
+    pub(crate) fn contains_row(&self, row_idx: usize) -> bool {
+        self.target_group == Some(row_idx)
+            || self.media_type == Some(row_idx)
+            || self.target_movie == Some(row_idx)
+            || self.target_protect == Some(row_idx)
+            || self.star_items.iter().any(|it| it.row_idx == row_idx)
+            || self.extra_rows.contains(&row_idx)
+    }
+
+    pub(crate) fn visible_rows(&self) -> Vec<usize> {
+        let mut out = Vec::new();
+        for ri in [self.target_group, self.media_type].into_iter().flatten() {
+            out.push(ri);
+        }
+        for it in &self.star_items {
+            out.push(it.row_idx);
+        }
+        for ri in [self.target_movie, self.target_protect].into_iter().flatten() {
+            out.push(ri);
+        }
+        out.extend(&self.extra_rows);
+        out
+    }
+}
+
+pub(crate) fn copy_form_block(
+    lines: &[Line],
+    rows: &[Vec<Setting>],
+    start_li: usize,
+) -> Option<(usize, CopyFormBlock)> {
+    let Line::Heading { label, .. } = lines.get(start_li)? else {
+        return None;
+    };
+    if label != "Copy" {
+        return None;
+    }
+    let end_li = heading_span(lines, start_li)?;
+    let mut target_group = None;
+    let mut media_type = None;
+    let mut target_movie = None;
+    let mut target_protect = None;
+    let mut star_items = Vec::new();
+    let mut extra_rows = Vec::new();
+    for l in &lines[start_li + 1..end_li] {
+        let Line::Row { index, .. } = l else { continue };
+        let s = &rows[*index][0];
+        let low = s.name.to_ascii_lowercase();
+        if let (Some(tag), Some((on_val, off_val))) = (rating_star_tag(s), checkbox_pair(s)) {
+            star_items.push(StarRatingItem { row_idx: *index, tag, on_val, off_val });
+        } else if low.contains("target group") {
+            target_group = Some(*index);
+        } else if low.contains("still images/movies") {
+            media_type = Some(*index);
+        } else if low.contains("target movie") {
+            target_movie = Some(*index);
+        } else if low.contains("protect") {
+            target_protect = Some(*index);
+        } else {
+            extra_rows.push(*index);
+        }
+    }
+    let selectors = [target_group, media_type, target_movie, target_protect].into_iter().flatten().count();
+    if selectors == 0 || star_items.is_empty() {
+        return None;
+    }
+    Some((
+        end_li,
+        CopyFormBlock {
+            target_group,
+            media_type,
+            star_items,
+            target_movie,
+            target_protect,
+            extra_rows,
+        },
+    ))
+}
+
 pub(crate) fn star_rating_block(lines: &[Line], rows: &[Vec<Setting>], start_li: usize) -> Option<(usize, StarRatingBlock)> {
     let Line::Heading { label, .. } = lines.get(start_li)? else {
         return None;
@@ -848,10 +936,12 @@ impl App {
                         egui::ComboBox::from_id_salt((id_tag.0, id_tag.1, &s.key, self.target))
                             .selected_text(rt)
                             .show_ui(ui, |ui| {
-                                for &(val, ref ol) in &offered {
-                                    let opt_t = if self.show_raw { format!("{ol}  [{val}]") } else { ol.clone() };
-                                    ui.selectable_value(&mut next, Some(val), opt_t);
-                                }
+                                full_width_combo_menu(ui, |ui| {
+                                    for &(val, ref ol) in &offered {
+                                        let opt_t = if self.show_raw { format!("{ol}  [{val}]") } else { ol.clone() };
+                                        ui.selectable_value(&mut next, Some(val), opt_t);
+                                    }
+                                });
                             });
                     });
                 });
@@ -1187,6 +1277,91 @@ impl App {
                                     }
                                     self.draw_compact_row_control(ui, ("pfc_ext", ri), ri, false, ctx);
                                 });
+                            }
+                        });
+                }
+            });
+        ui.add_space(4.0);
+    }
+
+    pub(crate) fn menu_copy_form_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        heading: HeadingSpec<'_>,
+        block: &CopyFormBlock,
+        ctx: &mut MenuPanelCtx<'_>,
+    ) {
+        let HeadingSpec { depth, path, at, .. } = heading;
+        let summary = block.target_group.map(|ri| {
+            let s = &ctx.active_rows[ri][0];
+            let v = self.doc.as_ref().and_then(|d| d.value(self.target, s.slot()));
+            Self::describe(s, v)
+        });
+        let sum_ref = summary.as_deref().map(|t| (t, false));
+        if !self.menu_collapsible_heading_with_summary_ui(ui, heading, sum_ref, ctx) {
+            return;
+        }
+        let (tab, gname, active_rows) = (ctx.tab, ctx.gname, ctx.active_rows);
+        let fold_id = menu_rows::fold_id(path, at);
+        let indent = INDENT * (depth + 1) as f32;
+        let draw_sel_row = |app: &mut Self, ui: &mut egui::Ui, salt: usize, lbl: &str, ri: usize, ctx: &mut MenuPanelCtx<'_>| {
+            let s = &active_rows[ri][0];
+            let edited = active_rows[ri].iter().any(|l| app.changed(l));
+            let mut rt = RichText::new(if edited { format!("{EDIT_MARK} {lbl}") } else { lbl.to_string() });
+            if edited {
+                rt = rt.color(tone::edit(ui.visuals())).strong();
+            }
+            ui.scope(|ui| {
+                ui.set_min_width(136.0);
+                if ui.selectable_label(ctx.current == Some(ri), rt).on_hover_text(&s.name).clicked() {
+                    *ctx.pick_item = Some((s.name.clone(), s.key.clone()));
+                    app.focus = Focus::Items;
+                }
+            });
+            app.draw_compact_row_control(ui, ("copy_val", salt), ri, false, ctx);
+            ui.end_row();
+        };
+        egui::Frame::new()
+            .outer_margin(egui::Margin { left: indent.round().clamp(0.0, 127.0) as i8, right: 0, top: 2, bottom: 4 })
+            .show(ui, |ui| {
+                if block.target_group.is_some() || block.media_type.is_some() {
+                    egui::Grid::new(("menu_copy_grid_top", tab, gname, &fold_id, self.target))
+                        .num_columns(2)
+                        .striped(true)
+                        .spacing([18.0, 4.0])
+                        .show(ui, |ui| {
+                            if let Some(ri) = block.target_group {
+                                draw_sel_row(self, ui, 0, "Target Group", ri, ctx);
+                            }
+                            if let Some(ri) = block.media_type {
+                                draw_sel_row(self, ui, 1, "Still Images/Movies", ri, ctx);
+                            }
+                        });
+                }
+                if !block.star_items.is_empty() {
+                    ui.add_space(2.0);
+                    ui.label(RichText::new("Target Img (Rating)"));
+                    self.draw_star_bar_inline(ui, &block.star_items, false, ctx);
+                    ui.add_space(2.0);
+                }
+                if block.target_movie.is_some() || block.target_protect.is_some() || !block.extra_rows.is_empty() {
+                    egui::Grid::new(("menu_copy_grid_bot", tab, gname, &fold_id, self.target))
+                        .num_columns(2)
+                        .striped(true)
+                        .spacing([18.0, 4.0])
+                        .show(ui, |ui| {
+                            if let Some(ri) = block.target_movie {
+                                let s = &active_rows[ri][0];
+                                let clean = s.name.strip_prefix("Copy:").map(str::trim).unwrap_or(&s.name);
+                                draw_sel_row(self, ui, 2, clean, ri, ctx);
+                            }
+                            if let Some(ri) = block.target_protect {
+                                draw_sel_row(self, ui, 3, "Target Img (Protect)", ri, ctx);
+                            }
+                            for (ei, &ri) in block.extra_rows.iter().enumerate() {
+                                let s = &active_rows[ri][0];
+                                let clean = s.name.strip_prefix("Copy:").map(str::trim).unwrap_or(&s.name);
+                                draw_sel_row(self, ui, 10 + ei, clean, ri, ctx);
                             }
                         });
                 }

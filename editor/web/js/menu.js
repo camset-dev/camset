@@ -225,7 +225,8 @@ function drawSubOption(j) {
     j.places ? layoutSwitch(j.flat) : null);
   const body = el("div", { class: "grid" }, ...groupRows({ name: j.group, rows: j.rows, layout: j.layout }, `sub:${j.tab}:${j.group}:${j.option}`));
   foldRows(body);
-  return [head, body];
+  const ppBar = (typeof renderPpActionsBar === "function" && j.pp_actions) ? renderPpActionsBar(j.pp_actions, () => maybeDraw()) : null;
+  return ppBar ? [head, body, ppBar] : [head, body];
 }
 
 /** Drilled-in comparison table (`family_table`) opened from its hosting camera group. */
@@ -400,6 +401,12 @@ function noRecordDetailNodes(label) {
     out.push(el("div", { class: "weak" }, "Live exposure high-resolution shutter speed adjusted directly on the camera when Var. Shutter is On. Like live dial shutter speed, Var. Shutter Set. is not saved in CAMSET*.DAT (only the Var. Shutter On/Off switch above and any Camera Set. Memory shutter snapshots are saved)."));
   } else if (low === "zoom") {
     out.push(el("div", { class: "weak" }, "Live zoom lens drive control. Set Zoom Range (Optical / Clear Image Zoom / Digital) in the sub-row below."));
+  } else if (low === "forced file number reset") {
+    out.push(el("div", { class: "weak" }, "One-shot camera action that creates a new folder on the active memory card and resets still-image file numbering to 0001 for the next shot—even while File Number is set to Series. Executed directly on the camera body (not stored in CAMSET*.DAT)."));
+  } else if (low === "series counter reset") {
+    out.push(el("div", { class: "weak" }, "One-shot camera action that resets the movie clip counter back to 0001 on the active memory card (not stored in CAMSET*.DAT)."));
+  } else if (low === "create new folder" || low === "select rec folder") {
+    out.push(el("div", { class: "weak" }, "Card-specific folder action executed directly on the active memory card in the camera body (not stored in CAMSET*.DAT)."));
   } else {
     out.push(el("div", { class: "weak" }, "The camera's menu has this row, but CAMSET*.DAT does not store a setting record for it."));
   }
@@ -502,7 +509,7 @@ function screenBlock(l, g, where, byKey, cleanMode = true) {
   if (!isOpen) return out;
   if (hasOrients) {
     out.push(el("div", { class: "af-orient-inline", "data-depth": String(d), style: { "--depth": String(d) } },
-      drawOrientationTable(master.orientations, master.switch_vh_note, (k) => byKey.get(k), true)));
+      drawOrientationTable(master.orientations, master.switch_vh_note, (k) => byKey.get(k), true, master.switch_vh_switches_area !== false)));
   }
   if (panes.length) {
     let label = xp.screenRail.get(id);

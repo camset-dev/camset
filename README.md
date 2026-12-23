@@ -76,7 +76,7 @@ Recovery steps if needed: [If the camera restarts over and over](docs/editor/bac
 
 ## Map your camera
 
-To add support for another Sony camera with an AI terminal agent (Claude Code, Codex, or Gemini CLI), you need a Sony SDK-supported camera, Sony's Camera Remote SDK zip, a macOS/Linux/Windows 11 PC with USB-C, and a vision-language model ([what you need](docs/QUICKSTART.md#what-you-need), [choosing a reader](docs/QUICKSTART.md#choosing-a-reader)).
+To add support for another Sony camera with an AI coding agent, you need a Sony SDK-supported camera, Sony's Camera Remote SDK zip, a macOS/Linux/Windows 11 PC with USB-C, and a vision-language model ([what you need](docs/QUICKSTART.md#what-you-need), [choosing a reader](docs/QUICKSTART.md#choosing-a-reader)).
 
 Clone the repository, start your agent, and ask it to `"read AGENTS.md and map my camera"`. Before unattended mapping batches, run `kit/tools/preflight.py` (verifies charging/external power, confirms `Auto Power OFF Temp.`, checks thermal status, and asks about headphones for audio rows) and launch `kit/tools/unattended.py` (which uses statistical reduced proving by default via `--profile reduced`, with `--profile full` optional). At the end, load your `editor/definitions/<model>_fw<fw>.json` immediately via **Settings > Camera support & web page > Add definition…**, and submit a PR ([CONTRIBUTING](CONTRIBUTING.md)). Local runs also generate a [proof viewer](docs/QUICKSTART.md#the-proof-viewer) (`kit/tools/proof_viewer.py --open`) showing each value beside its camera screenshots:
 

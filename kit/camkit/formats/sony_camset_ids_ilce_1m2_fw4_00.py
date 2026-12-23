@@ -407,7 +407,7 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         interval_04ce = 1230
         interval_04d0 = 1232
         iso_auto_min_ss_automatic_speed = 1234
-        metering_spot_metering_size = 1236
+        spot_metering_size = 1236
         d_range_optimizer_04d6 = 1238
         soft_skin_effect_level = 1246
         spot_size_when_spot_was_last_left = 1248
@@ -620,8 +620,8 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         iso_auto_maximum_0e04 = 3588
         metering_mode_0e06 = 3590
         metering_mode_0e08 = 3592
-        metering_spot_metering_size_remembered_copy_2 = 3594
-        metering_spot_metering_size_remembered_copy = 3596
+        spot_metering_size_0e0a = 3594
+        spot_metering_size_0e0c = 3596
         white_balance_0e0e = 3598
         white_balance_0e10 = 3600
         picture_profile_0e12 = 3602

@@ -8,7 +8,7 @@ Enable **Expert mode** in **Settings > Editing & Compare** for mapping work, dia
 
 | Group | Options |
 | --- | --- |
-| **Layout & data** | **Separate shooting-mode copies** (show and edit each mode's copy independently) · **Show every memory set in Editing and Compare** · **Show internal, derived, and split settings** · **Show Unmapped records and Record map pages** · **Menu state when opening a file** (`Remember last state`, `Always expanded`, or `Always collapsed`, with per-camera overrides for previously connected bodies) |
+| **Layout & data** | **Separate shooting-mode copies** (show and edit each mode's copy independently) · **Show every memory set in Editing and Compare** · **Show settings not on the camera's menu (off-menu & internal records)** · **Show Unmapped records and Record map pages** · **Menu state when opening a file** (`Remember last state`, `Always expanded`, or `Always collapsed`, with per-camera overrides for previously connected bodies) |
 | **Mapping & diagnostics** | **Show mapping notes, record addresses, Open with…, and diagnostic logs** · **Show each setting's record number beside its name** · **Show whether each setting was proved on the camera** · **Skip camera connection popups (show live status in the bottom bar instead)** |
 | **Editing overrides** *(use with care)* | **Unlock view-only, unproved, and protected settings for editing** · **Offer values not checked on the camera yet** · **Allow changing the stored number of the settings without a name yet** · **Skip pre-write camera read and change check** (opens instant confirmation; no automatic backup) · **Skip post-write read-back verification after the camera restarts** |
 

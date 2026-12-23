@@ -83,7 +83,7 @@ def test_the_question_is_answered_only_at_a_terminal_by_the_word():
     assert "not 'blank'" in statements.ask("Q?", "blank", read=lambda p: "yes", tty=True, env={})
     assert "no terminal" in statements.ask("Q?", "blank", read=lambda p: said.append(p) or "blank", tty=False, env={})
     assert said == []                                       # a pipe is never read
-    why = statements.ask("Q?", "blank", read=lambda p: said.append(p) or "blank", tty=True, env={"CLAUDECODE": "1"})
+    why = statements.ask("Q?", "blank", read=lambda p: said.append(p) or "blank", tty=True, env={"AI_AGENT": "1"})
     assert "agent" in why and said == []                    # nor an agent's shell, a pseudo-terminal or not
 
 
@@ -1544,7 +1544,7 @@ def test_take_picture_stops_before_connecting_without_each_need(picture_seams, s
     with pytest.raises(SystemExit, match="blank-cards statement"):
         tp.main([])
     scope(BLANK)
-    monkeypatch.setattr(tp.statements, "agent_shell", lambda env=None: "CLAUDECODE")
+    monkeypatch.setattr(tp.statements, "agent_shell", lambda env=None: "AI_AGENT")
     with pytest.raises(SystemExit, match="only the camera's owner"):
         tp.main([])
     monkeypatch.setattr(tp.statements, "agent_shell", lambda env=None: "")

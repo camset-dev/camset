@@ -101,7 +101,7 @@ your owner, and the default is no.
    ([decision 15](decisions/0015-every-run-starts-from-a-known-file-and-ends-restoring-it.md)).
 6. **Stopping a run** ([decision 15](decisions/0015-every-run-starts-from-a-known-file-and-ends-restoring-it.md);
    recovering after a stop, section 10).
-7. **Start a long camera run in your agent's own background mode** (Claude Code's `run_in_background`, for one),
+7. **Start a long camera run in your agent's own background mode,**
    **never with a shell `&`.** Never pipe a camera run through `head`: SIGPIPE kills it mid-run.
 8. **A press happens only on a screen the reader recognises.**
    - Fail closed: an unknown screen gets MENU (cancel), never Enter.

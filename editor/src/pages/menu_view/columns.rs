@@ -157,6 +157,7 @@ impl App {
             let outer_clip = ui.clip_rect();
             let detail_focused = self.focus == Focus::Detail;
             let detail_id = egui::Id::new("detail");
+            let mut detail_card_pick: Option<(String, String)> = None;
             let (detail_def_w, detail_min_w, detail_max_w) = detail_panel_bounds(ui.available_width(), self.prefs.detail_width);
             let detail_resp = egui::SidePanel::right(detail_id)
                 .resizable(true)
@@ -169,6 +170,23 @@ impl App {
                         self.hybrid_detail_panel(ui, crate::pages::detail::DetailTarget { tab, group: gname, linked: &active_rows[cur], group_rows: Some(active_rows), editable }, &mut actions);
                     } else if let Some(row) = current.map(|i| &active_rows[i]) {
                         self.detail_panel(ui, tab, gname, row, editable, &mut actions);
+                    } else if let Some(rm) = rec_media_iq.as_ref().filter(|rm| self.item_key.as_deref() == Some(rm.key.as_str())) {
+                        let mut rm_linked: Vec<Setting> = self.settings_in(self.target, None).filter(|x| x.links_with(rm)).cloned().collect();
+                        if rm_linked.is_empty() {
+                            rm_linked.push(rm.clone());
+                        }
+                        self.detail_panel_with_context(
+                            ui,
+                            crate::pages::detail::DetailTarget {
+                                tab,
+                                group: gname,
+                                linked: &rm_linked,
+                                group_rows: Some(active_rows),
+                                editable,
+                            },
+                            &mut actions,
+                            Some(&mut detail_card_pick),
+                        );
                     } else {
                         self.detail_nav.detail_sub_kind.set(DetailSubKind::None);
                         Self::with_pane_focus(ui, detail_focused, |ui| {
@@ -184,8 +202,7 @@ impl App {
                                     _ => None,
                                 })
                             }) {
-                                ui.heading(label);
-                                ui.label("A row of the camera's menu that holds the settings under it. Enter or Space folds or shows them, Left folds them and Right shows them; Up and Down go on through the rows.");
+                                self.heading_detail_ui(ui, tab, gname, &label, rec_media_iq.as_ref(), &mut detail_card_pick);
                             }
                         });
                     }
@@ -236,14 +253,16 @@ impl App {
                         egui::ComboBox::from_id_salt(("sub_opt_pick", tab, gname, own_key.as_str()))
                             .selected_text(chosen_opt.as_str())
                             .show_ui(ui, |ui| {
-                                for dp in drill_opts {
-                                    let lbl = if dp.edited > 0 {
-                                        format!("{}  ({} edited)", dp.option, dp.edited)
-                                    } else {
-                                        dp.option.clone()
-                                    };
-                                    ui.selectable_value(&mut next_opt, dp.option.clone(), lbl);
-                                }
+                                full_width_combo_menu(ui, |ui| {
+                                    for dp in drill_opts {
+                                        let lbl = if dp.edited > 0 {
+                                            format!("{}  ({} edited)", dp.option, dp.edited)
+                                        } else {
+                                            dp.option.clone()
+                                        };
+                                        ui.selectable_value(&mut next_opt, dp.option.clone(), lbl);
+                                    }
+                                });
                             });
                         if &next_opt != chosen_opt {
                             next_sub = Some(Some(GroupSubView::OptionPage {
@@ -518,6 +537,7 @@ impl App {
                             let mut panel_ctx = MenuPanelCtx {
                                 tab, gname, active_rows, current, moved, editable, foreign,
                                 actions: &mut actions, fold: &mut fold, pick_item: &mut pick_item,
+                                pick_norec: &mut pick_norec,
                             };
                             let end_li = self.render_custom_entry_ui(ui, entry, &lines, &mut panel_ctx);
                             pos += 1;
@@ -544,7 +564,7 @@ impl App {
                                                     rows: &orient_rows,
                                                     focus_key,
                                                     editable,
-                                                    show_vh_note: row_label == "Focus Area",
+                                                    show_vh_note: matches!(row_label.as_str(), "Focus Area" | "AF Area Registration"),
                                                 },
                                                 &mut actions,
                                                 &mut pick_item,
@@ -892,11 +912,22 @@ impl App {
                         ui.ctx().data_mut(|d| d.insert_temp(col1_sync_id, synced_col1_w));
                         ui.ctx().request_repaint();
                     }
+                    if let Some((own_key, own_name, chosen_opt, _, _)) = &active_sub_opt {
+                        if !only_changed && chosen_opt.starts_with("PP") {
+                            if let Some(own) = self.find_owner_in(rows, own_key, own_name) {
+                                if own.row.as_slice() == ["Picture Profile"] {
+                                    ui.add_space(6.0);
+                                    ui.separator();
+                                    self.pp_copy_reset_ui(ui, rows, own, chosen_opt, editable, ("center_pp", own.key.as_str()), &mut actions);
+                                }
+                            }
+                        }
+                    }
                     // dead code clean: zero extra borrow issues!
                 });
             });
                 });
-            if let Some((name, key)) = pick_item {
+            if let Some((name, key)) = pick_item.or(detail_card_pick) {
                 self.select(None, self.group.clone(), Some((&name, &key)));
             }
             if let Some(norec) = pick_norec {
@@ -1307,6 +1338,7 @@ impl App {
         let editable = self.editable();
         let foreign = self.foreign_a().is_some();
         let detail_focused = self.focus == Focus::Detail;
+        let outer_clip = ui.clip_rect();
         let detail_id = egui::Id::new("detail");
         let (detail_def_w, detail_min_w, detail_max_w) = detail_panel_bounds(ui.available_width(), self.prefs.detail_width);
         let mut detail_pick: Option<(String, String, String, String)> = None;
@@ -1316,6 +1348,7 @@ impl App {
             .min_width(detail_min_w)
             .max_width(detail_max_w)
             .show_inside(ui, |ui| {
+                ui.set_clip_rect(ui.clip_rect().intersect(outer_clip));
                 if let Some(AllDisplayItem::Row { gi, ri, .. }) = selected_idx.and_then(|idx| display.get(idx)) {
                     let g = &groups[*gi];
                     let row = &g.rows[*ri];
@@ -1325,7 +1358,14 @@ impl App {
                         let mut card_pick = None;
                         self.detail_panel_with_context(ui, crate::pages::detail::DetailTarget { tab: &g.tab, group: &g.group, linked: row, group_rows: Some(&g.group_rows), editable }, &mut actions, Some(&mut card_pick));
                         if let Some((pname, pkey)) = card_pick {
-                            detail_pick = Some((g.tab.clone(), g.group.clone(), pname, pkey));
+                            let (ptab, pgrp) = self
+                                .schema
+                                .settings
+                                .iter()
+                                .find(|s| s.key == pkey)
+                                .map(|s| (s.tab.clone(), s.group.clone()))
+                                .unwrap_or_else(|| (g.tab.clone(), g.group.clone()));
+                            detail_pick = Some((ptab, pgrp, pname, pkey));
                         }
                     }
                 } else {
@@ -1372,6 +1412,7 @@ impl App {
         );
 
         egui::CentralPanel::default().show_inside(ui, |ui| {
+            ui.set_clip_rect(ui.clip_rect().intersect(outer_clip));
             Self::with_pane_focus(ui, items_focused, |ui| {
                 self.focus_items_on_click(ui);
                 self.edit_nav_bar_ui(ui, "", None);

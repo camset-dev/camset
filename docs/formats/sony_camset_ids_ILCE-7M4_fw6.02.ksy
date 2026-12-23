@@ -5051,7 +5051,7 @@ enums:
         draft setting(s) (not yet proved on the camera).'
     0x159b:
       id: recog_trgt_select_auto_array
-      doc: 'Recog Trgt Select: Human [Focus > Subject Recognition]. live settings; 7 draft setting(s) (not yet proved
+      doc: 'Recog Trgt Select: Auto [Focus > Subject Recognition]. live settings; 7 draft setting(s) (not yet proved
         on the camera).'
     0x15ab:
       id: step_zoom_mag_4_selecting

@@ -80,8 +80,10 @@ def expert_why(s: dict, slots: frozenset = frozenset(), mirror: dict = None, han
         return "an internal Preset Focus/Zoom status or slot flag"
     if name == "Recall Custom hold: Exposure step":
         return "an internal exposure-step companion record"
-    if "(remembered)" in lower_name:
+    if "(remembered)" in lower_name and not s.get("under_option"):
         return "a remembered companion state record"
+    if "(menu choice)" in lower_name:
+        return "an internal menu-choice companion mirror record"
     if name in ("Shooting family (stills / movie / time-lapse)", "S&Q Motion or Time-lapse active"):
         return "a duplicate 3-way shooting family or S&Q active flag"
     if "alt numbering" in lower_name:
@@ -245,7 +247,7 @@ def with_plain_words(s: dict, names: list = ()) -> dict:
     return s
 
 
-PLACE_KEYS = ("row", "row_at", "under_option", "row_tab", "row_group", "row_mode", "row_menus", "row_places", "row_icons")
+PLACE_KEYS = ("row", "row_at", "under_option", "row_tab", "row_group", "row_mode", "row_menus", "row_places", "also_rows", "row_icons")
 # what a definition written without the camera's menu tree keeps (places, menu_list), said once (a fresh clone, CI)
 NO_TREE = "the definition's menu list and each setting's place on the camera stay as the definition has them"
 MENU_FIELDS = ("name", "label", "modes", "main_tiles", "hover")          # a camera menu, as camera.menus holds it
@@ -707,12 +709,22 @@ def camera_order(doc: dict) -> None:
         "cont. bracket": 6, "single bracket": 7, "focus bracket": 8, "wb bracket": 9, "dro bracket": 10,
     }
     _recog_sel_order = {
-        "human": 0, "animal/bird": 1, "animal": 2, "bird": 3, "insect": 4, "car/train": 5, "airplane": 6,
+        "auto": 0, "human": 1, "animal/bird": 2, "animal": 3, "bird": 4, "insect": 5, "car/train": 6, "airplane": 7,
+    }
+    _cl_order = {
+        "base look": 0, "look": 0,
+        "contrast": 1, "highlights": 2, "shadows": 3, "fade": 4,
+        "saturation": 5, "sharpness": 6, "sharpness range": 7, "clarity": 8,
     }
 
     def _order_key(item):
         idx, s = item
         row = s.get("row") or []
+        if (s.get("group") or "").startswith("Creative Look "):
+            raw_nm = (s.get("name") or "").strip().lower()
+            base_nm = re.sub(r"\s*\((?:stills|movie)\)$", "", raw_nm)
+            copy_r = 1 if "(stills)" in raw_nm else (2 if "(movie)" in raw_nm else 0)
+            return (s["order"], (s.get("index") if s.get("index") is not None else 99, _cl_order.get(base_nm, 99), copy_r), idx)
         if row and row[0] == "DISP (Screen Disp) Set":
             suffix = (s.get("name") or "").split(": ", 1)[-1]
             return (s["order"], (0, disp_order.get(suffix, 99)), idx)
@@ -1725,6 +1737,177 @@ def _normalize_canonical_submenus(settings: list[dict], doc_tier: str | None) ->
                     elif rr[2] == "Frame Rate":
                         rpa[2] = 1
 
+    # Universal Recognition Target normalization: canonical primary paths + shared also_rows (Auto & Animal/Bird)
+    rt_host = next((s for s in settings if s.get("row") == ["Recognition Target"] and isinstance(s.get("row_at"), list) and len(s["row_at"]) == 1), None)
+    if rt_host is not None:
+        rt_at0 = rt_host["row_at"][0]
+        has_auto = any(isinstance(v, list) and len(v) >= 2 and v[0] == 0 and str(v[1]).strip() == "Auto" for v in (rt_host.get("values") or ()))
+        rt_subj_order = (
+            {"Auto": 0, "Human": 1, "Animal/Bird": 2, "Animal": 3, "Bird": 4, "Insect": 5, "Car/Train": 6, "Airplane": 7}
+            if has_auto
+            else {"Human": 0, "Animal/Bird": 1, "Animal": 2, "Bird": 3, "Insect": 4, "Car/Train": 5, "Airplane": 6}
+        )
+        auto_subj_order = {"Human": 0, "Animal": 1, "Bird": 2, "Insect": 3, "Car/Train": 4, "Airplane": 5}
+        subj_param_order = {
+            "Tracking Shift Range": 0,
+            "Tracking Persistence Lvl": 1,
+            "Recognition Sensitivity": 2,
+            "Recognition Part": 3,
+            "Recog. Part Sel. Settings": 4,
+        }
+        ab_param_order = {
+            "Recognition Priority Set.": 0,
+            "Recognition Part": 1,
+            "Recog. Part Sel. Settings": 2,
+            "Animal: Detailed Setting": 3,
+            "Bird: Detailed Settings": 4,
+        }
+        rt_kids = [
+            s for s in settings
+            if len(s.get("row") or ()) >= 2 and s["row"][0] == "Recognition Target" and isinstance(s.get("row_at"), list) and len(s["row_at"]) >= 2
+        ]
+        has_ab = any(s["row"][1] == "Animal/Bird" for s in rt_kids)
+        ab_idx = rt_subj_order.get("Animal/Bird")
+        for s in rt_kids:
+            r = s["row"]
+            ra = s["row_at"]
+            # Check if this is an individual subject parameter placed via Auto or Animal/Bird
+            subj = None
+            param = None
+            if len(r) == 4 and r[1] == "Auto" and r[2] in auto_subj_order and r[3] in subj_param_order:
+                subj, param = r[2], r[3]
+            elif len(r) == 4 and r[1] == "Animal/Bird" and r[2].startswith("Animal: Detailed") and r[3] in subj_param_order:
+                subj, param = "Animal", r[3]
+            elif len(r) == 4 and r[1] == "Animal/Bird" and r[2].startswith("Bird: Detailed") and r[3] in subj_param_order:
+                subj, param = "Bird", r[3]
+            elif len(r) == 3 and r[1] in auto_subj_order and r[2] in subj_param_order:
+                subj, param = r[1], r[2]
+            if subj is not None and param is not None and subj in rt_subj_order:
+                p_idx = subj_param_order[param]
+                s["row"] = ["Recognition Target", subj, param]
+                s["row_at"] = [rt_at0, rt_subj_order[subj], p_idx]
+                also = []
+                if has_auto:
+                    also.append({
+                        "row": ["Recognition Target", "Auto", subj, param],
+                        "row_at": [rt_at0, 0, auto_subj_order[subj], p_idx],
+                    })
+                if has_ab and ab_idx is not None and subj == "Animal":
+                    also.append({
+                        "row": ["Recognition Target", "Animal/Bird", "Animal: Detailed Setting", param],
+                        "row_at": [rt_at0, ab_idx, 3, p_idx],
+                    })
+                if has_ab and ab_idx is not None and subj == "Bird":
+                    also.append({
+                        "row": ["Recognition Target", "Animal/Bird", "Bird: Detailed Settings", param],
+                        "row_at": [rt_at0, ab_idx, 4, p_idx],
+                    })
+                if also:
+                    _set_place_field(s, "also_rows", also)
+                if isinstance(s.get("row_places"), dict):
+                    for rp in s["row_places"].values():
+                        if isinstance(rp, dict) and len(rp.get("row") or ()) >= 2 and rp["row"][0] == "Recognition Target":
+                            rp_at0 = (rp.get("row_at") or [rt_at0])[0]
+                            rp["row"] = list(s["row"])
+                            rp["row_at"] = [rp_at0, rt_subj_order[subj], p_idx]
+                            if also:
+                                rp["also_rows"] = [
+                                    {"row": list(a["row"]), "row_at": [rp_at0, *a["row_at"][1:]]}
+                                    for a in also
+                                ]
+            elif len(r) == 3 and r[1] == "Animal/Bird" and r[2] in ab_param_order:
+                s["row_at"] = [rt_at0, ab_idx, ab_param_order[r[2]]]
+                if isinstance(s.get("row_places"), dict):
+                    for rp in s["row_places"].values():
+                        if isinstance(rp, dict) and len(rp.get("row") or ()) == 3 and rp["row"][:2] == ["Recognition Target", "Animal/Bird"] and rp["row"][2] in ab_param_order:
+                            rp_at0 = (rp.get("row_at") or [rt_at0])[0]
+                            rp["row_at"] = [rp_at0, ab_idx, ab_param_order[rp["row"][2]]]
+            elif len(r) == 2 and r[1] in rt_subj_order and len(ra) == 2:
+                s["row_at"][1] = rt_subj_order[r[1]]
+                if isinstance(s.get("row_places"), dict):
+                    for rp in s["row_places"].values():
+                        if isinstance(rp, dict) and len(rp.get("row") or ()) == 2 and rp["row"][0] == "Recognition Target" and rp["row"][1] in rt_subj_order:
+                            rp_at0 = (rp.get("row_at") or [rt_at0])[0]
+                            rp["row_at"] = [rp_at0, rt_subj_order[rp["row"][1]]]
+
+    # Universal Playback > Edit > Copy 5-row camera form normalization (for 10-record Copy groups)
+    copy_recs = [s for s in settings if (s.get("row") or [""])[0] == "Copy" and isinstance(s.get("row_at"), list) and s["row_at"]]
+    if len(copy_recs) >= 8:
+        copy_at0 = copy_recs[0]["row_at"][0]
+        for s in copy_recs:
+            nm = (s.get("name") or "").lower()
+            target_sub = None
+            if "target group" in nm:
+                target_sub = ("Target Group", 0)
+            elif "still images/movies" in nm:
+                target_sub = ("Still Images/Movies", 1)
+            elif "rating" in nm:
+                target_sub = ("Target Img (Rating)", 2)
+            elif "target movie" in nm:
+                target_sub = ("Target Movie (S)", 3)
+            elif "protect" in nm:
+                target_sub = ("Target Img (Protect)", 4)
+            if target_sub is not None:
+                sub_lbl, sub_idx = target_sub
+                s["row"] = ["Copy", sub_lbl]
+                s["row_at"] = [copy_at0, sub_idx]
+                if isinstance(s.get("row_places"), dict):
+                    for rp in s["row_places"].values():
+                        if isinstance(rp, dict) and (rp.get("row") or [""])[0] == "Copy":
+                            rp_at0 = (rp.get("row_at") or [copy_at0])[0]
+                            rp["row"] = ["Copy", sub_lbl]
+                            rp["row_at"] = [rp_at0, sub_idx]
+
+    # Universal Touch Func. in Shooting companion AE under_option normalization
+    touch_host = next(
+        (s for s in settings if s.get("name") == "Touch Func. in Shooting" and isinstance(s.get("row"), list) and s["row"] and s.get("row_at")),
+        None,
+    )
+    if touch_host is not None:
+        host_vals = {str(v[1]).strip() for v in (touch_host.get("values") or ()) if isinstance(v, list) and len(v) >= 2}
+        for s in settings:
+            if s is touch_host or s.get("copy_of"):
+                continue
+            nm = s.get("name") or ""
+            uo = None
+            new_nm = None
+            if s.get("row") == touch_host["row"]:
+                if nm == "Touch Focus: AE":
+                    uo = "Touch Focus"
+                elif nm == "Touch Tracking: AE":
+                    uo = "Touch Tracking"
+                elif nm == "Touch Shutter: AE":
+                    uo = "Touch Shutter"
+                elif nm == "Touch Func. in Shooting":
+                    lbls = " ".join(str(v[1]) for v in (s.get("values") or ()) if isinstance(v, list) and len(v) >= 2).lower()
+                    if "focus" in lbls:
+                        uo, new_nm = "Touch Focus", "Touch Focus: AE"
+                    elif "tracking" in lbls:
+                        uo, new_nm = "Touch Tracking", "Touch Tracking: AE"
+                    elif "shutter" in lbls:
+                        uo, new_nm = "Touch Shutter", "Touch Shutter: AE"
+            elif s.get("row") == ["Touch Panel Settings"]:
+                if nm == "Shooting Touch Function Touch Focus":
+                    uo = "Touch Focus"
+                elif nm == "Shooting Touch Function Touch Tracking":
+                    uo = "Touch Tracking"
+                elif nm == "Shooting Touch Function Touch Shutter":
+                    uo = "Touch Shutter"
+            if uo is not None and uo in host_vals:
+                if new_nm:
+                    s["name"] = new_nm
+                _set_place_field(s, "row", list(touch_host["row"]))
+                _set_place_field(s, "row_at", list(touch_host["row_at"]))
+                _set_place_field(s, "under_option", uo)
+                if "row_menus" in touch_host and "row_menus" not in s:
+                    _set_place_field(s, "row_menus", list(touch_host["row_menus"]))
+                if isinstance(s.get("row_places"), dict):
+                    for rp in s["row_places"].values():
+                        if isinstance(rp, dict):
+                            rp["row"] = list(touch_host["row"])
+                            rp["row_at"] = list(touch_host["row_at"])
+                            rp["under_option"] = uo
+
     if doc_tier not in ("unverified", "mixed"):
         return
 
@@ -2338,6 +2521,37 @@ def _normalize_iso_and_enlarge(settings: list[dict], menus_rebuilt: bool = True,
                 if menus_rebuilt and "row_menus" in enlarge_host:
                     _set_place_field(s, "row_menus", list(enlarge_host["row_menus"]))
                 s.pop("expert", None)
+
+    # Un-hijack Monitor Brightness and Viewfinder Bright. manual (-2..+2) children and attach inactive_when
+    for host_lbl, inactive_label in (("Monitor Brightness", "Sunny Weather"), ("Viewfinder Bright.", "Auto")):
+        setup_s = next(
+            (s for s in settings if s.get("row") == [host_lbl, "Brightness Setup"] and len(s.get("row_at") or ()) == 2),
+            None,
+        )
+        manual_s = next(
+            (s for s in settings if s.get("row") == [host_lbl] and len(s.get("row_at") or ()) == 1),
+            None,
+        )
+        if manual_s is not None and setup_s is not None:
+            at0 = manual_s["row_at"][0]
+            manual_s["row"] = [host_lbl, "Manual Brightness"]
+            manual_s["row_at"] = [at0, 1]
+            if isinstance(manual_s.get("row_places"), dict):
+                for rp in manual_s["row_places"].values():
+                    if isinstance(rp, dict) and rp.get("row") == [host_lbl] and len(rp.get("row_at") or ()) == 1:
+                        rp["row"] = [host_lbl, "Manual Brightness"]
+                        rp["row_at"] = [rp["row_at"][0], 1]
+            if not manual_s.get("inactive_when"):
+                off_vals = [int(v[0]) for v in (setup_s.get("values") or ()) if isinstance(v, list) and len(v) >= 2 and str(v[1]).strip().lower() == inactive_label.lower()]
+                man_val = next((int(v[0]) for v in (setup_s.get("values") or ()) if isinstance(v, list) and len(v) >= 2 and str(v[1]).strip().lower() == "manual"), None)
+                if off_vals and man_val is not None:
+                    manual_s["inactive_when"] = {
+                        "record": setup_s["id"],
+                        "name": setup_s["name"],
+                        "values": off_vals,
+                        "unlock": man_val,
+                        "unlock_label": "Manual",
+                    }
 
     # Scope Shoot Mode records to the camera menu(s) they actually govern so Stills doesn't show S&Q/Time-lapse rows.
     has_movie_shoot_mode = any(

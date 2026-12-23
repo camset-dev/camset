@@ -105,7 +105,7 @@
 //   connect_failed         the camera object or the Connect call failed at once, or the connection failed with no
 //                          cause above (the last word, printed only when none came first)
 // and, once connected, when the command itself fails:
-//   download_refused       the camera would not save its settings (no card, a menu open, a timeout)
+//   download_refused       the camera would not save its settings (no card, a menu/playback open, mode dial on 1/2/3, a timeout)
 //   upload_refused         the camera would not take the file
 //   not_a_settings_file    upload: the file is not a settings file (kit/common/settings_file.h); nothing was sent
 

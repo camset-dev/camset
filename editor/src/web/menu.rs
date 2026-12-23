@@ -131,15 +131,25 @@ impl App {
     /// lose no record the window walks).
     pub(super) fn web_row_order(rows: &[Vec<Setting>], lines: &[Line]) -> Vec<usize> {
         let mut out = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut push = |i: usize| {
+            if seen.insert(i) {
+                out.push(i);
+            }
+        };
         for l in lines {
             match l {
-                Line::Row { index, .. } => out.push(*index),
+                Line::Row { index, .. } => push(*index),
                 Line::Screen { index, .. } => {
-                    out.push(*index);
+                    push(*index);
                     for p in menu_rows::screen_panes(&rows[*index][0], rows) {
-                        out.extend(p.rows);
+                        for ri in p.rows {
+                            push(ri);
+                        }
                     }
-                    out.extend(menu_rows::also_kept(&rows[*index][0], rows));
+                    for ri in menu_rows::also_kept(&rows[*index][0], rows) {
+                        push(ri);
+                    }
                 }
                 _ => {}
             }
@@ -420,6 +430,24 @@ impl App {
             "families": fams,
             "rows": sub_rows.iter().map(|r| self.web_row_in(target, menu, r)).collect::<Vec<_>>(),
             "layout": layout,
+            "pp_actions": if own.row.as_slice() == ["Picture Profile"] && dp.option.starts_with("PP") {
+                let targets: Vec<String> = self.pp_profile_options(&own).into_iter().filter(|p| p != &dp.option).collect();
+                let reset_plan = self.pp_reset_actions(&rows, &own, &dp.option);
+                json!({
+                    "profile": dp.option,
+                    "owner_key": own.key,
+                    "owner_name": own.name,
+                    "tab": tab,
+                    "group": gname,
+                    "targets": targets,
+                    "can_copy": self.editable() && !targets.is_empty(),
+                    "has_reset": reset_plan.is_some(),
+                    "can_reset": self.editable() && reset_plan.as_ref().is_some_and(|a| !a.is_empty()),
+                    "at_default": reset_plan.as_ref().is_some_and(Vec::is_empty),
+                })
+            } else {
+                Value::Null
+            },
             "editable": self.editable(),
             "places": self.places(),
             "flat": self.prefs.flat_list,
@@ -464,7 +492,7 @@ impl App {
     /// its menu, tab and group ("Movie › Shooting › Audio Recording"); each row says where it opens (`open`:
     /// `web_place`, and `where_in`'s words). The answer says the scope drawn ("all_tabs", "scope_tab"), for the
     /// page's switch of the two states.
-    pub(super) fn web_search(&self, target: usize, now: Option<&str>, q: &str, tab: Option<&str>) -> Value {
+    pub(crate) fn web_search(&self, target: usize, now: Option<&str>, q: &str, tab: Option<&str>) -> Value {
         // the window's search page, in its one grouping (`search_groups_in`): each hit one row, titled as the window
         // titles it (the definition's name), under the words the window gives its place (`where_in`, ">" between
         // them), the consecutive hits of one place under one heading; its row the one its menu shows, as that menu
@@ -502,14 +530,16 @@ impl App {
 
     /// The rows of one tab for `target`, by group; with `q`, the settings of every tab that match it: the page's own
     /// grouping of a search without menus, and of every entry at once.
-    pub(super) fn web_tab_any(&self, target: usize, tab: Option<&str>, q: &str) -> Value {
+    pub(crate) fn web_tab_any(&self, target: usize, tab: Option<&str>, q: &str) -> Value {
         let tab_pos = |t: &str| self.schema.tabs.iter().position(|x| x == t).unwrap_or(usize::MAX);
         // groups in menu order (a group sorts by its first setting), rows by name within a group;
         // each group headed in its tab's colour
         let mut keys: BTreeMap<String, (usize, i64, String)> = BTreeMap::new();
         let mut tab_of: BTreeMap<String, String> = BTreeMap::new();
         let mut groups: BTreeMap<(usize, i64, String), Vec<Vec<Setting>>> = BTreeMap::new();
-        let list = self.settings_in(target, if q.is_empty() { tab } else { None }).filter(|s| q.is_empty() || Self::matches_query(s, q));
+        let show_noc = self.expert_hidden_settings();
+        let list = self.settings_in(target, if q.is_empty() { tab } else { None })
+            .filter(|s| (show_noc || !s.not_on_camera() || self.changed_in(target, s)) && (q.is_empty() || Self::matches_query(s, q)));
         // the entry for what the camera's menus do not hold names its groups by their tab too, as the window (`off_group`)
         let off = q.is_empty() && self.camera_layout() && tab == Some(self.schema.camera.text.off_menu_name());
         let camera = self.camera_layout();
@@ -816,8 +846,9 @@ impl App {
             row["editable"] = json!(editable && rec.is_some() && shapes);
         } else {
             let can_edit = editable && s.scalar && cur.is_some() && shapes;
+            let eff_cur = cur.and_then(|v| crate::pages::detail::clamped_scale_floor(s, v).map(|(fv, _)| fv)).or(cur);
             row["editable"] = json!(can_edit);
-            row["value"] = json!(cur);
+            row["value"] = json!(eff_cur);
             if let (Some((lo, hi)), Some(_)) = (self.edit_range_in(target, s), cur) {
                 row["kind"] = json!("range");
                 row["lo"] = json!(lo);
@@ -837,8 +868,8 @@ impl App {
                 let label = |v: i64, l: String| if self.show_raw { format!("{l}  [{v}]") } else { l };
                 let seen = |v: i64| if s.never_offered(v).is_some() { Value::Null } else { json!(s.established(v)) };
                 let mut options: Vec<Value> = offered.iter().map(|(v, l)| json!([v, label(*v, l.clone()), seen(*v), self.web_option_help(s, *v)])).collect();
-                if let Some(v) = cur.filter(|v| !options.iter().any(|o| o[0] == json!(v))) {
-                    options.push(json!([v, label(v, Self::describe(s, cur)), seen(v), self.web_option_help(s, v)]));
+                if let Some(v) = eff_cur.filter(|v| !options.iter().any(|o| o[0] == json!(v))) {
+                    options.push(json!([v, label(v, Self::describe(s, eff_cur)), seen(v), self.web_option_help(s, v)]));
                 }
                 row["kind"] = json!("choice");
                 row["options"] = json!(options);
@@ -1010,14 +1041,15 @@ impl App {
             if !orients.as_array().is_some_and(Vec::is_empty) {
                 row["orientations"] = orients;
             }
-            if s.row.first().map(String::as_str) == Some("Focus Area") {
-                if let Some((sw_label, is_off)) = self.switch_vh_af_status(doc, target) {
-                    row["switch_vh_note"] = json!(if is_off {
-                        format!("Switch V/H AF Area is {sw_label} — camera uses Horizontal for all orientations.")
-                    } else {
-                        format!("Switch V/H AF Area is {sw_label} — switches column on vertical grip.")
-                    });
-                }
+            if let Some((sw_label, is_off, switches_area)) = self.switch_vh_af_status(doc, target) {
+                row["switch_vh_switches_area"] = json!(switches_area);
+                row["switch_vh_note"] = json!(if is_off {
+                    format!("Switch V/H AF Area is {sw_label} — camera uses Horizontal for all orientations (Vertical values stay stored in the file).")
+                } else if !switches_area {
+                    format!("Switch V/H AF Area is {sw_label} — camera switches AF point position vertically, but uses Horizontal's Focus Area mode for all orientations.")
+                } else {
+                    format!("Switch V/H AF Area is {sw_label} — camera switches Horizontal, Grip Up (shutter on top), and Grip Down (shutter on bottom) automatically.")
+                });
             }
         }
         let companions = self.web_hold_companions(doc, target, now, s);

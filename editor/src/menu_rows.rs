@@ -240,7 +240,7 @@ pub fn sub_choices<'a>(own: &Setting, among: impl IntoIterator<Item = &'a Settin
             Some((at, s, opt.clone()))
         })
         .collect();
-    out.sort_by(|a, b| (a.0, a.1.order, &a.1.name).cmp(&(b.0, b.1.order, &b.1.name)));
+    out.sort_by_key(|a| (a.0, a.1.order));
     // one setting kept in several records is one choice, as it is one row
     let mut seen: Vec<&Setting> = Vec::new();
     out.retain(|(_, s, _)| {
@@ -301,24 +301,6 @@ pub fn opener_group<'a>(s: &Setting, among: impl IntoIterator<Item = &'a Setting
 /// their names.
 pub fn row_of(s: &Setting) -> String {
     s.copy_of.clone().unwrap_or_else(|| s.key.clone())
-}
-
-/// A row's sort key in its group: the camera's position of its row (`row_at`), then, on one row, its own setting
-/// first, the sub-choices of its options in the order the own setting lists them, then the other settings on it;
-/// the rows of a submenu after the row that opens it; the group's order in the definition last.
-fn key(rows: &[Vec<Setting>], i: usize) -> Vec<i64> {
-    let s = &rows[i][0];
-    let mut k = s.row_at.clone();
-    if is_own(s) {
-        k.extend([-3, 0]);
-    } else if let Some(opt) = &s.under_option {
-        let at = owner(rows.iter().map(|r| &r[0]), s).and_then(|o| o.values.iter().position(|(_, l)| l == opt));
-        k.extend([-2, at.map_or(i64::MAX, |a| a as i64)]);
-    } else {
-        k.extend([-1, 0]);
-    }
-    k.push(i as i64);
-    k
 }
 
 /// The two-pane screens among a group's placed rows (`lay_out`): the master rows (`Setting::screen` with an
@@ -585,13 +567,23 @@ fn with_no_record(rows: &[Vec<Setting>], placed: &[usize], menu: &[MenuRow], lin
     let mut placed_slots: HashMap<String, HashSet<TopSlot<'_>>> = HashMap::new();
     for &i in placed {
         let s = &rows[i][0];
-        let lbl = norm(drawn(&s.row[0]));
-        let slot = (
-            s.row_at.first().copied(),
-            s.row_icons.first().and_then(|o| o.as_deref()),
-            s.row_mode.as_deref(),
+        let paths = std::iter::once((&s.row, &s.row_at, &s.row_icons)).chain(
+            s.also_rows
+                .iter()
+                .filter(|ar| ar.row.len() == ar.row_at.len())
+                .map(|ar| (&ar.row, &ar.row_at, &ar.row_icons)),
         );
-        placed_slots.entry(lbl).or_default().insert(slot);
+        for (row, row_at, row_icons) in paths {
+            if let Some(first) = row.first() {
+                let lbl = norm(drawn(first));
+                let slot = (
+                    row_at.first().copied(),
+                    row_icons.first().and_then(|o| o.as_deref()),
+                    s.row_mode.as_deref(),
+                );
+                placed_slots.entry(lbl).or_default().insert(slot);
+            }
+        }
     }
     let mut hidden_claims: HashMap<String, usize> = placed_slots
         .into_iter()
@@ -631,11 +623,19 @@ fn with_no_record(rows: &[Vec<Setting>], placed: &[usize], menu: &[MenuRow], lin
         let mut claimed_slots: HashMap<Vec<String>, HashSet<PathSlot<'_>>> = HashMap::new();
         for &i in placed {
             let s = &rows[i][0];
-            for k in 1..=s.row.len() {
-                let p: Vec<String> = s.row[..k].iter().map(|x| norm(drawn(x))).collect();
-                let at_prefix = s.row_at[..k.min(s.row_at.len())].to_vec();
-                let ic = s.row_icons.get(k - 1).and_then(|o| o.as_deref());
-                claimed_slots.entry(p).or_default().insert((at_prefix, ic, s.row_mode.as_deref()));
+            let paths = std::iter::once((&s.row, &s.row_at, &s.row_icons)).chain(
+                s.also_rows
+                    .iter()
+                    .filter(|ar| ar.row.len() == ar.row_at.len())
+                    .map(|ar| (&ar.row, &ar.row_at, &ar.row_icons)),
+            );
+            for (row, row_at, row_icons) in paths {
+                for k in 1..=row.len() {
+                    let p: Vec<String> = row[..k].iter().map(|x| norm(drawn(x))).collect();
+                    let at_prefix = row_at[..k.min(row_at.len())].to_vec();
+                    let ic = row_icons.get(k - 1).and_then(|o| o.as_deref());
+                    claimed_slots.entry(p).or_default().insert((at_prefix, ic, s.row_mode.as_deref()));
+                }
             }
         }
         let claimed_counts: HashMap<Vec<String>, usize> = claimed_slots.into_iter().map(|(p, st)| (p, st.len())).collect();
@@ -658,8 +658,49 @@ fn with_no_record(rows: &[Vec<Setting>], placed: &[usize], menu: &[MenuRow], lin
 /// master row is its `Line::Screen`, and the rows the screen holds (`screens.members`) get no line of their own.
 fn nest(rows: &[Vec<Setting>], placed: Vec<usize>, mode: Option<&str>, strip: &dyn Fn(&Setting) -> usize, screens: &Screens, lines: &mut Vec<Line>) {
     type Node = (Vec<i64>, Vec<String>);
-    let node = |s: &Setting, n: usize| -> Node { let k = strip(s); (s.row_at[k..k + n].to_vec(), s.row[k..k + n].to_vec()) };
-    let len = |s: &Setting| s.row.len() - strip(s);
+    struct Placement<'a> {
+        row_idx: usize,
+        row: &'a [String],
+        row_at: &'a [i64],
+        row_icons: &'a [Option<String>],
+        strip_k: usize,
+        is_also: bool,
+    }
+    let mut placements: Vec<Placement<'_>> = Vec::with_capacity(placed.len());
+    for &i in &placed {
+        if screens.members.contains(&i) {
+            continue;          // a screen's record: its Line::Screen stands for it (screen_panes, also_kept)
+        }
+        let s = &rows[i][0];
+        let k = strip(s);
+        placements.push(Placement {
+            row_idx: i,
+            row: &s.row,
+            row_at: &s.row_at,
+            row_icons: &s.row_icons,
+            strip_k: k,
+            is_also: false,
+        });
+        if !screens.masters.contains(&i) {
+            for ar in &s.also_rows {
+                if ar.row.len() == ar.row_at.len() && ar.row.len() > k {
+                    placements.push(Placement {
+                        row_idx: i,
+                        row: &ar.row,
+                        row_at: &ar.row_at,
+                        row_icons: &ar.row_icons,
+                        strip_k: k,
+                        is_also: true,
+                    });
+                }
+            }
+        }
+    }
+    let node_p = |p: &Placement<'_>, n: usize| -> Node {
+        let k = p.strip_k;
+        (p.row_at[k..k + n].to_vec(), p.row[k..k + n].to_vec())
+    };
+    let len_p = |p: &Placement<'_>| p.row.len() - p.strip_k;
     // which rows sit on each of the camera's rows (a page's stills and movie copies of one parameter as one), and
     // which have rows deeper down
     let mut here: HashMap<Node, HashSet<String>> = HashMap::new();
@@ -667,30 +708,52 @@ fn nest(rows: &[Vec<Setting>], placed: Vec<usize>, mode: Option<&str>, strip: &d
     // the words each of the camera's rows is drawn with (`row_icons`): those every setting on or under it agrees on, none
     // where one has other words or none
     let mut words: HashMap<Node, Option<String>> = HashMap::new();
-    for &i in &placed {
-        let s = &rows[i][0];
-        here.entry(node(s, len(s))).or_default().insert(if s.on_page() { row_of(s) } else { s.key.clone() });
-        for n in 1..len(s) {
-            deeper.insert(node(s, n));
+    for p in &placements {
+        let s = &rows[p.row_idx][0];
+        let plen = len_p(p);
+        here.entry(node_p(p, plen)).or_default().insert(if s.on_page() { row_of(s) } else { s.key.clone() });
+        for n in 1..plen {
+            deeper.insert(node_p(p, n));
         }
-        for n in 1..=len(s) {
-            for linked in &rows[i] {
-                let w = linked.row_words(strip(s) + n - 1).map(str::to_string);
-                words.entry(node(s, n)).and_modify(|e| if *e != w { *e = None }).or_insert(w);
+        for n in 1..=plen {
+            let idx = p.strip_k + n - 1;
+            if p.is_also {
+                let w = p.row_icons.get(idx).and_then(|o| o.as_deref()).map(str::trim).filter(|w| !w.is_empty()).map(str::to_string);
+                words.entry(node_p(p, n)).and_modify(|e| if *e != w { *e = None }).or_insert(w);
+            } else {
+                for linked in &rows[p.row_idx] {
+                    let w = linked.row_words(idx).map(str::to_string);
+                    words.entry(node_p(p, n)).and_modify(|e| if *e != w { *e = None }).or_insert(w);
+                }
             }
         }
     }
-    let mut order = placed;
-    order.sort_by_cached_key(|&i| key(rows, i));
+    placements.sort_by_cached_key(|p| {
+        let s = &rows[p.row_idx][0];
+        let mut k = p.row_at[p.strip_k..].to_vec();
+        let own_here = if p.is_also {
+            p.row.last().is_some_and(|l| norm(drawn(&s.name)) == norm(drawn(l)))
+        } else {
+            is_own(s)
+        };
+        if own_here {
+            k.extend([-3, 0]);
+        } else if let Some(opt) = &s.under_option {
+            let at = owner(rows.iter().map(|r| &r[0]), s).and_then(|o| o.values.iter().position(|(_, l)| l == opt));
+            k.extend([-2, at.map_or(i64::MAX, |a| a as i64)]);
+        } else {
+            k.extend([-1, 0]);
+        }
+        k.push(p.row_idx as i64);
+        k
+    });
     let mut open: Vec<(i64, String)> = Vec::new();          // the camera's rows open above the next line
     let mut row_here: Option<Vec<(i64, String)>> = None;          // the page's row drawn as its setting's own line
-    for i in order {
-        if screens.members.contains(&i) {
-            continue;          // a screen's record: its Line::Screen stands for it (screen_panes, also_kept)
-        }
+    for p in &placements {
+        let i = p.row_idx;
         let s = &rows[i][0];
-        let k = strip(s);
-        let path: Vec<(i64, String)> = s.row_at[k..].iter().copied().zip(s.row[k..].iter().cloned()).collect();
+        let k = p.strip_k;
+        let path: Vec<(i64, String)> = p.row_at[k..].iter().copied().zip(p.row[k..].iter().cloned()).collect();
         let common = open.iter().zip(&path).take_while(|(a, b)| a == b).count();
         open.truncate(common);
         if common == path.len() {
@@ -701,16 +764,21 @@ fn nest(rows: &[Vec<Setting>], placed: Vec<usize>, mode: Option<&str>, strip: &d
         }
         row_here = None;
         for level in common..path.len() {
-            let label = with_words(&path[level].1, words.get(&node(s, level + 1)).and_then(|w| w.as_deref()));
-            let labels: Vec<String> = mode.map(str::to_string).into_iter().chain(path[..=level].iter().map(|p| p.1.clone())).collect();
-            let at: Vec<i64> = path[..=level].iter().map(|p| p.0).collect();
+            let label = with_words(&path[level].1, words.get(&node_p(p, level + 1)).and_then(|w| w.as_deref()));
+            let labels: Vec<String> = mode.map(str::to_string).into_iter().chain(path[..=level].iter().map(|x| x.1.clone())).collect();
+            let at: Vec<i64> = path[..=level].iter().map(|x| x.0).collect();
             open.push(path[level].clone());
-            let mine = node(s, level + 1);
+            let mine = node_p(p, level + 1);
+            let own_here = if p.is_also {
+                p.row.last().is_some_and(|l| norm(drawn(&s.name)) == norm(drawn(l)))
+            } else {
+                is_own(s)
+            };
             if level + 1 < path.len() {
                 lines.push(Line::Heading { label, depth: level, path: labels, at });
-            } else if screens.masters.contains(&i) {
+            } else if !p.is_also && screens.masters.contains(&i) {
                 lines.push(Line::Screen { index: i, depth: level });
-            } else if is_own(s) || ((s.under_option.is_none() || s.on_page()) && here.get(&mine).is_some_and(|h| h.len() == 1) && !deeper.contains(&mine)) {
+            } else if own_here || ((s.under_option.is_none() || s.on_page()) && here.get(&mine).is_some_and(|h| h.len() == 1) && !deeper.contains(&mine)) {
                 // its own setting, or one alone on it with no rows under it: the row itself
                 lines.push(Line::Row { index: i, depth: level });
                 if s.on_page() {
@@ -1111,9 +1179,9 @@ mod tests {
         assert_eq!(lines, vec![Line::Row { index: 2, depth: 0 }, Line::Row { index: 5, depth: 1 }], "the owner, and the stray choice of an option it does not list");
         let firsts = || r.iter().map(|x| &x[0]);
         let subs: Vec<(&str, String)> = sub_choices(&r[2][0], firsts()).into_iter().map(|(s, o)| (s.key.as_str(), o)).collect();
-        assert_eq!(subs, vec![("a1", "A".into()), ("b1", "B".into()), ("b3", "B".into()), ("b2", "B".into())]);
+        assert_eq!(subs, vec![("a1", "A".into()), ("b1", "B".into()), ("b2", "B".into()), ("b3", "B".into())]);
         let under_b: Vec<&str> = subs.iter().filter(|(_, o)| o == "B").map(|(k, _)| *k).collect();
-        assert_eq!(under_b, ["b1", "b3", "b2"], "B's in their order, then by name");
+        assert_eq!(under_b, ["b1", "b2", "b3"], "B's in their order, preserving definition order on ties");
         assert_eq!(beside_owner(firsts(), &r[0][0]).map(|o| o.key.as_str()), Some("own"));
         assert!(beside_owner(firsts(), &r[5][0]).is_none() && beside_owner(firsts(), &r[2][0]).is_none());
         // without its owner (a search left it out, or another group holds it) a sub-choice is a row again

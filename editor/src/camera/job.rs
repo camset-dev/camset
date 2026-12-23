@@ -73,7 +73,7 @@ pub(crate) fn read_back_at(t: &LinkTiming, now: f32, last: Option<f32>) -> Optio
 /// How long to leave the camera on after a write, in the Write window and the write's progress: until the check
 /// after its restart has finished, which is the restart and then the usual read, counted from when it takes the file.
 pub(crate) fn check_words(t: &LinkTiming) -> String {
-    format!("Leave the camera on and connected until the check after the restart has finished, about {} after it takes the file", duration_words(t.restart_s + t.read_s))
+    format!("Keep the camera on until the restart check finishes (~{})", duration_words(t.restart_s + t.read_s))
 }
 
 /// A camera job's outcome: Ok, the file it produced (a read: the download; a write: the file sent) and the
@@ -580,13 +580,17 @@ impl CameraJob {
             JobKind::ReadFtp => ("Reading FTP settings from camera…", format!("Usually about {read} · {s} s"), None),
             JobKind::WriteFtp => ("Writing FTP settings to camera…", format!("Sending encrypted FTP transfer settings · {s} s"), None),
             JobKind::Send => {
-                if !self.skip_pre_read && !self.skip_verify {
-                    ("Writing to the camera…", format!("It takes the file and restarts; its settings from just before are kept. {} · {s} s", check_words(&t)), None)
+                let prefix = if self.skip_pre_read {
+                    "Uploading settings and restarting camera."
                 } else {
-                    let prefix = if self.skip_pre_read { "It takes the file and restarts." } else { "It takes the file and restarts; its settings from just before are kept." };
-                    let suffix = if self.skip_verify { "Leave the camera on until it finishes restarting".to_string() } else { check_words(&t) };
-                    ("Writing to the camera…", format!("{prefix} {suffix} · {s} s"), None)
-                }
+                    "Uploading settings and restarting camera (↩ backup kept)."
+                };
+                let suffix = if self.skip_verify {
+                    "Leave the camera on until it finishes restarting".to_string()
+                } else {
+                    check_words(&t)
+                };
+                ("Writing to the camera…", format!("{prefix} {suffix} · {s} s"), None)
             }
             JobKind::Verify if secs < t.restart_s as f32 => {
                 // counted down to the first try, when the camera is usually back
@@ -1246,7 +1250,7 @@ mod link_timing_tests {
         assert!(line.starts_with("Leave the camera on and connected · 33 s"), "{line}");
         assert_eq!(back(0, 0).0, "Checking what the camera holds…", "a read-back tried again: no restart");
         let send = CameraJob { kind: JobKind::Send, timing: t, ..CameraJob::finished(JobKind::Send, Err(String::new()), None) };
-        assert!(send.progress().1.contains("Leave the camera on and connected until the check after the restart has finished, about 39 seconds after it takes the file"), "{}", send.progress().1);
+        assert!(send.progress().1.contains("Keep the camera on until the restart check finishes (~39 seconds)"), "{}", send.progress().1);
         let search = CameraJob::finished(JobKind::Discover, Err(String::new()), None).progress().1;
         assert!(search.starts_with(&format!("About {SEARCH_TIME}")) && search_tip().contains(&format!("(about {SEARCH_TIME})")), "{search}");
         // a write the camera took: when it is usually back, and when the check is done, with this computer's reads
@@ -1259,7 +1263,7 @@ mod link_timing_tests {
         app.poll_camera_job();
         let r = app.link_ui.camera_report.as_ref().unwrap();
         assert_eq!(r.title, "✔ Written, now checking");
-        assert!(r.lines.iter().any(|(l, _)| l == "It is usually back in about 30 seconds; the editor then reads its settings back and compares them with what was written, about 39 seconds from now."), "{:?}", r.lines);
+        assert!(r.lines.iter().any(|(l, _)| l.contains("restarting (~30 seconds, verified in ~39 seconds).")), "{:?}", r.lines);
         let job = app.link_ui.camera_job.as_ref().unwrap();
         assert_eq!((job.kind, job.timing, job.progress().0), (JobKind::Verify, LinkTiming { read_s: 9, ..app.link_timing() }, "Camera restarting…"));
         assert_eq!(app.status, "Waiting for the camera to restart, then reading back what it holds…");
@@ -1599,7 +1603,8 @@ mod helper_limit_tests {
         });
         app.poll_camera_job();
         assert!(app.link_ui.camera_job.is_none());
-        let r = app.link_ui.camera_report.as_ref().unwrap();
+        assert!(app.link_ui.camera_report.is_none(), "clean FTP read should not pop a blocking modal");
+        let r = app.link_ui.last_camera_report.as_ref().unwrap();
         assert!(r.ok && r.title.contains("FTP settings read"), "{}", r.title);
         assert!(app.view == View::Ftp);
         let ftp = app.ftp.ftp_doc.as_ref().unwrap();

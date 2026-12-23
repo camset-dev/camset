@@ -741,7 +741,16 @@ impl App {
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
                         if let Some(ref rm) = block.rec_media {
-                            ui.label(RichText::new("Recording Media:").small().color(tone::weak(&v)));
+                            let rm_sel = current.is_none() && self.item_key.as_deref() == Some(rm.key.as_str());
+                            let rm_tip = self.setting_hover_help(rm);
+                            let mut lbl_resp = ui.selectable_label(rm_sel, RichText::new("Recording Media:").small());
+                            if !rm_tip.is_empty() {
+                                lbl_resp = lbl_resp.on_hover_text(&rm_tip);
+                            }
+                            if lbl_resp.clicked() {
+                                *ctx.pick_item = Some((rm.name.clone(), rm.key.clone()));
+                                self.focus = Focus::Items;
+                            }
                             let cur_rm = self.doc.as_ref().and_then(|d| d.value(self.target, rm.slot()));
                             let rm_edited = self.changed(rm);
                             let can_rm = editable && rm.scalar && self.shape_ok(rm) && self.locked_why(rm, self.target).is_none();
@@ -753,16 +762,29 @@ impl App {
                             } else if is_sort {
                                 rt = rt.strong();
                             }
+                            let mut cb_clicked = false;
                             ui.add_enabled_ui(can_rm, |ui| {
-                                egui::ComboBox::from_id_salt(("iq_rm", tab, gname, self.target))
+                                let mut cb = egui::ComboBox::from_id_salt(("iq_rm", tab, gname, self.target))
                                     .selected_text(rt)
                                     .show_ui(ui, |ui| {
-                                        for &(val, ref ol) in &self.offered_values(rm, self.target) {
-                                            let txt = if self.show_raw { format!("{ol}  [{val}]") } else { ol.clone() };
-                                            ui.selectable_value(&mut next_rm, Some(val), txt);
-                                        }
+                                        full_width_combo_menu(ui, |ui| {
+                                            for &(val, ref ol) in &self.offered_values(rm, self.target) {
+                                                let txt = if self.show_raw { format!("{ol}  [{val}]") } else { ol.clone() };
+                                                let resp = ui.selectable_value(&mut next_rm, Some(val), txt);
+                                                if let Some(h) = rm.option_help(val) {
+                                                    resp.on_hover_text(h);
+                                                }
+                                            }
+                                        });
                                     });
+                                if !rm_tip.is_empty() {
+                                    cb.response = cb.response.on_hover_text(&rm_tip);
+                                }
+                                cb_clicked = cb.response.clicked();
                             });
+                            if cb_clicked || next_rm != cur_rm {
+                                *ctx.pick_item = Some((rm.name.clone(), rm.key.clone()));
+                            }
                             if next_rm != cur_rm {
                                 if let Some(val) = next_rm {
                                     ctx.actions.push(Action::Set(self.target, rm.slot(), val));
@@ -1023,10 +1045,12 @@ impl App {
                         let mut cb = egui::ComboBox::from_id_salt((id_tag.0, id_tag.1, id_tag.2, &s.key, self.target))
                             .selected_text(rt)
                             .show_ui(ui, |ui| {
-                                for &(val, ref ol) in &offered {
-                                    let opt_t = if self.show_raw { format!("{ol}  [{val}]") } else { ol.clone() };
-                                    ui.selectable_value(&mut next, Some(val), opt_t);
-                                }
+                                full_width_combo_menu(ui, |ui| {
+                                    for &(val, ref ol) in &offered {
+                                        let opt_t = if self.show_raw { format!("{ol}  [{val}]") } else { ol.clone() };
+                                        ui.selectable_value(&mut next, Some(val), opt_t);
+                                    }
+                                });
                             });
                         if dimmed {
                             cb.response = cb.response.on_hover_text(format!("{}\nInactive for current File Format", s.name));

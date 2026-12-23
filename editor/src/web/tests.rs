@@ -1867,6 +1867,12 @@ fn camera_cards_from_the_page() {
     assert_eq!(saved_login["camera"]["login_saved"], json!(true));
     assert_eq!(answer(&mut app, "camera_login", json!({ "user": "", "password": "p" })).status, 400);
     assert_eq!(answer(&mut app, "camera_login", json!({ "user": "u", "password": "" })).status, 400);
+    // Verify Target summary line was dropped and camera_use_known switches active camera cleanly.
+    assert!(c.get("target_line").is_none() && c.get("target_ready").is_none());
+    app.prefs.link = "network".into();
+    let switched = ask(&mut app, "camera_use_known", json!({ "index": 0 }));
+    assert_eq!(switched["camera"]["link"], "usb");
+    assert_eq!(answer(&mut app, "camera_use_known", json!({ "index": 99 })).status, 400);
     // Forget removes the camera, its credentials, and its host-key trust (same as Desktop Forget).
     ask(&mut app, "camera_forget", json!({ "index": 0 }));
     assert!(app.prefs.cameras.is_empty());
@@ -5169,7 +5175,7 @@ fn multi_slot_arrays_preset_focus_zoom_orientations_and_video_system() {
     assert!(!orients.is_empty(), "{r_fa}");
     assert!(orients.iter().any(|o| o["h"].is_string() && o["up"].is_string() && o["down"].is_string()));
 
-    // 5. Reset-only sentinel ISO 64 is hidden when not held, while (empty) stays offerable
+    // 5. Reset-only sentinel ISO 64 is hidden when not held and clamped to camera floor ISO 100 in web_row
     let iso_min = by_key(&app, "global:0x0dfa");
     let offered = iso_min.offered(true);
     let held_only = iso_min.not_offered.iter().filter(|n| n.held && iso_min.label_for(n.value) != Some("(empty)")).map(|n| n.value).collect::<Vec<_>>();
@@ -5177,6 +5183,13 @@ fn multi_slot_arrays_preset_focus_zoom_orientations_and_video_system() {
     for v in held_only {
         assert!(!offered.iter().any(|(ov, _)| *ov == v), "held-only sentinel {v} must not be offered");
     }
+    let r_iso_min = app.web_row(0, &app.web_linked(0, "global:0x0dfa").unwrap());
+    assert_eq!(r_iso_min["label"], json!("ISO 100"), "{r_iso_min}");
+    assert_eq!(r_iso_min["value"], json!(5), "{r_iso_min}");
+    assert!(
+        !r_iso_min["options"].as_array().unwrap().iter().any(|o| o[0] == json!(3)),
+        "ISO 64 sentinel must not appear in options: {r_iso_min}"
+    );
 
     // 6. Monochrome theme palette also keeps WCAG AA+ contrast on differs_ink
     let dark_ink = crate::window::tone::differs_ink(&egui::Visuals::dark());
@@ -5746,15 +5759,16 @@ fn web_ai_help_mode_and_design_one_fields() {
     assert_eq!(r["guide"], json!("Detailed shooting advice."));
     assert_eq!(r["affects"], json!("RAW & JPEG/HEIF"));
 
-    assert_eq!(answer(&mut app, "ai_help_mode", json!({ "mode": "bogus" })).status, 400);
-    let det = ask(&mut app, "ai_help_mode", json!({ "mode": "detailed" }));
-    assert_eq!(det["ai_help_mode"], json!("detailed"));
-    assert_eq!(det["prefs"]["ai_help_mode"], json!("detailed"));
     assert_eq!(ask(&mut app, "state", json!({}))["ai_help_mode"], json!("detailed"));
+    assert_eq!(answer(&mut app, "ai_help_mode", json!({ "mode": "bogus" })).status, 400);
+    let brief = ask(&mut app, "ai_help_mode", json!({ "mode": "brief" }));
+    assert_eq!(brief["ai_help_mode"], json!("brief"));
+    assert_eq!(brief["prefs"]["ai_help_mode"], json!("brief"));
+    assert_eq!(ask(&mut app, "state", json!({}))["ai_help_mode"], json!("brief"));
 
     let off = ask(&mut app, "ai_help_mode", json!({ "mode": "off" }));
     assert_eq!(off["ai_help_mode"], json!("off"));
 
     let reset = ask(&mut app, "reset_display_prefs", json!({}));
-    assert_eq!(reset["prefs"]["ai_help_mode"], json!("brief"));
+    assert_eq!(reset["prefs"]["ai_help_mode"], json!("detailed"));
 }

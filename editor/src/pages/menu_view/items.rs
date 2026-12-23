@@ -91,7 +91,9 @@ impl App {
             _ => String::new(),
         };
         let items_focused = self.focus == Focus::Items;
+        let outer_clip = ui.clip_rect();
         egui::CentralPanel::default().show_inside(ui, |ui| {
+            ui.set_clip_rect(ui.clip_rect().intersect(outer_clip));
             Self::with_pane_focus(ui, items_focused, |ui| {
                 self.focus_items_on_click(ui);
                 self.edit_nav_bar_ui(ui, &cur_tab, Some(gname));
@@ -135,7 +137,9 @@ impl App {
         let mut set_flat = None;
         let mut next_sub: Option<Option<GroupSubView>> = None;
         let items_focused = self.focus == Focus::Items;
+        let outer_clip = ui.clip_rect();
         egui::CentralPanel::default().show_inside(ui, |ui| {
+            ui.set_clip_rect(ui.clip_rect().intersect(outer_clip));
             Self::with_pane_focus(ui, items_focused, |ui| {
                 self.focus_items_on_click(ui);
                 self.edit_nav_bar_ui(ui, tab, Some(gname));
@@ -202,7 +206,24 @@ impl App {
                 let norec_shown = self.item_no_record.as_ref().is_some_and(|(nl, nd, na)| {
                     lines.iter().zip(&hidden).any(|(l, h)| !*h && matches!(l, Line::NoRecord { label, depth, at } if label == nl && depth == nd && at == na))
                 });
-                if !head_shown && !norec_shown && self.item_strip.is_none() {
+                let iq_rm_shown = !in_option_page
+                    && self.camera_layout()
+                    && !self.expert_hidden_settings()
+                    && lines.iter().any(|l| matches!(l, Line::Heading { label, depth: 0, .. } if label == "Image Quality Settings"))
+                    && self.cached_rec_media_iq().is_some_and(|rm| self.item_key.as_deref() == Some(rm.key.as_str()));
+                if iq_rm_shown {
+                    let mut unfolded = false;
+                    for l in lines {
+                        if let Line::Heading { label, path, at, depth: 0, .. } = l {
+                            if label == "Image Quality Settings" {
+                                unfolded |= self.folded.remove(&fold_key(&menu_rows::fold_id(path, at)));
+                            }
+                        }
+                    }
+                    if unfolded {
+                        self.remember_folds();
+                    }
+                } else if !head_shown && !norec_shown && self.item_strip.is_none() {
                     self.item_no_record = None;
                     let first_line = lines.iter().zip(&hidden).find(|(l, h)| {
                         !*h && match l {
@@ -636,11 +657,40 @@ impl App {
                                     if *next_li < end_li { pos += 1; } else { break; }
                                 }
                                 continue;
+                            } else if let Some((end_li, cf)) = crate::pages::checklists::copy_form_block(lines, active_rows, *li) {
+                                stops.push(ItemsNavStop::Heading(fold_id.clone()));
+                                if !closed {
+                                    for ri in cf.visible_rows() {
+                                        stops.push(ItemsNavStop::Row(ri));
+                                    }
+                                }
+                                pos += 1;
+                                while let Some(Item::Line(next_li)) = items.get(pos) {
+                                    if *next_li < end_li { pos += 1; } else { break; }
+                                }
+                                continue;
+                            } else if let Some((end_li, br)) = crate::pages::camera_panels::brightness_block(lines, active_rows, *li) {
+                                stops.push(ItemsNavStop::Heading(fold_id.clone()));
+                                if !closed {
+                                    for ri in br.visible_rows(self, active_rows) {
+                                        stops.push(ItemsNavStop::Row(ri));
+                                    }
+                                }
+                                pos += 1;
+                                while let Some(Item::Line(next_li)) = items.get(pos) {
+                                    if *next_li < end_li { pos += 1; } else { break; }
+                                }
+                                continue;
                             } else if let Some((end_li, fp)) = crate::pages::camera_panels::file_preview_block(lines, active_rows, *li) {
                                 stops.push(ItemsNavStop::Heading(fold_id.clone()));
                                 if !closed {
-                                    for &ri in &fp.rows {
-                                        stops.push(ItemsNavStop::Row(ri));
+                                    for it in &fp.items {
+                                        match it {
+                                            crate::pages::camera_panels::FilePreviewItem::Row(ri) => stops.push(ItemsNavStop::Row(*ri)),
+                                            crate::pages::camera_panels::FilePreviewItem::NoRecord { label, depth, at } => {
+                                                stops.push(ItemsNavStop::NoRecord { label: label.clone(), depth: *depth, at: *at });
+                                            }
+                                        }
                                     }
                                 }
                                 pos += 1;
@@ -1007,6 +1057,8 @@ impl App {
                                 HoldSubSlot::ArrayElem { row_idx, .. } | HoldSubSlot::IndexedRow { row_idx } => row_idx == c,
                             })
                     });
+                    let sub_open_id = egui::Id::new(("hold_sub_open", tab, gname, &mr.canon));
+                    let manual_open = ui.ctx().data(|d| d.get_temp::<bool>(sub_open_id));
                     let vis_subs: Vec<(&HoldSubRow, bool)> = mr.subs.iter().filter_map(|sub| {
                         let any_visible = sub.slots.iter().flatten().any(|sl| {
                             let (row_idx, elem) = match *sl {
@@ -1023,6 +1075,11 @@ impl App {
                         if !any_visible {
                             return None;
                         }
+                        let sub_selected = current.is_some_and(|c| {
+                            sub.slots.iter().flatten().any(|sl| match *sl {
+                                HoldSubSlot::ArrayElem { row_idx, .. } | HoldSubSlot::IndexedRow { row_idx } => row_idx == c,
+                            })
+                        });
                         let any_edited = sub.slots.iter().flatten().any(|sl| {
                             let (row_idx, elem) = match *sl {
                                 HoldSubSlot::ArrayElem { row_idx, elem } => (row_idx, Some(elem)),
@@ -1039,7 +1096,8 @@ impl App {
                                 sub.trigger.matches_parent_label(&self.row_value(&active_rows[vi][0]))
                             })
                         });
-                        Some((sub, row_selected || trigger_matched || any_edited))
+                        let default_open = trigger_matched || any_edited;
+                        Some((sub, sub_selected || manual_open.unwrap_or(default_open)))
                     }).collect();
                     let any_sub_open = vis_subs.iter().any(|(_, open)| *open);
                     let lbl_text = if vis_subs.is_empty() {
@@ -1054,9 +1112,12 @@ impl App {
                         let first_s = &active_rows[first_idx][0];
                         let mut name_btn = ui.selectable_label(row_selected, lbl_text);
                         if !vis_subs.is_empty() {
-                            name_btn = name_btn.on_hover_text("Click to inspect this setting and its saved sub-options across Custom Holds");
+                            name_btn = name_btn.on_hover_text("Click to show or hide saved sub-options across Custom Holds");
                         }
                         if name_btn.clicked() {
+                            if !vis_subs.is_empty() {
+                                ui.ctx().data_mut(|d| d.insert_temp(sub_open_id, !any_sub_open));
+                            }
                             *pick_item = Some((first_s.name.clone(), first_s.key.clone()));
                             self.focus = Focus::Items;
                         }
@@ -1073,7 +1134,8 @@ impl App {
                             ui.label(RichText::new("—").color(tone::weak(ui.visuals())));
                             continue;
                         };
-                        let cur_reg = self.doc.as_ref().and_then(|d| d.value(self.target, reg.slot()));
+                        let reg_slot = cell.reg_elem.map_or_else(|| reg.slot(), |e| (reg.id, Some(e)));
+                        let cur_reg = self.doc.as_ref().and_then(|d| d.value(self.target, reg_slot));
                         let mut checked = cur_reg == Some(reg_v);
                         let reg_ok = editable && self.shape_ok(reg) && self.locked_why(reg, self.target).is_none();
                         ui.horizontal(|ui| {
@@ -1082,13 +1144,18 @@ impl App {
                                 .changed()
                             {
                                 let next = if checked { reg_v } else { unreg_v };
-                                actions.push(Action::Set(self.target, reg.slot(), next));
+                                actions.push(Action::Set(self.target, reg_slot, next));
                                 *pick_item = Some((reg.name.clone(), reg.key.clone()));
                             }
                             if let Some(vi) = cell.val_idx {
                                 let v_row = &active_rows[vi];
                                 let v_s = &v_row[0];
-                                let edited = v_row.iter().any(|l| self.changed(l)) || active_rows[cell.reg_idx].iter().any(|l| self.changed(l));
+                                let reg_edited = if cell.reg_elem.is_some() {
+                                    self.doc.as_ref().is_some_and(|d| d.value(self.target, reg_slot) != d.original_value(self.target, reg_slot))
+                                } else {
+                                    active_rows[cell.reg_idx].iter().any(|l| self.changed(l))
+                                };
+                                let edited = v_row.iter().any(|l| self.changed(l)) || reg_edited;
                                 let selected = Some(vi) == current;
                                 let mut txt = RichText::new(if edited { format!("{EDIT_MARK} {}", self.row_value(v_s)) } else { self.row_value(v_s) });
                                 if foreign && !selected {
@@ -1136,8 +1203,9 @@ impl App {
                             };
                             let parent_checked = mr.cells.get(hi).and_then(|c| c.as_ref()).is_some_and(|c| {
                                 let reg = &active_rows[c.reg_idx][0];
+                                let reg_slot = c.reg_elem.map_or_else(|| reg.slot(), |e| (reg.id, Some(e)));
                                 registered_pair(reg).is_some_and(|(rv, _)| {
-                                    self.doc.as_ref().and_then(|d| d.value(self.target, reg.slot())) == Some(rv)
+                                    self.doc.as_ref().and_then(|d| d.value(self.target, reg_slot)) == Some(rv)
                                 })
                             });
                             let parent_matches = mr.cells.get(hi).and_then(|c| c.as_ref()).and_then(|c| c.val_idx).is_some_and(|vi| {
@@ -1259,6 +1327,10 @@ impl App {
                 self.menu_star_rating_ui(ui, heading, &stars, lines, ctx);
                 end_li
             }
+            CustomBlock::CopyForm(end_li, cf) => {
+                self.menu_copy_form_ui(ui, heading, &cf, ctx);
+                end_li
+            }
             CustomBlock::Checklist(end_li, chk) => {
                 self.menu_checklist_ui(ui, heading, &chk, lines, ctx);
                 end_li
@@ -1297,6 +1369,10 @@ impl App {
             }
             CustomBlock::FilePreview(end_li, fp) => {
                 self.menu_file_preview_ui(ui, heading, &fp, ctx);
+                end_li
+            }
+            CustomBlock::Brightness(end_li, br) => {
+                self.menu_brightness_ui(ui, heading, &br, ctx);
                 end_li
             }
         }
@@ -1533,10 +1609,182 @@ impl App {
             "Active hardware sensor action executed immediately on the camera body; blocked remotely for camera safety."
         } else if n_grp.contains("areadate") || n_lbl.contains("datetime") {
             "Camera clock and region setup configured directly on the camera body."
+        } else if n_lbl == "forcedfilenumberreset" {
+            "One-shot camera action that creates a new folder on the active memory card and resets still-image file numbering to 0001 for the next shot—even while File Number is set to Series. Executed directly on the camera body (not stored in CAMSET*.DAT)."
+        } else if n_lbl == "seriescounterreset" {
+            "One-shot camera action that resets the movie clip counter back to 0001 on the active memory card (not stored in CAMSET*.DAT)."
+        } else if n_lbl == "createnewfolder" || n_lbl == "selectrecfolder" {
+            "Card-specific folder action executed directly on the active memory card in the camera body (not stored in CAMSET*.DAT)."
         } else {
             "The camera's menu displays this row, but CAMSET*.DAT does not hold an editable setting record for it (or it performs an immediate camera action)."
         };
         ui.add(egui::Label::new(why).wrap());
+    }
+
+    pub(super) fn heading_detail_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        tab: &str,
+        gname: &str,
+        label: &str,
+        rec_media_iq: Option<&Setting>,
+        pick_out: &mut Option<(String, String)>,
+    ) {
+        let guide_info: Option<(&str, &str, &str)> = match label {
+            "Image Quality Settings" => Some((
+                "RAW & JPEG/HEIF",
+                "Sets still-image file format (RAW, JPEG, HEIF), compression, quality, and pixel dimensions—either shared across cards or split per slot.",
+                "Use Standard when recording to a single card or mirroring backups with Simult. Recording, or switch Recording Media to Sort Recording to unlock separate Slot 1 and Slot 2 columns (for example lossless RAW on Slot 1 and lightweight JPEG/HEIF on Slot 2 for instant transfer).",
+            )),
+            "Movie Settings" => Some((
+                "Movie",
+                "Configures recording frame rate and bitrate/color sampling for the active Movie File Format.",
+                "Pick frame rate first (24p/25p for cinema cadence, 30p for web, 60p/120p for smooth motion or slow-motion retiming), then choose a 10-bit 4:2:2 Record Setting when grading Log/HLG or 8-bit/lower bitrate for long unattended takes.",
+            )),
+            "S&Q Settings" => Some((
+                "S&Q",
+                "Sets output playback frame rate and sensor capture rate for in-camera Slow & Quick motion video (recorded without audio).",
+                "Capturing faster than the playback rate produces smooth slow motion (e.g. 120 fps into 24p = 5× slower), while slower capture produces time-compressed quick motion.",
+            )),
+            "Time-lapse Settings" => Some((
+                "Time-lapse",
+                "Configures interval capture timing and output frame rate for in-camera time-lapse movies.",
+                "Shorter intervals (1–2 s) smooth clouds and traffic; longer intervals (5–30 s) suit stars, shadows, and construction.",
+            )),
+            "Custom Key/Dial Set." => Some((
+                "Controls & Dials",
+                "Assigns physical buttons and dials separately for Stills, Movie/S&Q, and Playback.",
+                "Keep critical actions (Tracking On, Eye AF, White Balance, Focus Magnifier) on identical buttons across Stills and Movie, or toggle Compare across modes to audit all modes side by side.",
+            )),
+            "Fn Menu Settings" => Some((
+                "Controls & Dials",
+                "Configures the 12 quick-access Function (Fn) menu tiles for Stills and Movie/S&Q.",
+                "Reserve Fn slots for settings you adjust between scenes—Audio Rec Level, SteadyShot, Silent Mode, Peaking, Zebra, or Recording Media—leaving moment-to-moment controls on physical buttons.",
+            )),
+            "My Dial Settings" => Some((
+                "Controls & Dials",
+                "Registers up to three alternate dial-assignment banks recalled via a custom button.",
+                "Handy for temporarily remapping control dials to Kelvin White Balance, ISO, or Audio Level without leaving the viewfinder.",
+            )),
+            "Rec. Media Settings" => Some((
+                "Cards & Files",
+                "Configures dual-slot card selection, simultaneous backup, sort routing, and automatic card overflow.",
+                "Pair matching speed-rated cards when using Simult. Recording so burst buffer clearing and high-bitrate video are not bottlenecked by a slower card.",
+            )),
+            "File/Folder Settings" => Some((
+                "Cards & Files",
+                "Configures still-image file numbering (Series vs Reset), custom 3-character filename prefix, and Standard vs Date folder naming.",
+                "Keep File Number on Series and assign each camera body a unique 3-character prefix (such as A1A / A1B) so filenames from multi-body shoots or swapped cards never collide in post.",
+            )),
+            "File Settings" => Some((
+                "Movie & S&Q",
+                "Configures movie clip numbering, filename format (Standard, Title, Date, or Cam ID + Reel#), and custom clip title prefix.",
+                "Use Title + Date or Cam ID + Reel# on multi-camera productions so dailies sort chronologically and identify which body shot each clip without renaming on ingest.",
+            )),
+            _ => None,
+        };
+
+        let mut clicked_mode = None;
+        egui::ScrollArea::vertical()
+            .id_salt(("head_detail", tab, gname, label))
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.label(RichText::new(format!("{tab} > {gname}")).small().color(tab_ink(ui.visuals(), &self.schema.camera, tab)));
+                ui.heading(label);
+                if let Some((affects, brief, detailed)) = guide_info {
+                    ui.add_space(4.0);
+                    let mode = self.prefs.clean_ai_help_mode();
+                    let stroke = ui.visuals().widgets.noninteractive.bg_stroke;
+                    let active_col = ui.visuals().selection.stroke.color;
+                    let weak_col = tone::weak(ui.visuals());
+                    let strong_col = ui.visuals().strong_text_color();
+                    let faint = ui.visuals().faint_bg_color;
+                    egui::Frame::NONE
+                        .fill(faint)
+                        .stroke(stroke)
+                        .corner_radius(4.0)
+                        .inner_margin(egui::Margin::symmetric(8, 6))
+                        .show(ui, |ui| {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                ui.label(RichText::new("Photographer guide (AI)").small().strong().color(weak_col))
+                                    .on_hover_text("Camset's AI-assisted photography guide (separate from the camera's own guide)");
+                                if mode != AiHelpMode::Off {
+                                    egui::Frame::NONE
+                                        .fill(ui.visuals().window_fill())
+                                        .stroke(stroke)
+                                        .corner_radius(3.0)
+                                        .inner_margin(egui::Margin::symmetric(5, 1))
+                                        .show(ui, |ui| {
+                                            ui.label(RichText::new(format!("Affects: {affects}")).small().color(weak_col));
+                                        });
+                                }
+                                for (m, tab_lbl, tip) in [
+                                    (AiHelpMode::Brief, "Brief", "Show concise 1-sentence summary"),
+                                    (AiHelpMode::Detailed, "Detailed", "Show summary plus full photographer tips"),
+                                    (AiHelpMode::Off, "Off", "Hide AI photographer guide (keeps real camera help)"),
+                                ] {
+                                    let is_on = mode == m;
+                                    let txt = RichText::new(tab_lbl)
+                                        .small()
+                                        .color(if is_on { strong_col } else { weak_col });
+                                    let resp = ui.add(egui::SelectableLabel::new(is_on, txt)).on_hover_text(tip);
+                                    if is_on {
+                                        ui.painter().hline(
+                                            resp.rect.x_range(),
+                                            resp.rect.bottom() - 1.0,
+                                            egui::Stroke::new(2.0_f32, active_col),
+                                        );
+                                    }
+                                    if resp.clicked() {
+                                        clicked_mode = Some(m);
+                                    }
+                                }
+                            });
+                            if mode != AiHelpMode::Off {
+                                ui.add_space(3.0);
+                                ui.separator();
+                                ui.add_space(2.0);
+                                ui.add(egui::Label::new(RichText::new(brief)).wrap());
+                                if mode == AiHelpMode::Detailed {
+                                    ui.add_space(4.0);
+                                    ui.add(egui::Label::new(RichText::new(detailed)).wrap());
+                                }
+                            }
+                        });
+                    if label == "Image Quality Settings" && mode != AiHelpMode::Off {
+                        if let Some(rm) = rec_media_iq {
+                            ui.add_space(10.0);
+                            ui.label(RichText::new("Recording Media options").strong());
+                            ui.add_space(2.0);
+                            for &(val, ref ol) in &self.offered_values(rm, self.target) {
+                                ui.label(RichText::new(ol).strong());
+                                if let Some(h) = rm.option_help(val).filter(|h| !h.is_empty()) {
+                                    ui.indent(("hd_rm_opt", &rm.key, val), |ui| {
+                                        ui.add(egui::Label::new(RichText::new(h).small().color(tone::weak(ui.visuals()))).wrap());
+                                    });
+                                }
+                            }
+                            ui.add_space(6.0);
+                            if ui.small_button("Inspect Recording Media ›").clicked() {
+                                *pick_out = Some((rm.name.clone(), rm.key.clone()));
+                            }
+                        }
+                    }
+                    ui.add_space(10.0);
+                }
+                ui.add(
+                    egui::Label::new(
+                        RichText::new("A row of the camera's menu that holds the settings under it (Enter or Space folds or shows them; Left folds, Right shows).")
+                            .small()
+                            .color(tone::weak(ui.visuals())),
+                    )
+                    .wrap(),
+                );
+            });
+        if let Some(m) = clicked_mode {
+            self.set_ai_help_mode(m);
+        }
     }
 
 }

@@ -152,7 +152,7 @@ mod menus_window_tests {
         let n = records.len();
         records.sort();
         records.dedup();
-        let mut want: Vec<String> = app.schema.settings.iter().filter(|s| s.area == "global" && (!App::expert_only(s) || app.is_mymenu_place(s))).map(|s| s.key.clone()).collect();
+        let mut want: Vec<String> = app.schema.settings.iter().filter(|s| s.area == "global" && ((!App::expert_only(s) && !s.not_on_camera()) || app.is_mymenu_place(s))).map(|s| s.key.clone()).collect();
         want.sort();
         assert_eq!((n, &records), (want.len(), &want), "every live setting once");
         assert_eq!(app.cmp_mem.mm_rows.len(), rows.len() + tiles.len());
@@ -623,8 +623,13 @@ mod menus_window_tests {
             "no bracket or hold sub-headings leak below Reg. Custom Shoot Set");
 
         let sub_labels = |param: &str| -> Vec<String> {
-            matrix.rows.iter().find(|r| r.name == param).map(|r| r.subs.iter().map(|s| s.label.clone()).collect()).unwrap_or_default()
+            matrix.rows.iter().find(|r| r.canon == param).map(|r| r.subs.iter().map(|s| s.label.clone()).collect()).unwrap_or_default()
         };
+        assert!(matrix.rows.iter().any(|r| r.name == "AF Lvl for Crossing"), "camera display label AF Lvl for Crossing");
+        assert!(matrix.rows.iter().any(|r| r.name == "AF Trk for Spd Chng"), "camera display label AF Trk for Spd Chng");
+        assert_eq!(matrix.rows[10].name, "AF Lvl for Crossing");
+        assert_eq!(matrix.rows[11].name, "AF Trk for Spd Chng");
+        assert_eq!(matrix.rows[12].name, "AF On");
         let iso_subs = sub_labels("ISO");
         assert!(iso_subs.contains(&"ISO AUTO Min".to_string()) && iso_subs.contains(&"ISO AUTO Max".to_string()), "{iso_subs:?}");
         assert_eq!(sub_labels("Metering Mode"), vec!["Spot size"]);
@@ -654,6 +659,51 @@ mod menus_window_tests {
             assert!(app.is_internal_mode_row(s, 0));
             assert!(app.is_internal_mode_row(s, 1));
         }
+        // Verify clicking `⏷ ISO` in the desktop UI collapses ISO AUTO Min / Max to `⏵ ISO`, and clicking again expands them.
+        let (mut ui_app, ui_dir, ui_user) = sample_app("mv_custom_hold_ui", None);
+        ui_app.set_menu("Still");
+        ui_app.select(Some(View::Tab("Shooting".into())), Some("Shooting Mode".into()), None);
+        ui_app.fold_all(true);
+        let ui_groups = ui_app.tab_groups("Shooting");
+        let (_, _, ui_rows) = ui_groups.iter().find(|(n, _, _)| n == "Shooting Mode").unwrap();
+        let ui_lines = ui_app.view_lines("Shooting", "Shooting Mode", ui_rows);
+        for l in &ui_lines {
+            if let Line::Heading { label, path, at, .. } = l {
+                if label == "Reg. Custom Shoot Set" {
+                    ui_app.folded.remove(&App::fold_key("Shooting", "Shooting Mode", &menu_rows::fold_id(path, at)));
+                }
+            }
+        }
+        let mut w = Window::new();
+        let (txt0, said0) = w.settle(&mut ui_app);
+        assert!(txt0.iter().any(|t| t == "⏷ ISO"), "expected expanded ISO toggle button: {txt0:?}");
+        assert!(txt0.iter().any(|t| t.contains("↳ ISO AUTO Min")), "expected ↳ ISO AUTO Min visible initially: {txt0:?}");
+        let (txt1, said1) = w.click(&mut ui_app, &said0, Role::Button, "⏷ ISO");
+        assert!(txt1.iter().any(|t| t == "⏵ ISO"), "expected ISO to collapse after clicking ⏷ ISO: {txt1:?}");
+        assert!(!txt1.iter().any(|t| t.contains("↳ ISO AUTO Min")), "↳ ISO AUTO Min should be hidden when collapsed: {txt1:?}");
+        let (txt2, _) = w.click(&mut ui_app, &said1, Role::Button, "⏵ ISO");
+        assert!(txt2.iter().any(|t| t == "⏷ ISO"), "expected ISO to expand after clicking ⏵ ISO: {txt2:?}");
+        assert!(txt2.iter().any(|t| t.contains("↳ ISO AUTO Min")), "↳ ISO AUTO Min should reappear when expanded: {txt2:?}");
+        done(&ui_dir, &ui_user);
+
+        // Verify array-backed `: registered` rows on ILCE-7M5_fw2.00 pair Aperture & Shutter Speed so all 14 rows appear.
+        let (mut app7, dir7, user7) = sample_app("mv_custom_hold_7m5", None);
+        let p7 = dir7.join("ILCE-7M5.DAT");
+        std::fs::write(&p7, include_bytes!("../../definitions/ILCE-7M5_fw2.00.DAT")).unwrap();
+        app7.open(p7);
+        app7.set_menu("Still");
+        let g7 = app7.tab_groups("Shooting");
+        let (_, _, rows7) = g7.iter().find(|(n, _, _)| n == "Shooting Mode").expect("7M5 Shooting Mode group");
+        let lines7 = app7.view_lines("Shooting", "Shooting Mode", rows7);
+        let start7 = lines7.iter().position(|l| matches!(l, Line::Heading { label, .. } if label == "Reg. Custom Shoot Set"))
+            .expect("7M5 Reg. Custom Shoot Set heading");
+        let def7: Vec<String> = rows7.iter().map(|r| app7.def_of(&r[0]).name.clone()).collect();
+        let (_, m7) = custom_hold_matrix(&lines7, rows7, &def7, start7).expect("7M5 3-hold custom matrix");
+        assert_eq!(m7.rows.len(), 14, "all 14 ILCE-7M5 custom hold rows paired (got {:?})", m7.rows.iter().map(|r| &r.name).collect::<Vec<_>>());
+        assert!(m7.rows.iter().any(|r| r.name == "Aperture" && r.cells.iter().all(|c| c.as_ref().is_some_and(|c| c.reg_elem.is_some() && c.val_idx.is_some()))));
+        assert!(m7.rows.iter().any(|r| r.name == "Shutter Speed" && r.cells.iter().all(|c| c.as_ref().is_some_and(|c| c.reg_elem.is_some() && c.val_idx.is_some()))));
+        assert!(m7.extra_rows.is_empty(), "expected no orphan rows on 7M5, got {:?}", m7.extra_rows.len());
+        done(&dir7, &user7);
         done(&dir, &user);
     }
 
@@ -798,18 +848,31 @@ mod menus_window_tests {
         let _ = w.click(&mut app, &said, Role::Button, "Open in center pane");
         assert!(matches!(app.sub_view, Some(GroupSubView::OptionPage { ref owner_key, .. }) if owner_key == "global:0x0053"));
 
-        // Selecting Creative Look shows all 8 parameter labels in full without truncation.
+        // Selecting Creative Look shows all 8 parameter labels in full without truncation (and in camera order).
         app.sub_view = None;
         let cl = rows.iter().find(|r| r[0].key == "global:0x0371").unwrap()[0].clone();
         app.select(None, Some(group.into()), Some((&cl.name, &cl.key)));
         let _ = run_sized(&mut w, &mut app, vec![]);
         let (drawn_cl, said_cl, _) = run_sized(&mut w, &mut app, vec![]);
-        for full_label in ["Clarity", "Contrast", "Fade", "Highlights", "Saturation", "Shadows", "Sharpness", "Sharpness Range"] {
-            assert!(drawn_cl.iter().any(|t| t == full_label), "Creative Look label '{full_label}' must appear in full without truncation: {drawn_cl:?}");
-        }
         assert!(!drawn_cl.iter().any(|t| (t.contains('…') || t.ends_with("...")) && t != "Open…" && t != "Save As…"), "no truncated inline labels at 1200x800: {drawn_cl:?}");
         assert_eq!(buttons(&said_cl, "Open in center pane").len(), 1);
         assert_eq!(buttons(&said_cl, "Compare all").len(), 1);
+        let frame = &mut w.frame;
+        let out_tall = w.ctx.run(egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 1000.0))),
+            ..Default::default()
+        }, |ctx| app.update(ctx, frame));
+        let drawn_cl_tall = texts(&out_tall.shapes);
+        let cam_order = ["Contrast", "Highlights", "Shadows", "Fade", "Saturation", "Sharpness", "Sharpness Range", "Clarity"];
+        let mut last_pos = None;
+        for full_label in cam_order {
+            let pos = drawn_cl_tall.iter().position(|t| t == full_label)
+                .unwrap_or_else(|| panic!("Creative Look label '{full_label}' must appear in full without truncation: {drawn_cl_tall:?}"));
+            if let Some(prev) = last_pos {
+                assert!(pos > prev, "Creative Look parameter '{full_label}' out of camera order: {drawn_cl_tall:?}");
+            }
+            last_pos = Some(pos);
+        }
 
         done(&dir, &user);
     }
@@ -951,6 +1014,118 @@ mod menus_window_tests {
         let (_, locked_nodes) = step(&mut w, &mut app);
         assert_eq!(locked_nodes.iter().find(|(l, r, _)| *r == Role::Button && l == "Exposure Comp.: previous value").map(|(_, _, d)| *d), Some(true));
         assert_eq!(locked_nodes.iter().find(|(l, r, _)| *r == Role::Button && l == "Exposure Comp.: next value").map(|(_, _, d)| *d), Some(true));
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn stepped_scale_dropdown_scrolls_and_selects_on_right_side_of_popup() {
+        let (mut app, dir, user) = sample_app("mv_scale_right_scroll", None);
+        let exp_comp = app.schema.settings.iter().find(|s| s.name == "Exposure Comp.").unwrap().clone();
+        assert!(crate::pages::detail::is_ordered_scale(&exp_comp));
+        app.mode = Mode::Edit;
+        app.select(
+            Some(View::Tab(app.layout_tab(&exp_comp).to_string())),
+            Some(app.shown_group_of(&exp_comp)),
+            Some((&exp_comp.name, &exp_comp.key)),
+        );
+        let before = app.col_value(Col::a(0), &exp_comp).unwrap();
+
+        let mut w = Window::new();
+        let step = |w: &mut Window, app: &mut App, events: Vec<egui::Event>| -> Vec<(String, Role, egui::Rect)> {
+            let frame = &mut w.frame;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 800.0))),
+                events,
+                ..Default::default()
+            };
+            let out = w.ctx.run(input, |ctx| app.update(ctx, frame));
+            out.platform_output.accesskit_update.map(|t| {
+                t.nodes.iter().filter_map(|(_, n)| {
+                    let lbl = n.label().or(n.value())?.to_string();
+                    let b = n.bounds()?;
+                    let rect = egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32));
+                    Some((lbl, n.role(), rect))
+                }).collect()
+            }).unwrap_or_default()
+        };
+        let settle = |w: &mut Window, app: &mut App| -> Vec<(String, Role, egui::Rect)> {
+            let _ = step(w, app, vec![]);
+            step(w, app, vec![])
+        };
+
+        let nodes = settle(&mut w, &mut app);
+        let (_, _, combo_rect) = nodes.iter()
+            .find(|(_, r, rc)| *r == Role::ComboBox && rc.left() > 600.0 && rc.width() >= 130.0)
+            .cloned()
+            .expect("stepped scale ComboBox in right detail panel");
+
+        // Open the dropdown popup by clicking the ComboBox center.
+        let click_at = |w: &mut Window, app: &mut App, pos: egui::Pos2| {
+            let _ = step(w, app, vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE },
+            ]);
+            let _ = step(w, app, vec![
+                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE },
+            ]);
+            settle(w, app)
+        };
+        let open_nodes = click_at(&mut w, &mut app, combo_rect.center());
+
+        let is_ev_opt = |l: &str, r: &Role, rc: &egui::Rect| -> bool {
+            l.ends_with(" EV")
+                && rc.left() >= combo_rect.left() - 8.0
+                && rc.top() > combo_rect.bottom() - 4.0
+                && !matches!(r, Role::ComboBox | Role::Label | Role::Unknown)
+        };
+        let popup_opts_before: Vec<(String, egui::Rect)> = open_nodes.iter()
+            .filter(|(l, r, rc)| is_ev_opt(l, r, rc))
+            .map(|(l, _, rc)| (l.clone(), *rc))
+            .collect();
+        assert!(popup_opts_before.len() >= 3, "expected open popup EV options, got: {popup_opts_before:?}");
+
+        // Every visible popup option row must span across the right side of the popup (not shrink to narrow text width).
+        for (lbl, rc) in &popup_opts_before {
+            assert!(
+                rc.right() >= combo_rect.right() - 32.0,
+                "popup option {lbl:?} too narrow ({rc:?}) for combo ({combo_rect:?})"
+            );
+        }
+        let sample_before = popup_opts_before.first().cloned().unwrap();
+
+        // Scroll with the mouse wheel while hovering on the far right side of the popup, well past the EV label text.
+        let right_x = combo_rect.right() - 28.0;
+        let wheel_pos = egui::pos2(right_x, combo_rect.bottom() + 80.0);
+        let _ = step(&mut w, &mut app, vec![
+            egui::Event::PointerMoved(wheel_pos),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -320.0),
+                modifiers: egui::Modifiers::NONE,
+            },
+        ]);
+        let scrolled_nodes = settle(&mut w, &mut app);
+        let popup_opts_after: Vec<(String, egui::Rect)> = scrolled_nodes.iter()
+            .filter(|(l, r, rc)| is_ev_opt(l, r, rc))
+            .map(|(l, _, rc)| (l.clone(), *rc))
+            .collect();
+        let moved_up = popup_opts_after.iter()
+            .find(|(l, _)| l == &sample_before.0)
+            .is_none_or(|(_, rc)| rc.top() < sample_before.1.top() - 40.0);
+        assert!(moved_up, "expected popup to scroll up from right-side wheel event; before={sample_before:?}, after={popup_opts_after:?}");
+
+        // Clicking on the far right side of a visible non-current EV option inside the popup must select it.
+        let cur_label = exp_comp.label_for(before).unwrap_or_default().to_string();
+        let popup_top = combo_rect.bottom();
+        let popup_bottom = popup_top + w.ctx.style().spacing.combo_height;
+        let (target_lbl, target_rect) = popup_opts_after.iter()
+            .find(|(l, rc)| l != &cur_label && rc.center().y > popup_top + 10.0 && rc.center().y < popup_bottom - 10.0)
+            .cloned()
+            .expect("visible non-current EV option after scrolling");
+        let want_val = exp_comp.values.iter().find(|(_, l)| l == &target_lbl).unwrap().0;
+        let _ = click_at(&mut w, &mut app, egui::pos2(right_x, target_rect.center().y));
+        assert_eq!(app.col_value(Col::a(0), &exp_comp), Some(want_val), "clicking right side of {target_lbl:?} must apply EV value");
+
         done(&dir, &user);
     }
 
@@ -1117,11 +1292,14 @@ mod menus_window_tests {
         let noc = app.schema.settings.iter().find(|s| s.not_on_camera() && s.index.is_some()).cloned()
             .expect("not_on_camera family setting in shipped definition");
         let fam_title = app.family_title_of(&noc).unwrap().to_string();
-        let norm_fam = app.group_families(&app.tab_groups(&noc.tab).into_iter().find(|(_, _, r)| !r.is_empty() && r.iter().flatten().any(|s| app.family_title_of(s) == Some(fam_title.as_str()))).unwrap().2);
-        let norm_pp = &norm_fam.iter().find(|(t, _)| t == &fam_title).unwrap().1;
+        app.prefs.expert = true;
+        app.prefs.expert_hidden_settings = true;
+        let all_fam = app.group_families(&app.tab_groups(&noc.tab).into_iter().find(|(_, _, r)| !r.is_empty() && r.iter().flatten().any(|s| app.family_title_of(s) == Some(fam_title.as_str()))).unwrap().2);
+        let norm_pp = &all_fam.iter().find(|(t, _)| t == &fam_title).unwrap().1;
         let noc_col_label = app.family_column(norm_pp, &noc.group);
         let on_cam = norm_pp.iter().find(|s| !s.not_on_camera()).cloned().expect("on-camera family setting");
         let on_cam_col_label = app.family_column(norm_pp, &on_cam.group);
+        app.prefs.expert = false;
 
         // Hidden at presentation layer outside Expert mode: web_family, desktop pp_table, search_view
         app.prefs.expert = false;
@@ -1151,12 +1329,43 @@ mod menus_window_tests {
         app.search = noc.group.clone();
         let out_search = w.ctx.run(egui::RawInput::default(), |ctx| app.update(ctx, &mut frame));
         assert!(!texts(&out_search.shapes).iter().any(|t| t == &noc.name), "search_view hides not_on_camera rows outside Expert mode");
+        assert!(app.search_groups_in(0, None, &noc.group, None).iter().all(|(_, h)| h.iter().all(|(s, _)| s.key != noc.key)));
+        let ws = app.web_search(0, None, &noc.group.to_lowercase(), None);
+        assert!(ws["groups"].as_array().unwrap().iter().all(|g| g["rows"].as_array().unwrap().iter().all(|r| r["key"] != noc.key)), "web_search hides not_on_camera outside Expert mode");
+        let wta = app.web_tab_any(0, None, &noc.group.to_lowercase());
+        assert!(wta["groups"].as_array().unwrap().iter().all(|g| g["rows"].as_array().unwrap().iter().all(|r| r["key"] != noc.key)), "web_tab_any hides not_on_camera outside Expert mode");
+        let cmp = app.compare_rows(None, &BarKey::All, &noc.group);
+        assert!(cmp.iter().all(|r| r.2.iter().all(|s| s.key != noc.key)), "compare_rows hides not_on_camera outside Expert mode");
+        app.prefs.flat_list = true;
+        app.search.clear();
+        let all_flat = app.all_edit_groups();
+        assert!(all_flat.iter().all(|g| g.rows.iter().flatten().all(|s| s.key != noc.key)), "flat All settings hides not_on_camera outside Expert mode");
+        app.prefs.flat_list = false;
 
         // Shown in Expert mode
         app.prefs.expert = true;
+        app.prefs.expert_hidden_settings = true;
         let web_exp = app.web_family(0, None, &fam_title, norm_pp);
         let exp_profiles: Vec<&str> = web_exp["profiles"].as_array().unwrap().iter().filter_map(|v| v.as_str()).collect();
         assert!(exp_profiles.contains(&noc_col_label.as_str()), "web_family shows not_on_camera profile in Expert mode: {exp_profiles:?}");
+        assert!(app.compare_rows(None, &BarKey::All, &noc.group).iter().any(|r| r.2.iter().any(|s| s.key == noc.key)), "compare_rows shows not_on_camera in Expert mode");
+        assert!(app.search_groups_in(0, None, &noc.group, None).iter().any(|(_, h)| h.iter().any(|(s, _)| s.key == noc.key)), "search_groups_in shows not_on_camera in Expert mode");
+        app.prefs.flat_list = true;
+        assert!(app.all_edit_groups().iter().any(|g| g.rows.iter().flatten().any(|s| s.key == noc.key)), "flat All settings shows not_on_camera in Expert mode");
+        app.prefs.flat_list = false;
+
+        // Internal `Drive Mode (menu choice)` mirror (`global:0x13d4`) is Expert-only and hidden outside Expert mode.
+        let dm_mc = app.schema.settings.iter().find(|s| s.key == "global:0x13d4").expect("global:0x13d4");
+        assert!(dm_mc.expert, "Drive Mode (menu choice) must carry expert: true");
+        app.prefs.expert = false;
+        app.prefs.expert_hidden_settings = false;
+        app.set_menu("Still");
+        let dm_clean = app.tab_groups("Shooting").into_iter().find(|(g, _, _)| g == "Drive Mode").expect("Drive Mode group").2;
+        assert!(!dm_clean.iter().flatten().any(|s| s.key == "global:0x13d4"), "global:0x13d4 hidden outside Expert mode");
+        app.prefs.expert = true;
+        app.prefs.expert_hidden_settings = true;
+        let dm_exp = app.tab_groups("Shooting").into_iter().find(|(g, _, _)| g == "Drive Mode").expect("Drive Mode group").2;
+        assert!(dm_exp.iter().flatten().any(|s| s.key == "global:0x13d4"), "global:0x13d4 shown in Expert mode");
 
         done(&dir, &user);
     }
@@ -2852,7 +3061,7 @@ mod menus_window_tests {
             ("Different Set for Still/Mv", " separate"),
             ("DISP (Screen Disp) Set", " screens"),
             ("Rating Set(Custom Key)", " active"),
-            ("Copy", " active"),
+            ("Copy", "This Date"),
         ] {
             let (t, g, fids) = select_heading(&mut app, want);
             app.select(Some(View::Tab(t.clone())), Some(g.clone()), None);
@@ -5166,6 +5375,197 @@ mod menus_window_tests {
     }
 
     #[test]
+    fn interval_shoot_func_respects_camera_grey_not_master_toggle() {
+        fn find_text_colors(shapes: &[egui::epaint::ClippedShape], out: &mut Vec<(egui::Rect, String, egui::Color32)>) {
+            for cs in shapes {
+                match &cs.shape {
+                    egui::Shape::Text(t) => {
+                        let txt = t.galley.text();
+                        if !txt.trim().is_empty() {
+                            let c = t.override_text_color.or_else(|| {
+                                t.galley.job.sections.first()
+                                    .map(|s| s.format.color)
+                                    .filter(|c| *c != egui::Color32::PLACEHOLDER)
+                            }).unwrap_or(t.fallback_color);
+                            out.push((t.visual_bounding_rect().intersect(cs.clip_rect), txt.to_string(), c));
+                        }
+                    }
+                    egui::Shape::Vec(vs) => {
+                        for s in vs {
+                            find_text_colors(
+                                &[egui::epaint::ClippedShape { clip_rect: cs.clip_rect, shape: s.clone() }],
+                                out,
+                            );
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        fn open_interval_panel(w: &mut Window, app: &mut App) -> (egui::FullOutput, Vec<(egui::Rect, String, egui::Color32)>, egui::Color32) {
+            app.set_menu("Still");
+            let (iv_t, iv_g, iv_fids) = app.schema.tabs.iter().find_map(|t| {
+                app.tab_groups(t).into_iter().filter(|(_, fam, _)| !*fam).find_map(|(g, _, rows)| {
+                    let lines = app.view_lines(t, &g, &rows);
+                    let fids: Vec<Vec<String>> = lines.iter().filter_map(|l| {
+                        let Line::Heading { label, path, at, .. } = l else { return None };
+                        (label == "Interval Shoot Func.").then(|| menu_rows::fold_id(path, at))
+                    }).collect();
+                    (!fids.is_empty()).then(|| (t.clone(), g, fids))
+                })
+            }).expect("Interval Shoot Func. heading");
+            app.select(Some(View::Tab(iv_t.clone())), Some(iv_g.clone()), None);
+            app.fold_all(true);
+            for fid in &iv_fids {
+                app.folded.remove(&App::fold_key(&iv_t, &iv_g, fid));
+            }
+            let out = settle_check_clashes(w, app, egui::vec2(1280.0, 900.0), "Interval Shoot Func. grey");
+            let mut colors = Vec::new();
+            find_text_colors(&out.shapes, &mut colors);
+            let weak_c = tone::weak(&w.ctx.style().visuals);
+            (out, colors, weak_c)
+        }
+
+        fn combo_states_in_band(out: &egui::FullOutput, top_y: f32, bot_y: f32) -> Vec<(egui::Rect, bool)> {
+            out.platform_output.accesskit_update.as_ref()
+                .map(|u| {
+                    u.nodes.iter()
+                        .filter(|(_, n)| n.role() == Role::ComboBox)
+                        .filter_map(|(_, n)| {
+                            let b = n.bounds()?;
+                            let r = egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32));
+                            (r.top() >= top_y - 12.0 && r.bottom() <= bot_y + 12.0).then_some((r, n.is_disabled()))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        }
+
+        // 1. ILCE-1M2 (fw 4.00) with Interval Shooting = OFF: sibling labels and ComboBoxes stay active & enabled.
+        let (mut app, dir, user) = sample_app("mv_interval_grey_fix", None);
+        app.recovered.clear();
+        app.prefs.flat_list = false;
+        app.prefs.expert = false;
+        app.sync_expert_state();
+        assert_eq!(app.schema.model, "ILCE-1M2");
+        let iv_master = app.schema.settings.iter().find(|s| {
+            s.row.as_slice() == ["Interval Shoot Func.", "Interval Shooting"]
+        }).cloned().expect("ILCE-1M2 Interval Shooting");
+        let off_v = iv_master.values.iter().find(|(_, l)| l.eq_ignore_ascii_case("OFF")).unwrap().0;
+        let _ = app.apply(vec![Action::Set(0, iv_master.slot(), off_v)]);
+
+        let mut w = Window::new();
+        let (out1, colors1, weak1) = open_interval_panel(&mut w, &mut app);
+        let find_lbl = |colors: &[(egui::Rect, String, egui::Color32)], name: &str| -> (egui::Rect, egui::Color32) {
+            colors.iter()
+                .find(|(_, t, _)| t == name)
+                .map(|(r, _, c)| (*r, *c))
+                .unwrap_or_else(|| panic!("missing label {name:?} in {:?}", colors.iter().map(|(_, t, _)| t).collect::<Vec<_>>()))
+        };
+        let (r_ae1, c_ae1) = find_lbl(&colors1, "AE Tracking Sensitivity");
+        let (r_sh1, c_sh1) = find_lbl(&colors1, "Shutter Type in Interval");
+        let (r_st1, c_st1) = find_lbl(&colors1, "Shooting Start Time");
+        assert_ne!(c_ae1, weak1, "ILCE-1M2 AE Tracking Sensitivity must not render weak when Interval Shooting is OFF");
+        assert_ne!(c_sh1, weak1, "ILCE-1M2 Shutter Type in Interval must not render weak when Interval Shooting is OFF");
+        assert_ne!(c_st1, weak1, "ILCE-1M2 Shooting Start Time must not render weak when Interval Shooting is OFF");
+
+        let combos1 = combo_states_in_band(&out1, r_st1.top(), r_ae1.bottom().max(r_sh1.bottom()) + 40.0);
+        assert!(combos1.len() >= 3, "expected Interval Shoot Func. ComboBoxes, got {combos1:?}");
+        for (cr, disabled) in &combos1 {
+            assert!(!disabled, "ILCE-1M2 Interval Shoot Func. ComboBox at {cr:?} must not be disabled when Interval Shooting is OFF");
+        }
+
+        // 2. ILCE-7M5 (fw 2.00) with Interval Shooting = Off and Shoot Mode / Stills blocking Shoot Interval Priority:
+        //    Shoot Interval Priority renders dimmed (still editable), while AE Tracking Sensitivity & Shutter Type stay active.
+        app.open_sample_by_camera_now("ILCE-7M5", "2.00");
+        app.recovered.clear();
+        app.prefs.flat_list = false;
+        app.prefs.expert = false;
+        app.sync_expert_state();
+        let iv_master2 = app.schema.settings.iter().find(|s| {
+            s.row.as_slice() == ["Interval Shoot Func.", "Interval Shooting"]
+        }).cloned().expect("ILCE-7M5 Interval Shooting");
+        let off_v2 = iv_master2.values.iter().find(|(_, l)| l.eq_ignore_ascii_case("Off")).unwrap().0;
+        let sm = app.schema.settings.iter().find(|s| s.id == 7227).cloned().expect("Shoot Mode / Stills");
+        let _ = app.apply(vec![
+            Action::Set(0, iv_master2.slot(), off_v2),
+            Action::Set(0, sm.slot(), 0), // Stills: Intelligent Auto blocks Shoot Interval Priority
+        ]);
+        let (out2, colors2, weak2) = open_interval_panel(&mut w, &mut app);
+        let (r_ae2, c_ae2) = find_lbl(&colors2, "AE Tracking Sensitivity");
+        let (r_sh2, c_sh2) = find_lbl(&colors2, "Shutter Type in Interval");
+        let (r_pr2, c_pr2) = find_lbl(&colors2, "Shoot Interval Priority");
+        assert_ne!(c_ae2, weak2, "ILCE-7M5 AE Tracking Sensitivity must stay active");
+        assert_ne!(c_sh2, weak2, "ILCE-7M5 Shutter Type in Interval must stay active");
+        assert_eq!(c_pr2, weak2, "ILCE-7M5 Shoot Interval Priority must dim under its camera inactive_when rule");
+
+        let combos2 = combo_states_in_band(&out2, r_ae2.top() - 80.0, r_pr2.bottom().max(r_sh2.bottom()) + 20.0);
+        assert!(combos2.len() >= 3, "expected ILCE-7M5 Interval Shoot Func. ComboBoxes, got {combos2:?}");
+        for (cr, disabled) in &combos2 {
+            assert!(!disabled, "ILCE-7M5 Interval Shoot Func. ComboBox at {cr:?} must stay editable even when camera-greyed");
+        }
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn iso_auto_minimum_clamps_factory_sentinel_to_camera_floor() {
+        let (mut app, dir, user) = sample_app("mv_iso_auto_min_floor", None);
+        app.recovered.clear();
+        app.prefs.flat_list = false;
+        app.prefs.expert = false;
+        app.sync_expert_state();
+        app.set_menu("Still");
+
+        let iso_min = app.schema.settings.iter()
+            .find(|s| s.key == "global:0x0dfa")
+            .cloned()
+            .expect("ISO AUTO Minimum");
+        // Sample .DAT stores untouched factory sentinel 3 (ISO 64).
+        assert_eq!(app.doc.as_ref().unwrap().value(0, iso_min.slot()), Some(3));
+        assert_eq!(app.row_value(&iso_min), "ISO 100");
+        assert_eq!(App::describe(&iso_min, Some(3)), "ISO 100");
+        assert_eq!(App::describe(&iso_min, Some(5)), "ISO 100");
+
+        // Open ISO AUTO Minimum in Edit view (Exposure/Color > Exposure).
+        app.select(Some(View::Tab("Exposure/Color".into())), Some("Exposure".into()), Some((&iso_min.name, &iso_min.key)));
+        app.focus = Focus::Detail;
+        let mut w = Window::new();
+        let out = settle_check_clashes(&mut w, &mut app, egui::vec2(1280.0, 900.0), "ISO AUTO Minimum floor");
+        let ClippedShapes { txts, .. } = walk_clipped_shapes(&out.shapes);
+        assert!(txts.iter().any(|t| t.text == "ISO 100"), "expected ISO 100 rendered: {:?}", txts.iter().map(|t| &t.text).collect::<Vec<_>>());
+        assert!(!txts.iter().any(|t| t.text == "ISO 64"), "factory sentinel ISO 64 must not be displayed: {:?}", txts.iter().map(|t| &t.text).collect::<Vec<_>>());
+
+        let prev_disabled = out.platform_output.accesskit_update.as_ref()
+            .and_then(|u| {
+                u.nodes.iter().find_map(|(_, n)| {
+                    (n.role() == Role::Button && n.label() == Some("ISO AUTO Minimum: previous value"))
+                        .then(|| n.is_disabled())
+                })
+            });
+        assert_eq!(prev_disabled, Some(true), "previous-value stepper button must be disabled at ISO 100 floor");
+
+        // Raw .DAT byte stays untouched until the user edits the setting.
+        assert_eq!(app.doc.as_ref().unwrap().value(0, iso_min.slot()), Some(3));
+
+        // Also check ISO with AUTO sub-choice (compact_editor_nav).
+        let iso = app.schema.settings.iter()
+            .find(|s| s.key == "global:0x0334")
+            .cloned()
+            .expect("ISO");
+        let auto_v = iso.values.iter().find(|(_, l)| l == "AUTO").unwrap().0;
+        let _ = app.apply(vec![Action::Set(0, iso.slot(), auto_v)]);
+        app.select(Some(View::Tab("Exposure/Color".into())), Some("Exposure".into()), Some((&iso.name, &iso.key)));
+        let out2 = settle_check_clashes(&mut w, &mut app, egui::vec2(1280.0, 900.0), "ISO AUTO sub-choice floor");
+        let ClippedShapes { txts: txts2, .. } = walk_clipped_shapes(&out2.shapes);
+        assert!(!txts2.iter().any(|t| t.text == "ISO 64"), "For AUTO: ISO AUTO Minimum must not display ISO 64");
+        assert_eq!(app.doc.as_ref().unwrap().value(0, iso_min.slot()), Some(3));
+
+        done(&dir, &user);
+    }
+
+    #[test]
     fn focus_area_and_af_area_registration_align_across_split_grids_and_orientation_tables() {
         let (mut app, dir, user) = sample_app("mv_focus_orientation_align", None);
         app.recovered.clear();
@@ -5784,6 +6184,7 @@ mod menus_window_tests {
         app.view = View::All;
         app.all_head = None;
         app.prefs.detail_width = None;
+        app.set_ai_help_mode(AiHelpMode::Brief);
         let groups = app.all_edit_groups_shared();
         let fn_target = groups.iter().find_map(|g| {
             g.rows.iter().find_map(|r| {
@@ -6302,9 +6703,27 @@ mod menus_window_tests {
     #[test]
     fn design_one_camera_help_stays_separate_and_ai_tabs_are_sticky() {
         let (mut app, dir, user) = sample_app("design1_help", None);
-        let key = app.schema.settings[0].key.clone();
-        let tab = app.schema.settings[0].tab.clone();
-        let grp = app.schema.settings[0].group.clone();
+        let idx = app.schema.settings.iter()
+            .position(|s| {
+                s.area == "global"
+                    && s.scalar
+                    && s.row.len() == 1
+                    && !s.expert
+                    && !s.not_on_camera()
+                    && s.row_tab.is_none()
+                    && s.row_group.is_none()
+                    && (s.row_menus.is_empty() || s.row_menus.iter().any(|m| m == "Still"))
+                    && !app.schema.settings.iter().any(|o| {
+                        (o.row_tab.as_deref().unwrap_or(&o.tab), o.row_group.as_deref().unwrap_or(&o.group))
+                            == (s.tab.as_str(), s.group.as_str())
+                            && o.values.iter().any(|(_, l)| matches!(l.as_str(), "Brief" | "Detailed" | "Off"))
+                    })
+            })
+            .expect("top-level live setting with no Brief/Detailed/Off pill in its group");
+        let name = app.schema.settings[idx].name.clone();
+        let key = app.schema.settings[idx].key.clone();
+        let tab = app.schema.settings[idx].tab.clone();
+        let grp = app.schema.settings[idx].group.clone();
         {
             let s = app.schema.settings.iter_mut().find(|x| x.key == key).unwrap();
             s.own_help = "Concise AI summary.".into();
@@ -6313,48 +6732,321 @@ mod menus_window_tests {
             s.guide = "Extended AI photographer tip.".into();
             s.affects = "RAW & JPEG/HEIF".into();
         }
-        assert_eq!(app.schema.settings[0].camera_help(), Some("Local camera guide line."));
-        assert_eq!(app.schema.settings[0].ai_brief(), "Concise AI summary.");
+        assert_eq!(app.schema.settings[idx].camera_help(), Some("Local camera guide line."));
+        assert_eq!(app.schema.settings[idx].ai_brief(), "Concise AI summary.");
 
-        app.view = View::Tab(tab);
-        app.group = Some(grp);
-        app.item_key = Some(key);
+        app.select(Some(View::Tab(tab)), Some(grp), Some((&name, &key)));
         let mut w = Window::new();
 
         let has = |ts: &[String], needle: &str| ts.iter().any(|s| s.contains(needle));
 
-        // Default: Brief shows Camera help + AI summary + Affects badge, not Detailed tip.
-        let (t_brief, said1) = w.settle(&mut app);
+        // Default: Detailed shows Camera help + AI summary + Affects badge + extended photographer tip.
+        let (t_det, said1) = w.settle(&mut app);
+        assert_eq!(buttons(&said1, "Detailed"), vec![Some(Toggled::True)]);
+        assert_eq!(buttons(&said1, "Brief"), vec![Some(Toggled::False)]);
+        assert!(has(&t_det, "Local camera guide line."));
+        assert!(has(&t_det, "Concise AI summary."));
+        assert!(has(&t_det, "Affects: RAW & JPEG/HEIF"));
+        assert!(has(&t_det, "Extended AI photographer tip."));
+
+        // Switch to Brief via sticky tab button: keeps summary + Affects badge, hides extended tip.
+        let (t_brief, said2) = w.click(&mut app, &said1, Role::Button, "Brief");
+        assert_eq!(app.prefs.clean_ai_help_mode(), AiHelpMode::Brief);
+        assert_eq!(buttons(&said2, "Brief"), vec![Some(Toggled::True)]);
         assert!(has(&t_brief, "Local camera guide line."));
         assert!(has(&t_brief, "Concise AI summary."));
         assert!(has(&t_brief, "Affects: RAW & JPEG/HEIF"));
         assert!(!has(&t_brief, "Extended AI photographer tip."));
 
-        // Switch to Detailed via sticky tab button.
-        let (t_det, said2) = w.click(&mut app, &said1, Role::Button, "Detailed");
-        assert_eq!(app.prefs.clean_ai_help_mode(), AiHelpMode::Detailed);
-        assert!(has(&t_det, "Local camera guide line."));
-        assert!(has(&t_det, "Concise AI summary."));
-        assert!(has(&t_det, "Extended AI photographer tip."));
-
         // Switch to Off: hides AI box completely while preserving local Camera help.
-        let off_hits: Vec<NodeId> = said2
-            .iter()
-            .filter(|(_, r, l, t)| *r == Role::Button && l == "Off" && t.is_none())
-            .map(|(id, ..)| *id)
-            .collect();
-        assert_eq!(off_hits.len(), 1, "Off guide tab: {said2:?}");
-        let _ = w.run(&mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest {
-            action: Ak::Click,
-            target: off_hits[0],
-            data: None,
-        })]);
-        let (t_off, _) = w.settle(&mut app);
+        let (t_off, said3) = w.click(&mut app, &said2, Role::Button, "Off");
         assert_eq!(app.prefs.clean_ai_help_mode(), AiHelpMode::Off);
+        assert_eq!(buttons(&said3, "Off"), vec![Some(Toggled::True)]);
         assert!(has(&t_off, "Local camera guide line."));
         assert!(!has(&t_off, "Concise AI summary."));
         assert!(!has(&t_off, "Extended AI photographer tip."));
         assert!(!has(&t_off, "Affects: RAW & JPEG/HEIF"));
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn settings_window_opens_centered_resizes_tall_persists_and_clamps() {
+        let (mut app, dir, user) = sample_app("settings_geom", None);
+        app.show_settings = true;
+        app.settings_tab = SettingsTab::Appearance;
+        let id = settings_window_id();
+        let mut w = Window::new();
+        let run_sz = |w: &mut Window, app: &mut App, size: egui::Vec2, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                events,
+                ..Default::default()
+            };
+            let _ = w.ctx.run(input, |ctx| app.update(ctx, &mut w.frame));
+        };
+
+        // 1. Opens centered (not top-left) on a large 1600x1100 viewport.
+        let big = egui::vec2(1600.0, 1100.0);
+        run_sz(&mut w, &mut app, big, vec![]);
+        run_sz(&mut w, &mut app, big, vec![]);
+        let r0 = w.ctx.memory(|m| m.area_rect(id)).expect("Settings window rect");
+        assert!((r0.center().x - 800.0).abs() < 40.0, "expected horizontally centered Settings window: {r0:?}");
+        assert!((r0.center().y - 550.0).abs() < 40.0, "expected vertically centered Settings window: {r0:?}");
+
+        // 2. Drag bottom border down past 700 pt — height expands freely beyond old 460 pt ScrollArea cap.
+        let grab = egui::pos2(r0.center().x, r0.bottom());
+        let to = egui::pos2(r0.center().x, r0.top() + 820.0);
+        run_sz(&mut w, &mut app, big, vec![
+            egui::Event::PointerMoved(grab),
+            egui::Event::PointerButton { pos: grab, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE },
+        ]);
+        run_sz(&mut w, &mut app, big, vec![egui::Event::PointerMoved(to)]);
+        run_sz(&mut w, &mut app, big, vec![
+            egui::Event::PointerButton { pos: to, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE },
+        ]);
+        run_sz(&mut w, &mut app, big, vec![]);
+        let r1 = w.ctx.memory(|m| m.area_rect(id)).expect("Settings rect after resize");
+        assert!(r1.height() > 740.0, "expected Settings window to expand tall on large screen: {r1:?}");
+        let saved = app.prefs.sub_windows.get("settings").copied().expect("Settings rect saved in prefs");
+        assert!(saved[3] > 740.0, "expected persisted height > 740: {saved:?}");
+
+        // 3. Shrinking viewport to 800x600 clamps Settings back inside the main window.
+        let small = egui::vec2(800.0, 600.0);
+        run_sz(&mut w, &mut app, small, vec![]);
+        run_sz(&mut w, &mut app, small, vec![]);
+        let r2 = w.ctx.memory(|m| m.area_rect(id)).expect("Settings rect clamped to small viewport");
+        assert!(r2.right() <= 801.0 && r2.bottom() <= 601.0 && r2.left() >= -1.0 && r2.top() >= -1.0, "expected clamped rect: {r2:?}");
+
+        // 4. Reset display & layout defaults clears saved sub-window rects.
+        app.apply_reset_display_and_layout(&w.ctx);
+        assert!(app.prefs.sub_windows.is_empty());
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn image_quality_heading_and_recording_media_show_option_details() {
+        let (mut app, dir, user) = sample_app("iq_rm_detail", None);
+        app.set_menu("Still");
+        let rm_s = app.schema.settings.iter().find(|s| {
+            !App::expert_only(s)
+                && s.values.iter().any(|(_, l)| l == "Sort Recording")
+                && s.values.iter().any(|(_, l)| l == "Slot 1")
+        }).expect("Recording Media setting").clone();
+        let (iq_t, iq_g, iq_fids) = app.schema.tabs.iter().find_map(|t| {
+            app.tab_groups(t).into_iter().filter(|(_, fam, _)| !*fam).find_map(|(g, _, rows)| {
+                let lines = app.view_lines(t, &g, &rows);
+                let fids: Vec<Vec<String>> = lines.iter().filter_map(|l| {
+                    let Line::Heading { label, path, at, .. } = l else { return None };
+                    (label == "Image Quality Settings").then(|| menu_rows::fold_id(path, at))
+                }).collect();
+                (!fids.is_empty()).then(|| (t.clone(), g, fids))
+            })
+        }).expect("Image Quality Settings heading");
+
+        app.select(Some(View::Tab(iq_t.clone())), Some(iq_g.clone()), None);
+        app.fold_all(true);
+        for fid in &iq_fids {
+            app.folded.remove(&App::fold_key(&iq_t, &iq_g, fid));
+        }
+        app.item = None;
+        app.item_key = None;
+        app.item_head = Some(iq_fids[0].clone());
+
+        let mut w = Window::new();
+        let has = |ts: &[String], needle: &str| ts.iter().any(|s| s.contains(needle));
+        let (t_head, said_head) = w.settle(&mut app);
+        assert!(has(&t_head, "Sets still-image file format"), "missing heading brief guide: {t_head:?}");
+        assert!(has(&t_head, "Recording Media options"), "missing Recording Media options list: {t_head:?}");
+        assert!(has(&t_head, "Records all files to memory card Slot 1 only"), "missing Slot 1 option help: {t_head:?}");
+        assert!(has(&t_head, "Records all files to memory card Slot 2 only"), "missing Slot 2 option help: {t_head:?}");
+        assert!(has(&t_head, "Writes every shot to both card slots"), "missing Simult. Recording option help: {t_head:?}");
+        assert!(has(&t_head, "unlocking separate Slot 1 and Slot 2 columns"), "missing Sort Recording option help: {t_head:?}");
+
+        let (t_rm, _said_rm) = w.click(&mut app, &said_head, Role::Button, "Recording Media:");
+        assert_eq!(app.item_key.as_deref(), Some(rm_s.key.as_str()), "clicking Recording Media: should select it");
+        assert!(has(&t_rm, "Controls how dual card slots are used"), "missing Recording Media Photographer guide brief: {t_rm:?}");
+        assert!(has(&t_rm, "Simult. Recording protects paid"), "missing Recording Media Photographer guide detail: {t_rm:?}");
+        assert!(!has(&t_rm, "Records all files to memory card Slot 1 only"), "inline option subtitles should not render under options: {t_rm:?}");
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn forced_file_number_reset_shows_inside_file_folder_settings() {
+        let (mut app, dir, user) = sample_app("forced_fn_reset", None);
+        app.set_menu("Still");
+        let (fp_t, fp_g, fp_fids) = app.schema.tabs.iter().find_map(|t| {
+            app.tab_groups(t).into_iter().filter(|(_, fam, _)| !*fam).find_map(|(g, _, rows)| {
+                let lines = app.view_lines(t, &g, &rows);
+                let fids: Vec<Vec<String>> = lines.iter().filter_map(|l| {
+                    let Line::Heading { label, path, at, .. } = l else { return None };
+                    (label == "File/Folder Settings").then(|| menu_rows::fold_id(path, at))
+                }).collect();
+                (!fids.is_empty()).then(|| (t.clone(), g, fids))
+            })
+        }).expect("File/Folder Settings heading");
+
+        app.select(Some(View::Tab(fp_t.clone())), Some(fp_g.clone()), None);
+        app.fold_all(true);
+        for fid in &fp_fids {
+            app.folded.remove(&App::fold_key(&fp_t, &fp_g, fid));
+        }
+        let mut w = Window::new();
+        let (fp_txt, said) = w.settle(&mut app);
+        assert!(fp_txt.iter().any(|t| t == "Forced File Number Reset"), "Forced File Number Reset missing in File/Folder Settings: {fp_txt:?}");
+
+        let (detail_txt, _said2) = w.click(&mut app, &said, Role::Button, "Forced File Number Reset");
+        assert_eq!(app.item_no_record.as_ref().map(|x| x.0.as_str()), Some("Forced File Number Reset"));
+        assert!(
+            detail_txt.iter().any(|t| t.contains("resets still-image file numbering to 0001")),
+            "expected Forced File Number Reset explanation in detail panel: {detail_txt:?}"
+        );
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn owner_15_item_audit_regressions() {
+        let (mut app, dir, user) = sample_app("owner_15_audit", None);
+        app.set_menu("Still");
+
+        // 1. Show hidden toggle enables only expert_hidden_settings without unrelated noisy Expert flags.
+        assert!(!app.prefs.expert && !app.expert_hidden_settings());
+        app.set_show_hidden_settings(true);
+        assert!(app.prefs.expert && app.prefs.expert_hidden_settings && app.expert_hidden_settings());
+        assert!(!app.prefs.expert_record_pages && !app.prefs.expert_tech_details);
+        app.set_show_hidden_settings(false);
+        assert!(!app.expert_hidden_settings());
+
+        // 2. Exposure Std. Adjust ComboBox popup spans full width (right-side pointer scroll & hover work).
+        let esa = app.schema.settings.iter().find(|s| s.key == "global:0x0346").expect("Exposure Std. Adjust Multi").clone();
+        let (esa_t, esa_g) = (esa.tab.clone(), esa.group.clone());
+        app.select(Some(View::Tab(esa_t)), Some(esa_g), Some((&esa.name, &esa.key)));
+        let mut w = Window::new();
+        let (_, said) = w.settle(&mut app);
+        let cb_rect = said.iter().find_map(|(_, _, lbl, _)| (lbl.contains("0") || lbl.contains("EV")).then_some(())).map(|_| {
+            // Confirm full_width_combo_menu gives the opened popup child Ui full horizontal width.
+            let mut popup_w = 0.0_f32;
+            let mut inner_w = 0.0_f32;
+            let _ = w.ctx.run(egui::RawInput::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    ui.set_min_width(190.0);
+                    egui::Frame::NONE.show(ui, |ui| {
+                        crate::window::widgets::full_width_combo_menu(ui, |ui| {
+                            inner_w = ui.available_width();
+                            popup_w = ui.max_rect().width();
+                            let _ = ui.selectable_label(false, "0");
+                        });
+                    });
+                });
+            });
+            (popup_w, inner_w)
+        }).expect("combo rect check");
+        assert!(cb_rect.1 >= 180.0, "full_width_combo_menu inner width should span combo width: {cb_rect:?}");
+
+        // 3. Metering Mode > Spot exposes Spot Metering Size (Standard / Large) in Normal mode.
+        let spot_sz = app.schema.settings.iter().find(|s| s.key == "global:0x04d4").expect("Spot Metering Size");
+        assert!(!spot_sz.expert, "Spot Metering Size must be visible in Normal mode");
+        assert_eq!(spot_sz.under_option.as_deref(), Some("Spot"));
+        assert!(spot_sz.values.iter().any(|(_, l)| l == "Standard") && spot_sz.values.iter().any(|(_, l)| l == "Large"));
+
+        // 4. Picture Profile trailing Copy and Reset actions operate cleanly on scalar PP parameters.
+        let pp_rows = app.tab_groups("Exposure/Color").into_iter().find(|(g, _, _)| g == "Color/Tone").unwrap().2;
+        let pp_own = pp_rows.iter().find(|r| r[0].key == "global:0x0053").unwrap()[0].clone();
+        let pp1_bl = pp_rows.iter().find(|r| r[0].name == "Black Level" && r[0].row.get(1).map(String::as_str) == Some("PP1")).unwrap()[0].clone();
+        let pp2_bl = pp_rows.iter().find(|r| r[0].name == "Black Level" && r[0].row.get(1).map(String::as_str) == Some("PP2")).unwrap()[0].clone();
+        let orig_pp1 = app.doc.as_ref().unwrap().value(0, pp1_bl.slot()).unwrap();
+        let _ = app.apply(vec![Action::Set(0, pp1_bl.slot(), orig_pp1 + 1)]);
+        let copy_acts = app.pp_copy_actions(&pp_rows, &pp_own, "PP1", "PP2");
+        assert!(copy_acts.iter().any(|a| matches!(a, Action::Set(0, sl, v) if *sl == pp2_bl.slot() && *v == orig_pp1 + 1)));
+        let reset_acts = app.pp_reset_actions(&pp_rows, &pp_own, "PP1");
+        assert!(reset_acts.is_some());
+
+        // 5. Subject Recognition: Recognition Target order, Animal/Bird > Animal: Detailed Setting, Auto 6 subjects, Recog Trgt Select Set Auto first.
+        let rt = app.schema.settings.iter().find(|s| s.key == "global:0x03a7").expect("Recognition Target");
+        let rt_labels: Vec<&str> = rt.values.iter().map(|(_, l)| l.as_str()).collect();
+        assert_eq!(rt_labels, ["Auto", "Human", "Animal/Bird", "Animal", "Bird", "Insect", "Car/Train", "Airplane"]);
+        assert!(app.schema.settings.iter().any(|s| s.also_rows.iter().any(|ar| ar.row.starts_with(&["Recognition Target".into(), "Animal/Bird".into(), "Animal: Detailed Setting".into()]))));
+        let auto_toggles: Vec<&str> = app.schema.settings.iter().filter(|s| s.row == ["Recognition Target", "Auto"]).map(|s| s.name.as_str()).collect();
+        for subj in ["Human", "Animal", "Bird", "Insect", "Car/Train", "Airplane"] {
+            assert!(auto_toggles.iter().any(|n| n.ends_with(subj)), "Auto missing {subj}: {auto_toggles:?}");
+        }
+        let sr_rows = app.tab_groups("Focus").into_iter().find(|(g, _, _)| g == "Subject Recognition").unwrap().2;
+        let sel_lines = app.view_lines("Focus", "Subject Recognition", &sr_rows);
+        let first_sel = sel_lines.iter().find_map(|l| match l {
+            Line::Row { index, .. } if sr_rows[*index][0].row == ["Recog Trgt Select Set"] => Some(sr_rows[*index][0].name.as_str()),
+            _ => None,
+        });
+        assert_eq!(first_sel, Some("Recog Trgt Select: Auto"));
+
+        // 6. Playback > Edit > Copy 5-row camera form order.
+        let copy_order: Vec<&str> = ["Target Group", "Still Images/Movies", "Target Img (Rating)", "Target Movie (S)", "Target Img (Protect)"].to_vec();
+        for sub in &copy_order {
+            assert!(app.schema.settings.iter().any(|s| s.row == ["Copy", *sub]), "Copy missing row {sub}");
+        }
+
+        // 7. Remote Shoot Function includes Pairing.
+        assert!(
+            app.schema.menu.iter().any(|m| m.tab == "Network" && m.group == "Cnct./Remote Sht." && m.label == "Pairing" && m.path.first().map(String::as_str) == Some("Remote Shoot Function")),
+            "Pairing missing from Network > Cnct./Remote Sht. > Remote Shoot Function"
+        );
+
+        // 8. Touch Func. in Shooting nests AE under Touch Focus, Touch Tracking, Touch Shutter.
+        for opt in ["Touch Focus", "Touch Tracking", "Touch Shutter"] {
+            assert!(app.schema.settings.iter().any(|s| s.row.last().map(String::as_str) == Some("Touch Func. in Shooting") && s.under_option.as_deref() == Some(opt)), "Touch AE missing under {opt}");
+        }
+
+        // 9. Monitor Brightness & Viewfinder Bright. gate -2..+2 via inactive_when in Sunny Weather / Auto.
+        let mon_man = app.schema.settings.iter().find(|s| s.key == "global:0x0052").expect("Monitor Brightness Manual");
+        assert!(mon_man.inactive_when.iter().any(|r| r.record == 0x047b && r.values == [2]));
+        let vf_man = app.schema.settings.iter().find(|s| s.key == "global:0x0c89").expect("Viewfinder Brightness");
+        assert!(vf_man.inactive_when.iter().any(|r| r.record == 0x047c && r.values == [0]));
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn reg_flash_shooting_set_unlocks_and_edits_when_unchecked() {
+        let (mut app, dir, user) = sample_app("reg_flash_unlock", None);
+        app.set_menu("Still");
+        assert!(!app.prefs.expert && !app.expert_unlock_edits());
+
+        let fl_rows = app.tab_groups("Exposure/Color").into_iter().find(|(g, _, _)| g == "Flash").unwrap().2;
+        let fl_lines = app.view_lines("Exposure/Color", "Flash", &fl_rows);
+        let fid = fl_lines.iter().find_map(|l| match l {
+            Line::Heading { label, path, at, .. } if label == "Reg. Flash Shooting Set" => Some(menu_rows::fold_id(path, at)),
+            _ => None,
+        }).expect("Reg. Flash Shooting Set heading");
+        app.select(Some(View::Tab("Exposure/Color".into())), Some("Flash".into()), None);
+        app.fold_all(true);
+        app.folded.remove(&App::fold_key("Exposure/Color", "Flash", &fid));
+
+        // Force both checkboxes unchecked to verify inner dropdowns stay editable even while unticked.
+        let ss_tog = app.schema.settings.iter().find(|s| s.key == "global:0x10c7").unwrap().clone();
+        let iso_tog = app.schema.settings.iter().find(|s| s.key == "global:0x10c9").unwrap().clone();
+        let _ = app.apply(vec![Action::Set(0, ss_tog.slot(), 0), Action::Set(0, iso_tog.slot(), 0)]);
+
+        let mut w = Window::new();
+        let (txt, said) = w.settle(&mut app);
+        assert!(
+            txt.iter().any(|t| t.contains("haven't been camera-proved on this body yet")),
+            "expected inline unproved note in Reg. Flash Shooting Set: {txt:?}"
+        );
+        assert_eq!(buttons(&said, "Unlock unproved edits").len(), 1);
+
+        let _ = w.click(&mut app, &said, Role::Button, "Unlock unproved edits");
+        let _ = w.settle(&mut app);
+        assert!(app.expert_unlock_edits());
+        assert!(!app.expert_hidden_settings() && !app.expert_tech_details() && !app.expert_record_pages());
+
+        for key in ["global:0x10b9", "global:0x10bb", "global:0x109f", "global:0x10bd", "global:0x10bf"] {
+            let s = app.schema.settings.iter().find(|x| x.key == key).unwrap().clone();
+            assert!(app.locked_why(&s, 0).is_none(), "{key} should be unlocked after Unlock unproved edits");
+            let offered = app.offered_values(&s, 0);
+            assert!(offered.len() >= 10, "{key} should offer full option list, got {}", offered.len());
+            let cur = app.doc.as_ref().unwrap().value(0, s.slot());
+            let next = offered.iter().map(|(v, _)| *v).find(|v| Some(*v) != cur).unwrap();
+            assert!(app.apply(vec![Action::Set(0, s.slot(), next)]).is_none(), "{key} edit refused");
+            assert_eq!(app.doc.as_ref().unwrap().value(0, s.slot()), Some(next));
+        }
         done(&dir, &user);
     }
 }

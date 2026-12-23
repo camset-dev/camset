@@ -2117,7 +2117,8 @@ impl App {
         let tab_idx = |t: &str| if self.has_mymenu_page() && t == my_menu_name { 0 } else { tab_idx.get(t).copied().unwrap_or(99) };
         // My Menu's places in Expert mode or out of it, as its page shows them, which a search finds as `place_rows` does;
         // the settings only the memories keep with a memory column (`mem`)
-        let shown = |s: &&Setting| (s.area == "global" || (mem && s.area == "set")) && (self.expert_hidden_settings() || !Self::expert_only(s) || self.is_mymenu_place(s));
+        let show_noc = self.expert_hidden_settings();
+        let shown = |s: &&Setting| (s.area == "global" || (mem && s.area == "set")) && (show_noc || (!Self::expert_only(s) && !s.not_on_camera()) || self.is_mymenu_place(s));
         let mut list: Vec<&Setting> = self.schema.settings.iter().filter(shown)
             .filter(|s| q.is_empty() || if self.is_mymenu_place(s) { self.place_found(s, q) } else { Self::matches_query(s, q) })
             .filter(|s| tab.is_none_or(|t| s.tab == t))

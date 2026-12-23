@@ -102,13 +102,22 @@ impl App {
         let mut compare = None;
         let has_doc = self.doc.is_some();
         let mut refresh = false;
-        egui::Window::new("Backups").open(&mut shown).resizable(true).default_width(660.0).show(ctx, |ui| {
+        let resp = Self::prepare_window(
+            &self.prefs,
+            ctx,
+            "backups",
+            egui::Id::new("Backups"),
+            egui::Window::new("Backups").open(&mut shown),
+            [680.0, 480.0],
+            [460.0, 260.0],
+        )
+        .show(ctx, |ui| {
             ui.label(RichText::new("The editor never writes into a file it opened. It keeps every settings file as first opened (and any file a Save As replaces), and the camera's settings at every read, just before every write and after it. To go back, open a copy and write it to the camera or Save As.").small());
             ui.label(RichText::new(format!("Originals: {}\nCamera: {}", shown_path(&Self::originals_dir()), shown_path(&Self::camera_dir()))).small().color(tone::weak(ui.visuals())));
             if ui.small_button("Refresh").clicked() { refresh = true; }
             ui.add_space(4.0);
             if self.backups.is_empty() { ui.label("Nothing kept yet."); }
-            egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 egui::Grid::new("backups").striped(true).num_columns(4).spacing([14.0, 4.0]).show(ui, |ui| {
                     for b in &self.backups {
                         ui.label(&b.when);
@@ -123,6 +132,7 @@ impl App {
                 });
             });
         });
+        self.record_sub_window_rect("backups", resp.as_ref());
         if !shown { self.show_backups = false; }
         if refresh { self.backups = Self::list_backups(); }
         if let Some(p) = open { self.open(p); }
@@ -135,7 +145,16 @@ impl App {
         let mut open = true;
         let mut actions = Vec::new();
         let any_doc = self.doc.is_some() || self.compare.is_some();
-        egui::Window::new("Edit history").open(&mut open).resizable(true).default_width(680.0).show(ctx, |ui| {
+        let resp = Self::prepare_window(
+            &self.prefs,
+            ctx,
+            "history",
+            egui::Id::new("Edit history"),
+            egui::Window::new("Edit history").open(&mut open),
+            [700.0, 480.0],
+            [480.0, 260.0],
+        )
+        .show(ctx, |ui| {
             if !any_doc { ui.label("No file open."); return; }
             if self.undo.is_empty() {
                 ui.label("No edits yet in this session.");
@@ -144,7 +163,7 @@ impl App {
             ui.label(RichText::new("Oldest first. Revert puts one setting back to what it was before that edit; Undo and Redo in the top bar step through the whole list.").small().color(tone::weak(ui.visuals())));
             ui.add_space(4.0);
             let row_h = table_control_row_height(ui);
-            egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 ui.scope(|ui| {
                     ui.spacing_mut().item_spacing = egui::vec2(16.0, 4.0);
                     TableBuilder::new(ui)
@@ -194,6 +213,7 @@ impl App {
                 });
             });
         });
+        self.record_sub_window_rect("history", resp.as_ref());
         if !open { self.show_history = false; }
         self.history_revert(actions);
     }

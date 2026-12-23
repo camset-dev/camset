@@ -1435,9 +1435,11 @@ impl App {
             ui.label(format!("{} changed in A, {} in B, {} the same change, {} conflicts", count(Three::AOnly), count(Three::BOnly), count(Three::Both), count(Three::Conflict)))
                 .on_hover_text(format!("{} against {} and {}", self.col_name(tb), self.col_name(ta), self.col_name(tbb)));
             let r = egui::ComboBox::from_id_salt("three_filter").selected_text(self.cmp_mem.three_filter.label()).show_ui(ui, |ui| {
-                for f in [ThreeFilter::All, ThreeFilter::AOnly, ThreeFilter::BOnly, ThreeFilter::Both, ThreeFilter::Conflicts] {
-                    if ui.selectable_value(&mut self.cmp_mem.three_filter, f, f.label()).changed() { self.cmp_mem.diff_cursor = None; self.cmp_mem.cmp_head = None; self.cmp_mem.cmp_kept = None; }
-                }
+                full_width_combo_menu(ui, |ui| {
+                    for f in [ThreeFilter::All, ThreeFilter::AOnly, ThreeFilter::BOnly, ThreeFilter::Both, ThreeFilter::Conflicts] {
+                        if ui.selectable_value(&mut self.cmp_mem.three_filter, f, f.label()).changed() { self.cmp_mem.diff_cursor = None; self.cmp_mem.cmp_head = None; self.cmp_mem.cmp_kept = None; }
+                    }
+                });
             });
             named(r.response, "Rows shown in the three-way compare");
             if editable_a || editable_b {
@@ -2472,14 +2474,19 @@ impl App {
                         close = last;
                     }
                 } else {
-                    egui::ScrollArea::vertical().id_salt(id.with("list")).max_height(360.0).show(ui, |ui| {
-                        if let Some((v, last)) = self.option_choice_ui_for(ui, c.src, section, s, crate::pages::detail::ChoiceOpts { cur, orig, can_edit: true, weak: false }) {
-                            if Some(v) != cur {
-                                actions.push(wrap(Action::Set(section, s.slot(), v)));
+                    egui::ScrollArea::vertical()
+                        .id_salt(id.with("list"))
+                        .max_height(360.0)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            ui.set_min_width(ui.available_width());
+                            if let Some((v, last)) = self.option_choice_ui_for(ui, c.src, section, s, crate::pages::detail::ChoiceOpts { cur, orig, can_edit: true, weak: false }) {
+                                if Some(v) != cur {
+                                    actions.push(wrap(Action::Set(section, s.slot(), v)));
+                                }
+                                close = last;
                             }
-                            close = last;
-                        }
-                    });
+                        });
                 }
             }
             if changed {

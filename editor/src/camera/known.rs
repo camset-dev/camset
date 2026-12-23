@@ -598,15 +598,12 @@ impl App {
 
     /// Which pair the chosen camera gets, under the user name and password fields.
     /// The file itself is named on hover only (`credentials_path`).
-    pub(crate) fn credentials_note(&self) -> String {
-        let macs = self.prefs.active_macs();
-        let (own, default) = credentials_state_for(&Self::read_credentials().unwrap_or_default(), &macs);
-        let chosen = !macs.is_empty();
+    pub(crate) fn credentials_note_from(own: bool, default: bool, chosen: bool) -> String {
         match (own, default, chosen) {
-            (true, _, _) => "This camera's own login is saved, on this computer only.".into(),
-            (false, true, true) => "This camera has no login of its own yet: the one saved for every camera is used; Save keeps one for this camera.".into(),
-            (false, true, false) => "Saved on this computer only, for every camera without its own.".into(),
-            (false, false, _) => "Not saved yet. It is kept on this computer only, never in a settings file.".into(),
+            (true, _, _) => "✔ Login saved locally for this camera.".into(),
+            (false, true, true) => "Using default saved login (Save stores one for this camera).".into(),
+            (false, true, false) => "✔ Default login saved locally.".into(),
+            (false, false, _) => "No login saved yet (kept locally only, never in settings files).".into(),
         }
     }
 
@@ -633,10 +630,46 @@ impl App {
     pub(crate) fn found_line(&self) -> String {
         if self.link_ui.discovered.iter().any(|d| self.active_matches_discovered(d)) {
             let named = self.found_name();
-            if named.is_empty() { "Camera found: the setup is complete.".to_string() } else { format!("{named} found: the setup is complete.") }
+            if named.is_empty() { "✔ Camera ready.".to_string() } else { format!("✔ {named} ready.") }
         } else {
-            "Camera found above — click \"Use this one\" to switch the editor to it.".to_string()
+            "Click \"Use this one\" above to switch to this camera.".to_string()
         }
+    }
+
+    /// Select a known camera by index as the active connection target and persist the choice.
+    pub(crate) fn use_known_camera(&mut self, i: usize) -> bool {
+        let Some(k) = self.prefs.cameras.get_mut(i) else { return false };
+        let use_net = k.link == "network" || (!k.ip.trim().is_empty() && k.link != "usb");
+        let next_link = if use_net { "network" } else { "usb" };
+        let next_ip = if use_net { k.ip.trim().to_string() } else { String::new() };
+        let next_mac = norm_mac(&k.mac);
+        let label = k.label().to_string();
+        k.last_seen = local_stamp();
+        let link_or_ip_changed = self.prefs.link != next_link
+            || (use_net && !next_ip.is_empty() && self.prefs.camera_ip.trim() != next_ip);
+        if link_or_ip_changed {
+            self.link_ui.net_health = None;
+        }
+        self.prefs.link = next_link.into();
+        if use_net && !next_ip.is_empty() {
+            self.prefs.camera_ip = next_ip.clone();
+        }
+        self.prefs.camera_mac = next_mac;
+        self.link_ui.before_write = None;
+        let desc = if use_net && !next_ip.is_empty() {
+            format!("Network {next_ip}")
+        } else if use_net {
+            "Network".to_string()
+        } else {
+            "USB".to_string()
+        };
+        self.status = if label.is_empty() {
+            format!("Camera link set to {desc}")
+        } else {
+            format!("Camera link set to {desc} ({label})")
+        };
+        self.prefs.save();
+        true
     }
 
     /// A row picked with "Use this one": the link, the address and the chosen camera, which the known cameras keep.
@@ -902,7 +935,9 @@ pub(crate) mod camera_link_tests {
             ("bad_address", "not a valid address"),
             ("connect_failed", "Expert mode"),
             ("download_refused", "shooting screen"),
+            ("download_refused", "mode dial on 1, 2, or 3"),
             ("upload_refused", "nothing was written"),
+            ("upload_refused", "mode dial on 1, 2, or 3"),
             ("not_a_settings_file", "nothing was sent"),
         ] {
             assert!(cause_sentence(token).is_some_and(|s| s.contains(words)), "{token}");
@@ -1502,7 +1537,7 @@ pub(crate) mod camera_link_tests {
         assert_eq!(app.prefs.camera_ip, "192.0.2.9");
         assert_eq!(app.prefs.camera_mac, "0A:1B:2C:3D:4E:5F");
         assert!(app.link_ui.discover_msg.contains("switched to Network 192.0.2.9"), "{}", app.link_ui.discover_msg);
-        assert!(app.found_line().contains("the setup is complete"), "{}", app.found_line());
+        assert!(app.found_line().contains("ready"), "{}", app.found_line());
 
         // When multiple cameras are found and none matches active IP, found_line prompts to pick one.
         let two = "{\"model\":\"ILCE-1M2\",\"connection\":\"IP\",\"ip\":\"192.0.2.10\",\"mac\":\"00:11:22:33:44:55\",\"ssh\":true,\"id_type\":2,\"found\":\"search\"}\n{\"model\":\"ILCE-1M2\",\"connection\":\"IP\",\"ip\":\"192.0.2.11\",\"mac\":\"0A:1B:2C:3D:4E:5F\",\"ssh\":true,\"id_type\":2,\"found\":\"search\"}\nfound 2 camera(s)\n";
@@ -1579,5 +1614,22 @@ pub(crate) mod camera_link_tests {
         assert_eq!(dups[0].name, "Studio Body");
         assert_eq!(dups[0].ip, "192.0.2.44");
         assert_eq!(dups[0].mac, "00:11:22:33:44:55");
+    }
+
+    #[test]
+    fn use_known_camera_switches_between_usb_and_network() {
+        let mut app = App::new(vec![], Prefs {
+            link: "usb".into(),
+            cameras: vec![
+                KnownCamera { name: "Studio".into(), model: "ILCE-1M2".into(), mac: "02:00:00:00:00:01".into(), ip: "192.0.2.10".into(), link: "network".into(), ..Default::default() },
+                KnownCamera { name: "Field".into(), model: "ILCE-7M5".into(), serial: "1234567".into(), link: "usb".into(), ..Default::default() },
+            ],
+            ..Prefs::default()
+        });
+        assert!(!app.use_known_camera(99));
+        assert!(app.use_known_camera(0));
+        assert_eq!((app.prefs.link.as_str(), app.prefs.camera_ip.as_str(), app.prefs.camera_mac.as_str()), ("network", "192.0.2.10", "02:00:00:00:00:01"));
+        assert!(app.use_known_camera(1));
+        assert_eq!((app.prefs.link.as_str(), app.prefs.camera_mac.as_str()), ("usb", ""));
     }
 }

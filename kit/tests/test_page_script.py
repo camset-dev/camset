@@ -1002,7 +1002,7 @@ const plainMark = optionWords({ names: { "1": "Name from one reader" } }, 1, "B"
 """)
     assert got["drawnRows"] == ["k:o", "k:x"]
     assert got["subs"] == ["k:a1", "k:b1", "k:b2"], "B's two in order, and A's edited one"
-    assert got["labels"] == ["For A:", "For B:", "For B:"] and got["controls"] == 3
+    assert got["labels"] == ["For A: A only", "For B: B first", "For B: B second"] and got["controls"] == 3
     assert got["count"].startswith("Looks  (6)")
     assert got["only"] == [["Looks", ["k:o"], 2]]
     assert got["linkText"] == ["Open beside Look > B"]
@@ -3214,7 +3214,7 @@ const asCam = menuCard ? menuCard.querySelectorAll("button.sel").find((b) => b.t
 if (asCam) asCam.click();
 console.log(JSON.stringify({ btns, sent }));
 """)
-    assert got["btns"] == [["As on the camera", False], ["Flat list", True], ["Brief", True], ["Detailed", False], ["Off", False]]
+    assert got["btns"] == [["As on the camera", False], ["Flat list", True], ["Brief", False], ["Detailed", True], ["Off", False]]
     assert got["sent"] == [["prefs", {"name": "flat_list", "value": False}]]
 
 
@@ -6138,10 +6138,13 @@ const tcubDisplays = $("content").querySelectorAll(".tcub-display").map((n) => n
 const ivFlashGrp = {
   name: "Drive & Flash", color: "#c44", clean_mode: true,
   rows: [
-    row("k:iv_on", "Interval Shooting", { kind: "choice", editable: true, value: 1, label: "On", options: [[0, "Off", true, null], [1, "On", true, null]] }),
+    row("k:iv_on", "Interval Shooting", { kind: "choice", editable: true, value: 0, label: "Off", options: [[0, "Off", true, null], [1, "On", true, null]] }),
     row("k:iv_st", "Interval Rec Shooting Start Time", { kind: "range", editable: true, lo: 0, hi: 3600, step: 1, value: 1, label: "1" }),
     row("k:iv_int", "Interval Rec Shooting Interval", { kind: "range", editable: true, lo: 1, hi: 60, step: 1, value: 3, label: "3" }),
     row("k:iv_num", "Interval Rec Number Of Shots", { kind: "range", editable: true, lo: 1, hi: 9999, step: 1, value: 30, label: "30" }),
+    row("k:iv_ae", "AE Tracking Sensitivity", { kind: "choice", editable: true, dim: false, value: 1, label: "Mid", options: [[0, "High", true, null], [1, "Mid", true, null], [2, "Low", true, null]] }),
+    row("k:iv_sh", "Shutter Type in Interval", { kind: "choice", editable: true, dim: false, value: 0, label: "Mechanical Shutter", options: [[0, "Mechanical Shutter", true, null], [1, "Electronic Shutter", true, null]] }),
+    row("k:iv_pr", "Shoot Interval Priority", { kind: "choice", editable: true, dim: true, value: 0, label: "Off", options: [[0, "Off", true, null], [1, "On", true, null]] }),
     row("k:rf_sst", "Reg. Flash Shooting Set: Shutter Speed Range", { kind: "choice", editable: true, value: 1, label: "On", options: [[0, "Off", true, null], [1, "On", true, null]] }),
     row("k:rf_ssmin", "Reg. Flash Shooting Set: Shutter Speed Min", { kind: "choice", editable: true, value: 0, label: "1/60", options: [[0, "1/60", true, null], [1, "1/125", true, null], [2, "1/250", true, null]] }),
     row("k:rf_ssmax", "Reg. Flash Shooting Set: Shutter Speed Max", { kind: "choice", editable: true, value: 0, label: "1/250", options: [[0, "1/250", true, null], [1, "1/500", true, null], [2, "1/1000", true, null]] }),
@@ -6150,6 +6153,7 @@ const ivFlashGrp = {
   layout: [
     { head: "Interval Shoot Func.", depth: 0, path: ["Interval Shoot Func."], at: [0] },
     { key: "k:iv_on", depth: 1 }, { key: "k:iv_st", depth: 1 }, { key: "k:iv_int", depth: 1 }, { key: "k:iv_num", depth: 1 },
+    { key: "k:iv_ae", depth: 1 }, { key: "k:iv_sh", depth: 1 }, { key: "k:iv_pr", depth: 1 },
     { head: "Reg. Flash Shooting Set", depth: 0, path: ["Reg. Flash Shooting Set"], at: [1] },
     { key: "k:rf_sst", depth: 1 }, { key: "k:rf_ssmin", depth: 1 }, { key: "k:rf_ssmax", depth: 1 }, { key: "k:rf_isot", depth: 1 },
   ],
@@ -6158,6 +6162,16 @@ $("content").replaceChildren(...drawGroups([ivFlashGrp], "Shoot", true));
 const ivWrap = $("content").querySelector(".iv-wrap");
 const ivFooterLast = !!ivWrap && ivWrap.lastElementChild?.classList.contains("iv-span-pill");
 const ivSpanText = $("content").querySelector(".iv-span-pill")?.textContent || "";
+const ivSpanDim = !!$("content").querySelector(".iv-span-pill")?.classList.contains("dim");
+const ivRowState = (k) => {
+  const tr = $("content").querySelector(`.iv-row[data-key="${k}"]`);
+  const th = tr?.querySelector("th");
+  const sel = tr?.querySelector("select");
+  return { rowDim: !!tr?.classList.contains("dim"), thDim: !!th?.classList.contains("dim"), disabled: !!sel?.disabled };
+};
+const ivAeState = ivRowState("k:iv_ae");
+const ivShState = ivRowState("k:iv_sh");
+const ivPrState = ivRowState("k:iv_pr");
 const ivStartNumCount = $("content").querySelector('[data-key="k:iv_st"]')?.querySelectorAll("input.iv-num").length || 0;
 const ivIntNumCount = $("content").querySelector('[data-key="k:iv_int"]')?.querySelectorAll("input.iv-num").length || 0;
 const rflashRows = $("content").querySelectorAll(".rflash-card .rflash-row").length;
@@ -6233,7 +6247,7 @@ const afInputCount = afInputs.length;
 const afInputType = afInputs[0]?.getAttribute("type") || "";
 
 console.log(JSON.stringify({
-  tcubDisplays, ivFooterLast, ivSpanText, ivStartNumCount, ivIntNumCount, rflashRows,
+  tcubDisplays, ivFooterLast, ivSpanText, ivSpanDim, ivAeState, ivShState, ivPrState, ivStartNumCount, ivIntNumCount, rflashRows,
   zebraInlineSummary, zebraInlineKeys,
   filePreviews, tpadBtns, brkCells,
   afCenterTxt, afInputCount, afInputType,
@@ -6242,6 +6256,10 @@ console.log(JSON.stringify({
     assert got["tcubDisplays"] == ["01:02:03;04", "0A 1B 2C 3D"]
     assert got["ivFooterLast"] is True
     assert got["ivSpanText"] == "Shooting Time: 0h 01min 27sec  (30 shots × 00:03, + 00:01 start)"
+    assert got["ivSpanDim"] is True
+    assert got["ivAeState"] == {"rowDim": False, "thDim": False, "disabled": False}
+    assert got["ivShState"] == {"rowDim": False, "thDim": False, "disabled": False}
+    assert got["ivPrState"] == {"rowDim": True, "thDim": True, "disabled": False}
     assert got["ivStartNumCount"] == 2
     assert got["ivIntNumCount"] == 1
     assert got["rflashRows"] == 2
@@ -7236,7 +7254,7 @@ def test_desktop_and_web_compare_ftp_settings_and_windows_parity(tmp_path):
         "Compare starts with only the rows that differ",
         "Compare starts with a second shooting mode's memories",
         "Show every memory set",
-        "Show internal, derived, and split settings",
+        "Show settings not on the camera's menu",
         "Show Unmapped records and Record map pages",
         "Skip camera connection popups",
         "Skip pre-write camera read and change check",
@@ -7324,6 +7342,80 @@ def test_web_option3_camera_login_sdk_panel_and_definition_upload(tmp_path):
     assert ["Find automatically", False] in got["camButtons"]
     assert ["camera_link", {"link": "network", "ip": "192.0.2.55"}] in got["sent"]
     assert ["camera_login", {"user": "alice", "password": "secret123"}] in got["sent"]
+
+
+@needs_node
+def test_connect_camera_card_order_and_progressive_folding(tmp_path):
+    """Compact Connect dialog puts Known cameras at top, omits healthy Camera link program, collapses saved login,
+    drops Target summary, and uses lightweight Camera setup tips; Settings > Camera keeps full cards."""
+    got = run(tmp_path, """
+(() => {
+  const titleOf = (n) => {
+    const ct = n.querySelector(".ct");
+    if (ct) return ct.textContent;
+    const sum = n.querySelector("summary");
+    return sum ? sum.textContent : "";
+  };
+  const baseCam = {
+    link: "network", ip: "192.0.2.10", busy: false, msg: "", detail: "", text: "",
+    found: [], found_line: "", known: [], learned: "", steps: ["Step 1"], checks: [false], steps_open: false,
+    have_helper: true, helper: "(found) camset_probe", probe_custom: false, credentials_note: "", login_saved: true,
+    login_allowed: true, login_disabled_why: null,
+    sdk: { probe_outdated: false, checking_tools: false, building: null },
+    button: { text: "Network", up: null, tip: "" },
+  };
+  xp.sdkSetupOpen = false;
+  xp.connectLoginOpen = false;
+  xp.cardFolds.clear();
+  xp.camera = baseCam;
+  const connectEmptyNodes = cameraCards("connect");
+  const connectEmpty = connectEmptyNodes.map((n) => [titleOf(n), n.tagName === "DETAILS" ? !!n.open : null]);
+  const connectEmptyText = el("div", {}, ...connectEmptyNodes).textContent;
+  xp.cardFolds.clear();
+  const settingsEmpty = cameraCards("settings").map((n) => [titleOf(n), n.tagName === "DETAILS" ? !!n.open : null]);
+
+  xp.camera = {
+    ...baseCam,
+    known: [{ index: 0, name: "A", model: "ILCE-1M2", serial: "123", mac: "02:00:00:00:00:01", ip: "192.0.2.10", link: "Network 192.0.2.10", last_seen: "now" }],
+  };
+  xp.cardFolds.clear();
+  const connectKnownNodes = cameraCards("connect");
+  const connectKnown = connectKnownNodes.map((n) => [titleOf(n), n.tagName === "DETAILS" ? !!n.open : null]);
+  const connectKnownText = el("div", {}, ...connectKnownNodes).textContent;
+  const hasChangeLogin = connectKnownNodes.some((n) => n.querySelectorAll("button").some((b) => b.textContent.trim() === "Change login…"));
+  const hasConnectRead = connectKnownNodes.some((n) => n.querySelectorAll("button").some((b) => b.textContent.trim() === "Connect & read"));
+  xp.cardFolds.clear();
+  const settingsKnown = cameraCards("settings").map((n) => [titleOf(n), n.tagName === "DETAILS" ? !!n.open : null]);
+  console.log(JSON.stringify({ connectEmpty, settingsEmpty, connectKnown, settingsKnown, connectEmptyText, connectKnownText, hasChangeLogin, hasConnectRead }));
+})();
+""")
+    assert got["connectEmpty"] == [
+        ["Connection", None],
+        ["Camera setup tips", True],
+    ], got["connectEmpty"]
+    assert "Target:" not in got["connectEmptyText"]
+    assert "Target:" not in got["connectKnownText"]
+    assert got["settingsEmpty"] == [
+        ["Connection", None],
+        ["Network address and camera login", None],
+        ["Camera setup checklist", False],
+        ["Known cameras", False],
+        ["Camera link program · ✔\ufe0e Ready", False],
+    ], got["settingsEmpty"]
+    assert got["connectKnown"] == [
+        ["Known cameras", None],
+        ["Connection", None],
+        ["Camera setup tips", False],
+    ], got["connectKnown"]
+    assert got["hasChangeLogin"] is True
+    assert got["hasConnectRead"] is True
+    assert got["settingsKnown"] == [
+        ["Connection", None],
+        ["Network address and camera login", None],
+        ["Camera setup checklist", False],
+        ["Known cameras (1)", True],
+        ["Camera link program · ✔\ufe0e Ready", False],
+    ], got["settingsKnown"]
 
 
 @needs_node
@@ -7422,13 +7514,15 @@ def test_design_one_ai_help_tabs_and_camera_separation(tmp_path):
     const box = el("div", {}, ...rowDetail(r));
     return { text: box.textContent, hover: settingHoverHelp(r) };
   };
+  const unset = render(undefined);
   const brief = render("brief");
   const detailed = render("detailed");
   const off = render("off");
   const items = viewMenuItems().map((x) => Array.isArray(x) ? x[0] : x);
-  console.log(JSON.stringify({ brief, detailed, off, items }));
+  console.log(JSON.stringify({ unset, brief, detailed, off, items }));
 })();
 """)
+    assert "Doubles total shot time." in got["unset"]["text"]
     assert "Camera guide text." in got["brief"]["text"]
     assert "Subtracts a dark frame." in got["brief"]["text"]
     assert "Affects: RAW & JPEG/HEIF" in got["brief"]["text"]
@@ -7441,6 +7535,77 @@ def test_design_one_ai_help_tabs_and_camera_separation(tmp_path):
     assert "Doubles total shot time." not in got["off"]["hover"]
     assert "Photographer guide: Detailed" in got["items"]
     assert "Photographer guide: Off" in got["items"]
+
+
+@needs_node
+def test_custom_hold_array_registered_and_collapse_edited_iso(tmp_path):
+    """Web drawHoldMatrix pairs array-backed `Recall Custom hold: Aperture registered` rows and lets users collapse
+    `⏷ ISO` even when an ISO AUTO sub-slot has `changed: true`."""
+    got = run(tmp_path, """
+state.targets = [[0, "Live settings"]];
+state.prefs = { ...state.prefs, expert: false, expert_hidden_settings: false };
+view.mode = "edit"; view.page = "tab"; view.tab = "Shooting"; view.target = 0; view.only = false;
+xp.rowFolds.clear();
+xp.holdSubOpen.clear();
+
+let currentDom = null;
+const drawIt = () => { currentDom = drawGroups([grp], "tab:Shooting", false)[0]; };
+redraw = () => drawIt();
+
+const mkReg = (key, name, val = 0) => row(key, name, {
+  kind: "choice", editable: true, value: val, label: val === 0 ? "Registered" : "Not registered",
+  options: [[0, "Registered"], [1, "Not registered"]],
+});
+const grp = {
+  name: "Shooting Mode", tab: "Shooting", color: "#ca0c35", clean_mode: true,
+  rows: [
+    row("global:0x0bd6", "Recall Custom hold: Aperture registered", {
+      kind: "slots", editable: true, options: [[0, "Registered", true, ""], [1, "Not registered", true, ""]],
+      slots: [
+        { index: 0, label: "Custom hold 1", value: 0, value_label: "Registered", original: 0, original_label: "Registered", changed: false },
+        { index: 1, label: "Custom hold 2", value: 1, value_label: "Not registered", original: 1, original_label: "Not registered", changed: false },
+      ],
+    }),
+    mkReg("k:h1_iso_reg", "ISO: registered", 0),
+    row("k:h1_iso", "ISO", { kind: "choice", editable: true, value: 0, label: "AUTO", options: [[0, "AUTO"], [5, "ISO 100"]] }),
+    row("k:h1_ap", "Aperture", { kind: "choice", editable: true, value: 0, label: "F2.8", options: [[0, "F2.8"], [1, "F4"]] }),
+    mkReg("k:h2_iso_reg", "ISO: registered", 1),
+    row("k:h2_iso", "ISO", { kind: "choice", editable: true, value: 5, label: "ISO 100", options: [[0, "AUTO"], [5, "ISO 100"]] }),
+    row("k:h2_ap", "Aperture", { kind: "choice", editable: true, value: 1, label: "F4", options: [[0, "F2.8"], [1, "F4"]] }),
+    row("global:0x0c05", "Recall Custom hold: ISO AUTO Minimum", {
+      kind: "slots", editable: true, options: [[4, "ISO 100", true, ""], [7, "ISO 200", true, ""]],
+      slots: [
+        { index: 0, label: "Custom hold 1", value: 7, value_label: "ISO 200", original: 4, original_label: "ISO 100", changed: true },
+        { index: 1, label: "Custom hold 2", value: 4, value_label: "ISO 100", original: 4, original_label: "ISO 100", changed: false },
+      ],
+    }),
+  ],
+  layout: [
+    { head: "Reg. Custom Shoot Set", depth: 0, path: ["Reg. Custom Shoot Set"], at: [32] },
+    { key: "global:0x0bd6", depth: 1 },
+    { head: "Recall Custom hold 1", depth: 1, path: ["Reg. Custom Shoot Set", "Recall Custom hold 1"] },
+    { key: "k:h1_iso_reg", depth: 2 }, { key: "k:h1_iso", depth: 2 }, { key: "k:h1_ap", depth: 2 },
+    { key: "global:0x0c05", depth: 2 },
+    { head: "Recall Custom hold 2", depth: 1, path: ["Reg. Custom Shoot Set", "Recall Custom hold 2"] },
+    { key: "k:h2_iso_reg", depth: 2 }, { key: "k:h2_iso", depth: 2 }, { key: "k:h2_ap", depth: 2 },
+  ],
+};
+drawIt();
+const initialSubRows = currentDom.querySelectorAll("tr.hold-sub-row").length;
+const extraCount = currentDom.querySelectorAll(".hold-extra").length;
+const apChecks = currentDom.querySelectorAll("input[type=checkbox]").filter((i) => (i.getAttribute("aria-label") || "").includes("Aperture registered")).map((i) => !!i.checked);
+const isoBtn = currentDom.querySelectorAll("button.hold-parent-btn").find((b) => b.textContent.includes("ISO"));
+isoBtn.click();
+const collapsedSubRows = currentDom.querySelectorAll("tr.hold-sub-row").length;
+const collapsedLabel = currentDom.querySelectorAll("button.hold-parent-btn").find((b) => b.textContent.includes("ISO")).textContent;
+console.log(JSON.stringify({ initialSubRows, extraCount, apChecks, collapsedSubRows, collapsedLabel }));
+""")
+    assert got["extraCount"] == 0
+    assert got["apChecks"] == [True, False]
+    assert got["initialSubRows"] == 1
+    assert got["collapsedSubRows"] == 0
+    assert "⏵" in got["collapsedLabel"]
+
 
 
 

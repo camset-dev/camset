@@ -12,13 +12,13 @@ impl App {
         let edit_only = matches!(action,
             "all_settings" | "tab" | "main" | "unmapped" | "records" | "raw_set"
             | "memories" | "recall" | "register" | "memory_copy"
-            | "mymenu_page" | "mymenu" | "mymenu_slot" | "changes" | "override_definition"
+            | "mymenu_page" | "mymenu" | "mymenu_slot" | "changes" | "override_definition" | "pp_copy" | "pp_reset"
         );
         let needs_any = !edit_only && !matches!(action,
             "state" | "read" | "read_b" | "open" | "dismiss" | "retry" | "put_back" | "sample" | "backups" | "open_backup"
-            | "prefs" | "menu_open" | "ai_help_mode" | "compare_preset" | "reset_display_prefs" | "reset_all_prefs" | "add_definition" | "web_server"
+            | "prefs" | "menu_open" | "ai_help_mode" | "show_hidden" | "unlock_unproved" | "compare_preset" | "reset_display_prefs" | "reset_all_prefs" | "add_definition" | "web_server"
             | "changelog" | "open_recent" | "clear_recent" | "reload_schemas" | "camera_link" | "camera_search"
-            | "camera_use" | "camera_name" | "camera_forget" | "camera_login" | "camera_check" | "camera_steps" | "switch_usb"
+            | "camera_use" | "camera_use_known" | "camera_name" | "camera_forget" | "camera_login" | "camera_check" | "camera_steps" | "switch_usb"
             | "camera_cards" | "camera_net_check" | "camera_report" | "open_last_report" | "send_cancel"
             | "sdk_status" | "sdk_recheck" | "sdk_rebuild" | "sdk_cancel" | "sdk_auto_probe" | "sdk_upload"
             | "ftp_unlock" | "ftp_unlock_cancel" | "ftp_state" | "ftp_set" | "ftp_set_server" | "ftp_revert"
@@ -80,7 +80,7 @@ impl App {
             }
             "read" | "read_b" | "send_check" | "send_cancel" | "send" | "put_back" | "dismiss" | "retry"
             | "switch_usb" | "camera_search" | "camera_net_check" | "camera_cards" | "camera_report" | "open_last_report"
-            | "camera_link" | "camera_use" | "camera_name" | "camera_forget" | "camera_login" | "camera_check" | "camera_steps"
+            | "camera_link" | "camera_use" | "camera_use_known" | "camera_name" | "camera_forget" | "camera_login" | "camera_check" | "camera_steps"
             | "sdk_status" | "sdk_recheck" | "sdk_rebuild" | "sdk_cancel" | "sdk_auto_probe" | "sdk_upload" => {
                 self.web_answer_camera_link(action, r, discard, &body, &from)
             }
@@ -269,6 +269,48 @@ impl App {
             "mymenu_page" if !self.has_mymenu_page() => WebReply::error(409, &format!("This camera's definition has no {}.", self.schema.camera.text.my_menu_name())),
             "mymenu_page" => WebReply::json(self.web_mymenu(if self.shown_sections().contains(&target) { target } else { 0 }, menu)),
             "mymenu" | "mymenu_slot" => self.web_answer_mymenu(action, body, from),
+            "pp_copy" | "pp_reset" => {
+                if !self.editable() {
+                    return WebReply::error(409, &self.view_only_why(true));
+                }
+                let tab = body["tab"].as_str().unwrap_or("");
+                let group = body["group"].as_str().unwrap_or("");
+                let owner_key = body["owner_key"].as_str().unwrap_or("");
+                let owner_name = body["owner_name"].as_str().unwrap_or("");
+                let profile = body["profile"].as_str().unwrap_or("");
+                if !profile.starts_with("PP") {
+                    return WebReply::error(400, "Choose a Picture Profile (PP1..PP11).");
+                }
+                let groups = self.tab_groups_in(target, menu, tab, "", false);
+                let Some((_, false, rows)) = groups.into_iter().find(|(n, f, _)| !*f && n == group) else {
+                    return WebReply::error(404, "No such Picture Profile group.");
+                };
+                let Some(own) = self.find_owner_in(&rows, owner_key, owner_name).cloned() else {
+                    return WebReply::error(404, "No Picture Profile row found.");
+                };
+                let (acts, msg) = if action == "pp_copy" {
+                    let dst = body["dst"].as_str().unwrap_or("");
+                    if dst.is_empty() || dst == profile || !dst.starts_with("PP") {
+                        return WebReply::error(400, "Choose a different destination Picture Profile.");
+                    }
+                    let a = self.pp_copy_actions(&rows, &own, profile, dst);
+                    (a, format!("Copied {profile} parameters to {dst}"))
+                } else {
+                    let Some(a) = self.pp_reset_actions(&rows, &own, profile) else {
+                        return WebReply::error(409, "No matching factory sample file is available for defaults.");
+                    };
+                    (a, format!("Reset {profile} to factory defaults"))
+                };
+                if acts.is_empty() {
+                    return WebReply::json(json!({ "ok": true, "changed": 0, "message": "No parameters needed updating." }));
+                }
+                let changed = acts.len();
+                if let Some(why) = self.apply(acts) {
+                    return WebReply::error(409, &why);
+                }
+                self.status = format!("{msg}; {from}");
+                WebReply::json(json!({ "ok": true, "changed": changed, "message": msg }))
+            }
             _ => WebReply::error(404, "The editor has no such request."),
         }
     }
@@ -649,7 +691,12 @@ impl App {
                 self.start_net_check(self.prefs.camera_ip.clone());
                 cards(self)
             }
-            "camera_cards" => cards(self),
+            "camera_cards" => {
+                if body["probe"].as_bool() == Some(true) {
+                    self.maybe_probe_known_network();
+                }
+                cards(self)
+            }
             "camera_report" => match &self.link_ui.camera_report {
                 _ if !self.expert_tech_details() => WebReply::error(409, "The camera link's own messages are shown in Expert mode (⚙ Settings > Editing & Compare)."),
                 Some(r) => WebReply::json(json!({ "probe": if r.probe.trim().is_empty() { "(nothing)" } else { r.probe.trim() } })),
@@ -667,6 +714,13 @@ impl App {
             "camera_use" => match index("index").and_then(|i| self.link_ui.discovered.get(i)).cloned() {
                 Some(d) => { self.use_found_camera(&d); cards(self) }
                 None => WebReply::error(400, "No such camera in the search's list."),
+            },
+            "camera_use_known" => match index("index").filter(|&i| i < self.prefs.cameras.len()) {
+                Some(i) => {
+                    self.use_known_camera(i);
+                    cards(self)
+                }
+                None => WebReply::error(400, "No such known camera."),
             },
             "camera_name" => {
                 let name: String = body["name"].as_str().unwrap_or("").chars().filter(|c| !c.is_control()).take(60).collect();
@@ -1133,6 +1187,32 @@ impl App {
                 }
                 Err((status, why)) => WebReply::error(status, &why),
             },
+            "show_hidden" => {
+                let on = body["on"].as_bool().unwrap_or(!self.expert_hidden_settings());
+                self.set_show_hidden_settings(on);
+                self.status = format!(
+                    "{} {from}",
+                    if on { "Showing hidden camera settings" } else { "Hiding off-menu camera settings" }
+                );
+                WebReply::json(json!({
+                    "ok": true,
+                    "prefs": self.web_prefs(),
+                    "show_hidden": self.expert_hidden_settings(),
+                }))
+            }
+            "unlock_unproved" => {
+                let on = body["on"].as_bool().unwrap_or(!self.expert_unlock_edits());
+                self.set_unlock_unproved_edits(on);
+                self.status = format!(
+                    "{} {from}",
+                    if on { "Unlocked unproved settings for editing" } else { "Locked unproved settings" }
+                );
+                WebReply::json(json!({
+                    "ok": true,
+                    "prefs": self.web_prefs(),
+                    "unlock_unproved": self.expert_unlock_edits(),
+                }))
+            }
             "compare_preset" => match body["op"].as_str().unwrap_or("") {
                 "save" => {
                     let name = body["name"].as_str().unwrap_or("");

@@ -144,7 +144,17 @@ impl App {
         };
         let managed_root = shown_path(&managed_camera_link_dir(&camset_editor::schema::config_dir()));
 
-        egui::Window::new("Set up camera link").open(&mut shown).resizable(true).default_width(580.0).show(ctx, |ui| {
+        let resp = Self::prepare_window(
+            &self.prefs,
+            ctx,
+            "sdk_setup",
+            egui::Id::new("Set up camera link"),
+            egui::Window::new("Set up camera link").open(&mut shown),
+            [600.0, 480.0],
+            [460.0, 300.0],
+        )
+        .show(ctx, |ui| {
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             ui.add(egui::Label::new(
                 RichText::new("Build camset_probe locally on this computer using Sony's free Camera Remote SDK. Nothing of Sony's SDK is bundled with Camset Editor; the unpacked SDK and built helper stay in your local Camset settings folder.")
                     .small()
@@ -314,7 +324,9 @@ impl App {
                     });
                 }
             });
+            });
         });
+        self.record_sub_window_rect("sdk_setup", resp.as_ref());
 
         if !shown {
             self.link_ui.show_sdk_setup = false;

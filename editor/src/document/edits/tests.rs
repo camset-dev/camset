@@ -810,10 +810,9 @@ pub(crate) mod copies_tests {
         assert_eq!(app.copy_txn.copy_skipped.get().locked, 1, "counted, and said");
         app.apply(Vec::new());
         assert!(app.status.contains("it is view only outside Expert mode") && app.status.contains("Expert mode (⚙ Settings > Editing & Compare) copies it"), "what to do: {}", app.status);
-        // the page's Compare: no arrow into A, and the row names the sets that take no copy
+        // the page's Compare hides unedited off-camera rows outside Expert mode
         let j = body!(answer(&mut app, "compare", json!({ "cols": [["b", 0], ["a", 0]], "q": s.name, "only_diff": false })));
-        let row = j["rows"].as_array().unwrap().iter().find(|r| r["key"] == s.key.as_str()).expect("the row").clone();
-        assert!(row["locked"].as_array().unwrap().contains(&json!(0)) && row["arrows"][0] == json!([false, false]), "{row}");
+        assert!(j["rows"].as_array().unwrap().iter().all(|r| r["key"] != s.key.as_str()), "off-camera row hidden outside Expert mode: {j}");
         // Expert mode changes it, and the write window lists it as not checked on the camera
         app.prefs.expert = true;
         assert!(app.locked_why(&s, 0).is_none() && app.cell_editable(Col::a(0), std::slice::from_ref(&s)));
@@ -878,7 +877,7 @@ pub(crate) mod copies_tests {
             .filter(|x| x.text.is_some() || (x.scalar && (x.range.is_some() || x.values.len() >= 2)))
             .collect();
         assert!(newly.iter().all(|x| app.locked_why(x, 0).is_some() && x.text.is_none() && !mm.contains(&x.id)), "{:?}", newly.iter().map(|x| &x.name).collect::<Vec<_>>());
-        assert!(newly.iter().all(|x| x.unproved_reason.as_ref().is_some_and(|u| matches!(u.kind.as_str(), "equipment" | "network"))), "{:?}", newly.iter().map(|x| (&x.name, &x.unproved_reason)).collect::<Vec<_>>());
+        assert!(newly.iter().all(|x| x.unproved_reason.as_ref().is_some_and(|u| matches!(u.kind.as_str(), "equipment" | "network" | "skipped"))), "{:?}", newly.iter().map(|x| (&x.name, &x.unproved_reason)).collect::<Vec<_>>());
         assert!(newly.len() <= 11, "{:?}", newly.iter().map(|x| &x.name).collect::<Vec<_>>());
         assert!(app.schema.settings.iter().filter(|x| x.text.is_some() || mm.contains(&x.id)).all(|x| app.locked_why(x, 0).is_none()), "texts and My Menu places stay editable");
     }

@@ -1548,9 +1548,9 @@ enums:
       doc: 'ISO AUTO Min. SS: automatic speed [Exposure/Color > Exposure]: 0 Slower, 1 Slow, 2 Standard, 3 Fast,
         4 Faster. live settings; 1 of 1 settings on it proved on the camera.'
     0x04d4:
-      id: metering_spot_metering_size
-      doc: 'Metering > Spot Metering size (remembered) [Exposure/Color > Metering]: 0 Standard, 1 Large. live settings;
-        1 of 1 settings on it proved on the camera.'
+      id: spot_metering_size
+      doc: 'Spot Metering Size [Exposure/Color > Metering]: 0 Standard, 1 Large. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x04d6:
       id: d_range_optimizer_04d6
       doc: 'D-Range Optimizer [Exposure/Color > Color/Tone]: 0 Auto, 1 Lv1, 2 Lv2, 3 Lv3, 4 Lv4, 5 Lv5. live settings;
@@ -2372,13 +2372,13 @@ enums:
       doc: 'Metering Mode (movie) [Exposure/Color > Metering]: 0 Multi, 1 Center, 2 Spot, 3 Entire Screen Avg.,
         4 Highlight. live settings; 1 of 1 settings on it proved on the camera.'
     0x0e0a:
-      id: metering_spot_metering_size_remembered_copy_2
-      doc: 'Metering > Spot Metering size (remembered), copy 2 [Exposure/Color > Metering]: 0 Standard, 1 Large.
-        live settings; 1 of 1 settings on it proved on the camera.'
+      id: spot_metering_size_0e0a
+      doc: 'Spot Metering Size (stills) [Exposure/Color > Metering]: 0 Standard, 1 Large. live settings; 1 of 1
+        settings on it proved on the camera.'
     0x0e0c:
-      id: metering_spot_metering_size_remembered_copy
-      doc: 'Metering > Spot Metering size (remembered), copy [Exposure/Color > Metering]: 0 Standard, 1 Large. live
-        settings; 1 of 1 settings on it proved on the camera.'
+      id: spot_metering_size_0e0c
+      doc: 'Spot Metering Size (movie) [Exposure/Color > Metering]: 0 Standard, 1 Large. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x0e0e:
       id: white_balance_0e0e
       doc: White Balance (stills) [Exposure/Color > White Balance]. live settings; 1 of 1 settings on it proved
@@ -3285,8 +3285,8 @@ enums:
         of 1 settings on it proved on the camera.'
     0x1109:
       id: recog_trgt_select_auto_array
-      doc: 'Recog Trgt Select: Human [Focus > Subject Recognition]. live settings; 7 of 7 settings on it proved
-        on the camera.'
+      doc: 'Recog Trgt Select: Auto [Focus > Subject Recognition]. live settings; 7 of 7 settings on it proved on
+        the camera.'
     0x1126:
       id: recalled_memory_exposure_mode
       doc: 'Recalled memory exposure mode [Setup > Other settings]: 0 Memory recall, 1 Cam.Set1, 2 Cam.Set2, 3 Cam.Set3,
@@ -4312,8 +4312,8 @@ enums:
         it proved on the camera.'
     0x14ce:
       id: comp_raw_shooting_nr_file_compression_type
-      doc: 'Comp RAW Shooting NR File Compression Type [Shooting > Composite RAW Sht.]: 0 RAW Uncompressed, 1 LossLess,
-        4 RAW Compressed. live settings; 1 of 1 settings on it proved on the camera.'
+      doc: 'Comp RAW Shooting NR File Compression Type [Shooting > Composite RAW Sht.]: 0 RAW Uncompressed, 1 RAW
+        Lossless Comp, 4 RAW Compressed. live settings; 1 of 1 settings on it proved on the camera.'
     0x14d0:
       id: comp_raw_shooting_nr_number_of_sheets
       doc: 'Comp RAW Shooting NR Number Of Sheets [Shooting > Composite RAW Sht.]: 0 4, 1 8, 2 16, 3 32. live settings;
@@ -4499,6 +4499,7 @@ enums:
   audio_signals: 0x048d
   movie_hdmi_output_raw: 0x0495
   monitoring_output_display_hdmi: 0x049c
+  metering_spot_metering_size: 0x04d4
   camera_position_state: 0x04e2
   unknown_camera_state_04e2: 0x04e2
   recall_custom_hold_registration_stamp: 0x0c09
@@ -4508,6 +4509,8 @@ enums:
   iso_auto_max: 0x0e00
   iso_auto_max_0e02: 0x0e02
   iso_auto_max_0e04: 0x0e04
+  metering_spot_metering_size_remembered_copy_2: 0x0e0a
+  metering_spot_metering_size_remembered_copy: 0x0e0c
   unknown_camera_state: 0x1126
   movie_interval_rec_frame_rate_setting: 0x1137
   movie_interval_rec_recording_setting: 0x1145

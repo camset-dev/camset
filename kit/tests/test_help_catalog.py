@@ -32,8 +32,15 @@ def test_all_16_cameras_have_high_coverage_and_font_safe_text():
         assert covered / len(non_exp) >= 0.97, f"{p.name}: {covered}/{len(non_exp)}"
         n_guides = sum(1 for t in table.values() if t.get("guide"))
         assert n_guides >= 400, f"{p.name}: expected rich Tier 2 guides, got {n_guides}"
+        ne_guides = sum(1 for s in non_exp if (table.get(s["key"]) or {}).get("guide"))
+        assert ne_guides / len(non_exp) >= 0.99, f"{p.name}: non-exp guide {ne_guides}/{len(non_exp)}"
         # Keep text free of decorative unbundled symbols (such as U+2726) that fail Web tofuCheck.
         for key, entry in table.items():
+            if entry.get("guide"):
+                g_txt = entry["guide"].strip()
+                h_txt = (entry.get("help") or "").strip()
+                assert g_txt != h_txt, (p.name, key, "guide equals help")
+                assert len(g_txt) >= 50, (p.name, key, f"guide too short: {g_txt!r}")
             for fld in ("help", "guide", "affects"):
                 txt = entry.get(fld) or ""
                 assert "\u2726" not in txt, (p.name, key, fld)
@@ -85,11 +92,12 @@ def test_disambiguation_and_model_overrides():
     sh9 = next(s for s in a9m3["settings"] if s.get("name") == "Shutter Type")
     assert "global" in t9[sh9["key"]]["help"].lower() or "global" in t9[sh9["key"]]["guide"].lower()
 
-    # Every definition's committed help file matches its own merged definition fields.
-    for p in (ROOT / "editor" / "definitions" / "ILCE-1M2_fw4.00.json", ROOT / "editor" / "definitions" / "ILCE-9M3_fw4.00.json"):
+    # Every definition's committed help file matches its own merged definition fields across all 16 cameras.
+    for p in sorted((ROOT / "editor" / "definitions").glob("*.json")):
         doc = definitions.load_public(p)
         own = help_files.read(help_files.own_path(doc), doc)
         for s in doc["settings"]:
             mine = own.get(s["key"]) or {}
-            assert s.get("guide", "") == mine.get("guide", "")
-            assert s.get("affects", "") == mine.get("affects", "")
+            assert s.get("help", "") == mine.get("help", ""), (p.name, s["key"], "help")
+            assert s.get("guide", "") == mine.get("guide", ""), (p.name, s["key"], "guide")
+            assert s.get("affects", "") == mine.get("affects", ""), (p.name, s["key"], "affects")

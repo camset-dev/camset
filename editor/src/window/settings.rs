@@ -307,6 +307,61 @@ impl App {
     /// Expert feature: show internal, derived, and split settings.
     pub(crate) fn expert_hidden_settings(&self) -> bool { self.prefs.expert && self.prefs.expert_hidden_settings }
 
+    /// Quick filter toggle for `Show hidden` in Edit, Compare, and View menus.
+    /// Enabling it while Expert mode is off enables only `expert_hidden_settings` without
+    /// turning on unrelated Expert diagnostics, unmapped pages, or raw-edit unlocks.
+    pub(crate) fn set_show_hidden_settings(&mut self, on: bool) {
+        if on == self.expert_hidden_settings() {
+            return;
+        }
+        if on && !self.prefs.expert {
+            self.prefs.expert = true;
+            self.prefs.expert_mode_copies = false;
+            self.prefs.expert_all_memories = false;
+            self.prefs.expert_record_pages = false;
+            self.prefs.expert_tech_details = false;
+            self.prefs.expert_unlock_edits = false;
+            self.prefs.show_record_ids = false;
+            self.prefs.show_proof = false;
+            self.prefs.expert_hidden_settings = true;
+        } else {
+            self.prefs.expert_hidden_settings = on;
+        }
+        self.caches.rows_cache.borrow_mut().clear();
+        self.sync_expert_state();
+        self.prefs.save();
+    }
+
+    /// Quick toggle for `Unlock unproved edits` in inline cards, the detail panel, and View menu.
+    /// Enabling it while Expert mode is off enables only `expert_unlock_edits` without
+    /// turning on hidden settings, diagnostics, unmapped pages, or record IDs.
+    pub(crate) fn set_unlock_unproved_edits(&mut self, on: bool) {
+        if on == self.expert_unlock_edits() {
+            return;
+        }
+        if on && !self.prefs.expert {
+            self.prefs.expert = true;
+            self.prefs.expert_mode_copies = false;
+            self.prefs.expert_all_memories = false;
+            self.prefs.expert_hidden_settings = false;
+            self.prefs.expert_record_pages = false;
+            self.prefs.expert_tech_details = false;
+            self.prefs.show_record_ids = false;
+            self.prefs.show_proof = false;
+            self.prefs.expert_unlock_edits = true;
+        } else {
+            self.prefs.expert_unlock_edits = on;
+        }
+        self.caches.rows_cache.borrow_mut().clear();
+        self.sync_expert_state();
+        self.prefs.save();
+        self.status = if on {
+            "Unlocked unproved settings for editing (Save and Write to camera still flag unchecked values).".into()
+        } else {
+            "Locked unproved settings (view-only outside Expert mode).".into()
+        };
+    }
+
     /// Expert feature: show Unmapped records and Record map pages.
     pub(crate) fn expert_record_pages(&self) -> bool { self.prefs.expert && self.prefs.expert_record_pages }
 
@@ -462,6 +517,83 @@ impl App {
         ui.add_space(8.0);
     }
 
+    /// Top-left position that centers a floating window of `(width, height)` inside the main viewport (clamped to a 12 pt margin).
+    pub(crate) fn centered_window_pos(ctx: &egui::Context, width: f32, height: f32) -> egui::Pos2 {
+        let avail = ctx.screen_rect().shrink(12.0);
+        let w = width.clamp(200.0_f32.min(avail.width().max(1.0)), avail.width().max(1.0));
+        let h = height.clamp(120.0_f32.min(avail.height().max(1.0)), avail.height().max(1.0));
+        egui::pos2(
+            (avail.center().x - w * 0.5).max(avail.left()),
+            (avail.center().y - h * 0.5).max(avail.top()),
+        )
+    }
+
+    /// Configure a resizable floating sub-window with persisted `[x, y, w, h]` geometry (clamped to the current viewport),
+    /// centered default opening position, and generous vertical/horizontal expansion bounds up to the main viewport.
+    pub(crate) fn prepare_window<'a>(
+        prefs: &Prefs,
+        ctx: &egui::Context,
+        key: &str,
+        id: egui::Id,
+        win: egui::Window<'a>,
+        default_size: [f32; 2],
+        min_size: [f32; 2],
+    ) -> egui::Window<'a> {
+        let screen = ctx.screen_rect();
+        let avail = screen.shrink(12.0);
+        let max_w = (avail.width() - 16.0).max(260.0);
+        // egui's max_height constrains the inner body, excluding title bar and frame margins (~44 pt).
+        let max_h = (avail.height() - 44.0).max(180.0);
+        let min_w = min_size[0].min(max_w);
+        let min_h = min_size[1].min(max_h);
+        let (pos, w, h) = match prefs.sub_windows.get(key).copied() {
+            Some([sx, sy, sw, sh])
+                if [sx, sy, sw, sh].iter().all(|v| v.is_finite()) && sw >= 200.0 && sh >= 120.0 =>
+            {
+                let cw = sw.clamp(min_w, max_w);
+                let ch = sh.clamp(min_h, max_h);
+                let cx = sx.clamp(avail.left(), (avail.right() - cw).max(avail.left()));
+                let cy = sy.clamp(avail.top(), (avail.bottom() - ch).max(avail.top()));
+                (egui::pos2(cx, cy), cw, ch)
+            }
+            _ => {
+                let cw = default_size[0].clamp(min_w, max_w);
+                let ch = default_size[1].clamp(min_h, max_h);
+                (Self::centered_window_pos(ctx, cw, ch), cw, ch)
+            }
+        };
+        win.id(id)
+            .resizable(true)
+            .default_pos(pos)
+            .default_size([w, h])
+            .min_width(min_w)
+            .min_height(min_h)
+            .max_width(max_w)
+            .max_height(max_h)
+            .constrain_to(screen)
+    }
+
+    /// Persist a resizable floating sub-window's `[x, y, w, h]` rectangle after it settles (1 s debounced save).
+    pub(crate) fn record_sub_window_rect<R>(
+        &mut self,
+        key: &str,
+        resp: Option<&egui::InnerResponse<Option<R>>>,
+    ) {
+        let Some(inner) = resp else { return };
+        if inner.inner.is_none() {
+            return;
+        }
+        let r = inner.response.rect;
+        if !r.is_finite() || r.width() < 200.0 || r.height() < 120.0 {
+            return;
+        }
+        let rect = [r.min.x.round(), r.min.y.round(), r.width().round(), r.height().round()];
+        if self.prefs.sub_windows.get(key).copied() != Some(rect) {
+            self.prefs.sub_windows.insert(key.to_string(), rect);
+            self.window_changed = Some(std::time::Instant::now());
+        }
+    }
+
     pub(crate) fn settings_window(&mut self, ctx: &egui::Context) {
         let mut open = self.show_settings;
         let mut changed = false;
@@ -478,15 +610,16 @@ impl App {
             fold.set_open(true);
             fold.store(ctx);
         }
-        let max_w = (ctx.screen_rect().width() - 16.0).max(280.0);
-        egui::Window::new("Settings")
-            .id(id)
-            .open(&mut open)
-            .resizable(true)
-            .default_width(860.0_f32.min(max_w))
-            .min_width(660.0_f32.min(max_w))
-            .max_width(max_w)
-            .show(ctx, |ui| {
+        let resp = Self::prepare_window(
+            &self.prefs,
+            ctx,
+            "settings",
+            id,
+            egui::Window::new("Settings").open(&mut open),
+            [860.0, 640.0],
+            [560.0, 360.0],
+        )
+        .show(ctx, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().button_padding = egui::vec2(8.0, 5.0);
                     for tab in SettingsTab::ALL {
@@ -497,9 +630,18 @@ impl App {
                 ui.label(RichText::new(self.settings_tab.subtitle()).small().color(tone::weak(ui.visuals())));
                 ui.add_space(6.0);
 
+                // Dock the footer before the ScrollArea so dragging Settings taller/shorter expands the content pane smoothly.
+                egui::TopBottomPanel::bottom("settings_footer")
+                    .frame(egui::Frame::NONE)
+                    .show_separator_line(false)
+                    .show_inside(ui, |ui| {
+                        ui.separator();
+                        ui.label(RichText::new("⚙ Settings are kept on this computer").small().color(tone::weak(ui.visuals())))
+                            .on_hover_text(format!("Preferences file: {}", shown_path(&Prefs::path())));
+                    });
+
                 egui::ScrollArea::vertical()
-                    .max_height(460.0)
-                    .auto_shrink([false, true])
+                    .auto_shrink([false, false])
                     .show(ui, |ui| {
                         match self.settings_tab {
                             SettingsTab::Appearance => {
@@ -821,7 +963,7 @@ impl App {
                                                 self.sync_expert_state();
                                                 changed = true;
                                             }
-                                            if ui.checkbox(&mut self.prefs.expert_hidden_settings, "Show internal, derived, and split settings").changed() {
+                                            if ui.checkbox(&mut self.prefs.expert_hidden_settings, "Show settings not on the camera's menu (off-menu & internal records)").changed() {
                                                 self.sync_expert_state();
                                                 changed = true;
                                             }
@@ -892,14 +1034,16 @@ impl App {
                                                             egui::ComboBox::from_id_salt(("cam_menu_open", &key))
                                                                 .selected_text(shown)
                                                                 .show_ui(ui, |ui| {
-                                                                    if ui.selectable_label(current.is_none(), "Follow default").clicked() {
-                                                                        picked = Some("");
-                                                                    }
-                                                                    for m in [MenuOpenMode::Remember, MenuOpenMode::Expanded, MenuOpenMode::Collapsed] {
-                                                                        if ui.selectable_label(current == Some(m), m.label()).clicked() {
-                                                                            picked = Some(m.slug());
+                                                                    full_width_combo_menu(ui, |ui| {
+                                                                        if ui.selectable_label(current.is_none(), "Follow default").clicked() {
+                                                                            picked = Some("");
                                                                         }
-                                                                    }
+                                                                        for m in [MenuOpenMode::Remember, MenuOpenMode::Expanded, MenuOpenMode::Collapsed] {
+                                                                            if ui.selectable_label(current == Some(m), m.label()).clicked() {
+                                                                                picked = Some(m.slug());
+                                                                            }
+                                                                        }
+                                                                    });
                                                                 });
                                                         });
                                                         if let Some(slug) = picked {
@@ -1188,13 +1332,8 @@ impl App {
                             }
                         }
                     });
-
-                // where the settings are kept; the version, the not-affiliated line, Changes and the licences are the
-                // About tab's alone (the status bar's version, under this window, opens it)
-                ui.separator();
-                ui.label(RichText::new("⚙ Settings are kept on this computer").small().color(tone::weak(ui.visuals())))
-                    .on_hover_text(format!("Preferences file: {}", shown_path(&Prefs::path())));
             });
+        self.record_sub_window_rect("settings", resp.as_ref());
         self.show_settings = open;
         if !open || self.settings_tab != prev_tab {
             self.settings_reset_ask = None;
@@ -1238,24 +1377,26 @@ impl App {
                 .width(220.0)
                 .height(360.0)
                 .show_ui(ui, |ui| {
-                    if ui
-                        .selectable_label(current == "system", "Follow the system")
-                        .on_hover_text("Dark or light as this computer is set, changing when it does")
-                        .clicked()
-                    {
-                        self.prefs.set_theme("system");
-                        changed = true;
-                    }
-                    for group in tone::ThemeGroup::ALL {
-                        ui.separator();
-                        ui.label(RichText::new(group.label()).small().strong().color(tone::weak(ui.visuals())));
-                        for theme in tone::ThemeId::ALL.iter().copied().filter(|t| t.group() == *group) {
-                            if ui.selectable_label(current == theme.slug(), theme.label()).clicked() {
-                                self.prefs.set_theme(theme.slug());
-                                changed = true;
+                    full_width_combo_menu(ui, |ui| {
+                        if ui
+                            .selectable_label(current == "system", "Follow the system")
+                            .on_hover_text("Dark or light as this computer is set, changing when it does")
+                            .clicked()
+                        {
+                            self.prefs.set_theme("system");
+                            changed = true;
+                        }
+                        for group in tone::ThemeGroup::ALL {
+                            ui.separator();
+                            ui.label(RichText::new(group.label()).small().strong().color(tone::weak(ui.visuals())));
+                            for theme in tone::ThemeId::ALL.iter().copied().filter(|t| t.group() == *group) {
+                                if ui.selectable_label(current == theme.slug(), theme.label()).clicked() {
+                                    self.prefs.set_theme(theme.slug());
+                                    changed = true;
+                                }
                             }
                         }
-                    }
+                    });
                 });
             named(combo_resp.response, "Theme selector");
         });
@@ -1266,7 +1407,16 @@ impl App {
     pub(crate) fn changes_window(&mut self, ctx: &egui::Context) {
         if !self.show_changes { return; }
         let mut open = true;
-        egui::Window::new("Changes").id(changes_window_id()).open(&mut open).resizable(true).default_width(640.0).default_height(520.0).show(ctx, |ui| {
+        let resp = Self::prepare_window(
+            &self.prefs,
+            ctx,
+            "changes",
+            changes_window_id(),
+            egui::Window::new("Changes").open(&mut open),
+            [640.0, 520.0],
+            [440.0, 280.0],
+        )
+        .show(ctx, |ui| {
             ui.label(RichText::new(format!("Camset Editor {}", version_words())).color(tone::weak(ui.visuals())));
             ui.add_space(4.0);
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -1280,6 +1430,7 @@ impl App {
                 }
             });
         });
+        self.record_sub_window_rect("changes", resp.as_ref());
         self.show_changes = open;
     }
 

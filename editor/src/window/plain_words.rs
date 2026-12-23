@@ -45,8 +45,8 @@ pub(crate) fn cause_sentence(token: &str) -> Option<&'static str> {
         "usb_no_permission" => "The camera is plugged in, but this computer does not let programs open it yet. Run the one-time line `kit/setup.py` prints under camera access, then unplug and replug the camera.",
         "bad_address" => "The camera address is not a valid address: four numbers from 0 to 255 with dots between them, such as 192.168.1.20. Check it in Connect to the camera.",
         "connect_failed" => "The camera did not accept the connection, and the camera link could not tell why. Go through the steps in Connect to the camera, then try again; the link's own messages are shown in Expert mode (⚙ Settings).",
-        "download_refused" => "The camera refused to give its settings file. Leave it on the shooting screen, not in a menu or playing back pictures, with a memory card in, and try again.",
-        "upload_refused" => "The camera refused the file, so nothing was written to it. Leave it on the shooting screen, not in a menu, and try again.",
+        "download_refused" => "The camera refused to give its settings file. Leave it on the shooting screen (not in a menu, playback, or with the mode dial on 1, 2, or 3), with a memory card in, and try again.",
+        "upload_refused" => "The camera refused the file, so nothing was written to it. Leave it on the shooting screen (not in a menu, playback, or with the mode dial on 1, 2, or 3), with a memory card in, and try again.",
         "not_a_settings_file" => "The file to send is not a settings file the camera saved, so nothing was sent. Open one from the camera's card, or read the camera first.",
         _ => return None,
     })

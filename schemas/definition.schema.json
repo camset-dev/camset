@@ -404,10 +404,94 @@
          "null"
         ],
         "description": "As the setting's \"under_option\", in this menu; null where the setting is under no option in this menu though its own place is under one (a field left out keeps the setting's own)."
+       },
+       "also_rows": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+         "type": "object",
+         "required": [
+          "row",
+          "row_at"
+         ],
+         "additionalProperties": false,
+         "properties": {
+          "row": {
+           "type": "array",
+           "minItems": 1,
+           "items": {
+            "type": "string",
+            "minLength": 1
+           }
+          },
+          "row_at": {
+           "type": "array",
+           "minItems": 1,
+           "items": {
+            "type": "integer",
+            "minimum": 0
+           }
+          },
+          "row_icons": {
+           "type": "array",
+           "minItems": 1,
+           "items": {
+            "type": [
+             "string",
+             "null"
+            ],
+            "minLength": 1
+           }
+          }
+         }
+        },
+        "description": "Additional camera menu paths in this menu that open and edit this exact same setting record."
        }
       }
      },
      "description": "The setting's place in a menu of row_menus, by its name, only where it differs from the setting's own (\"row\", \"row_at\", \"row_tab\", \"row_group\", \"under_option\"): the rows this menu shows under a shared row in another order, or a row only this menu labels so. An editor reads it before the setting's own place for that menu. Names and places only: no row's state, option list, page counter or My Menu item is ever here (kit/tools/check_public.py)."
+    },
+    "also_rows": {
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "type": "object",
+      "required": [
+       "row",
+       "row_at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+       "row": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+         "type": "string",
+         "minLength": 1
+        }
+       },
+       "row_at": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+         "type": "integer",
+         "minimum": 0
+        }
+       },
+       "row_icons": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "minLength": 1
+        }
+       }
+      }
+     },
+     "description": "Additional camera menu paths in the same tab and group that open and edit this exact same setting record (for example Subject Recognition per-subject detailed settings shared between Recognition Target, Auto, and Animal/Bird)."
     },
     "row_icons": {
      "type": "array",

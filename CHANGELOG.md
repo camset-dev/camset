@@ -5,6 +5,25 @@ on GitHub with the editor's packages attached ([RELEASING](docs/RELEASING.md)).
 
 ## Unreleased
 
+## 0.6.7 (2026-12-23)
+
+Added a built-in Photographer guide catalog across all 16 camera definitions (defaulting to Detailed mode), gated
+internal and off-menu settings behind a dedicated Show hidden quick toggle, streamlined the Connect to the camera and
+Write to camera dialogs, added multi-path menu rendering and camera-exact layout parity fixes across Exposure/Color,
+Focus, Playback, Network, and Setup, and fixed right-side dropdown scrolling, sub-window sizing, and headless browser
+Dock pollution on macOS.
+
+### The editor
+
+- Photographer guide catalog, auto-fitting inspector divider, and Show hidden / Unlock unproved toggles: Ships a shared Photographer guide catalog (Brief, Detailed, or Off, defaulting to Detailed for new installs) across all 16 cameras, auto-fits the right-hand inspector split bar up to 60 percent height with manual drag memory and double-click reset, adds a direct Show hidden checkbox to Edit and Compare filter bars and View menu without enabling noisy technical Expert panels, and adds a one-click Unlock unproved edits button in Reg. Flash Shooting Set, the detail panel, and the View menu.
+- Streamlined Connect to the camera and Write to camera dialogs and sub-window geometry: Replaces bulky checklists in Connect to the camera with a compact link card, direct USB and Network actions, and one-click Known cameras switching; streamlines Write to camera with a show-once safety tip and diff card; fixes USB connection handling when reading over USB; and centers newly opened sub-windows with unclamped vertical resizing and persisted geometry.
+- Full-width dropdown scrolling, Picture Profile Copy and Reset, Focus Area sync, and camera-exact panels: Fixes mouse-wheel scrolling and right-side clicks inside ComboBox popups across Desktop and Web, adds trailing Picture Profile Copy and Reset actions, adds inline Switch V/H AF Area controls, Horizontal auto-follow, and Copy Horizontal to Grip Up and Down in Focus Area, keeps Reg. Flash Shooting Set dropdowns editable even while checkboxes are unticked, and rebuilds Playback Copy, Monitor Brightness, and Viewfinder Bright. to match the camera menus.
+
+### The mapping kit
+
+- Multi-path also_rows layout engine and fleet-wide menu parity: Adds optional also_rows support in the definition schema and Rust and Python menu layout engines so shared Subject Recognition settings appear under Recognition Target, Animal/Bird, and Auto in camera order; moves Auto first in Recog Trgt Select Set; orders Creative Look parameters to match the camera; nests Touch Func. in Shooting AE controls beneath each touch mode; exposes Metering Mode Spot size in Normal mode and Forced File Number Reset and Remote Shoot Function Pairing in menus; clamps ISO AUTO Minimum to the camera floor; and fixes Interval Shoot Func. greying and RAW Lossless Comp naming.
+- Headless browser test hygiene and shared help tooling: Prefers chrome-headless-shell over Google Chrome.app in headless browser tests so macOS Dock Recent Apps stay clean, adds build_help.py to compile and validate per-camera help files from data/help_catalog.json, and removes agent-specific coding references from the codebase.
+
 ## 0.6.6 (2026-12-21)
 
 Added built-in HTTPS (TLS) with automatic self-signed or custom PEM certificates, unlocked full authenticated Web

@@ -331,7 +331,8 @@ function openWindow(name) {
   xp.windows[name] = true;
   xp.keys[name] = null;
   toFront($(name));
-  if (name === "connect" || (name === "settings" && xp.settingsTab === 1)) loadCameraCards();
+  if (name === "connect") loadCameraCards(true);
+  else if (name === "settings" && xp.settingsTab === 1) loadCameraCards();
   if (name === "backups") loadBackups();
   if (name === "history") xp.historyRev = null;
   if (name === "changelog") loadChangelog();
@@ -350,6 +351,7 @@ function closeWindow(name) {
   xp.windows[name] = false;
   xp.keys[name] = null;
   if (name === "settings") xp.settingsResetAsk = false;
+  if (name === "connect") xp.connectLoginOpen = false;
   $(name).hidden = true;
   $(name).replaceChildren();
   setDialog($(name), false);
@@ -413,6 +415,14 @@ function folding(id, title, ...kids) {
   return d;
 }
 
+/** A collapsible card (`<details class="set-card grp">`) whose initial open state follows `defaultOpen` until toggled. */
+function cardFold(id, defaultOpen, title, ...kids) {
+  const isOpen = xp.cardFolds.has(id) ? xp.cardFolds.get(id) : !!defaultOpen;
+  const d = el("details", { class: "set-card grp", open: isOpen }, el("summary", {}, plain(title)), ...kids);
+  d.addEventListener("toggle", () => { xp.cardFolds.set(id, d.open); });
+  return d;
+}
+
 /** egui's selectable label. */
 function selButton(on, label, onclick, title) {
   return el("button", { class: "sel" + (on ? " on" : ""), onclick, title }, label);
@@ -452,7 +462,7 @@ function drawSettings() {
   const s = state;
   const tabs = s.settings_tabs || [];
   const key = JSON.stringify([xp.settingsTab, xp.settingsResetAsk, xp.defReplace && xp.defReplace.fileName, xp.webNewCode, xp.webRestarting,
-    xp.sdkSetupOpen, xp.sdkUploading, s.prefs, s.ftp_allowed, !!s.places, camData(), !!s.job, s.recent, s.schemas, s.dirs, s.web_url,
+    xp.sdkSetupOpen, xp.sdkUploading, [...xp.cardFolds], s.prefs, s.ftp_allowed, !!s.places, camData(), !!s.job, s.recent, s.schemas, s.dirs, s.web_url,
     pageTheme(), pageDensity(), getFontScale(), session.token, s.version, s.version_short, s.build, s.works_with, s.not_sony, s.about]);
   if (drawnFor("settings", key)) return;
   const tab = Math.max(0, Math.min(xp.settingsTab, tabs.length - 1));
@@ -513,7 +523,7 @@ function settingsAppearance() {
         ...[["brief", "Brief", "Show concise 1-sentence summary below camera help"],
             ["detailed", "Detailed", "Show summary plus extended photographer tips"],
             ["off", "Off", "Hide AI photographer guide (keeps real camera help)"]].map(([m, lbl, tip]) => {
-          const b = selButton((typeof aiHelpMode === "function" ? aiHelpMode() : "brief") === m, lbl, () => setAiHelpMode(m));
+          const b = selButton((typeof aiHelpMode === "function" ? aiHelpMode() : "detailed") === m, lbl, () => setAiHelpMode(m));
           b.title = tip;
           return b;
         }))),
@@ -614,7 +624,7 @@ function settingsEditing() {
         el("div", { class: "small strong weak set-row" }, "Layout & data"),
         prefBox("expert_mode_copies", "Separate shooting-mode copies (show and edit each mode's copy independently)", { disabled: off }),
         prefBox("expert_all_memories", "Show every memory set in Editing and Compare", { disabled: off }),
-        prefBox("expert_hidden_settings", "Show internal, derived, and split settings", { disabled: off }),
+        prefBox("expert_hidden_settings", "Show settings not on the camera's menu (off-menu & internal records)", { disabled: off }),
         prefBox("expert_record_pages", "Show Unmapped records and Record map pages", { disabled: off }),
         openModeRow,
         camRows,
@@ -879,6 +889,172 @@ function cameraCards(where) {
     }, 450);
   }
   const health = net && c.net_health && c.net_health.ip === ipNow ? c.net_health : null;
+  const sdk = c.sdk || null;
+  if (xp.sdkSetupOpen && sdk && (sdk.checking_tools || sdk.building) && !cameraCards._sdkPoll) {
+    cameraCards._sdkPoll = setTimeout(() => {
+      cameraCards._sdkPoll = null;
+      if (xp.sdkSetupOpen && (xp.windows.connect || (xp.windows.settings && xp.settingsTab === 1))) loadSdkStatus();
+    }, 600);
+  }
+  const haveHelper = c.have_helper !== false && c.helper !== "(not found)";
+  const outdated = Boolean(sdk && sdk.probe_outdated);
+  const helperTitle = !haveHelper
+    ? "Camera link program · ⚠ Setup needed"
+    : outdated
+      ? "Camera link program · ⚠ Update available"
+      : c.probe_custom
+        ? "Camera link program · ✔ Custom path"
+        : "Camera link program · ✔ Ready";
+  const showHelperInConnect = !haveHelper || outdated || !!c.probe_custom || !!xp.sdkSetupOpen;
+  if (xp.sdkSetupOpen) xp.cardFolds.set(`${where}-helper`, true);
+  const makeHelperCard = () => cardFold(`${where}-helper`, !haveHelper || outdated || !!c.probe_custom || !!xp.sdkSetupOpen, helperTitle,
+    el("div", { class: "small weak" }, "Uses camset_probe on the host computer (built locally from Sony's SDK zip)."),
+    el("div", { class: "set-row" }, "Program:",
+      el("button", { onclick: () => {
+        xp.sdkSetupOpen = !xp.sdkSetupOpen;
+        if (xp.sdkSetupOpen) xp.cardFolds.set(`${where}-helper`, true);
+        xp.keys.connect = xp.keys.settings = null;
+        if (xp.sdkSetupOpen) loadSdkStatus();
+        drawWindows();
+      } }, plain(xp.sdkSetupOpen ? "Hide SDK setup" : "⚙ Set up from Sony SDK…")),
+      c.probe_custom ? el("button", { onclick: () => act("sdk_auto_probe") }, "Find automatically") : null),
+    el("div", { class: "mono" }, c.helper),
+    xp.sdkSetupOpen ? sdkSetupPanel(sdk) : null);
+
+  if (where === "connect") {
+    const out = [];
+    if (showHelperInConnect) out.push(makeHelperCard());
+    if (c.known.length) {
+      const statusFor = (k) => {
+        const kip = String(k.ip || "").trim();
+        if (found.some((d) => (k.serial && d.serial && d.serial === k.serial) || (k.mac && d.mac && d.mac === k.mac) || (kip && d.link && d.link.includes(kip)))) {
+          return el("span", { class: "small ok" }, plain("● Ready"));
+        }
+        if (netChecking && kip && kip === ipNow) {
+          return el("span", { class: "small weak" }, el("span", { class: "spinner" }), " Checking…");
+        }
+        if (kip && c.net_health && c.net_health.ip === kip) {
+          const g = c.net_health.grade || "";
+          if (g === "good") return el("span", { class: "small ok" }, plain("● Ready"));
+          if (g === "weak") return el("span", { class: "small warn" }, plain("● Weak Wi-Fi"));
+          if (g === "service_down") return el("span", { class: "small warn" }, plain("● Service off"));
+          if (g === "unreachable") return el("span", { class: "small weak" }, plain("● Offline"));
+        }
+        return k.last_seen ? el("span", { class: "small weak" }, k.last_seen) : null;
+      };
+      out.push(el("div", { class: "set-card" },
+        el("div", { class: "conn-head" },
+          el("div", { class: "ct" }, "Known cameras"),
+          el("button", { class: "small", title: "Rename, inspect serial/MAC, or forget saved cameras in Settings > Camera",
+            onclick: () => { closeWindow("connect"); openSettings(1); } }, "Manage…")),
+        el("div", { class: "conn-known-list" }, ...c.known.map((k) => {
+          const label = k.name && k.name.trim() ? `${k.name.trim()} (${k.model})` : (k.model || "Camera");
+          return el("div", { class: "conn-known-row" },
+            el("div", { class: "conn-known-info" },
+              el("div", { class: "strong" }, label),
+              el("div", { class: "conn-known-meta" },
+                k.link ? el("span", { class: "small weak" }, k.link) : null,
+                statusFor(k))),
+            el("button", { disabled: busy || !haveHelper,
+              onclick: () => act("camera_use_known", { index: k.index }, null, {
+                done: () => { closeWindow("connect"); $("b-read").click(); },
+              }) }, "Connect & read"));
+        }))));
+    }
+
+    const netBits = [];
+    if (net) {
+      const curIp = String(c.ip || "").trim();
+      const met = [...new Set([curIp, ...(c.known || []).map((k) => k.ip)].map((x) => String(x || "").trim()).filter(Boolean))];
+      const ipInput = el("input", { type: "text", class: "mono", maxlength: 64, placeholder: "e.g. 192.168.1.50", value: curIp,
+        autocomplete: "off", spellcheck: "false", "aria-label": "Camera IP address" });
+      const applyIp = () => act("camera_link", { link: "network", ip: ipInput.value.trim() });
+      ipInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); applyIp(); } });
+      let ipPick = null;
+      if (met.length > 0) {
+        ipPick = el("select", { "aria-label": "Known camera addresses", onchange: () => {
+          if (ipPick.value) { ipInput.value = ipPick.value; act("camera_link", { link: "network", ip: ipPick.value }); }
+        } },
+          el("option", { value: "" }, "Known addresses…"),
+          ...met.map((a) => el("option", { value: a }, a)));
+      }
+      netBits.push(
+        el("div", { class: "set-row" }, "Camera IP address:", ipInput, el("button", { class: "small", onclick: applyIp }, "Apply"),
+          ipPick ? el("span", { class: "combo narrow" }, ipPick) : null,
+          el("button", { disabled: netChecking || !ipNow, onclick: () => act("camera_net_check"),
+            title: !ipNow ? "Enter the camera IP address first" : "Check Wi-Fi/LAN ping latency, packet loss, and whether the camera remote control port answers (without changing any setting)" }, "Check Wi-Fi / LAN"),
+          netChecking ? el("span", { class: "spinner", title: "Checking Wi-Fi / LAN link…" }) : null),
+        health ? el("div", { class: "net-health " + (health.grade || "") },
+          el("div", { class: "net-health-sum" }, plain(health.summary || "")),
+          health.detail ? el("div", { class: "small weak" }, plain(health.detail)) : null) : null);
+      if (c.login_saved && !xp.connectLoginOpen) {
+        netBits.push(el("div", { class: "set-row" },
+          "Camera login:",
+          el("span", { class: "small weak" }, plain(loginKept(c) || "✔ Login saved")),
+          c.login_allowed ? el("button", { class: "small", onclick: () => {
+            xp.connectLoginOpen = true;
+            xp.keys.connect = null;
+            drawWindows();
+          } }, "Change login…") : null));
+      } else if (c.login_allowed) {
+        const userInput = el("input", { type: "text", maxlength: 128, placeholder: "User name", autocomplete: "off", spellcheck: "false", "aria-label": "Camera user name" });
+        const passInput = el("input", { type: "password", maxlength: 256, placeholder: "Password", autocomplete: "new-password", "aria-label": "Camera password" });
+        const saveLogin = () => {
+          const user = userInput.value.trim();
+          const password = passInput.value;
+          if (!user || !password) {
+            toast("Enter both a camera user name and password.");
+            return;
+          }
+          act("camera_login", { user, password }, null, {
+            done: (j) => {
+              userInput.value = "";
+              passInput.value = "";
+              xp.connectLoginOpen = false;
+              if (j && j.camera) keepCamera(j);
+              toast("Camera login saved (write-only).");
+              drawWindows();
+            },
+          });
+        };
+        passInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); saveLogin(); } });
+        netBits.push(
+          el("div", { class: "set-row" }, "Camera login:", userInput, passInput,
+            el("button", { onclick: saveLogin }, "Save login"),
+            c.login_saved ? el("button", { class: "small", onclick: () => {
+              xp.connectLoginOpen = false;
+              xp.keys.connect = null;
+              drawWindows();
+            } }, "Cancel") : null),
+          !c.login_saved ? el("div", { class: "small weak" }, "Write-only: saved locally on the host computer (mode 600 on macOS/Linux) and never sent to the browser.") : null);
+      } else {
+        netBits.push(
+          el("div", { class: "set-row" }, "Camera login:", el("span", { class: "small weak" }, plain(loginKept(c) || ""))),
+          c.login_disabled_why ? el("div", { class: "small weak" }, c.login_disabled_why) : null);
+      }
+    }
+
+    out.push(setCard("Connection",
+      el("div", { class: "set-row" }, link("usb", "USB cable"), link("network", "Network (wired LAN or Wi-Fi)"),
+        el("button", { disabled: busy, onclick: () => act("camera_search"),
+          title: c.search_tip || "Looks for every camera this computer can reach: USB ones in PC Remote mode and network ones with remote control on" }, "🔍 Search for cameras"),
+        busy ? el("span", { class: "spinner" }) : null),
+      ...netBits,
+      c.msg ? el("div", { class: "small weak" }, plain(c.msg)) : null,
+      c.detail ? el("pre", { class: "small weak" }, c.detail) : null,
+      c.detail_note ? el("div", { class: "small weak" }, plain(c.detail_note)) : null,
+      found.length ? foundTable(c, found) : null,
+      found.length ? el("div", { class: c.found_line && c.found_line.startsWith("✔") ? "ok" : "warn" }, plain(c.found_line)) : null,
+      c.text ? folding(`${where}-text`, "Details from the camera link", el("pre", { class: "small weak" }, c.text)) : null));
+
+    const tipsOpen = !c.known.length && !found.length;
+    out.push(el("details", { class: "conn-tips small", open: tipsOpen },
+      el("summary", {}, "Camera setup tips"),
+      el("ul", {}, ...c.steps.map((t) => el("li", {}, t))),
+      c.steps_note ? el("div", { class: "small weak" }, c.steps_note) : null));
+    return out;
+  }
+
   const cards = [setCard("Connection",
     el("div", { class: "set-row" }, "Connection method:", link("usb", "USB cable"), link("network", "Network (wired LAN or Wi-Fi)")),
     el("div", { class: "set-row" },
@@ -895,33 +1071,8 @@ function cameraCards(where) {
     c.detail ? el("pre", { class: "small weak" }, c.detail) : null,
     c.detail_note ? el("div", { class: "small weak" }, plain(c.detail_note)) : null,
     found.length ? foundTable(c, found) : null,
-    found.length ? el("div", { class: "ok" }, c.found_line) : null,
+    found.length ? el("div", { class: c.found_line && c.found_line.startsWith("✔") ? "ok" : "warn" }, plain(c.found_line)) : null,
     c.text ? folding(`${where}-text`, "Details from the camera link", el("pre", { class: "small weak" }, c.text)) : null)];
-
-  const steps = el("details", { class: "set-card grp", open: c.steps_open },
-    el("summary", {}, "Set the camera up like this"),
-    ...c.steps.map((t, i) => {
-      const b = el("input", { type: "checkbox" });
-      b.checked = !!c.checks[i];
-      b.addEventListener("change", () => act("camera_check", { index: i, value: b.checked }));
-      return el("div", { class: "set-row" }, el("label", { class: "check wrap" }, b, t));
-    }),
-    c.steps_note ? el("div", { class: "small weak" }, c.steps_note) : null);
-  steps.addEventListener("toggle", () => { if (steps.open !== c.steps_open) act("camera_steps", { open: steps.open }); });
-  cards.push(steps);
-
-  cards.push(setCard("Known cameras", ...(!c.known.length
-    ? [el("div", { class: "small weak" }, "None yet. The editor remembers a camera when you pick it after a search, or when it connects to it.")]
-    : [el("div", { class: "small weak" }, "Give each camera a name of your own. Each camera's user name and password are kept separately, under its MAC address."),
-      (() => { const t = el("table", { class: "egrid conn-table" },
-        el("thead", {}, el("tr", {}, ...["Your name", "Model", "Serial", "MAC address", "Last link", "Last seen", ""].map((h) => el("th", {}, h)))),
-        el("tbody", {}, ...c.known.map((k) => el("tr", {},
-          el("td", {}, nameField(k.name, false, (name) => act("camera_name", { known: k.index, name }))),
-          el("td", {}, k.model), el("td", {}, idCell(k.serial, c.learned)), el("td", {}, idCell(k.mac, c.learned)),
-          el("td", {}, k.link), el("td", {}, k.last_seen),
-          el("td", {}, el("button", { class: "small", title: "Remove this camera, its saved login, and the host-key trust in it from the editor's computer",
-            onclick: () => act("camera_forget", { index: k.index }) }, "Forget"))))));
-        wireTableGrips(t, "known_cameras", [160, 120, 120, 140, 120, 100, 80]); return el("div", { class: "scrollx" }, t); })()])));
 
   if (net) {
     const curIp = String(c.ip || "").trim();
@@ -962,7 +1113,7 @@ function cameraCards(where) {
       passInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); saveLogin(); } });
       loginRows.push(
         el("div", { class: "set-row" }, userInput, passInput, el("button", { onclick: saveLogin }, "Save login")),
-        el("div", { class: "small weak" }, "Write-only: saved securely on the host computer (mode 600 on macOS/Linux) and never sent back to the browser."));
+        el("div", { class: "small weak" }, "Write-only: saved locally on the host computer (mode 600 on macOS/Linux) and never sent to the browser."));
     } else if (c.login_disabled_why) {
       loginRows.push(el("div", { class: "small weak" }, c.login_disabled_why));
     }
@@ -970,29 +1121,38 @@ function cameraCards(where) {
       el("div", { class: "set-row" }, "Camera IP address:", ipInput, el("button", { class: "small", onclick: applyIp }, "Apply"),
         ipPick ? el("span", { class: "combo narrow" }, ipPick) : null,
         c.address_hint ? el("span", { class: "small weak" }, `(${c.address_hint})`) : null),
-      el("div", { class: "set-row" }, "Camera login:", el("span", {}, loginKept(c) || "")),
+      el("div", { class: "set-row" }, "Camera login:", el("span", {}, plain(loginKept(c) || ""))),
       ...loginRows));
   }
 
-  const sdk = c.sdk || null;
-  if (xp.sdkSetupOpen && sdk && (sdk.checking_tools || sdk.building) && !cameraCards._sdkPoll) {
-    cameraCards._sdkPoll = setTimeout(() => {
-      cameraCards._sdkPoll = null;
-      if (xp.sdkSetupOpen && (xp.windows.connect || (xp.windows.settings && xp.settingsTab === 1))) loadSdkStatus();
-    }, 600);
-  }
-  cards.push(setCard("Camera link program",
-    el("div", { class: "small weak" }, "Reading and writing go through the camera link program (camset_probe). You can check build tools and build it from Sony's SDK zip right here."),
-    el("div", { class: "set-row" }, "Program:",
-      el("button", { onclick: () => {
-        xp.sdkSetupOpen = !xp.sdkSetupOpen;
-        xp.keys.connect = xp.keys.settings = null;
-        if (xp.sdkSetupOpen) loadSdkStatus();
-        drawWindows();
-      } }, plain(xp.sdkSetupOpen ? "Hide SDK setup" : "⚙ Set up from Sony SDK…")),
-      c.probe_custom ? el("button", { onclick: () => act("sdk_auto_probe") }, "Find automatically") : null),
-    el("div", { class: "mono" }, c.helper),
-    xp.sdkSetupOpen ? sdkSetupPanel(sdk) : null));
+  const steps = el("details", { class: "set-card grp", open: c.steps_open },
+    el("summary", {}, "Camera setup checklist"),
+    ...c.steps.map((t, i) => {
+      const b = el("input", { type: "checkbox" });
+      b.checked = !!c.checks[i];
+      b.addEventListener("change", () => act("camera_check", { index: i, value: b.checked }));
+      return el("div", { class: "set-row" }, el("label", { class: "check wrap" }, b, t));
+    }),
+    c.steps_note ? el("div", { class: "small weak" }, c.steps_note) : null);
+  steps.addEventListener("toggle", () => { if (steps.open !== c.steps_open) act("camera_steps", { open: steps.open }); });
+  cards.push(steps);
+
+  const knownTitle = c.known.length ? `Known cameras (${c.known.length})` : "Known cameras";
+  const knownDefault = c.known.length > 0;
+  cards.push(cardFold(`${where}-known`, knownDefault, knownTitle, ...(!c.known.length
+    ? [el("div", { class: "small weak" }, "None yet — remembered automatically when you pick or connect to a camera.")]
+    : [el("div", { class: "small weak" }, "Optional custom names; network logins are saved per MAC address."),
+      (() => { const t = el("table", { class: "egrid conn-table" },
+        el("thead", {}, el("tr", {}, ...["Your name", "Model", "Serial", "MAC address", "Last link", "Last seen", ""].map((h) => el("th", {}, h)))),
+        el("tbody", {}, ...c.known.map((k) => el("tr", {},
+          el("td", {}, nameField(k.name, false, (name) => act("camera_name", { known: k.index, name }))),
+          el("td", {}, k.model), el("td", {}, idCell(k.serial, c.learned)), el("td", {}, idCell(k.mac, c.learned)),
+          el("td", {}, k.link), el("td", {}, k.last_seen),
+          el("td", {}, el("button", { class: "small", title: "Remove this camera, its saved login, and the host-key trust in it from the editor's computer",
+            onclick: () => act("camera_forget", { index: k.index }) }, "Forget"))))));
+        wireTableGrips(t, "known_cameras", [160, 120, 120, 140, 120, 100, 80]); return el("div", { class: "scrollx" }, t); })()])));
+
+  cards.push(makeHelperCard());
   return cards;
 }
 
@@ -1084,9 +1244,9 @@ function sdkSetupPanel(sdk) {
 /** Whether the editor's computer keeps a login for the chosen camera, in the page's words: `login_saved`, and from the
  *  editor's note whether that is the default pair (the note's own words are not shown). */
 function loginKept(c) {
-  if (String(c.credentials_note || "").toLowerCase().includes("default pair")) return "This camera uses the default login; none of its own is saved yet.";
-  if (c.login_saved === true) return "A login is saved for this camera.";
-  if (c.login_saved === false) return "No login is saved for this camera yet.";
+  if (String(c.credentials_note || "").toLowerCase().includes("default pair")) return "Using default saved login (no camera-specific login yet).";
+  if (c.login_saved === true) return "✔ Saved on host computer.";
+  if (c.login_saved === false) return "Not saved yet.";
   return "";
 }
 
@@ -1106,11 +1266,11 @@ function keepCamera(j) {
 
 /** Ask the editor for the camera cards (the state carries only the link, busy and the button). */
 let cameraCardsSeq = 0;
-async function loadCameraCards() {
+async function loadCameraCards(probe = false) {
   const seq = ++cameraCardsSeq;
   const round = loginRound;
   try {
-    const j = await api("camera_cards");
+    const j = await api("camera_cards", probe ? { probe: true } : {});
     if (seq !== cameraCardsSeq || round !== loginRound) return;
     keepCamera(j);
   } catch (e) {
@@ -1155,12 +1315,12 @@ function foundTable(c, found) {
 /** Connect to the camera: the camera cards and a button that connects and reads. */
 function drawConnect() {
   const s = state;
-  if (drawnFor("connect", JSON.stringify([camData(), !!s.job, expOpt(s.prefs, "expert_tech_details"), xp.sdkSetupOpen, xp.sdkUploading]))) return;
+  if (drawnFor("connect", JSON.stringify([camData(), !!s.job, expOpt(s.prefs, "expert_tech_details"), xp.sdkSetupOpen, xp.sdkUploading, xp.connectLoginOpen, [...xp.cardFolds]]))) return;
   fillWindow("connect", "Connect to the camera", ...cameraCards("connect"),
     el("hr"),
     el("div", { class: "set-row" },
       el("button", { disabled: !!s.job, onclick: () => { closeWindow("connect"); $("b-read").click(); } }, "Connect and read from camera"),
-      el("span", { class: "small weak" }, "A Camera link window then reports what happened.")));
+      el("span", { class: "small weak" }, "Reads live settings into the editor.")));
 }
 
 /** Ask the editor for the copies it keeps, for Backups. */

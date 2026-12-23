@@ -1952,7 +1952,7 @@ enums:
       doc: Sharpness [Exposure/Color > Creative Look ST]. live settings; 18 of 18 settings on it proved on the camera.
     0x0db7:
       id: sharpness_range_array
-      doc: Sharpness Range [Exposure/Color > Creative Look NT]. live settings; 18 of 18 settings on it proved on
+      doc: Sharpness Range [Exposure/Color > Creative Look ST]. live settings; 18 of 18 settings on it proved on
         the camera.
     0x0ddb:
       id: clarity_array
@@ -2869,7 +2869,7 @@ enums:
         live settings; 1 of 1 settings on it proved on the camera.'
     0x11b9:
       id: recog_trgt_select_set_auto_array
-      doc: 'Recog Trgt Select Set: Human [Focus > Subject Recognition]. live settings; 7 of 7 settings on it proved
+      doc: 'Recog Trgt Select Set: Auto [Focus > Subject Recognition]. live settings; 7 of 7 settings on it proved
         on the camera.'
     0x11e5:
       id: rec_frame_rate_11e5
@@ -2971,13 +2971,13 @@ enums:
       doc: 'Framing Stabilizer / On [Shooting > Image Stabilization]: 0 On: Center, 1 On: Manual. live settings;
         1 of 1 settings on it proved on the camera.'
     0x1245:
-      id: touch_func_in_shooting_1245
-      doc: 'Touch Func. in Shooting [Setup > Touch Operation]: 0 Touch Focus, 1 Touch Focus+AE. live settings; 1
-        of 1 settings on it proved on the camera.'
+      id: touch_focus_ae
+      doc: 'Touch Focus: AE [Setup > Touch Operation]: 0 Touch Focus, 1 Touch Focus+AE. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x1246:
-      id: touch_func_in_shooting_1246
-      doc: 'Touch Func. in Shooting [Setup > Touch Operation]: 0 Touch Tracking, 1 TouchTracking+AE. live settings;
-        1 of 1 settings on it proved on the camera.'
+      id: touch_tracking_ae
+      doc: 'Touch Tracking: AE [Setup > Touch Operation]: 0 Touch Tracking, 1 TouchTracking+AE. live settings; 1
+        of 1 settings on it proved on the camera.'
     0x1250:
       id: shooting_screen
       doc: 'Shooting Screen [Setup > Touch Operation]: 0 On, 1 Off. live settings; 1 of 1 settings on it proved
@@ -4273,6 +4273,8 @@ enums:
   focus_area_1020: 0x1020
   focus_area_1022: 0x1022
   focus_area_1024: 0x1024
+  touch_func_in_shooting_1245: 0x1245
+  touch_func_in_shooting_1246: 0x1246
   custom_key_setting_af_on_button_0_key_1: 0x1304
   copy_target_img_rating_disp_set_of_multi_media_follow_pb_set: 0x1359
   copy_target_img_rating_disp_set_of_multi_media_follow_pb_set_135a: 0x135a

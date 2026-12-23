@@ -236,9 +236,27 @@ impl App {
         if !self.show_log { return; }
         let mut open = true;
         let mut clear = false;
-        egui::Window::new("Messages").open(&mut open).resizable(true).default_width(620.0).show(ctx, |ui| {
+        let resp = Self::prepare_window(
+            &self.prefs,
+            ctx,
+            "messages",
+            egui::Id::new("Messages"),
+            egui::Window::new("Messages").open(&mut open),
+            [640.0, 420.0],
+            [420.0, 240.0],
+        )
+        .show(ctx, |ui| {
+            if !self.status_log.is_empty() {
+                egui::TopBottomPanel::bottom("messages_footer")
+                    .frame(egui::Frame::NONE)
+                    .show_separator_line(false)
+                    .show_inside(ui, |ui| {
+                        ui.separator();
+                        if ui.small_button("Clear").clicked() { clear = true; }
+                    });
+            }
             if self.status_log.is_empty() { ui.label("No messages yet."); }
-            egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 egui::Grid::new("status_log").striped(true).num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
                     for (at, msg) in self.status_log.iter().rev() {
                         ui.label(RichText::new(at).color(tone::weak(ui.visuals())).monospace());
@@ -254,8 +272,8 @@ impl App {
                     }
                 });
             });
-            if !self.status_log.is_empty() && ui.small_button("Clear").clicked() { clear = true; }
         });
+        self.record_sub_window_rect("messages", resp.as_ref());
         if clear { self.status_log.clear(); }
         if !open { self.show_log = false; }
     }

@@ -237,6 +237,8 @@ function render() {
 
   // the Editing row: the sets, the search, the file and its firmware
   $("bar2").hidden = !f;
+  const showHidden = !!expOpt(s.prefs, "expert_hidden_settings");
+  if ($("show-hidden")) $("show-hidden").checked = showHidden;
   drawTargets();
   drawFile(f);
   drawEditFileBar(s, f);
@@ -560,12 +562,14 @@ function viewMenuItems() {
     items.push(["Layout: Flat list", "Show each group's rows as a single flat list", () => { if (!p.flat_list) { view.sub = null; act("prefs", { name: "flat_list", value: true }); } }, { on: !!p.flat_list }]);
   }
   items.push("-");
-  const hMode = typeof aiHelpMode === "function" ? aiHelpMode() : "brief";
+  const hMode = typeof aiHelpMode === "function" ? aiHelpMode() : "detailed";
   items.push(["Photographer guide: Brief", "Show concise 1-sentence AI summaries (real camera help stays on top)", () => setAiHelpMode("brief"), { on: hMode === "brief" }]);
   items.push(["Photographer guide: Detailed", "Show summary plus extended photographer tips", () => setAiHelpMode("detailed"), { on: hMode === "detailed" }]);
   items.push(["Photographer guide: Off", "Hide AI photographer guide (keeps real camera help)", () => setAiHelpMode("off"), { on: hMode === "off" }]);
   items.push("-");
   items.push(["Show raw values", "Show the stored number beside each value's name", () => act("prefs", { name: "show_raw", value: !p.show_raw }), { on: !!p.show_raw }]);
+  items.push(["Show hidden settings", "Show off-menu and internal camera records hidden from the normal camera menu", () => act("show_hidden", { on: !expOpt(p, "expert_hidden_settings") }), { on: !!expOpt(p, "expert_hidden_settings") }]);
+  items.push(["Unlock unproved edits", "Allow editing settings not yet proved on a camera (Save and Write to camera still flag unchecked values)", () => act("unlock_unproved", { on: !expOpt(p, "expert_unlock_edits") }), { on: !!expOpt(p, "expert_unlock_edits") }]);
   items.push(["Expert mode", "Turn Expert mode options on or off (individual options are in Settings > Editing)", () => act("prefs", { name: "expert", value: !p.expert }), { on: !!p.expert }]);
   return items;
 }
@@ -874,10 +878,10 @@ function contentKey() {
   return [state.rev, view.target, what, view.only, aiHelpMode(), extraKey()].join("|") + (menu ? "|" + menu : "");
 }
 
-/** Sticky AI Photographer guide mode ("brief" | "detailed" | "off"). */
+/** Sticky AI Photographer guide mode ("brief" | "detailed" | "off"), defaulting to "detailed". */
 function aiHelpMode() {
   const m = state && state.prefs && state.prefs.ai_help_mode;
-  return (m === "detailed" || m === "off") ? m : "brief";
+  return (m === "brief" || m === "off") ? m : "detailed";
 }
 
 function syncHelpTabs() {

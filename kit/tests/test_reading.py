@@ -1304,8 +1304,7 @@ def test_each_kind_of_screen_has_a_question_of_its_own_beside_the_old_ones():
 # what reads through the new questions, and the tool that measures them: nowhere else in the kit until a caller is
 # switched, kind by kind (docs/REMAPPING_PLAYBOOK.md, section 5)
 NEW_QUESTION_NAMES = re.compile(r'\.v[23]["\']|\.grey\d?["\']|\bicon_left_out\(|\bwithout_icon\(|\bfind=True\b'
-                                r'|\breading\.region\(|\bQUESTIONS\b|\bask_named_reader\(|\bwith_options\(|\breading\.read\('
-                                r'|\bCliReader\b|claude-cli')
+                                r'|\breading\.region\(|\bQUESTIONS\b|\bask_named_reader\(|\bwith_options\(|\breading\.read\(')
 MAY_NAME_THEM = {"kit/camkit/reading.py", "kit/camkit/vlm.py", "kit/tools/reader_census.py"}
 # proving/greyed.py names QUESTIONS and the whole-list question's key ("entries.v2"), and nothing else of the list: it
 # asks a carousel's ".grey" version and a list's whole-list question for their "greyed" alone, beside its pixel test,
@@ -1353,28 +1352,6 @@ def test_a_kit_file_asking_a_measured_question_not_adopted_fails_the_no_caller_g
     assert NEW_QUESTION_NAMES.search(probe), probe
     if "entries.v2" not in probe:
         assert BUT_QUESTIONS.search(probe.replace(GREYED_MAY_ASK, "")), probe       # greyed.py's own exemption too
-
-
-def test_no_reader_a_camera_run_builds_is_the_census_claude_command_line(monkeypatch):
-    """The census's Claude CLI reader is its alone: camkit.vlm.make_reader, which builds every reader a run asks,
-    never builds one (an entry of that kind is no reader it knows: without an address none is built, with one it is an
-    HTTP server's), never starts a program, and neither camkit.vlm nor camkit.reading names it."""
-    import subprocess
-
-    import reader_census as rc
-    from camkit import vlm
-
-    def no_program(*a, **kw):
-        raise AssertionError("a program was started")
-    monkeypatch.setattr(subprocess, "run", no_program)
-    monkeypatch.setattr(subprocess, "Popen", no_program)
-    cli = {"name": "cli:sonnet", "kind": "claude-cli", "model": "sonnet", "parallel": 1}
-    with pytest.raises(TypeError):
-        vlm.make_reader(cli)
-    built = vlm.make_reader({**cli, "url": "http://127.0.0.1:9/v1"})
-    assert type(built) is vlm.Reader and not isinstance(built, rc.CliReader)
-    for module in ("kit/camkit/vlm.py", "kit/camkit/reading.py"):
-        assert not re.search(r"\bCliReader\b|claude-cli", (ROOT / module).read_text(encoding="utf-8")), module
 
 
 def test_read_asks_a_kinds_own_question_when_given_its_region(eyes):
@@ -2543,7 +2520,7 @@ def test_a_self_check_is_counted_against_whether_the_answer_was_right(tmp_path, 
 
 
 def test_a_hosted_reader_is_never_sent_a_frame_that_may_name_the_network_or_a_credential():
-    """Before any frame goes to a hosted reader (a paid service, the Claude Code command line): a run named for a
+    """Before any frame goes to a hosted reader (a paid service): a run named for a
     network look, a menu path or label naming the camera's identity, a connection or a credential (the crawls that
     opened Display Wi-Fi Info. and Display Wired LAN Info.), a screen that is no menu or option screen, a frame whose
     text OCR read names any of those or holds an address, and a frame whose text could not be read are all left out."""
@@ -2566,7 +2543,7 @@ def test_a_hosted_reader_is_never_sent_a_frame_that_may_name_the_network_or_a_cr
     assert rc.hosted_refused(item(), "Status 203.0.113.7", "list") == "an address on screen"
     assert rc.hosted_refused(item(), "Wired LAN 00:11:22:33:44:55", "list") in ("its screen's words",
                                                                                "an address on screen")
-    assert rc.is_hosted({"kind": "claude-cli"}) and rc.is_hosted({"kind": "anthropic"})
+    assert rc.is_hosted({"kind": "anthropic"})
     assert not rc.is_hosted({"name": "local", "url": "http://127.0.0.1:9/v1"})
 
 
@@ -2611,133 +2588,6 @@ def test_a_frame_is_left_out_for_a_hosted_reader_when_any_of_its_readings_is_ref
               "table picker": [[it(g, "Zqx Beta", "table picker", ("Network", "Display Wi-Fi Info."))]]}
     kept, left = rc.hosted_sample(chosen)
     assert kept == {"list": [], "table picker": []} and left == {"its menu path": 1}
-
-
-FAKE_CLI = '''#!{python}
-import json, os, sys
-here = sorted(os.listdir("."))
-with open({log!r}, "a", encoding="utf-8") as f:
-    f.write(json.dumps({{"cwd_files": here, "args": sys.argv[1:-1], "env": sorted(os.environ)}}) + "\\n")
-if os.path.exists({log!r} + ".limit"):     # the census's environment never reaches it: a file says so
-    print(json.dumps({{"type": "result", "subtype": "error_during_execution", "is_error": True,
-                       "result": "Claude usage limit reached"}}))
-    sys.exit(1)
-print(json.dumps({{"type": "result", "subtype": "success", "is_error": False, "num_turns": 2,
-                   "duration_api_ms": 2500, "result": json.dumps({{"selected": "Zqx Alpha"}}),
-                   "usage": {{"input_tokens": 4, "cache_read_input_tokens": 1800, "cache_creation_input_tokens": 500,
-                             "output_tokens": 120}}}}))
-'''
-
-
-def fake_cli(tmp_path, monkeypatch) -> Path:
-    import os
-    import sys as _sys
-    log = tmp_path / "cli.log"
-    script = tmp_path / ("fake_claude.py" if os.name == "nt" else "fake_claude")    # Windows starts no shebang script:
-    script.write_text(FAKE_CLI.format(python=_sys.executable, log=str(log)), encoding="utf-8")   # the reader runs a .py
-    os.chmod(script, 0o755)                                                                      # with this Python
-    monkeypatch.setenv("CAMSET_CLAUDE_CLI", str(script))
-    return log
-
-
-def test_the_claude_command_line_reads_one_frame_alone_in_an_empty_folder(tmp_path, monkeypatch, capsys):
-    """A Claude CLI reader (census-only) is called once per question, one at a time, in a new folder that holds the
-    one frame alone, with the Read tool only and no settings, MCP servers or session kept; its answers are kept by
-    model; the frames the guard leaves out are never sent, and how many is said."""
-    import reader_census
-    root = questions_run(tmp_path)
-    log = fake_cli(tmp_path, monkeypatch)
-    census_config(monkeypatch, QuestionsReader(root / "kit2_pass2" / "shots", []))
-    monkeypatch.setattr(reader_census, "screen_kind", lambda f: "list")
-    monkeypatch.setattr(reading, "screen_texts", lambda paths: {
-        p: ("Display Wi-Fi Info." if p.name == "00002.png" else "Zqx Mode") for p in paths})
-    answers = tmp_path / "answers"
-    assert reader_census.main([str(root), "--questions", "--json", "--claude-cli", "sonnet", "--kinds", "list",
-                               "--variants", "best", "--cache", str(answers)]) == 0
-    said = capsys.readouterr()
-    got = json.loads(said.out)
-    calls = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
-    assert got["readers"] == ["cli:sonnet"] and len(calls) == 2           # three list frames, one left out
-    assert all(c["cwd_files"] == ["frame.png"] for c in calls)
-    a = calls[0]["args"]
-    assert a[a.index("--model") + 1] == "sonnet" and a[a.index("--tools") + 1] == "Read"
-    assert {"--restricted", "--safe-mode", "--strict-mcp-config", "--no-session-persistence"} <= set(a)
-    assert got["left out for hosted readers"] == {"its screen's words": 1} and "1 sampled frames left out" in said.err
-    assert got["cli calls"]["cli:sonnet"] == {"calls": 2, "mean seconds": got["cli calls"]["cli:sonnet"]["mean seconds"],
-                                             "mean api seconds": 2.5, "mean input tokens": 2304.0,
-                                             "mean output tokens": 120.0, "mean turns": 2.0}
-    assert got["scores"]["list"]["v3: route"]["cli:sonnet"] == {"right": 1, "another option": 1}  # the best question
-    assert not list((answers / "_cli_work").iterdir())                   # each call's folder removed
-    assert reader_census.main([str(root), "--questions", "--json", "--claude-cli", "sonnet", "--kinds", "list",
-                               "--variants", "best", "--cache", str(answers)]) == 0
-    capsys.readouterr()
-    assert len(log.read_text(encoding="utf-8").splitlines()) == 2                        # kept: a run again asks nothing twice
-
-
-def test_the_claude_command_line_stops_at_a_usage_limit(tmp_path, monkeypatch, capsys):
-    import reader_census
-    root = questions_run(tmp_path)
-    log = fake_cli(tmp_path, monkeypatch)
-    log.with_name(log.name + ".limit").write_text("", encoding="utf-8")
-    census_config(monkeypatch, QuestionsReader(root / "kit2_pass2" / "shots", []))
-    monkeypatch.setattr(reader_census, "screen_kind", lambda f: "list")
-    monkeypatch.setattr(reading, "screen_texts", lambda paths: {p: "Zqx Mode" for p in paths})
-    assert reader_census.main([str(root), "--questions", "--json", "--claude-cli", "sonnet", "--variants", "best",
-                               "--cache", str(tmp_path / "answers")]) == 0
-    got = json.loads(capsys.readouterr().out)
-    assert len(log.read_text(encoding="utf-8").splitlines()) == 1                         # one call, then nothing more
-    assert got["asked"]["cli:sonnet"]["stopped at a usage or rate limit"] == 1
-
-
-def test_the_claude_command_line_gets_no_api_key_base_url_or_session_variable(tmp_path, monkeypatch, capsys):
-    """The command line is run with only what it needs to run and find the person's sign-in: an API key, a base URL
-    or a Claude Code session's variables in the census's environment never reach it, so the plan answers."""
-    import reader_census
-    root = questions_run(tmp_path)
-    log = fake_cli(tmp_path, monkeypatch)
-    for k, v in (("ANTHROPIC_API_KEY", "sk-ant-zqx"), ("ANTHROPIC_AUTH_TOKEN", "zqx"),
-                 ("ANTHROPIC_BASE_URL", "http://203.0.113.5"), ("CLAUDECODE", "1"), ("CLAUDE_CODE_ENTRYPOINT", "cli"),
-                 ("CLAUDE_CODE_OAUTH_TOKEN", "zqx-plan"), ("LC_CTYPE", "UTF-8"), ("ZQX_OTHER", "1")):
-        monkeypatch.setenv(k, v)
-    census_config(monkeypatch, QuestionsReader(root / "kit2_pass2" / "shots", []))
-    monkeypatch.setattr(reader_census, "screen_kind", lambda f: "list")
-    monkeypatch.setattr(reading, "screen_texts", lambda paths: {p: "Zqx Mode" for p in paths})
-    assert reader_census.main([str(root), "--questions", "--json", "--claude-cli", "sonnet", "--kinds", "list",
-                               "--variants", "best", "--cache", str(tmp_path / "answers")]) == 0
-    capsys.readouterr()
-    calls = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
-    assert calls
-    for c in calls:
-        env = set(c["env"])
-        assert not env & {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDECODE",
-                          "CLAUDE_CODE_ENTRYPOINT", "ZQX_OTHER", "CAMSET_CLAUDE_CLI"}
-        assert {"PATH", "CLAUDE_CODE_OAUTH_TOKEN", "LC_CTYPE"} <= env
-    assert set(reader_census.cli_env({"PATH": "/bin", "HOME": "/h", "ANTHROPIC_API_KEY": "k", "LC_ALL": "C",
-                                      "CLAUDE_CODE_SSE_PORT": "1"})) == {"PATH", "HOME", "LC_ALL"}
-
-
-def test_the_command_lines_environment_names_per_system():
-    import reader_census as rc
-    posix, win = set(rc.cli_env_names("posix")), set(rc.cli_env_names("nt"))
-    assert {"PATH", "HOME", "CLAUDE_CODE_OAUTH_TOKEN"} <= posix and not posix & set(rc.CLI_ENV_WINDOWS)
-    assert posix < win and {"SYSTEMROOT", "PATHEXT", "COMSPEC", "USERPROFILE", "APPDATA"} <= win
-    assert not win & {"ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "CLAUDECODE"}
-
-
-def test_the_claude_command_lines_model_is_a_name_never_an_option(tmp_path, monkeypatch, capsys):
-    import reader_census
-    root = questions_run(tmp_path)
-    log = fake_cli(tmp_path, monkeypatch)                # were it let through: the fake, and nothing asked (--minutes 0)
-    for bad in ("-p", "--dangerously-skip-permissions", "sonnet;rm", "son net", ""):
-        with pytest.raises(SystemExit):
-            reader_census.main([str(root), "--questions", f"--claude-cli={bad}", "--minutes", "0",
-                                "--cache", str(tmp_path / "answers")])
-        assert "--claude-cli" in capsys.readouterr().err
-    assert not log.exists() and not (tmp_path / "answers").exists()
-    with pytest.raises(ValueError):
-        reader_census.CliReader({"name": "cli:x", "model": "-x"}, tmp_path, 1)
-    for good in ("sonnet", "claude-sonnet-4-5", "claude-opus-4-1[1m]", "us.anthropic.claude:0"):
-        assert reader_census.CliReader({"name": f"cli:{good}", "model": good}, tmp_path, 1).model == good
 
 
 def test_the_census_asks_a_local_server_as_many_at_once_as_parallel_allows(tmp_path, monkeypatch, capsys):

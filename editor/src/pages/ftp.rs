@@ -584,11 +584,13 @@ impl App {
                             egui::ComboBox::from_id_salt(("ftp_live_opt", slot, key))
                                 .selected_text(cur_label)
                                 .show_ui(ui, |ui| {
-                                    for &(n, l) in choices {
-                                        if ui.selectable_label(n == cur_v, format!("{l} ({n})")).clicked() {
-                                            set_uint_cmd = Some((key, n));
+                                    full_width_combo_menu(ui, |ui| {
+                                        for &(n, l) in choices {
+                                            if ui.selectable_label(n == cur_v, format!("{l} ({n})")).clicked() {
+                                                set_uint_cmd = Some((key, n));
+                                            }
                                         }
-                                    }
+                                    });
                                 });
                         }
                     }
@@ -716,11 +718,13 @@ impl App {
                                 egui::ComboBox::from_id_salt(("ftp_opt", f.record_id, f.slot))
                                     .selected_text(cur_label)
                                     .show_ui(ui, |ui| {
-                                        for (n, l) in &f.choices {
-                                            if ui.selectable_label(*n == cur, format!("{l} ({n})")).clicked() {
-                                                set_uint_cmd = Some((f.record_id, f.slot, *n));
+                                        full_width_combo_menu(ui, |ui| {
+                                            for (n, l) in &f.choices {
+                                                if ui.selectable_label(*n == cur, format!("{l} ({n})")).clicked() {
+                                                    set_uint_cmd = Some((f.record_id, f.slot, *n));
+                                                }
                                             }
-                                        }
+                                        });
                                     });
                             } else {
                                 let mut v = cur;

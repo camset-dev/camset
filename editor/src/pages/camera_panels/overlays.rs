@@ -329,9 +329,15 @@ pub(crate) fn movie_file_preview(
     }
 }
 
+#[derive(Clone, Debug)]
+pub(crate) enum FilePreviewItem {
+    Row(usize),
+    NoRecord { label: String, depth: usize, at: i64 },
+}
+
 pub(crate) struct FilePreviewBlock {
     pub(crate) is_movie: bool,
-    pub(crate) rows: Vec<usize>,
+    pub(crate) items: Vec<FilePreviewItem>,
     pub(crate) prefix_idx: Option<usize>,
     pub(crate) folder_idx: Option<usize>,
     pub(crate) number_idx: Option<usize>,
@@ -356,47 +362,56 @@ pub(crate) fn file_preview_block(
     }
     let is_movie = label == "File Settings";
     let end_li = heading_span(lines, start_li)?;
-    let mut item_rows = Vec::new();
+    let mut items = Vec::new();
+    let mut has_row = false;
     let mut expert_rows = Vec::new();
     let (mut prefix_idx, mut folder_idx, mut number_idx) = (None, None, None);
     let (mut fmt_idx, mut title_idx, mut cam_id_idx, mut reel_idx, mut cam_pos_idx) = (None, None, None, None, None);
 
     for line in lines.iter().take(end_li).skip(start_li + 1) {
-        let Line::Row { index, .. } = line else { continue };
-        let s = &rows[*index][0];
-        if App::expert_only(s) {
-            expert_rows.push(*index);
-            continue;
-        }
-        item_rows.push(*index);
-        let low = s.name.to_ascii_lowercase();
-        let leaf = s.row.last().map(|r| r.to_ascii_lowercase()).unwrap_or_default();
-        if (low.contains("file name (prefix)") || leaf == "set file name") && prefix_idx.is_none() {
-            prefix_idx = Some(*index);
-        } else if (low.contains("folder name") || leaf == "folder name") && folder_idx.is_none() {
-            folder_idx = Some(*index);
-        } else if (low.contains("file number") || leaf == "file number") && number_idx.is_none() {
-            number_idx = Some(*index);
-        } else if (low.contains("file name format") || leaf == "file name format") && fmt_idx.is_none() {
-            fmt_idx = Some(*index);
-        } else if (low.contains("title name") || leaf == "title name settings") && title_idx.is_none() {
-            title_idx = Some(*index);
-        } else if (low.contains("camera id") || leaf == "camera id") && cam_id_idx.is_none() {
-            cam_id_idx = Some(*index);
-        } else if (low.contains("reel") || leaf == "reel number") && reel_idx.is_none() {
-            reel_idx = Some(*index);
-        } else if (low.contains("camera position") || leaf == "camera position") && cam_pos_idx.is_none() {
-            cam_pos_idx = Some(*index);
+        match line {
+            Line::Row { index, .. } => {
+                let s = &rows[*index][0];
+                if App::expert_only(s) {
+                    expert_rows.push(*index);
+                    continue;
+                }
+                items.push(FilePreviewItem::Row(*index));
+                has_row = true;
+                let low = s.name.to_ascii_lowercase();
+                let leaf = s.row.last().map(|r| r.to_ascii_lowercase()).unwrap_or_default();
+                if (low.contains("file name (prefix)") || leaf == "set file name") && prefix_idx.is_none() {
+                    prefix_idx = Some(*index);
+                } else if (low.contains("folder name") || leaf == "folder name") && folder_idx.is_none() {
+                    folder_idx = Some(*index);
+                } else if (low.contains("file number") || leaf == "file number") && number_idx.is_none() {
+                    number_idx = Some(*index);
+                } else if (low.contains("file name format") || leaf == "file name format") && fmt_idx.is_none() {
+                    fmt_idx = Some(*index);
+                } else if (low.contains("title name") || leaf == "title name settings") && title_idx.is_none() {
+                    title_idx = Some(*index);
+                } else if (low.contains("camera id") || leaf == "camera id") && cam_id_idx.is_none() {
+                    cam_id_idx = Some(*index);
+                } else if (low.contains("reel") || leaf == "reel number") && reel_idx.is_none() {
+                    reel_idx = Some(*index);
+                } else if (low.contains("camera position") || leaf == "camera position") && cam_pos_idx.is_none() {
+                    cam_pos_idx = Some(*index);
+                }
+            }
+            Line::NoRecord { label, depth, at } => {
+                items.push(FilePreviewItem::NoRecord { label: label.clone(), depth: *depth, at: *at });
+            }
+            _ => continue,
         }
     }
-    if item_rows.is_empty() {
+    if !has_row {
         return None;
     }
     Some((
         end_li,
         FilePreviewBlock {
             is_movie,
-            rows: item_rows,
+            items,
             prefix_idx,
             folder_idx,
             number_idx,
@@ -498,26 +513,55 @@ impl App {
                     .num_columns(2)
                     .spacing([14.0, 4.0])
                     .show(ui, |ui| {
-                        for &ri in &block.rows {
-                            let row = &active_rows[ri];
-                            let s = &row[0];
-                            let edited = row.iter().any(|l| self.changed(l));
-                            let sel = current == Some(ri);
-                            let short = s.row.last().map(String::as_str).unwrap_or(s.name.as_str());
-                            let mut rt = RichText::new(if edited { format!("{EDIT_MARK} {short}") } else { short.to_string() }).small();
-                            if edited {
-                                rt = rt.color(tone::edit(&v)).strong();
+                        for item in &block.items {
+                            match item {
+                                FilePreviewItem::Row(ri) => {
+                                    let ri = *ri;
+                                    let row = &active_rows[ri];
+                                    let s = &row[0];
+                                    let edited = row.iter().any(|l| self.changed(l));
+                                    let sel = current == Some(ri);
+                                    let short = s.row.last().map(String::as_str).unwrap_or(s.name.as_str());
+                                    let mut rt = RichText::new(if edited { format!("{EDIT_MARK} {short}") } else { short.to_string() }).small();
+                                    if edited {
+                                        rt = rt.color(tone::edit(&v)).strong();
+                                    }
+                                    let lr = ui.selectable_label(sel, rt).on_hover_text(&s.name);
+                                    if lr.clicked() {
+                                        *ctx.pick_item = Some((s.name.clone(), s.key.clone()));
+                                        self.focus = Focus::Items;
+                                    }
+                                    if sel && moved {
+                                        lr.scroll_to_me(None);
+                                    }
+                                    self.draw_panel_choice_cell(ui, ("fp_c", ri, 0), ri, foreign, ctx);
+                                    ui.end_row();
+                                }
+                                FilePreviewItem::NoRecord { label, depth, at } => {
+                                    let selected_norec = self.item_no_record.as_ref().is_some_and(|(nl, nd, na)| nl == label && nd == depth && na == at);
+                                    let txt = RichText::new(label)
+                                        .small()
+                                        .color(if selected_norec { tone::chosen_text(&v) } else { tone::weak(&v) });
+                                    let lr = ui.selectable_label(selected_norec, txt).on_hover_text(menu_rows::NO_RECORD_HOVER);
+                                    if lr.clicked() {
+                                        *ctx.pick_norec = Some((label.clone(), *depth, *at));
+                                        self.focus = Focus::Items;
+                                    }
+                                    if selected_norec && moved {
+                                        lr.scroll_to_me(None);
+                                    }
+                                    let chip = egui::Frame::new()
+                                        .corner_radius(8.0)
+                                        .inner_margin(egui::Margin::symmetric(6, 1))
+                                        .fill(v.widgets.inactive.bg_fill)
+                                        .show(ui, |ui| {
+                                            ui.label(RichText::new(menu_rows::CAMERA_ONLY).small().color(tone::weak(&v)));
+                                        })
+                                        .response;
+                                    chip.on_hover_text(menu_rows::NO_RECORD_HOVER);
+                                    ui.end_row();
+                                }
                             }
-                            let lr = ui.selectable_label(sel, rt).on_hover_text(&s.name);
-                            if lr.clicked() {
-                                *ctx.pick_item = Some((s.name.clone(), s.key.clone()));
-                                self.focus = Focus::Items;
-                            }
-                            if sel && moved {
-                                lr.scroll_to_me(None);
-                            }
-                            self.draw_panel_choice_cell(ui, ("fp_c", ri, 0), ri, foreign, ctx);
-                            ui.end_row();
                         }
                     });
                 if self.expert_hidden_settings() && !block.expert_rows.is_empty() {
@@ -536,6 +580,18 @@ impl App {
         dimmed: bool,
         ctx: &mut MenuPanelCtx<'_>,
     ) {
+        self.draw_panel_choice_cell_styled(ui, id_tag, row_idx, dimmed, dimmed, ctx);
+    }
+
+    pub(super) fn draw_panel_choice_cell_styled(
+        &mut self,
+        ui: &mut egui::Ui,
+        id_tag: (&str, usize, usize),
+        row_idx: usize,
+        disabled: bool,
+        muted: bool,
+        ctx: &mut MenuPanelCtx<'_>,
+    ) {
         let MenuPanelCtx { editable, active_rows, actions, pick_item, .. } = &mut *ctx;
         let editable = *editable;
         let actions: &mut Vec<Action> = actions;
@@ -548,7 +604,7 @@ impl App {
             let rec = self.doc.as_ref().and_then(|d| d.edited.sections.get(self.target)?.get(s.id));
             let cur_text = rec.and_then(|r| r.text()).unwrap_or_default();
             let opened = self.doc.as_ref().map_or(0, |d| d.opened);
-            let can = editable && !dimmed && rec.is_some() && row.iter().all(|l| self.shape_ok(l)) && self.locked_why(s, self.target).is_none();
+            let can = editable && !disabled && rec.is_some() && row.iter().all(|l| self.shape_ok(l)) && self.locked_why(s, self.target).is_none();
             let id = egui::Id::new(("panel_txt", id_tag.0, s.key.as_str(), self.target, opened, cur_text.as_str()));
             let mut buf = ui.ctx().data_mut(|d| d.get_temp::<String>(id)).unwrap_or_else(|| cur_text.clone());
             ui.horizontal(|ui| {
@@ -570,7 +626,9 @@ impl App {
             return;
         }
         let cur = self.doc.as_ref().and_then(|d| d.value(self.target, s.slot()));
-        let can_edit = editable && !dimmed && s.scalar && self.shape_ok(s) && self.locked_why(s, self.target).is_none();
+        let lock = self.locked_why(s, self.target);
+        let can_edit = editable && !disabled && s.scalar && self.shape_ok(s) && lock.is_none();
+        let lock_tip = lock.as_ref().map(|(w, h)| if h.is_empty() { w.as_str() } else { h.as_str() });
         let edited = row.iter().any(|l| self.changed(l));
         if let (Some((lo, hi)), Some(cur_v)) = (self.edit_range_in(self.target, s), cur) {
             let step = s.step.unwrap_or(1).max(1);
@@ -579,7 +637,11 @@ impl App {
                 ui.set_min_height(row_h);
                 ui.push_id((id_tag.0, id_tag.1, id_tag.2, &s.key), |ui| {
                     ui.add_enabled_ui(can_edit, |ui| {
-                        ui.add(egui::DragValue::new(&mut next_v).range(lo..=hi).speed(0.5));
+                        let mut r = ui.add(egui::DragValue::new(&mut next_v).range(lo..=hi).speed(0.5));
+                        if let Some(tip) = lock_tip {
+                            r = r.on_disabled_hover_text(tip).on_hover_text(tip);
+                        }
+                        let _ = r;
                     });
                 });
             });
@@ -591,6 +653,7 @@ impl App {
             return;
         }
         let cur_lbl = Self::describe(s, cur);
+        let grey_dim = self.grey(s, self.target, self.menu_shown().as_deref()).dim;
         if s.scalar && s.values.len() >= 2 {
             let offered = self.offered_values(s, self.target);
             let mut next = cur;
@@ -598,21 +661,26 @@ impl App {
             let mut rt = RichText::new(txt).small();
             if edited {
                 rt = rt.color(tone::edit(&v)).strong();
-            } else if dimmed {
+            } else if disabled || muted || grey_dim {
                 rt = rt.weak();
             }
             ui.horizontal(|ui| {
                 ui.set_min_height(row_h);
                 ui.push_id((id_tag.0, id_tag.1, id_tag.2, &s.key), |ui| {
                     ui.add_enabled_ui(can_edit, |ui| {
-                        egui::ComboBox::from_id_salt((id_tag.0, id_tag.1, id_tag.2, &s.key, self.target))
+                        let cb = egui::ComboBox::from_id_salt((id_tag.0, id_tag.1, id_tag.2, &s.key, self.target))
                             .selected_text(rt)
                             .show_ui(ui, |ui| {
-                                for &(val, ref ol) in &offered {
-                                    let opt_t = if self.show_raw { format!("{ol}  [{val}]") } else { ol.clone() };
-                                    ui.selectable_value(&mut next, Some(val), opt_t);
-                                }
+                                full_width_combo_menu(ui, |ui| {
+                                    for &(val, ref ol) in &offered {
+                                        let opt_t = if self.show_raw { format!("{ol}  [{val}]") } else { ol.clone() };
+                                        ui.selectable_value(&mut next, Some(val), opt_t);
+                                    }
+                                });
                             });
+                        if let Some(tip) = lock_tip {
+                            cb.response.on_disabled_hover_text(tip).on_hover_text(tip);
+                        }
                     });
                 });
             });
@@ -624,7 +692,7 @@ impl App {
             }
         } else {
             let mut rt = RichText::new(cur_lbl).small();
-            if dimmed {
+            if disabled || muted || grey_dim {
                 rt = rt.weak();
             }
             ui.horizontal(|ui| {

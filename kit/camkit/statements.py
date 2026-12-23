@@ -27,9 +27,9 @@ from pathlib import Path
 from . import atomic, safety, start
 
 KINDS = {"cards": ("blank", "withdrawn"), "picture": ("once",)}
-# what a shell an agent started says in its environment (Claude Code's, and the shared AI_AGENT convention): a question
-# asked there is never answered, a pseudo-terminal or not
-AGENT_MARKERS = ("AI_AGENT", "CLAUDECODE")
+# what a shell an agent started says in its environment: a question asked there is never answered, a pseudo-terminal or
+# not
+AGENT_MARKERS = ("AI_AGENT",)
 
 
 def _cards_how() -> str:

@@ -48,6 +48,7 @@ pub(crate) struct NetHealth {
 
 /// Background network check running on a worker thread.
 pub(crate) struct NetCheckJob {
+    pub(crate) ip: String,
     pub(crate) result: Arc<Mutex<Option<NetHealth>>>,
 }
 
@@ -315,7 +316,7 @@ impl App {
         let result = Arc::new(Mutex::new(None));
         let into = result.clone();
         let wake_ctx = self.egui_ctx.clone();
-        self.link_ui.net_check = Some(NetCheckJob { result });
+        self.link_ui.net_check = Some(NetCheckJob { ip: ip.clone(), result });
         if std::thread::Builder::new()
             .name("camset-net-check".into())
             .spawn(move || {
@@ -432,7 +433,7 @@ Approximate round trip times in milli-seconds:
         let mut app = App::new(vec![], Prefs::default());
         app.prefs.camera_ip = "192.0.2.10".into();
         let res = Arc::new(Mutex::new(Some(grade_net_health("192.0.2.10", 3, 3, Some(2.0), true))));
-        app.link_ui.net_check = Some(NetCheckJob { result: res });
+        app.link_ui.net_check = Some(NetCheckJob { ip: "192.0.2.10".into(), result: res });
         app.poll_net_check();
         assert!(app.link_ui.net_check.is_none());
         assert_eq!(app.link_ui.net_health.as_ref().map(|h| h.ip.as_str()), Some("192.0.2.10"));
@@ -441,7 +442,7 @@ Approximate round trip times in milli-seconds:
         app.link_ui.net_health = None;
         app.prefs.camera_ip = "192.0.2.20".into();
         let stale = Arc::new(Mutex::new(Some(grade_net_health("192.0.2.10", 3, 0, None, false))));
-        app.link_ui.net_check = Some(NetCheckJob { result: stale });
+        app.link_ui.net_check = Some(NetCheckJob { ip: "192.0.2.10".into(), result: stale });
         app.poll_net_check();
         assert!(app.link_ui.net_check.is_none());
         assert!(app.link_ui.net_health.is_none());
@@ -468,7 +469,7 @@ Antwort von 192.168.1.50: Bytes=32 Zeit<1ms TTL=64
 
         let mut app = App::new(vec![], Prefs::default());
         let sentinel = Arc::new(Mutex::new(Some(grade_net_health("192.0.2.99", 3, 3, Some(1.0), true))));
-        app.link_ui.net_check = Some(NetCheckJob { result: sentinel.clone() });
+        app.link_ui.net_check = Some(NetCheckJob { ip: "192.0.2.99".into(), result: sentinel.clone() });
         app.start_net_check("192.0.2.10");
         assert!(Arc::ptr_eq(&app.link_ui.net_check.as_ref().unwrap().result, &sentinel), "existing check must remain single-flight");
     }

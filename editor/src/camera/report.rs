@@ -246,11 +246,10 @@ impl App {
                     // the check: the camera's restart, then the usual read
                     let t = self.job_timing();
                     let mut lines = vec![
-                        (format!("The camera ({who}, over {link_str}) accepted {file_name} and is restarting."), false),
-                        (format!("It is usually back in about {}; the editor then reads its settings back and compares them with what was written, about {} from now.", duration_words(t.restart_s), duration_words(t.restart_s + t.read_s)), false),
+                        (format!("{who} ({link_str}) accepted {file_name} — restarting (~{}, verified in ~{}).", duration_words(t.restart_s), duration_words(t.restart_s + t.read_s)), false),
                     ];
                     if allow_put_back {
-                        lines.push(("The camera's settings from just before are kept: ↩ Put the camera back writes them again.".into(), false));
+                        lines.push(("↩ Backup saved for Put the camera back.".into(), false));
                     }
                     self.set_camera_report(CameraReport { title: "✔ Written, now checking".into(), ok: true, lines, probe: text, retry: None, offer_usb: false, put_back: allow_put_back });
                     self.start_job(JobKind::Verify, None);
@@ -320,7 +319,7 @@ impl App {
                 let (model, link) = probe_camera(&text);
                 let link = link.unwrap_or_else(|| "unknown link".into());
                 let who = self.report_camera(&name, model.as_deref()).unwrap_or_else(|| "model not named".into());
-                let mut lines = vec![(format!("The camera ({who}, over {link}) answered {elapsed} s after the write."), false)];
+                let mut lines = vec![(format!("{who} ({link}) verified {elapsed} s after write."), false)];
                 let mut ok = true;
                 // the read-back, when it confirms the write (every record equal, or only the ones the camera changes on every load)
                 let mut confirmed: Option<CamSet> = None;
@@ -335,17 +334,22 @@ impl App {
                             lines.push((format!("The camera read back {} section(s), while {} were written.", back.sections.len(), sent.sections.len()), true));
                         }
                         if diffs.is_empty() && ok {
-                            lines.push((if self.expert_tech_details() { "Every record read back equals the file that was written." } else { "The camera holds exactly the file that was written." }.to_string(), false));
+                            lines.push((if self.expert_tech_details() { "Every record read back equals the file that was written." } else { "All settings match what was written." }.to_string(), false));
                             confirmed = Some(back);
                         } else if !diffs.is_empty() {
                             let volatile = |sec: usize, id: u16| sec == 0 && self.schema.camera.volatile_records.contains(&id);
                             let flags: Vec<&(usize, u16, String)> = diffs.iter().filter(|(s, id, _)| volatile(*s, *id)).collect();
                             let real = diffs.len() - flags.len();
-                            // the definition's own words for the values the camera resets are for Expert mode; plain words otherwise
-                            let note = self.schema.camera.text.volatile_note.as_deref().filter(|t| !t.is_empty() && self.expert_tech_details())
-                                .unwrap_or("Only {n} values the camera resets on every start differ: it holds what was written.");
                             if real == 0 && ok {
-                                lines.push((note.replace("{n}", &flags.len().to_string()), false));
+                                let msg = self.schema.camera.text.volatile_note.as_deref()
+                                    .filter(|t| !t.is_empty() && self.expert_tech_details())
+                                    .map(|note| note.replace("{n}", &flags.len().to_string()))
+                                    .unwrap_or_else(|| if flags.len() == 1 {
+                                        "Only 1 startup-reset value differs; all other settings match.".to_string()
+                                    } else {
+                                        format!("Only {} startup-reset values differ; all other settings match.", flags.len())
+                                    });
+                                lines.push((msg, false));
                                 confirmed = Some(back);
                             } else if real > 0 {
                                 if self.expert_tech_details() { ok = false; lines.push((format!("{real} record(s) differ from the file that was written (plus {} the camera changes on every load):", flags.len()), true)); }
@@ -413,7 +417,7 @@ impl App {
                         } else {
                             format!("Downloaded over {link} at {} and opened in FTP Settings.", when_words(&now))
                         };
-                        self.set_camera_report(CameraReport {
+                        let report = CameraReport {
                             title: "✔ FTP settings read from camera".into(),
                             ok: true,
                             lines: vec![(msg, false)],
@@ -421,7 +425,9 @@ impl App {
                             retry: None,
                             offer_usb: false,
                             put_back: false,
-                        });
+                        };
+                        self.link_ui.last_camera_report = Some(report);
+                        self.link_ui.camera_report = None;
                     }
                     Err(why) => {
                         self.status = why.clone();
@@ -537,22 +543,30 @@ impl App {
         if let Some(d) = self.doc_for_mut(target) {
             d.source = Source::Camera { link: link.clone(), read_at: now.clone(), camera_name: name.clone(), serial: serial.clone() };
             let file_model = d.edited.model();
-            lines.push((format!("Connected over {link} to {}.", who.unwrap_or_else(|| "a camera it did not name".into())), model.is_none()));
-            match &model {
-                Some(m) if *m == file_model => {}
-                Some(m) => { ok = false; lines.push((format!("The file names {file_model} but the camera link found {m}."), true)); }
-                None => {}
-            }
+            let who_label = who.unwrap_or_else(|| "Camera".into());
+            let model_mismatch = model.as_deref().filter(|m| *m != file_model);
             let ts = d.edited.timestamp();
-            match (stamp_minutes(&ts), stamp_minutes(&now)) {
+            let clock_note = match (stamp_minutes(&ts), stamp_minutes(&now)) {
                 (Some(a), Some(b)) => {
                     let diff = (b - a).abs();
-                    if diff <= 10 { lines.push((format!("The camera's clock and this computer's agree ({}): a fresh read.", when_words(&ts)), false)); }
+                    if diff <= 10 { None }
                     else {
-                        lines.push((format!("The camera's clock and this computer's differ by {}: the file is stamped {}, this computer says {}. The read itself is fine. If the camera's clock is wrong, set its date and time on the camera.", minutes_words(diff), stamp_in_words(&ts, expert), when_words(&now)), true));
+                        Some(format!("The camera's clock and this computer's differ by {}: the file is stamped {}, this computer says {}. The read itself is fine. If the camera's clock is wrong, set its date and time on the camera.", minutes_words(diff), stamp_in_words(&ts, expert), when_words(&now)))
                     }
                 }
-                _ => lines.push((format!("The file's time ({ts}) could not be compared with this computer's clock."), true)),
+                _ => Some(format!("The file's time ({ts}) could not be compared with this computer's clock.")),
+            };
+            if clock_note.is_none() {
+                lines.push((format!("{who_label} · {link} · {}", when_words(&ts)), model.is_none()));
+            } else {
+                lines.push((format!("Connected over {link} to {who_label}."), model.is_none()));
+            }
+            if let Some(m) = model_mismatch {
+                ok = false;
+                lines.push((format!("The file names {file_model} but the camera link found {m}."), true));
+            }
+            if let Some(note) = clock_note {
+                lines.push((note, true));
             }
             if !d.edited.header_checksum_ok() { ok = false; lines.push((format!("The file looks damaged ({checksum_name} does not match)."), true)); }
             if d.edited.header_checksum_ok() && !editable { lines.push((view_only, true)); }
@@ -569,7 +583,26 @@ impl App {
         self.link_ui.link_state = LinkState::Up { at: now.clone() };
         if let Some(d) = self.doc_for(target) { self.link_ui.last_camera = Some((now.clone(), d.original.clone())); }
         self.prompt_unlock_if_needed(target);
-        self.set_camera_report(CameraReport { title: if ok { if target == Src::B { "✔ Read into file B from the camera".into() } else { "✔ Read from the camera".into() } } else { "⚠ Read from the camera, with doubts".into() }, ok, lines, probe: text, retry: None, offer_usb: false, put_back: false });
+        let report = CameraReport {
+            title: if ok {
+                if target == Src::B { "✔ Read into file B from the camera".into() } else { "✔ Read from the camera".into() }
+            } else {
+                "⚠ Read from the camera, with doubts".into()
+            },
+            ok,
+            lines,
+            probe: text,
+            retry: None,
+            offer_usb: false,
+            put_back: false,
+        };
+        let has_warning = !report.ok || report.lines.iter().any(|(_, warn)| *warn);
+        if has_warning {
+            self.set_camera_report(report);
+        } else {
+            self.link_ui.last_camera_report = Some(report);
+            self.link_ui.camera_report = None;
+        }
     }
 
     /// The Write window's read of the camera is back. When the camera holds the layout of the file to be written
@@ -692,7 +725,7 @@ impl App {
         let same = Self::same_records(&d.edited, sent);
         let had = d.changes().len();
         let fits = back.sections.len() == d.edited.sections.len() && back.model() == d.edited.model() && back.layout_signature() == d.signature;
-        let undo = if self.link_ui.last_send_skipped_pre_read { "" } else { " ↩ Put the camera back undoes the write." };
+        let undo = if self.link_ui.last_send_skipped_pre_read { "" } else { " ↩ Put the camera back undoes this write." };
         if let Source::Camera { camera_name: prev_name, serial: prev_serial, .. } = &d.source {
             if fits {
                 if camera_name.is_empty() { camera_name = prev_name.clone(); }
@@ -721,7 +754,7 @@ impl App {
             }
             let line = match (n, had) {
                 (0, 0) => "The camera holds what is on screen.".to_string(),
-                (0, _) => format!("Your edits are on the camera now, so none are left unsaved: {who} starts from what the camera holds."),
+                (0, _) => format!("Edits applied on camera ({who} updated)."),
                 (1, _) => format!("{who} now starts from what the camera holds. 1 edit on screen differs from it: it is not on the camera."),
                 (n, _) => format!("{who} now starts from what the camera holds. {n} edits on screen differ from it: they are not on the camera."),
             };
@@ -746,7 +779,7 @@ impl App {
         let (mut do_retry, mut do_connect, mut do_usb, mut do_put_back) = (false, false, false, false);
         let v = ctx.style().visuals.clone();
         let color = if r.ok { tone::ok(&v) } else { tone::bad(&v) };
-        egui::Window::new("Camera link").collapsible(false).resizable(true).default_width(620.0).show(ctx, |ui| {
+        egui::Window::new("Camera link").collapsible(false).resizable(true).default_width(620.0).default_pos(Self::centered_window_pos(ctx, 620.0, 300.0)).constrain_to(ctx.screen_rect()).show(ctx, |ui| {
             ui.label(RichText::new(&r.title).size(18.0).strong().color(color));
             ui.add_space(6.0);
             for (text, warn) in &r.lines {
@@ -763,7 +796,7 @@ impl App {
                         ui.label(RichText::new(if r.probe.trim().is_empty() { "(nothing)" } else { r.probe.trim() }).monospace().small());
                     });
                 });
-            } else if !r.probe.trim().is_empty() {
+            } else if !r.probe.trim().is_empty() && (!r.ok || r.lines.iter().any(|(_, warn)| *warn)) {
                 ui.label(RichText::new(EXPERT_LINK_NOTE).small().color(tone::weak(ui.visuals())));
             }
             let credentials = matches!(probe_cause(&r.probe), Some("credentials_missing" | "credentials_rejected"));
@@ -858,7 +891,7 @@ mod link_report_tests {
         assert!(job.progress().1.starts_with("Usually about 7 seconds"));
         // a write: leave the camera on for its restart and then the usual read
         let send = CameraJob { kind: JobKind::Send, ..job };
-        assert!(send.progress().1.contains("until the check after the restart has finished, about two minutes after it takes the file"), "{}", send.progress().1);
+        assert!(send.progress().1.contains("Keep the camera on until the restart check finishes (~two minutes)"), "{}", send.progress().1);
         assert_eq!((duration_words(60), duration_words(180), duration_words(90), duration_words(1)), ("a minute".into(), "three minutes".into(), "90 seconds".into(), "1 second".into()));
         // a read that failed with no cause named: the definition's words for the link
         app.prefs.link = "usb".into();
@@ -884,7 +917,7 @@ mod link_report_tests {
         app.link_ui.camera_job = Some(CameraJob::finished(JobKind::Verify, Ok((p.clone(), String::new())), None));
         app.poll_camera_job();
         let lines = &app.link_ui.camera_report.as_ref().unwrap().lines;
-        assert!(lines.iter().any(|(l, _)| l == "Only 1 values the camera resets on every start differ: it holds what was written."), "{lines:?}");
+        assert!(lines.iter().any(|(l, _)| l == "Only 1 startup-reset value differs; all other settings match."), "{lines:?}");
         app.prefs.expert = true;
         app.link_ui.sent = Some((dir.join("SEND.DAT"), sample));
         app.link_ui.camera_job = Some(CameraJob::finished(JobKind::Verify, Ok((p, String::new())), None));
@@ -943,6 +976,26 @@ mod link_report_tests {
         let r = app.link_ui.camera_report.as_ref().unwrap();
         assert!(!r.ok && r.title.starts_with("⚠") && r.lines.iter().any(|(l, _)| l.contains("read back")), "{:?}", r.lines);
         assert!(!app.record_diff(&sent, &trunc).is_empty());
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn clean_read_stays_quiet_without_modal_even_outside_expert_mode() {
+        use crate::status::{classify_status, StatusTone};
+        let (mut app, dir, user) = sample_app("quiet_clean_read", None);
+        let p = dir.join("read_clean.DAT");
+        std::fs::copy(dir.join("CAMSET01.DAT"), &p).unwrap();
+        app.prefs.expert = false;
+        app.prefs.expert_quiet_link = false;
+        let model = app.doc.as_ref().unwrap().edited.model();
+        let ts = app.doc.as_ref().unwrap().edited.timestamp();
+        let probe = format!("found: {model} via USB\nCamera: USB\nmodel: {model}\n");
+        app.finish_read(p, probe, "Studio".into(), String::new(), ts);
+        assert!(app.link_ui.camera_report.is_none(), "clean read should not pop a blocking modal");
+        let rep = app.link_ui.last_camera_report.as_ref().expect("last report retained for pill click");
+        assert!(rep.ok && rep.lines.iter().all(|(_, w)| !w), "{:?}", rep.lines);
+        assert_eq!(rep.lines.len(), 1, "clean read report uses one concise line: {:?}", rep.lines);
+        assert_eq!(classify_status(&app.status), StatusTone::Ok);
         done(&dir, &user);
     }
 

@@ -316,6 +316,29 @@ pub(crate) fn is_ordered_scale(s: &Setting) -> bool {
     numeric >= 6 && (numeric + endpoints) * 4 >= total * 3
 }
 
+/// When `s` is an ordered numeric/stop scale (`is_ordered_scale`) and `v` is a reset-only factory sentinel
+/// (`not_offered` with `held: true` and `label != "(empty)"`) sitting below the scale's lowest offered stop,
+/// the camera clamps and displays that lowest offered stop (`(floor_v, floor_label)`).
+pub(crate) fn clamped_scale_floor(s: &Setting, v: i64) -> Option<(i64, &str)> {
+    if !is_ordered_scale(s) {
+        return None;
+    }
+    let is_held_sentinel = s
+        .not_offered
+        .iter()
+        .any(|n| n.value == v && n.held && n.label != "(empty)");
+    if !is_held_sentinel {
+        return None;
+    }
+    let v_pos = s.values.iter().position(|(x, _)| *x == v)?;
+    let (floor_pos, (floor_v, floor_lbl)) = s
+        .values
+        .iter()
+        .enumerate()
+        .find(|(_, (x, _))| s.offerable(*x) && s.established(*x))?;
+    (v_pos < floor_pos).then_some((*floor_v, floor_lbl.as_str()))
+}
+
 impl App {
     /// The video system file A was saved under, by the name its container block gives it (`CamSet::video_system`):
     /// what decides which of a setting's `video_system_values` are offered. None when no file is open, the block does
@@ -485,6 +508,9 @@ impl App {
         match v {
             None => "—".into(),
             Some(v) => {
+                if let Some((_, floor_lbl)) = clamped_scale_floor(s, v) {
+                    return floor_lbl.to_string();
+                }
                 if let Some(l) = s.label_for(v) {
                     if l == v.to_string() {
                         if let Some(fmt) = Self::photographer_number(s, v) {
@@ -659,32 +685,39 @@ impl App {
                     chosen = Some(snap_to_step(v, lo, hi, step));
                 } else if s.scalar && s.values.len() >= 2 {
                     let offered = self.offered_values(s, target);
+                    let eff_cur = cur.and_then(|v| clamped_scale_floor(s, v).map(|(fv, _)| fv)).or(cur);
                     if can_edit && key_val_step != 0 && !offered.is_empty() {
-                        let pos = cur.and_then(|c| offered.iter().position(|(x, _)| *x == c)).unwrap_or(0);
+                        let pos = eff_cur.and_then(|c| offered.iter().position(|(x, _)| *x == c)).unwrap_or(0);
                         if let Some(ni) = crate::window::keys::step_in(offered.len(), pos, key_val_step) {
                             chosen = Some(offered[ni].0);
                         }
                     }
+                    let mut combo_chosen = eff_cur;
                     let r = egui::ComboBox::from_id_salt(("main", s.key.as_str(), target, combo_width as u32)).width(combo_width)
-                        .selected_text(Self::describe(s, cur))
+                        .selected_text(Self::describe(s, eff_cur))
                         .show_ui(ui, |ui| {
-                            for &(v, ref label) in &offered {
-                                let grey = self.option_grey(s, v, target, self.menu_shown().as_deref());
-                                let shown = match &grey {
-                                    Some(_) => format!("{label} (greyed)"),
-                                    None => label.clone(),
-                                };
-                                let text = if grey.is_some() && Some(v) != chosen {
-                                    RichText::new(shown).color(tone::weak(ui.visuals()))
-                                } else {
-                                    RichText::new(shown)
-                                };
-                                let resp = ui.selectable_value(&mut chosen, Some(v), text);
-                                if let Some((why, _)) = grey {
-                                    resp.on_hover_text(why);
+                            full_width_combo_menu(ui, |ui| {
+                                for &(v, ref label) in &offered {
+                                    let grey = self.option_grey(s, v, target, self.menu_shown().as_deref());
+                                    let shown = match &grey {
+                                        Some(_) => format!("{label} (greyed)"),
+                                        None => label.clone(),
+                                    };
+                                    let text = if grey.is_some() && Some(v) != combo_chosen {
+                                        RichText::new(shown).color(tone::weak(ui.visuals()))
+                                    } else {
+                                        RichText::new(shown)
+                                    };
+                                    let resp = ui.selectable_value(&mut combo_chosen, Some(v), text);
+                                    if let Some((why, _)) = grey {
+                                        resp.on_hover_text(why);
+                                    }
                                 }
-                            }
+                            });
                         });
+                    if combo_chosen != eff_cur {
+                        chosen = combo_chosen;
+                    }
                     if can_edit && key_activate {
                         ui.memory_mut(|m| m.open_popup(r.response.id.with("popup")));
                     }
@@ -826,22 +859,24 @@ impl App {
                                                         let r = egui::ComboBox::from_id_salt((s.key.as_str(), self.target)).width(110.0)
                                                             .selected_text(Self::describe(s, cur))
                                                             .show_ui(ui, |ui| {
-                                                                for (v, label) in self.offered_values(s, self.target) {
-                                                                    let grey = self.option_grey(s, v, self.target, self.menu_shown().as_deref());
-                                                                    let shown = match &grey {
-                                                                        Some(_) => format!("{label} (greyed)"),
-                                                                        None => label,
-                                                                    };
-                                                                    let text = if grey.is_some() && Some(v) != chosen {
-                                                                        RichText::new(shown).color(tone::weak(ui.visuals()))
-                                                                    } else {
-                                                                        RichText::new(shown)
-                                                                    };
-                                                                    let resp = ui.selectable_value(&mut chosen, Some(v), text);
-                                                                    if let Some((why, _)) = grey {
-                                                                        resp.on_hover_text(why);
+                                                                full_width_combo_menu(ui, |ui| {
+                                                                    for (v, label) in self.offered_values(s, self.target) {
+                                                                        let grey = self.option_grey(s, v, self.target, self.menu_shown().as_deref());
+                                                                        let shown = match &grey {
+                                                                            Some(_) => format!("{label} (greyed)"),
+                                                                            None => label,
+                                                                        };
+                                                                        let text = if grey.is_some() && Some(v) != chosen {
+                                                                            RichText::new(shown).color(tone::weak(ui.visuals()))
+                                                                        } else {
+                                                                            RichText::new(shown)
+                                                                        };
+                                                                        let resp = ui.selectable_value(&mut chosen, Some(v), text);
+                                                                        if let Some((why, _)) = grey {
+                                                                            resp.on_hover_text(why);
+                                                                        }
                                                                     }
-                                                                }
+                                                                });
                                                             });
                                                         named(r.response, &spoken);
                                                     }
@@ -875,8 +910,8 @@ impl App {
     /// Sticky Photographer guide display mode (Brief / Detailed / Off) updated from inspector tabs, View menu, or Settings.
     pub(crate) fn set_ai_help_mode(&mut self, mode: AiHelpMode) {
         let slug = match mode {
-            AiHelpMode::Brief => String::new(),
-            AiHelpMode::Detailed => "detailed".into(),
+            AiHelpMode::Brief => "brief".into(),
+            AiHelpMode::Detailed => String::new(),
             AiHelpMode::Off => "off".into(),
         };
         if self.prefs.ai_help_mode != slug {
@@ -968,7 +1003,7 @@ impl App {
                             let txt = RichText::new(label)
                                 .small()
                                 .color(if is_on { strong_col } else { weak_col });
-                            let resp = ui.add(egui::Button::new(txt).frame(false).small()).on_hover_text(tip);
+                            let resp = ui.add(egui::SelectableLabel::new(is_on, txt)).on_hover_text(tip);
                             if is_on {
                                 ui.painter().hline(
                                     resp.rect.x_range(),
@@ -1033,6 +1068,14 @@ impl App {
                     .clicked()
             {
                 self.open_draft_unlock.set(true);
+            } else if editable
+                && foreign.is_none()
+                && linked.iter().any(|l| self.is_unproved_unlockable(l, self.target))
+                && ui.small_button("Unlock unproved edits")
+                    .on_hover_text("Allow editing unproved settings in this file (Save and Write to camera still flag unchecked values)")
+                    .clicked()
+            {
+                self.unlock_unproved_req.set(true);
             }
             if space_after_locked {
                 ui.add_space(4.0);

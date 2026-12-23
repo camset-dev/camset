@@ -161,6 +161,7 @@ pub(crate) struct LinkFsCache {
     pub(crate) probe_pref: Option<String>,
     pub(crate) macs: Vec<String>,
     pub(crate) creds_note: String,
+    pub(crate) login_saved: bool,
     pub(crate) has_managed: bool,
     pub(crate) probe_path: Option<PathBuf>,
     pub(crate) probe_outdated: bool,
@@ -180,7 +181,12 @@ impl App {
                 return c.clone();
             }
         }
-        let creds_note = if link == "network" { self.credentials_note() } else { String::new() };
+        let (creds_note, login_saved) = if link == "network" {
+            let (own, default) = credentials_state_for(&Self::read_credentials().unwrap_or_default(), &macs);
+            (Self::credentials_note_from(own, default, !macs.is_empty()), own || default)
+        } else {
+            (String::new(), false)
+        };
         let has_managed = self.has_managed_probe();
         let probe_path = self.probe_path();
         let probe_outdated = !cfg!(test) && probe_pref.is_none() && has_managed && managed_probe_outdated(&camset_editor::schema::config_dir());
@@ -190,6 +196,7 @@ impl App {
             probe_pref,
             macs,
             creds_note,
+            login_saved,
             has_managed,
             probe_path,
             probe_outdated,
@@ -198,20 +205,38 @@ impl App {
         snap
     }
 
+    /// Passive reachability check when opening Connect to the camera for a saved network camera.
+    pub(crate) fn maybe_probe_known_network(&mut self) {
+        if cfg!(test) || self.link_ui.net_check.is_some() {
+            return;
+        }
+        let ip = if self.prefs.link == "network" && !self.prefs.camera_ip.trim().is_empty() {
+            Some(self.prefs.camera_ip.trim().to_string())
+        } else {
+            self.prefs.cameras.iter()
+                .filter(|k| (k.link == "network" || !k.ip.trim().is_empty()) && !k.ip.trim().is_empty())
+                .max_by(|a, b| a.last_seen.cmp(&b.last_seen))
+                .map(|k| k.ip.trim().to_string())
+        };
+        if let Some(ip) = ip {
+            if self.link_ui.net_health.as_ref().is_none_or(|h| h.ip != ip) {
+                self.start_net_check(ip);
+            }
+        }
+    }
+
     /// What the camera link program is and how to get it, with an in-app SDK setup button, a link to Sony's SDK
     /// page, and a button to choose an existing program (the camera cards, when it is not found).
     fn helper_howto_ui(&mut self, ui: &mut egui::Ui) {
         let exe = probe_exe_name();
         let built = probe_built_hint();
         ui.add(egui::Label::new(format!(
-            "Reading from and writing to the camera go through the camera link program ({exe}). Standalone installs do not include it or Sony's Camera Remote SDK because Sony's agreement forbids redistributing the SDK."
+            "Direct USB and network connections use {exe}. Standalone downloads omit Sony's Camera Remote SDK because Sony's agreement forbids redistributing it."
         )).wrap());
         ui.add_space(2.0);
-        ui.add(egui::Label::new(
-            "Download Sony's free SDK zip from the page below, then build camset_probe directly inside Camset Editor (no repository clone needed), or point to an existing build."
-        ).wrap());
-        ui.add_space(2.0);
-        ui.add(egui::Label::new(RichText::new("Without it, everything else works: copy settings files from the camera's card, edit them, and copy them back.").color(tone::weak(ui.visuals()))).wrap());
+        ui.add(egui::Label::new(RichText::new(
+            "Download Sony's free SDK zip to build camset_probe right inside the editor, or choose an existing build. SD-card settings files work without it."
+        ).color(tone::weak(ui.visuals()))).wrap());
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
             if ui.button("⚙ Set up from Sony SDK…")
@@ -239,7 +264,7 @@ impl App {
             if self.link_ui.discover_detail != self.link_ui.discover_text {
                 ui.add(egui::Label::new(RichText::new(&self.link_ui.discover_detail).monospace().small().color(tone::weak(ui.visuals()))).wrap());
             }
-        } else {
+        } else if self.link_ui.discovered.is_empty() {
             ui.label(RichText::new(EXPERT_LINK_NOTE).small().color(tone::weak(ui.visuals())));
         }
     }
@@ -286,23 +311,25 @@ impl App {
         let steps: Vec<String> = match (net, &txt.connect_network_steps, &txt.connect_usb_steps) {
             (true, n, _) if !n.is_empty() => n.clone(),
             (false, _, u) if !u.is_empty() => u.clone(),
-            (true, _, _) => ["If a USB cable joins the camera to a computer, unplug it first.",
-                "Connect the camera to the same network as this computer (wired LAN or Wi-Fi).",
-                "Turn on the camera's network remote control.",
-                "If the camera asks for access authentication, set a user name and password on it and enter the same pair once in the desktop app's Connect to the camera.",
-                "Leave the camera on the shooting screen."].map(String::from).to_vec(),
-            (false, _, _) => ["Put the camera in PC Remote mode.", "Put a memory card in the camera.",
-                "Connect the cable and quit any other program that may hold the camera.",
-                "Leave the camera on the shooting screen."].map(String::from).to_vec(),
+            (true, _, _) => [
+                "Unplug any USB cable from the camera.",
+                "Connect the camera to this computer's network (wired LAN or Wi-Fi).",
+                "Turn on network remote control on the camera.",
+                "If access authentication is on, save the camera's user name and password above.",
+                "Leave the camera on the shooting screen (not in menus or memory recall 1/2/3).",
+            ].map(String::from).to_vec(),
+            (false, _, _) => [
+                "Set USB Connection Mode to PC Remote on the camera.",
+                "Insert a memory card in the camera.",
+                "Connect the USB cable and close other apps that claim cameras.",
+                "Leave the camera on the shooting screen (not in menus or memory recall 1/2/3).",
+            ].map(String::from).to_vec(),
         };
         let note = if net { txt.connect_network_note.clone() } else { None };
         (steps, note)
     }
 
-    /// The camera cards, the same in Settings > Camera and in Connect to the camera: the link and the search, the
-    /// setup steps (folded once a camera is known, open again after a search that finds nothing), the known cameras,
-    /// the network address and login (network only) and the camera link helper. The window that shows them acts on
-    /// what they did with `camera_cards_done`.
+    /// The camera cards shown in Settings > Camera link. The window acts on what they did with `camera_cards_done`.
     pub(crate) fn camera_cards(&mut self, ui: &mut egui::Ui) -> CameraCardsOutcome {
         let mut out = CameraCardsOutcome::default();
         let busy = self.link_ui.camera_job.is_some();
@@ -379,17 +406,53 @@ impl App {
             self.discover_text_ui(ui);
         });
 
+        if self.prefs.link == "network" {
+            Self::settings_card(ui, "Network address and camera login", |ui| {
+                ui.horizontal(|ui| {
+                    ui.label("Camera IP address:");
+                    if named(ui.add(egui::TextEdit::singleline(&mut self.prefs.camera_ip).hint_text(RichText::new("192.168.1.50").color(tone::weak(ui.visuals()))).desired_width(160.0)), "Camera IP address").changed() {
+                        self.prefs.address_typed();
+                        self.link_ui.net_health = None;
+                        self.link_ui.before_write = None;
+                        out.changed = true;
+                    }
+                    if let Some(h) = self.schema.camera.text.address_hint.as_deref().filter(|h| !h.is_empty()) {
+                        ui.label(RichText::new(format!("({h})")).small().color(tone::weak(ui.visuals())));
+                    }
+                });
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label("Camera login:").on_hover_text("The user name and password set on the camera (Access Authen. Settings)");
+                    named(ui.add(egui::TextEdit::singleline(&mut self.link_ui.net_user).hint_text(RichText::new("user").color(tone::weak(ui.visuals()))).desired_width(110.0)), "Camera user name");
+                    named(ui.add(egui::TextEdit::singleline(&mut self.link_ui.net_pass).password(true).hint_text(RichText::new("password").color(tone::weak(ui.visuals()))).desired_width(130.0)), "Camera password");
+                    if ui.add_enabled(!self.link_ui.net_user.trim().is_empty() && !self.link_ui.net_pass.is_empty(), egui::Button::new("Save")).clicked() {
+                        out.save_creds = true;
+                    }
+                });
+                let link_snap = self.link_fs_snap();
+                ui.add(egui::Label::new(RichText::new(&link_snap.creds_note).small().color(tone::weak(ui.visuals()))).wrap())
+                    .on_hover_text(format!("Kept in {}", shown_path(&Self::credentials_path())));
+            });
+        }
+
         self.follow_steps_rule();
         let mut shown = self.link_ui.steps_shown;
-        Self::settings_card_folding(ui, "Set the camera up like this", &mut shown, |ui| self.setup_steps_ui(ui));
+        Self::settings_card_folding(ui, "Camera setup checklist", &mut shown, |ui| self.setup_steps_ui(ui));
         self.link_ui.steps_shown = shown;
 
-        Self::settings_card(ui, "Known cameras", |ui| {
+        let known_title = if self.prefs.cameras.is_empty() {
+            "Known cameras".to_string()
+        } else {
+            format!("Known cameras ({})", self.prefs.cameras.len())
+        };
+        let mut known_open = self.link_ui.known_shown_settings.unwrap_or(!self.prefs.cameras.is_empty());
+        let was_open = known_open;
+        Self::settings_card_folding(ui, &known_title, &mut known_open, |ui| {
             if self.prefs.cameras.is_empty() {
-                ui.label(RichText::new("None yet. The editor remembers a camera when you pick it after a search, or when it connects to it.").small().color(tone::weak(ui.visuals())));
+                ui.label(RichText::new("None yet — remembered automatically when you pick or connect to a camera.").small().color(tone::weak(ui.visuals())));
                 return;
             }
-            ui.label(RichText::new("Give each camera a name of your own. Each camera's user name and password are kept separately, under its MAC address.").small().color(tone::weak(ui.visuals())));
+            ui.label(RichText::new("Optional custom names; network logins are saved per MAC address.").small().color(tone::weak(ui.visuals())));
             ui.add_space(4.0);
             // a table with drag-resizable columns, as the found cameras' (which says how the widths are kept)
             let body_lh = ui.fonts(|f| f.row_height(&egui::TextStyle::Body.resolve(ui.style())));
@@ -446,47 +509,28 @@ impl App {
                 });
             });
         });
-
-        if self.prefs.link == "network" {
-            Self::settings_card(ui, "Network address and camera login", |ui| {
-                ui.horizontal(|ui| {
-                    ui.label("Camera IP address:");
-                    if named(ui.add(egui::TextEdit::singleline(&mut self.prefs.camera_ip).hint_text(RichText::new("192.168.1.50").color(tone::weak(ui.visuals()))).desired_width(160.0)), "Camera IP address").changed() {
-                        self.prefs.address_typed();
-                        self.link_ui.net_health = None;
-                        self.link_ui.before_write = None;
-                        out.changed = true;
-                    }
-                    if let Some(h) = self.schema.camera.text.address_hint.as_deref().filter(|h| !h.is_empty()) {
-                        ui.label(RichText::new(format!("({h})")).small().color(tone::weak(ui.visuals())));
-                    }
-                });
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    ui.label("Camera login:").on_hover_text("The user name and password set on the camera (Access Authen. Settings)");
-                    named(ui.add(egui::TextEdit::singleline(&mut self.link_ui.net_user).hint_text(RichText::new("user").color(tone::weak(ui.visuals()))).desired_width(110.0)), "Camera user name");
-                    named(ui.add(egui::TextEdit::singleline(&mut self.link_ui.net_pass).password(true).hint_text(RichText::new("password").color(tone::weak(ui.visuals()))).desired_width(130.0)), "Camera password");
-                    if ui.add_enabled(!self.link_ui.net_user.trim().is_empty() && !self.link_ui.net_pass.is_empty(), egui::Button::new("Save")).clicked() {
-                        out.save_creds = true;
-                    }
-                });
-                let link_snap = self.link_fs_snap();
-                ui.add(egui::Label::new(RichText::new(&link_snap.creds_note).small().color(tone::weak(ui.visuals()))).wrap())
-                    .on_hover_text(format!("Kept in {}", shown_path(&Self::credentials_path())));
-            });
+        if known_open != was_open {
+            self.link_ui.known_shown_settings = Some(known_open);
         }
 
         let link_snap = self.link_fs_snap();
-        if self.expert_tech_details() || self.prefs.probe_path.is_some() || link_snap.has_managed {
-            Self::settings_card(ui, "Camera link program", |ui| {
+        if self.have_helper() && (self.expert_tech_details() || self.prefs.probe_path.is_some() || link_snap.has_managed || link_snap.probe_outdated) {
+            let helper_title = if link_snap.probe_outdated {
+                "Camera link program · ⚠ Update available"
+            } else if self.prefs.probe_path.is_some() {
+                "Camera link program · ✔ Custom path"
+            } else {
+                "Camera link program · ✔ Ready"
+            };
+            let default_open = link_snap.probe_outdated || self.prefs.probe_path.is_some();
+            let mut helper_open = self.link_ui.helper_shown.unwrap_or(default_open);
+            let was_open = helper_open;
+            Self::settings_card_folding(ui, helper_title, &mut helper_open, |ui| {
                 let exe = probe_exe_name();
-                let built = probe_built_hint();
                 ui.add(egui::Label::new(
-                    RichText::new(format!(
-                        "Reading and writing go through {exe} (built in-app from Sony's SDK or pointed at {built}, kept beside Sony's SDK libraries)."
-                    ))
-                    .small()
-                    .color(tone::weak(ui.visuals())),
+                    RichText::new(format!("Uses {exe} (built locally from Sony's SDK)."))
+                        .small()
+                        .color(tone::weak(ui.visuals())),
                 ).wrap());
                 if link_snap.probe_outdated {
                     ui.add(egui::Label::new(
@@ -514,6 +558,9 @@ impl App {
                 let helper_str = self.prefs.probe_path.clone().unwrap_or_else(|| found.as_ref().map(|p| format!("(found) {}", p.display())).unwrap_or_else(|| "(not found)".into()));
                 ui.add(egui::Label::new(RichText::new(helper_str).monospace().small()).wrap());
             });
+            if helper_open != was_open {
+                self.link_ui.helper_shown = Some(helper_open);
+            }
         }
         out
     }
@@ -529,30 +576,306 @@ impl App {
         if out.check_net { self.start_net_check(self.prefs.camera_ip.clone()); }
     }
 
-    /// Connect to the camera: the camera cards, the same as in Settings > Camera, and a button that connects and
-    /// reads.
+    /// Compact device-picker body for Connect to the camera (`Settings > Camera` holds full management cards).
+    fn connect_dialog_ui(&mut self, ui: &mut egui::Ui) -> (CameraCardsOutcome, Option<usize>, bool) {
+        let mut out = CameraCardsOutcome::default();
+        let mut reconnect: Option<usize> = None;
+        let mut manage = false;
+        let busy = self.link_ui.camera_job.is_some();
+        let helper = self.have_helper();
+        let link_snap = self.link_fs_snap();
+
+        if !helper {
+            Self::settings_card(ui, "First: the camera link program", |ui| self.helper_howto_ui(ui));
+        } else if link_snap.probe_outdated {
+            Self::settings_card(ui, "Camera link program · ⚠ Update available", |ui| {
+                ui.add(egui::Label::new(
+                    RichText::new("An updated camera link helper is included with this version of Camset Editor.")
+                        .small()
+                        .color(tone::caution(ui.visuals())),
+                ).wrap());
+                if ui.button("Set up / Rebuild from SDK…").clicked() {
+                    self.open_sdk_setup();
+                }
+            });
+        }
+
+        if !self.prefs.cameras.is_empty() {
+            struct KnownRow {
+                index: usize,
+                title: String,
+                link_txt: String,
+                last_seen: String,
+                found_hit: bool,
+                grade: Option<NetGrade>,
+                checking_this: bool,
+            }
+            let checking_ip = self.link_ui.net_check.as_ref().map(|j| j.ip.clone());
+            let known_rows: Vec<KnownRow> = self.prefs.cameras.iter().enumerate().map(|(i, k)| {
+                let model = self.defs.model_words(&k.model);
+                let title = camera_words(&k.name, Some(&model))
+                    .or_else(|| {
+                        let fallback = k.label();
+                        (!fallback.is_empty()).then(|| fallback.to_string())
+                    })
+                    .unwrap_or_else(|| "Camera".to_string());
+                let ip = k.ip.trim();
+                let found_hit = self.link_ui.discovered.iter().any(|d| known_index(&self.prefs.cameras, d) == Some(i));
+                let checking_this = !ip.is_empty() && checking_ip.as_deref() == Some(ip);
+                let grade = (!ip.is_empty())
+                    .then(|| self.link_ui.net_health.as_ref().filter(|h| h.ip == ip).map(|h| h.grade))
+                    .flatten();
+                KnownRow { index: i, title, link_txt: k.link_text(), last_seen: when_words(&k.last_seen), found_hit, grade, checking_this }
+            }).collect();
+            Self::settings_card(ui, "", |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Known cameras").strong().color(ui.visuals().strong_text_color()));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.small_button("Manage…")
+                            .on_hover_text("Rename, inspect serial/MAC, or forget saved cameras in Settings > Camera")
+                            .clicked()
+                        {
+                            manage = true;
+                        }
+                    });
+                });
+                ui.add_space(2.0);
+                for row in known_rows {
+                    ui.horizontal(|ui| {
+                        ui.vertical(|ui| {
+                            ui.label(RichText::new(&row.title).strong());
+                            ui.horizontal(|ui| {
+                                if !row.link_txt.is_empty() {
+                                    ui.label(RichText::new(&row.link_txt).small().color(tone::weak(ui.visuals())));
+                                }
+                                if row.found_hit {
+                                    ui.label(RichText::new("● Ready").small().color(tone::ok(ui.visuals())));
+                                } else if row.checking_this {
+                                    busy_spinner(ui);
+                                    ui.label(RichText::new("Checking…").small().color(tone::weak(ui.visuals())));
+                                } else if let Some(g) = row.grade {
+                                    let (txt, col) = match g {
+                                        NetGrade::Good => ("● Ready", tone::ok(ui.visuals())),
+                                        NetGrade::Weak => ("● Weak Wi-Fi", tone::caution(ui.visuals())),
+                                        NetGrade::ServiceDown => ("● Service off", tone::caution(ui.visuals())),
+                                        NetGrade::Unreachable => ("● Offline", tone::weak(ui.visuals())),
+                                    };
+                                    ui.label(RichText::new(txt).small().color(col));
+                                } else if !row.last_seen.is_empty() {
+                                    ui.label(RichText::new(row.last_seen).small().color(tone::weak(ui.visuals())));
+                                }
+                            });
+                        });
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.add_enabled(!busy && helper, egui::Button::new("Connect & read"))
+                                .on_disabled_hover_text("Needs the camera link program")
+                                .clicked()
+                            {
+                                reconnect = Some(row.index);
+                            }
+                        });
+                    });
+                }
+            });
+        }
+
+        Self::settings_card(ui, "Connection", |ui| {
+            ui.horizontal_wrapped(|ui| {
+                let mut net = self.prefs.link == "network";
+                let was = net;
+                if ui.radio_value(&mut net, false, "USB cable").clicked() { out.changed = true; }
+                if ui.radio_value(&mut net, true, "Network (wired LAN or Wi-Fi)").clicked() { out.changed = true; }
+                if net != was {
+                    self.link_ui.connect_checks.clear();
+                    self.link_ui.net_health = None;
+                    self.link_ui.before_write = None;
+                    self.link_ui.login_edit_open = false;
+                }
+                self.prefs.link = if net { "network".into() } else { "usb".into() };
+                if ui.add_enabled(!busy && helper, egui::Button::new("🔍 Search for cameras"))
+                    .on_disabled_hover_text("Needs the camera link program")
+                    .on_hover_text(search_tip())
+                    .clicked()
+                {
+                    out.search = true;
+                }
+                if busy { busy_spinner(ui); }
+            });
+            if self.prefs.link == "network" {
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Camera IP address:");
+                    if named(ui.add(egui::TextEdit::singleline(&mut self.prefs.camera_ip)
+                        .hint_text(RichText::new("192.168.1.50").color(tone::weak(ui.visuals())))
+                        .desired_width(145.0)), "Camera IP address").changed()
+                    {
+                        self.prefs.address_typed();
+                        self.link_ui.net_health = None;
+                        self.link_ui.before_write = None;
+                        out.changed = true;
+                    }
+                    let ip_empty = self.prefs.camera_ip.trim().is_empty();
+                    let checking = self.link_ui.net_check.is_some();
+                    if ui.add_enabled(!checking && !ip_empty, egui::Button::new("Check Wi-Fi / LAN"))
+                        .on_disabled_hover_text(if ip_empty { "Enter the camera IP address first" } else { "Checking the camera's Wi-Fi / LAN link…" })
+                        .on_hover_text("Check Wi-Fi/LAN latency, packet loss, and whether the camera remote control port answers (without changing any setting)")
+                        .clicked()
+                    {
+                        out.check_net = true;
+                    }
+                    if checking { busy_spinner(ui); }
+                });
+                let ip = self.prefs.camera_ip.trim();
+                if let Some(h) = self.link_ui.net_health.as_ref().filter(|h| h.ip == ip) {
+                    let c = match h.grade {
+                        NetGrade::Good => tone::ok(ui.visuals()),
+                        NetGrade::Weak | NetGrade::ServiceDown => tone::caution(ui.visuals()),
+                        NetGrade::Unreachable => tone::bad(ui.visuals()),
+                    };
+                    ui.add_space(2.0);
+                    egui::Frame::new()
+                        .corner_radius(4.0)
+                        .inner_margin(egui::Margin::symmetric(8, 4))
+                        .fill(tone::raised(ui.visuals()))
+                        .stroke(egui::Stroke::new(1.0_f32, c.gamma_multiply(0.45)))
+                        .show(ui, |ui| {
+                            ui.label(RichText::new(&h.summary).color(c).strong());
+                            ui.add(egui::Label::new(RichText::new(&h.detail).small().color(tone::weak(ui.visuals()))).wrap());
+                        });
+                }
+                ui.add_space(4.0);
+                if link_snap.login_saved && !self.link_ui.login_edit_open {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("Camera login:");
+                        ui.label(RichText::new(&link_snap.creds_note).small().color(tone::weak(ui.visuals())))
+                            .on_hover_text(format!("Kept in {}", shown_path(&Self::credentials_path())));
+                        if ui.small_button("Change login…").clicked() {
+                            self.link_ui.login_edit_open = true;
+                        }
+                    });
+                } else {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("Camera login:").on_hover_text("The user name and password set on the camera (Access Authen. Settings)");
+                        named(ui.add(egui::TextEdit::singleline(&mut self.link_ui.net_user).hint_text(RichText::new("user").color(tone::weak(ui.visuals()))).desired_width(100.0)), "Camera user name");
+                        named(ui.add(egui::TextEdit::singleline(&mut self.link_ui.net_pass).password(true).hint_text(RichText::new("password").color(tone::weak(ui.visuals()))).desired_width(120.0)), "Camera password");
+                        if ui.add_enabled(!self.link_ui.net_user.trim().is_empty() && !self.link_ui.net_pass.is_empty(), egui::Button::new("Save")).clicked() {
+                            out.save_creds = true;
+                            self.link_ui.login_edit_open = false;
+                        }
+                        if link_snap.login_saved && ui.small_button("Cancel").clicked() {
+                            self.link_ui.login_edit_open = false;
+                            camset_editor::ftpset::wipe_string(&mut self.link_ui.net_pass);
+                        }
+                    });
+                    if !link_snap.login_saved {
+                        ui.add(egui::Label::new(RichText::new(&link_snap.creds_note).small().color(tone::weak(ui.visuals()))).wrap())
+                            .on_hover_text(format!("Kept in {}", shown_path(&Self::credentials_path())));
+                    }
+                }
+            }
+            if !self.link_ui.discover_msg.is_empty() {
+                ui.add_space(2.0);
+                ui.add(egui::Label::new(RichText::new(&self.link_ui.discover_msg).small().color(tone::weak(ui.visuals()))).wrap());
+            }
+            self.discover_detail_ui(ui);
+            if !self.link_ui.discovered.is_empty() {
+                ui.add_space(4.0);
+                let expert_tech = self.expert_tech_details();
+                let g = discovered_grid(ui, "connect_discovered", &self.link_ui.discovered, &mut self.prefs.cameras, expert_tech);
+                out.changed |= g.renamed;
+                out.names_done |= g.name_done;
+                out.picked = g.pick;
+                let matched = self.link_ui.discovered.iter().any(|d| self.active_matches_discovered(d));
+                let color = if matched { tone::ok(ui.visuals()) } else { tone::caution(ui.visuals()) };
+                ui.label(RichText::new(self.found_line()).color(color));
+            }
+            self.discover_text_ui(ui);
+        });
+
+        self.follow_steps_rule();
+        let (steps, note) = self.setup_steps();
+        egui::CollapsingHeader::new("Camera setup tips")
+            .id_salt("connect_setup_tips")
+            .default_open(self.prefs.cameras.is_empty() && self.link_ui.discovered.is_empty())
+            .show(ui, |ui| {
+                for step in &steps {
+                    ui.add(egui::Label::new(RichText::new(format!("• {step}")).small().color(tone::weak(ui.visuals()))).wrap());
+                }
+                if let Some(n) = note.filter(|n| !n.is_empty()) {
+                    ui.add(egui::Label::new(RichText::new(n).small().color(tone::weak(ui.visuals()))).wrap());
+                }
+            });
+
+        (out, reconnect, manage)
+    }
+
+    /// Connect to the camera: compact device-picker dialog and a button that connects and reads.
     pub(crate) fn connect_window(&mut self, ctx: &egui::Context) {
-        if !self.link_ui.show_connect { return; }
+        if !self.link_ui.show_connect {
+            self.link_ui.connect_was_open = false;
+            self.link_ui.login_edit_open = false;
+            return;
+        }
+        if !self.link_ui.connect_was_open {
+            self.link_ui.connect_was_open = true;
+            self.maybe_probe_known_network();
+        }
         let mut open = true;
         let mut read = false;
         let mut cards = CameraCardsOutcome::default();
+        let mut reconnect = None;
+        let mut manage = false;
         let busy = self.link_ui.camera_job.is_some();
-        egui::Window::new("Connect to the camera").open(&mut open).resizable(true).default_width(860.0).min_width(660.0).show(ctx, |ui| {
-            egui::ScrollArea::vertical().max_height(520.0).auto_shrink([false, true]).show(ui, |ui| {
-                cards = self.camera_cards(ui);
-            });
-            ui.separator();
-            ui.horizontal(|ui| {
-                let helper = self.have_helper();
-                if ui.add_enabled(!busy && helper, egui::Button::new("Connect and read from camera"))
-                    .on_disabled_hover_text("Needs the camera link program: see the first card").clicked() { read = true; }
-                ui.label(RichText::new("A Camera link window then reports what happened.").small().color(tone::weak(ui.visuals())));
+        let resp = Self::prepare_window(
+            &self.prefs,
+            ctx,
+            "connect",
+            egui::Id::new("Connect to the camera"),
+            egui::Window::new("Connect to the camera").open(&mut open),
+            [560.0, 380.0],
+            [460.0, 280.0],
+        )
+        .show(ctx, |ui| {
+            egui::TopBottomPanel::bottom("connect_footer")
+                .frame(egui::Frame::NONE)
+                .show_separator_line(false)
+                .show_inside(ui, |ui| {
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        let helper = self.have_helper();
+                        if ui.add_enabled(!busy && helper, egui::Button::new("Connect and read from camera"))
+                            .on_disabled_hover_text("Needs the camera link program: see the first card").clicked() { read = true; }
+                        ui.label(RichText::new("Reads live settings into the editor.").small().color(tone::weak(ui.visuals())));
+                    });
+                });
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                (cards, reconnect, manage) = self.connect_dialog_ui(ui);
             });
         });
+        self.record_sub_window_rect("connect", resp.as_ref());
         self.camera_cards_done(cards);
-        if read { self.link_ui.show_connect = false; self.start_camera_job(None); }
-        if !open {
+        if manage {
             self.link_ui.show_connect = false;
+            self.link_ui.connect_was_open = false;
+            self.link_ui.login_edit_open = false;
+            self.show_settings = true;
+            self.settings_tab = SettingsTab::Camera;
+        } else if let Some(i) = reconnect {
+            if self.use_known_camera(i) {
+                self.link_ui.show_connect = false;
+                self.link_ui.connect_was_open = false;
+                self.link_ui.login_edit_open = false;
+                self.start_camera_job(None);
+            }
+        } else if read {
+            self.link_ui.show_connect = false;
+            self.link_ui.connect_was_open = false;
+            self.link_ui.login_edit_open = false;
+            self.start_camera_job(None);
+        } else if !open {
+            self.link_ui.show_connect = false;
+            self.link_ui.connect_was_open = false;
+            self.link_ui.login_edit_open = false;
             camset_editor::ftpset::wipe_string(&mut self.link_ui.net_pass);
         }
     }

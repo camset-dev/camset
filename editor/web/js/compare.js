@@ -328,6 +328,7 @@ function drawCompareBar(s, f) {
     b.setAttribute("aria-pressed", String(on));
   }
   $("cmp-raw").checked = cmpRaw();
+  if ($("cmp-hidden")) $("cmp-hidden").checked = !!expOpt(s.prefs, "expert_hidden_settings");
   // the record map for mapping work: Expert record pages only, as the Menu's
   const expert = !!(s.prefs && s.prefs.expert);
   const recPages = expOpt(s.prefs, "expert_record_pages");

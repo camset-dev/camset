@@ -72,13 +72,7 @@ of its row too. "icon" asks the lit item's text with each icon written [icon] wh
 Where a proof kept OCR's reading ("shown"), each answer is also counted against it (BOTH): a reader's wrong answer OCR
 reads alike is the dangerous case, which OCR-main and reader-backup (decision 22) would not catch. A self-check ("unsure")
 in an answer is counted against whether the answer was right; the seconds each question took are said.
---claude-cli MODEL asks a Claude model through the Claude Code command line in print mode, on the person's own
-signed-in plan (CliReader: census-only, never a reader a camera run could pick up): one question per call, one call at
-a time, the frame alone in a new, empty working folder, the Read tool alone, no settings, memory, MCP servers or
-session kept, a minimal system prompt, and of the environment only what it needs to run and find the sign-in
-(cli_env: never an API key, a base URL or a Claude Code session's variables, so the plan answers, not a key); its
-answers are kept by model, its calls' seconds and tokens are said, and a usage or rate limit stops it at once. A
-hosted reader (that, a paid one, or one at an address off the person's own machine and network: is_hosted) is never
+A hosted reader (a paid one, or one at an address off the person's own machine and network: is_hosted) is never
 sent a frame hosted_refused refuses for any reading it holds (a network run, a menu path or screen text naming the
 camera's identity, a connection or a credential, an address on screen, no text read, no menu or option screen), and
 every reader of the run is judged on what is left, how many left out said; where two or more readers are asked, where
@@ -133,7 +127,6 @@ import io
 import ipaddress
 import itertools
 import json
-import os
 import re
 import sys
 import tempfile
@@ -430,34 +423,12 @@ VERDICTS = ("right", "another option", "no option", "no answer", "reader failed"
 JUDGED = VERDICTS[:4]
 VARIANTS = ("old", "new", "options", "decoy", "v3", "best", "grey", "entries", "entries.radio", "entries.compare",
             "cursor", "icon")
-# a Claude model asked through the Claude Code command line (--claude-cli MODEL), on the person's own signed-in plan:
-# census-only (CliReader), never a reader a camera run could pick up; one call at a time
-CLI = "claude"                       # the command, found on PATH (CAMSET_CLAUDE_CLI names another)
-CLI_PROMPT = ("You read pictures of a camera's screen. The picture is the file frame.png in the working directory: read "
-              "it once with the Read tool, then answer the question with the JSON it asks for and nothing else.")
-# the leanest call that still reads the picture: the Read tool alone, confined to an empty working folder holding
-# the one frame (--restricted), no settings, memory, skills, hooks or MCP servers, no session kept, nothing that
-# would ask for permission, and a minimal system prompt in place of Claude Code's
-CLI_FLAGS = ("--output-format", "json", "--restricted", "--safe-mode", "--tools", "Read", "--allowedTools", "Read",
-             "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence",
-             "--permission-prompts", "none", "--system-prompt", CLI_PROMPT)
-# the environment a call of the command line gets (cli_env): what it needs to run and find the person's own sign-in,
-# and LC_*; never an API key or a base URL (ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, ANTHROPIC_BASE_URL: with one
-# passed on, the command line would ask through that key or server, not the plan) nor the session variables of a
-# Claude Code the census may itself run under (CLAUDECODE, the other CLAUDE_CODE_*). On Windows, what a program there
-# needs to start and find its folders, none of it a key
-CLI_ENV = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "TMPDIR", "SHELL", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN")
-CLI_ENV_WINDOWS = ("SYSTEMROOT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "PATHEXT", "COMSPEC")
-CLI_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:\[\]-]*")   # --claude-cli's MODEL: a name or an id, never an option
 # where a reader is on the person's own machine or network (local_url): loopback and link-local by ipaddress's rule,
 # private as RFC 1918 (10/8, 172.16/12, 192.168/16) and IPv6's unique local addresses (fc00::/7) say; ipaddress's
 # is_private also takes the documentation ranges, 203.0.113.0/24 among them, which are no one's own network. The IPv4
 # networks are built from their numbers: kit/tools/check_public.py refuses a private address written out
 PRIVATE_NETS = tuple(ipaddress.ip_network(n) for n in ((10 << 24, 8), (172 << 24 | 16 << 16, 12),
                                                        (192 << 24 | 168 << 16, 16), "fc00::/7"))
-# what a plan's usage or rate limit says, in the answer or on standard error: the run stops, never asks again
-CLI_LIMIT = re.compile(r"(?i)usage limit|rate.?limit|limit reached|reached your|too many requests|\b429\b|overloaded|"
-                       r"credit balance")
 # the frames a hosted reader is never sent (hosted_refused): a run named for a network or address look, and screens no
 # menu or option screen is (a shooting or playback screen, a help pop-up, one the screen reader cannot tell)
 NETWORK_RUN = re.compile(r"(?i)wi-?fi|wlan|(?:^|[_-])lan(?:[_-]|$)|network|(?:^|[_-])net(?:[_-]|$)|addr|ssid|"
@@ -474,7 +445,6 @@ SKIP = object()                      # a question that judges nothing for this i
 FAILED = object()                    # the reader failed, or answered nothing usable (camkit.vlm.usable)
 NOT_ASKED = object()                 # past the reader's time or after FAIL_RUN failures in a row, and in no cache
 NO_JSON = "an answer that is no usable JSON"     # a failure's reason: what the answer held is never said
-LIMITED = "a usage or rate limit"                # the Claude Code command line's (CliLimit)
 # a path or a file's name in a failure's words (the frame asked about, a cache file): taken out (failure_reason)
 PATH_WORD = re.compile(r"\S*[/\\]\S*")
 FILE_WORD = re.compile(r"[^\s'\"]+\.(?:png|jpe?g|bmp|gif|webp|json|jsonl|dat|txt|log|cube)\b", re.I)
@@ -1496,99 +1466,10 @@ def local_url(url) -> bool:
 
 
 def is_hosted(cfg: dict) -> bool:
-    """A reader whose questions may leave the person's machine and network: a paid one (camkit.vlm.paid), the Claude
-    Code command line (CliReader), or one at an address local_url does not take for local (an unpaid OpenAI-compatible
-    service at a public address is sent the frames as a paid one is)."""
-    return vlm.paid(cfg) or cfg.get("kind") == "claude-cli" or not local_url(cfg.get("url"))
-
-
-def cli_env_names(osname: str) -> tuple:
-    """The variables a call of the command line keeps on the operating system osname ("nt" is Windows)."""
-    return CLI_ENV + (CLI_ENV_WINDOWS if osname == "nt" else ())
-
-
-def cli_env(environ=None) -> dict:
-    """The environment a call of the command line gets: CLI_ENV's variables that are set, and LC_*, from environ
-    (os.environ)."""
-    environ = os.environ if environ is None else environ
-    keep = cli_env_names(os.name)
-    return {k: v for k, v in environ.items() if k in keep or k.startswith("LC_")}
-
-
-class CliLimit(RuntimeError):
-    """The plan's usage or rate limit, as the Claude Code command line says it: the run asks that reader nothing
-    more."""
-
-
-class CliReader:
-    """One question about one picture per call of the Claude Code command line in print mode (CLI_FLAGS), on the
-    person's own signed-in plan: the picture written alone into a new, empty working folder under base, read there
-    with the Read tool and nothing else, and the folder removed after the call, its environment cli_env's alone (no API
-    key: the plan answers). Census-only: no camera run knows it. calls: what each call's JSON says of it (seconds, the
-    API's seconds, input and output tokens, turns)."""
-
-    def __init__(self, cfg: dict, base: Path, timeout: float):
-        self.name, self.model, self.base, self.timeout = str(cfg["name"]), str(cfg["model"]), Path(base), timeout
-        if not CLI_MODEL.fullmatch(self.model):
-            raise ValueError("a Claude model's name or id is letters, digits and ._:[]- only, a letter or digit first")
-        self.key_model = f"claude-cli:{self.model}"      # its answers keyed apart from any API reader's
-        self.calls, self.lock = [], threading.Lock()
-
-    def answer(self, image: bytes, prompt: str) -> dict:
-        import shutil
-        import subprocess
-        import time
-        self.base.mkdir(parents=True, exist_ok=True)
-        work = Path(tempfile.mkdtemp(prefix="q-", dir=self.base))
-        try:
-            (work / "frame.png").write_bytes(image)
-            exe = os.environ.get("CAMSET_CLAUDE_CLI") or CLI
-            run = [sys.executable, exe] if exe.endswith(".py") else [exe]    # a .py stands in (tests): Windows starts no shebang
-            cmd = [*run, "-p", "--model", self.model, *CLI_FLAGS, prompt]
-            t = time.monotonic()
-            p = subprocess.run(cmd, cwd=work, env=cli_env(), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=self.timeout)
-            took = time.monotonic() - t
-        finally:
-            shutil.rmtree(work, ignore_errors=True)
-        try:
-            d = json.loads(p.stdout or "")
-        except ValueError:
-            d = {}
-        said = str(d.get("result") or "") if isinstance(d, dict) else ""
-        failed = p.returncode != 0 or not isinstance(d, dict) or d.get("is_error") or d.get("subtype") != "success"
-        if CLI_LIMIT.search(p.stderr or "") or (failed and CLI_LIMIT.search(said or p.stdout or "")):
-            raise CliLimit("the command line says a usage or rate limit was reached")
-        if failed:
-            raise RuntimeError(f"the command line gave no answer (exit {p.returncode})")
-        usage = d.get("usage") or {}
-        with self.lock:
-            self.calls.append({"seconds": took, "api seconds": (d.get("duration_api_ms") or 0) / 1000,
-                               "input tokens": sum(usage.get(k) or 0 for k in
-                                                   ("input_tokens", "cache_read_input_tokens",
-                                                    "cache_creation_input_tokens")),
-                               "output tokens": usage.get("output_tokens") or 0, "turns": d.get("num_turns") or 0})
-        return vlm.parse_json(said)
-
-    def summary(self) -> dict:
-        """The calls' numbers: how many, and the mean of each."""
-        n = len(self.calls)
-        if not n:
-            return {"calls": 0}
-        return {"calls": n, **{f"mean {k}": round(sum(c[k] for c in self.calls) / n, 2)
-                               for k in ("seconds", "api seconds", "input tokens", "output tokens", "turns")}}
-
-
-def ask_cli(reader: CliReader, image: bytes, prompt: str, cache, read_only=(), ask: bool = True) -> dict | None:
-    """ask_named_reader's contract for the Claude Code command line: kept answers first (usable only), else asked
-    and kept in cache; without ask, None."""
-    key = vlm.cache_key(image, prompt, reader.key_model)
-    for folder in (cache, *read_only):
-        got = vlm.cached(key, folder)
-        if got is not None:
-            return got
-    if not ask:
-        return None
-    return vlm.keep(key, reader.answer(image, prompt), cache)
+    """A reader whose questions may leave the person's machine and network: a paid one (camkit.vlm.paid), or one at an
+    address local_url does not take for local (an unpaid OpenAI-compatible service at a public address is sent the frames
+    as a paid one is)."""
+    return vlm.paid(cfg) or not local_url(cfg.get("url"))
 
 
 def failure_reason(e: BaseException, timeout: float | None = None) -> str:
@@ -1625,7 +1506,7 @@ def asked_lines(asked: dict) -> list:
 
 def ask_all(cfg: dict, asks: list, minutes: float, cache: Path, read_only: tuple, timeout: float,
             say=print, max_questions: int | None = None, dry: bool = False, workers: int | None = None,
-            fail_run: int = FAIL_RUN, cli: CliReader | None = None) -> tuple:
+            fail_run: int = FAIL_RUN) -> tuple:
     """({(frame, question, transform): the answer, FAILED or NOT_ASKED}, {"asked", "from a cache", "failed", "not
     asked", "stopped after failures", "failures", "seconds"}, {ask: the seconds the reader took to answer it, for each
     one asked now}): each question to the reader cfg describes, about each frame (or the part image_of cuts out), once
@@ -1633,8 +1514,8 @@ def ask_all(cfg: dict, asks: list, minutes: float, cache: Path, read_only: tuple
     already kept (in cache or read_only, and usable) is always taken; once `minutes` have passed (0: at once), once
     max_questions have been asked, or once the reader has failed FAIL_RUN times in a row (its server down, or short of
     memory: the run says so once, with the last failure's reason), nothing more is asked. "failures", where any question
-    failed: {why: how many}, most first (failure_reason's words for an exception, NO_JSON for an answer that is not
-    usable, LIMITED), never what an answer held. dry: nothing is asked at all, and each question not kept is counted
+    failed: {why: how many}, most first (failure_reason's words for an exception, or NO_JSON for an answer that is not
+    usable), never what an answer held. dry: nothing is asked at all, and each question not kept is counted
     "would ask" (the cost of a run, before it)."""
     import time
     from concurrent.futures import ThreadPoolExecutor
@@ -1644,11 +1525,8 @@ def ask_all(cfg: dict, asks: list, minutes: float, cache: Path, read_only: tuple
     lock = threading.Lock()
     state = {"in a row": 0, "down": False, "asking": 0}
     took = {}
-    waited = cli.timeout if cli is not None else timeout
 
     def asked_of(image, prompt, ask):
-        if cli is not None:
-            return ask_cli(cli, image, prompt, cache, read_only, ask)
         return vlm.ask_named_reader(cfg, image, prompt, cache, timeout, read_only, ask=ask)
 
     def kept(image, prompt):
@@ -1669,13 +1547,11 @@ def ask_all(cfg: dict, asks: list, minutes: float, cache: Path, read_only: tuple
                 return a, got if got is not None else NOT_ASKED
             state["asking"] += 1
         t = time.monotonic()
-        limited, why = False, None
+        why = None
         try:
             got = asked_of(image, prompt, True)
-        except CliLimit:
-            got, limited, why = FAILED, True, LIMITED
         except Exception as e:   # noqa: BLE001 - a failure is the reader's, counted apart from the question's
-            got, why = FAILED, failure_reason(e, waited)
+            got, why = FAILED, failure_reason(e, timeout)
         if got is not FAILED and not vlm.usable(got):
             got, why = FAILED, NO_JSON
         with lock:
@@ -1683,10 +1559,6 @@ def ask_all(cfg: dict, asks: list, minutes: float, cache: Path, read_only: tuple
             state["in a row"] = state["in a row"] + 1 if got is FAILED else 0
             if why:
                 reasons[why] += 1
-            if limited and not state["down"]:
-                state["down"] = True
-                tally["stopped at a usage or rate limit"] = 1
-                say(f"  {cfg.get('name')}: a usage or rate limit was reached: asked nothing more")
             if state["in a row"] >= fail_run and not state["down"]:
                 state["down"] = True
                 say(f"  {cfg.get('name')}: failed {fail_run} questions in a row: asked nothing more (the last: {why})")
@@ -1695,10 +1567,10 @@ def ask_all(cfg: dict, asks: list, minutes: float, cache: Path, read_only: tuple
         if done % 200 == 0:
             say(f"  {cfg.get('name')}: {done} of {len(asks)} questions, {time.monotonic() - t0:.0f} s")
         return a, got
-    n = 1 if cli is not None else max(1, min(int(cfg.get("parallel") or 1), workers or int(cfg.get("parallel") or 1)))
+    n = max(1, min(int(cfg.get("parallel") or 1), workers or int(cfg.get("parallel") or 1)))
     with ThreadPoolExecutor(n) as ex:
         answers = dict(ex.map(one, asks))
-    if state["down"] and "stopped at a usage or rate limit" not in tally:
+    if state["down"]:
         tally["stopped after failures"] = 1
     failures = {"failures": dict(reasons.most_common())} if reasons else {}
     return answers, {**tally, **failures, "seconds": round(time.monotonic() - t0)}, took
@@ -1728,9 +1600,7 @@ def measure(places: list, args) -> dict:
     proof frames by each reader named, and judged against the option each proof's file proved (judge): counts only."""
     from camkit.frames import load
     from camkit.live import black
-    claude = [{"name": f"cli:{m}", "kind": "claude-cli", "model": m, "parallel": 1}
-              for m in dict.fromkeys(getattr(args, "claude_cli", None) or [])]
-    listed = (vlm.readers() if _has_readers() else []) if claude else vlm.readers(stop=True)
+    listed = vlm.readers(stop=True)
     if args.reader:
         cfgs = []
         for name in args.reader:
@@ -1738,8 +1608,6 @@ def measure(places: list, args) -> dict:
             if cfg is None:
                 sys.exit(f"--reader {name!r}: private/config.json lists no reader of that name")
             cfgs.append(cfg)
-    elif claude:
-        cfgs = []                        # the Claude readers alone, unless --reader names others beside them
     else:
         names_ = []
         with contextlib.suppress(vlm.NoReader):
@@ -1747,10 +1615,8 @@ def measure(places: list, args) -> dict:
         with contextlib.suppress(vlm.NoReader):         # every reader of the third role, one or several
             names_ += [r["name"] for r in vlm.voters()]
         cfgs = [r for r in listed if r["name"] in dict.fromkeys(names_) and not vlm.paid(r)]
-    cfgs += [c for c in claude if c["name"] not in {str(r["name"]) for r in cfgs}]
     if not cfgs:
-        sys.exit("--questions: no reader to ask (name one with --reader or --claude-cli; a paid one is asked only "
-                 "when named)")
+        sys.exit("--questions: no reader to ask (name one with --reader; a paid one is asked only when named)")
     hosted = [str(c["name"]) for c in cfgs if is_hosted(c)]
     for k, v in DEFAULTS.items():
         if getattr(args, k, None) is None:
@@ -1877,7 +1743,7 @@ def measure(places: list, args) -> dict:
     def table():
         return {k: collections.defaultdict(lambda: collections.defaultdict(collections.Counter)) for k in kinds}
     scores, fixed, both, flags = table(), table(), table(), table()
-    asked, timing, verdicts, cli_calls = {}, {k: collections.defaultdict(dict) for k in kinds}, {}, {}
+    asked, timing, verdicts = {}, {k: collections.defaultdict(dict) for k in kinds}, {}
     grey_scores = {k: collections.defaultdict(lambda: collections.defaultdict(
         lambda: collections.defaultdict(collections.Counter))) for k in grey_plan}
     entry_scores = {v: {k: collections.defaultdict(collections.Counter) for k in entry_plan} for v in entry_variants}
@@ -1885,14 +1751,11 @@ def measure(places: list, args) -> dict:
         name = str(cfg["name"])
         if vlm.paid(cfg) and not args.dry_run:
             print(f"{name!r} is a paid reader: each question to it costs money", file=sys.stderr, flush=True)
-        cli = CliReader(cfg, cache / "_cli_work", max(args.timeout, 120)) if cfg.get("kind") == "claude-cli" else None
         answers, asked[name], took = ask_all(cfg, asks, args.minutes, cache, tuple(read_only), args.timeout,
                                              say=lambda s: print(s, file=sys.stderr, flush=True),
                                              max_questions=args.max_questions, dry=args.dry_run,
                                              workers=getattr(args, "parallel", None),
-                                             fail_run=getattr(args, "fail_run", FAIL_RUN), cli=cli)
-        if cli is not None:
-            cli_calls[name] = cli.summary()
+                                             fail_run=getattr(args, "fail_run", FAIL_RUN))
         verdicts[name] = {}
         for kind in kinds:
             spent = collections.defaultdict(list)
@@ -1973,8 +1836,6 @@ def measure(places: list, args) -> dict:
                   "scores": {k: {r: dict(c) for r, c in by.items()} for k, by in entry_scores[v].items()}}
     if hosted:
         out["left out for hosted readers"] = dict(left_out)
-    if cli_calls:
-        out["cli calls"] = cli_calls
     if args.dry_run:
         out["dry run"] = True
     if fixes:
@@ -1987,15 +1848,6 @@ def _empty(value) -> bool:
     """An answer's reading that holds nothing: none, an empty text, a pair of empty texts."""
     return value is None or (isinstance(value, str) and not value.strip()) or \
         (isinstance(value, tuple) and not any(str(v or "").strip() for v in value))
-
-
-def _has_readers() -> bool:
-    """private/config.json lists a reader (a Claude reader named on the command line needs none listed there)."""
-    try:
-        vlm.readers()
-    except (vlm.NoReader, SystemExit):
-        return False
-    return True
 
 
 def pairs(verdicts: dict) -> dict:
@@ -2234,8 +2086,6 @@ def show_questions(out: dict) -> None:
     if "left out for hosted readers" in out:
         print("left out, never sent to a hosted reader: " + (", ".join(
             f"{k} {v}" for k, v in out["left out for hosted readers"].items()) or "none"))
-    for r, c in out.get("cli calls", {}).items():
-        print(f"{r}: " + ", ".join(f"{k} {v}" for k, v in c.items()))
     if out.get("dry run"):
         print("dry run: nothing was asked ('would ask' is what a run would ask each reader; 'from a cache' is free)")
     print("\n".join(asked_lines(out["asked"])))
@@ -2403,12 +2253,8 @@ def main(argv=None) -> int:
     q.add_argument("--frames", default=None, help="a JSON list of frame paths from the run root (\"<run>/shots/<frame>"
                                                   ".png\"), kept where --truth is: the sample is those frames' items, "
                                                   "all of them, and no other (--per-kind and --held-out unused)")
-    q.add_argument("--claude-cli", action="append", default=[], metavar="MODEL",
-                   help="a Claude model asked through the Claude Code command line on the person's signed-in plan, "
-                        "no API key from the environment passed on (sonnet, haiku, opus or a full id; repeatable; one "
-                        "call at a time; hosted: frames that may name the network are left out)")
     q.add_argument("--parallel", type=int, default=4, help="questions asked at once of a reader whose config allows "
-                                                           "it (default 4, at most 8; a Claude CLI reader: 1)")
+                                                           "it (default 4, at most 8)")
     q.add_argument("--fail-run", type=int, default=FAIL_RUN, help=f"failures in a row after which a reader is asked "
                                                                   f"nothing more (default {FAIL_RUN})")
     q.add_argument("--dry-run", action="store_true", help="ask nothing: count, per reader, the questions it would be "
@@ -2422,17 +2268,13 @@ def main(argv=None) -> int:
     if args.ask and args.questions:
         ap.error("--ask and --questions are two modes: give one")
     if not args.questions and (args.reader or args.kinds or args.held_out or args.truth or args.frames
-                               or args.claude_cli or args.dry_run or args.max_questions is not None):
-        ap.error("--reader, --kinds, --held-out, --truth, --frames, --claude-cli, --dry-run and --max-questions go "
+                               or args.dry_run or args.max_questions is not None):
+        ap.error("--reader, --kinds, --held-out, --truth, --frames, --dry-run and --max-questions go "
                  "with --questions")
     if args.frames and (args.held_out or args.per_kind is not None):
         ap.error("--frames takes every listed frame: --held-out and --per-kind do not go with it")
     if not 1 <= args.parallel <= 8:
         ap.error("--parallel: from 1 to 8")
-    for m in args.claude_cli:
-        if not CLI_MODEL.fullmatch(m):
-            ap.error(f"--claude-cli {m!r}: a model's name or id (sonnet, haiku, opus or a full id), letters, digits "
-                     "and ._:[]- only, a letter or digit first")
     given = [f"--{k.replace('_', '-')}" for k in DEFAULTS if getattr(args, k) is not None]
     if given and not args.questions:
         print(f"reader census: {', '.join(given)} go with --questions, and are left unused here", file=sys.stderr)

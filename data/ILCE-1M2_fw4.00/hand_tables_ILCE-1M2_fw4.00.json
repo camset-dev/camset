@@ -1323,6 +1323,15 @@
     },
     "global:0x05af[10]": {
       "name": "Black Gamma Level"
+    },
+    "global:0x04d4": {
+      "name": "Spot Metering Size"
+    },
+    "global:0x0e0a": {
+      "name": "Spot Metering Size (stills)"
+    },
+    "global:0x0e0c": {
+      "name": "Spot Metering Size (movie)"
     }
   },
   "GREY_RULES": {
@@ -2841,6 +2850,28 @@
           ]
         }
       ]
+    },
+    "global:0x0052": {
+      "inactive_when": {
+        "record": 1147,
+        "name": "Monitor Brightness Type",
+        "values": [
+          2
+        ],
+        "unlock": 1,
+        "unlock_label": "Manual"
+      }
+    },
+    "global:0x0c89": {
+      "inactive_when": {
+        "record": 1148,
+        "name": "Brightness Setup",
+        "values": [
+          0
+        ],
+        "unlock": 1,
+        "unlock_label": "Manual"
+      }
     }
   },
   "NEW_RECORDS": {
@@ -19021,6 +19052,11 @@
       "global:0x0c01[2]",
       35,
       "ISO 102400"
+    ],
+    [
+      "global:0x14ce",
+      1,
+      "RAW Lossless Comp"
     ]
   ],
   "EXTRA_VALUES": [
@@ -22158,6 +22194,10 @@
     "set:0x0c87": [
       "set:0x0f05",
       "set:0x0f07"
+    ],
+    "global:0x04d4": [
+      "global:0x0e0a",
+      "global:0x0e0c"
     ]
   },
   "COPY_MODES": [
@@ -22614,29 +22654,29 @@
       "Greyed without a lens with a function ring attached: it can be proved with one mounted."
     ],
     "global:0x109f": [
-      "equipment",
+      "skipped",
       null,
-      "Requires an external flash attached to register flash shooting values: it can be proved with one mounted."
+      "The inner Reg. Flash Shooting Set sub-screens were not walked during the initial pass on this body; they can be proved on the camera without an external flash via kit/provers/flashreg_run.py."
     ],
     "global:0x10b9": [
-      "equipment",
+      "skipped",
       null,
-      "Requires an external flash attached to register flash shooting values: it can be proved with one mounted."
+      "The inner Reg. Flash Shooting Set sub-screens were not walked during the initial pass on this body; they can be proved on the camera without an external flash via kit/provers/flashreg_run.py."
     ],
     "global:0x10bb": [
-      "equipment",
+      "skipped",
       null,
-      "Requires an external flash attached to register flash shooting values: it can be proved with one mounted."
+      "The inner Reg. Flash Shooting Set sub-screens were not walked during the initial pass on this body; they can be proved on the camera without an external flash via kit/provers/flashreg_run.py."
     ],
     "global:0x10bd": [
-      "equipment",
+      "skipped",
       null,
-      "Requires an external flash attached to register flash shooting values: it can be proved with one mounted."
+      "The inner Reg. Flash Shooting Set sub-screens were not walked during the initial pass on this body; they can be proved on the camera without an external flash via kit/provers/flashreg_run.py."
     ],
     "global:0x10bf": [
-      "equipment",
+      "skipped",
       null,
-      "Requires an external flash attached to register flash shooting values: it can be proved with one mounted."
+      "The inner Reg. Flash Shooting Set sub-screens were not walked during the initial pass on this body; they can be proved on the camera without an external flash via kit/provers/flashreg_run.py."
     ],
     "global:0x190f": [
       "network",
@@ -23387,34 +23427,34 @@
       "row": "Setup > Accessibility > Enlarge Screen"
     },
     "global:0x12c4": {
-      "row": "Playback > Edit > Copy"
+      "row": "Playback > Edit > Copy > Target Group"
     },
     "global:0x12c5": {
-      "row": "Playback > Edit > Copy"
+      "row": "Playback > Edit > Copy > Still Images/Movies"
     },
     "global:0x12c6": {
-      "row": "Playback > Edit > Copy"
+      "row": "Playback > Edit > Copy > Target Movie (S)"
     },
     "global:0x12c7": {
-      "row": "Playback > Edit > Copy"
+      "row": "Playback > Edit > Copy > Target Img (Protect)"
     },
     "global:0x1299": {
-      "row": "Playback > Edit > Copy"
+      "row": "Playback > Edit > Copy > Target Img (Rating)"
     },
     "global:0x129a": {
-      "row": "Playback > Edit > Copy"
+      "row": "Playback > Edit > Copy > Target Img (Rating)"
     },
     "global:0x129b": {
-      "row": "Playback > Edit > Copy"
+      "row": "Playback > Edit > Copy > Target Img (Rating)"
     },
     "global:0x129c": {
-      "row": "Playback > Edit > Copy"
+      "row": "Playback > Edit > Copy > Target Img (Rating)"
     },
     "global:0x129d": {
-      "row": "Playback > Edit > Copy"
+      "row": "Playback > Edit > Copy > Target Img (Rating)"
     },
     "global:0x129e": {
-      "row": "Playback > Edit > Copy"
+      "row": "Playback > Edit > Copy > Target Img (Rating)"
     },
     "global:0x03d4": {
       "row": "Network > Cnct./Remote Sht. > Select on Cam & Send"

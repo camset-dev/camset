@@ -561,6 +561,7 @@ impl App {
             return;
         }
         let master_on = block.toggle_is_on(self, ctx.active_rows).unwrap_or(true);
+        let menu_shown_now = self.menu_shown();
         let (tab, gname, active_rows, current, moved, editable, foreign) = (ctx.tab, ctx.gname, ctx.active_rows, ctx.current, ctx.moved, ctx.editable, ctx.foreign);
         let indent = INDENT * (depth + 1) as f32;
         let fold_id = menu_rows::fold_id(path, at);
@@ -582,16 +583,20 @@ impl App {
                             let edited = row.iter().any(|l| self.changed(l));
                             let sel = current == Some(ri);
                             let short = s.row.last().map(String::as_str).unwrap_or(s.name.as_str());
-                            let is_master = fkind == IntervalFieldKind::Toggle;
-                            let dimmed = foreign || (!is_master && !master_on);
+                            let grey = self.grey(s, self.target, menu_shown_now.as_deref());
+                            let row_dim = foreign || grey.dim;
                             let can_edit = editable && !foreign && self.shape_ok(s) && self.locked_why(s, self.target).is_none();
 
                             let base_lbl = if edited { format!("{EDIT_MARK} {short}") } else { short.to_string() };
                             let mut rt = RichText::new(base_lbl).small();
                             if edited {
                                 rt = rt.color(tone::edit(&v)).strong();
-                            } else if dimmed {
-                                rt = rt.color(tone::weak(&v));
+                            } else if row_dim {
+                                if sel {
+                                    rt = rt.color(tone::chosen_text(&v));
+                                } else {
+                                    rt = rt.color(tone::weak(&v));
+                                }
                             }
                             let lr = ui.horizontal(|ui| {
                                 ui.set_min_height(row_h);
@@ -667,7 +672,7 @@ impl App {
                                     ui.label(RichText::new(Self::describe(s, cur)).small().color(tone::weak(&v)));
                                 }
                             } else {
-                                self.draw_panel_choice_cell(ui, ("iv_c", ri, 0), ri, dimmed, ctx);
+                                self.draw_panel_choice_cell(ui, ("iv_c", ri, 0), ri, foreign, ctx);
                             }
                             ui.end_row();
                         }
@@ -876,12 +881,26 @@ impl App {
                                     ui.label(RichText::new("Shutter Speed Range").small().strong());
                                 }
                                 if let Some(min_ri) = block.ss_min {
-                                    ui.label(RichText::new("Min:").small().color(tone::weak(&v)));
-                                    self.draw_panel_choice_cell(ui, ("rf_ss_min", min_ri, 0), min_ri, foreign || ss_off, ctx);
+                                    let min_s = &active_rows[min_ri][0];
+                                    if ui.selectable_label(current == Some(min_ri), RichText::new("Min:").small().color(tone::weak(&v)))
+                                        .on_hover_text(&min_s.name)
+                                        .clicked()
+                                    {
+                                        *ctx.pick_item = Some((min_s.name.clone(), min_s.key.clone()));
+                                        self.focus = Focus::Items;
+                                    }
+                                    self.draw_panel_choice_cell_styled(ui, ("rf_ss_min", min_ri, 0), min_ri, foreign, foreign || ss_off, ctx);
                                 }
                                 if let Some(max_ri) = block.ss_max {
-                                    ui.label(RichText::new("Max:").small().color(tone::weak(&v)));
-                                    self.draw_panel_choice_cell(ui, ("rf_ss_max", max_ri, 1), max_ri, foreign || ss_off, ctx);
+                                    let max_s = &active_rows[max_ri][0];
+                                    if ui.selectable_label(current == Some(max_ri), RichText::new("Max:").small().color(tone::weak(&v)))
+                                        .on_hover_text(&max_s.name)
+                                        .clicked()
+                                    {
+                                        *ctx.pick_item = Some((max_s.name.clone(), max_s.key.clone()));
+                                        self.focus = Focus::Items;
+                                    }
+                                    self.draw_panel_choice_cell_styled(ui, ("rf_ss_max", max_ri, 1), max_ri, foreign, foreign || ss_off, ctx);
                                 }
                             });
                         }
@@ -898,15 +917,56 @@ impl App {
                                     ui.label(RichText::new("ISO").small().strong());
                                 }
                                 if let Some(f_ri) = block.flash_iso {
-                                    self.draw_panel_choice_cell(ui, ("rf_iso", f_ri, 0), f_ri, foreign || iso_off, ctx);
+                                    let fs = &active_rows[f_ri][0];
+                                    if ui.selectable_label(current == Some(f_ri), RichText::new("Value:").small().color(tone::weak(&v)))
+                                        .on_hover_text(&fs.name)
+                                        .clicked()
+                                    {
+                                        *ctx.pick_item = Some((fs.name.clone(), fs.key.clone()));
+                                        self.focus = Focus::Items;
+                                    }
+                                    self.draw_panel_choice_cell_styled(ui, ("rf_iso", f_ri, 0), f_ri, foreign, foreign || iso_off, ctx);
                                 }
                                 if let Some(min_ri) = block.iso_min {
-                                    ui.label(RichText::new("AUTO Min:").small().color(tone::weak(&v)));
-                                    self.draw_panel_choice_cell(ui, ("rf_iso_min", min_ri, 1), min_ri, foreign || iso_off || !iso_is_auto, ctx);
+                                    let min_s = &active_rows[min_ri][0];
+                                    if ui.selectable_label(current == Some(min_ri), RichText::new("AUTO Min:").small().color(tone::weak(&v)))
+                                        .on_hover_text(&min_s.name)
+                                        .clicked()
+                                    {
+                                        *ctx.pick_item = Some((min_s.name.clone(), min_s.key.clone()));
+                                        self.focus = Focus::Items;
+                                    }
+                                    self.draw_panel_choice_cell_styled(ui, ("rf_iso_min", min_ri, 1), min_ri, foreign || !iso_is_auto, foreign || iso_off || !iso_is_auto, ctx);
                                 }
                                 if let Some(max_ri) = block.iso_max {
-                                    ui.label(RichText::new("Max:").small().color(tone::weak(&v)));
-                                    self.draw_panel_choice_cell(ui, ("rf_iso_max", max_ri, 2), max_ri, foreign || iso_off || !iso_is_auto, ctx);
+                                    let max_s = &active_rows[max_ri][0];
+                                    if ui.selectable_label(current == Some(max_ri), RichText::new("Max:").small().color(tone::weak(&v)))
+                                        .on_hover_text(&max_s.name)
+                                        .clicked()
+                                    {
+                                        *ctx.pick_item = Some((max_s.name.clone(), max_s.key.clone()));
+                                        self.focus = Focus::Items;
+                                    }
+                                    self.draw_panel_choice_cell_styled(ui, ("rf_iso_max", max_ri, 2), max_ri, foreign || !iso_is_auto, foreign || iso_off || !iso_is_auto, ctx);
+                                }
+                            });
+                        }
+                        if ctx.editable
+                            && !foreign
+                            && [block.ss_min, block.ss_max, block.flash_iso, block.iso_min, block.iso_max]
+                                .into_iter()
+                                .flatten()
+                                .any(|ri| self.is_unproved_unlockable(&active_rows[ri][0], self.target))
+                        {
+                            ui.add_space(4.0);
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                ui.label(RichText::new("Shutter Speed Range & ISO values haven't been camera-proved on this body yet (view-only by default).").small().color(tone::note(&v)));
+                                if ui.small_button("Unlock unproved edits")
+                                    .on_hover_text("Allow editing unproved settings in this file (Save and Write to camera still flag unchecked values)")
+                                    .clicked()
+                                {
+                                    self.unlock_unproved_req.set(true);
                                 }
                             });
                         }
@@ -966,6 +1026,108 @@ impl App {
     }
 }
 
+pub(crate) struct BrightnessBlock {
+    pub(crate) setup_idx: usize,
+    pub(crate) manual_idx: usize,
+}
+
+impl BrightnessBlock {
+    fn is_manual(&self, app: &App, active_rows: &[Vec<Setting>]) -> bool {
+        let s = &active_rows[self.setup_idx][0];
+        let v = app.doc.as_ref().and_then(|d| d.value(app.target, s.slot()));
+        App::describe(s, v).trim().eq_ignore_ascii_case("manual")
+    }
+
+    pub(crate) fn visible_rows(&self, app: &App, active_rows: &[Vec<Setting>]) -> Vec<usize> {
+        let manual_edited = active_rows[self.manual_idx].iter().any(|l| app.changed(l));
+        if self.is_manual(app, active_rows) || manual_edited {
+            vec![self.setup_idx, self.manual_idx]
+        } else {
+            vec![self.setup_idx]
+        }
+    }
+}
+
+pub(crate) fn brightness_block(
+    lines: &[Line],
+    rows: &[Vec<Setting>],
+    start_li: usize,
+) -> Option<(usize, BrightnessBlock)> {
+    let Line::Heading { label, depth: 0, .. } = lines.get(start_li)? else {
+        return None;
+    };
+    if label != "Monitor Brightness" && label != "Viewfinder Bright." {
+        return None;
+    }
+    let end_li = heading_span(lines, start_li)?;
+    let mut setup_idx = None;
+    let mut manual_idx = None;
+    for l in &lines[start_li + 1..end_li] {
+        let Line::Row { index, .. } = l else { return None };
+        let s = &rows[*index][0];
+        let last = s.row.last().map(String::as_str).unwrap_or("");
+        if last == "Brightness Setup" || (s.values.len() == 2 && s.values.iter().any(|(_, l)| l.eq_ignore_ascii_case("Manual"))) {
+            setup_idx = Some(*index);
+        } else if last == "Manual Brightness" || s.values.iter().any(|(_, l)| l == "±0" || l == "+2") {
+            manual_idx = Some(*index);
+        }
+    }
+    Some((end_li, BrightnessBlock { setup_idx: setup_idx?, manual_idx: manual_idx? }))
+}
+
+impl App {
+    pub(crate) fn menu_brightness_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        heading: HeadingSpec<'_>,
+        block: &BrightnessBlock,
+        ctx: &mut MenuPanelCtx<'_>,
+    ) {
+        let HeadingSpec { depth, path, at, .. } = heading;
+        let is_man = block.is_manual(self, ctx.active_rows);
+        let setup_s = &ctx.active_rows[block.setup_idx][0];
+        let man_s = &ctx.active_rows[block.manual_idx][0];
+        let setup_val = self.doc.as_ref().and_then(|d| d.value(self.target, setup_s.slot()));
+        let man_val = self.doc.as_ref().and_then(|d| d.value(self.target, man_s.slot()));
+        let setup_lbl = Self::describe(setup_s, setup_val);
+        let summary = if is_man {
+            format!("Manual · {}", Self::describe(man_s, man_val))
+        } else {
+            setup_lbl
+        };
+        if !self.menu_collapsible_heading_with_summary_ui(ui, heading, Some((&summary, is_man)), ctx) {
+            return;
+        }
+        let fold_id = menu_rows::fold_id(path, at);
+        let indent = INDENT * (depth + 1) as f32;
+        let vis = block.visible_rows(self, ctx.active_rows);
+        egui::Frame::new()
+            .outer_margin(egui::Margin { left: indent.round().clamp(0.0, 127.0) as i8, right: 0, top: 2, bottom: 4 })
+            .show(ui, |ui| {
+                egui::Grid::new(("menu_bright_grid", ctx.tab, ctx.gname, &fold_id, self.target))
+                    .num_columns(2)
+                    .spacing([14.0, 4.0])
+                    .show(ui, |ui| {
+                        for ri in vis {
+                            let s = &ctx.active_rows[ri][0];
+                            let is_setup = ri == block.setup_idx;
+                            let lbl = if is_setup { "Brightness Setup" } else { "Manual Brightness" };
+                            let edited = ctx.active_rows[ri].iter().any(|l| self.changed(l));
+                            let mut rt = RichText::new(if edited { format!("{EDIT_MARK} {lbl}") } else { lbl.to_string() }).small();
+                            if edited {
+                                rt = rt.color(tone::edit(ui.visuals())).strong();
+                            }
+                            if ui.selectable_label(ctx.current == Some(ri), rt).clicked() {
+                                *ctx.pick_item = Some((s.name.clone(), s.key.clone()));
+                                self.focus = Focus::Items;
+                            }
+                            self.draw_panel_choice_cell(ui, ("bright_cell", ri, usize::from(is_setup)), ri, ctx.foreign, ctx);
+                            ui.end_row();
+                        }
+                    });
+            });
+    }
+}
 
 mod overlays;
 pub(crate) use overlays::*;

@@ -350,26 +350,28 @@ impl App {
                     .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                     .selected_text(label)
                     .show_ui(ui, |ui| {
-                        ui.set_min_width(300.0);
-                        named(ui.add(egui::TextEdit::singleline(&mut filter).hint_text("Type to filter the items")), "Filter the items");
-                        if let Some(why) = &excluded { ui.label(RichText::new(why).small().color(weak)); }
-                        let q = filter.trim().to_lowercase();
-                        let mut shown = 0;
-                        for x in items.iter().filter(|x| q.is_empty() || x.name.to_lowercase().contains(&q) || x.tab.as_ref().is_some_and(|t| t.to_lowercase().contains(&q))) {
-                            shown += 1;
-                            let there = where_in(x.code);
-                            let text = match (&x.tab, there) {
-                                (_, Some((a, b))) => format!("{}   (in {name} {}, item {})", x.name, a + 1, b + 1),
-                                (Some(t), None) => format!("{}   ({t})", x.name),
-                                (None, None) => x.name.clone(),
-                            };
-                            let r = ui.add_enabled(there.is_none(), egui::Button::new(text).frame(false));
-                            if r.clicked() {
-                                chosen = Some(x.code);
-                                ui.memory_mut(|m| m.close_popup());
+                        full_width_combo_menu(ui, |ui| {
+                            ui.set_min_width(300.0);
+                            named(ui.add(egui::TextEdit::singleline(&mut filter).hint_text("Type to filter the items")), "Filter the items");
+                            if let Some(why) = &excluded { ui.label(RichText::new(why).small().color(weak)); }
+                            let q = filter.trim().to_lowercase();
+                            let mut shown = 0;
+                            for x in items.iter().filter(|x| q.is_empty() || x.name.to_lowercase().contains(&q) || x.tab.as_ref().is_some_and(|t| t.to_lowercase().contains(&q))) {
+                                shown += 1;
+                                let there = where_in(x.code);
+                                let text = match (&x.tab, there) {
+                                    (_, Some((a, b))) => format!("{}   (in {name} {}, item {})", x.name, a + 1, b + 1),
+                                    (Some(t), None) => format!("{}   ({t})", x.name),
+                                    (None, None) => x.name.clone(),
+                                };
+                                let r = ui.add_enabled(there.is_none(), egui::Button::new(text).frame(false));
+                                if r.clicked() {
+                                    chosen = Some(x.code);
+                                    ui.memory_mut(|m| m.close_popup());
+                                }
                             }
-                        }
-                        if shown == 0 { ui.label(RichText::new("No item matches.").color(weak)); }
+                            if shown == 0 { ui.label(RichText::new("No item matches.").color(weak)); }
+                        });
                     });
                 let hover = match held {
                     Some(h) => format!("Put another item in place of {h}: any item {name} can hold, not only the settings shown in the menus"),

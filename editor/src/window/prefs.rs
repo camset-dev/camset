@@ -60,8 +60,8 @@ impl MenuOpenMode {
 /// Camera In-Camera Guide text from local `private/help/` always stays visible above it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum AiHelpMode {
-    #[default]
     Brief,
+    #[default]
     Detailed,
     Off,
 }
@@ -69,9 +69,9 @@ pub(crate) enum AiHelpMode {
 impl AiHelpMode {
     pub(crate) fn from_slug(s: &str) -> Self {
         match s.trim() {
-            "detailed" => Self::Detailed,
+            "brief" => Self::Brief,
             "off" => Self::Off,
-            _ => Self::Brief,
+            _ => Self::Detailed,
         }
     }
 
@@ -282,10 +282,13 @@ pub(crate) struct Prefs {
     pub(crate) web_tls_cert: Option<String>,
     #[serde(default)]
     pub(crate) web_tls_key: Option<String>,
+    /// Saved `[x, y, width, height]` of resizable floating sub-windows (`"settings"`, `"connect"`, `"backups"`, `"history"`, `"messages"`, `"changes"`, `"sdk_setup"`, `"samples"`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) sub_windows: BTreeMap<String, [f32; 4]>,
     /// Saved custom Compare column presets (preserved across Reset display & layout defaults).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) compare_presets: Vec<SavedComparePreset>,
-    /// Sticky AI Photographer guide mode (`""`/`"brief"`, `"detailed"`, or `"off"`).
+    /// Sticky AI Photographer guide mode (`""`/`"detailed"`, `"brief"`, or `"off"`).
     /// Local camera help from `private/help/` always renders first regardless of this setting.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) ai_help_mode: String,
@@ -323,6 +326,7 @@ impl Default for Prefs {
             window: None,
             window_pos: None,
             detail_width: None,
+            sub_windows: BTreeMap::new(),
             compare_mode: false,
             target: 0,
             view: None,
@@ -476,7 +480,7 @@ impl Prefs {
         MenuOpenMode::from_slug(&self.expert_menu_open)
     }
 
-    /// Sticky AI Photographer guide mode, defaulting to `AiHelpMode::Brief` for unknown or empty values.
+    /// Sticky AI Photographer guide mode, defaulting to `AiHelpMode::Detailed` for unknown or empty values.
     pub(crate) fn clean_ai_help_mode(&self) -> AiHelpMode {
         AiHelpMode::from_slug(&self.ai_help_mode)
     }
@@ -1243,9 +1247,10 @@ pub(crate) mod prefs_tests {
             expert_skip_pre_write_read: true,
             expert_skip_post_write_verify: true,
             write_safety_seen: true,
+            sub_windows: [("settings".into(), [100.0, 90.0, 960.0, 720.0])].into_iter().collect(),
             expert_menu_open: "expanded".into(),
             expert_camera_menu_open: [("ser:TEST0001".into(), "collapsed".into())].into_iter().collect(),
-            ai_help_mode: "detailed".into(),
+            ai_help_mode: "brief".into(),
             reopen_last: true,
             backup_on_save: false,
             last_a: Some("/tmp/A.DAT".into()),
@@ -1305,6 +1310,7 @@ pub(crate) mod prefs_tests {
         assert_eq!((p.window, p.window_pos, p.detail_width), (None, None, None));
         assert!(!p.expert && p.expert_mode_copies && p.expert_all_memories && p.expert_hidden_settings && p.expert_record_pages && p.expert_tech_details && p.expert_unlock_edits && !p.expert_quiet_link && !p.expert_skip_pre_write_read && !p.expert_skip_post_write_verify);
         assert!(p.expert_menu_open.is_empty() && p.expert_camera_menu_open.is_empty() && p.folded_known.is_empty());
+        assert_eq!(p.clean_ai_help_mode(), AiHelpMode::Detailed);
 
         // Preserved non-display preferences
         assert!(p.reopen_last && !p.backup_on_save);
@@ -1352,6 +1358,7 @@ pub(crate) mod prefs_tests {
             detail_width: Some(460.0),
             window: Some([1400.0, 900.0]),
             write_safety_seen: true,
+            sub_windows: [("settings".into(), [100.0, 90.0, 960.0, 720.0])].into_iter().collect(),
             ..Default::default()
         };
         p.reset_all();

@@ -305,6 +305,15 @@ impl App {
             && !(s.copy_of.is_some() && self.main_of(s).is_none())
     }
 
+    /// Whether `s` in `section` is locked solely because it is unproved (not an unnamed copy or draft-unlockable)
+    /// and can be edited via the 1-click `Unlock unproved edits` toggle.
+    pub(crate) fn is_unproved_unlockable(&self, s: &Setting, section: usize) -> bool {
+        !self.expert_unlock_edits()
+            && !self.is_draft_unlockable(s, section)
+            && !(s.copy_of.is_some() && self.main_of(s).is_none())
+            && self.locked_why(s, section).is_some()
+    }
+
     /// Why file A cannot be edited (`editable` false), in plain words, the cause and then what the person can do: what
     /// the window and the page say wherever editing is off, and what refuses an edit. A file whose header checksum fails
     /// is never edited and never offered "Edit anyway…"; a firmware not checked is, where `offers_edit_anyway` says so.

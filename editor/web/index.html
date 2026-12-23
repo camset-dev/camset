@@ -663,13 +663,24 @@ body.density-2 .egrid td { padding-top: 5px; padding-bottom: 5px; }
 .check input[type=radio]:checked::after { left: 3px; top: 3px; width: 6px; height: 6px; border: 0; border-radius: 50%; background: var(--w-fg); transform: none; }
 /* the editor's windows on the page: a title bar with its ✖ */
 .window > .title.wtitle { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-/* Settings and Connect to the camera, as wide as the window's, and their cards */
+/* Settings (wide) and Connect to the camera (compact picker), and their cards */
 .window.wide { width: min(860px, 100%); }
+.window.connect-win { width: min(560px, 100%); }
+.conn-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.conn-head .ct { color: var(--strong); margin-bottom: 0; }
+.conn-known-list { display: flex; flex-direction: column; gap: 6px; }
+.conn-known-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border: 1px solid var(--sep); border-radius: 5px; }
+.conn-known-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.conn-known-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.conn-tips { margin: 4px 2px 2px; }
+.conn-tips > summary { cursor: pointer; color: var(--weak); }
+.conn-tips ul { margin: 4px 0 2px; padding-left: 18px; color: var(--weak); }
 .set-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
 .set-tabs button { padding: 5px 8px; color: var(--strong); }
 /* one scroll per window: the window's own */
 .set-card { border: 1px solid var(--sep); border-radius: 6px; padding: 12px; margin-bottom: 8px; }
 .set-card > .ct, details.set-card > summary { color: var(--strong); margin-bottom: 6px; }
+details.set-card:not([open]) > summary { margin-bottom: 0; }
 .set-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 4px 0; }
 .set-indent { margin-left: 18px; }
 .set-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
@@ -883,7 +894,7 @@ input.tcub-num { width: 4.2rem; text-align: center; }
 input.tcub-hex { width: 3.1rem; text-align: center; font-family: "egui Hack", ui-monospace, Menlo, Consolas, monospace; text-transform: uppercase; }
 .tcub-ro-byte { font-family: "egui Hack", ui-monospace, Menlo, Consolas, monospace; padding: 2px 6px; border: 1px solid var(--sep); border-radius: 3px; background: var(--panel); color: var(--weak); }
 .iv-span-pill, .fileprev-pill { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; align-self: flex-start; padding: 3px 9px; background: var(--boxed); border: 1px solid var(--sep); border-radius: 4px; font-size: 0.857rem; color: var(--strong); }
-.iv-span-pill.dim, .iv-row th.dim, .iv-mmss.dim { opacity: 0.6; }
+.iv-span-pill.dim, .iv-row th.dim, .iv-row.dim td, .iv-mmss.dim { opacity: 0.6; }
 table.iv-tbl th, table.iv-tbl td { padding: 3px 12px 3px 2px; vertical-align: middle; text-align: left; }
 table.iv-tbl th.changed { color: var(--edit); font-weight: 600; }
 .iv-mmss { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
@@ -988,6 +999,7 @@ button.brk-cell { min-width: 24px; padding: 1px 6px; justify-content: center; }
       </span>
       <button id="b-clear" class="small" title="Clear the search" aria-label="Clear the search" hidden>✖&#xFE0E;</button>
       <label class="check"><input id="only" type="checkbox"> Only edited</label>
+      <label class="check" title="Show off-menu and internal camera records hidden from the normal camera menu"><input id="show-hidden" type="checkbox"> Show hidden</label>
       <div class="right" id="file"></div>
     </div>
     <div class="bar edit-file-bar" id="edit-file-bar" hidden></div>
@@ -1016,6 +1028,7 @@ button.brk-cell { min-width: 24px; padding: 1px 6px; justify-content: center; }
           <button id="cmp-f-same" type="button" data-filter="same" aria-pressed="false" title="Show only settings that match across columns">Same</button>
         </span>
         <label class="check"><input id="cmp-raw" type="checkbox"> Show raw values</label>
+        <label class="check" title="Show off-menu and internal camera records hidden from the normal camera menu"><input id="cmp-hidden" type="checkbox"> Show hidden</label>
         <label class="check" title="Every record in file order, mapped or not, so unmapped records can be compared next to their neighbours"><input id="cmp-records" type="checkbox"> Record map</label>
       </div>
       <div class="bar" id="cmp-letters" hidden></div>
@@ -1041,7 +1054,7 @@ button.brk-cell { min-width: 24px; padding: 1px 6px; justify-content: center; }
   <section id="unlock" class="window" hidden></section>
   <section id="report" class="window" hidden></section>
   <section id="settings" class="window wide" hidden></section>
-  <section id="connect" class="window wide" hidden></section>
+  <section id="connect" class="window connect-win" hidden></section>
   <section id="backups" class="window" hidden></section>
   <section id="samples" class="window" hidden></section>
   <section id="history" class="window" hidden></section>

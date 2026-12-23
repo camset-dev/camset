@@ -904,6 +904,18 @@ def tree_menu(doc, recs, here: Path, tree: dict, shared_modes: dict | None = Non
                 placed[r["k"]] = page_place(r, pages)
         elif hit:
             hit["recs"].append(r["k"])
+            if s is not None and hit["id"] in m.where:
+                g_node = m.where[hit["id"]][0]
+                for extra in s.get("also_rows") or ():
+                    erow = extra.get("row") or ()
+                    if not erow:
+                        continue
+                    top_node = next((k for k in g_node.get("rows") or () if norm(k["l"]) == norm(erow[0])), None)
+                    if top_node is None:
+                        continue
+                    ehit = _follow_placed_row(m, top_node, erow)
+                    if ehit and ehit is not hit and r["k"] not in ehit["recs"]:
+                        ehit["recs"].append(r["k"])
         elif g:
             g["extra"].append(r["k"])
         else:

@@ -151,21 +151,58 @@ function groupRows(g, where) {
         const param = r.name.slice(0, -": registered".length);
         if (!paramNames.includes(param)) paramNames.push(param);
         used.add(m.key);
-        byHoldParam.set(`${curHold}\u0000${param}`, { reg: r, val: null });
+        byHoldParam.set(`${curHold}\u0000${param}`, { reg: r, regSlot: null, val: null });
+      }
+    }
+    if (holdOrder.length >= 2) {
+      for (const m of lines.slice(startIdx + 1, endIdx)) {
+        if (!("key" in m) || used.has(m.key)) continue;
+        const r = byKey.get(m.key);
+        if (!r || r.kind !== "slots" || !Array.isArray(r.slots)) continue;
+        const mArr = /^Recall [Cc]ustom hold:\s*(.+?)\s+registered$/.exec(r.full_name || r.name || "");
+        if (!mArr) continue;
+        if (!regPair(r)) return null;
+        const param = mArr[1].trim();
+        if (!param) continue;
+        if (!paramNames.includes(param)) paramNames.push(param);
+        used.add(m.key);
+        holdOrder.forEach((h, hi) => {
+          const k = `${h}\u0000${param}`;
+          if (!byHoldParam.has(k)) {
+            byHoldParam.set(k, { reg: r, regSlot: r.slots.find((sl) => sl.index === hi) || null, val: null });
+          }
+        });
       }
     }
     curHold = "";
-    for (const m of lines.slice(startIdx + 1, endIdx)) {
+    const hold1Order = new Map();
+    const displayByParam = new Map();
+    const sliceValLines = lines.slice(startIdx + 1, endIdx);
+    for (let li = 0; li < sliceValLines.length; li++) {
+      const m = sliceValLines[li];
       if ("head" in m && m.depth === headDepth + 1) curHold = holdOrder.includes(m.head) ? m.head : "";
       else if ("key" in m && curHold) {
         const r = byKey.get(m.key);
         const canon = r ? (r.full_name || r.name) : "";
         if (!r || canon.endsWith(": registered")) continue;
-        const cell = byHoldParam.get(`${curHold}\u0000${canon}`);
-        if (cell) { cell.val = r; used.add(m.key); }
+        let matchedParam = byHoldParam.has(`${curHold}\u0000${canon}`) ? canon : null;
+        if (!matchedParam && r.name && byHoldParam.has(`${curHold}\u0000${r.name}`)) matchedParam = r.name;
+        if (matchedParam) {
+          byHoldParam.get(`${curHold}\u0000${matchedParam}`).val = r;
+          used.add(m.key);
+          if (curHold === holdOrder[0]) {
+            if (!hold1Order.has(matchedParam)) hold1Order.set(matchedParam, li);
+            if (r.name && !displayByParam.has(matchedParam)) displayByParam.set(matchedParam, r.name);
+          }
+        }
       }
     }
     if (holdOrder.length < 2 || paramNames.length < 2) return null;
+    paramNames.sort((a, b) => {
+      const ha = hold1Order.has(a), hb = hold1Order.has(b);
+      if (ha !== hb) return ha ? -1 : 1;
+      return ha ? hold1Order.get(a) - hold1Order.get(b) : 0;
+    });
     const subsByParam = new Map();
     let curSubHead = "";
     for (const m of lines.slice(startIdx + 1, endIdx)) {
@@ -239,9 +276,10 @@ function groupRows(g, where) {
         });
         visSubs.push({ ...sub, anyChanged, revealMatch, triggerMatched });
       }
+      const displayName = displayByParam.get(param) || param;
       const subKey = `${where}::${g.name}::${param}`;
       const manual = xp.holdSubOpen.has(subKey) ? xp.holdSubOpen.get(subKey) : null;
-      const openStates = visSubs.map((sub) => sub.revealMatch || sub.anyChanged || (manual !== null ? manual : sub.triggerMatched));
+      const openStates = visSubs.map((sub) => sub.revealMatch || (manual !== null ? manual : (sub.anyChanged || sub.triggerMatched)));
       const anySubOpen = openStates.some(Boolean);
       const nameTd = visSubs.length
         ? el("td", {}, el("button", {
@@ -249,25 +287,27 @@ function groupRows(g, where) {
             class: "hold-parent-btn" + (anySubOpen ? " open" : ""),
             title: "Show or hide saved sub-settings for this parameter across Custom Holds",
             onclick: () => { xp.holdSubOpen.set(subKey, !anySubOpen); redraw(); },
-          }, `${anySubOpen ? "⏷" : "⏵"} ${param}`))
-        : el("td", {}, param);
+          }, `${anySubOpen ? "⏷" : "⏵"} ${displayName}`))
+        : el("td", {}, displayName);
       tbodyRows.push(el("tr", {}, nameTd, ...holdOrder.map((h) => {
         const cell = byHoldParam.get(`${h}\u0000${param}`);
         if (!cell) return el("td", { class: "weak" }, "—");
-        const { reg, val } = cell;
+        const { reg, regSlot, val } = cell;
         const pair = regPair(reg);
         if (!pair) return el("td", { class: "weak" }, "—");
         const [regV, unregV] = pair;
-        const checked = reg.value === regV;
-        const box = el("input", { type: "checkbox", "aria-label": `${h}: ${param} registered`,
+        const regVal = regSlot ? regSlot.value : reg.value;
+        const checked = regVal === regV;
+        const box = el("input", { type: "checkbox", "aria-label": `${h}: ${displayName} registered`,
           title: "Include this setting when recalling this Custom Hold",
-          disabled: !reg.editable, onchange: () => setHold(reg, { value: box.checked ? regV : unregV }, () => { box.checked = checked; }) });
+          disabled: !reg.editable, onchange: () => setHold(reg, regSlot ? { index: regSlot.index, value: box.checked ? regV : unregV } : { value: box.checked ? regV : unregV }, () => { box.checked = checked; }) });
         box.checked = checked;
-        const ctl = val ? renderCellControl(val, `${h}: ${param}`, null) : null;
-        const changed = !!(reg.changed || (val && val.changed));
+        const ctl = val ? renderCellControl(val, `${h}: ${displayName}`, null) : null;
+        const regChanged = !!(regSlot ? regSlot.changed : reg.changed);
+        const changed = !!(regChanged || (val && val.changed));
         const revBtn = changed ? el("button", { class: "small", title: "Revert hold setting", onclick: async () => {
           if (val && val.changed) await act("revert", { target: rowTarget(val), key: val.key });
-          if (reg.changed) await act("revert", { target: rowTarget(reg), key: reg.key });
+          if (regChanged) await (regSlot ? setHold(reg, { index: regSlot.index, value: regSlot.original }) : act("revert", { target: rowTarget(reg), key: reg.key }));
         } }, "↺") : null;
         return el("td", {}, el("div", { class: "hold-cell" + (checked ? "" : " off") + (changed ? " changed" : "") },
           box, ctl, revBtn));
@@ -275,7 +315,7 @@ function groupRows(g, where) {
       visSubs.forEach((sub, si) => {
         if (!openStates[si]) return;
         const revRowClass = sub.revealMatch ? " focus" : "";
-        tbodyRows.push(el("tr", { class: "hold-sub-row" + revRowClass, "data-parent": param },
+        tbodyRows.push(el("tr", { class: "hold-sub-row" + revRowClass, "data-parent": displayName },
           el("td", { class: "hold-sub-name small weak" }, `↳ ${sub.label}`),
           ...holdOrder.map((h, hi) => {
             const sl = sub.slots[hi];
@@ -286,8 +326,9 @@ function groupRows(g, where) {
             if (cleanMode && r.internal && !cellChanged) return el("td", { class: "weak" }, "—");
             const parentCell = byHoldParam.get(`${h}\u0000${param}`);
             const parentReg = parentCell && parentCell.reg;
+            const parentRegSlot = parentCell && parentCell.regSlot;
             const pPair = parentReg ? regPair(parentReg) : null;
-            const parentChecked = !!(pPair && parentReg.value === pPair[0]);
+            const parentChecked = !!(pPair && (parentRegSlot ? parentRegSlot.value : parentReg.value) === pPair[0]);
             const parentMatches = !!(parentCell && parentCell.val && holdTriggerMatches(sub.trigger, parentCell.val.label || ""));
             const off = !parentChecked || (!parentMatches && sub.trigger !== "expert_always");
             const ctl = renderCellControl(r, `${h}: ${sub.label}`, slObj);
@@ -855,9 +896,9 @@ function groupRows(g, where) {
       || (aL === "yes" && bL === "no") || (aL === "no" && bL === "yes")
       || (aL === "set once" && bL === "never set") || (aL === "never set" && bL === "set once")) return null;
     const isPos = (l) => ["allowed", "allowed (ticked)", "allow", "do not restrict", "not limited", "mode not limited",
-      "ticked", "checked", "included in disp cycle", "valid", "registered", "on", "enable", "enabled"].includes(l) || l.endsWith(" valid");
+      "ticked", "checked", "included in disp cycle", "valid", "registered", "on", "iso on", "enable", "enabled"].includes(l) || l.endsWith(" valid");
     const isNeg = (l) => ["excluded", "restrict", "not allow", "limited", "mode limited",
-      "not ticked", "unchecked", "not included", "invalid", "not registered", "off", "disable", "disabled"].includes(l) || l.endsWith(" invalid");
+      "not ticked", "unchecked", "not included", "invalid", "not registered", "off", "iso off", "disable", "disabled"].includes(l) || l.endsWith(" invalid");
     if (isPos(aL) && isNeg(bL)) return [aV, bV];
     if (isPos(bL) && isNeg(aL)) return [bV, aV];
     if (starCount(aT) && !aL.includes("off") && (bL === "★off" || isNeg(bL))) return [aV, bV];
@@ -1034,16 +1075,17 @@ function groupRows(g, where) {
     const pretty = map[s.toLowerCase()] || s.replace(/^:\s*/, "").trim();
     return (multiScope && scope !== "Generic") ? `${scope}: ${pretty}` : pretty;
   };
-  const compactSelect = (r, disabled = false) => {
+  const compactSelect = (r, disabled = false, muted = false) => {
+    const lockTitle = r.locked ? (typeof r.locked === "string" ? r.locked : (r.locked.why || r.locked.text || "")) : "";
     if (r.kind === "choice" && Array.isArray(r.options) && r.options.length >= 2) {
-      const sel = el("select", { disabled: !r.editable || disabled, "aria-label": r.name, "data-key": r.key, onchange: () => setSetting(r, { value: Number(sel.value) }) },
+      const sel = el("select", { disabled: !r.editable || disabled, title: (!r.editable && lockTitle) ? lockTitle : undefined, "aria-label": r.name, "data-key": r.key, onchange: () => setSetting(r, { value: Number(sel.value) }) },
         ...optionList(r, r.options));
       sel.value = String(r.value);
-      return el("span", { class: "pfc-ctl" + (disabled ? " dim" : "") },
+      return el("span", { class: "pfc-ctl" + (disabled || muted ? " dim" : ""), title: (!r.editable && lockTitle) ? lockTitle : undefined },
         el("span", { class: "combo narrow" + (r.editable && !disabled ? "" : " off") }, sel),
         r.changed ? el("button", { class: "small", type: "button", title: "Revert", onclick: () => act("revert", { target: rowTarget(r), key: r.key }) }, "↺") : null);
     }
-    return el("span", { class: "small weak" }, r.label || "—");
+    return el("span", { class: "small weak", title: (!r.editable && lockTitle) ? lockTitle : undefined }, r.label || "—");
   };
   const drawDispScreenBlock = (startIdx) => {
     const headLine = lines[startIdx];
@@ -1313,8 +1355,28 @@ function groupRows(g, where) {
           : [["std", "Standard", gStd]];
 
     const showToggle = hasDualSlots || (separateJh && isHeif !== null);
+    let rmDetailBox = null;
+    let rmLabelNode = null;
+    if (rmRow) {
+      const rmLines = typeof rowDetail === "function" ? rowDetail(rmRow) : [];
+      const rmTitle = typeof settingHoverHelp === "function" ? settingHoverHelp(rmRow) : rmRow.name;
+      if (rmLines.length) {
+        rmDetailBox = el("div", { class: "detail", hidden: !xp.detail.has(rmRow.key) }, ...rmLines);
+        rmLabelNode = el("span", { class: "name dt small" + (xp.detail.has(rmRow.key) ? " open" : ""), title: rmTitle || "Click for details about Recording Media options" }, "Recording Media:");
+        rmLabelNode.setAttribute("aria-expanded", String(xp.detail.has(rmRow.key)));
+        pressable(rmLabelNode, () => {
+          const on = !xp.detail.has(rmRow.key);
+          if (on) xp.detail.add(rmRow.key); else xp.detail.delete(rmRow.key);
+          rmDetailBox.hidden = !on;
+          rmLabelNode.classList.toggle("open", on);
+          rmLabelNode.setAttribute("aria-expanded", String(on));
+        });
+      } else {
+        rmLabelNode = el("span", { class: "small weak", title: rmTitle || undefined }, "Recording Media:");
+      }
+    }
     const topBarKids = [
-      rmRow ? el("span", { class: "iq-rm" }, el("span", { class: "small weak" }, "Recording Media:"), compactSelect(rmRow, false)) : null,
+      rmRow ? el("span", { class: "iq-rm" }, rmLabelNode, compactSelect(rmRow, false)) : null,
       isHeif !== null ? el("span", { class: "mode-badge" }, isHeif ? "Format: HEIF" : "Format: JPEG") : null,
       showToggle ? el("label", { class: "check small" },
         el("input", { type: "checkbox", checked: showAll, onchange: (e) => { if (e.target.checked) xp.iqAll.add(fk); else xp.iqAll.delete(fk); redraw(); } }),
@@ -1342,7 +1404,7 @@ function groupRows(g, where) {
       ? `Sort · 1: ${(fmtRow && fmtRow.s1 && stripRawLabel(fmtRow.s1.label)) || "—"} · 2: ${(fmtRow && fmtRow.s2 && stripRawLabel(fmtRow.s2.label)) || "—"}`
       : ((fmtRow && fmtRow.std && stripRawLabel(fmtRow.std.label)) || "Standard");
     const wrap = el("div", { class: "iq-wrap", "data-depth": String(headDepth + 1), style: { "--depth": String(headDepth + 1) } },
-      topBar, el("div", { class: "scrollx" }, tbl));
+      topBar, rmDetailBox, el("div", { class: "scrollx" }, tbl));
     return { endIdx, summary: { text: summaryText, active: isSort }, nodes: [wrap, ...drawExtraLines(extraLines)] };
   };
   const drawImageQualityBlock = (startIdx) => {
@@ -1713,7 +1775,7 @@ function groupRows(g, where) {
     }
     const tblRows = items.map((it) => {
       const r = it.row;
-      const dimmed = it.fkind !== "toggle" && !masterOn;
+      const dimmed = "dim" in r ? !!r.dim : !!r.inactive;
       const shortLbl = String(r.name || "").includes(": ") ? String(r.name).split(": ").pop() : r.name;
       const th = el("th", { class: (r.changed ? "changed " : "") + (dimmed ? "dim" : ""), title: r.name },
         shortLbl + (r.changed ? " ✏" : ""));
@@ -1782,7 +1844,7 @@ function groupRows(g, where) {
       } else {
         tdNode = el("span", { class: "small weak" }, r.label || "—");
       }
-      return el("tr", { class: "iv-row", "data-key": r.key }, th, el("td", {}, tdNode));
+      return el("tr", { class: "iv-row" + (dimmed ? " dim" : ""), "data-key": r.key }, th, el("td", {}, tdNode));
     });
     const wrap = el("div", { class: "iv-wrap", "data-depth": String(headLine.depth + 1), style: { "--depth": String(headLine.depth + 1) } },
       el("table", { class: "egrid iv-tbl" }, el("tbody", {}, ...tblRows)),
@@ -1810,12 +1872,12 @@ function groupRows(g, where) {
       const low = String(r.full_name || r.name || "").toLowerCase();
       const opts = r.options || [];
       if (opts.length === 2 && (low.includes("ss range") || low.includes("shutter speed range")) && !ssToggle) { ssToggle = r; matched += 1; }
-      else if (opts.length === 2 && (low.endsWith("iso") || low.endsWith(": iso")) && !isoToggle) { isoToggle = r; matched += 1; }
+      else if (opts.length === 2 && (low.endsWith("iso") || low.endsWith(": iso")) && checkboxPair(r) && !isoToggle) { isoToggle = r; matched += 1; }
       else if (opts.length !== 2 && (low.includes("shutter speed min") || (low.includes("ss range") && low.includes("min")) || low.endsWith("minimum speed")) && !ssMin) { ssMin = r; matched += 1; }
       else if (opts.length !== 2 && (low.includes("shutter speed max") || (low.includes("ss range") && low.includes("max")) || low.endsWith("maximum speed")) && !ssMax) { ssMax = r; matched += 1; }
-      else if (opts.length >= 10 && low.includes("iso auto min") && !isoMin) { isoMin = r; matched += 1; }
-      else if (opts.length >= 10 && low.includes("iso auto max") && !isoMax) { isoMax = r; matched += 1; }
-      else if (opts.length >= 10 && (low.endsWith("iso") || low.endsWith(": iso") || low.includes("flash iso")) && !flashIso) { flashIso = r; matched += 1; }
+      else if (!checkboxPair(r) && low.includes("iso auto min") && !isoMin) { isoMin = r; matched += 1; }
+      else if (!checkboxPair(r) && low.includes("iso auto max") && !isoMax) { isoMax = r; matched += 1; }
+      else if (!checkboxPair(r) && r !== isoToggle && (low.endsWith("iso") || low.endsWith(": iso") || low.includes("flash iso")) && !flashIso) { flashIso = r; matched += 1; }
       else extraLines.push(m);
     }
     if (matched < 3) return null;
@@ -1843,20 +1905,26 @@ function groupRows(g, where) {
       rowsEl.push(el("div", { class: "rflash-row" },
         ssToggle ? makeToggleChk(ssToggle, "Shutter Speed Range") : el("span", { class: "small strong" }, "Shutter Speed Range"),
         ssMin ? el("span", { class: "small weak" }, "Min:") : null,
-        ssMin ? compactSelect(ssMin, ssOff) : null,
+        ssMin ? compactSelect(ssMin, false, ssOff) : null,
         ssMax ? el("span", { class: "small weak" }, "Max:") : null,
-        ssMax ? compactSelect(ssMax, ssOff) : null));
+        ssMax ? compactSelect(ssMax, false, ssOff) : null));
     }
     if (isoToggle || flashIso || isoMin || isoMax) {
       rowsEl.push(el("div", { class: "rflash-row" },
         isoToggle ? makeToggleChk(isoToggle, "ISO") : el("span", { class: "small strong" }, "ISO"),
-        flashIso ? compactSelect(flashIso, isoOff) : null,
+        flashIso ? compactSelect(flashIso, false, isoOff) : null,
         isoMin ? el("span", { class: "small weak" }, "AUTO Min:") : null,
-        isoMin ? compactSelect(isoMin, isoOff || !isoAuto) : null,
+        isoMin ? compactSelect(isoMin, !isoAuto, isoOff || !isoAuto) : null,
         isoMax ? el("span", { class: "small weak" }, "Max:") : null,
-        isoMax ? compactSelect(isoMax, isoOff || !isoAuto) : null));
+        isoMax ? compactSelect(isoMax, !isoAuto, isoOff || !isoAuto) : null));
     }
     if (!rowsEl.length) return null;
+    if (state && state.file && state.file.editable
+      && [ssMin, ssMax, flashIso, isoMin, isoMax].some((x) => x && !x.editable && x.locked)) {
+      rowsEl.push(el("div", { class: "rflash-row" },
+        el("span", { class: "small note" }, "Shutter Speed Range & ISO values haven't been camera-proved on this body yet (view-only by default)."),
+        el("button", { class: "small", type: "button", title: "Allow editing unproved settings in this file (Save and Write to camera still flag unchecked values)", onclick: () => act("unlock_unproved", { on: true }) }, "Unlock unproved edits")));
+    }
     const card = el("div", { class: "rflash-card" }, ...rowsEl);
     const wrap = el("div", { class: "rflash-wrap", "data-depth": String(headLine.depth + 1), style: { "--depth": String(headLine.depth + 1) } },
       el("div", { class: "small weak" }, "Menu shows Shutter Speed Range and ISO as checkboxes; registered parameters open alongside each."),
@@ -2353,7 +2421,7 @@ function groupRows(g, where) {
           && /^af area registration/i.test(curRow.name || "")) {
           const d = (l.depth || 0) + 1;
           const inlineBox = el("div", { class: "af-orient-inline", "data-depth": String(d), style: { "--depth": String(d) } },
-            drawOrientationTable(curRow.orientations, null, (k) => byKey.get(k), true));
+            drawOrientationTable(curRow.orientations, curRow.switch_vh_note || null, (k) => byKey.get(k), true, curRow.switch_vh_switches_area !== false));
           if (xp.rowFolds.has(rowNode.dataset.fold)) inlineBox.hidden = true;
           out.push(inlineBox);
           const orientKeys = new Set();
@@ -2381,8 +2449,68 @@ function groupRows(g, where) {
     }
     else if (!holds(i)) return;
     else if ("head" in l) {
-      const m = (cleanMode && !view.only)
-        ? (drawHoldMatrix(i) || drawFnMenuGrid(i) || drawMyDialGrid(i) || drawDialWheelPanel(i) || drawImageQualityBlock(i) || drawCodecSettingsBlock(i) || drawCustomKeyPanel(i) || drawPresetFocusZoom(i) || drawFocusAreaLimit(i) || drawStarRatingBlock(i) || drawChecklistBlock(i) || drawDispScreenBlock(i) || drawPlaybackFilterBlock(i) || drawTimeCodeUserBitBlock(i) || drawIntervalBulbBlock(i) || drawRegFlashBlock(i) || drawZebraCustomBlock(i) || drawFilePreviewBlock(i))
+      const drawCopyBlock = (startIdx) => {
+      const headLine = lines[startIdx];
+      if (String(headLine.head || "").trim() !== "Copy") return null;
+      const endIdx = endOfHeading(startIdx);
+      let targetGroup = null, mediaType = null, targetMovie = null, targetProtect = null;
+      const starItems = [], extraRows = [];
+      for (const m of lines.slice(startIdx + 1, endIdx)) {
+        if (!("key" in m) || hiddenInternal(m.key)) continue;
+        const r = byKey.get(m.key);
+        if (!r) continue;
+        const low = String(r.full_name || r.name || "").toLowerCase();
+        const tag = ratingStarTag(r);
+        const pair = checkboxPair(r);
+        if (tag && pair) starItems.push({ row: r, tag, onVal: pair[0], offVal: pair[1] });
+        else if (low.includes("target group")) targetGroup = r;
+        else if (low.includes("still images/movies")) mediaType = r;
+        else if (low.includes("target movie")) targetMovie = r;
+        else if (low.includes("protect")) targetProtect = r;
+        else extraRows.push(r);
+      }
+      if (!(targetGroup || mediaType || targetMovie || targetProtect) || !starItems.length) return null;
+      const mkRow = (lbl, r) => el("tr", {}, el("th", { class: r.changed ? "changed" : "" }, lbl + (r.changed ? " ✏" : "")), el("td", {}, compactSelect(r, false)));
+      const trows = [];
+      if (targetGroup) trows.push(mkRow("Target Group", targetGroup));
+      if (mediaType) trows.push(mkRow("Still Images/Movies", mediaType));
+      trows.push(el("tr", {}, el("th", {}, "Target Img (Rating)"), el("td", {}, makeStarBar(starItems, false))));
+      if (targetMovie) trows.push(mkRow(String(targetMovie.name || "").replace(/^Copy:\s*/i, ""), targetMovie));
+      if (targetProtect) trows.push(mkRow("Target Img (Protect)", targetProtect));
+      for (const er of extraRows) trows.push(mkRow(String(er.name || "").replace(/^Copy:\s*/i, ""), er));
+      const wrap = el("div", { class: "pfc-wrap", "data-depth": String(headLine.depth + 1), style: { "--depth": String(headLine.depth + 1) } },
+        el("table", { class: "egrid pfc-tbl" }, el("tbody", {}, ...trows)));
+      const sumText = targetGroup ? stripRawLabel(targetGroup.label || "") : "";
+      return { endIdx, summary: sumText ? { text: sumText, active: false } : null, nodes: [wrap] };
+    };
+    const drawBrightnessBlock = (startIdx) => {
+      const headLine = lines[startIdx];
+      const head = String(headLine.head || "").trim();
+      if (head !== "Monitor Brightness" && head !== "Viewfinder Bright.") return null;
+      const endIdx = endOfHeading(startIdx);
+      let setupR = null, manualR = null;
+      for (const m of lines.slice(startIdx + 1, endIdx)) {
+        if (!("key" in m)) return null;
+        const r = byKey.get(m.key);
+        if (!r) return null;
+        const opts = r.options || [];
+        if (opts.length === 2 && opts.some((o) => String(o[1] || "").trim().toLowerCase() === "manual")) setupR = r;
+        else if (opts.some((o) => String(o[1] || "").trim() === "±0" || String(o[1] || "").trim() === "+2")) manualR = r;
+      }
+      if (!setupR || !manualR) return null;
+      const setupLbl = stripRawLabel(setupR.label || "");
+      const isMan = setupLbl.toLowerCase() === "manual";
+      const trows = [el("tr", {}, el("th", { class: setupR.changed ? "changed" : "" }, "Brightness Setup" + (setupR.changed ? " ✏" : "")), el("td", {}, compactSelect(setupR, false)))];
+      if (isMan || manualR.changed) {
+        trows.push(el("tr", {}, el("th", { class: manualR.changed ? "changed" : "" }, "Manual Brightness" + (manualR.changed ? " ✏" : "")), el("td", {}, compactSelect(manualR, false))));
+      }
+      const wrap = el("div", { class: "bright-wrap", "data-depth": String(headLine.depth + 1), style: { "--depth": String(headLine.depth + 1) } },
+        el("table", { class: "egrid" }, el("tbody", {}, ...trows)));
+      const sumText = isMan ? `Manual · ${stripRawLabel(manualR.label || "")}` : setupLbl;
+      return { endIdx, summary: { text: sumText, active: isMan }, nodes: [wrap] };
+    };
+    const m = (cleanMode && !view.only)
+        ? (drawHoldMatrix(i) || drawFnMenuGrid(i) || drawMyDialGrid(i) || drawDialWheelPanel(i) || drawImageQualityBlock(i) || drawCodecSettingsBlock(i) || drawCustomKeyPanel(i) || drawPresetFocusZoom(i) || drawFocusAreaLimit(i) || drawCopyBlock(i) || drawStarRatingBlock(i) || drawChecklistBlock(i) || drawDispScreenBlock(i) || drawPlaybackFilterBlock(i) || drawTimeCodeUserBitBlock(i) || drawIntervalBulbBlock(i) || drawRegFlashBlock(i) || drawZebraCustomBlock(i) || drawFilePreviewBlock(i) || drawBrightnessBlock(i))
         : null;
       out.push(rowHead(m && m.headLabel ? { ...l, head: m.headLabel } : l, g, where, m && m.summary));
       if (m) {

@@ -117,6 +117,10 @@ pub struct Setting {
     /// `row_group` and `under_option` say (`place_in`): each field it gives is read before the top-level one.
     #[serde(default)]
     pub row_places: std::collections::BTreeMap<String, RowPlace>,
+    /// Additional camera menu paths in the same tab and group that open and edit this exact same record
+    /// (for example shared per-subject detailed settings under Recognition Target, Auto, and Animal/Bird).
+    #[serde(default)]
+    pub also_rows: Vec<AlsoRow>,
     /// Not in the definition: the menu this copy of the setting was laid out for (`in_menu`), its place there in
     /// `row`… and, as the camera draws its row there, its title in `name`; None for the definition's own setting.
     #[serde(skip)]
@@ -336,6 +340,15 @@ fn pane_label<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, 
 /// `row`, `row_at`, `row_tab`, `row_group` and `under_option` say: each field given here is read in their place for
 /// that menu, each left out is the top-level one. `under_option` given as null says the place there has no option
 /// above it (`Some(None)`), where the setting's own place is under one.
+/// An additional camera menu path that opens and edits the same underlying setting record (`Setting::also_rows`).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Hash)]
+#[serde(default)]
+pub struct AlsoRow {
+    pub row: Vec<String>,
+    pub row_at: Vec<i64>,
+    pub row_icons: Vec<Option<String>>,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct RowPlace {
@@ -348,6 +361,7 @@ pub struct RowPlace {
     pub row_group: Option<String>,
     #[serde(deserialize_with = "given")]
     pub under_option: Option<Option<String>>,
+    pub also_rows: Option<Vec<AlsoRow>>,
 }
 
 /// A field that may be given as null, told from one left out (with `#[serde(default)]`, None): given, it is `Some`,
@@ -982,6 +996,11 @@ impl Setting {
             if p.row_tab.is_some() { s.row_tab = p.row_tab.clone(); }
             if p.row_group.is_some() { s.row_group = p.row_group.clone(); }
             if let Some(u) = &p.under_option { s.under_option = u.clone(); }
+            if let Some(ar) = &p.also_rows {
+                s.also_rows = ar.clone();
+            } else if p.row.is_some() {
+                s.also_rows.clear();
+            }
         }
         s.row_mode = None;
         s.row_menus = vec![menu.to_string()];

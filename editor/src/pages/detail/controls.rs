@@ -32,6 +32,8 @@ impl App {
     pub(crate) fn option_choice_ui_for(&self, ui: &mut egui::Ui, src: Src, section: usize, s: &Setting, opts: ChoiceOpts) -> Option<(i64, bool)> {
         let ChoiceOpts { cur, orig, can_edit, weak } = opts;
         let changed = cur != orig;
+        let cur = cur.and_then(|v| clamped_scale_floor(s, v).map(|(fv, _)| fv)).or(cur);
+        let orig = orig.and_then(|v| clamped_scale_floor(s, v).map(|(fv, _)| fv)).or(orig);
         let mut pick: Option<(i64, bool)> = None;
         // the options that open a choice of their own on the camera (`menu_rows::sub_choices`), marked "›"
         // (when in camera layout, family sub-choices drill down via `drill_pages` just like page-based families)
@@ -661,7 +663,13 @@ impl App {
                 frame = frame.stroke(egui::Stroke::new(1.5_f32, ui.visuals().selection.stroke.color));
             }
             let r = frame.show(ui, |ui| {
-                let mut title = RichText::new(format!("For {option}: {}", sub.name)).strong();
+                let sub_lbl = sub.name
+                    .strip_prefix(option.as_str())
+                    .and_then(|rest| rest.strip_prefix(':'))
+                    .map(str::trim)
+                    .filter(|t| !t.is_empty())
+                    .unwrap_or(sub.name.as_str());
+                let mut title = RichText::new(format!("For {option}: {sub_lbl}")).strong();
                 if sv != so {
                     title = title.color(tone::edit(ui.visuals()));
                 }
@@ -966,10 +974,12 @@ impl App {
                                     .width(190.0)
                                     .selected_text(Self::describe(s, cur_i))
                                     .show_ui(ui, |ui| {
-                                        for &(v, ref label) in &opts {
-                                            let text = if self.show_raw { format!("{label}  [{v}]") } else { label.clone() };
-                                            ui.selectable_value(&mut chosen, Some(v), text);
-                                        }
+                                        full_width_combo_menu(ui, |ui| {
+                                            for &(v, ref label) in &opts {
+                                                let text = if self.show_raw { format!("{label}  [{v}]") } else { label.clone() };
+                                                ui.selectable_value(&mut chosen, Some(v), text);
+                                            }
+                                        });
                                     });
                             });
                         });
@@ -1130,14 +1140,23 @@ impl App {
         rows
     }
 
-    pub(crate) fn switch_vh_af_status(&self, doc: &Doc, target: usize) -> Option<(String, bool)> {
-        let sw = self.schema.settings.iter().find(|x| {
+    fn switch_vh_af_setting(&self, target: usize) -> Option<&Setting> {
+        self.schema.settings.iter().find(|x| {
             crate::menu_rows::norm(&x.name) == "switchvhafarea" && kept_in(x, target)
-        })?;
+        })
+    }
+
+    /// `(label, is_off, switches_area)` for `Switch V/H AF Area`:
+    /// `Off` shares point and mode; `AF Point Only` switches point only (NOT Focus Area mode);
+    /// `AF Point + AF Area` switches both point and Focus Area mode columns.
+    pub(crate) fn switch_vh_af_status(&self, doc: &Doc, target: usize) -> Option<(String, bool, bool)> {
+        let sw = self.switch_vh_af_setting(target)?;
         let val = doc.value(target, sw.slot());
         let label = Self::describe(sw, val);
-        let is_off = label.trim().eq_ignore_ascii_case("off");
-        Some((label, is_off))
+        let low = label.trim().to_ascii_lowercase();
+        let is_off = low == "off";
+        let switches_area = !is_off && !low.contains("point only");
+        Some((label, is_off, switches_area))
     }
 
     pub(crate) fn orientation_grid_ui(
@@ -1152,31 +1171,95 @@ impl App {
         if rows.is_empty() {
             return;
         }
+        let vh_status = self.switch_vh_af_status(doc, self.target);
+        let switches_area = vh_status.as_ref().is_none_or(|(_, _, sa)| *sa);
         if show_vh_note {
-            if let Some((sw_label, is_off)) = self.switch_vh_af_status(doc, self.target) {
+            if let Some((ref sw_label, is_off, sa)) = vh_status {
                 let note = if is_off {
-                    format!("Switch V/H AF Area is {sw_label} — camera uses Horizontal for all orientations (Vertical values remain stored in the file).")
+                    format!("Switch V/H AF Area is {sw_label} — camera uses Horizontal for all orientations (Vertical values stay stored in the file).")
+                } else if !sa {
+                    format!("Switch V/H AF Area is {sw_label} — camera switches AF point position vertically, but uses Horizontal's Focus Area mode for all orientations.")
                 } else {
-                    format!("Switch V/H AF Area is {sw_label} — camera switches column automatically when held vertically.")
+                    format!("Switch V/H AF Area is {sw_label} — camera switches Horizontal, Grip Up (shutter on top), and Grip Down (shutter on bottom) automatically.")
                 };
                 ui.label(RichText::new(note).small().color(tone::weak(ui.visuals())));
             } else {
                 ui.label(RichText::new("What this file keeps for each holding orientation (Horizontal, Vertical grip up, Vertical grip down).").small().color(tone::weak(ui.visuals())));
             }
         }
+        let mut can_sync_vh = false;
+        let mut sync_actions: Vec<Action> = Vec::new();
+        for (_, cols) in rows {
+            if let Some(h) = cols[0] {
+                if let Some(hv) = doc.value(self.target, h.slot()) {
+                    for vert in [&cols[1], &cols[2]].into_iter().flatten() {
+                        if editable
+                            && self.locked_why(vert, self.target).is_none()
+                            && doc.value(self.target, vert.slot()) != Some(hv)
+                        {
+                            can_sync_vh = true;
+                            sync_actions.push(Action::Set(self.target, vert.slot(), hv));
+                        }
+                    }
+                }
+            }
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            if show_vh_note {
+                if let Some(sw) = self.switch_vh_af_setting(self.target) {
+                    let sw_cur = doc.value(self.target, sw.slot());
+                    let sw_edit = editable && self.locked_why(sw, self.target).is_none();
+                    let sw_opts = self.offered_values(sw, self.target);
+                    if sw_edit && sw_opts.len() >= 2 {
+                        let mut next_sw = sw_cur;
+                        ui.label(RichText::new("Switch V/H AF Area:").small().color(tone::weak(ui.visuals())));
+                        egui::ComboBox::from_id_salt(("orient_sw_vh", salt.0, salt.1, self.target))
+                            .width(155.0)
+                            .selected_text(Self::describe(sw, sw_cur))
+                            .show_ui(ui, |ui| {
+                                full_width_combo_menu(ui, |ui| {
+                                    for (ov, ol) in sw_opts {
+                                        ui.selectable_value(&mut next_sw, Some(ov), ol);
+                                    }
+                                });
+                            });
+                        if next_sw != sw_cur {
+                            if let Some(nv) = next_sw {
+                                actions.push(Action::Set(self.target, sw.slot(), nv));
+                            }
+                        }
+                    }
+                }
+            }
+            if editable
+                && ui.add_enabled(can_sync_vh, egui::Button::new("Copy Horizontal to Grip Up & Down").small())
+                    .on_hover_text("Copy each row's Horizontal value into Vertical (Grip Up) and Vertical (Grip Down) in one undoable step")
+                    .on_disabled_hover_text("Grip Up and Grip Down already match Horizontal")
+                    .clicked()
+            {
+                actions.extend(sync_actions);
+            }
+        });
+        let vert_unused_tip = "Stored in file, but unused on the camera until Switch V/H AF Area is set to AF Point + AF Area";
         egui::ScrollArea::horizontal().id_salt(("orient_scroll", salt.0, salt.1, self.target)).show(ui, |ui| {
             egui::Grid::new(("orient_grid", salt.0, salt.1, self.target))
                 .striped(true)
                 .spacing([12.0, 4.0])
                 .show(ui, |ui| {
-                    for h in ["Setting", "Horizontal", "Vertical (Grip Up)", "Vertical (Grip Down)"] {
-                        ui.strong(h);
+                    for (hi, h) in ["Setting", "Horizontal", "Vertical (Grip Up)", "Vertical (Grip Down)"].into_iter().enumerate() {
+                        if hi >= 2 && !switches_area {
+                            ui.label(RichText::new(h).strong().color(tone::weak(ui.visuals()))).on_hover_text(vert_unused_tip);
+                        } else {
+                            ui.strong(h);
+                        }
                     }
                     ui.end_row();
                     for (base, cols) in rows {
                         let is_cur_row = focus_key.is_some_and(|fk| cols.iter().flatten().any(|x| x.key == fk));
                         ui.label(if is_cur_row { RichText::new(base).strong() } else { RichText::new(base) });
                         for (col_idx, cell) in cols.iter().enumerate() {
+                            let dim_vert = col_idx >= 1 && !switches_area;
                             match cell {
                                 Some(x) => {
                                     let v = doc.value(self.target, x.slot());
@@ -1188,6 +1271,8 @@ impl App {
                                         let mut chosen = v;
                                         let cb_txt = if edited {
                                             RichText::new(format!("{EDIT_MARK} {txt}")).color(tone::edit(ui.visuals())).strong()
+                                        } else if dim_vert {
+                                            RichText::new(&txt).color(tone::weak(ui.visuals()))
                                         } else {
                                             RichText::new(&txt)
                                         };
@@ -1195,21 +1280,36 @@ impl App {
                                             .width(142.0)
                                             .selected_text(cb_txt)
                                             .show_ui(ui, |ui| {
-                                                let mut opts = offered.clone();
-                                                if let Some(cv) = v {
-                                                    if !opts.iter().any(|(ov, _)| *ov == cv) {
-                                                        opts.push((cv, Self::describe(x, Some(cv))));
+                                                full_width_combo_menu(ui, |ui| {
+                                                    let mut opts = offered.clone();
+                                                    if let Some(cv) = v {
+                                                        if !opts.iter().any(|(ov, _)| *ov == cv) {
+                                                            opts.push((cv, Self::describe(x, Some(cv))));
+                                                        }
                                                     }
-                                                }
-                                                for (ov, label) in opts {
-                                                    let disp = if self.show_raw { format!("{label}  [{ov}]") } else { label };
-                                                    ui.selectable_value(&mut chosen, Some(ov), disp);
-                                                }
+                                                    for (ov, label) in opts {
+                                                        let disp = if self.show_raw { format!("{label}  [{ov}]") } else { label };
+                                                        ui.selectable_value(&mut chosen, Some(ov), disp);
+                                                    }
+                                                });
                                             }).response;
-                                        resp.on_hover_text(&x.name);
+                                        if dim_vert {
+                                            resp.on_hover_text(format!("{}\n\n{vert_unused_tip}", x.name));
+                                        } else {
+                                            resp.on_hover_text(&x.name);
+                                        }
                                         if chosen != v {
                                             if let Some(nv) = chosen {
                                                 actions.push(Action::Set(self.target, x.slot(), nv));
+                                                if col_idx == 0 && !switches_area {
+                                                    for vert in [&cols[1], &cols[2]].into_iter().flatten() {
+                                                        if self.locked_why(vert, self.target).is_none()
+                                                            && doc.value(self.target, vert.slot()) != Some(nv)
+                                                        {
+                                                            actions.push(Action::Set(self.target, vert.slot(), nv));
+                                                        }
+                                                    }
+                                                }
                                                 *pick_item = Some((x.name.clone(), x.key.clone()));
                                             }
                                         }
@@ -1221,10 +1321,11 @@ impl App {
                                         } else {
                                             RichText::new(&txt)
                                         };
-                                        if !cell_edit && !edited {
+                                        if (!cell_edit || dim_vert) && !edited {
                                             rt = rt.color(tone::weak(ui.visuals()));
                                         }
-                                        if ui.selectable_label(focus_key == Some(x.key.as_str()), rt).on_hover_text(&x.name).clicked() {
+                                        let tip = if dim_vert { format!("{}\n\n{vert_unused_tip}", x.name) } else { x.name.clone() };
+                                        if ui.selectable_label(focus_key == Some(x.key.as_str()), rt).on_hover_text(tip).clicked() {
                                             *pick_item = Some((x.name.clone(), x.key.clone()));
                                         }
                                     }
@@ -1268,7 +1369,7 @@ impl App {
                         rows: &rows,
                         focus_key: Some(s.key.as_str()),
                         editable,
-                        show_vh_note: row_lbl == "Focus Area",
+                        show_vh_note: matches!(row_lbl, "Focus Area" | "AF Area Registration"),
                     },
                     actions,
                     &mut ignored_pick,
@@ -1399,10 +1500,12 @@ impl App {
                                         .width(190.0)
                                         .selected_text(Self::describe(x, cur_v))
                                         .show_ui(ui, |ui| {
-                                            for &(v, ref label) in &opts {
-                                                let text = if self.show_raw { format!("{label}  [{v}]") } else { label.clone() };
-                                                ui.selectable_value(&mut chosen, Some(v), text);
-                                            }
+                                            full_width_combo_menu(ui, |ui| {
+                                                for &(v, ref label) in &opts {
+                                                    let text = if self.show_raw { format!("{label}  [{v}]") } else { label.clone() };
+                                                    ui.selectable_value(&mut chosen, Some(v), text);
+                                                }
+                                            });
                                         });
                                 });
                             });
@@ -1574,10 +1677,12 @@ impl App {
                                 .width(88.0)
                                 .selected_text(&k_label)
                                 .show_ui(ui, |ui| {
-                                    for &(v, ref lbl) in &k_offered {
-                                        let txt = if self.show_raw { format!("{lbl}  [{v}]") } else { lbl.clone() };
-                                        ui.selectable_value(&mut next_k, Some(v), txt);
-                                    }
+                                    full_width_combo_menu(ui, |ui| {
+                                        for &(v, ref lbl) in &k_offered {
+                                            let txt = if self.show_raw { format!("{lbl}  [{v}]") } else { lbl.clone() };
+                                            ui.selectable_value(&mut next_k, Some(v), txt);
+                                        }
+                                    });
                                 });
                         });
                         if next_k != k_cur {

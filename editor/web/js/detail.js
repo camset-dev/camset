@@ -706,7 +706,18 @@ function drawRow(r) {
   if (r.warn) under.push(el("div", { class: "warn" }, plain("⚠ " + r.warn)));
   // view only outside Expert mode (a copy the camera keeps of another setting, or a setting no menu writes): why, in
   // the window's words, the definition's own reason on hover
-  if (r.locked) under.push(el("div", { class: "note", "data-locked": "", title: r.locked_why || undefined }, plain(r.locked)));
+  if (r.locked) {
+    under.push(el("div", { class: "note", "data-locked": "", title: r.locked_why || undefined }, plain(r.locked)));
+    if (!r.editable && typeof state !== "undefined" && state && state.file && state.file.editable
+      && !state.file.edit_draft && !String(r.locked).includes("does not name")) {
+      under.push(el("div", { class: "small" }, el("button", {
+        class: "small",
+        type: "button",
+        title: "Allow editing unproved settings in this file (Save and Write to camera still flag unchecked values)",
+        onclick: () => act("unlock_unproved", { on: true }),
+      }, "Unlock unproved edits")));
+    }
+  }
   // a value the camera keeps in more than one record: compact badge + ℹ full details + optional inline share toggle
   if (r.copy_badge && r.copy_badge.kind !== "out_of_step") {
     let infoOpen = false;
@@ -885,7 +896,10 @@ function pageLinks(r) {
       if (seq !== reqSeq || !j || !Array.isArray(j.rows)) return;
       xp.inlineCache.set(key, j);
       loadedKey = key;
-      paramsBox.replaceChildren(...groupRows({ name: j.group || group, rows: j.rows, layout: j.layout }, `inline:${tab}:${group}:${opt}`));
+      paramsBox.replaceChildren(
+        ...groupRows({ name: j.group || group, rows: j.rows, layout: j.layout }, `inline:${tab}:${group}:${opt}`),
+        ...(j.pp_actions ? [renderPpActionsBar(j.pp_actions, () => { xp.inlineCache.clear(); loadOpt(opt, true); })] : []),
+      );
       foldRows(paramsBox);
     };
 
@@ -1248,36 +1262,131 @@ function paintWbBackground(ctx, W, H, hasAb) {
     !hasAb ? el("div", { class: "wb-pad-note" }, "Live CAMSET files save only G-M for Custom 1–3 (A-B stays in camera Custom WB memory; Memory slots save the full 2D A-B / G-M grid). Base Kelvin (K) is captured optically via [Custom Setup] and is not stored in CAMSET — choose C.Temp./Filter to dial a K value.") : null);
 }
 
+/** Trailing Copy and Reset rows at the bottom of a Picture Profile (PP*) parameter page. */
+function renderPpActionsBar(pp, onDone) {
+  const targets = Array.isArray(pp.targets) ? pp.targets : [];
+  const sel = el("select", { "aria-label": `Copy ${pp.profile} destination` },
+    ...targets.map((t) => el("option", { value: t }, t)));
+  const copyBtn = el("button", {
+    class: "small",
+    type: "button",
+    disabled: !pp.can_copy,
+    title: pp.can_copy ? `Copy all parameters of ${pp.profile} into the chosen profile` : "View only: cannot copy parameters",
+    onclick: async () => {
+      if (!sel.value) return;
+      try {
+        await api("pp_copy", {
+          target: view.target,
+          tab: pp.tab,
+          group: pp.group,
+          owner_key: pp.owner_key,
+          owner_name: pp.owner_name,
+          profile: pp.profile,
+          dst: sel.value,
+        });
+        xp.inlineCache.clear();
+        if (onDone) onDone();
+        refresh();
+      } catch (e) {
+        if (typeof toast === "function") toast(String(e.message || e));
+      }
+    },
+  }, `Copy ${pp.profile} →`);
+  const resetNode = pp.has_reset ? el("button", {
+    class: "small",
+    type: "button",
+    disabled: !pp.can_reset,
+    title: pp.at_default ? "Already at factory defaults" : `Reset all parameters of ${pp.profile} to factory defaults`,
+    onclick: async () => {
+      try {
+        await api("pp_reset", {
+          target: view.target,
+          tab: pp.tab,
+          group: pp.group,
+          owner_key: pp.owner_key,
+          owner_name: pp.owner_name,
+          profile: pp.profile,
+        });
+        xp.inlineCache.clear();
+        if (onDone) onDone();
+        refresh();
+      } catch (e) {
+        if (typeof toast === "function") toast(String(e.message || e));
+      }
+    },
+  }, `Reset ${pp.profile} to default`) : el("span", { class: "chip weak" }, "Camera only");
+  return el("div", { class: "pp-actions-bar", style: { display: "flex", "flex-wrap": "wrap", gap: "8px 14px", "align-items": "center", "margin-top": "8px", "padding-top": "6px", "border-top": "1px solid var(--sep)" } },
+    el("span", { class: "small" }, el("strong", {}, "Copy "), copyBtn, " ", targets.length ? el("span", { class: "combo narrow" }, sel) : null),
+    el("span", { class: "small" }, el("strong", {}, "Reset "), resetNode));
+}
+
 /** Render Horizontal / Vertical (Grip Up) / Vertical (Grip Down) values side by side, editable when rows exist. */
-function drawOrientationTable(orientations, switchVhNote, lookupFn, editable = true) {
+function drawOrientationTable(orientations, switchVhNote, lookupFn, editable = true, switchesArea = true) {
   const cols = [
     ["Horizontal", "h", "h_key"],
     ["Vertical (Grip Up)", "up", "up_key"],
     ["Vertical (Grip Down)", "down", "down_key"],
   ];
-  const makeCell = (o, [colTitle, txtKey, rowKeyProp]) => {
+  const unusedTip = "Stored in file, but unused on the camera until Switch V/H AF Area is set to AF Point + AF Area";
+  const makeCell = (o, [colTitle, txtKey, rowKeyProp], ci) => {
+    const dimVert = ci >= 1 && !switchesArea;
     const rowKey = o[rowKeyProp];
     const target = editable && rowKey && lookupFn ? lookupFn(rowKey) : null;
     if (target && target.kind === "choice" && Array.isArray(target.options) && target.options.length >= 2) {
       const sel = el("select", {
         disabled: !target.editable,
+        title: dimVert ? unusedTip : undefined,
         "aria-label": `${o.name} ${colTitle}`,
         "data-key": target.key,
-        onchange: () => setSetting(target, { value: Number(sel.value) }),
+        onchange: () => {
+          const nextV = Number(sel.value);
+          setSetting(target, { value: nextV });
+          if (ci === 0 && !switchesArea && lookupFn) {
+            for (const vk of ["up_key", "down_key"]) {
+              const vt = o[vk] && lookupFn(o[vk]);
+              if (vt && vt.editable && vt.value !== nextV) setSetting(vt, { value: nextV });
+            }
+          }
+        },
       }, ...optionList(target, target.options));
       sel.value = String(target.value);
-      return el("td", { class: target.changed ? "now" : undefined },
+      return el("td", { class: target.changed ? "now" : (dimVert ? "weak" : undefined) },
         el("span", { class: "combo narrow" + (target.editable ? "" : " off") }, sel));
     }
-    return el("td", {}, o[txtKey] || "—");
+    return el("td", { class: dimVert ? "weak" : undefined, title: dimVert ? unusedTip : undefined }, o[txtKey] || "—");
   };
+  const canSync = editable && lookupFn && orientations.some((o) => {
+    const h = o.h_key && lookupFn(o.h_key);
+    return h && ["up_key", "down_key"].some((vk) => {
+      const vt = o[vk] && lookupFn(o[vk]);
+      return vt && vt.editable && vt.value !== h.value;
+    });
+  });
+  const syncBtn = (editable && lookupFn) ? el("button", {
+    class: "small",
+    type: "button",
+    disabled: !canSync,
+    title: canSync ? "Copy each row's Horizontal value into Vertical (Grip Up) and Vertical (Grip Down)" : "Grip Up and Grip Down already match Horizontal",
+    onclick: () => {
+      for (const o of orientations) {
+        const h = o.h_key && lookupFn(o.h_key);
+        if (!h) continue;
+        for (const vk of ["up_key", "down_key"]) {
+          const vt = o[vk] && lookupFn(o[vk]);
+          if (vt && vt.editable && vt.value !== h.value) setSetting(vt, { value: h.value });
+        }
+      }
+    },
+  }, "Copy Horizontal to Grip Up & Down") : null;
   const tbl = el("table", { class: "egrid af-orient-table" },
-    el("thead", {}, el("tr", {}, ...["Setting", "Horizontal", "Vertical (Grip Up)", "Vertical (Grip Down)"].map((h) => el("th", {}, h)))),
+    el("thead", {}, el("tr", {}, ...["Setting", "Horizontal", "Vertical (Grip Up)", "Vertical (Grip Down)"].map((h, hi) =>
+      el("th", { class: (hi >= 2 && !switchesArea) ? "weak" : undefined, title: (hi >= 2 && !switchesArea) ? unusedTip : undefined }, h)))),
     el("tbody", {}, ...orientations.map((o) => el("tr", {},
       el("td", { class: o.current ? "strong" : undefined }, o.name),
-      ...cols.map((c) => makeCell(o, c))))));
+      ...cols.map((c, ci) => makeCell(o, c, ci))))));
   return el("div", { class: "af-orient-wrap" },
     switchVhNote ? el("div", { class: "small weak" }, switchVhNote) : null,
+    syncBtn ? el("div", { style: { "margin": "4px 0" } }, syncBtn) : null,
     el("div", { class: "scrollx" }, tbl));
 }
 
@@ -1298,7 +1407,7 @@ function rowDetail(r) {
   // Layer 1: Camera's own In-Camera Guide text (from local private/help/), always first and untouched.
   if (r.help_from_file && r.help) out.push(el("div", { class: "help cam-help", title: h.help }, r.help));
   // Layer 2: Separated AI-assisted Photographer guide controlled by sticky Brief / Detailed / Off tabs.
-  const hMode = typeof aiHelpMode === "function" ? aiHelpMode() : "brief";
+  const hMode = typeof aiHelpMode === "function" ? aiHelpMode() : "detailed";
   const aiBrief = r.ai_brief || (!r.help_from_file ? r.help : "") || "";
   if (hMode !== "off" && (aiBrief || r.guide || r.affects)) {
     const metaNodes = [];
@@ -1351,7 +1460,10 @@ function rowDetail(r) {
       const title = s.option !== r.subs.now ? `The camera shows this choice beside ${s.option} when ${s.option} is chosen; it is shown here as it is edited or was opened.`
         : flat ? "The choice the camera shows beside this option. It is also a row of its own in this group." : "The choice the camera shows beside this option (Right opens it on the camera).";
       const one = el("div", { class: "grid" + (s.key === xp.subFocus ? " focus" : "") }, drawRow(r.col ? { ...s, col: r.col } : s));
-      box.append(el("div", { class: "strong", title }, `For ${s.option}:`), one);
+      const subName = String(s.name || "");
+      const optPfx = `${s.option}:`;
+      const cleanSub = subName.startsWith(optPfx) ? (subName.slice(optPfx.length).trim() || subName) : subName;
+      box.append(el("div", { class: "strong", title }, `For ${s.option}: ${cleanSub}`), one);
     }
     out.push(box);
   }
@@ -1372,7 +1484,7 @@ function rowDetail(r) {
     const hasCur = r.orientations.some((o) => o.current);
     out.push(el("details", { class: "af-orient", open: hasCur },
       el("summary", { class: "strong" }, "Saved values by camera orientation"),
-      drawOrientationTable(r.orientations, r.switch_vh_note, (k) => knownRowsByKey.get(k), !r.col)));
+      drawOrientationTable(r.orientations, r.switch_vh_note, (k) => knownRowsByKey.get(k), !r.col, r.switch_vh_switches_area !== false)));
   }
   if (Array.isArray(r.hold_companions) && r.hold_companions.length) {
     const pName = String(r.full_name || r.name || "").replace(/: registered$/, "");

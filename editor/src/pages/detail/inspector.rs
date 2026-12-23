@@ -38,7 +38,22 @@ impl App {
         let avail = ui.available_height();
         let min_h = 80.0_f32.min((avail * 0.35).max(40.0));
         let max_h = (avail - 100.0).max(min_h);
-        let def_h = (avail * 0.38).clamp(min_h, max_h.min(260.0).max(min_h));
+        let auto_cap = (avail * 0.60).clamp(min_h, max_h);
+        let split_id = egui::Id::new("detail_split_top");
+        let nat_id = egui::Id::new(("detail_top_nat_h", s.key.as_str(), self.prefs.clean_ai_help_mode().slug()));
+        let manual_id = egui::Id::new(("detail_split_manual", s.key.as_str()));
+        let manual = ui.ctx().data(|d| d.get_temp::<bool>(manual_id)).unwrap_or(false);
+        let prev_nat = ui.ctx().data(|d| d.get_temp::<f32>(nat_id));
+        let def_h = prev_nat
+            .map_or((avail * 0.48).clamp(min_h, auto_cap), |nh| (nh + 10.0).clamp(min_h, auto_cap));
+        if !manual {
+            if let Some(mut ps) = egui::containers::panel::PanelState::load(ui.ctx(), split_id) {
+                if (ps.rect.height() - def_h).abs() > 1.5 {
+                    ps.rect.max.y = ps.rect.min.y + def_h;
+                    ui.ctx().data_mut(|d| d.insert_persisted(split_id, ps));
+                }
+            }
+        }
         let mut chosen = cur;
         let mut next_ai_mode: Option<AiHelpMode> = None;
         egui::TopBottomPanel::top("detail_split_top")
@@ -256,9 +271,24 @@ impl App {
                             });
                         }
                         ui.add_space(4.0);
+                        let used_h = ui.min_rect().height();
+                        if prev_nat.is_none_or(|p| (p - used_h).abs() > 1.5) {
+                            ui.ctx().data_mut(|d| d.insert_temp(nat_id, used_h));
+                            if !manual {
+                                ui.ctx().request_repaint();
+                            }
+                        }
                     });
                 });
             });
+        if let Some(resize_resp) = ui.ctx().read_response(split_id.with("__resize")) {
+            if resize_resp.double_clicked() {
+                ui.ctx().data_mut(|d| d.insert_temp(manual_id, false));
+                ui.ctx().request_repaint();
+            } else if resize_resp.dragged() {
+                ui.ctx().data_mut(|d| d.insert_temp(manual_id, true));
+            }
+        }
         if chosen != cur {
             if let Some(v) = chosen {
                 actions.push(Action::Set(self.target, s.slot(), v));
@@ -346,14 +376,16 @@ impl App {
                         .width(120.0)
                         .selected_text(inspected_opt.as_str())
                         .show_ui(ui, |ui| {
-                            for d in &drill {
-                                let lbl = if d.edited > 0 {
-                                    format!("{} ({} edited)", d.option, d.edited)
-                                } else {
-                                    d.option.clone()
-                                };
-                                ui.selectable_value(&mut picked_opt, d.option.clone(), lbl);
-                            }
+                            full_width_combo_menu(ui, |ui| {
+                                for d in &drill {
+                                    let lbl = if d.edited > 0 {
+                                        format!("{} ({} edited)", d.option, d.edited)
+                                    } else {
+                                        d.option.clone()
+                                    };
+                                    ui.selectable_value(&mut picked_opt, d.option.clone(), lbl);
+                                }
+                            });
                         });
                     if cb_resp.response.clicked() {
                         self.detail_nav.detail_next_focus.set(Some((Focus::Detail, true)));
@@ -412,6 +444,11 @@ impl App {
                                 self.detail_nav.detail_next_focus.set(Some((Focus::Detail, true)));
                                 self.detail_nav.detail_sub_cursor.set(Some(idx));
                             }
+                        }
+                        if s.row.as_slice() == ["Picture Profile"] && inspected_opt.starts_with("PP") {
+                            ui.add_space(6.0);
+                            ui.separator();
+                            self.pp_copy_reset_ui(ui, group_rows, s, &inspected_opt, editable, ("hybrid_pp", s.key.as_str()), actions);
                         }
                         if self.expert_tech_details() || self.expert_record_pages() || self.show_raw || cur.is_some_and(|v| (changed && s.acceptance(v).is_some()) || self.other_system_words(s, v, self.target).is_some()) {
                             ui.add_space(8.0);
@@ -715,6 +752,10 @@ impl App {
         can_edit: bool,
         weak: bool,
     ) -> Option<i64> {
+        let raw_cur = cur;
+        let changed = cur != orig;
+        let cur = cur.and_then(|v| clamped_scale_floor(s, v).map(|(fv, _)| fv)).or(cur);
+        let orig = orig.and_then(|v| clamped_scale_floor(s, v).map(|(fv, _)| fv)).or(orig);
         let sys = self.system_in(section);
         let shown = |v: i64| {
             Some(v) == cur
@@ -748,7 +789,7 @@ impl App {
         let selected_label = cur_idx
             .map(|i| {
                 let l = &opts[i].1;
-                if self.show_raw { format!("{l} [{}]", opts[i].0) } else { l.clone() }
+                if self.show_raw { format!("{l} [{}]", raw_cur.unwrap_or(opts[i].0)) } else { l.clone() }
             })
             .unwrap_or_else(|| Self::describe(s, cur));
 
@@ -763,49 +804,64 @@ impl App {
                         chosen = Some(opts[i - 1].0);
                     }
                 }
-            let cur_frame = ui.ctx().cumulative_pass_nr();
-            let pop_key = ui.id().with(("scale_pop_scroll", section, s.key.as_str()));
-            let need_scroll = {
-                let (last_frame, scrolled) = ui.ctx().data(|d| d.get_temp::<(u64, bool)>(pop_key)).unwrap_or((0, false));
-                last_frame + 1 < cur_frame || !scrolled
-            };
+            let pop_key = ui.id().with(("scale_pop_open", section, s.key.as_str()));
+            let need_scroll = !ui.ctx().data(|d| d.get_temp::<bool>(pop_key)).unwrap_or(false);
             let combo_w = (ui.available_width() - 72.0).clamp(130.0, 230.0);
             ui.add_enabled_ui(can_edit, |ui| {
-                egui::ComboBox::from_id_salt(("scale_combo", s.key.as_str(), section))
+                let ir = egui::ComboBox::from_id_salt(("scale_combo", s.key.as_str(), section))
                     .width(combo_w)
                     .selected_text(selected_label.as_str())
                     .show_ui(ui, |ui| {
-                        for &(v, ref label) in &opts {
-                            let never = s.never_offered(v);
-                            let seen = s.established(v) && never.is_none();
-                            let refused = s.refused.contains(&v);
-                            let changed = cur != orig;
-                            let disp = if self.show_raw { format!("{label}  [{v}]") } else { label.clone() };
-                            let mut text = RichText::new(disp);
-                            if Some(v) == cur {
-                                text = text.strong().color(if changed { tone::edit(ui.visuals()) } else { ui.visuals().selection.stroke.color });
-                            } else if refused {
-                                text = text.color(tone::caution(ui.visuals()));
-                            } else if !seen {
-                                text = text.color(tone::weak(ui.visuals())).italics();
-                            }
-                            if weak { text = text.weak(); }
-                            let r = ui.horizontal(|ui| {
-                                let r = ui.selectable_label(Some(v) == cur, text);
-                                if changed && Some(v) == orig {
-                                    ui.label(RichText::new("   ↑ original").small().color(tone::note(ui.visuals())));
+                        full_width_combo_menu(ui, |ui| {
+                            for &(v, ref label) in &opts {
+                                let never = s.never_offered(v);
+                                let seen = s.established(v) && never.is_none();
+                                let refused = s.refused.contains(&v);
+                                let disp = if self.show_raw { format!("{label}  [{v}]") } else { label.clone() };
+                                let widget_text: egui::WidgetText = if changed && Some(v) == orig {
+                                    let btn_font = egui::TextStyle::Button.resolve(ui.style());
+                                    let small_font = egui::TextStyle::Small.resolve(ui.style());
+                                    let mut base_color = if Some(v) == cur {
+                                        if changed { tone::edit(ui.visuals()) } else { ui.visuals().selection.stroke.color }
+                                    } else if refused {
+                                        tone::caution(ui.visuals())
+                                    } else if !seen {
+                                        tone::weak(ui.visuals())
+                                    } else {
+                                        ui.visuals().text_color()
+                                    };
+                                    if weak { base_color = base_color.gamma_multiply(0.6); }
+                                    let mut job = egui::text::LayoutJob::default();
+                                    let mut fmt = egui::TextFormat::simple(btn_font, base_color);
+                                    if !seen && Some(v) != cur && !refused {
+                                        fmt.italics = true;
+                                    }
+                                    job.append(&disp, 0.0, fmt);
+                                    job.append("   ↑ original", 0.0, egui::TextFormat::simple(small_font, tone::note(ui.visuals())));
+                                    job.into()
+                                } else {
+                                    let mut text = RichText::new(disp);
+                                    if Some(v) == cur {
+                                        text = text.strong().color(if changed { tone::edit(ui.visuals()) } else { ui.visuals().selection.stroke.color });
+                                    } else if refused {
+                                        text = text.color(tone::caution(ui.visuals()));
+                                    } else if !seen {
+                                        text = text.color(tone::weak(ui.visuals())).italics();
+                                    }
+                                    if weak { text = text.weak(); }
+                                    text.into()
+                                };
+                                let r = ui.selectable_label(Some(v) == cur, widget_text);
+                                if need_scroll && Some(v) == cur {
+                                    r.scroll_to_me(Some(egui::Align::Center));
                                 }
-                                r
-                            }).inner;
-                            if need_scroll && Some(v) == cur {
-                                r.scroll_to_me(Some(egui::Align::Center));
+                                if r.clicked() && Some(v) != cur {
+                                    chosen = Some(v);
+                                }
                             }
-                            if r.clicked() {
-                                chosen = Some(v);
-                            }
-                        }
-                        ui.ctx().data_mut(|d| d.insert_temp(pop_key, (cur_frame, true)));
+                        });
                     });
+                ui.ctx().data_mut(|d| d.insert_temp(pop_key, ir.inner.is_some()));
             });
                 if named(ui.add_enabled(step_up_ok, egui::Button::new(" + ").min_size(egui::vec2(h, h))), &format!("{}: next value", s.name)).clicked() {
                     if let Some(i) = cur_idx.filter(|&i| i + 1 < opts.len()) {
@@ -820,7 +876,7 @@ impl App {
                 if Some(ci) != cur_idx {
                     ui.label(RichText::new(format!("Preview: {}  (Enter/Space to apply)", opts[ci].1)).small().color(tone::note(ui.visuals())));
                 }
-                if activate && can_edit {
+                if activate && can_edit && Some(opts[ci].0) != cur {
                     chosen = Some(opts[ci].0);
                 }
             }
@@ -1191,9 +1247,27 @@ impl App {
                         }
                     }
                     // its other records follow it (`apply`)
-                    if chosen != cur {
+                    let eff_cur = cur.and_then(|v| clamped_scale_floor(s, v).map(|(fv, _)| fv)).or(cur);
+                    if chosen != cur && chosen != eff_cur {
                         if let Some(v) = chosen {
                             actions.push(Action::Set(self.target, s.slot(), v));
+                            // When Switch V/H AF Area is Off or AF Point Only, keep vertical Focus Area memories in step with Horizontal.
+                            if s.row.first().map(String::as_str) == Some("Focus Area")
+                                && focus_orientation_slot(&s.name).is_some_and(|(_, slot)| slot == 0)
+                                && self.switch_vh_af_status(doc, self.target).is_some_and(|(_, _, sa)| !sa)
+                            {
+                                for (_, cols) in self.collect_orientation_rows("Focus Area", self.target, false) {
+                                    if cols[0].is_some_and(|h| h.key == s.key) {
+                                        for vert in [&cols[1], &cols[2]].into_iter().flatten() {
+                                            if self.locked_why(vert, self.target).is_none()
+                                                && doc.value(self.target, vert.slot()) != Some(v)
+                                            {
+                                                actions.push(Action::Set(self.target, vert.slot(), v));
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                     Self::with_muted_selection(ui, top_focused, |ui| {
@@ -1308,12 +1382,14 @@ impl App {
             }
         }
 
-        let Some(sel_idx) = group_rows.iter().position(|r| r[0].key == s.key) else {
-            return;
-        };
+        let sel_idx = group_rows.iter().position(|r| r[0].key == s.key);
         let lines = self.cached_view_lines(tab, group, group_rows);
         let def_names: Vec<String> = group_rows.iter().map(|r| self.def_of(&r[0]).name.clone()).collect();
         let rec_media_iq = self.cached_rec_media_iq();
+        let match_iq_rm = sel_idx.is_none() && rec_media_iq.as_ref().is_some_and(|rm| rm.key == s.key);
+        if sel_idx.is_none() && !match_iq_rm {
+            return;
+        }
         let mut matched: Option<(usize, crate::pages::menu_view::CustomEntry)> = None;
         let mut li = 0usize;
         while li < lines.len() {
@@ -1325,8 +1401,12 @@ impl App {
                 li,
             ) {
                 let end_li = entry.block.end_li().max(li + 1);
-                let has_row = (li..end_li).any(|k| matches!(lines.get(k), Some(Line::Row { index, .. }) if *index == sel_idx))
-                    || entry.block.contains_row(sel_idx);
+                let has_row = if let Some(si) = sel_idx {
+                    (li..end_li).any(|k| matches!(lines.get(k), Some(Line::Row { index, .. }) if *index == si))
+                        || entry.block.contains_row(si)
+                } else {
+                    match_iq_rm && matches!(entry.block, crate::pages::menu_view::CustomBlock::ImageQuality(_, _))
+                };
                 if has_row {
                     matched = Some((li, entry));
                     break;
@@ -1365,12 +1445,18 @@ impl App {
         let prev_focus = self.focus;
         let mut fold_click: Option<Vec<String>> = None;
         let mut card_pick: Option<(String, String)> = None;
+        let mut card_norec: Option<(String, usize, i64)> = None;
         let mut panel_ctx = crate::pages::menu_view::MenuPanelCtx {
-            tab: &detail_tab, gname: group, active_rows: group_rows, current: Some(sel_idx),
+            tab: &detail_tab, gname: group, active_rows: group_rows, current: sel_idx,
             moved: false, editable, foreign, actions, fold: &mut fold_click, pick_item: &mut card_pick,
+            pick_norec: &mut card_norec,
         };
         self.render_custom_entry_ui(ui, entry, &lines, &mut panel_ctx);
         self.focus = prev_focus;
+        if let Some(nr) = card_norec {
+            self.select(None, Some(group.to_string()), None);
+            self.item_no_record = Some(nr);
+        }
         if let Some(path) = fold_click {
             let keys: Vec<String> = self
                 .heading_fold_ids(&lines, group_rows, &path)
@@ -1392,6 +1478,183 @@ impl App {
         if let (Some(out), Some(p)) = (pick_out.take(), card_pick) {
             *out = Some(p);
         }
+    }
+
+    /// Offered `PP*` profile labels for a `Picture Profile` owner row.
+    pub(crate) fn pp_profile_options(&self, own: &Setting) -> Vec<String> {
+        self.offered_values(own, self.target)
+            .into_iter()
+            .filter(|(_, l)| l.starts_with("PP"))
+            .map(|(_, l)| l)
+            .collect()
+    }
+
+    /// Load and cache the definition's factory sample `.DAT` (`camera.sample`) for Picture Profile Reset defaults.
+    pub(crate) fn pp_sample_camset(&self) -> Option<camset::CamSet> {
+        let doc = self.doc.as_ref()?;
+        let name = self.schema.camera.sample.as_deref().filter(|n| camset_editor::schema::safe_file_part(n))?;
+        let path = self.schema.origin.path()?.parent()?.join(name);
+        let doc_sig = doc.edited.layout_signature();
+        if let Some((cached_p, cached_cs)) = self.caches.sample_camset_cache.borrow().as_ref() {
+            if cached_p == &path {
+                return cached_cs.clone().filter(|cs| {
+                    let sig = cs.layout_signature();
+                    sig == doc_sig || self.schema.layout(&sig).is_some()
+                });
+            }
+        }
+        let parsed = std::fs::read(&path)
+            .ok()
+            .and_then(|bytes| camset::CamSet::read(&bytes, doc.edited.format()).ok());
+        let out = parsed.clone().filter(|cs| {
+            let sig = cs.layout_signature();
+            sig == doc_sig || self.schema.layout(&sig).is_some()
+        });
+        *self.caches.sample_camset_cache.borrow_mut() = Some((path, parsed));
+        out
+    }
+
+    /// Actions to copy unlocked scalar parameters from `src_opt` into `dst_opt` (`Picture Profile` `Copy`).
+    pub(crate) fn pp_copy_actions(
+        &self,
+        group_rows: &[Vec<Setting>],
+        own: &Setting,
+        src_opt: &str,
+        dst_opt: &str,
+    ) -> Vec<Action> {
+        let Some(doc) = &self.doc else { return Vec::new() };
+        if src_opt == dst_opt {
+            return Vec::new();
+        }
+        let src_rows = self.option_page_rows(group_rows, own, src_opt);
+        let dst_rows = self.option_page_rows(group_rows, own, dst_opt);
+        let mut by_id: std::collections::HashMap<u16, &Setting> = std::collections::HashMap::new();
+        for r in &dst_rows {
+            by_id.insert(self.def_of(&r[0]).id, &r[0]);
+        }
+        let mut out = Vec::new();
+        for r in &src_rows {
+            let s = &r[0];
+            if !s.scalar {
+                continue;
+            }
+            let Some(dst) = by_id.get(&self.def_of(s).id) else { continue };
+            if !dst.scalar || self.locked_why(dst, self.target).is_some() || !self.shape_ok(dst) {
+                continue;
+            }
+            let Some(sv) = doc.value(self.target, s.slot()) else { continue };
+            if doc.value(self.target, dst.slot()) != Some(sv) {
+                out.push(Action::Set(self.target, dst.slot(), sv));
+            }
+        }
+        out
+    }
+
+    /// Actions to reset `opt` (`PP*`) back to factory defaults from the definition's sample `.DAT`.
+    /// Returns `None` if no matching sample file exists, or `Some(vec![])` if already at defaults.
+    pub(crate) fn pp_reset_actions(
+        &self,
+        group_rows: &[Vec<Setting>],
+        own: &Setting,
+        opt: &str,
+    ) -> Option<Vec<Action>> {
+        let doc = self.doc.as_ref()?;
+        let sample = self.pp_sample_camset()?;
+        let rows = self.option_page_rows(group_rows, own, opt);
+        let mut out = Vec::new();
+        for r in &rows {
+            let s = &r[0];
+            if !s.scalar || self.locked_why(s, self.target).is_some() || !self.shape_ok(s) {
+                continue;
+            }
+            let sample_sec = if s.in_sets && self.target < sample.sections.len() { self.target } else { 0 };
+            let slot = s.slot();
+            let Some(def_v) = sample.sections.get(sample_sec).and_then(|sec| sec.get(slot.0)).and_then(|r| r.get(slot.1)) else { continue };
+            if doc.value(self.target, s.slot()) != Some(def_v) {
+                out.push(Action::Set(self.target, s.slot(), def_v));
+            }
+        }
+        Some(out)
+    }
+
+    /// Render the trailing `Copy` and `Reset` camera rows at the bottom of a `Picture Profile` (`PP*`) page.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn pp_copy_reset_ui(
+        &self,
+        ui: &mut egui::Ui,
+        group_rows: &[Vec<Setting>],
+        own: &Setting,
+        profile: &str,
+        editable: bool,
+        salt: (&str, &str),
+        actions: &mut Vec<Action>,
+    ) {
+        let targets: Vec<String> = self.pp_profile_options(own).into_iter().filter(|p| p != profile).collect();
+        let copy_id = egui::Id::new(("pp_copy_dst", salt.0, salt.1, profile, self.target));
+        let mut dst = ui.ctx()
+            .data(|d| d.get_temp::<String>(copy_id))
+            .filter(|t| targets.contains(t))
+            .or_else(|| targets.first().cloned())
+            .unwrap_or_default();
+        let reset_plan = self.pp_reset_actions(group_rows, own, profile);
+        egui::Grid::new(("pp_actions_grid", salt.0, salt.1, profile, self.target))
+            .num_columns(2)
+            .spacing([14.0, 6.0])
+            .show(ui, |ui| {
+                ui.label(RichText::new("Copy").strong());
+                if targets.is_empty() {
+                    ui.label(RichText::new("No other profiles available").small().color(tone::weak(ui.visuals())));
+                } else {
+                    ui.horizontal_wrapped(|ui| {
+                        let copy_acts = self.pp_copy_actions(group_rows, own, profile, &dst);
+                        let mut picked = dst.clone();
+                        egui::ComboBox::from_id_salt(("pp_copy_cmb", salt.0, salt.1, profile, self.target))
+                            .width(88.0)
+                            .selected_text(dst.as_str())
+                            .show_ui(ui, |ui| {
+                                full_width_combo_menu(ui, |ui| {
+                                    for t in &targets {
+                                        ui.selectable_value(&mut picked, t.clone(), t.as_str());
+                                    }
+                                });
+                            });
+                        if picked != dst {
+                            dst = picked.clone();
+                            ui.ctx().data_mut(|d| d.insert_temp(copy_id, picked));
+                        }
+                        let btn = ui.add_enabled(editable && !copy_acts.is_empty(), egui::Button::new(format!("Copy {profile} → {dst}")).small())
+                            .on_hover_text(format!("Copy all parameters of {profile} into {dst} in one undoable step"))
+                            .on_disabled_hover_text(if !editable { "View only: cannot copy parameters" } else { "All parameters already match" });
+                        if btn.clicked() {
+                            actions.extend(copy_acts);
+                        }
+                    });
+                }
+                ui.end_row();
+
+                ui.label(RichText::new("Reset").strong());
+                match reset_plan {
+                    Some(reset_acts) => {
+                        let at_def = reset_acts.is_empty();
+                        let btn = ui.add_enabled(editable && !at_def, egui::Button::new(format!("Reset {profile} to default")).small())
+                            .on_hover_text(format!("Reset all parameters of {profile} to the camera's factory defaults in one undoable step"))
+                            .on_disabled_hover_text(if !editable { "View only: cannot reset profile" } else { "Already at factory defaults" });
+                        if btn.clicked() {
+                            actions.extend(reset_acts);
+                        }
+                    }
+                    None => {
+                        egui::Frame::new().corner_radius(8.0).inner_margin(egui::Margin::symmetric(6, 1))
+                            .fill(ui.visuals().widgets.inactive.bg_fill)
+                            .show(ui, |ui| {
+                                ui.label(RichText::new(menu_rows::CAMERA_ONLY).small().color(tone::weak(ui.visuals())));
+                            })
+                            .response
+                            .on_hover_text("No matching factory sample file is available beside this definition to supply default values.");
+                    }
+                }
+                ui.end_row();
+            });
     }
 
 }

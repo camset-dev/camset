@@ -208,7 +208,8 @@ impl App {
     fn takes_value(&self, p: &Setting, v: i64, section: usize) -> bool {
         let offered = match p.range {
             Some((lo, hi)) => (lo..=hi).contains(&v) && (v as i128 - lo as i128).rem_euclid(p.step.unwrap_or(1).max(1) as i128) == 0,
-            None => self.offered_values(p, section).iter().any(|(o, _)| *o == v),
+            None => self.offered_values(p, section).iter().any(|(o, _)| *o == v)
+                || p.not_offered.iter().any(|n| n.value == v && n.held),
         };
         offered && self.other_system_words(p, v, section).is_none()
     }

@@ -34,9 +34,12 @@ kit/sdk/*
 kit/CrSDK_*.zip
 
 # --- agent and IDE state: local to each machine, never versioned ---
-# Claude Code's settings and worktrees; the global git ignore on one machine is not a repo rule
+.aider*
+.agy/
 .claude/
-# Qwen Code's session state and agent worktrees
+.codex/
+.cursor/
+.gemini/
 .qwen/
 .qwen-session*
 .idea/

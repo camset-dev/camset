@@ -25,7 +25,7 @@ Open **Connect to the camera** (the **📷** button):
 
 1. Choose **USB cable** or **Network (wired LAN or Wi-Fi)**.
 2. Leave the camera on its shooting screen. For network connections, **unplug the USB cable**—the camera ignores network remote sessions while USB is attached.
-3. Click **🔍 Search for cameras** (typically 5–15 seconds), check the **Set the camera up like this** steps, then click **Use this one**. Give the camera a custom name if helpful.
+3. Click **🔍 Search for cameras** (typically 5–15 seconds), check the **Camera setup checklist** steps, then click **Use this one**. Give the camera a custom name if helpful.
 
 On macOS over USB, the helper automatically releases Apple's `ptpcamerad` USB lock when background apps (such as Google Drive, Photos, or Image Capture) grab the camera, and explains in plain words if a background app is still holding the USB session when **Search** finds the camera but **Read** or **Write** times out.
 

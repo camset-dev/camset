@@ -727,7 +727,7 @@ impl App {
             (false, _) => "Before saving",
         };
         let review = self.write_review_model(&issues, sending);
-        egui::Window::new(title).collapsible(false).resizable(true).default_width(640.0).show(ctx, |ui| {
+        egui::Window::new(title).collapsible(false).resizable(true).default_width(640.0).default_pos(Self::centered_window_pos(ctx, 640.0, 420.0)).constrain_to(ctx.screen_rect()).show(ctx, |ui| {
             // the sample, or a file made from it, about to be saved: never for a camera
             if !sending && self.is_sample_doc() {
                 ui.label(RichText::new(SAMPLE_NOT_FOR_A_CAMERA).color(tone::caution(ui.visuals())).strong());
@@ -1357,7 +1357,7 @@ pub(crate) mod safety_tests {
         read_back(&mut app, &dir, "verify_1.DAT", ("SEND_1.DAT", sent), &back);
         let r = app.link_ui.camera_report.as_ref().unwrap();
         assert!(r.ok && r.put_back, "{}", r.title);
-        assert!(r.lines.iter().any(|(l, _)| l.contains("Your edits are on the camera now, so none are left unsaved") && l.ends_with("↩ Put the camera back undoes the write.")), "{:?}", r.lines);
+        assert!(r.lines.iter().any(|(l, _)| l.contains("Edits applied on camera (File A updated).") && l.ends_with("↩ Put the camera back undoes this write.")), "{:?}", r.lines);
         let d = app.doc.as_ref().unwrap();
         assert_eq!((app.unsaved(), d.path.clone(), d.saved), (0, dir.join("verify_1.DAT"), false));
         assert!(matches!(&d.source, Source::Camera { link, .. } if link == "USB"));
@@ -2247,8 +2247,8 @@ pub(crate) mod safety_tests {
         app.write_confirmed();
         let job = app.link_ui.camera_job.as_ref().unwrap();
         assert!(job.kind == JobKind::Send && job.skip_pre_read && !job.skip_verify && job.backup.is_none());
-        assert!(job.progress().1.contains("It takes the file and restarts."));
-        assert!(!job.progress().1.contains("settings from just before are kept"));
+        assert!(job.progress().1.contains("Uploading settings and restarting camera."));
+        assert!(!job.progress().1.contains("backup kept"));
 
         // Completing Send with skip_pre_read clears stale camera_backup and omits put-back
         let send_path = app.link_ui.sent.as_ref().unwrap().0.clone();

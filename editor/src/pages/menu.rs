@@ -805,7 +805,7 @@ impl App {
                 && (s.page_of(own) || (!s.on_page() && s.same_row(own)))
         }).cloned().collect();
         if !out.iter().any(|r| r[0].on_page()) {
-            out.sort_by(|a, b| (a[0].order, &a[0].name).cmp(&(b[0].order, &b[0].name)));
+            out.sort_by_key(|r| r[0].order);
         }
         out
     }
@@ -1027,7 +1027,11 @@ impl App {
         };
         let mut groups: BTreeMap<(i64, String), Vec<Setting>> = BTreeMap::new();
         let mut memo: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+        let show_noc = self.expert_hidden_settings();
         for s in list {
+            if !table && !show_noc && s.not_on_camera() && !self.changed(&s) {
+                continue;
+            }
             // the group that shows it in the layout in use (`layout_group`); under the entry for what the menus do not
             // hold, by its tab and name (`off_group`)
             let g = if off { Self::off_group(&s) } else if camera { self.camera_group_memo(&s, &mut memo) } else { s.group.clone() };
@@ -1708,7 +1712,11 @@ impl App {
     /// page's search (`web_search`) names its groups by them, so the two cannot drift.
     pub(crate) fn search_groups_in(&self, target: usize, now: Option<&str>, q: &str, tab: Option<&str>) -> Vec<MenuSearchGroup> {
         let mut groups: Vec<MenuSearchGroup> = Vec::new();
+        let show_noc = self.expert_hidden_settings();
         for (s, m) in self.search_hits_in(target, now, q, tab) {
+            if !show_noc && s.not_on_camera() {
+                continue;
+            }
             let m = m.or_else(|| now.map(str::to_string));
             let at = self.where_in(&s, target, m.as_deref());
             match groups.last_mut().filter(|g| g.0 == at) {
@@ -2512,17 +2520,18 @@ impl App {
                 out
             }
             BarKey::Tab(t) => {
+                let show_noc = self.expert_hidden_settings();
                 let mut list: Vec<Setting> = match menu {
                     Some(m) => self.listed_in(0, m, &Bind::Menu, Some(t)),
                     None => self.settings_in(0, Some(t)).cloned().collect(),
-                }.into_iter().filter(|s| matches(s)).collect();
+                }.into_iter().filter(|s| (show_noc || !s.not_on_camera()) && matches(s)).collect();
                 // the settings only the memories keep, as Edit lists them for the memory `mem` under this entry
                 if let Some(ms) = mem {
                     let kept: Vec<Setting> = match menu {
                         Some(m) => self.listed_in(ms, m, &Bind::Menu, Some(t)),
                         None => self.settings_in(ms, Some(t)).cloned().collect(),
                     };
-                    list.extend(kept.into_iter().filter(|s| s.area == "set" && matches(s)));
+                    list.extend(kept.into_iter().filter(|s| s.area == "set" && (show_noc || !s.not_on_camera()) && matches(s)));
                 }
                 // the records a Main tile shows that the live settings' rows leave out, under the entry that shows them
                 // (`tile_records`), so Main's rows are All's; none twice
@@ -2631,7 +2640,7 @@ impl App {
             rows
         };
         let menu = self.menu_shown();
-        let clean_mode = !self.expert_hidden_settings() && !self.prefs.flat_list;
+        let hide_noc = !self.expert_hidden_settings();
         let camera_layout = self.camera_layout();
         let mut out = Vec::new();
         for key in self.bar_keys(false, self.target, menu.as_deref(), &self.search, self.only_changed) {
@@ -2645,7 +2654,7 @@ impl App {
             for (gname, family, rows) in groups.iter() {
                 if *family {
                     let mut by_group: Vec<(String, Vec<Setting>)> = Vec::new();
-                    for s in rows.iter().flatten().filter(|s| !on_pages.contains(&s.key)).cloned() {
+                    for s in rows.iter().flatten().filter(|s| (!hide_noc || !s.not_on_camera() || self.changed(s)) && !on_pages.contains(&s.key)).cloned() {
                         match by_group.iter_mut().find(|(g, _)| *g == s.group) {
                             Some((_, v)) => v.push(s),
                             None => by_group.push((s.group.clone(), vec![s])),
@@ -2691,11 +2700,14 @@ impl App {
                         }
                     }
                     seq.into_iter()
-                        .filter(|&i| !(clean_mode && rows[i][0].not_on_camera() && !rows[i].iter().any(|s| self.changed(s))))
+                        .filter(|&i| !(hide_noc && rows[i][0].not_on_camera() && !rows[i].iter().any(|s| self.changed(s))))
                         .map(|i| rows[i].clone())
                         .collect()
                 } else {
-                    rows.clone()
+                    rows.iter()
+                        .filter(|r| !(hide_noc && r[0].not_on_camera() && !r.iter().any(|s| self.changed(s))))
+                        .cloned()
+                        .collect()
                 };
                 if !display_rows.is_empty() {
                     out.push(AllEditGroup {

@@ -99,7 +99,7 @@ def test_sub_choices_beside_their_option_not_rows():
              s("x", "Stray", ["Look"], [5], "C"))
     assert mr.lay_out(r) == [row(2, 0), row(5, 1)]
     firsts = [x[0] for x in r]
-    assert [(x["key"], o) for x, o in mr.sub_choices(r[2][0], firsts)] == [("a1", "A"), ("b1", "B"), ("b3", "B"), ("b2", "B")]
+    assert [(x["key"], o) for x, o in mr.sub_choices(r[2][0], firsts)] == [("a1", "A"), ("b1", "B"), ("b2", "B"), ("b3", "B")]
     assert order(mr.lay_out(rows(s("a1", "A only", ["Look"], [5], "A")))) == [0], "without its owner, a row again"
     nested = [list(x) for x in r]
     nested[2] = [{**r[2][0], "values": [[0, "A"], [1, "B: 1"], [2, "B: 2"]],

@@ -667,6 +667,8 @@ struct DerivedCaches {
     matrix_metrics_cache: std::cell::RefCell<Option<MatrixMetricsCache>>,
     /// Cached IQ Recording Media setting key `(schema_gen, settings_len, target, expert_hidden)`.
     rec_media_iq_cache: std::cell::RefCell<Option<RecMediaIqCache>>,
+    /// Cached parsed factory sample `.DAT` (`camera.sample`) for Picture Profile Reset defaults.
+    sample_camset_cache: std::cell::RefCell<Option<(PathBuf, Option<camset::CamSet>)>>,
     fields_cache: std::cell::RefCell<Option<FieldsEntry>>,
     /// The number of edited values the camera may not take (`acceptance_issues`), for a state of the file and a
     /// definition: the page asks for it every few seconds.
@@ -711,6 +713,7 @@ impl Default for DerivedCaches {
             compare_sidebar_cache: Default::default(),
             matrix_metrics_cache: Default::default(),
             rec_media_iq_cache: Default::default(),
+            sample_camset_cache: Default::default(),
             fields_cache: Default::default(),
             issues_count: Default::default(),
             issues_count_b: Default::default(),
@@ -879,6 +882,8 @@ struct CameraLinkState {
     net_health: Option<NetHealth>,
     net_check: Option<NetCheckJob>,
     show_connect: bool,
+    connect_was_open: bool,
+    login_edit_open: bool,
     /// The setup steps ticked off (all set once a search finds a camera).
     connect_checks: Vec<bool>,
     /// The setup steps' card, the same in both windows that show the camera cards: open or folded, and the value of
@@ -886,6 +891,10 @@ struct CameraLinkState {
     /// nothing, and otherwise stays as the person left it.
     steps_shown: bool,
     steps_rule: bool,
+    /// Folding state for Known cameras in Settings > Camera link (defaults to non-empty).
+    known_shown_settings: Option<bool>,
+    /// Folding state for Camera link program (defaults to open when outdated or using a custom path).
+    helper_shown: Option<bool>,
     link_state: LinkState,
     /// The camera's settings as last read (or read back), for the plain-language send summary.
     last_camera: Option<(String, CamSet)>,
@@ -965,6 +974,8 @@ struct App {
     show_draft_unlock: bool,
     /// Deferred click trigger from inside `detail_panel` to open `show_draft_unlock` for file A.
     open_draft_unlock: std::cell::Cell<bool>,
+    /// Deferred click trigger from inline cards or `detail_panel` to enable `Unlock unproved edits`.
+    unlock_unproved_req: std::cell::Cell<bool>,
     /// The Backups window's list, read when it opens.
     backups: Vec<Backup>,
     /// The question asked before unsaved edits would be lost (`guard`): what happens once they are dealt with.
@@ -1175,6 +1186,7 @@ impl App {
             show_unchecked: false,
             show_draft_unlock: false,
             open_draft_unlock: std::cell::Cell::new(false),
+            unlock_unproved_req: std::cell::Cell::new(false),
             backups: Vec::new(),
             unsaved_ask: None,
             after_save: None,
@@ -1316,9 +1328,13 @@ impl App {
                 net_health: None,
                 net_check: None,
                 show_connect: false,
+                connect_was_open: false,
+                login_edit_open: false,
                 connect_checks: Vec::new(),
                 steps_shown: steps,
                 steps_rule: steps,
+                known_shown_settings: None,
+                helper_shown: None,
                 link_state: LinkState::Untried,
                 last_camera: None,
                 before_write: None,
@@ -2057,6 +2073,9 @@ impl eframe::App for App {
         if self.open_draft_unlock.replace(false) {
             self.draft_unlock_src = Src::A;
             self.show_draft_unlock = true;
+        }
+        if self.unlock_unproved_req.replace(false) {
+            self.set_unlock_unproved_edits(true);
         }
         // a change that unticks a switch keeping copies apart waits for the question's answer (`untick_window`)
         let actions = self.hold_untick(actions);

@@ -232,7 +232,9 @@ const xp = {
   webRestarting: false,                                       // true while the server is restarting with new port/TLS settings
   sdkSetupOpen: false,                                        // inline Sony SDK setup panel inside Camera link program card
   sdkUploading: null,                                         // null or { name, pct } while uploading a Sony SDK zip
+  connectLoginOpen: false,                                    // inline login editor toggle inside Connect dialog
   folds: new Set(),                                           // the folding parts of the windows left open
+  cardFolds: new Map(),                                       // user toggles for collapsible camera cards (<details class="set-card">)
   rowFolds: new Set(),                                        // the camera's rows folded in the "As on the camera" layout
   foldMode: "normal",                                         // "normal" | "all-open" | "all-closed" (whole-file one-shot / open policy)
   foldSeeded: new Set(),                                      // groups/tabs already initialized from foldMode

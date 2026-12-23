@@ -27,6 +27,7 @@ pub(crate) struct MenuPanelCtx<'a> {
     pub(crate) actions: &'a mut Vec<Action>,
     pub(crate) fold: &'a mut Option<Vec<String>>,
     pub(crate) pick_item: &'a mut Option<(String, String)>,
+    pub(crate) pick_norec: &'a mut Option<(String, usize, i64)>,
 }
 
 struct ItemsNavCtx<'a> {
@@ -131,13 +132,26 @@ pub(crate) fn classify_hold_companion(raw_name: &str) -> Option<(&'static str, &
 
 pub(crate) struct CustomHoldCell {
     pub(crate) reg_idx: usize,
+    pub(crate) reg_elem: Option<u16>,
     pub(crate) val_idx: Option<usize>,
 }
 
 pub(crate) struct CustomHoldRow {
+    pub(crate) canon: String,
     pub(crate) name: String,
     pub(crate) cells: Vec<Option<CustomHoldCell>>,
     pub(crate) subs: Vec<HoldSubRow>,
+}
+
+/// Parse an array-backed `"Recall Custom hold: <Param> registered"` row name into `<Param>`.
+fn parse_array_hold_registered(raw: &str) -> Option<&str> {
+    let trimmed = raw.trim();
+    let rest = trimmed
+        .strip_prefix("Recall Custom hold:")
+        .or_else(|| trimmed.strip_prefix("Recall custom hold:"))?
+        .trim();
+    let param = rest.strip_suffix(" registered")?.trim();
+    (!param.is_empty()).then_some(param)
 }
 
 pub(crate) struct CustomHoldMatrix {
@@ -381,8 +395,36 @@ pub(crate) fn custom_hold_matrix(lines: &[Line], rows: &[Vec<Setting>], def_name
             }
             used.insert(*index);
             by_hold_param.entry((hi, param.to_string()))
-                .and_modify(|c| c.reg_idx = *index)
-                .or_insert(CustomHoldCell { reg_idx: *index, val_idx: None });
+                .and_modify(|c| {
+                    c.reg_idx = *index;
+                    c.reg_elem = None;
+                })
+                .or_insert(CustomHoldCell { reg_idx: *index, reg_elem: None, val_idx: None });
+        }
+    }
+    if holds.len() >= 2 {
+        for l in &lines[(start_li + 1)..end_li] {
+            let Line::Row { index, .. } = l else { continue };
+            if used.contains(index) {
+                continue;
+            }
+            let Some(s) = rows.get(*index).and_then(|r| r.first()) else { continue };
+            if s.scalar || s.index.is_some() || (s.count as usize) < holds.len() {
+                continue;
+            }
+            let canon = def_names.get(*index).map(String::as_str).unwrap_or(s.name.as_str());
+            let Some(param) = parse_array_hold_registered(canon).or_else(|| parse_array_hold_registered(&s.name)) else {
+                continue;
+            };
+            registered_pair(s)?;
+            if !param_names.iter().any(|n| n == param) {
+                param_names.push(param.to_string());
+            }
+            used.insert(*index);
+            for hi in 0..holds.len() {
+                by_hold_param.entry((hi, param.to_string()))
+                    .or_insert(CustomHoldCell { reg_idx: *index, reg_elem: Some(hi as u16), val_idx: None });
+            }
         }
     }
     for l in &lines[(start_li + 1)..end_li] {
@@ -392,7 +434,12 @@ pub(crate) fn custom_hold_matrix(lines: &[Line], rows: &[Vec<Setting>], def_name
         if canon.ends_with(": registered") { continue; }
         let Some(hold) = s.row.get(1) else { continue };
         let Some(hi) = holds.iter().position(|h| h == hold) else { continue };
-        if let Some(cell) = by_hold_param.get_mut(&(hi, canon.to_string())) {
+        let key = if by_hold_param.contains_key(&(hi, canon.to_string())) {
+            Some((hi, canon.to_string()))
+        } else {
+            s.row.get(2).cloned().filter(|lbl| by_hold_param.contains_key(&(hi, lbl.clone()))).map(|lbl| (hi, lbl))
+        };
+        if let Some(cell) = key.and_then(|k| by_hold_param.get_mut(&k)) {
             cell.val_idx = Some(*index);
             used.insert(*index);
         }
@@ -456,10 +503,28 @@ pub(crate) fn custom_hold_matrix(lines: &[Line], rows: &[Vec<Setting>], def_name
             _ => None,
         })
         .collect();
-    let rows_out = param_names.into_iter().zip(subs_by_param).map(|(name, subs)| {
-        let cells = (0..holds.len()).map(|hi| by_hold_param.remove(&(hi, name.clone()))).collect();
-        CustomHoldRow { name, cells, subs }
+    let mut keyed_rows: Vec<(Vec<i64>, bool, usize, CustomHoldRow)> = param_names.into_iter().zip(subs_by_param).enumerate().map(|(orig_idx, (canon, subs))| {
+        let cells: Vec<Option<CustomHoldCell>> = (0..holds.len()).map(|hi| by_hold_param.remove(&(hi, canon.clone()))).collect();
+        let hold1_val = cells.first()
+            .and_then(|c| c.as_ref())
+            .and_then(|c| c.val_idx)
+            .and_then(|vi| rows.get(vi).and_then(|r| r.first()));
+        let display_name = hold1_val
+            .and_then(|s| s.row.get(2).cloned())
+            .filter(|lbl| !lbl.trim().is_empty())
+            .unwrap_or_else(|| canon.clone());
+        let (has_at, sort_at) = match hold1_val.filter(|s| s.row_at.len() >= 3) {
+            Some(s) => (true, s.row_at.clone()),
+            None => (false, Vec::new()),
+        };
+        (sort_at, has_at, orig_idx, CustomHoldRow { canon, name: display_name, cells, subs })
     }).collect();
+    keyed_rows.sort_by(|a, b| {
+        let ka = if a.1 { (0u8, a.0.as_slice(), a.2) } else { (1u8, &[][..], a.2) };
+        let kb = if b.1 { (0u8, b.0.as_slice(), b.2) } else { (1u8, &[][..], b.2) };
+        ka.cmp(&kb)
+    });
+    let rows_out = keyed_rows.into_iter().map(|(_, _, _, r)| r).collect();
     Some((end_li, CustomHoldMatrix { holds, rows: rows_out, extra_rows }))
 }
 
@@ -472,6 +537,7 @@ pub(crate) enum CustomBlock {
     FocusAreaLimit(usize, FocusAreaLimitBlock),
     Keys(usize, crate::pages::customize::CustomKeyPanel),
     Stars(usize, crate::pages::checklists::StarRatingBlock),
+    CopyForm(usize, crate::pages::checklists::CopyFormBlock),
     Checklist(usize, crate::pages::checklists::ChecklistBlock),
     Disp(usize, crate::pages::checklists::DispBlock),
     PlaybackFilter(usize, crate::pages::checklists::PlaybackFilterBlock),
@@ -482,6 +548,7 @@ pub(crate) enum CustomBlock {
     RegFlash(usize, crate::pages::camera_panels::RegFlashBlock),
     ZebraCustom(usize, crate::pages::camera_panels::ZebraCustomBlock),
     FilePreview(usize, crate::pages::camera_panels::FilePreviewBlock),
+    Brightness(usize, crate::pages::camera_panels::BrightnessBlock),
 }
 
 impl CustomBlock {
@@ -495,6 +562,7 @@ impl CustomBlock {
             | Self::FocusAreaLimit(e, _)
             | Self::Keys(e, _)
             | Self::Stars(e, _)
+            | Self::CopyForm(e, _)
             | Self::Checklist(e, _)
             | Self::Disp(e, _)
             | Self::PlaybackFilter(e, _)
@@ -504,7 +572,8 @@ impl CustomBlock {
             | Self::IntervalBulb(e, _)
             | Self::RegFlash(e, _)
             | Self::ZebraCustom(e, _)
-            | Self::FilePreview(e, _) => e,
+            | Self::FilePreview(e, _)
+            | Self::Brightness(e, _) => e,
         }
     }
 
@@ -526,6 +595,9 @@ impl CustomBlock {
                             })
                     })
             }
+            Self::FilePreview(_, fp) => fp.items.iter().any(|it| matches!(it, crate::pages::camera_panels::FilePreviewItem::Row(i) if *i == row_idx)),
+            Self::CopyForm(_, cf) => cf.contains_row(row_idx),
+            Self::Brightness(_, br) => br.setup_idx == row_idx || br.manual_idx == row_idx,
             _ => false,
         }
     }
@@ -580,6 +652,8 @@ pub(crate) fn detect_custom_entry(
         CustomBlock::CodecSettings(end_li, cb)
     } else if let Some((end_li, panel)) = crate::pages::customize::custom_key_panel(lines, active_rows, li) {
         CustomBlock::Keys(end_li, panel)
+    } else if let Some((end_li, cf)) = crate::pages::checklists::copy_form_block(lines, active_rows, li) {
+        CustomBlock::CopyForm(end_li, cf)
     } else if let Some((end_li, stars)) = crate::pages::checklists::star_rating_block(lines, active_rows, li) {
         CustomBlock::Stars(end_li, stars)
     } else if let Some((end_li, chk)) = crate::pages::checklists::checklist_block(lines, active_rows, li) {
@@ -598,6 +672,8 @@ pub(crate) fn detect_custom_entry(
         CustomBlock::ZebraCustom(end_li, zb)
     } else if let Some((end_li, fp)) = crate::pages::camera_panels::file_preview_block(lines, active_rows, li) {
         CustomBlock::FilePreview(end_li, fp)
+    } else if let Some((end_li, br)) = crate::pages::camera_panels::brightness_block(lines, active_rows, li) {
+        CustomBlock::Brightness(end_li, br)
     } else {
         return None;
     };
