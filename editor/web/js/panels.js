@@ -903,7 +903,7 @@ function groupRows(g, where) {
         class: "small star-pill" + (active ? " on" : "") + (dimmed ? " dim" : "") + (r.changed ? " changed" : ""),
         disabled: !r.editable,
         "aria-pressed": String(active),
-        title: r.help || r.name,
+        title: (typeof settingHoverHelp === "function" ? settingHoverHelp(r) : r.help) || r.name,
         "data-key": r.key,
         onclick: () => setSetting(r, { value: active ? it.offVal : it.onVal }),
       }, plain((active ? "✔ " : "") + it.tag + (r.changed ? " ✏" : "")));
@@ -956,7 +956,7 @@ function groupRows(g, where) {
     });
     box.checked = checked;
     return el("div", { class: "fal-item" + (r.changed ? " changed" : ""), "data-key": r.key },
-      el("label", { class: "check", title: lockLast ? lockTitle : (r.help || r.name) }, box, " " + labelTxt + (r.changed ? " ✏" : "")),
+      el("label", { class: "check", title: lockLast ? lockTitle : ((typeof settingHoverHelp === "function" ? settingHoverHelp(r) : r.help) || r.name) }, box, " " + labelTxt + (r.changed ? " ✏" : "")),
       r.changed ? el("button", { class: "small", type: "button", title: "Revert", onclick: () => act("revert", { target: rowTarget(r), key: r.key }) }, "↺") : null);
   };
   const drawChecklistBlock = (startIdx) => {
@@ -2005,7 +2005,7 @@ function groupRows(g, where) {
         });
         box.checked = checked;
         return el("div", { class: "fal-item" + (r.changed ? " changed" : ""), "data-key": r.key },
-          el("label", { class: "check", title: r.help || r.name }, box, " " + it.short + (r.changed ? " ✏" : "")),
+          el("label", { class: "check", title: (typeof settingHoverHelp === "function" ? settingHoverHelp(r) : r.help) || r.name }, box, " " + it.short + (r.changed ? " ✏" : "")),
           r.changed ? el("button", { class: "small", type: "button", title: "Revert", onclick: () => act("revert", { target: rowTarget(r), key: r.key }) }, "↺") : null);
       }));
     const gridCols = trkItems.length

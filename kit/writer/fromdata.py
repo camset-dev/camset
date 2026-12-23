@@ -84,6 +84,30 @@ def expert_why(s: dict, slots: frozenset = frozenset(), mirror: dict = None, han
         return "a remembered companion state record"
     if name in ("Shooting family (stills / movie / time-lapse)", "S&Q Motion or Time-lapse active"):
         return "a duplicate 3-way shooting family or S&Q active flag"
+    if "alt numbering" in lower_name:
+        return "an internal alternate-numbering duplicate record"
+    if "(x1000)" in lower_name:
+        return "a duplicate focus-box size record in thousandths"
+    if lower_name.endswith((" never set", " not set")):
+        return "an internal playback-filter never-set flag"
+    if name.startswith(("IS Valid Copy Target Image Rating ", "Extern Timecode ")) or ("holds a " in lower_name and " flag)" in lower_name):
+        return "an internal firmware validity, external-timecode mirror, or composite flag record"
+    if s.get("key") not in tile_keys and re.search(r"\(0x[0-9a-f]{4}\)$", lower_name):
+        return "a duplicate companion record disambiguated by its raw hex record address"
+    if "row" not in s and "row_places" not in s and s.get("key") not in tile_keys:
+        if name in ("DISP Mode", "Finder DISP Mode", "Playback DISP Mode", "Lock Operation Parts: locked now"):
+            return "a live button-toggled display or lock state record with no camera menu row"
+        if name == "AF Area Registration On, Fn held on the shooting screen" or (
+            s.get("group") == "Focus Area"
+            and ("focus box" in lower_name or "focus point" in lower_name or "(af area reg.):" in lower_name)
+        ):
+            return "an unplaced Focus Area or AF Area Registration coordinate/box working record"
+        if (
+            (s.get("proved") or {}).get("evidence_tier") == "unverified"
+            and s.get("tab") != "My Menu"
+            and not (s.get("group") or "").startswith(("Picture Profile ", "Creative Look "))
+        ):
+            return "an unplaced dormant record on an unverified draft definition"
     word = MAPPING_WORDS.search(s["name"]) if "row" not in s or s.get("key") in hand else None
     if word:
         return (f"{NO_ROW}{' but one given by hand' if 'row' in s else ''}, and its name holds {word.group(0)!r}, a word "
@@ -1390,6 +1414,80 @@ def _normalize_seed_menu_and_groups(doc: dict, settings: list[dict], doc_tier: s
 
     # 6. Setup > Touch Operation: Touch Sensitivity after Touch Panel/Pad / Panel / Pad Settings.
     _move_group_block(menu, "Setup", "Touch Operation", "Touch Sensitivity", after=("Touch Panel/Pad", "Touch Panel Settings", "Touch Pad Settings"))
+
+    if doc_tier in ("unverified", "mixed"):
+        cam_menu_names = [m["name"] for m in ((doc.get("camera") or {}).get("menus") or ()) if m.get("name")]
+
+        # Place live_mode and Shoot Mode Dial Position on Shoot Mode row (matching ILCE-1M2 and ILCE-7M5).
+        lm_key = ((doc.get("camera") or {}).get("live_mode") or {}).get("key")
+        sm_host = next((s for s in settings if s.get("row") == ["Shoot Mode"] and s.get("row_at")), None)
+        if sm_host is not None:
+            for s in settings:
+                if "row" not in s and (s.get("key") == lm_key or s.get("name") == "Shoot Mode Dial Position"):
+                    s["tab"] = sm_host.get("row_tab") or sm_host.get("tab") or "Shooting"
+                    s["group"] = sm_host.get("row_group") or sm_host.get("group") or "Shooting Mode"
+                    _set_place_field(s, "row", ["Shoot Mode"])
+                    _set_place_field(s, "row_at", [sm_host["row_at"][0]])
+                    if s.get("name") == "Shoot Mode Dial Position":
+                        if "Still" in cam_menu_names:
+                            _set_place_field(s, "row_menus", ["Still"])
+                        elif cam_menu_names:
+                            _set_place_field(s, "row_menus", list(cam_menu_names))
+                        elif sm_host.get("row_menus"):
+                            _set_place_field(s, "row_menus", list(sm_host["row_menus"]))
+                    elif cam_menu_names:
+                        _set_place_field(s, "row_menus", list(cam_menu_names))
+                    elif sm_host.get("row_menus"):
+                        _set_place_field(s, "row_menus", list(sm_host["row_menus"]))
+
+        # Place stored per-memory Aperture (F-number) on Camera Set. Memory (matching ILCE-1M2 and ILCE-7M5).
+        mem_host = next((s for s in settings if s.get("row") == ["Camera Set. Memory"] and s.get("row_at")), None)
+        if mem_host is not None:
+            for s in settings:
+                if (
+                    "row" not in s
+                    and s.get("area") == "set"
+                    and s.get("group") == "Memory exposure (stored per memory)"
+                    and s.get("name") == "Aperture (F-number)"
+                ):
+                    _set_place_field(s, "row", ["Camera Set. Memory"])
+                    _set_place_field(s, "row_at", [mem_host["row_at"][0]])
+                    _set_place_field(s, "row_tab", mem_host.get("row_tab") or mem_host.get("tab") or "Shooting")
+                    _set_place_field(s, "row_group", mem_host.get("row_group") or mem_host.get("group") or "Shooting Mode")
+                    if cam_menu_names:
+                        _set_place_field(s, "row_menus", list(cam_menu_names))
+                    elif mem_host.get("row_menus"):
+                        _set_place_field(s, "row_menus", list(mem_host["row_menus"]))
+
+        # Place FX30 RAW File Type (0x01df) under Image Quality Settings > RAW File Type.
+        iq_ff = next(
+            (s for s in settings if s.get("row") == ["Image Quality Settings", "File Format"] and len(s.get("row_at") or ()) == 2),
+            None,
+        )
+        raw_cand = next((s for s in settings if "row" not in s and s.get("name") == "RAW File Type (0x01df)"), None)
+        if (
+            iq_ff is not None
+            and raw_cand is not None
+            and not any(s.get("row") == ["Image Quality Settings", "RAW File Type"] for s in settings)
+        ):
+            for s in settings:
+                r = s.get("row") or []
+                ra = s.get("row_at")
+                if r and r[0] == "Image Quality Settings" and isinstance(ra, list) and len(ra) >= 2 and ra[1] >= 1:
+                    ra[1] += 1
+                if isinstance(s.get("row_places"), dict):
+                    for rp in s["row_places"].values():
+                        rr = rp.get("row") or [] if isinstance(rp, dict) else []
+                        rpa = rp.get("row_at") if isinstance(rp, dict) else None
+                        if rr and rr[0] == "Image Quality Settings" and isinstance(rpa, list) and len(rpa) >= 2 and rpa[1] >= 1:
+                            rpa[1] += 1
+            raw_cand["name"] = "RAW File Type (Slot 1 Stills)"
+            raw_cand["tab"] = "Shooting"
+            raw_cand["group"] = "Image Quality/Rec"
+            _set_place_field(raw_cand, "row", ["Image Quality Settings", "RAW File Type"])
+            _set_place_field(raw_cand, "row_at", [iq_ff["row_at"][0], 1])
+            _set_place_field(raw_cand, "row_menus", ["Still"])
+            raw_cand.pop("expert", None)
 
     if menu:
         start = menu[0].get("order", 1)

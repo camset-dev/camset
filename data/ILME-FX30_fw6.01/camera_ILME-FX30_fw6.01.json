@@ -144,27 +144,6 @@
           ]
         },
         {
-          "caption": "Flash Mode",
-          "kind": "keys",
-          "keys": [
-            "global:0x0350"
-          ]
-        },
-        {
-          "caption": "Flash Comp.",
-          "kind": "keys",
-          "keys": [
-            "global:0x0352"
-          ]
-        },
-        {
-          "caption": "Wireless Flash",
-          "kind": "keys",
-          "keys": [
-            "global:0x0356"
-          ]
-        },
-        {
           "caption": "White Balance",
           "kind": "keys",
           "keys": [

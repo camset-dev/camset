@@ -508,7 +508,15 @@ function settingsAppearance() {
       prefBox("show_raw", "Show raw values (number stored beside each value's name)",
         { title: "Display the raw integer stored in the settings file next to the camera's value" }),
       prefBox("show_no_record", "Show rows the file does not hold",
-        { title: "The camera's menu has this row, but a settings file does not hold it. Shown so the menu reads as the camera draws it; nothing on it is saved, changed or compared." })),
+        { title: "The camera's menu has this row, but a settings file does not hold it. Shown so the menu reads as the camera draws it; nothing on it is saved, changed or compared." }),
+      el("div", { class: "set-row" }, "Photographer guide (AI):",
+        ...[["brief", "Brief", "Show concise 1-sentence summary below camera help"],
+            ["detailed", "Detailed", "Show summary plus extended photographer tips"],
+            ["off", "Off", "Hide AI photographer guide (keeps real camera help)"]].map(([m, lbl, tip]) => {
+          const b = selButton((typeof aiHelpMode === "function" ? aiHelpMode() : "brief") === m, lbl, () => setAiHelpMode(m));
+          b.title = tip;
+          return b;
+        }))),
     setCard("Reset to defaults",
       el("div", { class: "small weak" }, "Reset display & layout defaults keeps your saved cameras, backups, and desktop settings. Reset all preferences restores every preference (keeping open files, backups, and camera login)."),
       xp.settingsResetAsk === "display"

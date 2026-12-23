@@ -559,8 +559,11 @@ mod menus_window_tests {
         for (tag, stub) in [("e2_keys", None), ("e2_keys_menus", Some(stub_menus as fn(&mut serde_json::Value)))] {
             let (mut app, dir, user) = sample_app(tag, stub);
             let menu = app.menu_shown();
-            let keys = app.bar_keys(false, 0, menu.as_deref(), "", false);
             let off = BarKey::Tab(app.schema.camera.text.off_menu_name().to_string());
+            let default_keys = app.bar_keys(false, 0, menu.as_deref(), "", false);
+            assert!(!default_keys.contains(&off), "{tag}: off-menu entry stays hidden outside Expert mode: {default_keys:?}");
+            app.prefs.expert = true;
+            let keys = app.bar_keys(false, 0, menu.as_deref(), "", false);
             assert!(keys[0] == BarKey::All && keys[1] == BarKey::Main && keys[2] == BarKey::MyMenu && keys.last() == Some(&off), "{tag}: {keys:?}");
             let entry = |app: &App| match &app.view {
                 View::All => BarKey::All,
@@ -773,7 +776,10 @@ mod menus_window_tests {
 
         // Dragging the resizable divider bar between the top and bottom inspector sections moves the split cleanly.
         let r0 = expand_before.expect("Expand button bounds");
-        let bar_pos = egui::pos2(r0.center().x, r0.top() - 12.0);
+        let split_rect = egui::containers::panel::PanelState::load(&w.ctx, egui::Id::new("detail_split_top"))
+            .expect("detail_split_top panel state")
+            .rect;
+        let bar_pos = egui::pos2(split_rect.center().x, split_rect.bottom());
         let drag_to = egui::pos2(bar_pos.x, bar_pos.y + 60.0);
         let _ = run_sized(&mut w, &mut app, vec![
             egui::Event::PointerMoved(bar_pos),
@@ -6288,6 +6294,67 @@ mod menus_window_tests {
 
         let _ = w.click(&mut app, &said12, Role::Button, "Delete saved preset Bank 2 All");
         assert!(app.prefs.compare_presets.is_empty());
+        done(&dir, &user);
+    }
+
+    /// Design 1 help separation: local camera help stays first even when AI Photographer guide is Off,
+    /// while sticky Brief / Detailed / Off tabs switch the separated AI box across items.
+    #[test]
+    fn design_one_camera_help_stays_separate_and_ai_tabs_are_sticky() {
+        let (mut app, dir, user) = sample_app("design1_help", None);
+        let key = app.schema.settings[0].key.clone();
+        let tab = app.schema.settings[0].tab.clone();
+        let grp = app.schema.settings[0].group.clone();
+        {
+            let s = app.schema.settings.iter_mut().find(|x| x.key == key).unwrap();
+            s.own_help = "Concise AI summary.".into();
+            s.help = "Local camera guide line.".into();
+            s.help_from_file = true;
+            s.guide = "Extended AI photographer tip.".into();
+            s.affects = "RAW & JPEG/HEIF".into();
+        }
+        assert_eq!(app.schema.settings[0].camera_help(), Some("Local camera guide line."));
+        assert_eq!(app.schema.settings[0].ai_brief(), "Concise AI summary.");
+
+        app.view = View::Tab(tab);
+        app.group = Some(grp);
+        app.item_key = Some(key);
+        let mut w = Window::new();
+
+        let has = |ts: &[String], needle: &str| ts.iter().any(|s| s.contains(needle));
+
+        // Default: Brief shows Camera help + AI summary + Affects badge, not Detailed tip.
+        let (t_brief, said1) = w.settle(&mut app);
+        assert!(has(&t_brief, "Local camera guide line."));
+        assert!(has(&t_brief, "Concise AI summary."));
+        assert!(has(&t_brief, "Affects: RAW & JPEG/HEIF"));
+        assert!(!has(&t_brief, "Extended AI photographer tip."));
+
+        // Switch to Detailed via sticky tab button.
+        let (t_det, said2) = w.click(&mut app, &said1, Role::Button, "Detailed");
+        assert_eq!(app.prefs.clean_ai_help_mode(), AiHelpMode::Detailed);
+        assert!(has(&t_det, "Local camera guide line."));
+        assert!(has(&t_det, "Concise AI summary."));
+        assert!(has(&t_det, "Extended AI photographer tip."));
+
+        // Switch to Off: hides AI box completely while preserving local Camera help.
+        let off_hits: Vec<NodeId> = said2
+            .iter()
+            .filter(|(_, r, l, t)| *r == Role::Button && l == "Off" && t.is_none())
+            .map(|(id, ..)| *id)
+            .collect();
+        assert_eq!(off_hits.len(), 1, "Off guide tab: {said2:?}");
+        let _ = w.run(&mut app, vec![egui::Event::AccessKitActionRequest(ActionRequest {
+            action: Ak::Click,
+            target: off_hits[0],
+            data: None,
+        })]);
+        let (t_off, _) = w.settle(&mut app);
+        assert_eq!(app.prefs.clean_ai_help_mode(), AiHelpMode::Off);
+        assert!(has(&t_off, "Local camera guide line."));
+        assert!(!has(&t_off, "Concise AI summary."));
+        assert!(!has(&t_off, "Extended AI photographer tip."));
+        assert!(!has(&t_off, "Affects: RAW & JPEG/HEIF"));
         done(&dir, &user);
     }
 }

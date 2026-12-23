@@ -1308,9 +1308,10 @@ def test_the_expert_settings_are_the_78_the_editor_once_picked():
     # + 27 Recall Custom hold working-copy slots ([3]) detected from lockstep hold proofs, 2026-11-28
     # - 5 promoted out of "Unknown (...)" (0x04e2, set:0x00cb, 0x0392, 0x1126, 0x13d1), 2026-11-30
     # + 17 internal/remembered companion state records and duplicate shooting-family flags hidden from main view, 2026-12-14
-    assert len([s for s in DOC["settings"] if S.expert(s, hand=hand)]) == 78 + 27 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 26 + 26 + 6 - 1 + 7 + 27 - 5 + 17
-    assert len([s for s in DOC["settings"] if S.expert(s, mirror=mirror, hand=hand)]) == 78 + 3 + 60 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 2 + 26 + 6 - 1 + 7 + 27 - 5 + 17   # + the live copy
-    assert len(flagged) == 78 + 3 + 60 + 42 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 2 + 26 + 6 - 1 + 7 + 27 - 5 + 17
+    # + 22 playback-filter never-set flags, unplaced AF Area Reg. box sizes, composite network block, and live DISP/lock state records, 2026-12-23
+    assert len([s for s in DOC["settings"] if S.expert(s, hand=hand)]) == 78 + 27 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 26 + 26 + 6 - 1 + 7 + 27 - 5 + 17 + 22
+    assert len([s for s in DOC["settings"] if S.expert(s, mirror=mirror, hand=hand)]) == 78 + 3 + 60 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 2 + 26 + 6 - 1 + 7 + 27 - 5 + 17 + 22   # + the live copy
+    assert len(flagged) == 78 + 3 + 60 + 42 + 4 + 1 + 2 + 12 - 3 + 1 + 2 + 4 + 2 + 26 + 6 - 1 + 7 + 27 - 5 + 17 + 22
     assert not ({"global:0x12c4", "global:0x12c5", "global:0x12c6", "global:0x12c7"} & set(flagged))
     assert {s["key"] for s in DOC["settings"] if s["name"].endswith("copy)")} <= set(flagged)
     assert {"set:0x0180@260", "set:0x0180@262", "set:0x0180@272", "set:0x0180@274"} <= set(flagged)
@@ -1349,7 +1350,7 @@ def mapping_offenders(doc: dict) -> list:
     for s in doc["settings"]:
         if s.get("expert"):
             continue
-        for field in ("name", "group", "help", "display_rule"):
+        for field in ("name", "group", "help", "guide", "affects", "display_rule"):
             check(s["key"], field, s.get(field))
         for v, text in s.get("option_help") or []:
             check(s["key"], f"option_help[{v}]", text)

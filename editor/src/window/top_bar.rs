@@ -630,6 +630,21 @@ impl App {
                 }
             }
             ui.separator();
+            let cur_ai = self.prefs.clean_ai_help_mode();
+            for (mode, label, tip) in [
+                (AiHelpMode::Brief, "Photographer guide: Brief", "Show concise 1-sentence AI summaries (real camera help always stays on top)"),
+                (AiHelpMode::Detailed, "Photographer guide: Detailed", "Show summary plus extended photographer tips"),
+                (AiHelpMode::Off, "Photographer guide: Off", "Hide AI photographer guide (keeps real camera help)"),
+            ] {
+                if ui.selectable_label(cur_ai == mode, label)
+                    .on_hover_text(tip)
+                    .clicked()
+                {
+                    self.set_ai_help_mode(mode);
+                    ui.close_menu();
+                }
+            }
+            ui.separator();
             if ui.selectable_label(self.prefs.show_raw, "Show raw values")
                 .on_hover_text("Show the stored number beside each value's name")
                 .clicked()

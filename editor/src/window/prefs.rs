@@ -56,6 +56,42 @@ impl MenuOpenMode {
     }
 }
 
+/// Sticky Photographer guide (AI) display mode across Desktop, Web, and Compare.
+/// Camera In-Camera Guide text from local `private/help/` always stays visible above it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum AiHelpMode {
+    #[default]
+    Brief,
+    Detailed,
+    Off,
+}
+
+impl AiHelpMode {
+    pub(crate) fn from_slug(s: &str) -> Self {
+        match s.trim() {
+            "detailed" => Self::Detailed,
+            "off" => Self::Off,
+            _ => Self::Brief,
+        }
+    }
+
+    pub(crate) fn slug(self) -> &'static str {
+        match self {
+            Self::Brief => "brief",
+            Self::Detailed => "detailed",
+            Self::Off => "off",
+        }
+    }
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Brief => "Brief",
+            Self::Detailed => "Detailed",
+            Self::Off => "Off",
+        }
+    }
+}
+
 /// One saved column inside a custom Compare preset (`src`: `"a"`, `"b"`, or `"base"`, optional shooting `mode`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub(crate) struct SavedCompareCol {
@@ -249,6 +285,10 @@ pub(crate) struct Prefs {
     /// Saved custom Compare column presets (preserved across Reset display & layout defaults).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) compare_presets: Vec<SavedComparePreset>,
+    /// Sticky AI Photographer guide mode (`""`/`"brief"`, `"detailed"`, or `"off"`).
+    /// Local camera help from `private/help/` always renders first regardless of this setting.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) ai_help_mode: String,
 }
 
 impl Default for Prefs {
@@ -314,6 +354,7 @@ impl Default for Prefs {
             web_tls_cert: None,
             web_tls_key: None,
             compare_presets: Vec::new(),
+            ai_help_mode: String::new(),
         }
     }
 }
@@ -433,6 +474,11 @@ impl Prefs {
     /// Global Expert menu-opening policy, falling back to `MenuOpenMode::Remember` for unknown or empty values.
     pub(crate) fn clean_menu_open(&self) -> MenuOpenMode {
         MenuOpenMode::from_slug(&self.expert_menu_open)
+    }
+
+    /// Sticky AI Photographer guide mode, defaulting to `AiHelpMode::Brief` for unknown or empty values.
+    pub(crate) fn clean_ai_help_mode(&self) -> AiHelpMode {
+        AiHelpMode::from_slug(&self.ai_help_mode)
     }
 
     /// Per-camera or per-definition override for `expert_menu_open`, if explicitly configured.
@@ -1199,6 +1245,7 @@ pub(crate) mod prefs_tests {
             write_safety_seen: true,
             expert_menu_open: "expanded".into(),
             expert_camera_menu_open: [("ser:TEST0001".into(), "collapsed".into())].into_iter().collect(),
+            ai_help_mode: "detailed".into(),
             reopen_last: true,
             backup_on_save: false,
             last_a: Some("/tmp/A.DAT".into()),

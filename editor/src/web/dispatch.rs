@@ -16,7 +16,7 @@ impl App {
         );
         let needs_any = !edit_only && !matches!(action,
             "state" | "read" | "read_b" | "open" | "dismiss" | "retry" | "put_back" | "sample" | "backups" | "open_backup"
-            | "prefs" | "menu_open" | "compare_preset" | "reset_display_prefs" | "reset_all_prefs" | "add_definition" | "web_server"
+            | "prefs" | "menu_open" | "ai_help_mode" | "compare_preset" | "reset_display_prefs" | "reset_all_prefs" | "add_definition" | "web_server"
             | "changelog" | "open_recent" | "clear_recent" | "reload_schemas" | "camera_link" | "camera_search"
             | "camera_use" | "camera_name" | "camera_forget" | "camera_login" | "camera_check" | "camera_steps" | "switch_usb"
             | "camera_cards" | "camera_net_check" | "camera_report" | "open_last_report" | "send_cancel"
@@ -1118,6 +1118,17 @@ impl App {
                         "prefs": self.web_prefs(),
                         "fold_scope": self.web_fold_scope(),
                         "effective_menu_open": self.effective_menu_open_mode().slug(),
+                    }))
+                }
+                Err((status, why)) => WebReply::error(status, &why),
+            },
+            "ai_help_mode" => match self.web_set_ai_help_mode(body) {
+                Ok(said) => {
+                    self.status = format!("{said} {from}");
+                    WebReply::json(json!({
+                        "ok": true,
+                        "prefs": self.web_prefs(),
+                        "ai_help_mode": self.prefs.clean_ai_help_mode().slug(),
                     }))
                 }
                 Err((status, why)) => WebReply::error(status, &why),

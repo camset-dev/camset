@@ -139,3 +139,31 @@ def test_fleet_wide_layout_and_ux_invariants(def_path: Path):
         panes = [s for s in settings if (s.get("row") or [])[:1] == ["Focus Area"] and "pane" in s]
         want_min = 40 if def_path.stem == "ILCE-7RM5_fw4.00" else 36
         assert len(panes) >= want_min, f"{def_path.stem}: expected >= {want_min} Focus Area panes, got {len(panes)}"
+
+
+@pytest.mark.parametrize("def_path", ALL_DEFS, ids=[p.stem for p in ALL_DEFS])
+def test_no_off_menu_or_internal_leaks_outside_expert_mode(def_path: Path):
+    """Outside Expert mode, no shipped definition exposes a 'Not in the menus' entry or internal/hex-suffixed companion."""
+    import re
+    from camkit import menu_rows as mr
+
+    doc = definitions.load_public(def_path.stem)
+    menu = mr.Menu(doc, expert=False)
+    entries = [e for e, _ in menu.entries(mr.shown(doc, expert=False))]
+    assert menu.off not in entries, f"{def_path.stem}: unexpected {menu.off!r} tab outside Expert mode"
+
+    bad = []
+    for s in doc.get("settings") or []:
+        if s.get("expert"):
+            continue
+        nm = s.get("name") or ""
+        nl = nm.lower()
+        if (
+            "alt numbering" in nl
+            or "(x1000)" in nl
+            or nl.endswith((" never set", " not set"))
+            or nm.startswith(("IS Valid Copy Target ", "Extern Timecode "))
+            or re.search(r"\(0x[0-9a-f]{4}\)$", nl)
+        ):
+            bad.append((s.get("key"), nm))
+    assert not bad, f"{def_path.stem}: internal settings leaked outside Expert mode: {bad}"

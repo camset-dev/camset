@@ -1059,6 +1059,15 @@ impl App {
         // writes with it and refuses, the records it lives in, its raw value, My Menu, and file B's text
         row["help"] = json!(s.help);
         row["help_from_file"] = json!(s.help_from_file);
+        if !s.ai_brief().is_empty() {
+            row["ai_brief"] = json!(s.ai_brief());
+        }
+        if !s.guide.is_empty() {
+            row["guide"] = json!(s.guide);
+        }
+        if !s.affects.is_empty() {
+            row["affects"] = json!(s.affects);
+        }
         row["modes"] = json!(s.modes);
         row["stored"] = json!(if s.in_sets { Some("sets") } else if s.area == "global" { Some("live") } else { None });
         // where it sits on the camera (the name's hover), and, as the window's detail panel has them, the options that

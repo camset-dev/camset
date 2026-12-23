@@ -738,6 +738,7 @@ impl App {
         self.prefs.show_no_record.hash(&mut h);     // and whether it draws the camera's rows the file does not hold
         self.prefs.search_all_tabs.hash(&mut h);    // and the search's scope: every tab, or the one shown
         self.prefs.compare_presets.hash(&mut h);
+        self.prefs.clean_ai_help_mode().slug().hash(&mut h);
         let (a, b) = self.true_docs();
         for d in [a, b].into_iter().flatten() {
             d.path.hash(&mut h);
@@ -1100,6 +1101,7 @@ impl App {
         out["opened"] = json!(self.primary_doc().map(|d| format!("{}:{}", std::process::id(), d.opened)));
         out["fold_scope"] = json!(self.web_fold_scope());
         out["effective_menu_open"] = json!(self.effective_menu_open_mode().slug());
+        out["ai_help_mode"] = json!(self.prefs.clean_ai_help_mode().slug());
         let shown_src = if self.doc.is_some() { Src::A } else { Src::B };
         if self.set_for(shown_src).is_some() {
             let n_secs = self.n_sections_for(shown_src);

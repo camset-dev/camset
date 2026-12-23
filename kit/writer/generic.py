@@ -743,7 +743,11 @@ def plain(target: Path, run: Path, write: bool, force: bool, accept_stale: bool,
             counted = []
         help_attach.attach_help(doc, report, counted, frame_proofs=tables.HAND_PROOFS, help_dir=hdir,
                                 shoot_mode_records=tables.SHOOT_MODE_RECORDS)
-        sony = help_files.taken(doc)
+        sony = {
+            k: {f: v for f, v in t.items() if f in ("help", "option_help")}
+            for k, t in help_files.taken(doc).items()
+            if any(f in ("help", "option_help") for f in t)
+        }
     elif tables.SHOOT_MODE_RECORDS:
         print("  shoot mode help  SHOOT_MODE_RECORDS: kit2_help/carousel_help.jsonl is not here, not applied")
     has_proved_now = any(definitions.is_camera_proved_setting(s, None) for s in doc["settings"])

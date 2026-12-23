@@ -1320,6 +1320,17 @@ def attach_help(recs: list, doc: dict, guides: list) -> collections.Counter:
         if text:
             r["hs"], told[who] = who, told[who] + 1
             r["hg"] = on_row(text_guides(text, guides, by_text), s, guides, went=went) if who == "camera" else []
+        if who == "camera" and s:
+            own_h = (own.get(s["key"]) or {}).get("help") or s.get("help") or ""
+            if own_h:
+                r["own_help"] = own_h
+        if s:
+            g_txt = (own.get(s["key"]) or {}).get("guide") or s.get("guide") or ""
+            a_txt = (own.get(s["key"]) or {}).get("affects") or s.get("affects") or ""
+            if g_txt:
+                r["guide"] = g_txt
+            if a_txt:
+                r["affects"] = a_txt
         opts = options_of(s) if s else []
         if opts:
             names = dict((v, lab) for v, lab in s.get("values") or [])

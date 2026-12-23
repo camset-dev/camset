@@ -1084,7 +1084,6 @@ impl App {
                 .filter(|x| {
                     x.row.is_empty()
                         && kept_in(x, target)
-                        && !x.expert
                         && x.name.starts_with("AF Area Registration")
                         && x.values.len() >= 3
                 })

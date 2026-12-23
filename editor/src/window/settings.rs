@@ -632,6 +632,22 @@ impl App {
                                             }
                                         });
                                     }
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.label("Photographer guide (AI):");
+                                        let cur_ai = self.prefs.clean_ai_help_mode();
+                                        for (mode, label, tip) in [
+                                            (AiHelpMode::Brief, "Brief", "Show concise 1-sentence summary below camera help"),
+                                            (AiHelpMode::Detailed, "Detailed", "Show summary plus extended photographer tips"),
+                                            (AiHelpMode::Off, "Off", "Hide AI photographer guide (keeps real camera help)"),
+                                        ] {
+                                            if ui.selectable_label(cur_ai == mode, label)
+                                                .on_hover_text(tip)
+                                                .clicked()
+                                            {
+                                                self.set_ai_help_mode(mode);
+                                            }
+                                        }
+                                    });
                                 });
 
                                 Self::settings_card(ui, "Reset to defaults", |ui| {

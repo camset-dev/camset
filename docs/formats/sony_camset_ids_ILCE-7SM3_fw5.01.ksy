@@ -4197,8 +4197,8 @@ enums:
         proved on the camera).
     0x10b7:
       id: shoot_mode_dial_position
-      doc: Shoot Mode Dial Position [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 1 draft setting(s)
-        (not yet proved on the camera).
+      doc: Shoot Mode Dial Position [Shooting > Shooting Mode]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x10b8:
       id: shoot_mode_switch_position
       doc: 'Shoot Mode Switch Position [Setup > Still Shooting / Exposure / Media]: 0 Still, 1 Movie, 2 S And Q.

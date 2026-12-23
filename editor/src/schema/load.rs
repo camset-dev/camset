@@ -1000,6 +1000,9 @@ impl Schema {
             for s in &mut self.settings {
                 if let Some(t) = h.settings.get(&s.key) {
                     if !t.help.is_empty() {
+                        if !s.help_from_file {
+                            s.own_help = s.help.clone();
+                        }
                         s.help = t.help.clone();
                         s.help_from_file = true;
                     }

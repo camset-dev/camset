@@ -78,12 +78,16 @@ def write(path: Path, doc, table: dict, source: str) -> None:
     path.write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
 
 
+FIELDS = ("help", "guide", "affects", "option_help")
+
+
 def taken(doc) -> dict:
     """The help the schema's settings carry, by key, taken out of them."""
     out = {}
     for s in doc["settings"]:
-        t = {f: s.pop(f) for f in ("help", "option_help") if s.get(f)}
-        s.pop("help", None), s.pop("option_help", None)
+        t = {f: s.pop(f) for f in FIELDS if s.get(f)}
+        for f in FIELDS:
+            s.pop(f, None)
         if t:
             out[s["key"]] = t
     return out
@@ -94,7 +98,7 @@ def put(doc, table: dict) -> int:
     n = 0
     for s in doc["settings"]:
         t = table.get(s["key"]) or {}
-        for f in ("help", "option_help"):
+        for f in FIELDS:
             if t.get(f):
                 s[f] = t[f]
         n += bool(t)

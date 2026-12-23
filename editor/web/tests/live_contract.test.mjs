@@ -2320,6 +2320,37 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
             assert.ok(gridAfter.docW <= gridAfter.vw + 2, `${vpName}: #grid-head grip drag overflowed viewport`);
             await browser.evalJs(`(() => { store.remove("gh_name_w"); document.getElementById("app").style.removeProperty("--gh-name-w"); syncGridHead(); })()`);
           }
+          // Click sticky #grid-head Photographer guide tabs (Detailed -> Off -> Brief)
+          const guideCheck = await browser.evalJs(`(async () => {
+            const detTab = document.querySelector('#grid-head .help-tab[data-hmode="detailed"]');
+            const offTab = document.querySelector('#grid-head .help-tab[data-hmode="off"]');
+            const briefTab = document.querySelector('#grid-head .help-tab[data-hmode="brief"]');
+            if (!detTab || !offTab || !briefTab) return { present: false };
+            const waitSettle = async (pred) => {
+              const deadline = Date.now() + 2000;
+              await new Promise((r) => setTimeout(r, 0));
+              while (Date.now() < deadline) {
+                const keyOk = typeof contentKey !== "function" || drawn === contentKey();
+                if (keyOk && pred()) return true;
+                await new Promise((r) => setTimeout(r, 25));
+              }
+              return false;
+            };
+            detTab.click();
+            await waitSettle(() => detTab.getAttribute("aria-selected") === "true");
+            const detSel = detTab.getAttribute("aria-selected");
+            offTab.click();
+            await waitSettle(() => offTab.getAttribute("aria-selected") === "true" && document.querySelectorAll("#content .ai-guide").length === 0);
+            const offCount = document.querySelectorAll("#content .ai-guide").length;
+            briefTab.click();
+            await waitSettle(() => briefTab.getAttribute("aria-selected") === "true");
+            const briefSel = briefTab.getAttribute("aria-selected");
+            return { present: true, detSel, offCount, briefSel };
+          })()`);
+          assert.equal(guideCheck.present, true, `${vpName}: missing #grid-head .help-tab buttons`);
+          assert.equal(guideCheck.detSel, "true", `${vpName}: Detailed tab did not activate`);
+          assert.equal(guideCheck.offCount, 0, `${vpName}: Off tab left .ai-guide blocks visible`);
+          assert.equal(guideCheck.briefSel, "true", `${vpName}: Brief tab did not reactivate`);
         }
 
         if (tabName === "Exposure/Color") {

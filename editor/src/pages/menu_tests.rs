@@ -122,6 +122,8 @@ pub(crate) mod facts_tests {
         app.open_sample();
         let off = app.schema.camera.text.off_menu_name().to_string();
         assert_eq!(off, "Not in the menus");
+        assert!(app.settings_in(0, Some(&off)).next().is_none() && !app.side_bar_lists(&off), "off-menu internal records stay hidden outside Expert mode");
+        app.prefs.expert = true;
         assert!(app.camera_layout() && app.menu_tabs().last() == Some(&off));
         let away: Vec<Setting> = app.settings_in(0, Some(&off)).cloned().collect();
         assert!(!away.is_empty());
@@ -738,9 +740,7 @@ pub(crate) mod facts_tests {
         // the entry for what the menus do not hold: the same in every menu, as before menus
         let off = app.schema.camera.text.off_menu_name().to_string();
         let keys = |app: &App, m: Option<&str>| app.visible_in(0, m, Some(&off), "", false).into_iter().map(|s| s.key).collect::<Vec<_>>();
-        assert!(!keys(&app, Some("Still")).is_empty());
-        assert!(["Movie", "S&Q"].iter().all(|m| keys(&app, Some(m)) == keys(&app, Some("Still"))));
-        assert_eq!(keys(&app, Some("Still")), keys(&app, None).into_iter().filter(|k| keys(&app, Some("Still")).contains(k)).collect::<Vec<_>>());
+        assert!(keys(&app, Some("Still")).is_empty(), "off-menu internal records stay hidden outside Expert mode");
         // a group's settings placed nowhere, under "More settings in this group" in a menu that shows the group: one made
         // so here (a setting of a group of several placed ones), whatever the definition places
         let rows = app.settings_in_menu(0, "Still", Some("Shooting"));
@@ -751,8 +751,11 @@ pub(crate) mod facts_tests {
         app.schema_gen += 1;
         let more = app.tab_groups_in(0, Some("Still"), "Shooting", "", false).into_iter().find(|(_, f, rows)| !f && rows.iter().flatten().any(|s| s.key == loose.key));
         assert!(more.is_some_and(|(_, _, rows)| app.group_lines(&rows).contains(&Line::More)), "{} under More settings in this group", loose.name);
-        // Expert mode: every record a row of its own, under its own name
+        // Expert mode: every record a row of its own, under its own name, and off-menu records present in every menu
         app.prefs.expert = true;
+        assert!(!keys(&app, Some("Still")).is_empty());
+        assert!(["Movie", "S&Q"].iter().all(|m| keys(&app, Some(m)) == keys(&app, Some("Still"))));
+        assert_eq!(keys(&app, Some("Still")), keys(&app, None).into_iter().filter(|k| keys(&app, Some("Still")).contains(k)).collect::<Vec<_>>());
         let names: Vec<String> = app.settings_in_menu(0, "Movie", None).into_iter().filter(|s| s.row == ["ISO"] && s.under_option.is_none()).map(|s| s.name).collect();
         assert!(["ISO", "ISO (stills)", "ISO (movie)"].iter().all(|n| names.contains(&n.to_string())), "{names:?}");
         assert_eq!(row(&app, "Movie", "global:0x02f9").unwrap().name, "SteadyShot (Movie)");
@@ -1968,7 +1971,12 @@ pub(crate) mod facts_tests {
             press(&mut app, egui::Key::ArrowDown);
         }
         let off = app.schema.camera.text.off_menu_name().to_string();
-        assert_eq!(app.view, View::Tab(off.clone()), "the entry for what the menus do not hold, last");
+        let last_tab = app.schema.tabs.last().unwrap().clone();
+        assert_eq!(app.view, View::Tab(last_tab), "without Expert mode, stops at the last camera tab");
+        app.prefs.expert = true;
+        press(&mut app, egui::Key::ArrowDown);
+        assert_eq!(app.view, View::Tab(off.clone()), "in Expert mode, the entry for what the menus do not hold, last");
+        app.prefs.expert = false;
         // from Main's page, Left takes the Menu's column
         (app.view, app.focus) = (View::Main, Focus::Items);
         press(&mut app, egui::Key::ArrowLeft);

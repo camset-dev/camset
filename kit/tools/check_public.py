@@ -355,6 +355,10 @@ def texts(table: dict):
     for key, t in table.items():
         if t.get("help"):
             yield key, t["help"]
+        if t.get("guide"):
+            yield f"{key} (guide)", t["guide"]
+        if t.get("affects"):
+            yield f"{key} (affects)", t["affects"]
         for v, h in t.get("option_help") or []:
             yield f"{key} = {v}", h
 
@@ -817,7 +821,7 @@ def _definition_own_help_problems(p: Path, doc: dict) -> tuple[list, set, set]:
     own = {} if why else help_files.read(help_files.own_path(doc), doc)
     for s in doc["settings"] if not why else []:
         mine = own.get(s["key"]) or {}
-        for f in ("help", "option_help"):
+        for f in ("help", "guide", "affects", "option_help"):
             if s.get(f) and s[f] != mine.get(f):
                 out.append(f"{rel} {s['key']} {f}: not the text of {help_files.own_path(doc).relative_to(ROOT)}")
     sony = help_files.read(help_files.PRIVATE / help_files.name(doc), doc)
@@ -826,6 +830,8 @@ def _definition_own_help_problems(p: Path, doc: dict) -> tuple[list, set, set]:
     theirs = set().union(*(runs(t) for _, t in texts(sony)))
     published = dict(texts(own))
     published.update((f"{s['key']} ({rel})", s["help"]) for s in doc["settings"] if s.get("help"))
+    published.update((f"{s['key']} guide ({rel})", s["guide"]) for s in doc["settings"] if s.get("guide"))
+    published.update((f"{s['key']} affects ({rel})", s["affects"]) for s in doc["settings"] if s.get("affects"))
     published.update((f"{s['key']} = {v} ({rel})", h) for s in doc["settings"] for v, h in (s.get("option_help") or []))
     for where, t in published.items():
         if runs(t) & theirs:
@@ -1551,6 +1557,8 @@ def definition_guide_problems(f: str, text: str, theirs: set) -> list:
         if not isinstance(s, dict):
             continue
         helps = ([(s.get("key"), s["help"])] if isinstance(s.get("help"), str) else [])
+        helps += ([(f"{s.get('key')} (guide)", s["guide"])] if isinstance(s.get("guide"), str) else [])
+        helps += ([(f"{s.get('key')} (affects)", s["affects"])] if isinstance(s.get("affects"), str) else [])
         helps += [(f"{s.get('key')} = {v}", h) for v, h in (s.get("option_help") or []) if isinstance(h, str)]
         out += [f"{f} {where}: shares {RUN} words in a row with the camera's In-Camera Guide text"
                 for where, h in helps if runs(h) & theirs]

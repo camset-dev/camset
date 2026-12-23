@@ -276,6 +276,17 @@ pub struct Setting {
     /// file's (`Schema::apply_help`). Empty = none written.
     #[serde(default)]
     pub help: String,
+    /// Extended photographer-centric guidance (when to use, shooting trade-offs, menu interactions)
+    /// from the published definition (never overwritten by local `private/help/`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub guide: String,
+    /// Short scope badge naming what this setting affects (e.g. "RAW & JPEG/HEIF", "Movie & S&Q").
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub affects: String,
+    /// Original definition `help` text preserved when `Schema::apply_help` loads local camera help
+    /// into `help`, so Design 1 UI can display Camera help first and AI `Brief` separately below.
+    #[serde(skip)]
+    pub own_help: String,
     /// `help` came from a help file found on this computer (the camera's own text, `Schema::apply_help`), not
     /// from the definition (the project's own words): the editor and the page say which.
     #[serde(skip)]
@@ -288,6 +299,27 @@ pub struct Setting {
     /// has one for that value (`option_help_from_file`).
     #[serde(default)]
     pub option_help: Vec<(i64, String)>,
+}
+
+impl Setting {
+    /// Local camera In-Camera Guide text (from `private/help/`), if present for this setting.
+    pub fn camera_help(&self) -> Option<&str> {
+        (self.help_from_file && !self.help.is_empty()).then_some(self.help.as_str())
+    }
+
+    /// Camset's own concise 1-sentence AI summary (`own_help` if local camera help replaced `help`).
+    pub fn ai_brief(&self) -> &str {
+        if self.help_from_file {
+            self.own_help.as_str()
+        } else {
+            self.help.as_str()
+        }
+    }
+
+    /// True when this setting carries any Camset AI photographer-guide content (`Brief`, `guide`, or `affects`).
+    pub fn has_ai_help(&self) -> bool {
+        !self.ai_brief().is_empty() || !self.guide.is_empty() || !self.affects.is_empty()
+    }
 }
 
 /// `Setting::pane` as the definition holds it: a rail entry's label, or the field left out. An explicit null is

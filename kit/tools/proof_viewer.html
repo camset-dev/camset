@@ -144,6 +144,14 @@ header.top h1 { font-size: 1.15rem; font-weight: 500; margin: 0; color: var(--st
 .crumb { font-size: .82rem; margin-bottom: 2px; }
 .title { font-size: 1.6rem; color: var(--strong); margin: 0 0 4px; line-height: 1.2; overflow-wrap: anywhere; }
 .help { color: var(--ink); margin: 0 0 6px; max-width: 75ch; }
+.pv-help-tabs { display: inline-flex; align-items: center; gap: 2px; font-size: .82rem; color: var(--muted); }
+.pv-help-tabs button { background: transparent; border: 0; border-bottom: 2px solid transparent; padding: 2px 6px; cursor: pointer; color: var(--muted); font: inherit; }
+.pv-help-tabs button:hover { color: var(--ink); border-bottom-color: var(--rule); }
+.pv-help-tabs button[aria-selected="true"] { color: var(--strong); border-bottom-color: var(--accent, #0a84ff); }
+.ai-guide { margin: 4px 0 6px; padding: 6px 9px; border: 1px solid var(--rule); border-radius: 4px; background: var(--field); max-width: 75ch; }
+.ai-guide-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: .78rem; color: var(--muted); margin-bottom: 3px; }
+.affects-badge { display: inline-block; padding: 0 6px; border: 1px solid var(--rule); border-radius: 3px; background: var(--panel, transparent); color: var(--muted); font-size: .76rem; }
+.ai-guide-tip { margin-top: 4px; font-size: .92rem; color: var(--ink); line-height: 1.4; }
 /* help text: the camera's guide frames it was read from (▣ guide), and both readings where the readers differed */
 .help .guide, .ohelp .guide { font-size: .78rem; white-space: nowrap; }
 details.readings { font-size: .8rem; color: var(--muted); margin: 3px 0 0; }
@@ -443,6 +451,7 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
   <label class="key" id="camlabel" hidden>Camera <select id="camera"></select></label><button class="button" id="camshow" hidden disabled>Show</button>
   <button class="button" id="expert" aria-pressed="false" hidden title="Show hidden internal records (working copies, flags) and memory-set-only records in place">Show hidden (+0)</button>
   <div class="modes" role="group" aria-label="View"><button id="m-menu" aria-pressed="true">Menu</button><button id="m-layout" aria-pressed="false">File layout</button></div>
+  <div class="pv-help-tabs" id="pv-guide-tabs" role="tablist" aria-label="Photographer guide"><span>Guide:</span><button type="button" role="tab" data-hmode="brief" aria-selected="true" title="Show concise 1-sentence AI summaries (camera help stays on top)">Brief</button><button type="button" role="tab" data-hmode="detailed" aria-selected="false" title="Show summary plus extended photographer tips">Detailed</button><button type="button" role="tab" data-hmode="off" aria-selected="false" title="Hide AI photographer guide (keeps real camera help)">Off</button></div>
   <span class="file" id="file"></span>
   <label class="button" id="openfile" aria-disabled="true" title="Show another camera settings file's values here (read in the browser; nothing is sent anywhere)">Open settings file…<input type="file" id="mainfile" accept=".dat,.DAT" hidden disabled></label>
   <span class="key" id="privacy" hidden></span>
@@ -616,17 +625,49 @@ function carried() {
     return { name, buf: u8.buffer };
   } catch { return null; }
 }
-// unpack a per-camera entry that --single builds wrap as {"gz": "<base64 gzip>"}
-async function unpackCameraData(raw) {
-  if (!raw || typeof raw !== "object" || typeof raw.gz !== "string") return raw;
+async function gunzipJson(gzB64) {
   if (typeof DecompressionStream !== "function") {
     throw new Error("this browser does not support DecompressionStream('gzip')");
   }
-  const bin = atob(raw.gz), u8 = new Uint8Array(bin.length);
+  const bin = atob(gzB64), u8 = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
   const ds = new DecompressionStream("gzip");
   const text = await new Response(new Blob([u8]).stream().pipeThrough(ds)).text();
-  const d = JSON.parse(text);
+  return JSON.parse(text);
+}
+let _sharedStringsPromise = null;
+async function sharedViewerStrings() {
+  const raw = window.CAMSET_VIEWER_STRINGS;
+  if (Array.isArray(raw)) return raw;
+  if (raw && typeof raw === "object" && typeof raw.gz === "string") {
+    if (!_sharedStringsPromise) {
+      _sharedStringsPromise = gunzipJson(raw.gz).then((arr) => {
+        window.CAMSET_VIEWER_STRINGS = arr;
+        return arr;
+      });
+    }
+    return await _sharedStringsPromise;
+  }
+  return null;
+}
+// unpack a per-camera entry that --single builds wrap as {"gz": "<base64 gzip>"}
+async function unpackCameraData(raw) {
+  if (!raw || typeof raw !== "object" || typeof raw.gz !== "string") return raw;
+  const d = await gunzipJson(raw.gz);
+  const strs = await sharedViewerStrings();
+  if (strs && d && d.records) {
+    for (const r of Object.values(d.records)) {
+      if (!r || typeof r !== "object") continue;
+      for (const fld of ["help", "guide", "affects", "g", "note"]) {
+        if (typeof r[fld] === "number") r[fld] = strs[r[fld]] ?? "";
+      }
+      if (Array.isArray(r.oh)) {
+        for (const o of r.oh) {
+          if (Array.isArray(o) && typeof o[1] === "number") o[1] = strs[o[1]] ?? "";
+        }
+      }
+    }
+  }
   const restoreTreeIds = (tabs) => {
     if (!tabs) return;
     let n = 0;
@@ -731,13 +772,15 @@ for (const r of Object.values(R)) {
   r.g = r.g || "";
   r.note = r.note || "";
   r.help = r.help || "";
+  r.guide = r.guide || "";
+  r.affects = r.affects || "";
   if (r.help && !r.hg) r.hg = [];
   r.proved = !!r.proved;
   r.sampled = !!r.sampled;
   r.is = !!r.is;
   r.draft = !!(r.draft || (DATA.draft && !r.proved));
   r.pics = r.ev.reduce((n, e) => n + e.frames.length, 0);
-  r.text = [r.n, r.k, r.g, ...r.menu, ...r.vals.map((v) => v[1]), r.help, r.note].join(" ").toLowerCase();
+  r.text = [r.n, r.k, r.g, ...r.menu, ...r.vals.map((v) => v[1]), r.help, r.guide, r.affects, r.note].join(" ").toLowerCase();
   const km = KEY_RE.exec(r.k);
   r._isSet = km ? km[1] === "set" : false;
   r._id = km ? parseInt(km[2], 16) : -1;
@@ -1711,7 +1754,8 @@ function record(r, several) {
     onclick: () => showInLayout(r.k) }, `0x${hexOff(spot.rec.off + 8 + spot.part[0])} in the file layout →`) : null;
   const box = el("div", { class: "rec" },
     several ? el("h3", {}, r.n, el("span", { class: "key" }, r.k)) : null,
-    helpBlock(r.help, r.hg, r.hs),
+    r.hs === "camera" ? helpBlock(r.help, r.hg, r.hs) : null,
+    aiGuideBlock(r),
     el("div", { class: "meta" },
       r.proved ? el("span", { class: "ok" }, `Proved on the camera${r.vals.length ? ` (${np}/${r.vals.length})` : r.sampled ? " (sampled)" : ""}`)
         : r.draft ? el("span", { class: "warn" }, "Draft (extracted from firmware, not proved on a camera)")
@@ -1949,6 +1993,43 @@ const READ_HOW = { "two vision readers": "a second vision reader agreed with the
 function helpParts(gids) {
   const gs = (gids || []).map((i) => DATA.guides[i]).filter(Boolean);
   return { gs, seq: gs.flatMap((g) => g.frames.map(([src, cap]) => ({ src, cap }))), differ: gs.filter((g) => g.ocr !== undefined) };
+}
+function aiGuideMode() {
+  try {
+    const v = localStorage.getItem("camset_pv_guide");
+    return (v === "detailed" || v === "off") ? v : "brief";
+  } catch { return "brief"; }
+}
+function syncPvGuideTabs() {
+  const mode = aiGuideMode();
+  for (const b of document.querySelectorAll("#pv-guide-tabs button[data-hmode]")) {
+    b.setAttribute("aria-selected", String(b.dataset.hmode === mode));
+  }
+}
+if ($("pv-guide-tabs")) {
+  syncPvGuideTabs();
+  $("pv-guide-tabs").addEventListener("click", (e) => {
+    const b = e.target.closest && e.target.closest("button[data-hmode]");
+    if (!b) return;
+    try { localStorage.setItem("camset_pv_guide", b.dataset.hmode); } catch {}
+    syncPvGuideTabs();
+    if (typeof draw === "function") draw();
+  });
+}
+function aiGuideBlock(r) {
+  const mode = aiGuideMode();
+  if (mode === "off") return null;
+  const brief = r.own_help || (r.hs !== "camera" ? r.help : "") || "";
+  const guide = r.guide || "";
+  const affects = r.affects || "";
+  if (!brief && !guide && !affects) return null;
+  const lead = brief || guide;
+  return el("div", { class: "ai-guide" },
+    el("div", { class: "ai-guide-meta" },
+      el("span", { title: "Camset's AI-assisted photography guide (separate from the camera's own guide)" }, "Photographer guide (AI)"),
+      affects ? el("span", { class: "affects-badge" }, `Affects: ${affects}`) : null),
+    lead ? el("div", { class: "help" }, lead) : null,
+    (mode === "detailed" && guide && brief) ? el("div", { class: "ai-guide-tip" }, guide) : null);
 }
 function helpBlock(text, gids, who, cls = "help") {
   if (!text) return null;

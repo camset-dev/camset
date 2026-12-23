@@ -544,9 +544,9 @@ enums:
         draft setting(s) (not yet proved on the camera).'
     0x01df:
       id: raw_file_type_01df
-      doc: 'RAW File Type (0x01df) [Setup > Still Shooting / Exposure / Media]: 0 Uncompressed, 1 Lossless Comp,
-        2 Lossless Comp (L), 3 Lossless Comp (M), 4 Lossless Comp (S), 5 Compressed. live settings; 1 draft setting(s)
-        (not yet proved on the camera).'
+      doc: 'RAW File Type (Slot 1 Stills) [Shooting > Image Quality/Rec]: 0 Uncompressed, 1 Lossless Comp, 2 Lossless
+        Comp (L), 3 Lossless Comp (M), 4 Lossless Comp (S), 5 Compressed. live settings; 1 draft setting(s) (not
+        yet proved on the camera).'
     0x01e1:
       id: jpeg_quality_01e1
       doc: 'JPEG Quality (Slot 1 Stills) [Shooting > Image Quality/Rec]: 0 Extra fine, 1 Fine, 2 Standard, 3 Light,
@@ -4203,8 +4203,8 @@ enums:
         proved on the camera).
     0x13a3:
       id: shoot_mode_dial_position
-      doc: 'Shoot Mode Dial Position [Setup > Custom Key / My Menu / Fn Menu / Dial]: 0 Auto, 1 P, 2 A, 3 S, 4 M,
-        5 MR1, 6 MR2, 7 MR3. live settings; 1 draft setting(s) (not yet proved on the camera).'
+      doc: 'Shoot Mode Dial Position [Shooting > Shooting Mode]: 0 Auto, 1 P, 2 A, 3 S, 4 M, 5 MR1, 6 MR2, 7 MR3.
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x13a4:
       id: shoot_mode_switch_position
       doc: 'Shoot Mode Switch Position [Setup > Still Shooting / Exposure / Media]: 0 Still, 1 Movie, 2 S And Q.

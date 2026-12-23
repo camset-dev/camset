@@ -427,6 +427,16 @@ impl App {
             }
             if !s.help.is_empty() {
                 row["help"] = json!(s.help);
+                row["help_from_file"] = json!(s.help_from_file);
+            }
+            if !s.ai_brief().is_empty() {
+                row["ai_brief"] = json!(s.ai_brief());
+            }
+            if !s.guide.is_empty() {
+                row["guide"] = json!(s.guide);
+            }
+            if !s.affects.is_empty() {
+                row["affects"] = json!(s.affects);
             }
             if let Some(o) = row.as_object_mut() {
                 o.extend(self.compare_place(open_s, into, open_menu));

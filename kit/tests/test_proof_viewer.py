@@ -1084,7 +1084,7 @@ TOP_KEYS = {"public", "model", "camera", "pictures", "file", "values", "colors",
 TOP_MAY = TOP_KEYS | {"menu", "menu_expert", "menus", "live_mode", "val_pool", "draft"}
 RECORD_KEYS = {"k"}
 RECORD_MAY = RECORD_KEYS | {"n", "g", "vals", "pv", "sampled", "proved", "draft", "why", "us", "is", "note",
-                            "help", "hs", "hg", "oh", "rg", "u", "x", "txt", "sa", "vsv", "menu", "ev"}
+                            "help", "guide", "affects", "own_help", "hs", "hg", "oh", "rg", "u", "x", "txt", "sa", "vsv", "menu", "ev"}
 # a node's icon is the words the camera tells a row from a row of its label beside it by (the definition's row_icons),
 # which the page draws "label (words)"; its mode is kept as an allowed key, no test asking a page for one; its "screen"
 # is the index the editor's own layout gave a two-pane screen's row (menu_rows.lay_out), which only a definition that
@@ -1190,13 +1190,36 @@ def _restore_tree_ids(tabs: list | None) -> None:
             walk(g.get("rows"))
 
 
+def raw_shared_strings_gz(text: str) -> str | None:
+    """Return base64 gzip string from `window.CAMSET_VIEWER_STRINGS = {"gz": ...}` when present."""
+    m = re.search(r'window\.CAMSET_VIEWER_STRINGS = (?=\{)', text)
+    if not m:
+        return None
+    obj = json.JSONDecoder().raw_decode(text[m.end():])[0]
+    if isinstance(obj, dict) and set(obj) == {"gz"} and isinstance(obj.get("gz"), str):
+        return obj["gz"]
+    return None
+
+
 def data_scripts(text: str) -> dict:
     """{camera: its data} of the data scripts in a text (a data/<camera>.js, or the single file's)."""
+    sgz = raw_shared_strings_gz(text)
+    strs = json.loads(gzip.decompress(base64.b64decode(sgz)).decode("utf-8")) if sgz else None
     out = {}
     for key, val in raw_data_scripts(text).items():
         if isinstance(val, dict) and set(val) == {"gz"} and isinstance(val.get("gz"), str):
             val = json.loads(gzip.decompress(base64.b64decode(val["gz"])).decode("utf-8"))
             if isinstance(val, dict):
+                if strs and isinstance(val.get("records"), dict):
+                    for r in val["records"].values():
+                        if not isinstance(r, dict):
+                            continue
+                        for fld in ("help", "guide", "affects", "g", "note"):
+                            if isinstance(r.get(fld), int) and not isinstance(r.get(fld), bool):
+                                r[fld] = strs[r[fld]]
+                        for o in r.get("oh") or []:
+                            if isinstance(o, list) and len(o) >= 2 and isinstance(o[1], int) and not isinstance(o[1], bool):
+                                o[1] = strs[o[1]]
                 for b in val.get("menus") or []:
                     _restore_tree_ids(b.get("tabs") if isinstance(b, dict) else None)
                 _restore_tree_ids(val.get("menu_expert"))
@@ -1271,6 +1294,10 @@ def projection(s: dict, doc_unverified: bool = False) -> dict:
     if help_text := s.get("help"):
         r["help"] = help_text
         r["hs"] = "own"
+    if s.get("guide"):
+        r["guide"] = s["guide"]
+    if s.get("affects"):
+        r["affects"] = s["affects"]
     opts = {v: t for v, t in s.get("option_help") or [] if t}
     if opts:
         r["oh"] = [[v, opts[v], [], "own"] for v in sorted(opts)]
@@ -1337,10 +1364,18 @@ def test_every_cameras_data_holds_nothing_but_its_public_definition_and_sample(v
     Main page scans, every record listed on a row of the menu."""
     import check_public
     samples = {base64.b64encode(f.read_bytes()).decode() for f in (viewer / "definitions").glob("*.DAT")}
+    single_text = (viewer / "camset-viewer.html").read_text(encoding="utf-8")
+    sgz = raw_shared_strings_gz(single_text)
     single_gz = {
-        v["gz"] for v in raw_data_scripts((viewer / "camset-viewer.html").read_text(encoding="utf-8")).values()
+        v["gz"] for v in raw_data_scripts(single_text).values()
         if isinstance(v, dict) and set(v) == {"gz"} and isinstance(v.get("gz"), str)
     }
+    if sgz:
+        single_gz.add(sgz)
+        sgz_text = gzip.decompress(base64.b64decode(sgz)).decode("utf-8")
+        assert check_public.leaks(sgz_text) == []
+        assert check_public.private_path_problems("CAMSET_VIEWER_STRINGS", sgz_text) == []
+        assert "kit2_" not in sgz_text and "runs/" not in sgz_text and not re.search(r"\b20\d\d-\d\d-\d\d\b", sgz_text)
     assert single_gz, "single-file camset-viewer.html wraps per-camera JSON in gzip envelopes"
     for f in [viewer / "site" / "index.html", viewer / "camset-viewer.html", *(viewer / "site" / "data").glob("*.js")]:
         text = f.read_text(encoding="utf-8")

@@ -40,7 +40,7 @@
    {"family":false,"group":"Playback Option","lines":[["row",["global:0x03cb"],0],["row",["global:0x03cc"],0],["row",["global:0x03cd"],0],["row",["global:0x03ce"],0],["heading","Aspect Marker Disp.",0],["no_record","Disp Specified Time Img.",0],["heading","Image Jump Setting",0]]}
   ]},
   {"entry": "Network", "groups": [
-   {"family":false,"group":"Cnct./Remote Sht.","lines":[["no_record","Smartphone Connection",0],["heading","Remote Shoot Function",0],["heading","Select on Cam & Send",0],["no_record","Reset Transfer Status",0],["row",["global:0x03d7"],0],["heading","Remote Shoot Setting",0],["row",["global:0x1722"],0],["more"]]},
+   {"family":false,"group":"Cnct./Remote Sht.","lines":[["no_record","Smartphone Connection",0],["heading","Remote Shoot Function",0],["heading","Select on Cam & Send",0],["no_record","Reset Transfer Status",0],["row",["global:0x03d7"],0],["heading","Remote Shoot Setting",0],["row",["global:0x1722"],0]]},
    {"family":false,"group":"FTP Transfer","lines":[["no_record","FTP Transfer Func.",0]]},
    {"family":false,"group":"Streaming","lines":[["no_record","Network Streaming",0],["heading","USB Streaming",0]]},
    {"family":false,"group":"Creators' Cloud","lines":[["no_record","Cloud Connection",0],["no_record","Cloud Information",0]]},
@@ -53,7 +53,7 @@
   {"entry": "Setup", "groups": [
    {"family":false,"group":"Area/Date","lines":[["no_record","Language",0],["no_record","Area/Date/Time Setting",0],["no_record","NTSC/PAL Selector",0]]},
    {"family":false,"group":"Reset/Save Settings","lines":[["no_record","Setting Reset",0],["no_record","Save/Load Settings",0]]},
-   {"family":false,"group":"Operation Customize","lines":[["heading","Custom Key/Dial Set. (Still)",0],["heading","Custom Key/Dial Set. (Movie)",0],["heading","Custom Key Setting",0],["heading","Fn Menu Settings (Still)",0],["heading","Fn Menu Settings (Playback)",0],["heading","Different Set for Still/Mv",0],["heading","DISP (Screen Disp) Set",0],["row",["global:0x045d"],0],["row",["global:0x1721"],0,"with Shutter Button"],["row",["global:0x045e"],0],["more"]]},
+   {"family":false,"group":"Operation Customize","lines":[["heading","Custom Key/Dial Set. (Still)",0],["heading","Custom Key/Dial Set. (Movie)",0],["heading","Custom Key Setting",0],["heading","Fn Menu Settings (Still)",0],["heading","Fn Menu Settings (Playback)",0],["heading","Different Set for Still/Mv",0],["heading","DISP (Screen Disp) Set",0],["row",["global:0x045d"],0],["row",["global:0x1721"],0,"with Shutter Button"],["row",["global:0x045e"],0]]},
    {"family":false,"group":"Dial Customize","lines":[["heading","Custom Key/Dial Set. (Still)",0],["heading","Custom Key/Dial Set. (Movie)",0],["heading","My Dial Settings",0],["row",["global:0x046c"],0],["row",["global:0x046e"],0],["row",["global:0x046f"],0]]},
    {"family":false,"group":"Touch Operation","lines":[["row",["global:0x0470"],0],["row",["global:0x0472"],0],["heading","Touch Panel Settings",0],["heading","Touch Pad Settings",0],["row",["global:0x0471"],0]]},
    {"family":false,"group":"Accessibility","lines":[["heading","Screen Reader",0],["heading","Enlarge Screen",0],["heading","Mode Dial Control Set",0]]},
@@ -64,9 +64,6 @@
    {"family":false,"group":"USB","lines":[["row",["global:0x048e"],0],["row",["global:0x048f"],0],["row",["global:0x0490"],0]]},
    {"family":false,"group":"External Output","lines":[["row",["global:0x0491"],0,"HDMI Resolution"],["heading","HDMI Output Settings",0],["row",["global:0x049c"],0],["row",["global:0x049d"],0,"CTRL FOR HDMI"]]},
    {"family":false,"group":"Setup Option","lines":[["row",["global:0x049e","global:0x18e4"],0],["heading","Anti-dust Function",0],["row",["global:0x04a3"],0],["no_record","Pixel Mapping",0],["no_record","Version",0],["no_record","Display Serial Number",0],["no_record","Privacy Notice",0]]}
-  ]},
-  {"entry": "Not in the menus", "groups": [
-   {"family":false,"group":"Setup > Other settings","lines":[["row",["global:0x04e5"],0],["row",["global:0x04e7"],0],["row",["global:0x0c4c"],0]]}
   ]}
  ]},
  {"menu": "Movie", "mode": "Stills", "entries": [
@@ -109,7 +106,7 @@
    {"family":false,"group":"Playback Option","lines":[["row",["global:0x03cb"],0],["row",["global:0x03cc"],0],["row",["global:0x03cd"],0],["row",["global:0x03ce"],0],["heading","Aspect Marker Disp.",0],["no_record","Disp Specified Time Img.",0],["heading","Image Jump Setting",0]]}
   ]},
   {"entry": "Network", "groups": [
-   {"family":false,"group":"Cnct./Remote Sht.","lines":[["no_record","Smartphone Connection",0],["heading","Remote Shoot Function",0],["heading","Select on Cam & Send",0],["no_record","Reset Transfer Status",0],["row",["global:0x03d7"],0],["heading","Remote Shoot Setting",0],["row",["global:0x1722"],0],["more"]]},
+   {"family":false,"group":"Cnct./Remote Sht.","lines":[["no_record","Smartphone Connection",0],["heading","Remote Shoot Function",0],["heading","Select on Cam & Send",0],["no_record","Reset Transfer Status",0],["row",["global:0x03d7"],0],["heading","Remote Shoot Setting",0],["row",["global:0x1722"],0]]},
    {"family":false,"group":"FTP Transfer","lines":[["no_record","FTP Transfer Func.",0]]},
    {"family":false,"group":"Streaming","lines":[["no_record","Network Streaming",0],["heading","USB Streaming",0]]},
    {"family":false,"group":"Creators' Cloud","lines":[["no_record","Cloud Connection",0],["no_record","Cloud Information",0]]},
@@ -122,7 +119,7 @@
   {"entry": "Setup", "groups": [
    {"family":false,"group":"Area/Date","lines":[["no_record","Language",0],["no_record","Area/Date/Time Setting",0],["no_record","NTSC/PAL Selector",0]]},
    {"family":false,"group":"Reset/Save Settings","lines":[["no_record","Setting Reset",0],["no_record","Save/Load Settings",0]]},
-   {"family":false,"group":"Operation Customize","lines":[["heading","Custom Key/Dial Set. (Still)",0],["heading","Custom Key/Dial Set. (Movie)",0],["heading","Custom Key Setting",0],["heading","Fn Menu Settings (Still)",0],["heading","Fn Menu Settings (Playback)",0],["heading","Different Set for Still/Mv",0],["heading","DISP (Screen Disp) Set",0],["row",["global:0x045d"],0],["row",["global:0x1721"],0,"with Shutter Button"],["row",["global:0x045e"],0],["more"]]},
+   {"family":false,"group":"Operation Customize","lines":[["heading","Custom Key/Dial Set. (Still)",0],["heading","Custom Key/Dial Set. (Movie)",0],["heading","Custom Key Setting",0],["heading","Fn Menu Settings (Still)",0],["heading","Fn Menu Settings (Playback)",0],["heading","Different Set for Still/Mv",0],["heading","DISP (Screen Disp) Set",0],["row",["global:0x045d"],0],["row",["global:0x1721"],0,"with Shutter Button"],["row",["global:0x045e"],0]]},
    {"family":false,"group":"Dial Customize","lines":[["heading","Custom Key/Dial Set. (Still)",0],["heading","Custom Key/Dial Set. (Movie)",0],["heading","My Dial Settings",0],["row",["global:0x046c"],0],["row",["global:0x046e"],0],["row",["global:0x046f"],0]]},
    {"family":false,"group":"Touch Operation","lines":[["row",["global:0x0470"],0],["row",["global:0x0472"],0],["heading","Touch Panel Settings",0],["heading","Touch Pad Settings",0],["row",["global:0x0471"],0]]},
    {"family":false,"group":"Accessibility","lines":[["heading","Screen Reader",0],["heading","Enlarge Screen",0],["heading","Mode Dial Control Set",0]]},
@@ -133,9 +130,6 @@
    {"family":false,"group":"USB","lines":[["row",["global:0x048e"],0],["row",["global:0x048f"],0],["row",["global:0x0490"],0]]},
    {"family":false,"group":"External Output","lines":[["row",["global:0x0491"],0,"HDMI Resolution"],["heading","HDMI Output Settings",0],["row",["global:0x049c"],0],["row",["global:0x049d"],0,"CTRL FOR HDMI"]]},
    {"family":false,"group":"Setup Option","lines":[["row",["global:0x049e","global:0x18e4"],0],["heading","Anti-dust Function",0],["row",["global:0x04a3"],0],["no_record","Pixel Mapping",0],["no_record","Version",0],["no_record","Display Serial Number",0],["no_record","Privacy Notice",0]]}
-  ]},
-  {"entry": "Not in the menus", "groups": [
-   {"family":false,"group":"Setup > Other settings","lines":[["row",["global:0x04e5"],0],["row",["global:0x04e7"],0],["row",["global:0x0c4c"],0]]}
   ]}
  ]},
  {"menu": "S&Q", "mode": "Stills", "entries": [
@@ -178,7 +172,7 @@
    {"family":false,"group":"Playback Option","lines":[["row",["global:0x03cb"],0],["row",["global:0x03cc"],0],["row",["global:0x03cd"],0],["row",["global:0x03ce"],0],["heading","Aspect Marker Disp.",0],["no_record","Disp Specified Time Img.",0],["heading","Image Jump Setting",0]]}
   ]},
   {"entry": "Network", "groups": [
-   {"family":false,"group":"Cnct./Remote Sht.","lines":[["no_record","Smartphone Connection",0],["heading","Remote Shoot Function",0],["heading","Select on Cam & Send",0],["no_record","Reset Transfer Status",0],["row",["global:0x03d7"],0],["heading","Remote Shoot Setting",0],["row",["global:0x1722"],0],["more"]]},
+   {"family":false,"group":"Cnct./Remote Sht.","lines":[["no_record","Smartphone Connection",0],["heading","Remote Shoot Function",0],["heading","Select on Cam & Send",0],["no_record","Reset Transfer Status",0],["row",["global:0x03d7"],0],["heading","Remote Shoot Setting",0],["row",["global:0x1722"],0]]},
    {"family":false,"group":"FTP Transfer","lines":[["no_record","FTP Transfer Func.",0]]},
    {"family":false,"group":"Streaming","lines":[["no_record","Network Streaming",0],["heading","USB Streaming",0]]},
    {"family":false,"group":"Creators' Cloud","lines":[["no_record","Cloud Connection",0],["no_record","Cloud Information",0]]},
@@ -191,7 +185,7 @@
   {"entry": "Setup", "groups": [
    {"family":false,"group":"Area/Date","lines":[["no_record","Language",0],["no_record","Area/Date/Time Setting",0],["no_record","NTSC/PAL Selector",0]]},
    {"family":false,"group":"Reset/Save Settings","lines":[["no_record","Setting Reset",0],["no_record","Save/Load Settings",0]]},
-   {"family":false,"group":"Operation Customize","lines":[["heading","Custom Key/Dial Set. (Still)",0],["heading","Custom Key/Dial Set. (Movie)",0],["heading","Custom Key Setting",0],["heading","Fn Menu Settings (Still)",0],["heading","Fn Menu Settings (Playback)",0],["heading","Different Set for Still/Mv",0],["heading","DISP (Screen Disp) Set",0],["row",["global:0x045d"],0],["row",["global:0x1721"],0,"with Shutter Button"],["row",["global:0x045e"],0],["more"]]},
+   {"family":false,"group":"Operation Customize","lines":[["heading","Custom Key/Dial Set. (Still)",0],["heading","Custom Key/Dial Set. (Movie)",0],["heading","Custom Key Setting",0],["heading","Fn Menu Settings (Still)",0],["heading","Fn Menu Settings (Playback)",0],["heading","Different Set for Still/Mv",0],["heading","DISP (Screen Disp) Set",0],["row",["global:0x045d"],0],["row",["global:0x1721"],0,"with Shutter Button"],["row",["global:0x045e"],0]]},
    {"family":false,"group":"Dial Customize","lines":[["heading","Custom Key/Dial Set. (Still)",0],["heading","Custom Key/Dial Set. (Movie)",0],["heading","My Dial Settings",0],["row",["global:0x046c"],0],["row",["global:0x046e"],0],["row",["global:0x046f"],0]]},
    {"family":false,"group":"Touch Operation","lines":[["row",["global:0x0470"],0],["row",["global:0x0472"],0],["heading","Touch Panel Settings",0],["heading","Touch Pad Settings",0],["row",["global:0x0471"],0]]},
    {"family":false,"group":"Accessibility","lines":[["heading","Screen Reader",0],["heading","Enlarge Screen",0],["heading","Mode Dial Control Set",0]]},
@@ -202,9 +196,6 @@
    {"family":false,"group":"USB","lines":[["row",["global:0x048e"],0],["row",["global:0x048f"],0],["row",["global:0x0490"],0]]},
    {"family":false,"group":"External Output","lines":[["row",["global:0x0491"],0,"HDMI Resolution"],["heading","HDMI Output Settings",0],["row",["global:0x049c"],0],["row",["global:0x049d"],0,"CTRL FOR HDMI"]]},
    {"family":false,"group":"Setup Option","lines":[["row",["global:0x049e","global:0x18e4"],0],["heading","Anti-dust Function",0],["row",["global:0x04a3"],0],["no_record","Pixel Mapping",0],["no_record","Version",0],["no_record","Display Serial Number",0],["no_record","Privacy Notice",0]]}
-  ]},
-  {"entry": "Not in the menus", "groups": [
-   {"family":false,"group":"Setup > Other settings","lines":[["row",["global:0x04e5"],0],["row",["global:0x04e7"],0],["row",["global:0x0c4c"],0]]}
   ]}
  ]}
 ]}

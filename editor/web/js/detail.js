@@ -1295,9 +1295,26 @@ function rowDetail(r) {
     out.push(el("div", { class: "small" }, el("a", { href: "#", "data-open": "", title: "Show the camera menu that has this setting, with the setting open",
       onclick: (e) => { e.preventDefault(); openSetting(r.open); } }, `Open in ${r.open.where}`)));
   }
-  // the photographer's line first: whose words the help is, as the window's hover says, the camera's own (a help file
-  // on that computer) or Camset's
-  if (r.help) out.push(el("div", { class: "help", title: r.help_from_file ? h.help : h.help_own }, r.help));
+  // Layer 1: Camera's own In-Camera Guide text (from local private/help/), always first and untouched.
+  if (r.help_from_file && r.help) out.push(el("div", { class: "help cam-help", title: h.help }, r.help));
+  // Layer 2: Separated AI-assisted Photographer guide controlled by sticky Brief / Detailed / Off tabs.
+  const hMode = typeof aiHelpMode === "function" ? aiHelpMode() : "brief";
+  const aiBrief = r.ai_brief || (!r.help_from_file ? r.help : "") || "";
+  if (hMode !== "off" && (aiBrief || r.guide || r.affects)) {
+    const metaNodes = [];
+    if (r.help_from_file || r.affects || (hMode === "detailed" && r.guide)) {
+      metaNodes.push(el("span", { class: "ai-guide-tag", title: "Camset's AI-assisted photography guide (separate from the camera's own guide)" }, "Photographer guide (AI)"));
+    }
+    if (r.affects) metaNodes.push(el("span", { class: "affects-badge" }, `Affects: ${r.affects}`));
+    const lead = aiBrief || r.guide || "";
+    const tipNode = (hMode === "detailed" && r.guide && aiBrief)
+      ? el("div", { class: "ai-guide-tip", title: "Extended photographer tip (Camset AI-assisted guide)" }, r.guide)
+      : null;
+    out.push(el("div", { class: "ai-guide", title: h.help_own },
+      metaNodes.length ? el("div", { class: "ai-guide-meta" }, ...metaNodes) : null,
+      lead ? el("div", { class: "help", title: h.help_own }, lead) : null,
+      tipNode));
+  }
   // a setting this camera's menu does not have, said in plain words where the proof badge does not say it
   if (r.not_on_camera && !(expert && state.prefs.show_proof)) out.push(el("div", { class: "small weak" }, "Not on this camera's menu"));
   // as under the window's option list: the options with a choice of their own (named in Expert mode), and the choice

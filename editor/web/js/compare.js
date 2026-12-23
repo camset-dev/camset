@@ -1433,7 +1433,8 @@ function cmpRow(j, r, i) {
   const openMode = into && into.mode ? into.mode : null;
   // where it is kept, in the editor's words (the record in Expert mode only)
   const canOpenEdit = !!((j.files && j.files.a) || (state && state.file));
-  const linkTitle = [r.help, r.where, canOpenEdit ? "Click to open it in Edit" : null].filter(Boolean).join("\n\n");
+  const helpTip = typeof settingHoverHelp === "function" ? settingHoverHelp(r) : (r.help || "");
+  const linkTitle = [helpTip, r.where, canOpenEdit ? "Click to open it in Edit" : null].filter(Boolean).join("\n\n");
   const link = el("span", { class: canOpenEdit ? "cmp-link" : null, title: linkTitle }, r.name);
   // the setting's key and each cell's column (`data-ctl`) let the keyboard's place be found again once the compare is
   // drawn anew with the cell's new value (its words, which name the value, change)

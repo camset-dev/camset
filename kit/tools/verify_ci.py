@@ -44,6 +44,7 @@ SCHEMA_CHECKS = (
     ("schemas/hand-tables.schema.json", "data/*/hand_tables_*_fw*.json"),
     ("schemas/coverage-seen.schema.json", "data/*/seen_*_fw*.json"),
     ("schemas/scope.schema.json", "data/scope_template.json"),
+    ("schemas/help-catalog.schema.json", "data/help_catalog.json"),
 )
 
 
@@ -171,6 +172,8 @@ def schema_commands(python_exe: str, root: Path = ROOT) -> list[list[str]]:
         if matched:
             cmds.append([checker, "--schemafile", schema_rel, *matched])
     cmds.append([python_exe, "kit/tools/check_help_guide_menu.py"])
+    if (root / "data" / "help_catalog.json").is_file() and (root / "kit" / "tools" / "build_help.py").is_file():
+        cmds.append([python_exe, "kit/tools/build_help.py", "--check"])
     return cmds
 
 

@@ -105,11 +105,11 @@
           ]
         },
         {
-          "caption": "Slot 1",
+          "caption": "File Format",
           "kind": "keys",
           "keys": [
-            "global:0x01e8",
-            "global:0x01ea"
+            "global:0x01dc",
+            "global:0x01de"
           ]
         },
         {
@@ -117,13 +117,6 @@
           "kind": "keys",
           "keys": [
             "global:0x0200"
-          ]
-        },
-        {
-          "caption": "Recording Media",
-          "kind": "keys",
-          "keys": [
-            "global:0x029a"
           ]
         },
         {

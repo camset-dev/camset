@@ -826,7 +826,7 @@ const name = drawRow(row("k:c", "Gamma", { help: "Words.", place: "Shoot > Page 
 console.log(JSON.stringify({ own: own.map((e) => [e.className, e.title]), camera: camera.map((e) => e.title), name: name.title,
   none: drawRow(row("k:d", "Delta")).querySelector(".name").title }));
 """)
-    assert got["own"] == [["help", "Camset's own words"], ["meta", ""]]
+    assert got["own"] == [["ai-guide", "Camset's own words"], ["meta", ""]]
     assert got["camera"] == ["The camera's own guide"]
     assert got["name"] == "Shoot > Page 2\nClick for more about this setting" and got["none"] == ""
 
@@ -925,7 +925,7 @@ console.log(JSON.stringify({ plainRow, plainNoRaw, plainFirst, expertRow, badged
         assert t in got["expertRow"] or t == "Proved on the camera", t
     assert "raw value: 7" in got["plainRow"]
     assert "raw value" not in got["plainNoRaw"]
-    assert got["plainFirst"] == "help"
+    assert got["plainFirst"] == "ai-guide"
     assert "Not on this camera's menu" in got["plainRow"] and "Not on this camera's menu" in got["expertRow"]
     assert "Not on this camera's menu" not in got["badged"] and "Proved on the camera" in got["badged"]
     assert "Not offered while" not in got["plainRow"] + got["expertRow"]
@@ -3214,7 +3214,7 @@ const asCam = menuCard ? menuCard.querySelectorAll("button.sel").find((b) => b.t
 if (asCam) asCam.click();
 console.log(JSON.stringify({ btns, sent }));
 """)
-    assert got["btns"] == [["As on the camera", False], ["Flat list", True]]
+    assert got["btns"] == [["As on the camera", False], ["Flat list", True], ["Brief", True], ["Detailed", False], ["Off", False]]
     assert got["sent"] == [["prefs", {"name": "flat_list", "value": False}]]
 
 
@@ -7401,6 +7401,46 @@ def test_view_menu_fold_entire_file_and_per_camera_open_policy(tmp_path):
     assert ["fold_entire_file", {"collapse": True}] in got["sent"]
     assert ["fold_entire_file", {"collapse": False}] in got["sent"]
     assert ["menu_open", {"camera": "cam:0123456789abcdef", "mode": "expanded"}] in got["sent"]
+
+
+@needs_node
+def test_design_one_ai_help_tabs_and_camera_separation(tmp_path):
+    got = run(tmp_path, r"""
+(() => {
+  state = {
+    prefs: { expert: false, expert_tech_details: false, expert_record_pages: false, ai_help_mode: "brief" },
+    row_hovers: { help: "From the camera's own help", help_own: "Camset's own description (not the camera's own help)" },
+    menus: [],
+  };
+  const r = {
+    key: "k1", name: "Long Exposure NR",
+    help: "Camera guide text.", help_from_file: true,
+    ai_brief: "Subtracts a dark frame.", guide: "Doubles total shot time.", affects: "RAW & JPEG/HEIF",
+  };
+  const render = (mode) => {
+    state.prefs.ai_help_mode = mode;
+    const box = el("div", {}, ...rowDetail(r));
+    return { text: box.textContent, hover: settingHoverHelp(r) };
+  };
+  const brief = render("brief");
+  const detailed = render("detailed");
+  const off = render("off");
+  const items = viewMenuItems().map((x) => Array.isArray(x) ? x[0] : x);
+  console.log(JSON.stringify({ brief, detailed, off, items }));
+})();
+""")
+    assert "Camera guide text." in got["brief"]["text"]
+    assert "Subtracts a dark frame." in got["brief"]["text"]
+    assert "Affects: RAW & JPEG/HEIF" in got["brief"]["text"]
+    assert "Doubles total shot time." not in got["brief"]["text"]
+    assert "Doubles total shot time." in got["detailed"]["text"]
+    assert "Camera guide text." in got["off"]["text"]
+    assert "Subtracts a dark frame." not in got["off"]["text"]
+    assert "Affects: RAW & JPEG/HEIF" not in got["off"]["text"]
+    assert "Camera guide text." in got["off"]["hover"]
+    assert "Doubles total shot time." not in got["off"]["hover"]
+    assert "Photographer guide: Detailed" in got["items"]
+    assert "Photographer guide: Off" in got["items"]
 
 
 

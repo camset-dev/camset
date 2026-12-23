@@ -13,6 +13,7 @@ from camkit import ROOT, definitions, menu_rows, paths
 from viewer_pack import page_json, size_text
 
 VIEWER_GLOBAL = "CAMSET_VIEWER_DATA"          # what each camera's data script fills: window[VIEWER_GLOBAL][<model>_fw<fw>]
+VIEWER_STRINGS_GLOBAL = "CAMSET_VIEWER_STRINGS"  # shared string pool for --single builds
 VIEWER_DATA = "data/"                         # the cameras' data scripts, beside the page (data/<model>_fw<fw>.js)
 SINGLE_NAME = "camset-viewer.html"            # what --single is called in the help and the docs
 
@@ -101,6 +102,10 @@ def public_records(doc) -> list:
         if help_text := s.get("help"):
             r["help"] = help_text
             r["hs"] = "own"
+        if guide_text := s.get("guide"):
+            r["guide"] = guide_text
+        if affects_text := s.get("affects"):
+            r["affects"] = affects_text
         opts = {v: t for v, t in s.get("option_help") or [] if t}
         if opts:
             r["oh"] = [[v, opts[v], [], "own"] for v in sorted(opts)]
@@ -510,6 +515,70 @@ def _call_data_script(fn, key: str, data, *, compress: bool = False) -> str:
         return fn(key, data)
 
 
+_POOL_RECORD_FIELDS = ("help", "guide", "affects", "g", "note")
+
+
+def _pool_inline_strings(inline: dict) -> tuple[list[str], dict]:
+    """Deduplicate repeated string fields across cameras into one shared pool for --single builds."""
+    counts: collections.Counter[str] = collections.Counter()
+    order: list[str] = []
+    seen: set[str] = set()
+
+    def count_str(v) -> None:
+        if isinstance(v, str) and v:
+            counts[v] += 1
+            if v not in seen:
+                seen.add(v)
+                order.append(v)
+
+    for d in inline.values():
+        if not isinstance(d, dict):
+            continue
+        recs = d.get("records")
+        if not isinstance(recs, dict):
+            continue
+        for r in recs.values():
+            if not isinstance(r, dict):
+                continue
+            for fld in _POOL_RECORD_FIELDS:
+                count_str(r.get(fld))
+            for o in r.get("oh") or []:
+                if isinstance(o, (list, tuple)) and len(o) >= 2:
+                    count_str(o[1])
+
+    pool = [s for s in order if counts[s] >= 2]
+    if not pool:
+        return [], inline
+    idx = {s: i for i, s in enumerate(pool)}
+
+    pooled_inline = {}
+    for k, d in inline.items():
+        if not isinstance(d, dict) or not isinstance(d.get("records"), dict):
+            pooled_inline[k] = d
+            continue
+        new_recs = {}
+        for rk, r in d["records"].items():
+            if not isinstance(r, dict):
+                new_recs[rk] = r
+                continue
+            nr = dict(r)
+            for fld in _POOL_RECORD_FIELDS:
+                v = nr.get(fld)
+                if isinstance(v, str) and v in idx:
+                    nr[fld] = idx[v]
+            oh = nr.get("oh")
+            if isinstance(oh, list) and oh:
+                nr["oh"] = [
+                    [o[0], idx[o[1]], *o[2:]]
+                    if isinstance(o, (list, tuple)) and len(o) >= 2 and isinstance(o[1], str) and o[1] in idx
+                    else o
+                    for o in oh
+                ]
+            new_recs[rk] = nr
+        pooled_inline[k] = {**d, "records": new_recs}
+    return pool, pooled_inline
+
+
 def viewer_page(cams: list, inline: dict = None) -> str:
     """The definition viewer's page: the template with the cameras it knows and, for --single, every camera's data in
     the page, before its script."""
@@ -521,9 +590,16 @@ def viewer_page(cams: list, inline: dict = None) -> str:
     if inline:
         at = page.index('<script type="module">')
         script_fn = _attr("data_script", data_script)
-        page = page[:at] + "".join(
-            f"<script>\n{_call_data_script(script_fn, k, d, compress=True)}</script>\n" for k, d in inline.items()
-        ) + page[at:]
+        shared_pool, pooled_inline = _pool_inline_strings(inline)
+        chunks = []
+        if shared_pool:
+            pool_bytes = page_json(shared_pool).encode("utf-8")
+            pool_gz_b64 = base64.b64encode(gzip.compress(pool_bytes, compresslevel=9, mtime=0)).decode("ascii")
+            chunks.append(f"<script>\nwindow.{VIEWER_STRINGS_GLOBAL} = {page_json({'gz': pool_gz_b64})};\n</script>\n")
+        chunks.extend(
+            f"<script>\n{_call_data_script(script_fn, k, d, compress=True)}</script>\n" for k, d in pooled_inline.items()
+        )
+        page = page[:at] + "".join(chunks) + page[at:]
     return page
 
 

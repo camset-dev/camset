@@ -1,0 +1,99 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "help-catalog.schema.json",
+ "title": "Shared photographer help catalog (data/help_catalog.json)",
+ "description": "One source for Camset's photographer-centric help text across all camera definitions, compiled by kit/tools/build_help.py into data/<model>_fw<firmware>/help_<model>_fw<firmware>.json. Written strictly from public definitions and general photography knowledge, never from Sony's In-Camera Guide or Help Guide (docs/decisions/0013, docs/decisions/0014).",
+ "type": "object",
+ "required": [
+  "$schema",
+  "source",
+  "concepts",
+  "options"
+ ],
+ "additionalProperties": false,
+ "properties": {
+  "$schema": {
+   "type": "string",
+   "description": "This file's JSON Schema, relative to the file."
+  },
+  "source": {
+   "type": "string",
+   "minLength": 1,
+   "description": "Who wrote the catalog text and how it may be used."
+  },
+  "concepts": {
+   "type": "object",
+   "description": "Help entries keyed by canonical menu path (`group > row > name`, `group > row`, or normalized setting name).",
+   "additionalProperties": {
+    "$ref": "#/$defs/entry"
+   }
+  },
+  "options": {
+   "type": "object",
+   "description": "Shared option-label explanations keyed by option label (matched against each setting's actual values[] on each camera).",
+   "additionalProperties": {
+    "type": "string",
+    "minLength": 1
+   }
+  }
+ },
+ "$defs": {
+  "override": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "help": {
+     "type": "string",
+     "minLength": 1
+    },
+    "guide": {
+     "type": "string",
+     "minLength": 1
+    },
+    "affects": {
+     "type": "string",
+     "minLength": 1
+    }
+   }
+  },
+  "entry": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "help"
+   ],
+   "properties": {
+    "help": {
+     "type": "string",
+     "minLength": 1,
+     "description": "Concise 1-sentence summary (Brief tab)."
+    },
+    "guide": {
+     "type": "string",
+     "minLength": 1,
+     "description": "Optional deeper photographer tip covering trade-offs, RAW vs JPEG impact, and menu interactions (Detailed tab)."
+    },
+    "affects": {
+     "type": "string",
+     "minLength": 1,
+     "description": "Short scope badge naming what the setting affects."
+    },
+    "option_help": {
+     "type": "object",
+     "description": "Per-concept option explanations keyed by option label.",
+     "additionalProperties": {
+      "type": "string",
+      "minLength": 1
+     }
+    },
+    "by_model": {
+     "type": "object",
+     "description": "Model or `<model>_fw<firmware>` overrides where hardware differs (for example ILCE-9M3 global shutter or Cinema Line dual base ISO).",
+     "additionalProperties": {
+      "$ref": "#/$defs/override"
+     }
+    }
+   }
+  }
+ }
+}

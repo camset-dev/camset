@@ -40,6 +40,7 @@ impl App {
         let max_h = (avail - 100.0).max(min_h);
         let def_h = (avail * 0.38).clamp(min_h, max_h.min(260.0).max(min_h));
         let mut chosen = cur;
+        let mut next_ai_mode: Option<AiHelpMode> = None;
         egui::TopBottomPanel::top("detail_split_top")
             .resizable(true)
             .default_height(def_h)
@@ -61,7 +62,9 @@ impl App {
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         ui.set_max_width(top_wrap_w);
-                        self.detail_heading_ui(ui, tab, group, s, true);
+                        if let Some(m) = self.detail_heading_ui(ui, tab, group, s, true) {
+                            next_ai_mode = Some(m);
+                        }
                         ui.horizontal_wrapped(|ui| {
                             if !s.modes.is_empty() {
                                 ui.label(RichText::new(format!("Applies in: {}", s.modes)).small().color(tone::note(ui.visuals()))).on_hover_text(self.modes_hover());
@@ -418,6 +421,9 @@ impl App {
                     });
                 });
             });
+        if let Some(m) = next_ai_mode {
+            self.set_ai_help_mode(m);
+        }
     }
 
     pub(super) fn inline_param_row(
@@ -437,8 +443,9 @@ impl App {
             lbl = lbl.strong().color(tone::edit(ui.visuals()));
         }
         let mut hover_parts: Vec<String> = vec![p.name.clone()];
-        if !p.help.is_empty() {
-            hover_parts.push(p.help.clone());
+        let help_tip = self.setting_hover_help(p);
+        if !help_tip.is_empty() {
+            hover_parts.push(help_tip);
         }
         if edited {
             hover_parts.push(format!("Original: {}", Self::describe(p, orig_val)));
@@ -880,7 +887,9 @@ impl App {
         Self::pane_focus_bar(ui, sub_kind != DetailSubKind::Categorized && top_focused);
         Self::with_muted_selection(ui, top_focused, |ui| {
         // Sticky top header: setting name, badges, notices, and pinned current value + Revert
-        self.detail_heading_ui(ui, tab, group, s, false);
+        if let Some(m) = self.detail_heading_ui(ui, tab, group, s, false) {
+            self.set_ai_help_mode(m);
+        }
         ui.horizontal_wrapped(|ui| {
             if !s.modes.is_empty() {
                 ui.label(RichText::new(format!("Applies in: {}", s.modes)).small().color(tone::note(ui.visuals()))).on_hover_text(self.modes_hover());

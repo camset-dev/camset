@@ -2038,8 +2038,9 @@ impl App {
                                         ui.painter().hline(r.rect.x_range(), r.rect.bottom(), egui::Stroke::new(1.0_f32, ui.visuals().text_color()));
                                     }
                                     let mut tip = String::new();
-                                    if !s.help.is_empty() {
-                                        tip.push_str(&s.help);
+                                    let help_tip = self.setting_hover_help(s);
+                                    if !help_tip.is_empty() {
+                                        tip.push_str(&help_tip);
                                         tip.push_str("\n\n");
                                     }
                                     tip.push_str(&format!("{}\nClick to open it in Edit ({})", self.where_kept(s), self.schema.camera.target_name(a_sec)));

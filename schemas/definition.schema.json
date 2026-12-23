@@ -1247,6 +1247,14 @@
      "type": "string",
      "description": "Help for the setting's menu item, in the project's own words (data/<model>_fw<firmware>/help_<model>_fw<firmware>.json). The camera's own In-Camera Guide text is Sony's and never goes here: it is kept in a private help file of the same shape, which the editor shows in place of this when it finds one (docs/decisions/0018)."
     },
+    "guide": {
+     "type": "string",
+     "description": "Extended photographer-centric guidance (when to use, real-world shooting trade-offs, and menu interactions) in Camset's own words (data/<model>_fw<firmware>/help_<model>_fw<firmware>.json)."
+    },
+    "affects": {
+     "type": "string",
+     "description": "Short scope badge naming what the setting affects (for example RAW & JPEG/HEIF, JPEG/HEIF only, Movie & S&Q, Viewfinder & Monitor)."
+    },
     "option_help": {
      "type": "array",
      "description": "Help for each option, by stored value, as [value, text] pairs; the project's own words, as with help.",

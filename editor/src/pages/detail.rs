@@ -872,19 +872,141 @@ impl App {
             });
     }
 
-    /// Setting breadcrumb (`tab > group`), heading, help text, and Expert mapping note.
-    fn detail_heading_ui(&self, ui: &mut egui::Ui, tab: &str, group: &str, s: &Setting, compact_help: bool) {
+    /// Sticky Photographer guide display mode (Brief / Detailed / Off) updated from inspector tabs, View menu, or Settings.
+    pub(crate) fn set_ai_help_mode(&mut self, mode: AiHelpMode) {
+        let slug = match mode {
+            AiHelpMode::Brief => String::new(),
+            AiHelpMode::Detailed => "detailed".into(),
+            AiHelpMode::Off => "off".into(),
+        };
+        if self.prefs.ai_help_mode != slug {
+            self.prefs.ai_help_mode = slug;
+            self.caches.rows_cache.borrow_mut().clear();
+            self.prefs.save();
+        }
+    }
+
+    /// Hover help formatted with Design 1 separation: local camera help first (always), then AI guide respecting `ai_help_mode`.
+    pub(crate) fn setting_hover_help(&self, s: &Setting) -> String {
+        let mut parts: Vec<String> = Vec::new();
+        if let Some(cam) = s.camera_help() {
+            parts.push(cam.to_string());
+        }
+        let mode = self.prefs.clean_ai_help_mode();
+        if mode != AiHelpMode::Off && s.has_ai_help() {
+            let mut ai: Vec<String> = Vec::new();
+            if !s.affects.is_empty() {
+                ai.push(format!("Affects: {}", s.affects));
+            }
+            let brief = s.ai_brief();
+            if !brief.is_empty() {
+                ai.push(brief.to_string());
+            } else if !s.guide.is_empty() {
+                ai.push(s.guide.clone());
+            }
+            if mode == AiHelpMode::Detailed && !s.guide.is_empty() && !brief.is_empty() {
+                ai.push(s.guide.clone());
+            }
+            if !ai.is_empty() {
+                parts.push(format!("Photographer guide (AI)\n{}", ai.join("\n")));
+            }
+        }
+        parts.join("\n\n")
+    }
+
+    /// Setting breadcrumb (`tab > group`), heading, Camera help (always first & separate),
+    /// sticky `Photographer guide` box (`Brief | Detailed | Off` + `Affects:` badge), and Expert mapping note.
+    /// Returns `Some(mode)` when the user clicks one of the sticky guide tabs.
+    fn detail_heading_ui(&self, ui: &mut egui::Ui, tab: &str, group: &str, s: &Setting, compact_help: bool) -> Option<AiHelpMode> {
         ui.label(RichText::new(format!("{tab} > {group}")).small().color(tab_ink(ui.visuals(), &self.schema.camera, tab)));
         // the setting's full name, where a camera menu titles its row as the camera draws it ("SteadyShot")
         ui.heading(self.full_name(s));
-        if !s.help.is_empty() {
-            let lbl = if compact_help { RichText::new(&s.help).small() } else { RichText::new(&s.help) };
-            ui.label(lbl).on_hover_text(self.help_hover(s.help_from_file, &self.schema.help_src));
+        // Layer 1: Camera's own In-Camera Guide text (from local private/help/), always first and untouched.
+        if let Some(cam_help) = s.camera_help() {
+            let lbl = if compact_help { RichText::new(cam_help).small() } else { RichText::new(cam_help) };
+            ui.label(lbl).on_hover_text(self.help_hover(true, &self.schema.help_src));
+        }
+        // Layer 2: Separated AI-assisted Photographer guide with sticky underline mini-tabs.
+        let mut clicked_mode = None;
+        if s.has_ai_help() {
+            ui.add_space(4.0);
+            let mode = self.prefs.clean_ai_help_mode();
+            let stroke = ui.visuals().widgets.noninteractive.bg_stroke;
+            let active_col = ui.visuals().selection.stroke.color;
+            let weak_col = tone::weak(ui.visuals());
+            let strong_col = ui.visuals().strong_text_color();
+            let faint = ui.visuals().faint_bg_color;
+            let brief = s.ai_brief();
+            let guide = s.guide.as_str();
+            let affects = s.affects.as_str();
+            egui::Frame::NONE
+                .fill(faint)
+                .stroke(stroke)
+                .corner_radius(4.0)
+                .inner_margin(egui::Margin::symmetric(8, 6))
+                .show(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        ui.label(RichText::new("Photographer guide (AI)").small().strong().color(weak_col))
+                            .on_hover_text("Camset's AI-assisted photography guide (separate from the camera's own guide)");
+                        if mode != AiHelpMode::Off && !affects.is_empty() {
+                            egui::Frame::NONE
+                                .fill(ui.visuals().window_fill())
+                                .stroke(stroke)
+                                .corner_radius(3.0)
+                                .inner_margin(egui::Margin::symmetric(5, 1))
+                                .show(ui, |ui| {
+                                    ui.label(RichText::new(format!("Affects: {affects}")).small().color(weak_col));
+                                });
+                        }
+                        for (m, label, tip) in [
+                            (AiHelpMode::Brief, "Brief", "Show concise 1-sentence summary"),
+                            (AiHelpMode::Detailed, "Detailed", "Show summary plus full photographer tips"),
+                            (AiHelpMode::Off, "Off", "Hide AI photographer guide (keeps real camera help)"),
+                        ] {
+                            let is_on = mode == m;
+                            let txt = RichText::new(label)
+                                .small()
+                                .color(if is_on { strong_col } else { weak_col });
+                            let resp = ui.add(egui::Button::new(txt).frame(false).small()).on_hover_text(tip);
+                            if is_on {
+                                ui.painter().hline(
+                                    resp.rect.x_range(),
+                                    resp.rect.bottom() - 1.0,
+                                    egui::Stroke::new(2.0_f32, active_col),
+                                );
+                            }
+                            if resp.clicked() {
+                                clicked_mode = Some(m);
+                            }
+                        }
+                    });
+                    if mode != AiHelpMode::Off {
+                        ui.add_space(3.0);
+                        ui.separator();
+                        ui.add_space(2.0);
+                        let lead = if !brief.is_empty() { brief } else { guide };
+                        if !lead.is_empty() {
+                            let lbl = if compact_help { RichText::new(lead).small() } else { RichText::new(lead) };
+                            ui.add(egui::Label::new(lbl).wrap()).on_hover_text(self.help_hover(false, ""));
+                        }
+                        if mode == AiHelpMode::Detailed && !guide.is_empty() && !brief.is_empty() {
+                            ui.add_space(4.0);
+                            let tip_lbl = if compact_help {
+                                RichText::new(guide).small()
+                            } else {
+                                RichText::new(guide)
+                            };
+                            ui.add(egui::Label::new(tip_lbl).wrap()).on_hover_text("Extended photographer tip (Camset AI-assisted guide)");
+                        }
+                    }
+                });
         }
         // the note is the mapping team's words: Expert mode only
         if self.expert_tech_details() && !s.note.is_empty() {
             ui.label(RichText::new(&s.note).small().color(tone::weak(ui.visuals())));
         }
+        clicked_mode
     }
 
     /// Foreign-model / view-only / locked notices and copy badge shared by standard and hybrid detail panels.

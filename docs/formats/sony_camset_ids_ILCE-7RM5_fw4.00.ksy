@@ -386,8 +386,8 @@ enums:
         0 of 1 settings on it proved on the camera.'
     0x0142:
       id: aperture_block
-      doc: Movie aperture, raw stop value (lens-dependent) [Exposure/Color > Memory exposure (stored per memory)].
-        memory sets; 5 of 7 settings on it proved on the camera.
+      doc: Aperture (F-number) [Exposure/Color > Memory exposure (stored per memory)]. memory sets; 5 of 7 settings
+        on it proved on the camera.
     0x0144:
       id: different_set_for_still_mv_aperture
       doc: 'Different Set for Still/Mv: Aperture [Setup > Operation Customize]: 0 Not ticked, 1 Ticked. live settings;
@@ -5119,12 +5119,12 @@ enums:
         on the camera.
     0x13a3:
       id: shoot_mode_dial_position
-      doc: Shoot Mode Dial Position [Setup > Custom Key / My Menu / Fn Menu / Dial]. live settings; 0 of 1 settings
-        on it proved on the camera.
+      doc: Shoot Mode Dial Position [Shooting > Shooting Mode]. live settings; 0 of 1 settings on it proved on the
+        camera.
     0x13a4:
       id: shoot_mode_switch_position
-      doc: 'Shoot Mode Switch Position [Setup > Still Shooting / Exposure / Media]: 0 Still, 1 Movie, 2 S And Q.
-        live settings; 0 of 1 settings on it proved on the camera.'
+      doc: 'Shoot Mode Switch Position [Shooting > Shooting Mode]: 0 Still, 1 Movie, 2 S And Q. live settings; 0
+        of 1 settings on it proved on the camera.'
     0x13bc:
       id: ss_range_flash_shooting_min
       doc: SS Range Flash Shooting MIN [Exposure/Color > Flash]. live settings; 0 of 1 settings on it proved on

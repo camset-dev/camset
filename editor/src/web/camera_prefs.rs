@@ -249,6 +249,7 @@ impl App {
         out["expert_skip_post_write_verify"] = json!(p.expert_skip_post_write_verify);
         out["write_safety_seen"] = json!(p.write_safety_seen);
         out["expert_menu_open"] = json!(p.clean_menu_open().slug());
+        out["ai_help_mode"] = json!(p.clean_ai_help_mode().slug());
         out["camera_menu_open"] = json!(self.web_camera_open_targets());
         out["compare_presets"] = json!(p.compare_presets);
         out
@@ -366,6 +367,19 @@ impl App {
         }
         self.prefs.save();
         Ok(said)
+    }
+
+    /// Update the sticky AI Photographer guide mode (`brief`, `detailed`, `off`) from the Web UI.
+    pub(super) fn web_set_ai_help_mode(&mut self, body: &Value) -> Result<String, (u16, String)> {
+        let raw = body["mode"].as_str().unwrap_or("").trim();
+        let mode = match raw {
+            "brief" => AiHelpMode::Brief,
+            "detailed" => AiHelpMode::Detailed,
+            "off" => AiHelpMode::Off,
+            _ => return Err((400, "Choose brief, detailed, or off.".into())),
+        };
+        self.set_ai_help_mode(mode);
+        Ok(format!("Photographer guide (AI): {}", mode.label()))
     }
 
     /// Change any switch in `WEB_EDITABLE_PREFS` from the authenticated page's Settings.
@@ -522,6 +536,7 @@ impl App {
         self.prefs.expert_quiet_link = d.expert_quiet_link;
         self.prefs.expert_menu_open = d.expert_menu_open;
         self.prefs.expert_camera_menu_open = d.expert_camera_menu_open;
+        self.prefs.ai_help_mode = d.ai_help_mode;
         self.caches.rows_cache.borrow_mut().clear();
         self.sync_expert_state();
         if self.doc.is_some() {

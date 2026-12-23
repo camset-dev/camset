@@ -560,6 +560,11 @@ function viewMenuItems() {
     items.push(["Layout: Flat list", "Show each group's rows as a single flat list", () => { if (!p.flat_list) { view.sub = null; act("prefs", { name: "flat_list", value: true }); } }, { on: !!p.flat_list }]);
   }
   items.push("-");
+  const hMode = typeof aiHelpMode === "function" ? aiHelpMode() : "brief";
+  items.push(["Photographer guide: Brief", "Show concise 1-sentence AI summaries (real camera help stays on top)", () => setAiHelpMode("brief"), { on: hMode === "brief" }]);
+  items.push(["Photographer guide: Detailed", "Show summary plus extended photographer tips", () => setAiHelpMode("detailed"), { on: hMode === "detailed" }]);
+  items.push(["Photographer guide: Off", "Hide AI photographer guide (keeps real camera help)", () => setAiHelpMode("off"), { on: hMode === "off" }]);
+  items.push("-");
   items.push(["Show raw values", "Show the stored number beside each value's name", () => act("prefs", { name: "show_raw", value: !p.show_raw }), { on: !!p.show_raw }]);
   items.push(["Expert mode", "Turn Expert mode options on or off (individual options are in Settings > Editing)", () => act("prefs", { name: "expert", value: !p.expert }), { on: !!p.expert }]);
   return items;
@@ -866,7 +871,78 @@ function contentKey() {
   // the camera's menu the page shows, picked or the editor's (a change that moves the set edited into another mode
   // moves its menu too, and the rows are fetched again for it)
   const menu = curMenu();
-  return [state.rev, view.target, what, view.only, extraKey()].join("|") + (menu ? "|" + menu : "");
+  return [state.rev, view.target, what, view.only, aiHelpMode(), extraKey()].join("|") + (menu ? "|" + menu : "");
+}
+
+/** Sticky AI Photographer guide mode ("brief" | "detailed" | "off"). */
+function aiHelpMode() {
+  const m = state && state.prefs && state.prefs.ai_help_mode;
+  return (m === "detailed" || m === "off") ? m : "brief";
+}
+
+function syncHelpTabs() {
+  const mode = aiHelpMode();
+  for (const btn of document.querySelectorAll("#grid-head .help-tab[data-hmode]")) {
+    const on = btn.dataset.hmode === mode;
+    btn.classList.toggle("on", on);
+    btn.setAttribute("aria-selected", String(on));
+  }
+}
+
+let aiHelpSeq = 0;
+async function setAiHelpMode(mode) {
+  if (mode !== "brief" && mode !== "detailed" && mode !== "off") return;
+  const seq = ++aiHelpSeq;
+  if (typeof polls === "number") polls += 1;
+  if (state && state.prefs) state.prefs.ai_help_mode = mode;
+  if (state) state.ai_help_mode = mode;
+  syncHelpTabs();
+  if (!onWelcomePage()) {
+    const name = typeof pageName === "function" ? pageName() : "";
+    const page = name && typeof pages === "object" ? pages[name] : null;
+    if (shownPage && shownPage.name === name && page && typeof page.draw === "function" && $("content")) {
+      loading += 1;
+      const keep = typeof keepScroll === "function" ? keepScroll() : null;
+      const mark = typeof focusMark === "function" ? focusMark($("content")) : null;
+      $("content").replaceChildren(...page.draw(shownPage.data));
+      if (keep) keep();
+      if (typeof focusAgain === "function") focusAgain($("content"), mark);
+      if (name === "compare" && typeof cmpHeadGone === "function") cmpHeadGone(mark);
+      drawn = contentKey();
+      if (typeof syncGridHead === "function") syncGridHead();
+    } else if (typeof redraw === "function") {
+      redraw();
+    }
+  }
+  try {
+    const res = await api("ai_help_mode", { mode });
+    if (seq !== aiHelpSeq) return;
+    if (typeof polls === "number") polls += 1;
+    if (res && res.prefs && state) state.prefs = res.prefs;
+    if (state) state.ai_help_mode = aiHelpMode();
+    syncHelpTabs();
+    if (typeof maybeDraw === "function" && !onWelcomePage()) maybeDraw();
+  } catch (e) {
+    if (seq !== aiHelpSeq) return;
+    failed(e);
+  }
+}
+
+/** Hover help respecting Design 1 separation: local camera help first, then AI guide per `aiHelpMode()`. */
+function settingHoverHelp(r) {
+  const parts = [];
+  if (r && r.help_from_file && r.help) parts.push(r.help);
+  const mode = aiHelpMode();
+  const brief = (r && (r.ai_brief || (!r.help_from_file ? r.help : ""))) || "";
+  if (mode !== "off" && r && (brief || r.guide || r.affects)) {
+    const ai = [];
+    if (r.affects) ai.push(`Affects: ${r.affects}`);
+    if (brief) ai.push(brief);
+    else if (r.guide) ai.push(r.guide);
+    if (mode === "detailed" && r.guide && brief) ai.push(r.guide);
+    if (ai.length) parts.push(`Photographer guide (AI)\n${ai.join("\n")}`);
+  }
+  return parts.join("\n\n");
 }
 
 /** More that a page's content depends on beyond `view`: Compare is fetched again when its columns or filters change
@@ -1005,9 +1081,11 @@ async function drawContent(key, whole = false) {
     // Compare keeps the focus also when it is drawn for other columns or filters: a column moved or removed from its
     // header's menu, a column picked, the three-way list; the keyboard stays on the control that changed them
     const held = same || (!!shownPage && shownPage.name === name && name === "compare");
+    let drawnKey = key;
     if (!(same && !whole && page.patch && page.patch(shownPage.data, data))) {
       const keep = same ? keepScroll() : null;
       const mark = held ? focusMark($("content")) : null;
+      drawnKey = contentKey();
       $("content").replaceChildren(...page.draw(data));
       if (keep) keep();
       else {
@@ -1022,7 +1100,7 @@ async function drawContent(key, whole = false) {
       if (mark && !keep && a && $("content").contains(a)) a.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
     shownPage = { name, data };
-    drawn = key;
+    drawn = drawnKey;
     // "← Back to Compare" is gone for good once the person goes elsewhere on their own
     if (cmp.from && !cmpFromHere()) cmp.from = null;
     drawSide();
@@ -1134,6 +1212,7 @@ function firstVisibleGridRow() {
 function syncGridHead() {
   const head = $("grid-head"), app = $("app");
   if (!head || !app) return;
+  syncHelpTabs();
   const show = !!(typeof view !== "undefined" && view.mode === "edit" && (window.innerWidth || 1280) >= 700 && firstVisibleGridRow());
   head.hidden = !show;
   if (!show) return;
@@ -1207,6 +1286,11 @@ function wireGridHead() {
     saveGridCols(cur);
     g.removeAttribute("aria-valuenow");
     syncGridHead();
+  });
+  head.addEventListener("click", (e) => {
+    const tab = e.target.closest && e.target.closest(".help-tab[data-hmode]");
+    if (!tab || !head.contains(tab)) return;
+    setAiHelpMode(tab.dataset.hmode);
   });
   if (content) content.addEventListener("toggle", () => syncGridHead(), true);
   syncGridHead();

@@ -316,7 +316,7 @@ One JSON object per line transcribed from Sony's published Help Guide (`tab`, `g
 
 ## `data/<model>_fw<fw>/help_<model>_fw<fw>.json`: each setting's help
 
-Its text goes into the definition's `help` and `option_help` (`kit/camkit/help_files.py`). Help never passes from one camera's definition to another's: a new camera's first definition starts with none. Schema:
+Compiled from the shared catalog `data/help_catalog.json` (`schemas/help-catalog.schema.json`) by `kit/tools/build_help.py`, filtered to each camera's own settings and option values. Its text goes into the definition's `help`, `guide`, `affects`, and `option_help` (`kit/camkit/help_files.py`). Local camera In-Camera Guide text stays in `private/help/` and never overwrites `guide` or `affects` ([decision 13](decisions/0013-sony-s-help-text-stays-private.md)). Schema:
 `schemas/help-file.schema.json`.
 
 {{ schema_fields("help-file") }}

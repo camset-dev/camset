@@ -1554,8 +1554,9 @@ impl App {
                                         if let Some(p) = menu_rows::place_words(s) {
                                             parts.push(p);
                                         }
-                                        if !s.help.is_empty() {
-                                            parts.push(s.help.clone());
+                                        let help_tip = self.setting_hover_help(s);
+                                        if !help_tip.is_empty() {
+                                            parts.push(help_tip);
                                         }
                                         parts.join("\n")
                                     };

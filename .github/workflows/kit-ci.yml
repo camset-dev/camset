@@ -162,6 +162,11 @@ jobs:
       - name: The reviewed scope template matches its schema
         if: needs.changes.outputs.kit_full == 'true'
         run: check-jsonschema --schemafile schemas/scope.schema.json data/scope_template.json
+      - name: The shared help catalog matches its schema and generated help files are current
+        if: needs.changes.outputs.kit_full == 'true'
+        run: |
+          check-jsonschema --schemafile schemas/help-catalog.schema.json data/help_catalog.json
+          python kit/tools/build_help.py --check
       # a Help Guide menu list is one JSON object per line, which check-jsonschema cannot take a file at a time for:
       # jsonschema (kit/requirements.txt) validates every line of every camera's list against
       # schemas/help-guide-menu.schema.json, the shape docs/decisions/0013 keeps (decision 13: the list's tab, group,

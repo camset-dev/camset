@@ -291,6 +291,17 @@ select option { background: var(--panel); color: var(--text); }
 .grid-head .colh { position: relative; overflow: visible; white-space: nowrap; min-width: 0; }
 .grid-head .colgrip { position: absolute; top: 0; right: -14px; width: 10px; height: 100%; cursor: col-resize; z-index: 2; user-select: none; touch-action: none; background: linear-gradient(var(--sep), var(--sep)) center / 1px 65% no-repeat; }
 .grid-head .colgrip:hover, .grid-head .colgrip.drag, .grid-head .colgrip:focus-visible { background: linear-gradient(var(--sel-fg), var(--sel-fg)) center / 2px 100% no-repeat; outline: 0; }
+.colh-details { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; min-width: 0; overflow: hidden; }
+.help-tabs { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; flex: none; }
+.help-tabs-lbl { color: var(--weak); font-size: 0.786rem; margin-right: 2px; }
+.help-tab { min-height: 18px; padding: 1px 5px; font-size: 0.786rem; color: var(--weak); background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 0; cursor: pointer; }
+.help-tab:hover:not(:disabled) { background: transparent; color: var(--strong); border-color: var(--h-line); border-radius: 0; }
+.help-tab.on, .help-tab.on:hover:not(:disabled) { background: transparent; color: var(--strong); border-bottom-color: var(--sel-fg); }
+.ai-guide { margin-top: 3px; padding: 4px 7px; border: 1px solid var(--sep); border-radius: 4px; background: color-mix(in srgb, var(--card) 55%, var(--panel)); display: flex; flex-direction: column; gap: 3px; }
+.ai-guide-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 0.786rem; color: var(--weak); }
+.ai-guide-tag { color: var(--weak); }
+.affects-badge { display: inline-block; padding: 0 5px; border: 1px solid var(--sep); border-radius: 3px; background: var(--panel); color: var(--weak); font-size: 0.786rem; white-space: nowrap; }
+.ai-guide-tip { font-size: 0.857rem; color: var(--text); line-height: 1.35; }
 .grid > .row > .ctl > :is(.combo:not(.narrow), .drag, .range-gauge, .textset) { width: var(--grid-ctl-w, 15.7rem); max-width: 100%; }
 .grid > .row > .ctl > .combo.sub { width: calc(var(--grid-ctl-w, 15.7rem) - 1rem); max-width: calc(100% - 1rem); }
 .row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; padding: 2px 2px; min-height: 28px; }
@@ -1017,7 +1028,7 @@ button.brk-cell { min-width: 24px; padding: 1px 6px; justify-content: center; }
   <div id="side-split" class="side-split" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Resize Menu column" title="Drag, or ← →, to resize Menu column; double-click to reset"></div>
   <main id="central">
     <div id="job" class="frame" hidden></div>
-    <div id="grid-head" class="grid-head" role="presentation" hidden><span class="colh">Setting<span class="colgrip" role="separator" aria-orientation="vertical" tabindex="0" data-gcol="name" aria-label="Resize Setting column" title="Drag, or ← →, to resize Setting column; double-click to reset"></span></span><span class="colh">Value<span class="colgrip" role="separator" aria-orientation="vertical" tabindex="0" data-gcol="ctl" aria-label="Resize Value column" title="Drag, or ← →, to resize Value column; double-click to reset"></span></span><span>Details</span></div>
+    <div id="grid-head" class="grid-head" role="presentation" hidden><span class="colh">Setting<span class="colgrip" role="separator" aria-orientation="vertical" tabindex="0" data-gcol="name" aria-label="Resize Setting column" title="Drag, or ← →, to resize Setting column; double-click to reset"></span></span><span class="colh">Value<span class="colgrip" role="separator" aria-orientation="vertical" tabindex="0" data-gcol="ctl" aria-label="Resize Value column" title="Drag, or ← →, to resize Value column; double-click to reset"></span></span><span class="colh-details"><span>Details</span><span class="help-tabs" role="tablist" aria-label="Photographer guide"><span class="help-tabs-lbl">Guide:</span><button type="button" role="tab" class="help-tab" data-hmode="brief" title="Show concise 1-sentence AI summaries (camera help stays on top)">Brief</button><button type="button" role="tab" class="help-tab" data-hmode="detailed" title="Show summary plus extended photographer tips">Detailed</button><button type="button" role="tab" class="help-tab" data-hmode="off" title="Hide AI photographer guide (keeps real camera help)">Off</button></span></span></div>
     <div id="content"></div>
   </main>
   <footer id="statusbar" title="Tap for the whole message"><span id="foot-file"></span><span id="edits" aria-live="polite">No edits</span><span class="vsep"></span><button id="foot-link" class="foot-link" type="button" hidden></button><span id="foot-link-sep" class="vsep" hidden></span><span id="status" role="status" aria-live="polite"></span><button id="foot-version" class="sel weak"></button></footer>

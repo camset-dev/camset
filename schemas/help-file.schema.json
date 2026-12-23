@@ -40,6 +40,16 @@
       "type": "string",
       "description": "Help for the setting's menu item."
      },
+     "guide": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Extended photographer-centric guidance (when to use, real-world shooting trade-offs, and menu interactions) in Camset's own words."
+     },
+     "affects": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Short scope badge naming what the setting affects (for example RAW & JPEG/HEIF, JPEG/HEIF only, Movie & S&Q, Viewfinder & Monitor)."
+     },
      "option_help": {
       "type": "array",
       "description": "Help for each option, by stored value.",

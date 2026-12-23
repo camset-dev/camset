@@ -1009,8 +1009,8 @@ pub(crate) mod memory_settings_tests {
     fn memory_only_settings_are_listed_with_a_memory_of_the_menu_among_the_columns() {
         let (mut app, dir, user) = sample_app("cmp_mem_rows", None);
         let mem = memory_only(&app);
-        // All 109 "set" settings are non-expert (including proved set:0x00cb Finder Frame Rate).
-        assert_eq!(mem.len(), 109, "the a1 II's settings only the memories keep, outside Expert mode");
+        // All 103 non-expert "set" settings (including proved set:0x00cb Finder Frame Rate).
+        assert_eq!(mem.len(), 103, "the a1 II's settings only the memories keep, outside Expert mode");
         let got = |app: &App, m: &str, e: &BarKey, cols: &[Col]| keys_in(&app.compare_rows_in(Some(m), e, "", cols));
         let none_of = |keys: &std::collections::HashSet<String>| mem.iter().all(|s| !keys.contains(&s.key));
         let all_of = |app: &App, m: &str, keys: &std::collections::HashSet<String>| mem.iter()

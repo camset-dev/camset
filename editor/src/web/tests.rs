@@ -1655,6 +1655,9 @@ fn off_menu_entry_on_the_page() {
     let mut app = App::new(vec![], Prefs::default());
     app.open_sample();
     let off = app.schema.camera.text.off_menu_name().to_string();
+    let default_s = ask(&mut app, "state", json!({ "target": 0 }));
+    assert!(!default_s["tabs"].as_array().unwrap().contains(&json!(off)), "off-menu entry stays hidden outside Expert mode");
+    app.prefs.expert = true;
     let s = ask(&mut app, "state", json!({ "target": 0 }));
     let tabs: Vec<&str> = s["tabs"].as_array().unwrap().iter().map(|t| t.as_str().unwrap()).collect();
     assert_eq!(tabs.last(), Some(&off.as_str()));
@@ -1670,9 +1673,7 @@ fn off_menu_entry_on_the_page() {
     }
     // a link to one opens that entry, in its group
     let one = away[0].clone();
-    app.prefs.expert = true;          // the record map is Expert mode's
     let j = ask(&mut app, "records", json!({ "target": 0, "q": format!("0x{:04x}", one.id) }));
-    app.prefs.expert = false;
     let link = j["rows"].as_array().unwrap().iter().find_map(|r| (r["setting"]["key"] == one.key.as_str()).then(|| r["setting"].clone())).unwrap();
     assert_eq!((&link["open_tab"], &link["open_group"]), (&json!(off), &json!(App::off_group(&one))));
     // the flat list: no such entry, every setting in its tab, and a route to the first tab
@@ -5720,4 +5721,40 @@ fn web_compare_preset_save_update_delete_and_validation() {
     let del = ask(&mut app, "compare_preset", json!({ "op": "delete", "name": "MY DIAL" }));
     assert_eq!(del["ok"], json!(true));
     assert!(del["saved_presets"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn web_ai_help_mode_and_design_one_fields() {
+    let mut app = App::new(vec![], Prefs::default());
+    crate::test_support::as_before_menus(&mut app);
+    app.open_sample();
+    let tab = app.schema.tabs[0].clone();
+    let key = tab_rows(&mut app, &tab)[0]["key"].as_str().unwrap().to_string();
+    {
+        let s = app.schema.settings.iter_mut().find(|x| x.key == key).unwrap();
+        s.own_help = "Concise AI summary.".into();
+        s.help = "Camera guide text.".into();
+        s.help_from_file = true;
+        s.guide = "Detailed shooting advice.".into();
+        s.affects = "RAW & JPEG/HEIF".into();
+    }
+    let rows = tab_rows(&mut app, &tab);
+    let r = rows.iter().find(|x| x["key"] == key.as_str()).unwrap();
+    assert_eq!(r["help"], json!("Camera guide text."));
+    assert_eq!(r["help_from_file"], json!(true));
+    assert_eq!(r["ai_brief"], json!("Concise AI summary."));
+    assert_eq!(r["guide"], json!("Detailed shooting advice."));
+    assert_eq!(r["affects"], json!("RAW & JPEG/HEIF"));
+
+    assert_eq!(answer(&mut app, "ai_help_mode", json!({ "mode": "bogus" })).status, 400);
+    let det = ask(&mut app, "ai_help_mode", json!({ "mode": "detailed" }));
+    assert_eq!(det["ai_help_mode"], json!("detailed"));
+    assert_eq!(det["prefs"]["ai_help_mode"], json!("detailed"));
+    assert_eq!(ask(&mut app, "state", json!({}))["ai_help_mode"], json!("detailed"));
+
+    let off = ask(&mut app, "ai_help_mode", json!({ "mode": "off" }));
+    assert_eq!(off["ai_help_mode"], json!("off"));
+
+    let reset = ask(&mut app, "reset_display_prefs", json!({}));
+    assert_eq!(reset["prefs"]["ai_help_mode"], json!("brief"));
 }
