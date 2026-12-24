@@ -106,6 +106,11 @@
    "guide": "Ticking keeps S-Log or S-Cinetone ready strictly for video while leaving stills free of Picture Profiles and flat previews. Untick only when matching a unified creative profile across both stills and clips.",
    "affects": "Controls & Dials"
   },
+  "global:0x018b": {
+   "help": "Internal 160-byte network configuration block; byte 45 mirrors Cnct. while Power OFF (0 = Off, 1 = On) while the remaining bytes hold unmapped network and pairing state.",
+   "guide": "Leave this block untouched in normal editing — change Cnct. while Power OFF through its own menu setting instead, and manage pairing, Wi-Fi, or cloud connections directly on the camera so paired device state stays consistent.",
+   "affects": "Network & FTP"
+  },
   "global:0x018c@260": {
    "help": "Live copy of Still Memory 1's raw APEX aperture stop value (Av + 16 in 1/256 stops, lens-dependent).",
    "affects": "Presets & Memories"
@@ -495,6 +500,11 @@
   "global:0x0226": {
    "help": "The bit rate, colour sampling and bit depth of XAVC S HD at 120p: higher bit rates give better quality and larger files.",
    "guide": "Choose 10-bit 4:2:2 whenever color grading S-Log3, pulling green-screen keys, or pushing skies hard — it resists banding dramatically better than 8-bit 4:2:0. Higher bitrates demand faster V60/V90 SD or CFexpress Type A cards. Lower 4:2:0 bitrates save card space for long ungraded conferences and simple web delivery.",
+   "affects": "Movie & S&Q"
+  },
+  "global:0x023c": {
+   "help": "Internal camera value that tracks NTSC/PAL Selector (4 under NTSC, 3 under PAL); not a separate menu setting.",
+   "guide": "You do not need to edit this directly: changing NTSC/PAL Selector on the camera updates it automatically. Treat it as read-only reference state when comparing files from NTSC and PAL setups.",
    "affects": "Movie & S&Q"
   },
   "global:0x023e": {
@@ -7726,6 +7736,11 @@
    "guide": "Wait 5 to 10 seconds so lightweight tripod vibrations settle and you can step safely out of frame before exposure one fires. Use 1 second when triggering remotely or catching fleeting bursts of sunset light.",
    "affects": "Exposure"
   },
+  "global:0x0c46": {
+   "help": "Internal load toggle flag that the camera flips between 0 and 1 each time a settings file is loaded.",
+   "guide": "Purely an internal housekeeping flag written by the body on every Save/Load Settings load. Expect it to differ when comparing two downloads from the same camera even when no user settings changed.",
+   "affects": "Presets & Memories"
+  },
   "global:0x0c48": {
    "help": "The time code to start from when Time Code Make is Preset: its hours.",
    "guide": "Crews often assign distinct starting hours per body—such as 01 for A-cam and 02 for B-cam—so editors spot camera sources instantly on the timeline. Match your jam-sync clock carefully on multi-camera events using Free Run.",
@@ -10043,6 +10058,16 @@
    "guide": "Set TimeOut for an uncluttered composition check that hides aperture and shutter numbers after a brief pause. Pick On if you still want live exposure feedback right along the edge while keeping the main frame mostly clean.",
    "affects": "Monitor only"
   },
+  "global:0x0fde": {
+   "help": "View-only snapshot of the active Movie ISO chosen by the camera when ISO is set to AUTO.",
+   "guide": "The camera recalculates this live from scene brightness and your Movie ISO AUTO limits whenever a settings file loads. Adjust Movie ISO or ISO AUTO Min/Max instead of editing this working value.",
+   "affects": "Movie & S&Q"
+  },
+  "global:0x0fe0": {
+   "help": "Second view-only copy of the active Movie ISO chosen by the camera when ISO is set to AUTO.",
+   "guide": "Recomputed automatically by the camera from your Movie ISO settings on load. Use Movie ISO or ISO AUTO Min/Max to control exposure; this record is useful only as a snapshot of what the camera was metering when the file was saved.",
+   "affects": "Movie & S&Q"
+  },
   "global:0x0fea": {
    "help": "Defines which region of the sensor the camera evaluates for autofocus (Wide, Zone, Spot, Expand Spot, Tracking).",
    "guide": "Tracking: Expand Spot or Tracking: Spot S/M is the most versatile action setup: place the small box on your subject, half-press to lock, and recompose freely while Sony AI tracks it across the frame. Use Spot S/XS without Tracking to punch cleanly through branches, fences, or wire cages.\n\nOrientation columns: Horizontal is standard landscape shooting; Vertical (Grip Up) means the shutter button is at the top; Vertical (Grip Down) means the shutter button is at the bottom. Whether Grip Up and Grip Down follow Horizontal or switch independently is controlled by Switch V/H AF Area.",
@@ -11241,6 +11266,16 @@
   "global:0x13ca": {
    "help": "Controls whether holding the MENU button toggles the Screen Reader accessibility readout on or off.",
    "guide": "Turn this on only if you rely on Screen Reader so you can silence or restore speech instantly without navigating menus. Keep it off if you occasionally hold MENU inadvertently, preventing accidental audio feedback in quiet venues.",
+   "affects": "Controls & Dials"
+  },
+  "global:0x13d2": {
+   "help": "Internal remote-control flag (flag 1) set to 1 when PC Remote priority is selected over a remote SDK connection.",
+   "guide": "No camera menu row writes this flag directly; the body sets it during remote sessions and keeps it until a settings file carrying 0 is uploaded. Leave it untouched unless diagnosing remote-tethering diffs.",
+   "affects": "Controls & Dials"
+  },
+  "global:0x13d3": {
+   "help": "Internal remote-control flag (flag 2) set alongside 0x13d2 when PC Remote priority is selected over a remote SDK connection.",
+   "guide": "Paired with Priority Key Settings (flag 1) and written only by remote SDK sessions rather than a camera menu. Treat differences here as normal session state when comparing tethered and untethered backups.",
    "affects": "Controls & Dials"
   },
   "global:0x13d4": {

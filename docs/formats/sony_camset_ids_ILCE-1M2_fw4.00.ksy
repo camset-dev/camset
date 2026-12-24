@@ -3161,7 +3161,7 @@ enums:
         camera.'
     0x109f:
       id: reg_flash_shooting_set_flash_iso
-      doc: 'Reg. Flash Shooting Set: Flash ISO [Exposure/Color > Reg. Flash Shooting Set]. live settings; 0 of 1
+      doc: 'Reg. Flash Shooting Set: Flash ISO [Exposure/Color > Reg. Flash Shooting Set]. live settings; 1 of 1
         settings on it proved on the camera.'
     0x10a2:
       id: focus_bracket_order
@@ -3198,18 +3198,18 @@ enums:
     0x10b9:
       id: reg_flash_shooting_set_shutter_speed_min
       doc: 'Reg. Flash Shooting Set: Shutter Speed Min [Exposure/Color > Reg. Flash Shooting Set]. live settings;
-        0 of 1 settings on it proved on the camera.'
+        1 of 1 settings on it proved on the camera.'
     0x10bb:
       id: reg_flash_shooting_set_shutter_speed_max
       doc: 'Reg. Flash Shooting Set: Shutter Speed Max [Exposure/Color > Reg. Flash Shooting Set]. live settings;
-        0 of 1 settings on it proved on the camera.'
+        1 of 1 settings on it proved on the camera.'
     0x10bd:
       id: reg_flash_shooting_set_iso_auto_min
-      doc: 'Reg. Flash Shooting Set: ISO AUTO Min [Exposure/Color > Reg. Flash Shooting Set]. live settings; 0 of
+      doc: 'Reg. Flash Shooting Set: ISO AUTO Min [Exposure/Color > Reg. Flash Shooting Set]. live settings; 1 of
         1 settings on it proved on the camera.'
     0x10bf:
       id: reg_flash_shooting_set_iso_auto_max
-      doc: 'Reg. Flash Shooting Set: ISO AUTO Max [Exposure/Color > Reg. Flash Shooting Set]. live settings; 0 of
+      doc: 'Reg. Flash Shooting Set: ISO AUTO Max [Exposure/Color > Reg. Flash Shooting Set]. live settings; 1 of
         1 settings on it proved on the camera.'
     0x10c7:
       id: reg_flash_shooting_set_shutter_speed_range
@@ -4484,7 +4484,7 @@ enums:
         settings; 1 of 1 settings on it proved on the camera.'
     0x190f:
       id: wi_fi_direct_settings
-      doc: 'Wi-Fi Direct Settings [Network > Network Option]: 0 Type1 (Standard), 1 Type2. live settings; 0 of 1
+      doc: 'Wi-Fi Direct Settings [Network > Network Option]: 0 Type1 (Standard), 1 Type2. live settings; 1 of 1
         settings on it proved on the camera.'
 -retired-ids:
   unknown: 0x00cb
