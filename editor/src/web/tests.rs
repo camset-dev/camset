@@ -3118,6 +3118,17 @@ fn web_set_col_validation_upload_dot_fallback_and_clean_mode_banner() {
     assert!(banner_grp["memories_banner"]["button"].is_string());
     assert!(banner_grp["memories_banner"]["hover"].is_string());
 
+    // Show hidden keeps clean_mode (photographer-friendly camera layout) intact; flat_list disables it
+    app.set_show_hidden_settings(true);
+    let tab_hidden = ask(&mut app, "tab", json!({ "target": 0, "tab": "Shooting" }));
+    let banner_hidden = tab_hidden["groups"].as_array().unwrap().iter().find(|g| g.get("memories_banner").is_some()).expect("banner with show hidden");
+    assert_eq!(banner_hidden["clean_mode"], json!(true));
+    app.set_flat_list(true);
+    let tab_flat = ask(&mut app, "tab", json!({ "target": 0, "tab": "Shooting" }));
+    assert!(tab_flat["groups"].as_array().unwrap().iter().all(|g| g.get("clean_mode").is_none()));
+    app.set_flat_list(false);
+    app.set_show_hidden_settings(false);
+
     if let Some(p) = up_dotdot.parent() { let _ = std::fs::remove_dir_all(p); }
     if let Some(p) = up_dot.parent() { let _ = std::fs::remove_dir_all(p); }
     done(&dir, &user);

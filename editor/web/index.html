@@ -665,16 +665,27 @@ body.density-2 .egrid td { padding-top: 5px; padding-bottom: 5px; }
 .window > .title.wtitle { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 /* Settings (wide) and Connect to the camera (compact picker), and their cards */
 .window.wide { width: min(860px, 100%); }
-.window.connect-win { width: min(560px, 100%); }
-.conn-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
-.conn-head .ct { color: var(--strong); margin-bottom: 0; }
-.conn-known-list { display: flex; flex-direction: column; gap: 6px; }
-.conn-known-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border: 1px solid var(--sep); border-radius: 5px; }
-.conn-known-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.conn-known-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.window.connect-win { width: min(440px, 100%); }
+.conn-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; }
+.conn-head .ct { color: var(--weak); font-size: 0.857rem; font-weight: 600; margin-bottom: 0; }
+.conn-head-acts { display: flex; align-items: center; gap: 6px; }
+.conn-list { border: 1px solid var(--sep); border-radius: 6px; background: var(--card); overflow: hidden; margin-bottom: 6px; }
+.conn-empty { padding: 8px 10px; }
+.conn-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; }
+.conn-row + .conn-row { border-top: 1px solid var(--sep); }
+.conn-row-info { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.conn-row-main { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; }
+.conn-foot-links { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 2px 2px; }
+.conn-link-btn { background: transparent; border: 0; padding: 2px 0; color: var(--weak); cursor: pointer; font-size: 0.857rem; }
+.conn-link-btn:hover { color: var(--strong); text-decoration: underline; }
+.conn-manual { border: 1px solid var(--sep); border-radius: 6px; background: var(--card); padding: 8px 10px; margin: 4px 0 6px; }
+.conn-manual-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.conn-seg { display: inline-flex; border: 1px solid var(--sep); border-radius: 5px; overflow: hidden; }
+.conn-seg button { border: 0; border-radius: 0; padding: 3px 10px; background: transparent; color: var(--weak); }
+.conn-seg button + button { border-left: 1px solid var(--sep); }
+.conn-seg button.on { background: var(--sel, var(--raised)); color: var(--strong); font-weight: 600; }
 .conn-tips { margin: 4px 2px 2px; }
-.conn-tips > summary { cursor: pointer; color: var(--weak); }
-.conn-tips ul { margin: 4px 0 2px; padding-left: 18px; color: var(--weak); }
+.conn-tips ul { margin: 2px 0 2px; padding-left: 18px; color: var(--weak); }
 .set-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
 .set-tabs button { padding: 5px 8px; color: var(--strong); }
 /* one scroll per window: the window's own */

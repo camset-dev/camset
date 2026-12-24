@@ -208,7 +208,6 @@ impl App {
                 });
                 let iq_rm_shown = !in_option_page
                     && self.camera_layout()
-                    && !self.expert_hidden_settings()
                     && lines.iter().any(|l| matches!(l, Line::Heading { label, depth: 0, .. } if label == "Image Quality Settings"))
                     && self.cached_rec_media_iq().is_some_and(|rm| self.item_key.as_deref() == Some(rm.key.as_str()));
                 if iq_rm_shown {

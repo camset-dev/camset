@@ -233,6 +233,8 @@ const xp = {
   sdkSetupOpen: false,                                        // inline Sony SDK setup panel inside Camera link program card
   sdkUploading: null,                                         // null or { name, pct } while uploading a Sony SDK zip
   connectLoginOpen: false,                                    // inline login editor toggle inside Connect dialog
+  connectManualOpen: null,                                    // null = auto (open when no saved/found cameras), else bool
+  connectTipsOpen: null,                                      // null = auto (open when no saved/found cameras), else bool
   folds: new Set(),                                           // the folding parts of the windows left open
   cardFolds: new Map(),                                       // user toggles for collapsible camera cards (<details class="set-card">)
   rowFolds: new Set(),                                        // the camera's rows folded in the "As on the camera" layout

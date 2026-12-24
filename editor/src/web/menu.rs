@@ -308,7 +308,7 @@ impl App {
             }
         }
         if camera && with_layout {
-            g["clean_mode"] = json!(!self.expert_hidden_settings() && !self.prefs.flat_list);
+            g["clean_mode"] = json!(!self.prefs.flat_list);
             if let Some(banner) = memories_banner {
                 g["memories_banner"] = banner;
             }

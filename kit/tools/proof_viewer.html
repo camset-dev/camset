@@ -451,7 +451,7 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
   <label class="key" id="camlabel" hidden>Camera <select id="camera"></select></label><button class="button" id="camshow" hidden disabled>Show</button>
   <button class="button" id="expert" aria-pressed="false" hidden title="Show hidden internal records (working copies, flags) and memory-set-only records in place">Show hidden (+0)</button>
   <div class="modes" role="group" aria-label="View"><button id="m-menu" aria-pressed="true">Menu</button><button id="m-layout" aria-pressed="false">File layout</button></div>
-  <div class="pv-help-tabs" id="pv-guide-tabs" role="tablist" aria-label="Photographer guide"><span>Guide:</span><button type="button" role="tab" data-hmode="brief" aria-selected="true" title="Show concise 1-sentence AI summaries (camera help stays on top)">Brief</button><button type="button" role="tab" data-hmode="detailed" aria-selected="false" title="Show summary plus extended photographer tips">Detailed</button><button type="button" role="tab" data-hmode="off" aria-selected="false" title="Hide AI photographer guide (keeps real camera help)">Off</button></div>
+  <div class="pv-help-tabs" id="pv-guide-tabs" role="tablist" aria-label="Photographer guide"><span>Guide:</span><button type="button" role="tab" data-hmode="brief" aria-selected="false" title="Show concise 1-sentence AI summaries (camera help stays on top)">Brief</button><button type="button" role="tab" data-hmode="detailed" aria-selected="true" title="Show summary plus extended photographer tips">Detailed</button><button type="button" role="tab" data-hmode="off" aria-selected="false" title="Hide AI photographer guide (keeps real camera help)">Off</button></div>
   <span class="file" id="file"></span>
   <label class="button" id="openfile" aria-disabled="true" title="Show another camera settings file's values here (read in the browser; nothing is sent anywhere)">Open settings file…<input type="file" id="mainfile" accept=".dat,.DAT" hidden disabled></label>
   <span class="key" id="privacy" hidden></span>
@@ -1997,8 +1997,8 @@ function helpParts(gids) {
 function aiGuideMode() {
   try {
     const v = localStorage.getItem("camset_pv_guide");
-    return (v === "detailed" || v === "off") ? v : "brief";
-  } catch { return "brief"; }
+    return (v === "brief" || v === "off") ? v : "detailed";
+  } catch { return "detailed"; }
 }
 function syncPvGuideTabs() {
   const mode = aiGuideMode();

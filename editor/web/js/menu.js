@@ -447,7 +447,7 @@ function noRecordRow(l) {
 /** A two-pane screen of the camera, as the window's split view (`Line::Screen`): collapsed by default behind a caret
  *  on the master record's row; when expanded, draws an editable 3-orientation matrix (when orientations exist), a left
  *  rail of pane labels with the chosen pane beside it, then any remaining "Saved AF box & tracking positions (n)". */
-function screenBlock(l, g, where, byKey, cleanMode = true) {
+function screenBlock(l, g, where, byKey, cleanMode = true, showHidden = false) {
   const out = [];
   const master = byKey.get(l.screen);
   if (!master) return out;
@@ -465,8 +465,8 @@ function screenBlock(l, g, where, byKey, cleanMode = true) {
     if (!r) return false;
     if (!hasOrients) return true;
     if (orientKeys.has(k)) return false;
-    if (r.internal && !r.changed) return false;
-    if (/(?:contrast|contrast af)/i.test(r.name || "") && !r.changed) return false;
+    if (!showHidden && r.internal && !r.changed) return false;
+    if (!showHidden && /(?:contrast|contrast af)/i.test(r.name || "") && !r.changed) return false;
     return true;
   };
   const panes = (l.panes || []).map((p) => ({ label: p.label, rows: (p.rows || []).filter(keepScreenRow) }))

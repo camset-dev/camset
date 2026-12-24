@@ -1459,7 +1459,8 @@ impl App {
     /// (`menu_rows::also_kept`) and, while it is open, its rows too.
     fn screen_items(&self, lines: &[Line], hidden: &[bool], rows: &[Vec<Setting>], tab: &str, group: &str) -> Vec<Item> {
         let mut out = Vec::new();
-        let clean = !self.expert_hidden_settings() && !self.prefs.flat_list;
+        let clean = !self.prefs.flat_list;
+        let show_hidden = self.expert_hidden_settings();
         let is_contrast_dup = |s: &Setting| -> bool {
             let low = s.name.to_ascii_lowercase();
             low.contains("contrast-detect") || low.contains("contrast detect")
@@ -1522,7 +1523,7 @@ impl App {
                     return true;
                 }
                 let x = &rows[i][0];
-                !orient_keys.contains(x.key.as_str()) && !x.expert && !is_contrast_dup(x)
+                !orient_keys.contains(x.key.as_str()) && (show_hidden || (!x.expert && !is_contrast_dup(x)))
             };
             for pane in menu_rows::screen_panes(s, rows) {
                 let kept: Vec<usize> = pane.rows.into_iter().filter(|&i| keep_screen_row(i)).collect();

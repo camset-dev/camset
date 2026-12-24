@@ -905,10 +905,12 @@ def tree_menu(doc, recs, here: Path, tree: dict, shared_modes: dict | None = Non
         elif hit:
             hit["recs"].append(r["k"])
             if s is not None and hit["id"] in m.where:
-                g_node = m.where[hit["id"]][0]
+                tab_name, grp_name = m.where[hit["id"]][0][:2]
+                t_node = m.by_tab.get(tab_name)
+                g_node = next((grp for grp in (t_node.get("groups") if t_node else ()) if grp["name"] == grp_name), None)
                 for extra in s.get("also_rows") or ():
                     erow = extra.get("row") or ()
-                    if not erow:
+                    if not erow or g_node is None:
                         continue
                     top_node = next((k for k in g_node.get("rows") or () if norm(k["l"]) == norm(erow[0])), None)
                     if top_node is None:

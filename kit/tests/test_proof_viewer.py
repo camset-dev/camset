@@ -97,6 +97,13 @@ def test_linked_frames_reads_the_records_and_the_menu_walks():
     assert pv.linked_frames(page_data()) == {A, B}
 
 
+def test_proof_viewer_guide_defaults_to_detailed():
+    assert 'data-hmode="detailed" aria-selected="true"' in PAGE
+    assert 'data-hmode="brief" aria-selected="false"' in PAGE
+    assert 'return (v === "brief" || v === "off") ? v : "detailed";' in PAGE
+    assert '} catch { return "detailed"; }' in PAGE
+
+
 def test_relink_mends_a_shared_list_once_and_keeps_the_captions():
     data = page_data()
     assert pv.relink(data, {A: "frames/kit2_a/shots/0001.jpg"}) == 1

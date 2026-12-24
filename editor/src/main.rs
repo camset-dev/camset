@@ -884,6 +884,8 @@ struct CameraLinkState {
     show_connect: bool,
     connect_was_open: bool,
     login_edit_open: bool,
+    connect_manual_open: Option<bool>,
+    connect_tips_open: Option<bool>,
     /// The setup steps ticked off (all set once a search finds a camera).
     connect_checks: Vec<bool>,
     /// The setup steps' card, the same in both windows that show the camera cards: open or folded, and the value of
@@ -1330,6 +1332,8 @@ impl App {
                 show_connect: false,
                 connect_was_open: false,
                 login_edit_open: false,
+                connect_manual_open: None,
+                connect_tips_open: None,
                 connect_checks: Vec::new(),
                 steps_shown: steps,
                 steps_rule: steps,

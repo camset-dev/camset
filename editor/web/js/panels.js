@@ -35,10 +35,11 @@ function groupRows(g, where) {
       }
     }
   }
-  const cleanMode = !!g.clean_mode && !expOpt(state.prefs, "expert_hidden_settings");
+  const showHidden = !!expOpt(state.prefs, "expert_hidden_settings");
+  const cleanMode = !!g.clean_mode;
   const hiddenInternal = (key) => {
     const r = byKey.get(key);
-    return !!(cleanMode && r && r.internal && !r.changed);
+    return !!(cleanMode && !showHidden && r && r.internal && !r.changed);
   };
   const holds = (i) => {
     const l = lines[i];
@@ -266,7 +267,7 @@ function groupRows(g, where) {
     for (const param of paramNames) {
       const visSubs = [];
       for (const sub of (subsByParam.get(param) || [])) {
-        const anyVisible = sub.slots.some((sl) => sl && (!cleanMode || !sl.row.internal || (sl.slot ? sl.slot.changed : sl.row.changed)));
+        const anyVisible = sub.slots.some((sl) => sl && (!cleanMode || showHidden || !sl.row.internal || (sl.slot ? sl.slot.changed : sl.row.changed)));
         if (!anyVisible) continue;
         const anyChanged = sub.slots.some((sl) => sl && (sl.slot ? sl.slot.changed : sl.row.changed));
         const revealMatch = !!(xp.reveal && sub.slots.some((sl) => sl && sl.row.key === xp.reveal));
@@ -323,7 +324,7 @@ function groupRows(g, where) {
             const r = sl.row;
             const slObj = sl.slot;
             const cellChanged = !!(slObj ? slObj.changed : r.changed);
-            if (cleanMode && r.internal && !cellChanged) return el("td", { class: "weak" }, "—");
+            if (cleanMode && !showHidden && r.internal && !cellChanged) return el("td", { class: "weak" }, "—");
             const parentCell = byHoldParam.get(`${h}\u0000${param}`);
             const parentReg = parentCell && parentCell.reg;
             const parentRegSlot = parentCell && parentCell.regSlot;
@@ -1242,12 +1243,13 @@ function groupRows(g, where) {
       return el("tr", {}, el("td", {}, left), el("td", {}, right));
     });
     if (customKeyStars.length) trs.push(el("tr", {}, el("td", { class: "small weak" }, "Custom Key Rating Set"), el("td", {}, makeStarBar(customKeyStars, false))));
-    const editedFlags = [...internalFlags, ...extraRows].filter((r) => r.changed);
+    const shownFlags = showHidden ? [...internalFlags, ...extraRows] : [...internalFlags, ...extraRows].filter((r) => r.changed);
+    const flagsTitle = showHidden ? `Hidden / internal filter records (${shownFlags.length})` : `Additional edited filter records (${shownFlags.length})`;
     const wrap = el("div", { class: "pfc-wrap", "data-depth": String(headDepth + 1), style: { "--depth": String(headDepth + 1) } },
       el("div", { class: "scrollx" }, el("table", { class: "egrid pfc-tbl" }, el("tbody", {}, ...trs))),
-      editedFlags.length ? el("details", { class: "hold-extra" },
-        el("summary", { class: "small weak" }, `Additional edited filter records (${editedFlags.length})`),
-        el("div", { class: "grid" }, ...editedFlags.map((r) => drawRow({ ...r, depth: headDepth + 1 })))) : null);
+      shownFlags.length ? el("details", { class: "hold-extra" },
+        el("summary", { class: "small weak" }, flagsTitle),
+        el("div", { class: "grid" }, ...shownFlags.map((r) => drawRow({ ...r, depth: headDepth + 1 })))) : null);
     return { endIdx, summary: { text: activeCnt ? `${activeCnt} active` : "No filters active", active: activeCnt > 0 }, nodes: [wrap] };
   };
   const parseNominalFps = (label) => {
@@ -1999,7 +2001,7 @@ function groupRows(g, where) {
       } else if ("head" in m) {
         childNodes.push(rowHead(m, g, where));
       } else if ("screen" in m) {
-        childNodes.push(...screenBlock(m, g, where, byKey, cleanMode));
+        childNodes.push(...screenBlock(m, g, where, byKey, cleanMode, showHidden));
       }
     }
     if (!childNodes.length) return null;
@@ -2441,7 +2443,7 @@ function groupRows(g, where) {
         }
       }
     }
-    else if ("screen" in l) out.push(...screenBlock(l, g, where, byKey, cleanMode));
+    else if ("screen" in l) out.push(...screenBlock(l, g, where, byKey, cleanMode, showHidden));
     else if ("no_record" in l) out.push(noRecordRow(l));
     else if ("head" in l && l.open_memories && !holds(i) && state && state.memories) {
       out.push(noRecordRow({ no_record: l.head, depth: l.depth, open_memories: true, open_label: l.open_label }));

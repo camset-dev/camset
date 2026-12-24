@@ -3836,6 +3836,21 @@ const menuLabels = cmpCellMenu(liveCrossPayload, liveCrossPayload.rows[0], 0)
   .filter((x) => Array.isArray(x))
   .map((x) => x[0]);
 
+// 2b. Show hidden keeps clean_mode (photographer-friendly banner/panel) and reveals internal rows in place
+const internalGrp = {
+  ...holdGrp,
+  rows: [...holdGrp.rows, row("k:internal_flag", "Internal Flag", { internal: true, changed: false, kind: "choice", editable: true, value: 0, options: [[0, "Off"], [1, "On"]] })],
+  layout: [...holdGrp.layout, { key: "k:internal_flag", depth: 0 }],
+};
+state.prefs = { ...state.prefs, expert: false, expert_hidden_settings: false };
+const nodesHideInt = groupRows(internalGrp, "tab:Shooting");
+const intHiddenWhenOff = !nodesHideInt.some((n) => n && n.dataset && n.dataset.key === "k:internal_flag");
+state.prefs = { ...state.prefs, expert: true, expert_hidden_settings: true };
+const nodesShowInt = groupRows(internalGrp, "tab:Shooting");
+const bannerKeptWhenHiddenOn = nodesShowInt.some((n) => n && n.classList && n.classList.contains("shooting-links"));
+const intShownWhenOn = nodesShowInt.some((n) => n && n.dataset && n.dataset.key === "k:internal_flag");
+state.prefs = { ...state.prefs, expert: false, expert_hidden_settings: false };
+
 console.log(JSON.stringify({
   foldOk,
   activeFoldKey,
@@ -3843,6 +3858,9 @@ console.log(JSON.stringify({
   bannerBtn: bannerBtn ? bannerBtn.textContent : null,
   matrixHeads,
   hasBadMatrix,
+  intHiddenWhenOff,
+  bannerKeptWhenHiddenOn,
+  intShownWhenOn,
   menuLabels,
 }));
 })();
@@ -3853,6 +3871,9 @@ console.log(JSON.stringify({
     assert got["bannerBtn"] == "Open Slots"
     assert got["matrixHeads"] == ["Setting", "Hold 1", "Hold 2"]
     assert got["hasBadMatrix"] is False
+    assert got["intHiddenWhenOff"] is True
+    assert got["bannerKeptWhenHiddenOn"] is True
+    assert got["intShownWhenOn"] is True
     assert any("Movie · M1" in lbl for lbl in got["menuLabels"])
     assert not any("S&Q · M1" in lbl for lbl in got["menuLabels"])
 
@@ -6836,9 +6857,8 @@ def test_desktop_and_web_welcome_connect_and_file_menu_parity(tmp_path):
     missing_helper_sub = re.search(r'else\s*\{\s*"([^"]+)"\.to_string\(\)\s*\}', welcome_src).group(1)
 
     connect_rs = (ROOT / "editor" / "src" / "camera" / "connect.rs").read_text(encoding="utf-8")
-    connect_src = connect_rs.split("pub(crate) fn connect_window", 1)[1]
-    connect_buttons = re.findall(r'egui::Button::new\("([^"]+)"\)', connect_src)
-    assert connect_buttons == ["Connect and read from camera"], connect_buttons
+    connect_src = connect_rs.split("fn connect_dialog_ui", 1)[1]
+    assert "Connect and read from camera" in connect_src
     assert "Read FTP from camera" not in connect_src
 
     top_bar_rs = (ROOT / "editor" / "src" / "window" / "top_bar.rs").read_text(encoding="utf-8")
@@ -6900,7 +6920,7 @@ def test_desktop_and_web_welcome_connect_and_file_menu_parity(tmp_path):
   state = baseState(true);
   xp.camera = { link: "usb", found: [], known: [], steps: [], checks: [], steps_open: false, helper: "camset_probe" };
   drawConnect();
-  const connectBtns = $("connect").querySelectorAll(".set-row button").map((b) => b.textContent.trim());
+  const connectBtns = $("connect").querySelectorAll("button").map((b) => b.textContent.trim());
 
   // File menu parity (loopback allowed)
   state = baseState(true, true);
@@ -7324,12 +7344,12 @@ def test_web_option3_camera_login_sdk_panel_and_definition_upload(tmp_path):
   const camButtons = camNodes.querySelectorAll("button").map((b) => [b.textContent.trim(), !!b.disabled]);
   const ipInput = camNodes.querySelectorAll("input").find((i) => i.getAttribute("aria-label") === "Camera IP address");
   ipInput.value = "192.0.2.55";
-  camNodes.querySelectorAll("button").find((b) => b.textContent.trim() === "Apply").click();
+  camNodes.querySelectorAll("button").find((b) => b.textContent.trim() === "Check").click();
   const uIn = camNodes.querySelectorAll("input").find((i) => i.getAttribute("aria-label") === "Camera user name");
   const pIn = camNodes.querySelectorAll("input").find((i) => i.getAttribute("aria-label") === "Camera password");
   uIn.value = "alice";
   pIn.value = "secret123";
-  camNodes.querySelectorAll("button").find((b) => b.textContent.trim() === "Save login").click();
+  camNodes.querySelectorAll("button").find((b) => b.textContent.trim() === "Save").click();
   const defNodes = el("div", {}, ...settingsDefinitions());
   const addDefBtn = defNodes.querySelectorAll("button").find((b) => b.textContent.trim() === "Add definition…");
   console.log(JSON.stringify({ editHasDesktopBadge: editText.includes("set in the desktop app"), camText, camButtons, addDefEnabled: !!addDefBtn && !addDefBtn.disabled, sent }));
@@ -7346,8 +7366,8 @@ def test_web_option3_camera_login_sdk_panel_and_definition_upload(tmp_path):
 
 @needs_node
 def test_connect_camera_card_order_and_progressive_folding(tmp_path):
-    """Compact Connect dialog puts Known cameras at top, omits healthy Camera link program, collapses saved login,
-    drops Target summary, and uses lightweight Camera setup tips; Settings > Camera keeps full cards."""
+    """Compact Connect dialog uses one unified Cameras list with progressive disclosure for manual setup and
+    Setup tips (open only when empty); Settings > Camera keeps full cards."""
     got = run(tmp_path, """
 (() => {
   const titleOf = (n) => {
@@ -7356,6 +7376,7 @@ def test_connect_camera_card_order_and_progressive_folding(tmp_path):
     const sum = n.querySelector("summary");
     return sum ? sum.textContent : "";
   };
+  const btnTexts = (nodes) => nodes.flatMap((n) => n.querySelectorAll("button").map((b) => b.textContent.trim()));
   const baseCam = {
     link: "network", ip: "192.0.2.10", busy: false, msg: "", detail: "", text: "",
     found: [], found_line: "", known: [], learned: "", steps: ["Step 1"], checks: [false], steps_open: false,
@@ -7366,35 +7387,55 @@ def test_connect_camera_card_order_and_progressive_folding(tmp_path):
   };
   xp.sdkSetupOpen = false;
   xp.connectLoginOpen = false;
+  xp.connectManualOpen = null;
+  xp.connectTipsOpen = null;
   xp.cardFolds.clear();
   xp.camera = baseCam;
   const connectEmptyNodes = cameraCards("connect");
-  const connectEmpty = connectEmptyNodes.map((n) => [titleOf(n), n.tagName === "DETAILS" ? !!n.open : null]);
+  const connectEmptyBtns = btnTexts(connectEmptyNodes);
   const connectEmptyText = el("div", {}, ...connectEmptyNodes).textContent;
+  const emptyHasManual = connectEmptyNodes.some((n) => n.classList && n.classList.contains("conn-manual"));
+  const emptyHasTips = connectEmptyNodes.some((n) => n.classList && n.classList.contains("conn-tips"));
   xp.cardFolds.clear();
   const settingsEmpty = cameraCards("settings").map((n) => [titleOf(n), n.tagName === "DETAILS" ? !!n.open : null]);
 
   xp.camera = {
     ...baseCam,
     known: [{ index: 0, name: "A", model: "ILCE-1M2", serial: "123", mac: "02:00:00:00:00:01", ip: "192.0.2.10", link: "Network 192.0.2.10", last_seen: "now" }],
+    found: [{ index: 0, model: "ILCE-7M5", link: "USB", serial: "999", mac: "", name: "", can_name: true, serial_why: "", mac_why: "", link_hover: "" }],
   };
+  xp.connectManualOpen = null;
+  xp.connectTipsOpen = null;
   xp.cardFolds.clear();
   const connectKnownNodes = cameraCards("connect");
-  const connectKnown = connectKnownNodes.map((n) => [titleOf(n), n.tagName === "DETAILS" ? !!n.open : null]);
+  const connectKnownBtns = btnTexts(connectKnownNodes);
   const connectKnownText = el("div", {}, ...connectKnownNodes).textContent;
-  const hasChangeLogin = connectKnownNodes.some((n) => n.querySelectorAll("button").some((b) => b.textContent.trim() === "Change login…"));
-  const hasConnectRead = connectKnownNodes.some((n) => n.querySelectorAll("button").some((b) => b.textContent.trim() === "Connect & read"));
+  const knownHasManual = connectKnownNodes.some((n) => n.classList && n.classList.contains("conn-manual"));
+  const knownHasTips = connectKnownNodes.some((n) => n.classList && n.classList.contains("conn-tips"));
+  const knownRowCount = connectKnownNodes.flatMap((n) => n.querySelectorAll(".conn-row")).length;
+  xp.connectManualOpen = true;
+  const manualNodes = cameraCards("connect");
+  const manualBtns = btnTexts(manualNodes);
   xp.cardFolds.clear();
   const settingsKnown = cameraCards("settings").map((n) => [titleOf(n), n.tagName === "DETAILS" ? !!n.open : null]);
-  console.log(JSON.stringify({ connectEmpty, settingsEmpty, connectKnown, settingsKnown, connectEmptyText, connectKnownText, hasChangeLogin, hasConnectRead }));
+  console.log(JSON.stringify({
+    connectEmptyBtns, connectEmptyText, emptyHasManual, emptyHasTips, settingsEmpty,
+    connectKnownBtns, connectKnownText, knownHasManual, knownHasTips, knownRowCount,
+    manualBtns, settingsKnown,
+  }));
 })();
 """)
-    assert got["connectEmpty"] == [
-        ["Connection", None],
-        ["Camera setup tips", True],
-    ], got["connectEmpty"]
+    assert got["emptyHasManual"] is True and got["emptyHasTips"] is True
+    assert "Connect and read from camera" in got["connectEmptyBtns"]
+    assert "Edit" in got["connectEmptyBtns"]
     assert "Target:" not in got["connectEmptyText"]
     assert "Target:" not in got["connectKnownText"]
+    assert got["knownHasManual"] is False and got["knownHasTips"] is False
+    assert got["knownRowCount"] == 2, got["knownRowCount"]
+    assert got["connectKnownBtns"].count("Connect") == 2, got["connectKnownBtns"]
+    assert "Connect and read from camera" not in got["connectKnownBtns"]
+    assert "Connect and read from camera" in got["manualBtns"]
+    assert "Edit" in got["manualBtns"]
     assert got["settingsEmpty"] == [
         ["Connection", None],
         ["Network address and camera login", None],
@@ -7402,13 +7443,6 @@ def test_connect_camera_card_order_and_progressive_folding(tmp_path):
         ["Known cameras", False],
         ["Camera link program · ✔\ufe0e Ready", False],
     ], got["settingsEmpty"]
-    assert got["connectKnown"] == [
-        ["Known cameras", None],
-        ["Connection", None],
-        ["Camera setup tips", False],
-    ], got["connectKnown"]
-    assert got["hasChangeLogin"] is True
-    assert got["hasConnectRead"] is True
     assert got["settingsKnown"] == [
         ["Connection", None],
         ["Network address and camera login", None],

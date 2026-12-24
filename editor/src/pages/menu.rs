@@ -1274,7 +1274,7 @@ impl App {
         if !self.camera_layout() {
             return out;
         }
-        let clean_mode = !self.expert_hidden_settings();
+        let clean_mode = !self.prefs.flat_list;
         let shown = self.menu_shown();
         let menu_names: Vec<Option<String>> = if self.menus().is_empty() {
             vec![None]

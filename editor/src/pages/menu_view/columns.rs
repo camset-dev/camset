@@ -96,7 +96,7 @@ impl App {
         }
         let hidden = menu_rows::hidden(&lines, active_rows, |p| self.folded.contains(&fold_key(p)));
         let items = if in_table { Vec::new() } else { self.screen_items(&lines, &hidden, active_rows, tab, gname) };
-        let clean_mode = active_sub_opt.is_none() && !self.expert_hidden_settings() && !self.prefs.flat_list;
+        let clean_mode = active_sub_opt.is_none() && !self.prefs.flat_list;
         let only_changed = self.only_changed;
         let cross_mat = (!in_table && clean_mode && !only_changed)
             .then(|| crate::pages::customize::cross_mode_matrix(self, &lines, active_rows))
@@ -390,6 +390,7 @@ impl App {
                 }
                 let hidden_clean: Vec<bool> = (0..active_rows.len()).map(|index| {
                     clean_mode
+                        && !self.expert_hidden_settings()
                         && self.is_internal_mode_row(&active_rows[index][0], self.target)
                         && Some(index) != current
                         && !active_rows[index].iter().any(|l| self.changed(l))
@@ -1068,7 +1069,7 @@ impl App {
                 } else {
                     self.cached_view_lines(&tab, gname, active_rows)
                 };
-                let clean_mode = !self.expert_hidden_settings();
+                let clean_mode = !self.prefs.flat_list;
                 let def_names: Vec<String> = active_rows.iter().map(|r| self.def_of(&r[0]).name.clone()).collect();
                 for (li, l) in lines.iter().enumerate() {
                     // a camera row that holds others: a heading over its rows, or an own row over the records it

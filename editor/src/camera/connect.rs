@@ -577,122 +577,28 @@ impl App {
     }
 
     /// Compact device-picker body for Connect to the camera (`Settings > Camera` holds full management cards).
-    fn connect_dialog_ui(&mut self, ui: &mut egui::Ui) -> (CameraCardsOutcome, Option<usize>, bool) {
+    fn connect_dialog_ui(&mut self, ui: &mut egui::Ui) -> (CameraCardsOutcome, Option<usize>, Option<Discovered>, bool, bool) {
         let mut out = CameraCardsOutcome::default();
         let mut reconnect: Option<usize> = None;
+        let mut connect_found: Option<Discovered> = None;
+        let mut manual_read = false;
         let mut manage = false;
         let busy = self.link_ui.camera_job.is_some();
         let helper = self.have_helper();
         let link_snap = self.link_fs_snap();
+        let v = ui.visuals().clone();
 
-        if !helper {
-            Self::settings_card(ui, "First: the camera link program", |ui| self.helper_howto_ui(ui));
-        } else if link_snap.probe_outdated {
-            Self::settings_card(ui, "Camera link program · ⚠ Update available", |ui| {
-                ui.add(egui::Label::new(
-                    RichText::new("An updated camera link helper is included with this version of Camset Editor.")
-                        .small()
-                        .color(tone::caution(ui.visuals())),
-                ).wrap());
-                if ui.button("Set up / Rebuild from SDK…").clicked() {
-                    self.open_sdk_setup();
+        // Compact header strip: label on left, Scan + Manage… on right.
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Cameras").small().strong().color(tone::weak(&v)));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.small_button("Manage…")
+                    .on_hover_text("Rename, inspect serial/MAC, or forget saved cameras in Settings > Camera")
+                    .clicked()
+                {
+                    manage = true;
                 }
-            });
-        }
-
-        if !self.prefs.cameras.is_empty() {
-            struct KnownRow {
-                index: usize,
-                title: String,
-                link_txt: String,
-                last_seen: String,
-                found_hit: bool,
-                grade: Option<NetGrade>,
-                checking_this: bool,
-            }
-            let checking_ip = self.link_ui.net_check.as_ref().map(|j| j.ip.clone());
-            let known_rows: Vec<KnownRow> = self.prefs.cameras.iter().enumerate().map(|(i, k)| {
-                let model = self.defs.model_words(&k.model);
-                let title = camera_words(&k.name, Some(&model))
-                    .or_else(|| {
-                        let fallback = k.label();
-                        (!fallback.is_empty()).then(|| fallback.to_string())
-                    })
-                    .unwrap_or_else(|| "Camera".to_string());
-                let ip = k.ip.trim();
-                let found_hit = self.link_ui.discovered.iter().any(|d| known_index(&self.prefs.cameras, d) == Some(i));
-                let checking_this = !ip.is_empty() && checking_ip.as_deref() == Some(ip);
-                let grade = (!ip.is_empty())
-                    .then(|| self.link_ui.net_health.as_ref().filter(|h| h.ip == ip).map(|h| h.grade))
-                    .flatten();
-                KnownRow { index: i, title, link_txt: k.link_text(), last_seen: when_words(&k.last_seen), found_hit, grade, checking_this }
-            }).collect();
-            Self::settings_card(ui, "", |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("Known cameras").strong().color(ui.visuals().strong_text_color()));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.small_button("Manage…")
-                            .on_hover_text("Rename, inspect serial/MAC, or forget saved cameras in Settings > Camera")
-                            .clicked()
-                        {
-                            manage = true;
-                        }
-                    });
-                });
-                ui.add_space(2.0);
-                for row in known_rows {
-                    ui.horizontal(|ui| {
-                        ui.vertical(|ui| {
-                            ui.label(RichText::new(&row.title).strong());
-                            ui.horizontal(|ui| {
-                                if !row.link_txt.is_empty() {
-                                    ui.label(RichText::new(&row.link_txt).small().color(tone::weak(ui.visuals())));
-                                }
-                                if row.found_hit {
-                                    ui.label(RichText::new("● Ready").small().color(tone::ok(ui.visuals())));
-                                } else if row.checking_this {
-                                    busy_spinner(ui);
-                                    ui.label(RichText::new("Checking…").small().color(tone::weak(ui.visuals())));
-                                } else if let Some(g) = row.grade {
-                                    let (txt, col) = match g {
-                                        NetGrade::Good => ("● Ready", tone::ok(ui.visuals())),
-                                        NetGrade::Weak => ("● Weak Wi-Fi", tone::caution(ui.visuals())),
-                                        NetGrade::ServiceDown => ("● Service off", tone::caution(ui.visuals())),
-                                        NetGrade::Unreachable => ("● Offline", tone::weak(ui.visuals())),
-                                    };
-                                    ui.label(RichText::new(txt).small().color(col));
-                                } else if !row.last_seen.is_empty() {
-                                    ui.label(RichText::new(row.last_seen).small().color(tone::weak(ui.visuals())));
-                                }
-                            });
-                        });
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.add_enabled(!busy && helper, egui::Button::new("Connect & read"))
-                                .on_disabled_hover_text("Needs the camera link program")
-                                .clicked()
-                            {
-                                reconnect = Some(row.index);
-                            }
-                        });
-                    });
-                }
-            });
-        }
-
-        Self::settings_card(ui, "Connection", |ui| {
-            ui.horizontal_wrapped(|ui| {
-                let mut net = self.prefs.link == "network";
-                let was = net;
-                if ui.radio_value(&mut net, false, "USB cable").clicked() { out.changed = true; }
-                if ui.radio_value(&mut net, true, "Network (wired LAN or Wi-Fi)").clicked() { out.changed = true; }
-                if net != was {
-                    self.link_ui.connect_checks.clear();
-                    self.link_ui.net_health = None;
-                    self.link_ui.before_write = None;
-                    self.link_ui.login_edit_open = false;
-                }
-                self.prefs.link = if net { "network".into() } else { "usb".into() };
-                if ui.add_enabled(!busy && helper, egui::Button::new("🔍 Search for cameras"))
+                if ui.add_enabled(!busy && helper, egui::Button::new("🔍 Scan").small())
                     .on_disabled_hover_text("Needs the camera link program")
                     .on_hover_text(search_tip())
                     .clicked()
@@ -701,119 +607,330 @@ impl App {
                 }
                 if busy { busy_spinner(ui); }
             });
-            if self.prefs.link == "network" {
-                ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
-                    ui.label("Camera IP address:");
-                    if named(ui.add(egui::TextEdit::singleline(&mut self.prefs.camera_ip)
-                        .hint_text(RichText::new("192.168.1.50").color(tone::weak(ui.visuals())))
-                        .desired_width(145.0)), "Camera IP address").changed()
-                    {
-                        self.prefs.address_typed();
-                        self.link_ui.net_health = None;
-                        self.link_ui.before_write = None;
-                        out.changed = true;
-                    }
-                    let ip_empty = self.prefs.camera_ip.trim().is_empty();
-                    let checking = self.link_ui.net_check.is_some();
-                    if ui.add_enabled(!checking && !ip_empty, egui::Button::new("Check Wi-Fi / LAN"))
-                        .on_disabled_hover_text(if ip_empty { "Enter the camera IP address first" } else { "Checking the camera's Wi-Fi / LAN link…" })
-                        .on_hover_text("Check Wi-Fi/LAN latency, packet loss, and whether the camera remote control port answers (without changing any setting)")
-                        .clicked()
-                    {
-                        out.check_net = true;
-                    }
-                    if checking { busy_spinner(ui); }
-                });
-                let ip = self.prefs.camera_ip.trim();
-                if let Some(h) = self.link_ui.net_health.as_ref().filter(|h| h.ip == ip) {
-                    let c = match h.grade {
-                        NetGrade::Good => tone::ok(ui.visuals()),
-                        NetGrade::Weak | NetGrade::ServiceDown => tone::caution(ui.visuals()),
-                        NetGrade::Unreachable => tone::bad(ui.visuals()),
-                    };
-                    ui.add_space(2.0);
-                    egui::Frame::new()
-                        .corner_radius(4.0)
-                        .inner_margin(egui::Margin::symmetric(8, 4))
-                        .fill(tone::raised(ui.visuals()))
-                        .stroke(egui::Stroke::new(1.0_f32, c.gamma_multiply(0.45)))
-                        .show(ui, |ui| {
-                            ui.label(RichText::new(&h.summary).color(c).strong());
-                            ui.add(egui::Label::new(RichText::new(&h.detail).small().color(tone::weak(ui.visuals()))).wrap());
-                        });
-                }
-                ui.add_space(4.0);
-                if link_snap.login_saved && !self.link_ui.login_edit_open {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label("Camera login:");
-                        ui.label(RichText::new(&link_snap.creds_note).small().color(tone::weak(ui.visuals())))
-                            .on_hover_text(format!("Kept in {}", shown_path(&Self::credentials_path())));
-                        if ui.small_button("Change login…").clicked() {
-                            self.link_ui.login_edit_open = true;
-                        }
-                    });
-                } else {
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label("Camera login:").on_hover_text("The user name and password set on the camera (Access Authen. Settings)");
-                        named(ui.add(egui::TextEdit::singleline(&mut self.link_ui.net_user).hint_text(RichText::new("user").color(tone::weak(ui.visuals()))).desired_width(100.0)), "Camera user name");
-                        named(ui.add(egui::TextEdit::singleline(&mut self.link_ui.net_pass).password(true).hint_text(RichText::new("password").color(tone::weak(ui.visuals()))).desired_width(120.0)), "Camera password");
-                        if ui.add_enabled(!self.link_ui.net_user.trim().is_empty() && !self.link_ui.net_pass.is_empty(), egui::Button::new("Save")).clicked() {
-                            out.save_creds = true;
-                            self.link_ui.login_edit_open = false;
-                        }
-                        if link_snap.login_saved && ui.small_button("Cancel").clicked() {
-                            self.link_ui.login_edit_open = false;
-                            camset_editor::ftpset::wipe_string(&mut self.link_ui.net_pass);
-                        }
-                    });
-                    if !link_snap.login_saved {
-                        ui.add(egui::Label::new(RichText::new(&link_snap.creds_note).small().color(tone::weak(ui.visuals()))).wrap())
-                            .on_hover_text(format!("Kept in {}", shown_path(&Self::credentials_path())));
-                    }
-                }
-            }
-            if !self.link_ui.discover_msg.is_empty() {
-                ui.add_space(2.0);
-                ui.add(egui::Label::new(RichText::new(&self.link_ui.discover_msg).small().color(tone::weak(ui.visuals()))).wrap());
-            }
-            self.discover_detail_ui(ui);
-            if !self.link_ui.discovered.is_empty() {
-                ui.add_space(4.0);
-                let expert_tech = self.expert_tech_details();
-                let g = discovered_grid(ui, "connect_discovered", &self.link_ui.discovered, &mut self.prefs.cameras, expert_tech);
-                out.changed |= g.renamed;
-                out.names_done |= g.name_done;
-                out.picked = g.pick;
-                let matched = self.link_ui.discovered.iter().any(|d| self.active_matches_discovered(d));
-                let color = if matched { tone::ok(ui.visuals()) } else { tone::caution(ui.visuals()) };
-                ui.label(RichText::new(self.found_line()).color(color));
-            }
-            self.discover_text_ui(ui);
         });
 
-        self.follow_steps_rule();
-        let (steps, note) = self.setup_steps();
-        egui::CollapsingHeader::new("Camera setup tips")
-            .id_salt("connect_setup_tips")
-            .default_open(self.prefs.cameras.is_empty() && self.link_ui.discovered.is_empty())
+        // Show helper banner only when missing or outdated.
+        if !helper {
+            ui.add_space(4.0);
+            Self::settings_card(ui, "Camera link setup needed", |ui| self.helper_howto_ui(ui));
+        } else if link_snap.probe_outdated {
+            ui.add_space(4.0);
+            egui::Frame::new()
+                .fill(tone::raised(&v))
+                .stroke(egui::Stroke::new(1.0_f32, tone::caution(&v).gamma_multiply(0.45)))
+                .corner_radius(5.0)
+                .inner_margin(egui::Margin::symmetric(8, 5))
+                .show(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new("⚠ Helper update available.").small().color(tone::caution(&v)));
+                        if ui.small_button("Rebuild…").clicked() {
+                            self.open_sdk_setup();
+                        }
+                    });
+                });
+        }
+
+        // Build unified device list (known cameras + unmatched newly discovered cameras).
+        struct KnownRow {
+            index: usize,
+            title: String,
+            link_txt: String,
+            last_seen: String,
+            found_hit: bool,
+            grade: Option<NetGrade>,
+            health_tip: String,
+            health_err: Option<String>,
+            checking_this: bool,
+        }
+        let checking_ip = self.link_ui.net_check.as_ref().map(|j| j.ip.clone());
+        let known_rows: Vec<KnownRow> = self.prefs.cameras.iter().enumerate().map(|(i, k)| {
+            let model = self.defs.model_words(&k.model);
+            let title = camera_words(&k.name, Some(&model))
+                .or_else(|| {
+                    let fallback = k.label();
+                    (!fallback.is_empty()).then(|| fallback.to_string())
+                })
+                .unwrap_or_else(|| "Camera".to_string());
+            let ip = k.ip.trim();
+            let found_hit = self.link_ui.discovered.iter().any(|d| known_index(&self.prefs.cameras, d) == Some(i));
+            let checking_this = !ip.is_empty() && checking_ip.as_deref() == Some(ip);
+            let health = (!ip.is_empty())
+                .then(|| self.link_ui.net_health.as_ref().filter(|h| h.ip == ip))
+                .flatten();
+            let grade = health.map(|h| h.grade);
+            let health_tip = health
+                .map(|h| if h.detail.is_empty() { h.summary.clone() } else { format!("{}\n{}", h.summary, h.detail) })
+                .unwrap_or_default();
+            let health_err = health.and_then(|h| match h.grade {
+                NetGrade::Weak | NetGrade::ServiceDown | NetGrade::Unreachable => Some(h.summary.clone()),
+                NetGrade::Good => None,
+            });
+            let link_txt = if k.link == "network" && !ip.is_empty() {
+                format!("LAN · {ip}")
+            } else if k.link == "usb" {
+                "USB".to_string()
+            } else {
+                k.link_text()
+            };
+            KnownRow { index: i, title, link_txt, last_seen: when_words(&k.last_seen), found_hit, grade, health_tip, health_err, checking_this }
+        }).collect();
+
+        let new_found: Vec<Discovered> = self.link_ui.discovered.iter()
+            .filter(|d| known_index(&self.prefs.cameras, d).is_none())
+            .cloned()
+            .collect();
+
+        ui.add_space(3.0);
+        egui::Frame::new()
+            .fill(tone::boxed(&v))
+            .stroke(v.widgets.noninteractive.bg_stroke)
+            .corner_radius(6.0)
+            .inner_margin(egui::Margin::symmetric(8, 4))
             .show(ui, |ui| {
-                for step in &steps {
-                    ui.add(egui::Label::new(RichText::new(format!("• {step}")).small().color(tone::weak(ui.visuals()))).wrap());
-                }
-                if let Some(n) = note.filter(|n| !n.is_empty()) {
-                    ui.add(egui::Label::new(RichText::new(n).small().color(tone::weak(ui.visuals()))).wrap());
+                if known_rows.is_empty() && new_found.is_empty() {
+                    ui.add_space(4.0);
+                    ui.label(RichText::new("No saved cameras yet. Click Scan or open manual connection below.").small().color(tone::weak(&v)));
+                    ui.add_space(4.0);
+                } else {
+                    let mut first = true;
+                    for row in known_rows {
+                        if !first { ui.separator(); }
+                        first = false;
+                        let (dot_txt, dot_col) = if row.found_hit {
+                            ("●", tone::ok(&v))
+                        } else if let Some(g) = row.grade {
+                            match g {
+                                NetGrade::Good => ("●", tone::ok(&v)),
+                                NetGrade::Weak | NetGrade::ServiceDown => ("●", tone::caution(&v)),
+                                NetGrade::Unreachable => ("●", tone::weak(&v)),
+                            }
+                        } else {
+                            ("○", tone::weak(&v))
+                        };
+                        let status_tip = if !row.health_tip.is_empty() {
+                            row.health_tip.clone()
+                        } else if row.found_hit {
+                            "Found on this computer and ready to connect.".to_string()
+                        } else if !row.last_seen.is_empty() {
+                            format!("Last seen: {}", row.last_seen)
+                        } else {
+                            "Double-click row or click Connect to read settings.".to_string()
+                        };
+                        let resp = ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 1.0;
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 5.0;
+                                    if row.checking_this {
+                                        busy_spinner(ui);
+                                    } else {
+                                        ui.label(RichText::new(dot_txt).small().color(dot_col)).on_hover_text(&status_tip);
+                                    }
+                                    ui.label(RichText::new(&row.title).strong()).on_hover_text(&status_tip);
+                                    if !row.link_txt.is_empty() {
+                                        ui.label(RichText::new(&row.link_txt).small().color(tone::weak(&v))).on_hover_text(&status_tip);
+                                    }
+                                });
+                                if let Some(err) = row.health_err.as_deref() {
+                                    ui.label(RichText::new(err).small().color(tone::caution(&v))).on_hover_text(&status_tip);
+                                }
+                            });
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if ui.add_enabled(!busy && helper, egui::Button::new("Connect").small())
+                                    .on_disabled_hover_text("Needs the camera link program")
+                                    .on_hover_text("Switch to this camera and read its live settings")
+                                    .clicked()
+                                {
+                                    reconnect = Some(row.index);
+                                }
+                            });
+                        });
+                        if !busy && helper && ui.interact(resp.response.rect, egui::Id::new(("conn_known_dbl", row.index)), egui::Sense::click()).double_clicked() {
+                            reconnect = Some(row.index);
+                        }
+                    }
+                    for (fi, d) in new_found.into_iter().enumerate() {
+                        if !first { ui.separator(); }
+                        first = false;
+                        let (link_lbl, _) = d.link_lines();
+                        let title = if d.model.trim().is_empty() { "Found camera".to_string() } else { d.model.trim().to_string() };
+                        let hover = d.link_hover();
+                        let resp = ui.horizontal(|ui| {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 5.0;
+                                ui.label(RichText::new("●").small().color(tone::ok(&v))).on_hover_text(&hover);
+                                ui.label(RichText::new(&title).strong()).on_hover_text(&hover);
+                                ui.label(RichText::new(&link_lbl).small().color(tone::weak(&v))).on_hover_text(&hover);
+                            });
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if ui.add_enabled(!busy && helper, egui::Button::new("Connect").small())
+                                    .on_disabled_hover_text("Needs the camera link program")
+                                    .on_hover_text("Save this camera and read its live settings")
+                                    .clicked()
+                                {
+                                    connect_found = Some(d.clone());
+                                }
+                            });
+                        });
+                        if !busy && helper && ui.interact(resp.response.rect, egui::Id::new(("conn_found_dbl", fi)), egui::Sense::click()).double_clicked() {
+                            connect_found = Some(d);
+                        }
+                    }
                 }
             });
 
-        (out, reconnect, manage)
+        if !self.link_ui.discover_msg.is_empty() && self.link_ui.discovered.is_empty() {
+            ui.add_space(2.0);
+            ui.add(egui::Label::new(RichText::new(&self.link_ui.discover_msg).small().color(tone::weak(&v))).wrap());
+        }
+        self.discover_detail_ui(ui);
+        self.discover_text_ui(ui);
+
+        // Progressive disclosure: manual USB/Network setup collapses cleanly for returning owners.
+        let default_manual = self.prefs.cameras.is_empty() && self.link_ui.discovered.is_empty();
+        let mut manual_open = self.link_ui.connect_manual_open.unwrap_or(default_manual);
+        let manual_was = manual_open;
+        let default_tips = self.prefs.cameras.is_empty() && self.link_ui.discovered.is_empty();
+        let mut tips_open = self.link_ui.connect_tips_open.unwrap_or(default_tips);
+        let tips_was = tips_open;
+
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            let m_lbl = if manual_open { "▾ Other / manual connection" } else { "▸ Other / manual connection…" };
+            if ui.add(egui::Label::new(RichText::new(m_lbl).small().color(tone::weak(&v))).sense(egui::Sense::click())).clicked() {
+                manual_open = !manual_open;
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let t_lbl = if tips_open { "▾ Setup tips" } else { "? Setup tips" };
+                if ui.add(egui::Label::new(RichText::new(t_lbl).small().color(tone::weak(&v))).sense(egui::Sense::click())).clicked() {
+                    tips_open = !tips_open;
+                }
+            });
+        });
+
+        if manual_open {
+            ui.add_space(2.0);
+            egui::Frame::new()
+                .fill(tone::boxed(&v))
+                .stroke(v.widgets.noninteractive.bg_stroke)
+                .corner_radius(6.0)
+                .inner_margin(egui::Margin::symmetric(8, 6))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        let mut net = self.prefs.link == "network";
+                        let was = net;
+                        if ui.selectable_label(!net, "USB").clicked() { net = false; out.changed = true; }
+                        if ui.selectable_label(net, "Network").clicked() { net = true; out.changed = true; }
+                        if net != was {
+                            self.link_ui.connect_checks.clear();
+                            self.link_ui.net_health = None;
+                            self.link_ui.before_write = None;
+                            self.link_ui.login_edit_open = false;
+                        }
+                        self.prefs.link = if net { "network".into() } else { "usb".into() };
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.add_enabled(!busy && helper, egui::Button::new("Connect and read from camera").small())
+                                .on_disabled_hover_text("Needs the camera link program")
+                                .clicked()
+                            {
+                                manual_read = true;
+                            }
+                        });
+                    });
+                    if self.prefs.link == "network" {
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("IP:").small().color(tone::weak(&v)));
+                            if named(ui.add(egui::TextEdit::singleline(&mut self.prefs.camera_ip)
+                                .hint_text(RichText::new("192.168.1.50").color(tone::weak(&v)))
+                                .desired_width(130.0)), "Camera IP address").changed()
+                            {
+                                self.prefs.address_typed();
+                                self.link_ui.net_health = None;
+                                self.link_ui.before_write = None;
+                                out.changed = true;
+                            }
+                            let ip_empty = self.prefs.camera_ip.trim().is_empty();
+                            let checking = self.link_ui.net_check.is_some();
+                            if ui.add_enabled(!checking && !ip_empty, egui::Button::new("Check").small())
+                                .on_disabled_hover_text(if ip_empty { "Enter the camera IP address first" } else { "Checking Wi-Fi / LAN link…" })
+                                .on_hover_text("Check latency, packet loss, and whether the remote control port answers")
+                                .clicked()
+                            {
+                                out.check_net = true;
+                            }
+                            if checking {
+                                busy_spinner(ui);
+                            } else if let Some(h) = self.link_ui.net_health.as_ref().filter(|h| h.ip == self.prefs.camera_ip.trim()) {
+                                let (txt, col) = match h.grade {
+                                    NetGrade::Good => ("● Ready", tone::ok(&v)),
+                                    NetGrade::Weak => ("● Weak", tone::caution(&v)),
+                                    NetGrade::ServiceDown => ("● Service off", tone::caution(&v)),
+                                    NetGrade::Unreachable => ("● Offline", tone::bad(&v)),
+                                };
+                                let tip = if h.detail.is_empty() { h.summary.clone() } else { format!("{}\n{}", h.summary, h.detail) };
+                                ui.label(RichText::new(txt).small().color(col)).on_hover_text(tip);
+                            }
+                        });
+                        ui.add_space(3.0);
+                        if link_snap.login_saved && !self.link_ui.login_edit_open {
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new("Login:").small().color(tone::weak(&v)));
+                                ui.label(RichText::new("✔ Saved").small().color(tone::ok(&v)))
+                                    .on_hover_text(format!("{}\nKept in {}", link_snap.creds_note, shown_path(&Self::credentials_path())));
+                                if ui.small_button("Edit").clicked() {
+                                    self.link_ui.login_edit_open = true;
+                                }
+                            });
+                        } else {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(RichText::new("Login:").small().color(tone::weak(&v)))
+                                    .on_hover_text("User name and password set on the camera (Access Authen. Settings)");
+                                named(ui.add(egui::TextEdit::singleline(&mut self.link_ui.net_user).hint_text(RichText::new("user").color(tone::weak(&v))).desired_width(88.0)), "Camera user name");
+                                named(ui.add(egui::TextEdit::singleline(&mut self.link_ui.net_pass).password(true).hint_text(RichText::new("password").color(tone::weak(&v))).desired_width(104.0)), "Camera password");
+                                if ui.add_enabled(!self.link_ui.net_user.trim().is_empty() && !self.link_ui.net_pass.is_empty(), egui::Button::new("Save").small()).clicked() {
+                                    out.save_creds = true;
+                                    self.link_ui.login_edit_open = false;
+                                }
+                                if link_snap.login_saved && ui.small_button("Cancel").clicked() {
+                                    self.link_ui.login_edit_open = false;
+                                    camset_editor::ftpset::wipe_string(&mut self.link_ui.net_pass);
+                                }
+                            });
+                        }
+                    }
+                });
+        }
+
+        if tips_open {
+            self.follow_steps_rule();
+            let (steps, note) = self.setup_steps();
+            ui.add_space(2.0);
+            for step in &steps {
+                ui.add(egui::Label::new(RichText::new(format!("• {step}")).small().color(tone::weak(&v))).wrap());
+            }
+            if let Some(n) = note.filter(|n| !n.is_empty()) {
+                ui.add(egui::Label::new(RichText::new(n).small().color(tone::weak(&v))).wrap());
+            }
+        }
+
+        if manual_open != manual_was {
+            self.link_ui.connect_manual_open = Some(manual_open);
+        }
+        if tips_open != tips_was {
+            self.link_ui.connect_tips_open = Some(tips_open);
+        }
+
+        (out, reconnect, connect_found, manual_read, manage)
     }
 
-    /// Connect to the camera: compact device-picker dialog and a button that connects and reads.
+    /// Connect to the camera: compact device-picker dialog.
     pub(crate) fn connect_window(&mut self, ctx: &egui::Context) {
         if !self.link_ui.show_connect {
             self.link_ui.connect_was_open = false;
             self.link_ui.login_edit_open = false;
+            self.link_ui.connect_manual_open = None;
+            self.link_ui.connect_tips_open = None;
             return;
         }
         if !self.link_ui.connect_was_open {
@@ -824,58 +941,49 @@ impl App {
         let mut read = false;
         let mut cards = CameraCardsOutcome::default();
         let mut reconnect = None;
+        let mut connect_found = None;
         let mut manage = false;
-        let busy = self.link_ui.camera_job.is_some();
         let resp = Self::prepare_window(
             &self.prefs,
             ctx,
             "connect",
             egui::Id::new("Connect to the camera"),
             egui::Window::new("Connect to the camera").open(&mut open),
-            [560.0, 380.0],
-            [460.0, 280.0],
+            [420.0, 230.0],
+            [360.0, 180.0],
         )
         .show(ctx, |ui| {
-            egui::TopBottomPanel::bottom("connect_footer")
-                .frame(egui::Frame::NONE)
-                .show_separator_line(false)
-                .show_inside(ui, |ui| {
-                    ui.separator();
-                    ui.horizontal(|ui| {
-                        let helper = self.have_helper();
-                        if ui.add_enabled(!busy && helper, egui::Button::new("Connect and read from camera"))
-                            .on_disabled_hover_text("Needs the camera link program: see the first card").clicked() { read = true; }
-                        ui.label(RichText::new("Reads live settings into the editor.").small().color(tone::weak(ui.visuals())));
-                    });
-                });
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                (cards, reconnect, manage) = self.connect_dialog_ui(ui);
+            egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
+                (cards, reconnect, connect_found, read, manage) = self.connect_dialog_ui(ui);
             });
         });
         self.record_sub_window_rect("connect", resp.as_ref());
         self.camera_cards_done(cards);
+        let close_reset = |app: &mut Self| {
+            app.link_ui.show_connect = false;
+            app.link_ui.connect_was_open = false;
+            app.link_ui.login_edit_open = false;
+            app.link_ui.connect_manual_open = None;
+            app.link_ui.connect_tips_open = None;
+        };
         if manage {
-            self.link_ui.show_connect = false;
-            self.link_ui.connect_was_open = false;
-            self.link_ui.login_edit_open = false;
+            close_reset(self);
             self.show_settings = true;
             self.settings_tab = SettingsTab::Camera;
         } else if let Some(i) = reconnect {
             if self.use_known_camera(i) {
-                self.link_ui.show_connect = false;
-                self.link_ui.connect_was_open = false;
-                self.link_ui.login_edit_open = false;
+                close_reset(self);
                 self.start_camera_job(None);
             }
+        } else if let Some(d) = connect_found {
+            self.use_found_camera(&d);
+            close_reset(self);
+            self.start_camera_job(None);
         } else if read {
-            self.link_ui.show_connect = false;
-            self.link_ui.connect_was_open = false;
-            self.link_ui.login_edit_open = false;
+            close_reset(self);
             self.start_camera_job(None);
         } else if !open {
-            self.link_ui.show_connect = false;
-            self.link_ui.connect_was_open = false;
-            self.link_ui.login_edit_open = false;
+            close_reset(self);
             camset_editor::ftpset::wipe_string(&mut self.link_ui.net_pass);
         }
     }
