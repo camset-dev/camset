@@ -46,7 +46,7 @@ impl App {
                 }
             }
             tiles.push(t);
-            if !self.expert_hidden_settings() && tile.kind == TileKind::Fraction && !settings.is_empty() {
+            if !self.expert_tech_details() && !self.prefs.flat_list && tile.kind == TileKind::Fraction && !settings.is_empty() {
                 let mut row = match linked(settings[0]) {
                     Some(l) => self.web_row_in(target, menu, &l),
                     None => self.web_row_in(target, menu, std::slice::from_ref(settings[0])),

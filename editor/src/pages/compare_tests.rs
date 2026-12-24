@@ -1244,6 +1244,14 @@ pub(crate) mod memory_settings_tests {
         let info = app.row_info(&cols, None, &frac_rows[0].2[0]);
         assert!(info.differs && info.differs_at(2) && !info.differs_at(1));
         assert_eq!(app.compare_rows_in(Some("Still"), &BarKey::Main, "", &cols).iter().filter(|r| r.2[0].key == num.key || r.2[0].key == den.key).count(), 1);
+        // Show hidden keeps combined fraction rows intact; Expert technical details splits them.
+        app.set_show_hidden_settings(true);
+        assert!(app.combined_fraction(&num).is_some(), "Show hidden keeps fraction rows combined");
+        assert_eq!(app.compare_rows_in(Some("Still"), &BarKey::Main, "", &cols).iter().filter(|r| r.2.iter().any(|s| s.key == num.key || s.key == den.key)).count(), 1);
+        app.prefs.expert_tech_details = true;
+        assert!(app.combined_fraction(&num).is_none(), "Expert technical details splits fraction rows");
+        app.prefs.expert_tech_details = false;
+        app.set_show_hidden_settings(false);
 
         // 2. Raw integer bounds editing only when Expert mode + Allow raw edits, never overriding choices or fractions
         app.prefs.expert = true;

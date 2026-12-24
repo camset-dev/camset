@@ -485,7 +485,7 @@ impl App {
             for tile in tiles.iter() {
                 let caption = tile.caption.as_str();
                 let ss = self.tile_settings(tile);
-                if !self.expert_hidden_settings() && tile.kind == TileKind::Fraction && !ss.is_empty() {
+                if !self.expert_tech_details() && !self.prefs.flat_list && tile.kind == TileKind::Fraction && !ss.is_empty() {
                     let edited = ss.iter().any(|s| self.changed(s));
                     let mut name = RichText::new(if edited { format!("{EDIT_MARK} {caption}") } else { caption.to_string() });
                     if edited { name = name.color(tone::edit(ui.visuals())); }

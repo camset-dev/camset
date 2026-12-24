@@ -1224,10 +1224,11 @@ impl App {
         }
     }
 
-    /// Outside Expert mode, return a fraction tile's numerator, denominator, and tile caption so both halves appear
-    /// as one combined photographer-friendly row. In Expert mode, keep both raw records separate.
+    /// Outside Expert technical details and Flat list mode, return a fraction tile's numerator, denominator, and tile caption
+    /// so both halves appear as one combined photographer-friendly row. When Expert technical details or Flat list is on,
+    /// keep both raw records separate.
     pub(crate) fn combined_fraction(&self, s: &Setting) -> Option<(Setting, Setting, String)> {
-        (!self.expert_hidden_settings()).then(|| self.fraction_of(s)).flatten()
+        (!self.expert_tech_details() && !self.prefs.flat_list).then(|| self.fraction_of(s)).flatten()
     }
 
     /// The two parts of the fraction tile `s` is one of (`TileKind::Fraction`: its `numerator_key` and `denominator_key`,
@@ -1869,10 +1870,11 @@ impl App {
         })
     }
 
-    /// Outside Expert mode, collapse the two halves of each fraction tile (`fraction_of`) into a single combined
-    /// row (`[numerator, denominator]`) so Shutter Speed appears as one photographer-friendly row instead of raw halves.
+    /// Outside Expert technical details and Flat list mode, collapse the two halves of each fraction tile (`fraction_of`)
+    /// into a single combined row (`[numerator, denominator]`) so Shutter Speed appears as one photographer-friendly row instead
+    /// of raw halves.
     pub(crate) fn collapse_fraction_rows(&self, rows: Vec<Row>) -> Vec<Row> {
-        if self.expert_hidden_settings() {
+        if self.expert_tech_details() || self.prefs.flat_list {
             return rows;
         }
         let mut seen: std::collections::HashSet<String> = Default::default();

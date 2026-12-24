@@ -117,7 +117,7 @@ keys.
 - **`camera`** and **`cameras`** (optional): which camera the kit works on, as `<model>_fw<firmware>` (step 4 prints
   it), and an entry for each of several cameras. With one camera, leave them out.
 - **`ocr`** (optional): `"apple"` (the Mac's default) or `"rapidocr"` (the default elsewhere).
-- **`timing`:** per-profile settle, retry-glance, and `press_hold_ms` settings keyed by eyes and link (`"hdmi"`, `"osd_lan"`, `"osd_usb"`). Populated by step 6's required `kit/tools/settle_probe.py calibrate --write` benchmark (or automatically at the start of `kit/tools/unattended.py`) so slower PCs, capture dongles, and USB links use measured timings without HDMI/LAN/USB values colliding.
+- **`timing`:** per-profile settle, retry-glance, and `press_hold_ms` settings keyed by eyes and link (`"hdmi_lan"`, `"hdmi_usb"`, `"osd_lan"`, `"osd_usb"`, with legacy `"hdmi"` / `"osd"` fallback). Populated by step 6's required `kit/tools/settle_probe.py calibrate --write` benchmark (or automatically at the start of `kit/tools/unattended.py`) so slower PCs, capture dongles, LAN, and USB links use measured timings without colliding; each saved profile records `_endpoint` so changing camera IP or capture hardware triggers automatic recalibration.
 - **`readers`:** one entry per VLM ([Choosing a reader](#choosing-a-reader)).
 - **`roles`** (optional): `{"second": ..., "third": ...}`, the reader that gives the second reading and the one that
   breaks ties; `"third"` may be a list, `["gemma", "glm"]`, asked in turn until two independent votes name one option.
@@ -242,10 +242,13 @@ The self-test must read the shooting screen and a menu page. If it cannot, recal
 battery templates from the new camera's own frames (playbook, "New model: first day").
 
 Next, run `kit/tools/settle_probe.py calibrate --write` (~24 read-only cursor presses, no page scan required) to
-benchmark settle latency and press hold time for this PC under the active profile — HDMI dongle (`hdmi`), SDK OSD over
-Ethernet (`osd_lan`), or SDK OSD over USB (`osd_usb`) — and store it under `private/config.json` `"timing.<profile>"`.
-Run it once per PC for each eyes/link combination you use (`kit/tools/unattended.py` also runs this `calibrate` stage
-automatically before `page_scan` whenever the active profile is not yet calibrated).
+benchmark settle latency and press hold time for this PC under the active profile — HDMI dongle over LAN/USB (`hdmi_lan`,
+`hdmi_usb`), SDK OSD over Ethernet (`osd_lan`), or SDK OSD over USB (`osd_usb`, with legacy `hdmi`/`osd` fallback) — and
+store it under `private/config.json` `"timing.<profile>"` with its `_endpoint` tag. When calibrated with zero dropped
+frames, `osd_lan` and `osd_usb` unlock fast per-screen OSD settle windows (`0.25 s` menu rows, `0.30 s` interactive
+control screens, `0.45 s` transitions). Run it once per PC for each eyes/link combination you use
+(`kit/tools/unattended.py` also runs this `calibrate` stage automatically before `page_scan` whenever the active profile
+is missing or its `_endpoint` is stale).
 
 ## 7. Map the menu: scan, read and crawl one row
 
@@ -309,7 +312,7 @@ python3 kit/setup.py --check                                  # what is set up, 
 .venv/bin/python -u kit/provers/scale_run.py --row "Monitor Brightness" [--full]   # scale/slider prover (>6-step scales sample by default; pass --full for every step)
 .venv/bin/python -u kit/prove_run.py --map kit2_play2/map.json --rows "Rating Set(Custom Key)" --retry-failed --start kit2_pass2/dat/NNNNN_start.DAT
 .venv/bin/python -u kit/page_scan.py --camera ILCE-7M4_fw2.00 --mode Stills --run kit2_page_scan   # any command: another camera's runs
-.venv/bin/python -u kit/tools/settle_probe.py calibrate --write   # benchmark active profile (hdmi, osd_lan, or osd_usb) and save into private/config.json
+.venv/bin/python -u kit/tools/settle_probe.py calibrate --write   # benchmark active profile (hdmi_lan, hdmi_usb, osd_lan, or osd_usb) and save into private/config.json
 .venv/bin/python kit/definition_update.py [--write]               # the active camera's definition from its runs (playbook, Phase 6)
 .venv/bin/python kit/tools/build_docs.py [--check]           # the generated files, the reader and the viewer (--check: list the stale ones)
 .venv/bin/python kit/tools/build_docs.py --write-definition   # the definition first, then the generated files

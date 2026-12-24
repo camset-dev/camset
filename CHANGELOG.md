@@ -5,6 +5,18 @@ on GitHub with the editor's packages attached ([RELEASING](docs/RELEASING.md)).
 
 ## Unreleased
 
+### The editor
+
+- **Compact Connect picker and `Show hidden` layout parity:** Tightens the Connect to the camera picker and decouples `Show hidden` (`expert_hidden_settings`) from flat/raw display modes across Desktop Edit, Compare, Main, and Web so hidden and internal records appear in place within the camera-menu layout. Combined shutter-speed fraction tiles stay combined under `Show hidden` and split into raw numerator/denominator records only under `expert_tech_details` or `flat_list`.
+- **Proof Viewer default Guide and `also_rows` fix:** Defaults the Proof Viewer Guide panel to `Detailed` to match the editor, and fixes an `AttributeError` when resolving shared `also_rows` tuples.
+- **Complete `ILCE-1M2` help catalog coverage:** Adds Photographer guide entries to `data/help_catalog.json` for all remaining `Copy:*` Playback settings and 6 internal Expert records so non-expert settings on `ILCE-1M2_fw4.00` have complete help coverage.
+
+### The mapping kit
+
+- **Faster OSD settle windows, per-link timing profiles, and endpoint staleness detection:** Cuts interactive control-screen settle windows to `0.30 s` and `enter`/`menu`/`back` transitions to `0.45 s`, splits timing profiles into `hdmi_lan`, `hdmi_usb`, `osd_lan`, and `osd_usb` (with legacy `hdmi`/`osd` fallback), enables calibrated fast windows on `osd_usb` when no frames drop, and stores `_endpoint` so changing IP or capture hardware flags stale timing automatically.
+- **SDK text property read fix:** Fixes `sdk_session::text()` in `kit/common/sdk_session.h` to read string properties directly instead of gating on Sony's deprecated `GetValueSize()` returning `0`, restoring live model/firmware/lens text reads.
+- **Hardware proofs on `ILCE-1M2` fw 4.00:** Proves all 5 `Reg. Flash Shooting Set` records (fixing an OCR `'g"'` → `'8"'` typo for `global:0x10b9` v72), proves `Finder DISP Mode` (`global:0x04e6`) from existing `kit2_pass2` frames, and proves `Wi-Fi Direct Settings` (`global:0x190f`) by hand over Wi-Fi after both LAN and USB remote sessions returned `"Connected to Remote Shooting. Cannot be executed."`. Brings `ILCE-1M2_fw4.00.json` to `2,087 / 2,344` proved (`skipped: 0`).
+
 ## 0.6.7 (2026-12-23)
 
 Added a built-in Photographer guide catalog across all 16 camera definitions (defaulting to Detailed mode), gated

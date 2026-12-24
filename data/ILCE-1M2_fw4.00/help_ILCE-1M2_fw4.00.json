@@ -10821,6 +10821,36 @@
    "guide": "Enable Condition: Voice Memo (box) filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
+  "global:0x1299": {
+   "help": "Configures which media assets (★) are selected when copying between cards.",
+   "guide": "Tick one-star ratings when copying only quick rough selects onto a second card for fast client handoff or backup. Leave all rating filters unchecked when cloning an entire card so unrated keepers never get skipped by mistake.",
+   "affects": "Playback"
+  },
+  "global:0x129a": {
+   "help": "Configures which media assets (★★) are selected when copying between cards.",
+   "guide": "Ticking specific star tiers lets you build a quick backup or hand-off card of pre-culled keepers without duplicating rejects. Pair this with in-camera playback ratings right after a shoot to copy only approved 2-star selects to Slot 2.",
+   "affects": "Playback"
+  },
+  "global:0x129b": {
+   "help": "Configures which media assets (★★★) are selected when copying between cards.",
+   "guide": "Select three-star filtering to back up or hand off your top selects immediately to a second card for an editor or client. Combine it carefully with lower-star ticks so unrated or lower-rated frames do not slip into the copy.",
+   "affects": "Playback"
+  },
+  "global:0x129c": {
+   "help": "Configures which media assets (★★★★) are selected when copying between cards.",
+   "guide": "Great for sports or events where you tag four-star hero frames in camera and copy only top picks to a delivery card. Double-check the active filter before running Copy so lower-rated backups stay intact on the source card.",
+   "affects": "Playback"
+  },
+  "global:0x129d": {
+   "help": "Configures which media assets (★★★★★) are selected when copying between cards.",
+   "guide": "Tick ★★★★★ by itself when making a fast card copy of only your absolute hero shots for immediate client delivery. Combining it with lower star ticks lets you stage broader edits without moving every raw burst frame.",
+   "affects": "Playback"
+  },
+  "global:0x129e": {
+   "help": "Configures which media assets (★OFF) are selected when copying between cards.",
+   "guide": "Leave ★OFF ticked only when duplicating a complete backup across cards, unrated rejects included. Untick it alongside ticked star levels to copy just your curated selects quickly before handing a lighter card to an editor.",
+   "affects": "Playback"
+  },
   "global:0x12b0": {
    "help": "Controls the Condition: Still Images/Movies filter criteria used when filtering images in Playback.",
    "guide": "Enable Condition: Still Images/Movies filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
@@ -10934,6 +10964,26 @@
   "global:0x12c2": {
    "help": "Controls the Condition: Voice Memo never set filter criteria used when filtering images in Playback.",
    "guide": "Enable Condition: Voice Memo never set filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "affects": "Playback"
+  },
+  "global:0x12c4": {
+   "help": "Choose the scope of media considered for Copy: This Date, This Folder, This Media, or All Filtered.",
+   "guide": "Use This Date or This Folder to copy a single day or shoot folder quickly without touching older work on the card, or This Media to duplicate everything on the source card. Pick All Filtered when you want Playback filter settings to narrow down what gets copied.",
+   "affects": "Playback"
+  },
+  "global:0x12c5": {
+   "help": "Choose whether Copy transfers both stills and movies, only still images, or only movies.",
+   "guide": "Filter to Only Still Images when backing up photos to a smaller card while leaving heavy video clips on the primary card, or Only Movies when handing a card straight to a video editor. Keep All selected for a complete mirror backup.",
+   "affects": "Playback"
+  },
+  "global:0x12c6": {
+   "help": "Choose whether Copy transfers all matching movies or only clips carrying a Shot Mark.",
+   "guide": "Select Only Shot Mark Mov. to pull just your marked highlight clips onto a second card for fast turnaround. Leave it on All so unmarked b-roll and full takes are copied as well.",
+   "affects": "Playback"
+  },
+  "global:0x12c7": {
+   "help": "Choose whether Copy includes every matching image or only images marked as protected.",
+   "guide": "Switch to Only Protected Img. to back up frames you locked in-camera during a shoot without duplicating unreviewed frames. Leave it on All when copying an entire group or relying on rating filters instead.",
    "affects": "Playback"
   },
   "global:0x12c8": {
