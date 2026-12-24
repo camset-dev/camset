@@ -2472,20 +2472,25 @@ def test_the_settles_windows_are_one_table_per_eyes_by_key_and_screen_as_measure
     from camkit import frames
     assert frames.STEPS == ("up", "down", "left", "right")
     rows, sub, menu = frames.MENU_ROWS, frames.SUBMENU_ROWS, frames.MENU
+    ctrl, trans = frames.CONTROL_SCREEN, frames.TRANSITION
     assert dict.fromkeys(frames.STEPS, 0.15) == frames.HDMI_QUIET
     assert dict.fromkeys(frames.STEPS, 1.0) == frames.HDMI_NOTHING
     assert dict.fromkeys(frames.STEPS, 6.0) == frames.OSD_LATE
     assert {**dict.fromkeys(frames.STEPS, 0.75), ("up", rows): 0.25, ("down", rows): 0.25, ("up", sub): 0.25,
-            ("down", sub): 0.25, ("left", menu): 0.45, ("right", menu): 0.45} == frames.OSD_QUIET
+            ("down", sub): 0.25, ("left", menu): 0.45, ("right", menu): 0.45,
+            **{(k, ctrl): 0.30 for k in frames.STEPS},
+            ("enter", trans): 0.45, ("menu", trans): 0.45, ("back", trans): 0.45} == frames.OSD_QUIET
     h, o = frames.HdmiSource, frames.OsdSource
     assert (h.QUIET, h.NOTHING, h.UNEXPECTED, o.QUIET, o.LATE) == (0.15, 1.0, 0.5, 0.75, 6.0)
     changed = {("osd", "up", rows): 0.25, ("osd", "down", rows): 0.25, ("osd", "up", sub): 0.25,
-               ("osd", "down", sub): 0.25, ("osd", "left", menu): 0.45, ("osd", "right", menu): 0.45}
+               ("osd", "down", sub): 0.25, ("osd", "left", menu): 0.45, ("osd", "right", menu): 0.45,
+               **{("osd", k, ctrl): 0.30 for k in frames.STEPS},
+               ("osd", "enter", trans): 0.45, ("osd", "menu", trans): 0.45, ("osd", "back", trans): 0.45}
     for eyes, quiet, late in (("hdmi", frames.HDMI_QUIET, frames.HDMI_NOTHING), ("osd", frames.OSD_QUIET,
                                                                                     frames.OSD_LATE)):
         cls = h if eyes == "hdmi" else o
-        for key in (*frames.STEPS, "enter", "menu", "cancel", "ms_up"):
-            for on in (None, rows, sub, menu, "list", "dialog", "fields", "picker", "unknown"):
+        for key in (*frames.STEPS, "enter", "menu", "back", "cancel", "ms_up"):
+            for on in (None, rows, sub, menu, ctrl, trans, "unknown"):
                 today = (0.15 if eyes == "hdmi" else 0.75)
                 assert frames.window(quiet, key, cls.QUIET, on) == changed.get((eyes, key, on), today), (eyes, key, on)
                 assert frames.window(late, key, getattr(cls, "NOTHING", None) or cls.LATE, on) == (
@@ -2493,13 +2498,12 @@ def test_the_settles_windows_are_one_table_per_eyes_by_key_and_screen_as_measure
 
 
 def test_a_step_names_the_screen_it_goes_out_on_only_where_its_window_was_measured():
-    """camkit.live.step_place: Up or Down with the cursor in a menu page's rows (its focus "rows") or a submenu page's,
-    where a row that is not greyed lies beyond the cursor in the press's way (so the press stays on the page:
-    settle_probe measured nothing else), names the page's rows; a page turn (the last row down, the first up, or only
-    greyed rows beyond), the group column, a page caught moving, names none. Left and Right name a menu page whatever its
-    focus; any other key or screen, none. On the probe's own frames: Shoot Mode's page, its first row greyed."""
+    """camkit.live.step_place covers menu rows, submenu rows, menu L/R, all interactive control screens
+    (CONTROL_SCREEN), and non-shooting enter/menu/back transitions (TRANSITION); page turns, group-column
+    up/down, moving pages, shooting/playback/unknown screens, and unmeasured keys keep None."""
     from camkit import frames, live
     rows, sub, menu = frames.MENU_ROWS, frames.SUBMENU_ROWS, frames.MENU
+    ctrl, trans = frames.CONTROL_SCREEN, frames.TRANSITION
 
     def page(kind="menu", focus="rows", row=1, slots=("normal", "cursor", "normal")):
         return SimpleNamespace(kind=kind, focus=focus, row=row, slots=list(slots))
@@ -2513,8 +2517,20 @@ def test_a_step_names_the_screen_it_goes_out_on_only_where_its_window_was_measur
     assert live.step_place(page(kind="submenu", row=1, slots=("normal", "cursor")), "down") is None
     for focus in ("rows", "groups", None):
         assert live.step_place(page(focus=focus), "left") == menu == live.step_place(page(focus=focus), "right")
-    assert live.step_place(page(kind="submenu"), "left") is None and live.step_place(page(kind="list"), "down") is None
-    assert live.step_place(page(), "enter") is None and live.step_place(page(), "ms_down") is None
+    assert live.step_place(page(kind="submenu"), "left") is None
+    assert live.step_place(page(), "enter") == trans and live.step_place(page(), "menu") == trans
+    assert live.step_place(page(), "back") == trans
+    assert live.step_place(page(kind="notice"), "enter") == trans
+    assert live.step_place(page(kind="shooting"), "menu") is None
+    assert live.step_place(page(kind="playback"), "enter") is None
+    assert live.step_place(page(kind="unknown"), "down") is None
+    assert live.step_place(page(), "ms_down") is None
+    for kind in sorted(frames.INTERACTIVE_SCREENS):
+        for key in frames.STEPS:
+            assert live.step_place(page(kind=kind), key) == ctrl, (kind, key)
+        assert live.step_place(page(kind=kind), "enter") == trans, (kind, "enter")
+        assert live.step_place(page(kind=kind), "menu") == trans, (kind, "menu")
+        assert live.step_place(page(kind=kind), "back") == trans, (kind, "back")
     shots = RUNS / "kit2_probe_osd_presses" / "shots"
     if not all((shots / n).is_file() for n in ("00003_menu.png", "00004_up.png")):
         pytest.skip(f"{shots} probe frames not present")
@@ -2555,12 +2571,20 @@ def test_the_osd_settle_takes_the_window_of_the_screen_the_step_went_out_on(monk
     caller's own quiet stays a floor under the table's, as before. Only over the wired LAN, where settle_probe measured
     them (frames.OSD_MEASURED_LINKS): over USB, or a link whose kind cannot be read, every step keeps 0.75 s."""
     from camkit import frames
-    rows, menu = frames.MENU_ROWS, frames.MENU
+    rows, menu, ctrl, trans = frames.MENU_ROWS, frames.MENU, frames.CONTROL_SCREEN, frames.TRANSITION
     assert {"lan"} == frames.OSD_MEASURED_LINKS
     for link in ("usb", "", None):
         assert osd_settle_on(monkeypatch, [0.25], rows, connection=link) == pytest.approx(0.25 + 0.75, abs=0.06)
         assert osd_settle_on(monkeypatch, [0.25], menu, "left", connection=link) == pytest.approx(1.0, abs=0.06)
+        assert osd_settle_on(monkeypatch, [0.25], ctrl, "down", connection=link) == pytest.approx(0.25 + 0.75, abs=0.06)
+        assert osd_settle_on(monkeypatch, [0.25], trans, "enter", connection=link) == pytest.approx(0.25 + 0.75, abs=0.06)
+        assert osd_settle_on(monkeypatch, [0.25], trans, "menu", connection=link) == pytest.approx(0.25 + 0.75, abs=0.06)
+        assert osd_settle_on(monkeypatch, [0.25], trans, "back", connection=link) == pytest.approx(0.25 + 0.75, abs=0.06)
     assert osd_settle_on(monkeypatch, [0.25], rows) == pytest.approx(0.25 + 0.25, abs=0.06)
+    assert osd_settle_on(monkeypatch, [0.25], ctrl, "down") == pytest.approx(0.25 + 0.30, abs=0.06)
+    assert osd_settle_on(monkeypatch, [0.25], trans, "enter") == pytest.approx(0.25 + 0.45, abs=0.06)
+    assert osd_settle_on(monkeypatch, [0.25], trans, "menu") == pytest.approx(0.25 + 0.45, abs=0.06)
+    assert osd_settle_on(monkeypatch, [0.25], trans, "back") == pytest.approx(0.25 + 0.45, abs=0.06)
     assert osd_settle_on(monkeypatch, [0.25], None) == pytest.approx(0.25 + 0.75, abs=0.06)
     assert osd_settle_on(monkeypatch, [0.25, 0.53], menu, "left") == pytest.approx(0.53 + 0.45, abs=0.06)
     assert osd_settle_on(monkeypatch, [0.25], rows, quiet=0.5) == pytest.approx(0.25 + 0.5, abs=0.06)
@@ -3163,8 +3187,9 @@ def test_timing_overrides_validation_and_settle_and_hold_ms(tmp_path, monkeypatc
     from camkit import frames, live
 
     assert frames.timing_overrides({}) == {}
-    assert frames.timing_profile_name("hdmi", "lan") == "hdmi"
-    assert frames.timing_profile_name("hdmi", "usb") == "hdmi"
+    assert frames.timing_profile_name("hdmi", "lan") == "hdmi_lan"
+    assert frames.timing_profile_name("hdmi", "usb") == "hdmi_usb"
+    assert frames.timing_profile_name("hdmi", "") == "hdmi"
     assert frames.timing_profile_name("osd", "lan") == "osd_lan"
     assert frames.timing_profile_name("osd", "usb") == "osd_usb"
     assert frames.timing_profile_name("osd", "") == "osd"
@@ -3250,6 +3275,46 @@ def test_timing_overrides_validation_and_settle_and_hold_ms(tmp_path, monkeypatc
     assert frames.timing_calibrated("hdmi", "lan", lan_only) is False
     assert frames.timing_for("osd", "usb", lan_only) == {}
 
+    # hdmi_lan does not calibrate hdmi_usb; legacy generic "hdmi" still counts for both
+    hdmi_lan_only = {"eyes": "hdmi", "timing": {"hdmi_lan": {"quiet": 0.2}}}
+    assert frames.timing_calibrated("hdmi", "lan", hdmi_lan_only) is True
+    assert frames.timing_calibrated("hdmi", "usb", hdmi_lan_only) is False
+    hdmi_generic = {"eyes": "hdmi", "timing": {"hdmi": {"quiet": 0.2}}}
+    assert frames.timing_calibrated("hdmi", "lan", hdmi_generic) is True
+    assert frames.timing_calibrated("hdmi", "usb", hdmi_generic) is True
+
+    # Calibrated osd_usb unlocks the fast per-screen OSD windows; uncalibrated usb keeps 0.75 s
+    usb_fast_cfg = tmp_path / "usb_fast.json"
+    usb_fast_cfg.write_text(json.dumps({"eyes": "osd", "timing": {"osd_usb": {"quiet": 0.25}}}), encoding="utf-8")
+    monkeypatch.setattr(camkit, "CONFIG", usb_fast_cfg)
+    with monkeypatch.context() as mp:
+        assert osd_settle_on(mp, [0.25], frames.MENU_ROWS, connection="usb") == pytest.approx(0.25 + 0.25, abs=0.06)
+        assert osd_settle_on(mp, [0.25], frames.CONTROL_SCREEN, "down", connection="usb") == pytest.approx(0.25 + 0.30, abs=0.06)
+        assert osd_settle_on(mp, [0.25], frames.TRANSITION, "enter", connection="usb") == pytest.approx(0.25 + 0.45, abs=0.06)
+    usb_uncal_cfg = tmp_path / "usb_uncal.json"
+    usb_uncal_cfg.write_text(json.dumps({"eyes": "osd"}), encoding="utf-8")
+    monkeypatch.setattr(camkit, "CONFIG", usb_uncal_cfg)
+    with monkeypatch.context() as mp:
+        assert osd_settle_on(mp, [0.25], frames.MENU_ROWS, connection="usb") == pytest.approx(0.25 + 0.75, abs=0.06)
+
+    # _endpoint staleness detects camera_ip and hdmi.device changes
+    ep_osd = {"camera_ip": "192.0.2.10", "eyes": "osd", "timing": {"osd_lan": {"quiet": 0.25, "_endpoint": "osd|lan:192.0.2.10"}}}
+    assert frames.timing_calibrated("osd", "lan", ep_osd) is True
+    assert frames.timing_stale_reason("osd", "lan", ep_osd) is None
+    ep_osd_moved = {**ep_osd, "camera_ip": "192.0.2.20"}
+    assert frames.timing_calibrated("osd", "lan", ep_osd_moved) is False
+    assert "192.0.2.10" in (frames.timing_stale_reason("osd", "lan", ep_osd_moved) or "")
+    ep_hdmi = {
+        "camera_ip": "192.0.2.10",
+        "eyes": "hdmi",
+        "hdmi": {"device": "Cam Link 4K"},
+        "timing": {"hdmi_lan": {"quiet": 0.15, "_endpoint": "hdmi:Cam Link 4K|lan:192.0.2.10"}},
+    }
+    assert frames.timing_calibrated("hdmi", "lan", ep_hdmi) is True
+    ep_hdmi_dongle = {**ep_hdmi, "hdmi": {"device": "Other Dongle"}}
+    assert frames.timing_calibrated("hdmi", "lan", ep_hdmi_dongle) is False
+    assert "Cam Link 4K" in (frames.timing_stale_reason("hdmi", "lan", ep_hdmi_dongle) or "")
+
 
 def test_settle_probe_recommend_timing_and_write_config(tmp_path, monkeypatch):
     """settle_probe.recommend_timing computes per-profile overrides from measured latencies, write_timing_config
@@ -3261,7 +3326,7 @@ def test_settle_probe_recommend_timing_and_write_config(tmp_path, monkeypatch):
 
     fast_hdmi = [{"key": "down", "kind_before": "menu", "first": 0.08, "last": 0.08, "changes": 1} for _ in range(10)]
     rec_fast = P.recommend_timing(fast_hdmi, "hdmi", connection="lan")
-    assert rec_fast["profile"] == "hdmi"
+    assert rec_fast["profile"] == "hdmi_lan"
     assert rec_fast["timing"] == {"quiet": 0.15, "nothing": 1.0, "step_retry_pause": 0.2, "press_hold_ms": 60}
     assert rec_fast["notes"] == []
 
@@ -3324,13 +3389,16 @@ def test_settle_probe_recommend_timing_and_write_config(tmp_path, monkeypatch):
     monkeypatch.setattr(P, "probe_presses", lambda *a, **k: fast_hdmi)
     assert P.main(["calibrate", "--write"]) == 0
     assert (tmp_path / "kit2_settle_calibrate" / "timing_recommendation.json").is_file()
-    assert json.loads(cfg.read_text(encoding="utf-8"))["timing"]["hdmi"]["press_hold_ms"] == 60
+    saved_hdmi = json.loads(cfg.read_text(encoding="utf-8"))["timing"]["hdmi_lan"]
+    assert saved_hdmi["press_hold_ms"] == 60
+    assert saved_hdmi["_endpoint"] == "hdmi:|lan:192.0.2.10"
 
     monkeypatch.setattr(P, "eyes_from_config", lambda run: SimpleNamespace(name="osd"))
     assert P.main(["calibrate", "--profile", "osd_lan", "--write"]) == 0
     saved_after = json.loads(cfg.read_text(encoding="utf-8"))
     assert saved_after["timing"]["osd_lan"]["step_retry_pause"] == 0.5
-    assert saved_after["timing"]["hdmi"]["press_hold_ms"] == 60
+    assert saved_after["timing"]["osd_lan"]["_endpoint"] == "osd|lan:192.0.2.10"
+    assert saved_after["timing"]["hdmi_lan"]["press_hold_ms"] == 60
 
 
 def test_calibration_marquee_filtering_missing_config_stop_and_eyes_case(tmp_path, monkeypatch):
@@ -3364,9 +3432,14 @@ def test_calibration_marquee_filtering_missing_config_stop_and_eyes_case(tmp_pat
     assert rec_osd["measured"]["max_span"] == pytest.approx(0.10)
     assert rec_osd["timing"]["quiet"] == pytest.approx(0.45, abs=0.01)
 
-    # Fast single-step wired LAN keeps 0.25s floor while osd_usb uses 0.75s
+    # Fast single-step wired LAN and clean USB both get 0.25s floor; generic osd or dropped USB press stays 0.75s
     assert P.recommend_timing([{"key": "down", "first": 0.30, "last": 0.30, "changes": 1, "changes_at": [0.30]}], "osd", connection="lan")["timing"]["quiet"] == 0.25
-    assert P.recommend_timing([{"key": "down", "first": 0.30, "last": 0.30, "changes": 1, "changes_at": [0.30]}], "osd", connection="usb")["timing"]["quiet"] == 0.75
+    assert P.recommend_timing([{"key": "down", "first": 0.30, "last": 0.30, "changes": 1, "changes_at": [0.30]}], "osd", connection="usb")["timing"]["quiet"] == 0.25
+    assert P.recommend_timing([{"key": "down", "first": 0.30, "last": 0.30, "changes": 1, "changes_at": [0.30]}], "osd", connection="")["timing"]["quiet"] == 0.75
+    assert P.recommend_timing([
+        {"key": "down", "first": 0.30, "last": 0.30, "changes": 1, "changes_at": [0.30]},
+        {"key": "up", "first": None, "last": None, "changes": 0},
+    ], "osd", connection="usb")["timing"]["quiet"] == 0.75
 
     # 2. write_timing_config bootstraps missing config.json cleanly
     new_cfg = tmp_path / "fresh" / "config.json"
@@ -3414,7 +3487,7 @@ def test_calibration_marquee_filtering_missing_config_stop_and_eyes_case(tmp_pat
     monkeypatch.setattr(P, "probe_presses", lambda *a, **k: [{"key": "down", "kind_before": "menu", "first": None, "last": None, "changes": 0}] * 6)
     rc = P.main(["calibrate", "--write"])
     assert rc == EXIT_INCOMPLETE
-    assert "hdmi" not in json.loads(new_cfg.read_text(encoding="utf-8")).get("timing", {})
+    assert "hdmi_lan" not in json.loads(new_cfg.read_text(encoding="utf-8")).get("timing", {})
 
     # 5. unattended.build_plan handles malformed timing ValueError gracefully
     bad_cfg = tmp_path / "bad_cfg.json"
@@ -3491,7 +3564,7 @@ def test_calibrate_retry_pass_fail_and_prepare_menu(tmp_path, monkeypatch):
         lambda *a, hold_ms=None, **k: ([dropped] + [good] * 5) if hold_ms == 60 else ([good] * 6),
     )
     assert P.main(["calibrate", "--write"]) == 0
-    assert json.loads(cfg.read_text(encoding="utf-8"))["timing"]["hdmi"]["press_hold_ms"] == 80
+    assert json.loads(cfg.read_text(encoding="utf-8"))["timing"]["hdmi_lan"]["press_hold_ms"] == 80
 
     # Case B: retry still drops 1 press at 80 ms -> refuses --write and returns EXIT_INCOMPLETE
     cfg.write_text(json.dumps({"camera_ip": "192.0.2.10", "eyes": "hdmi"}), encoding="utf-8")

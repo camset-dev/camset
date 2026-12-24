@@ -146,9 +146,11 @@ def evaluate_preflight(
     active_eyes = eyes or os.environ.get("CAMSET_EYES") or frames.eyes_default()
     timing_profile = frames.timing_profile_name(active_eyes, transport)
     timing_error = False
+    stale_reason = None
     if timing_calibrated is None:
         try:
             timing_calibrated = frames.timing_calibrated(active_eyes, transport)
+            stale_reason = frames.timing_stale_reason(active_eyes, transport)
         except ValueError as e:
             blockers.append(f"invalid timing config: {e}")
             timing_calibrated = False
@@ -156,10 +158,16 @@ def evaluate_preflight(
     if timing_calibrated:
         notes.append(f"PC timing calibrated ({timing_profile})")
     elif not timing_error:
-        warnings.append(
-            f"PC timing for {timing_profile!r} is not yet calibrated in private/config.json "
-            "(run kit/tools/settle_probe.py calibrate --write before page_scan; unattended.py schedules it automatically)"
-        )
+        if stale_reason:
+            warnings.append(
+                f"PC timing for {timing_profile!r} is stale ({stale_reason}); "
+                "re-run kit/tools/settle_probe.py calibrate --write (unattended.py schedules it automatically)"
+            )
+        else:
+            warnings.append(
+                f"PC timing for {timing_profile!r} is not yet calibrated in private/config.json "
+                "(run kit/tools/settle_probe.py calibrate --write before page_scan; unattended.py schedules it automatically)"
+            )
 
     return {
         "ready": not blockers,

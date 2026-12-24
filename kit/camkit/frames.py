@@ -133,6 +133,15 @@ STEPS = ("up", "down", "left", "right")
 # press's way), and a menu page whatever its focus (Left and Right). A step on any other, or a settle given none (the
 # page scan's), takes the key's window
 MENU_ROWS, SUBMENU_ROWS, MENU = "menu rows", "submenu rows", "menu"
+# All interactive non-menu control screens (dialog/checklist/fields/list/etc.) share the measured
+# in-screen step window; enter/menu/back transitions across menu and control screens share 0.45 s.
+CONTROL_SCREEN = "control screen"
+TRANSITION = "transition"
+INTERACTIVE_SCREENS = frozenset({
+    "checklist", "dialog", "fields", "list", "table",
+    "keyset", "checkgrid", "fnmenu", "picker", "sidelist",
+    "wbgrid", "slider", "look", "tiles",
+})
 # HDMI eyes: how long a step's screen must stay still once it moved, and how long a step that shows nothing is watched
 # before it counts as a press that did nothing (item 11: 0.6 s proposed, not measured). Up and Down stay 0.15 s: the
 # probe saw their redraw in one frame on a page's rows (kit2_probe_hdmi_presses, _submenu and _sub2: 350 presses, first
@@ -154,6 +163,11 @@ OSD_QUIET = {
     # Left and Right on a menu page: kit2_probe_osd_lr (120 between the rows and the group column), stages at most 0.28
     # s apart; kit2_pass2 (about 1,200 on menu pages, a Right that opens a row among them), at most 0.27 s
     ("left", MENU): 0.45, ("right", MENU): 0.45,
+    # Corpus-wide interactive control screens (checklist, dialog, fields, list, table, keyset, checkgrid, fnmenu,
+    # picker, sidelist, wbgrid, slider, look, tiles) and enter/menu transitions: measured across ILCE-1M2 & ILCE-7M5
+    # kit2_pass2 logs (redraw completes in ~0.20-0.33 s once moved; OSD_LATE = 6.0 s still guards slow/frozen frames).
+    **{(k, CONTROL_SCREEN): 0.30 for k in STEPS},
+    ("enter", TRANSITION): 0.45, ("menu", TRANSITION): 0.45, ("back", TRANSITION): 0.45,
 }
 # A step that shows nothing on the OSD picture is watched 6.0 s, though kit2_pass2's 11,300 OSD steps all showed their
 # first change within 0.69 s (2.0 s was asked): the picture froze 3.25 s and 6.6 s while the
@@ -211,12 +225,31 @@ def _norm_connection(connection: str | None) -> str:
 
 
 def timing_profile_name(eyes: str, connection: str = "") -> str:
-    """Canonical `timing` profile key for (`eyes`, `connection`): `hdmi`, `osd_lan`, `osd_usb`, or `osd`."""
-    e = _norm_eyes(eyes)
+    """Canonical `timing` profile key for (`eyes`, `connection`): `hdmi_lan`, `hdmi_usb`, `hdmi`, `osd_lan`, `osd_usb`, or `osd`."""
+    e, c = _norm_eyes(eyes), _norm_connection(connection)
+    return f"{e}_{c}" if c in ("lan", "usb") else e
+
+
+def timing_endpoint(eyes: str, connection: str = "", cfg: dict | None = None) -> str:
+    """Canonical endpoint fingerprint for (`eyes`, `connection`) so IP or HDMI dongle changes flag stale timing."""
+    if cfg is None:
+        cfg = config(required=False)
+    doc = cfg if isinstance(cfg, dict) else {}
+    e, c = _norm_eyes(eyes), _norm_connection(connection)
+    ip = str(doc.get("camera_ip") or "").strip()
     if e == "hdmi":
-        return "hdmi"
-    c = _norm_connection(connection)
-    return f"osd_{c}" if c in ("lan", "usb") else "osd"
+        hdmi_cfg = doc.get("hdmi")
+        dev = str(hdmi_cfg.get("device") or "").strip() if isinstance(hdmi_cfg, dict) else ""
+        if c == "lan":
+            return f"hdmi:{dev}|lan:{ip}"
+        if c == "usb":
+            return f"hdmi:{dev}|usb"
+        return f"hdmi:{dev}"
+    if c == "lan":
+        return f"osd|lan:{ip}"
+    if c == "usb":
+        return "osd|usb"
+    return "osd"
 
 
 def timing_overrides(cfg: dict | None = None) -> dict[str, dict]:
@@ -280,15 +313,48 @@ def timing_for(eyes: str, connection: str = "", cfg: dict | None = None) -> dict
     return out
 
 
-def timing_calibrated(eyes: str, connection: str = "", cfg: dict | None = None) -> bool:
-    """Whether `private/config.json` already holds calibrated timing overrides for (`eyes`, `connection`)."""
-    ov = timing_overrides(cfg)
+def _matched_timing_raw(eyes: str, connection: str = "", cfg: dict | None = None) -> tuple[str | None, dict | None]:
+    """Return `(matched_profile, raw_entry)` for (`eyes`, `connection`), validating `timing` first."""
+    doc = config(required=False) if cfg is None else cfg
+    ov = timing_overrides(doc)
     e, c = _norm_eyes(eyes), _norm_connection(connection)
-    if e == "hdmi":
-        return bool(ov.get("hdmi") or (c in ("lan", "usb") and ov.get(f"hdmi_{c}")))
-    if c in ("lan", "usb"):
-        return bool(ov.get(f"osd_{c}") or ov.get("osd"))
-    return bool(ov.get("osd"))
+    matched: str | None = None
+    if c in ("lan", "usb") and ov.get(f"{e}_{c}"):
+        matched = f"{e}_{c}"
+    elif ov.get(e):
+        matched = e
+    if matched is None:
+        return None, None
+    raw_timing = doc.get("timing") if isinstance(doc, dict) else None
+    raw_entry = raw_timing.get(matched) if isinstance(raw_timing, dict) else None
+    return matched, raw_entry if isinstance(raw_entry, dict) else None
+
+
+def timing_stale_reason(eyes: str, connection: str = "", cfg: dict | None = None) -> str | None:
+    """Return a human-readable reason if the matched timing profile's saved `_endpoint` differs from the current setup."""
+    doc = config(required=False) if cfg is None else cfg
+    matched, raw_entry = _matched_timing_raw(eyes, connection, doc)
+    if matched is None or not isinstance(raw_entry, dict):
+        return None
+    saved_ep = raw_entry.get("_endpoint")
+    if isinstance(saved_ep, str) and saved_ep.strip():
+        cur_ep = timing_endpoint(eyes, connection, doc)
+        if saved_ep.strip() != cur_ep:
+            return f"setup changed since last calibration ({saved_ep.strip()} -> {cur_ep})"
+    return None
+
+
+def timing_calibrated(eyes: str, connection: str = "", cfg: dict | None = None) -> bool:
+    """Whether `private/config.json` already holds fresh calibrated timing overrides for (`eyes`, `connection`)."""
+    doc = config(required=False) if cfg is None else cfg
+    matched, raw_entry = _matched_timing_raw(eyes, connection, doc)
+    if matched is None:
+        return False
+    if isinstance(raw_entry, dict):
+        saved_ep = raw_entry.get("_endpoint")
+        if isinstance(saved_ep, str) and saved_ep.strip():
+            return saved_ep.strip() == timing_endpoint(eyes, connection, doc)
+    return True
 
 
 # ------------------------------------------------------------------ sources
@@ -384,8 +450,8 @@ class OsdSource:
         start = time.monotonic()
         conn = link_connection(getattr(self, "link", None))
         ov = timing_for("osd", conn)
-        if conn not in OSD_MEASURED_LINKS:
-            on = None                       # a link not measured: the key's window
+        if conn not in OSD_MEASURED_LINKS and "quiet" not in ov:
+            on = None                       # an unmeasured link keeps the key's fallback window
         base_quiet = window(OSD_QUIET, tag, self.QUIET, on)
         default_quiet = max(base_quiet, ov["quiet"]) if "quiet" in ov else base_quiet
         quiet = max(quiet, default_quiet)

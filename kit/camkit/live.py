@@ -97,11 +97,14 @@ import numpy as np
 
 from . import ocr, safety, screen, vlm
 from .frames import (
+    CONTROL_SCREEN,
+    INTERACTIVE_SCREENS,
     MENU,
     MENU_ROWS,
     OSD_LATE,
     STEPS,
     SUBMENU_ROWS,
+    TRANSITION,
     OsdSource,
     eyes_default,
     keep,
@@ -1071,15 +1074,28 @@ def same_row(a, fa, b, fb) -> bool:
 
 
 def step_place(s, key) -> str | None:
-    """The screen a step goes out on, as the settle's windows name it (camkit.frames: MENU_ROWS, SUBMENU_ROWS, MENU), or
-    None: Up or Down with the cursor in a menu page's rows (its focus "rows") or a submenu page's, where a row not greyed
-    lies beyond the cursor in the press's way (camkit.screen's slots), so the press stays on the page, as every press
-    kit/tools/settle_probe.py measured did; a page turn, the group column, a page still moving, none. Left or Right on a
-    menu page, whatever its focus. Any other key or screen, none: the key's window, as before."""
+    """The screen a step goes out on, as the settle's windows name it (camkit.frames: MENU_ROWS, SUBMENU_ROWS, MENU,
+    CONTROL_SCREEN, TRANSITION), or None: Up or Down with the cursor in a menu page's rows (its focus "rows") or a
+    submenu page's, where a row not greyed lies beyond the cursor in the press's way (camkit.screen's slots), names the
+    page's rows (a page turn, the group column, or a page still moving names none). Left or Right on a menu page names
+    MENU whatever its focus. Arrow steps on interactive control screens (checklist, dialog, fields, list, table,
+    keyset, checkgrid, fnmenu, picker, sidelist, wbgrid, slider, look, tiles) name CONTROL_SCREEN. Enter / MENU / back
+    on menu, submenu, interactive, or notice screens (never shooting/playback/unknown) name TRANSITION. Any other key
+    or screen returns None and keeps the key's fallback window."""
     canon, kind = safety.canonical_input(key), getattr(s, "kind", None)
+    if canon in ("enter", "ms_enter"):
+        return TRANSITION if kind in ROW_SCREENS | INTERACTIVE_SCREENS | frozenset({"notice"}) else None
+    if canon in ("menu", "back"):
+        return TRANSITION if kind in ROW_SCREENS | INTERACTIVE_SCREENS else None
     if canon in ("left", "right"):
-        return MENU if kind == "menu" else None
-    if canon not in ("up", "down") or kind not in ROW_SCREENS or (kind == "menu" and getattr(s, "focus", None) != "rows"):
+        if kind == "menu":
+            return MENU
+        return CONTROL_SCREEN if kind in INTERACTIVE_SCREENS else None
+    if canon not in ("up", "down"):
+        return None
+    if kind in INTERACTIVE_SCREENS:
+        return CONTROL_SCREEN
+    if kind not in ROW_SCREENS or (kind == "menu" and getattr(s, "focus", None) != "rows"):
         return None
     row, slots = getattr(s, "row", None), list(getattr(s, "slots", None) or ())
     if not isinstance(row, int) or not 0 <= row < len(slots):

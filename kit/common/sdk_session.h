@@ -99,13 +99,13 @@ inline bool fetch(SCRSDK::CrDeviceHandle dev, uint32_t code, SCRSDK::CrDevicePro
 }
 
 // A text property's value: Sony's string starts with its length in UTF-16 units, the terminator counted. Non-ASCII
-// comes out as '?'.
+// comes out as '?'. Do not gate on GetValueSize() (deprecated by Sony and 0 for STR properties with no value list);
+// cap at 1024 UTF-16 units so a corrupt length prefix cannot walk unbounded memory.
 inline std::string text(const SCRSDK::CrDeviceProperty& p) {
     std::string out;
     if (p.GetValueType() != SCRSDK::CrDataType_STR) return out;
-    const CrInt32u units = p.GetValueSize() / static_cast<CrInt32u>(sizeof(CrInt16u));
-    if (const CrInt16u* s = p.GetCurrentStr(); s && units >= 1) {
-        const CrInt32u len = s[0] < units ? s[0] : units;
+    if (const CrInt16u* s = p.GetCurrentStr(); s && s[0] > 1) {
+        const CrInt32u len = s[0] < 1024u ? s[0] : 1024u;
         for (CrInt32u k = 1; k < len && s[k]; ++k) out += s[k] < 128 ? static_cast<char>(s[k]) : '?';
     }
     return out;

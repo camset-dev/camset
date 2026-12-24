@@ -147,3 +147,32 @@ def test_preflight_reports_per_profile_timing_calibration_status(tmp_path, monke
     cfg.write_text(json.dumps({"timing": {"hdmi": {"quiet": 99.0}}}), encoding="utf-8")
     bad = preflight.evaluate_preflight(_status(auto_power_off_temp="High"), transport="lan", eyes="hdmi", high_temp=True)
     assert bad["ready"] is False and any("invalid timing config" in b for b in bad["blockers"])
+
+    # hdmi_lan does not satisfy hdmi_usb
+    cfg.write_text(
+        json.dumps({
+            "camera_ip": "192.0.2.10",
+            "eyes": "hdmi",
+            "timing": {"hdmi_lan": {"quiet": 0.15}},
+        }),
+        encoding="utf-8",
+    )
+    h_lan = preflight.evaluate_preflight(_status(auto_power_off_temp="High"), transport="lan", eyes="hdmi", high_temp=True)
+    assert h_lan["timing_profile"] == "hdmi_lan" and h_lan["timing_calibrated"] is True
+    h_usb = preflight.evaluate_preflight(_status(auto_power_off_temp="High"), transport="usb", eyes="hdmi", high_temp=True)
+    assert h_usb["timing_profile"] == "hdmi_usb" and h_usb["timing_calibrated"] is False
+    assert any("hdmi_usb" in w and "not yet calibrated" in w for w in h_usb["warnings"])
+
+    # Stale _endpoint warns clearly when camera IP changed after calibration
+    cfg.write_text(
+        json.dumps({
+            "camera_ip": "192.0.2.20",
+            "eyes": "osd",
+            "timing": {"osd_lan": {"quiet": 0.25, "_endpoint": "osd|lan:192.0.2.10"}},
+        }),
+        encoding="utf-8",
+    )
+    stale = preflight.evaluate_preflight(_status(auto_power_off_temp="High"), transport="lan", eyes="osd", high_temp=True)
+    assert stale["ready"] is True
+    assert stale["timing_profile"] == "osd_lan" and stale["timing_calibrated"] is False
+    assert any("is stale" in w and "192.0.2.10" in w for w in stale["warnings"])

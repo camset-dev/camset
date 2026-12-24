@@ -11,8 +11,8 @@ anything; it changes no setting of the kit's.
     CAMSET_EYES=osd .venv/bin/python -u kit/tools/settle_probe.py calibrate --write
 
 calibrate: a short read-only benchmark (24 presses by default, no page scan required) that measures this PC's
-dongle/link settle and press latency, prints a recommended per-profile `"timing"` entry (`hdmi`, `osd_lan`, or
-`osd_usb`), and merges it into `private/config.json` under `"timing.<profile>"` when `--write` is passed.
+dongle/link settle and press latency, prints a recommended per-profile `"timing"` entry (`hdmi_lan`, `hdmi_usb`,
+`osd_lan`, or `osd_usb`), and merges it into `private/config.json` under `"timing.<profile>"` when `--write` is passed.
 
 presses: from the menu (one MENU from the shooting screen, camkit.live.menu_from_shooting; --path walks to a row
 first, Right only into submenus, as the provers walk: prove_run.enter_any, and only where this body has been seen to
@@ -333,7 +333,7 @@ def recommend_timing(
     notes: list[str] = []
 
     if prof.startswith("osd"):
-        floor = 0.25 if prof == "osd_lan" else 0.75
+        floor = 0.25 if (prof in ("osd_lan", "osd_usb") and firsts and dropped == 0) else 0.75
         quiet = round(max(floor, min(3.0, (max(spans) + 0.35) if spans else floor)), 2)
         late = round(max(6.0, min(15.0, (max(lasts) if lasts else 0.0) + 2.0)), 2)
         step_retry_pause = round(max(0.50, min(2.0, (max(firsts) if firsts else 0.0) + 0.25)), 2)
@@ -402,6 +402,9 @@ def write_timing_config(profile: str, timing: dict, config_path: Path | None = N
     }
     merged_prof = dict(merged.get(profile) or {})
     merged_prof.update(clean)
+    prof_eyes = "osd" if profile.startswith("osd") else "hdmi"
+    prof_conn = "lan" if profile.endswith("_lan") else ("usb" if profile.endswith("_usb") else "")
+    merged_prof["_endpoint"] = frames.timing_endpoint(prof_eyes, prof_conn, doc)
     merged[profile] = merged_prof
     doc["timing"] = merged
     atomic.atomic_write_text(target, json.dumps(doc, indent=2, ensure_ascii=False) + "\n")

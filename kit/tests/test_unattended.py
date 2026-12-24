@@ -1224,10 +1224,32 @@ def test_unattended_auto_schedules_per_profile_calibrate(tmp_path, monkeypatch):
     assert plan_usb["timing_profile"] == "osd_usb" and plan_usb["timing_calibrated"] is False
     assert [s["stage"] for s in plan_usb["selected"]][:2] == ["preflight", "calibrate"]
 
-    # Switching to hdmi also schedules calibration until hdmi is calibrated
+    # Switching to hdmi also schedules calibration until hdmi_usb is calibrated
     plan_hdmi = unattended.build_plan(cam, run_root, eyes="hdmi", link="usb")
-    assert plan_hdmi["timing_profile"] == "hdmi" and plan_hdmi["timing_calibrated"] is False
+    assert plan_hdmi["timing_profile"] == "hdmi_usb" and plan_hdmi["timing_calibrated"] is False
     assert [s["stage"] for s in plan_hdmi["selected"]][:2] == ["preflight", "calibrate"]
+
+    # Stale _endpoint forces re-calibration when camera IP changes
+    cfg.write_text(
+        json.dumps({
+            "camera_ip": "192.0.2.10",
+            "eyes": "osd",
+            "timing": {
+                "osd_lan": {
+                    "quiet": 0.75,
+                    "late": 6.0,
+                    "step_retry_pause": 0.5,
+                    "press_hold_ms": 60,
+                    "_endpoint": "osd|lan:192.0.2.99",
+                },
+            },
+        }),
+        encoding="utf-8",
+    )
+    plan_stale = unattended.build_plan(cam, run_root, eyes="osd", link="lan")
+    assert plan_stale["timing_profile"] == "osd_lan" and plan_stale["timing_calibrated"] is False
+    cal_steps = [s["steps"] for s in plan_stale["selected"] if s["stage"] == "calibrate"]
+    assert cal_steps and "setup changed" in cal_steps[0][0]["title"]
 
     # --skip-calibrate skips it explicitly
     plan_skip = unattended.build_plan(cam, run_root, eyes="hdmi", skip_calibrate=True)

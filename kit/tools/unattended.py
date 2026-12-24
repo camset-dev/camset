@@ -789,10 +789,13 @@ def build_plan(
     active_eyes = "osd" if eyes == "osd-all" else (eyes if eyes in runner.EYES else runner.current_eyes())
     active_conn = link if link in ("lan", "usb") else (cam_link.configured_connection() or "")
     timing_profile = frames.timing_profile_name(active_eyes, active_conn)
+    stale_reason = None
     try:
         is_calibrated = frames.timing_calibrated(active_eyes, active_conn)
+        stale_reason = frames.timing_stale_reason(active_eyes, active_conn)
     except ValueError:
         is_calibrated = False
+        stale_reason = None
 
     ready_scan, target_scan = detect_scan(run_root, in_mode, scan, eyes=eyes)
     filled_slots, slot_dat = detect_filled_slots(
@@ -870,8 +873,13 @@ def build_plan(
                     "pass --recalibrate to re-benchmark"
                 )
             else:
+                cal_title = (
+                    f"re-benchmark PC timing ({timing_profile}: setup changed)"
+                    if stale_reason
+                    else f"benchmark PC timing ({timing_profile})"
+                )
                 stage_steps.append({
-                    "title": f"benchmark PC timing ({timing_profile})",
+                    "title": cal_title,
                     "run": ["kit/tools/settle_probe.py", "calibrate", "--write"],
                     "stop": "kit2_settle_calibrate/STOP",
                 })
