@@ -5,35 +5,28 @@ on GitHub with the editor's packages attached ([RELEASING](docs/RELEASING.md)).
 
 ## Unreleased
 
-### The editor
+## 0.6.7 (2026-12-24)
 
-- **Compact Connect picker and `Show hidden` layout parity:** Tightens the Connect to the camera picker and decouples `Show hidden` (`expert_hidden_settings`) from flat/raw display modes across Desktop Edit, Compare, Main, and Web so hidden and internal records appear in place within the camera-menu layout. Combined shutter-speed fraction tiles stay combined under `Show hidden` and split into raw numerator/denominator records only under `expert_tech_details` or `flat_list`.
-- **Proof Viewer default Guide and `also_rows` fix:** Defaults the Proof Viewer Guide panel to `Detailed` to match the editor, and fixes an `AttributeError` when resolving shared `also_rows` tuples.
-- **Complete `ILCE-1M2` help catalog coverage:** Adds Photographer guide entries to `data/help_catalog.json` for all remaining `Copy:*` Playback settings and 6 internal Expert records so non-expert settings on `ILCE-1M2_fw4.00` have complete help coverage.
-
-### The mapping kit
-
-- **Faster OSD settle windows, per-link timing profiles, and endpoint staleness detection:** Cuts interactive control-screen settle windows to `0.30 s` and `enter`/`menu`/`back` transitions to `0.45 s`, splits timing profiles into `hdmi_lan`, `hdmi_usb`, `osd_lan`, and `osd_usb` (with legacy `hdmi`/`osd` fallback), enables calibrated fast windows on `osd_usb` when no frames drop, and stores `_endpoint` so changing IP or capture hardware flags stale timing automatically.
-- **SDK text property read fix:** Fixes `sdk_session::text()` in `kit/common/sdk_session.h` to read string properties directly instead of gating on Sony's deprecated `GetValueSize()` returning `0`, restoring live model/firmware/lens text reads.
-- **Hardware proofs on `ILCE-1M2` fw 4.00:** Proves all 5 `Reg. Flash Shooting Set` records (fixing an OCR `'g"'` → `'8"'` typo for `global:0x10b9` v72), proves `Finder DISP Mode` (`global:0x04e6`) from existing `kit2_pass2` frames, and proves `Wi-Fi Direct Settings` (`global:0x190f`) by hand over Wi-Fi after both LAN and USB remote sessions returned `"Connected to Remote Shooting. Cannot be executed."`. Brings `ILCE-1M2_fw4.00.json` to `2,087 / 2,344` proved (`skipped: 0`).
-
-## 0.6.7 (2026-12-23)
-
-Added a built-in Photographer guide catalog across all 16 camera definitions (defaulting to Detailed mode), gated
-internal and off-menu settings behind a dedicated Show hidden quick toggle, streamlined the Connect to the camera and
-Write to camera dialogs, added multi-path menu rendering and camera-exact layout parity fixes across Exposure/Color,
-Focus, Playback, Network, and Setup, and fixed right-side dropdown scrolling, sub-window sizing, and headless browser
-Dock pollution on macOS.
+Added a built-in Photographer guide catalog across all 16 camera definitions (defaulting to Detailed mode, with full
+ILCE-1M2 non-expert coverage including Copy settings), gated internal and off-menu settings behind a dedicated Show
+hidden quick toggle that keeps the camera-menu layout and combined fraction rows intact, streamlined the Connect to the
+camera and Write to camera dialogs, added multi-path menu rendering and camera-exact layout parity fixes across
+Exposure/Color, Focus, Playback, Network, and Setup, proved Reg. Flash Shooting Set, Finder DISP Mode, and Wi-Fi Direct
+Settings on ILCE-1M2 fw 4.00, sped up calibrated OSD settle timing across per-link profiles, and fixed right-side
+dropdown scrolling, sub-window sizing, SDK text reads, and headless browser Dock pollution on macOS.
 
 ### The editor
 
-- Photographer guide catalog, auto-fitting inspector divider, and Show hidden / Unlock unproved toggles: Ships a shared Photographer guide catalog (Brief, Detailed, or Off, defaulting to Detailed for new installs) across all 16 cameras, auto-fits the right-hand inspector split bar up to 60 percent height with manual drag memory and double-click reset, adds a direct Show hidden checkbox to Edit and Compare filter bars and View menu without enabling noisy technical Expert panels, and adds a one-click Unlock unproved edits button in Reg. Flash Shooting Set, the detail panel, and the View menu.
+- Photographer guide catalog, auto-fitting inspector divider, and Show hidden / Unlock unproved toggles: Ships a shared Photographer guide catalog (Brief, Detailed, or Off, defaulting to Detailed for new installs) across all 16 cameras, adds complete Copy Playback and internal Expert entries for ILCE-1M2 fw 4.00, auto-fits the right-hand inspector split bar up to 60 percent height with manual drag memory and double-click reset, adds a direct Show hidden checkbox to Edit and Compare filter bars and View menu that keeps the camera-menu layout and combined shutter-speed fraction rows intact (splitting only under expert_tech_details or flat_list), and adds a one-click Unlock unproved edits button in Reg. Flash Shooting Set, the detail panel, and the View menu.
 - Streamlined Connect to the camera and Write to camera dialogs and sub-window geometry: Replaces bulky checklists in Connect to the camera with a compact link card, direct USB and Network actions, and one-click Known cameras switching; streamlines Write to camera with a show-once safety tip and diff card; fixes USB connection handling when reading over USB; and centers newly opened sub-windows with unclamped vertical resizing and persisted geometry.
 - Full-width dropdown scrolling, Picture Profile Copy and Reset, Focus Area sync, and camera-exact panels: Fixes mouse-wheel scrolling and right-side clicks inside ComboBox popups across Desktop and Web, adds trailing Picture Profile Copy and Reset actions, adds inline Switch V/H AF Area controls, Horizontal auto-follow, and Copy Horizontal to Grip Up and Down in Focus Area, keeps Reg. Flash Shooting Set dropdowns editable even while checkboxes are unticked, and rebuilds Playback Copy, Monitor Brightness, and Viewfinder Bright. to match the camera menus.
+- Proof Viewer default Guide and also_rows fix: Defaults the Proof Viewer Guide panel to Detailed to match the editor, and fixes an AttributeError when resolving shared also_rows tuples.
 
 ### The mapping kit
 
 - Multi-path also_rows layout engine and fleet-wide menu parity: Adds optional also_rows support in the definition schema and Rust and Python menu layout engines so shared Subject Recognition settings appear under Recognition Target, Animal/Bird, and Auto in camera order; moves Auto first in Recog Trgt Select Set; orders Creative Look parameters to match the camera; nests Touch Func. in Shooting AE controls beneath each touch mode; exposes Metering Mode Spot size in Normal mode and Forced File Number Reset and Remote Shoot Function Pairing in menus; clamps ISO AUTO Minimum to the camera floor; and fixes Interval Shoot Func. greying and RAW Lossless Comp naming.
+- Hardware proofs on ILCE-1M2 fw 4.00: Proves all 5 Reg. Flash Shooting Set records (fixing an OCR typo for global:0x10b9 v72), proves Finder DISP Mode (global:0x04e6) from existing kit2_pass2 frames, and proves Wi-Fi Direct Settings (global:0x190f) by hand over Wi-Fi after both LAN and USB remote sessions returned a Remote Shooting refusal. Brings ILCE-1M2_fw4.00.json to 2,087 / 2,344 proved (skipped: 0).
+- Faster OSD settle windows, per-link timing profiles, endpoint staleness detection, and SDK text read fix: Cuts interactive control-screen settle windows to 0.30 s and enter/menu/back transitions to 0.45 s, splits timing profiles into hdmi_lan, hdmi_usb, osd_lan, and osd_usb (with legacy hdmi/osd fallback), enables calibrated zero-drop fast windows on osd_usb, records _endpoint so changing IP or capture hardware flags stale timing automatically, and fixes sdk_session::text() in kit/common/sdk_session.h to read string properties directly instead of gating on GetValueSize() returning 0.
 - Headless browser test hygiene and shared help tooling: Prefers chrome-headless-shell over Google Chrome.app in headless browser tests so macOS Dock Recent Apps stay clean, adds build_help.py to compile and validate per-camera help files from data/help_catalog.json, and removes agent-specific coding references from the codebase.
 
 ## 0.6.6 (2026-12-21)
