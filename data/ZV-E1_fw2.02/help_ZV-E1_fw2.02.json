@@ -7577,6 +7577,11 @@
    "guide": "Wait 5 to 10 seconds so lightweight tripod vibrations settle and you can step safely out of frame before exposure one fires. Use 1 second when triggering remotely or catching fleeting bursts of sunset light.",
    "affects": "Exposure"
   },
+  "global:0x0c3e": {
+   "help": "Internal load toggle flag that the camera flips between 0 and 1 each time a settings file is loaded.",
+   "guide": "Purely an internal housekeeping flag written by the body on every Save/Load Settings load. Expect it to differ when comparing two downloads from the same camera even when no user settings changed.",
+   "affects": "Presets & Memories"
+  },
   "global:0x0c40": {
    "help": "Sets the starting hour, minute, second, and frame value for embedded movie time code.",
    "guide": "Set matching starting hours across unlinked cameras—often 01:00:00:00 or real clock time—when no external sync box is on set. Aligning minutes, seconds, and frames together saves tedious manual sliding when stacking multicam timelines.",

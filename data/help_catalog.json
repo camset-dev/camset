@@ -406,6 +406,11 @@
       "guide": "A short 2 Sec or 5 Sec timeout stretches battery life noticeably on travel and event shoots when you favor the viewfinder. Pick 1 Min or Does not turn OFF for tripod framing, flat-lays, or studio sessions needing constant rear-screen checks.",
       "affects": "Monitor only"
     },
+    "Auto Pixel Mapping": {
+      "help": "Periodically detects and remaps stuck hot pixels on the imaging sensor automatically.",
+      "affects": "RAW & JPEG/HEIF",
+      "guide": "Leave On for clean night skies and long exposures. The camera checks pixel health silently when powered off occasionally; disabling only makes sense when strict silent behavior is needed (see Silent Mode > Target Function Settings)."
+    },
     "Auto Power OFF Temp.": {
       "help": "Sets the thermal limit before the camera shuts down during long recordings or hot ambient shoots.",
       "guide": "Set High for 4K60/8K video, live streaming, or summer outdoor shoots — Standard shuts down early to keep the grip cool to the touch. Keep the LCD flipped away from the body and open card doors when stationary indoors for even longer thermal headroom. Expect the body to feel noticeably warm on High.",
@@ -1534,10 +1539,23 @@
       "help": "The display layout the monitor uses now; DISP steps through the layouts ticked for the monitor.",
       "affects": "Controls & Dials"
     },
+    "DISP Mode Shoot Monitor": {
+      "help": "Selects the active information overlay mode shown on the rear monitor while shooting.",
+      "affects": "Monitor only"
+    },
+    "DISP Mode Shoot Monitor NO Info Option": {
+      "help": "Configures whether essential status icons stay visible in the monitor's No Info view.",
+      "affects": "Monitor only"
+    },
     "De-Squeeze Display": {
       "help": "Stretches the live preview horizontally for anamorphic lenses (1.3x, 1.5x, 1.8x, 2.0x) without altering the file.",
       "guide": "Preview only: recorded video retains its squeezed anamorphic raster so you apply the matching desqueeze factor in your editor. Saves rigging an external monitor for quick handheld anamorphic framing.",
       "affects": "Viewfinder & Monitor"
+    },
+    "Del. Regist. AF Area": {
+      "help": "Clears the Focus Area and AF point saved by AF Area Registration.",
+      "guide": "Executed directly on the camera body to remove registered AF Area presets without affecting your active Focus Area.",
+      "affects": "Autofocus"
     },
     "Delete Slot1/2": {
       "help": "When the picture shown was recorded to both cards, which copies Delete removes: ask each time, both, or only the one on the card being viewed.",
@@ -1852,6 +1870,11 @@
     "Drive Mode > Interval Shoot Func. > Shooting Interval :: Shooting Interval": {
       "help": "Configures automated intervalometer capture timing and exposure tracking (Shooting Interval).",
       "guide": "Always set the interval comfortably longer than your shutter speed plus RAW card-write time so frames never skip mid-sequence. Use 1-3 seconds for fast clouds or traffic, and 10-60 seconds for smooth sunsets or slow blooming plants.",
+      "affects": "Exposure"
+    },
+    "Drive Mode Cont. Shooting Limited": {
+      "help": "Limits continuous shooting options shown when cycling Drive Mode.",
+      "guide": "Trim extra continuous rates so cycling Drive Mode jumps strictly between the burst speeds you truly need under pressure. Handy for sports and event shooters who want instant alternation between Single, one steady Lo speed, and peak Hi.",
       "affects": "Exposure"
     },
     "Drive Mode Dial": {
@@ -2423,6 +2446,11 @@
     "Flash Timing Setting": {
       "help": "Fine-tunes flash trigger delay relative to the global shutter exposure window (a9 III).",
       "guide": "Lets you align studio strobes and fast speedlights precisely with ultra-short global shutter speeds (1/4000 s to 1/80000 s) so you capture peak flash output instead of clipping the tail of the pulse.",
+      "affects": "Flash"
+    },
+    "Flash control": {
+      "help": "Selects TTL auto flash metering or manual flash power control.",
+      "guide": "ADI flash factors in lens distance to prevent blown highlights on reflective subjects, while Pre-flash TTL works better with diffusers or bounce setups that break distance math. Pick Manual flash for repeatable studio lighting across frames.",
       "affects": "Flash"
     },
     "Fn Menu (Movie): Lower 1": {
@@ -3477,6 +3505,11 @@
       "help": "Limits the ISO values you can choose to a range, so a turn of the dial cannot land on one you never use; this is its upper end.",
       "affects": "Exposure"
     },
+    "ISO in use (movie; the auto-chosen value when ISO is AUTO)": {
+      "help": "View-only snapshot of the active Movie ISO chosen by the camera when ISO is set to AUTO.",
+      "guide": "The camera recalculates this live from scene brightness and your Movie ISO AUTO limits whenever a settings file loads. Adjust Movie ISO or ISO AUTO Min/Max instead of editing this working value.",
+      "affects": "Movie & S&Q"
+    },
     "ISO: registered (working copy)": {
       "help": "Whether this Recall Custom hold changes the ISO; if not, the current one stays while the key is held.",
       "affects": "Presets & Memories"
@@ -3668,6 +3701,11 @@
     "Interval Rec Mode": {
       "help": "Interval shooting: takes pictures by itself at a set interval, for time-lapse series.",
       "guide": "Switch On to capture drifting clouds, golden-hour transitions, or city traffic without an external timer cable. Lock Manual exposure and focus to minimize flicker, and flip it back Off afterward so routine single shots do not trigger series.",
+      "affects": "Exposure"
+    },
+    "Interval Rec Number OF Shots": {
+      "help": "Sets the total number of frames captured during an Interval Shoot sequence.",
+      "guide": "Calculate frames from target clip length times playback fps—for example, 300 shots yield a smooth 10-second 30p time-lapse. Add a small buffer in case clouds stall or you trim rough start and end frames during editing.",
       "affects": "Exposure"
     },
     "Interval Rec Number Of Shots": {
@@ -3889,6 +3927,11 @@
       "help": "Configures spoken menu readout accessibility support (Long Press to Switch).",
       "guide": "Enable this if you want a quick press-and-hold shortcut to toggle spoken menu feedback on and off without digging into Setup. Keep it Off if you share the body or worry about holding a button too long during fast shoots.",
       "affects": "Controls & Dials"
+    },
+    "Look": {
+      "help": "Selects the base color look inside Cinematic Vlog Set.",
+      "guide": "Quick baked-in palettes save grading time: S Cinetone and Classic favor pleasing skin tones, while Clean, Misty, and Mellow build distinct moods. Use USER1 or USER2 to match custom looks or imported LUT profiles directly across clips.",
+      "affects": "Movie & S&Q"
     },
     "Marker Display": {
       "help": "Shows the movie markers set here on screen; they are not recorded.",
@@ -4122,6 +4165,11 @@
     "Monitor: No Disp. Info. exposure display (Movie)": {
       "help": "Controls whether exposure values stay visible or time out on Monitor No Disp. Info. in Movie shooting.",
       "guide": "Use Exposure: On for solo handheld work so you can confirm shutter speed, aperture, and ISO continuously without disturbing the take. Switch to TimeOut on locked tripod setups or client checks where an unobstructed picture helps composition.",
+      "affects": "Movie & S&Q"
+    },
+    "Mood": {
+      "help": "Selects the color mood tint inside Cinematic Vlog Set.",
+      "guide": "Sunflower warms sunny golden-hour clips, Ocean cools coastal and urban scenes cleanly, and Forest deepens rich outdoor greens. Pick Normal for neutral realism or maximum color latitude when grading footage later in editing software.",
       "affects": "Movie & S&Q"
     },
     "Movie File Format": {
@@ -4636,6 +4684,11 @@
       "help": "Switches the camera's video frame-rate base between NTSC (24/30/60/120p) and PAL (25/50/100p).",
       "guide": "Match local power-grid lighting (60 Hz -> NTSC, 50 Hz -> PAL) to avoid indoor banding. Switching reboots the camera and may prompt about cards; separate NTSC and PAL option sets keep their own memory-set frame rates.",
       "affects": "Movie & S&Q"
+    },
+    "Network block (holds a Cnct. while Power OFF flag)": {
+      "help": "Internal 160-byte network configuration block; byte 45 mirrors Cnct. while Power OFF (0 = Off, 1 = On) while the remaining bytes hold unmapped network and pairing state.",
+      "guide": "Leave this block untouched in normal editing — change Cnct. while Power OFF through its own menu setting instead, and manage pairing, Wi-Fi, or cloud connections directly on the camera so paired device state stays consistent.",
+      "affects": "Network & FTP"
     },
     "Noise Cut: Ext Mic": {
       "help": "Reduces wind rumble or steady background hiss using digital filtering on Ext Mic.",
@@ -5181,6 +5234,11 @@
       "help": "Makes colours more (plus) or less (minus) saturated.",
       "affects": "JPEG/HEIF & Movie"
     },
+    "Pixel Map. Notification": {
+      "help": "Controls whether the camera shows a notification after running Auto Pixel Mapping.",
+      "guide": "Keep On briefly after suspecting hot pixels or dust specks so you confirm the automatic remap actually ran. Turn it Off if startup pop-up messages feel annoying during busy commercial shoots where you already trust the routine.",
+      "affects": "Controls & Dials"
+    },
     "Pixel Shift Multi Shoot.": {
       "help": "Takes 4 or 16 RAW pictures while moving the sensor a tiny step between them, to be combined on a computer into one picture with more detail; for still subjects on a tripod.",
       "guide": "Shoot 4 Shots captures true RGB color at every pixel to erase moire on textiles and studio products. Shoot 16 Shots boosts effective spatial resolution further, though even slight breeze, moving water, or flicker ruins composites.",
@@ -5275,6 +5333,11 @@
       "guide": "Both Linked shines for casual travel and hybrid shooters who fold the screen shut between stops to save power automatically. Select Does Not Link on crowded bags, tripods, or EVF-only setups so screen pivots never interrupt rolling or wake-ups.",
       "affects": "Monitor only"
     },
+    "Power ratio": {
+      "help": "Sets manual flash output power fraction (e.g. 1/1 full down to 1/256).",
+      "guide": "Dial down to 1/16 or lower for subtle fill, fast recycle bursts, and ultra-short flash durations that freeze splashes or motion. Full 1/1 output delivers maximum reach and small apertures but drains batteries quickly and slows firing cadence.",
+      "affects": "Flash"
+    },
     "Pre-AF": {
       "help": "Continuously adjusts focus even before half-pressing the shutter button.",
       "guide": "Slightly speeds up initial lock on fast street moments, but drains battery faster and can hunt noisily when the camera hangs on a strap facing the ground. Turn Off for tripod work, events, or maximizing battery life.",
@@ -5299,6 +5362,16 @@
       "help": "Configures memo/selection tagging behavior for burst or Pre-Capture sequences (Pre-Capture Shutter Rel).",
       "guide": "Assigning a distinct star rating to the exact shutter-release moment lets you jump straight to peak action inside a huge Pre-Capture burst while culling. Leave Off if you prefer applying every star rating manually after checking sharpness.",
       "affects": "RAW & JPEG/HEIF"
+    },
+    "Priority Key Settings (flag 1)": {
+      "help": "Internal remote-control flag (flag 1) set to 1 when PC Remote priority is selected over a remote SDK connection.",
+      "guide": "No camera menu row writes this flag directly; the body sets it during remote sessions and keeps it until a settings file carrying 0 is uploaded. Leave it untouched unless diagnosing remote-tethering diffs.",
+      "affects": "Controls & Dials"
+    },
+    "Priority Key Settings (flag 2)": {
+      "help": "Internal remote-control flag (flag 2) set alongside flag 1 when PC Remote priority is selected over a remote SDK connection.",
+      "guide": "Paired with Priority Key Settings (flag 1) and written only by remote SDK sessions rather than a camera menu. Treat differences here as normal session state when comparing tethered and untethered backups.",
+      "affects": "Controls & Dials"
     },
     "Priority Set in AF-C": {
       "help": "Chooses whether AF-C bursts prioritize sharp focus confirmation (AF) or full frame rate (Release).",
@@ -5519,6 +5592,11 @@
       "help": "Whether the camera also records the movie to its own card while sending it over HDMI.",
       "guide": "Keep this On to capture redundant safety backup copies on internal cards while sending video to an external monitor or recorder. Choose Off (HDMI only) only when trimming camera heat or working around high-spec output limits.",
       "affects": "HDMI & USB"
+    },
+    "Recall Camera Setting": {
+      "help": "Selects the registered camera memory bank (1-3 or M1-M4) to recall.",
+      "guide": "Banks 1–3 sit right on the top mode dial for instant jumps between common jobs like portrait, action, and video, while card-based M1–M4 store deeper situational setups. Switching banks reverts any unsaved tweaks back to each stored snapshot.",
+      "affects": "Presets & Memories"
     },
     "Recall Custom hold 1 > Reg. Custom Shoot Set > Recall Custom hold 1 :: AF Lvl for Crossing: registered": {
       "help": "Controls whether AF Lvl for Crossing is recalled when holding the button assigned to Recall Custom hold 1.",
@@ -5958,6 +6036,11 @@
       "guide": "Pick Large when using Recall Custom hold for moving birds or backlit subjects so slight framing drift does not wildly swing metering. Standard isolates tiny highlights—like a distant spotlighted face—more precisely.",
       "affects": "RAW & JPEG/HEIF"
     },
+    "Recalled memory exposure mode": {
+      "help": "Stores the P/A/S/M exposure mode active inside this recalled memory slot.",
+      "guide": "Pair distinct modes across banks—such as M for fast wildlife, A for portraits, and slow-shutter presets for tripod water—so one dial click swaps exposure, AF, and drive together. Double-check each slot before important events so no old setting lingers.",
+      "affects": "Presets & Memories"
+    },
     "Recog Trgt Select Set: Airplane": {
       "help": "Allows or excludes 'Airplane' when cycling subject recognition targets.",
       "guide": "Exclude Airplane when you rarely shoot aviation so cycling through recognition targets skips straight past unused entries. Keep it ticked for airshows, spotting trips, or tarmac shoots where aircraft nose and cockpit tracking shine.",
@@ -6277,6 +6360,11 @@
       "guide": "Essential at weddings, concerts, and corporate talks so AF stays locked on the bride, speaker, or VIP even in dense crowds. Turn Off for candid street shooting where focusing on an unregistered foreground subject should take priority.",
       "affects": "Autofocus"
     },
+    "Regist. Faces Priority": {
+      "help": "Prioritizes previously registered faces when multiple people appear in the frame.",
+      "affects": "Autofocus",
+      "guide": "Handy for weddings or team sports so AF locks onto the bride, groom, or key player first in a crowd. Turn Off for general portraits when you prefer focusing strictly on whichever face is closest to your AF point."
+    },
     "Registered AF Area status (horizontal)": {
       "help": "Indicates whether an AF area is registered in this memory set (horizontal).",
       "affects": "Autofocus"
@@ -6393,6 +6481,16 @@
       "help": "Selects exposure mode (P/A/S/M) used during S&Q or Time-lapse recording.",
       "guide": "Flip to S&Q Motion for smooth in-camera slow- or fast-motion bursts of a few seconds to minutes. Pick Time-lapse for long intervals spanning minutes to hours, since lower capture cadence spares battery and card capacity dramatically.",
       "affects": "Movie & S&Q"
+    },
+    "SS Range Flash Shooting MAX": {
+      "help": "Sets the fastest shutter speed allowed when shooting with flash.",
+      "guide": "Keeping this at Xsync delivers full flash energy and avoids banding with mixed strobes. On global-shutter bodies with ultra-fast flash sync, raising the cap lets you overpower harsh sunlight and freeze action without HSS power loss.",
+      "affects": "Flash"
+    },
+    "SS Range Flash Shooting MIN": {
+      "help": "Sets the slowest shutter speed allowed when shooting with flash.",
+      "guide": "Setting this at Xsync maximizes flash power and keeps shutter timing predictable with studio strobes or bounce speedlights. Only allow slower minimums when blending ambient warmth into dark venues, and watch for subject motion blur.",
+      "affects": "Flash"
     },
     "STBY/REC Touch Icon": {
       "help": "Shows or hides the on-screen touch button for starting and stopping video recording.",
@@ -6568,6 +6666,10 @@
     "Shoot Mode / Time-lapse": {
       "help": "Selects the exposure/recording mode active within the camera mode dial position.",
       "affects": "Movie & S&Q"
+    },
+    "Shoot Mode Dial Position": {
+      "help": "Stores the shooting mode dial position associated with this camera state or memory.",
+      "affects": "Presets & Memories"
     },
     "Shoot Mode Sel. Screen": {
       "help": "Selects the exposure/recording mode active within the camera mode dial position.",
@@ -7196,6 +7298,11 @@
       "guide": "Choose Only Protected Img. when transferring just locked favorites to a secondary card in a hurry between sessions. Keep All for normal end-of-day duplication so unflagged backup frames and B-roll stay safely preserved.",
       "affects": "Playback"
     },
+    "Target Movie": {
+      "help": "Chooses which movie file formats or clips are queued for FTP transfer.",
+      "guide": "Selecting Only Shot Mark Mov. saves huge bandwidth and upload time on news or sports jobs by pushing only flagged highlights instead of every take. Use All when offloading a full batch of shorter clips straight to a studio server.",
+      "affects": "Network & FTP"
+    },
     "Target Movie (S)": {
       "help": "Configures which media assets (Target Movie (S)) are selected when copying between cards.",
       "guide": "Choose Only Shot Mark Mov. to pull key marked clips quickly after an event without waiting for sprawling B-roll files to copy. Switch to All when making a full archival clone of the entire card.",
@@ -7376,6 +7483,11 @@
       "help": "Remembers the Tracking start area that was selected the last time Focus Area left Tracking.",
       "affects": "Autofocus"
     },
+    "Transfer Status": {
+      "help": "Selects which FTP transfer status items (unsent, failed, sent) are displayed or queued.",
+      "guide": "Switch to Only Non-transfer during fast news or sports deadlines so failed or queued shots jump out immediately without scrolling past hundreds of sent frames. Use All when auditing a card after wrapping to confirm full delivery.",
+      "affects": "Network & FTP"
+    },
     "Tv Auto/Manual Switch": {
       "help": "In Flexible Exposure mode, whether the camera sets the shutter speed (Auto) or you do (Manual).",
       "guide": "Choose Manual when you want a locked 180-degree shutter angle for natural cinematic motion blur while aperture or ISO floats. Switch to Auto for run-and-gun transitions between dim interiors and bright sun where speed matters more than strict shutter control.",
@@ -7407,6 +7519,11 @@
       "help": "Controls whether attaching a USB-to-Ethernet adapter launches wired LAN automatically.",
       "guide": "Keep On for news, sports, or studio workflows that plug straight into Ethernet for instant FTP delivery without navigating menus. Turn Off if you attach USB-C docks solely for power or drives so network launch prompts stay out of your way.",
       "affects": "Network & FTP"
+    },
+    "Unknown (follows NTSC/PAL)": {
+      "help": "Internal camera value that tracks NTSC/PAL Selector (4 under NTSC, 3 under PAL); not a separate menu setting.",
+      "guide": "You do not need to edit this directly: changing NTSC/PAL Selector on the camera updates it automatically. Treat it as read-only reference state when comparing files from NTSC and PAL setups.",
+      "affects": "Movie & S&Q"
     },
     "User Bit Preset: byte 1": {
       "help": "The user bit you set, recorded with movies: its first pair of digits.",
@@ -8096,102 +8213,15 @@
       "guide": "Keep On below ~1/1000 s to minimize micro-blur on high-resolution sensors and shorten shutter lag. Turn Off when shooting fast lenses wide open (f/1.2-f/2) above 1/2000 s, because EFCS can produce truncated half-moon bokeh circles and uneven frame exposure under very bright daylight.",
       "affects": "Exposure"
     },
+    "load toggle flag (flips 0/1 on every settings load)": {
+      "help": "Internal load toggle flag that the camera flips between 0 and 1 each time a settings file is loaded.",
+      "guide": "Purely an internal housekeeping flag written by the body on every Save/Load Settings load. Expect it to differ when comparing two downloads from the same camera even when no user settings changed.",
+      "affects": "Presets & Memories"
+    },
     "with Shutter Button": {
       "help": "Configures shutter release / post-capture standby behaviour linked to the still shutter control.",
       "guide": "Handy during long interviews, speeches, or live shows for dropping instant edit flags onto key moments while filming without lifting a hand to the touchscreen. Select Do not add if light half-presses or stray shutter bumps scatter false markers.",
       "affects": "Controls & Dials"
-    },
-    "Target Movie": {
-      "help": "Chooses which movie file formats or clips are queued for FTP transfer.",
-      "guide": "Selecting Only Shot Mark Mov. saves huge bandwidth and upload time on news or sports jobs by pushing only flagged highlights instead of every take. Use All when offloading a full batch of shorter clips straight to a studio server.",
-      "affects": "Network & FTP"
-    },
-    "Flash control": {
-      "help": "Selects TTL auto flash metering or manual flash power control.",
-      "guide": "ADI flash factors in lens distance to prevent blown highlights on reflective subjects, while Pre-flash TTL works better with diffusers or bounce setups that break distance math. Pick Manual flash for repeatable studio lighting across frames.",
-      "affects": "Flash"
-    },
-    "Power ratio": {
-      "help": "Sets manual flash output power fraction (e.g. 1/1 full down to 1/256).",
-      "guide": "Dial down to 1/16 or lower for subtle fill, fast recycle bursts, and ultra-short flash durations that freeze splashes or motion. Full 1/1 output delivers maximum reach and small apertures but drains batteries quickly and slows firing cadence.",
-      "affects": "Flash"
-    },
-    "SS Range Flash Shooting MIN": {
-      "help": "Sets the slowest shutter speed allowed when shooting with flash.",
-      "guide": "Setting this at Xsync maximizes flash power and keeps shutter timing predictable with studio strobes or bounce speedlights. Only allow slower minimums when blending ambient warmth into dark venues, and watch for subject motion blur.",
-      "affects": "Flash"
-    },
-    "SS Range Flash Shooting MAX": {
-      "help": "Sets the fastest shutter speed allowed when shooting with flash.",
-      "guide": "Keeping this at Xsync delivers full flash energy and avoids banding with mixed strobes. On global-shutter bodies with ultra-fast flash sync, raising the cap lets you overpower harsh sunlight and freeze action without HSS power loss.",
-      "affects": "Flash"
-    },
-    "Transfer Status": {
-      "help": "Selects which FTP transfer status items (unsent, failed, sent) are displayed or queued.",
-      "guide": "Switch to Only Non-transfer during fast news or sports deadlines so failed or queued shots jump out immediately without scrolling past hundreds of sent frames. Use All when auditing a card after wrapping to confirm full delivery.",
-      "affects": "Network & FTP"
-    },
-    "DISP Mode Shoot Monitor": {
-      "help": "Selects the active information overlay mode shown on the rear monitor while shooting.",
-      "affects": "Monitor only"
-    },
-    "DISP Mode Shoot Monitor NO Info Option": {
-      "help": "Configures whether essential status icons stay visible in the monitor's No Info view.",
-      "affects": "Monitor only"
-    },
-    "Pixel Map. Notification": {
-      "help": "Controls whether the camera shows a notification after running Auto Pixel Mapping.",
-      "guide": "Keep On briefly after suspecting hot pixels or dust specks so you confirm the automatic remap actually ran. Turn it Off if startup pop-up messages feel annoying during busy commercial shoots where you already trust the routine.",
-      "affects": "Controls & Dials"
-    },
-    "Shoot Mode Dial Position": {
-      "help": "Stores the shooting mode dial position associated with this camera state or memory.",
-      "affects": "Presets & Memories"
-    },
-    "Interval Rec Number OF Shots": {
-      "help": "Sets the total number of frames captured during an Interval Shoot sequence.",
-      "guide": "Calculate frames from target clip length times playback fps—for example, 300 shots yield a smooth 10-second 30p time-lapse. Add a small buffer in case clouds stall or you trim rough start and end frames during editing.",
-      "affects": "Exposure"
-    },
-    "Recalled memory exposure mode": {
-      "help": "Stores the P/A/S/M exposure mode active inside this recalled memory slot.",
-      "guide": "Pair distinct modes across banks—such as M for fast wildlife, A for portraits, and slow-shutter presets for tripod water—so one dial click swaps exposure, AF, and drive together. Double-check each slot before important events so no old setting lingers.",
-      "affects": "Presets & Memories"
-    },
-    "Recall Camera Setting": {
-      "help": "Selects the registered camera memory bank (1-3 or M1-M4) to recall.",
-      "guide": "Banks 1–3 sit right on the top mode dial for instant jumps between common jobs like portrait, action, and video, while card-based M1–M4 store deeper situational setups. Switching banks reverts any unsaved tweaks back to each stored snapshot.",
-      "affects": "Presets & Memories"
-    },
-    "Drive Mode Cont. Shooting Limited": {
-      "help": "Limits continuous shooting options shown when cycling Drive Mode.",
-      "guide": "Trim extra continuous rates so cycling Drive Mode jumps strictly between the burst speeds you truly need under pressure. Handy for sports and event shooters who want instant alternation between Single, one steady Lo speed, and peak Hi.",
-      "affects": "Exposure"
-    },
-    "Auto Pixel Mapping": {
-      "help": "Periodically detects and remaps stuck hot pixels on the imaging sensor automatically.",
-      "affects": "RAW & JPEG/HEIF",
-      "guide": "Leave On for clean night skies and long exposures. The camera checks pixel health silently when powered off occasionally; disabling only makes sense when strict silent behavior is needed (see Silent Mode > Target Function Settings)."
-    },
-    "Look": {
-      "help": "Selects the base color look inside Cinematic Vlog Set.",
-      "guide": "Quick baked-in palettes save grading time: S Cinetone and Classic favor pleasing skin tones, while Clean, Misty, and Mellow build distinct moods. Use USER1 or USER2 to match custom looks or imported LUT profiles directly across clips.",
-      "affects": "Movie & S&Q"
-    },
-    "Mood": {
-      "help": "Selects the color mood tint inside Cinematic Vlog Set.",
-      "guide": "Sunflower warms sunny golden-hour clips, Ocean cools coastal and urban scenes cleanly, and Forest deepens rich outdoor greens. Pick Normal for neutral realism or maximum color latitude when grading footage later in editing software.",
-      "affects": "Movie & S&Q"
-    },
-    "Regist. Faces Priority": {
-      "help": "Prioritizes previously registered faces when multiple people appear in the frame.",
-      "affects": "Autofocus",
-      "guide": "Handy for weddings or team sports so AF locks onto the bride, groom, or key player first in a crowd. Turn Off for general portraits when you prefer focusing strictly on whichever face is closest to your AF point."
-    },
-    "Del. Regist. AF Area": {
-      "help": "Clears the Focus Area and AF point saved by AF Area Registration.",
-      "guide": "Executed directly on the camera body to remove registered AF Area presets without affecting your active Focus Area.",
-      "affects": "Autofocus"
     }
   },
   "options": {

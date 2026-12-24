@@ -10064,8 +10064,8 @@
    "affects": "Movie & S&Q"
   },
   "global:0x0fe0": {
-   "help": "Second view-only copy of the active Movie ISO chosen by the camera when ISO is set to AUTO.",
-   "guide": "Recomputed automatically by the camera from your Movie ISO settings on load. Use Movie ISO or ISO AUTO Min/Max to control exposure; this record is useful only as a snapshot of what the camera was metering when the file was saved.",
+   "help": "View-only snapshot of the active Movie ISO chosen by the camera when ISO is set to AUTO.",
+   "guide": "The camera recalculates this live from scene brightness and your Movie ISO AUTO limits whenever a settings file loads. Adjust Movie ISO or ISO AUTO Min/Max instead of editing this working value.",
    "affects": "Movie & S&Q"
   },
   "global:0x0fea": {
@@ -11274,7 +11274,7 @@
    "affects": "Controls & Dials"
   },
   "global:0x13d3": {
-   "help": "Internal remote-control flag (flag 2) set alongside 0x13d2 when PC Remote priority is selected over a remote SDK connection.",
+   "help": "Internal remote-control flag (flag 2) set alongside flag 1 when PC Remote priority is selected over a remote SDK connection.",
    "guide": "Paired with Priority Key Settings (flag 1) and written only by remote SDK sessions rather than a camera menu. Treat differences here as normal session state when comparing tethered and untethered backups.",
    "affects": "Controls & Dials"
   },

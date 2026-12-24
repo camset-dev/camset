@@ -7026,27 +7026,56 @@ mod menus_window_tests {
 
         let mut w = Window::new();
         let (txt, said) = w.settle(&mut app);
+        // On ILCE-1M2 fw 4.00 all 5 inner Reg. Flash Shooting Set records are camera-proved:
+        // directly unlocked and editable even while both checkboxes are unticked and Expert mode is OFF.
         assert!(
-            txt.iter().any(|t| t.contains("haven't been camera-proved on this body yet")),
-            "expected inline unproved note in Reg. Flash Shooting Set: {txt:?}"
+            !txt.iter().any(|t| t.contains("haven't been camera-proved on this body yet")),
+            "proved ILCE-1M2 should not show inline unproved note in Reg. Flash Shooting Set: {txt:?}"
         );
-        assert_eq!(buttons(&said, "Unlock unproved edits").len(), 1);
-
-        let _ = w.click(&mut app, &said, Role::Button, "Unlock unproved edits");
-        let _ = w.settle(&mut app);
-        assert!(app.expert_unlock_edits());
-        assert!(!app.expert_hidden_settings() && !app.expert_tech_details() && !app.expert_record_pages());
-
+        assert_eq!(buttons(&said, "Unlock unproved edits").len(), 0);
         for key in ["global:0x10b9", "global:0x10bb", "global:0x109f", "global:0x10bd", "global:0x10bf"] {
             let s = app.schema.settings.iter().find(|x| x.key == key).unwrap().clone();
-            assert!(app.locked_why(&s, 0).is_none(), "{key} should be unlocked after Unlock unproved edits");
+            assert!(app.locked_why(&s, 0).is_none(), "{key} should be unlocked on proved ILCE-1M2");
             let offered = app.offered_values(&s, 0);
-            assert!(offered.len() >= 10, "{key} should offer full option list, got {}", offered.len());
+            assert!(offered.len() >= 32, "{key} should offer full camera-proved option list, got {}", offered.len());
             let cur = app.doc.as_ref().unwrap().value(0, s.slot());
             let next = offered.iter().map(|(v, _)| *v).find(|v| Some(*v) != cur).unwrap();
             assert!(app.apply(vec![Action::Set(0, s.slot(), next)]).is_none(), "{key} edit refused");
             assert_eq!(app.doc.as_ref().unwrap().value(0, s.slot()), Some(next));
         }
+
+        // Unproved-body fallback: clearing proved on global:0x109f surfaces the inline note and 1-click unlock.
+        {
+            let s = app.schema.settings.iter_mut().find(|x| x.key == "global:0x109f").unwrap();
+            s.proved = None;
+            s.unproved_reason = Some(camset_editor::schema::UnprovedReason {
+                kind: "skipped".into(),
+                why: "simulated unproved body".into(),
+            });
+        }
+        app.schema_gen += 1;
+        app.caches.rows_cache.borrow_mut().clear();
+
+        let (txt_u, said_u) = w.settle(&mut app);
+        assert!(
+            txt_u.iter().any(|t| t.contains("haven't been camera-proved on this body yet")),
+            "expected inline unproved note in Reg. Flash Shooting Set: {txt_u:?}"
+        );
+        assert_eq!(buttons(&said_u, "Unlock unproved edits").len(), 1);
+
+        let _ = w.click(&mut app, &said_u, Role::Button, "Unlock unproved edits");
+        let _ = w.settle(&mut app);
+        assert!(app.expert_unlock_edits());
+        assert!(!app.expert_hidden_settings() && !app.expert_tech_details() && !app.expert_record_pages());
+
+        let s = app.schema.settings.iter().find(|x| x.key == "global:0x109f").unwrap().clone();
+        assert!(app.locked_why(&s, 0).is_none(), "global:0x109f should be unlocked after Unlock unproved edits");
+        let offered = app.offered_values(&s, 0);
+        assert!(offered.len() >= 10, "global:0x109f should offer full option list, got {}", offered.len());
+        let cur = app.doc.as_ref().unwrap().value(0, s.slot());
+        let next = offered.iter().map(|(v, _)| *v).find(|v| Some(*v) != cur).unwrap();
+        assert!(app.apply(vec![Action::Set(0, s.slot(), next)]).is_none(), "global:0x109f edit refused");
+        assert_eq!(app.doc.as_ref().unwrap().value(0, s.slot()), Some(next));
         done(&dir, &user);
     }
 }
