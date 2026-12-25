@@ -5,6 +5,28 @@ on GitHub with the editor's packages attached ([RELEASING](docs/RELEASING.md)).
 
 ## Unreleased
 
+## 0.7.0 (2026-12-25)
+
+Brought the Web Editor to full 4-pane desktop parity (Tabs, Groups, Items, and right Detail inspector) alongside
+Desktop Editor and Proof Viewer, added independent Sony-style collapsible Tabs and Groups left rails with pure inline
+push, hover-to-expand, parent-to-child cascade, and automatic proportional Detail sizing across all three surfaces,
+added 2 px active-pane top focus bars and full 4-pane keyboard arrow navigation across all views, upgraded the Proof
+Viewer with side-by-side Selected-in-menu to Confirmed-on-camera storyboards, exact menu-body frame deduplication,
+and a 3-tab inspector, and refactored ADR 28 to enforce full UI parity by default.
+
+### The editor
+
+- Full 4-pane Web Editor parity (Tabs, Groups, Items, and Detail): Upgrades Web Editor Tab views on desktop viewports to the 4-pane Miller-column layout with a numbered Groups column, scannable Setting and Value rows, a full right Detail inspector pane (clickable option lists, range gauges, White Balance color grid, AF viewfinder frame, Touch Pad Area, Bracketing matrix, Orientation table, inline Picture Profile and Creative Look parameter inspector, Camera Help and AI Photographer Guide tabs, Copy and Share toggles, and My Menu controls), and drag-resizable dividers while preserving mobile single-column responsiveness.
+- Independent Sony-style collapsible left rails across Desktop and Web: Adds independent top-right partially-shaded sidebar square toggles for Tabs (Cmd/Ctrl+\, auto-collapsing below 1440 px to an icon rail) and Groups (Cmd/Ctrl+Shift+\, auto-collapsing below 1100 px to a numbered badge strip) with pure inline push (no floating overlays), 200 ms hover-to-expand with 250 ms exit grace, parent-to-child cascade when opening Tabs, persistent open state while browsing inside the left panes, and automatic proportional Detail pane resizing when the divider is not manually dragged.
+- Active-pane focus bars and complete keyboard navigation: Adds a crisp 2 px top accent bar on the active pane and muted inactive selection highlights across Desktop, Web, and Proof Viewer; fixes arrow-key traversal across Tabs, Groups, Items, and Detail; adds full arrow navigation inside Main 4-column tile grids and My Menu; extends left-sidebar navigation all the way through Memories, All edits, Expert record pages, and FTP Settings; and lets ArrowUp from the top sidebar entry focus and switch the Stills, Movie, and S&Q camera menu selector.
+- Show hidden layout preservation, split-grid alignment, and camera-exact Copy order: Keeps Show hidden strictly as an in-place visibility filter without distorting row labels or collapsing special camera panels, aligns split-grid columns cleanly at narrow widths, isolates multi-path also_rows folding and selection state, keeps Connect to the camera compact with dynamic chevron alignment, and orders Playback Edit Copy rows to match the physical camera.
+
+### The mapping kit
+
+- Proof Viewer Action-to-Result storyboard, 3-tab inspector, and frame deduplication: Reorganizes the Proof Viewer right panel into Proof, Guide, and Technical tabs with a side-by-side Selected in menu (before OK) to Confirmed on camera (after OK) storyboard, clickable parent-menu path previews, an opt-in Compare options strip (In menu vs After OK), exact cropped menu-body pixel-hash deduplication with clickable Same screen as chips and packed-archive aliasing, one-time notice dialog deprioritization, dual-slot Image Quality Settings grouping, and a single flat Audit trail drawer.
+- Proof Viewer independent collapsible rails, focus bars, and 4-pane keyboard parity: Adds independent Tabs and Groups sidebar toggles with inline push, hover-to-expand, parent-to-child cascade, 2 px active-pane top focus bars, and full 4-pane arrow navigation across Menu, Groups, Items, Detail, and Stills/Movie/S&Q switchers, fixing the mid-width CSS rule so expanded left panes stay visible and focused below 1440 px.
+- Default-on UI parity ADR and real-Chromium CI coverage: Refactors ADR 28 to state full structural, visual, and interaction parity by default across Desktop Editor, Web Editor, Compare, and Proof Viewer with an explicit intentional-exceptions table, fixes primary vs also_rows placement in proof_viewer.py, and locks in real headless Chromium tests covering 4-pane layout, rail persistence, focus bars, and arrow navigation.
+
 ## 0.6.7 (2026-12-24)
 
 Added a built-in Photographer guide catalog across all 16 camera definitions (defaulting to Detailed mode, with full
