@@ -2,7 +2,7 @@
   "$schema": "../../schemas/camera.schema.json",
   "_comment": "Camera-specific facts for ILCE-6700 firmware 2.00 (draft definition).",
   "model": "ILCE-6700",
-  "display_name": "\u03b16700",
+  "display_name": "α6700",
   "section_counts": [
     1179,
     878,
@@ -181,14 +181,16 @@
           "kind": "keys",
           "keys": [
             "global:0x0204"
-          ]
+          ],
+          "col_span": 2
         },
         {
           "caption": "Shutter Speed",
           "kind": "fraction",
           "numerator_key": "set:0x017e@290",
           "denominator_key": "set:0x017e@292",
-          "live_text": "on the camera"
+          "live_text": "on the camera",
+          "col_span": 2
         },
         {
           "caption": "Aperture",
@@ -197,28 +199,32 @@
           "memory_keys": [
             "set:0x017e@288"
           ],
-          "live_text": "on the camera"
+          "live_text": "on the camera",
+          "col_span": 2
         },
         {
           "caption": "ISO",
           "kind": "keys",
           "keys": [
             "global:0x0dee"
-          ]
+          ],
+          "col_span": 2
         },
         {
           "caption": "White Balance",
           "kind": "keys",
           "keys": [
             "global:0x0e0a"
-          ]
+          ],
+          "col_span": 2
         },
         {
           "caption": "Picture Profile",
           "kind": "keys",
           "keys": [
             "global:0x0e0e"
-          ]
+          ],
+          "col_span": 2
         },
         {
           "caption": "File Format",
@@ -286,7 +292,8 @@
           "kind": "fraction",
           "numerator_key": "set:0x017e@290",
           "denominator_key": "set:0x017e@292",
-          "live_text": "on the camera"
+          "live_text": "on the camera",
+          "col_span": 2
         },
         {
           "caption": "Aperture",
@@ -295,28 +302,32 @@
           "memory_keys": [
             "set:0x017e@288"
           ],
-          "live_text": "on the camera"
+          "live_text": "on the camera",
+          "col_span": 2
         },
         {
           "caption": "ISO",
           "kind": "keys",
           "keys": [
             "global:0x0dee"
-          ]
+          ],
+          "col_span": 2
         },
         {
           "caption": "White Balance",
           "kind": "keys",
           "keys": [
             "global:0x0e0a"
-          ]
+          ],
+          "col_span": 2
         },
         {
           "caption": "Picture Profile",
           "kind": "keys",
           "keys": [
             "global:0x0e0e"
-          ]
+          ],
+          "col_span": 2
         },
         {
           "caption": "File Format",
@@ -500,7 +511,7 @@
       "ok_values": [
         0
       ],
-      "message": "\u26a0 This file turns Wi-Fi Connect off. After the restart the camera will be off the network, and the read-back will fail until you switch Wi-Fi Connect on at the camera."
+      "message": "⚠ This file turns Wi-Fi Connect off. After the restart the camera will be off the network, and the read-back will fail until you switch Wi-Fi Connect on at the camera."
     },
     {
       "record": 1006,
@@ -509,7 +520,7 @@
       "ok_values": [
         0
       ],
-      "message": "\u26a0 This file turns Remote Shooting off. After the restart the camera will not accept network remote control, and the read-back will fail until you switch Remote Shooting on at the camera."
+      "message": "⚠ This file turns Remote Shooting off. After the restart the camera will not accept network remote control, and the read-back will fail until you switch Remote Shooting on at the camera."
     },
     {
       "record": 1164,
@@ -519,7 +530,7 @@
         0,
         5
       ],
-      "message": "\u26a0 This file sets USB Connection Mode away from Sel. When Connect or PC Remote. After the restart USB control will fail until you change USB Connection Mode on the camera."
+      "message": "⚠ This file sets USB Connection Mode away from Sel. When Connect or PC Remote. After the restart USB control will fail until you change USB Connection Mode on the camera."
     }
   ],
   "link_timing": {
@@ -572,7 +583,7 @@
     {
       "prefix": "Picture Profile PP",
       "kind": "table",
-      "title": "Picture Profiles (PP1\u2013PP11)",
+      "title": "Picture Profiles (PP1–PP11)",
       "column_label": "group_suffix",
       "note": "Each column is one profile."
     },

@@ -534,7 +534,7 @@ impl App {
                     ("Look", &[], &["Creative Look"]),
                     ("DRO", &[], &["D-Range Optimizer"]),
                     ("Profile", &[], &["Picture Profile"]),
-                    ("Format", &["Slot 1", "File Format"], &["File Format (one slot)", "File Format (Stills)", "File Format"]),
+                    ("Format", &["Image Quality Settings", "Slot 1", "File Format"], &["File Format (one slot)", "File Format (Stills)", "File Format"]),
                     ("Aspect", &["Aspect Ratio"], &["Aspect Ratio"]),
                 ]
             };

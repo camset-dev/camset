@@ -46,7 +46,7 @@
     "properties": {
      "name": {
       "type": "string",
-      "description": "The page's name (Stills, Movie, S&Q)."
+      "description": "The page's name (Stills, Movie, S&Q, Time-lapse)."
      },
      "tiles": {
       "type": "array",
@@ -57,6 +57,17 @@
         "caption": {
          "type": "string",
          "description": "The tile's label."
+        },
+        "col_span": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 4,
+         "description": "How many columns of the 4-column Main grid the tile spans (1 to 4). Default 1."
+        },
+        "page": {
+         "type": "string",
+         "minLength": 1,
+         "description": "Optional sub-page heading the camera groups the tile under (e.g. \"Main1\", \"Main2\")."
         },
         "kind": {
          "enum": [

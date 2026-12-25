@@ -2,7 +2,7 @@
   "$schema": "../../schemas/camera.schema.json",
   "_comment": "Camera-specific facts for ILCE-9M3 firmware 4.00 (draft definition).",
   "model": "ILCE-9M3",
-  "display_name": "\u03b19 III",
+  "display_name": "α9 III",
   "section_counts": [
     1373,
     1041,
@@ -204,14 +204,16 @@
           "kind": "keys",
           "keys": [
             "global:0x0208"
-          ]
+          ],
+          "col_span": 2
         },
         {
           "caption": "Shutter Speed",
           "kind": "fraction",
           "numerator_key": "set:0x0182@290",
           "denominator_key": "set:0x0182@292",
-          "live_text": "on the camera"
+          "live_text": "on the camera",
+          "col_span": 2
         },
         {
           "caption": "Aperture",
@@ -220,28 +222,32 @@
           "memory_keys": [
             "set:0x0182@288"
           ],
-          "live_text": "on the camera"
+          "live_text": "on the camera",
+          "col_span": 2
         },
         {
           "caption": "ISO",
           "kind": "keys",
           "keys": [
             "global:0x0df6"
-          ]
+          ],
+          "col_span": 2
         },
         {
           "caption": "White Balance",
           "kind": "keys",
           "keys": [
             "global:0x0e12"
-          ]
+          ],
+          "col_span": 2
         },
         {
           "caption": "Picture Profile",
           "kind": "keys",
           "keys": [
             "global:0x0e16"
-          ]
+          ],
+          "col_span": 2
         },
         {
           "caption": "File Format",
@@ -309,7 +315,8 @@
           "kind": "fraction",
           "numerator_key": "set:0x0182@290",
           "denominator_key": "set:0x0182@292",
-          "live_text": "on the camera"
+          "live_text": "on the camera",
+          "col_span": 2
         },
         {
           "caption": "Aperture",
@@ -318,28 +325,32 @@
           "memory_keys": [
             "set:0x0182@288"
           ],
-          "live_text": "on the camera"
+          "live_text": "on the camera",
+          "col_span": 2
         },
         {
           "caption": "ISO",
           "kind": "keys",
           "keys": [
             "global:0x0df6"
-          ]
+          ],
+          "col_span": 2
         },
         {
           "caption": "White Balance",
           "kind": "keys",
           "keys": [
             "global:0x0e12"
-          ]
+          ],
+          "col_span": 2
         },
         {
           "caption": "Picture Profile",
           "kind": "keys",
           "keys": [
             "global:0x0e16"
-          ]
+          ],
+          "col_span": 2
         },
         {
           "caption": "File Format",
@@ -504,7 +515,7 @@
         0
       ],
       "group": "lan",
-      "message": "\u26a0 This file turns both Wired LAN Connect and Wi-Fi Connect off. After the restart the camera will be off the network, and the read-back will fail until you switch one of them on at the camera."
+      "message": "⚠ This file turns both Wired LAN Connect and Wi-Fi Connect off. After the restart the camera will be off the network, and the read-back will fail until you switch one of them on at the camera."
     },
     {
       "record": 4656,
@@ -513,7 +524,7 @@
       "ok_values": [
         0
       ],
-      "message": "\u26a0 This file turns both Wired LAN Connect and Wi-Fi Connect off. After the restart the camera will be off the network, and the read-back will fail until you switch one of them on at the camera.",
+      "message": "⚠ This file turns both Wired LAN Connect and Wi-Fi Connect off. After the restart the camera will be off the network, and the read-back will fail until you switch one of them on at the camera.",
       "group": "lan"
     },
     {
@@ -523,7 +534,7 @@
       "ok_values": [
         0
       ],
-      "message": "\u26a0 This file turns Remote Shooting off. After the restart the camera will not accept network remote control, and the read-back will fail until you switch Remote Shooting on at the camera."
+      "message": "⚠ This file turns Remote Shooting off. After the restart the camera will not accept network remote control, and the read-back will fail until you switch Remote Shooting on at the camera."
     },
     {
       "record": 1168,
@@ -533,7 +544,7 @@
         0,
         5
       ],
-      "message": "\u26a0 This file sets USB Connection Mode away from Sel. When Connect or PC Remote. After the restart USB control will fail until you change USB Connection Mode on the camera."
+      "message": "⚠ This file sets USB Connection Mode away from Sel. When Connect or PC Remote. After the restart USB control will fail until you change USB Connection Mode on the camera."
     }
   ],
   "link_timing": {
@@ -586,7 +597,7 @@
     {
       "prefix": "Picture Profile PP",
       "kind": "table",
-      "title": "Picture Profiles (PP1\u2013PP11)",
+      "title": "Picture Profiles (PP1–PP11)",
       "column_label": "group_suffix",
       "note": "Each column is one profile."
     },

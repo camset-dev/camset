@@ -413,10 +413,16 @@ mod menus_window_tests {
         let mut w = Window::new();
         for m in app.menus().to_vec() {
             app.set_menu(&m.name);
+            let tied = app.menu_tile_sets(&m.name);
             let at = sets.iter().position(|s| Some(&s.name) == m.main_tiles.as_ref()).unwrap();
-            assert_eq!(app.main_tile_set(), (at, false));
+            assert_eq!(app.main_tile_set(), (at, tied.len() > 1));
             let (_, said) = w.settle(&mut app);
             assert!(buttons(&said, &sets[0].name).is_empty(), "{}: no buttons of the Main page's own: {said:?}", m.name);
+            if tied.len() > 1 {
+                for &idx in &tied {
+                    assert!(!buttons(&said, &sets[idx].name).is_empty(), "{}: tied tile set {} has a button", m.name, sets[idx].name);
+                }
+            }
             // a tile only this set has
             let only = sets[at].tiles.iter().map(|t| t.caption.clone()).find(|c| sets.iter().enumerate().all(|(i, s)| i == at || s.tiles.iter().all(|t| t.caption != *c)));
             if let Some(c) = only {
@@ -7449,6 +7455,55 @@ mod menus_window_tests {
         assert!(!app.tabs_rail_collapsed(&w.ctx) && !app.groups_rail_collapsed(&w.ctx), "opening Tabs cascades Groups open");
         app.prefs.reset_display_and_layout();
         assert_eq!((app.prefs.tabs_rail_pinned, app.prefs.groups_rail_pinned), (None, None));
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn main_tiles_col_span_pages_and_2d_arrow_navigation() {
+        use crate::pages::main_page::{layout_main_tiles, step_main_tile, MainNavDir};
+        let (mut app, dir, user) = sample_app("main_col_span_2d", None);
+        let sets = app.schema.camera.main_tiles.clone().unwrap().0;
+
+        // 1. Stills layout: Row 0 (4x1), Row 1 (2+2: Format | Image Quality Settings), Row 2 (4x1), Row 3 (4x1), Row 4 (1)
+        let stills = &sets[0].tiles;
+        let sl = layout_main_tiles(stills);
+        assert_eq!(sl.pages.len(), 1);
+        assert_eq!(sl.pages[0].name, None);
+        assert_eq!(sl.pages[0].rows, vec![vec![0, 1, 2, 3], vec![4, 5], vec![6, 7, 8, 9], vec![10, 11, 12, 13], vec![14]]);
+        // Down from ISO (col 3) lands on Image Quality Settings (col 2..4); Up from Format (col 0..2) lands on Shutter Speed (col 0..1)
+        assert_eq!(step_main_tile(stills, Some(3), MainNavDir::Down), Some(5));
+        assert_eq!(step_main_tile(stills, Some(4), MainNavDir::Down), Some(6));
+        assert_eq!(step_main_tile(stills, Some(5), MainNavDir::Down), Some(8));
+        assert_eq!(step_main_tile(stills, Some(5), MainNavDir::Left), Some(4));
+        assert_eq!(step_main_tile(stills, Some(4), MainNavDir::Left), None);
+
+        // 2. Movie layout: Main1 (5 rows) + Main2 (3 rows), and Down from Main1 Row 4 Audio Rec Level (col 2..4) crosses into Main2 Row 0 Format (col 2..4)
+        let movie = &sets[1].tiles;
+        let ml = layout_main_tiles(movie);
+        assert_eq!(ml.pages.len(), 2);
+        assert_eq!(ml.pages[0].name.as_deref(), Some("Main1"));
+        assert_eq!(ml.pages[1].name.as_deref(), Some("Main2"));
+        assert_eq!(ml.pages[0].rows.len(), 5);
+        assert_eq!(ml.pages[1].rows.len(), 3);
+        assert_eq!(step_main_tile(movie, Some(12), MainNavDir::Down), Some(15));
+        assert_eq!(step_main_tile(movie, Some(15), MainNavDir::Up), Some(12));
+        // Down from Main2 Row 0 Format (col 2..4) lands on File Settings (col 1..3, overlap 1) or Shoot Mode (col 3..4, overlap 1); midpoint of [2..4] is 3, closest is File Settings [1..3] (mid 2) vs Shoot Mode [3..4] (mid 3.5 -> dist 1 < dist 2)
+        assert_eq!(step_main_tile(movie, Some(15), MainNavDir::Down), Some(18));
+
+        // 3. Desktop Main view renders both Main1 and Main2 headings in Movie and S&Q/Time-lapse buttons in S&Q menu
+        app.view = View::Main;
+        app.set_menu("Movie");
+        let mut w = Window::new();
+        let (_, said) = w.settle(&mut app);
+        assert!(said.iter().any(|(_, _, l, _)| l == "Main1"), "Movie Main shows Main1 heading");
+        assert!(said.iter().any(|(_, _, l, _)| l == "Main2"), "Movie Main shows Main2 heading");
+
+        app.set_menu("S&Q");
+        let (at, choices) = app.main_tile_choices();
+        assert_eq!(choices, vec![2, 3]);
+        assert_eq!(at, 2);
+        let (_, said) = w.settle(&mut app);
+        assert!(!buttons(&said, "S&Q").is_empty() && !buttons(&said, "Time-lapse").is_empty());
         done(&dir, &user);
     }
 }

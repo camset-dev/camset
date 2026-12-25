@@ -13,13 +13,28 @@ impl App {
     /// tiles (`menu_tile_set`), those, and no buttons of the Main page's own for the others (`sets` empty).
     pub(super) fn web_main(&self, target: usize, set: usize, menu: Option<&str>) -> Value {
         let pages = self.schema.camera.main_tiles.as_ref().map_or(&[][..], |m| m.0.as_slice());
-        let tied = menu.and_then(|m| self.menu_tile_set(m));
-        let set = tied.unwrap_or(if set < pages.len() { set } else { 0 });
-        let names: Vec<&str> = if tied.is_some() { Vec::new() } else { pages.iter().map(|p| p.name.as_str()).collect() };
-        let Some(doc) = &self.doc else { return json!({ "sets": names, "set": set, "tiles": [], "rows": [] }) };
+        let tied = menu.map(|m| self.menu_tile_sets(m)).unwrap_or_default();
+        let (active_idx, names, set_ids): (usize, Vec<&str>, Vec<usize>) = if tied.len() == 1 {
+            (tied[0], Vec::new(), Vec::new())
+        } else if tied.len() > 1 {
+            let active = if tied.contains(&set) {
+                set
+            } else {
+                self.set_mode(target)
+                    .and_then(|mode| tied.iter().copied().find(|&i| pages.get(i).is_some_and(|p| p.name == mode)))
+                    .unwrap_or(tied[0])
+            };
+            let names = tied.iter().filter_map(|&i| pages.get(i).map(|p| p.name.as_str())).collect();
+            (active, names, tied)
+        } else {
+            let clamped = if set < pages.len() { set } else { 0 };
+            let names = pages.iter().map(|p| p.name.as_str()).collect();
+            (clamped, names, (0..pages.len()).collect())
+        };
+        let Some(doc) = &self.doc else { return json!({ "sets": names, "set_ids": set_ids, "set": active_idx, "tiles": [], "rows": [] }) };
         let editable = self.editable();
         let (mut tiles, mut rows) = (Vec::new(), Vec::new());
-        for tile in pages.get(set).map_or(&[][..], |p| p.tiles.as_slice()) {
+        for tile in pages.get(active_idx).map_or(&[][..], |p| p.tiles.as_slice()) {
             let caption = tile.caption.as_str();
             let settings: Vec<&Setting> = tile.keys_for(target).into_iter().filter_map(|k| self.schema.settings.iter().find(|s| s.key == k)).collect();
             let changed = settings.iter().any(|s| Self::setting_changed_in(doc, target, s));
@@ -28,7 +43,15 @@ impl App {
                 l.sort_by_key(|o| o.key != s.key);
                 l
             });
-            let mut t = json!({ "caption": caption, "text": self.web_tile_text(doc, target, tile, &settings), "changed": changed });
+            let mut t = json!({
+                "caption": caption,
+                "text": self.web_tile_text(doc, target, tile, &settings),
+                "changed": changed,
+                "col_span": tile.span(),
+            });
+            if let Some(page) = tile.page.as_deref().filter(|p| !p.is_empty()) {
+                t["page"] = json!(page);
+            }
             // a number with no name yet says why on hover, and a value the camera keeps in more than one record what
             // changing it changes (`copy_note`), as the window's tile does
             let why: Vec<String> = settings.iter().filter_map(|s| self.unnamed_why(s, doc.value(target, s.slot())))
@@ -86,7 +109,7 @@ impl App {
                 rows.push(row);
             }
         }
-        json!({ "sets": names, "set": set, "tiles": tiles, "rows": rows, "editable": editable })
+        json!({ "sets": names, "set_ids": set_ids, "set": active_idx, "tiles": tiles, "rows": rows, "editable": editable })
     }
 
     /// A tile's value as the window's Main page shows it (`tile_text`), for the set `target`.

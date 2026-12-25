@@ -7640,6 +7640,95 @@ console.log(JSON.stringify({ initialSubRows, extraCount, apChecks, collapsedSubR
     assert "⏵" in got["collapsedLabel"]
 
 
+@needs_node
+def test_web_main_col_span_pages_patch_and_2d_arrow_navigation(tmp_path):
+    """Web Main page groups tiles by page (Main1/Main2), applies col_span classes, patches across pages, and navigates
+    2D rows honoring col_span and page breaks."""
+    got = run(tmp_path, r"""
+window.innerWidth = 1440;
+view.mode = "edit";
+view.page = "main";
+const mkTile = (caption, text, span = 1, page = undefined) => ({
+  caption, text, changed: false, col_span: span, ...(page ? { page } : {}),
+});
+const movieMain = {
+  sets: ["S&Q", "Time-lapse"],
+  set: 0,
+  editable: true,
+  tiles: [
+    mkTile("Rec Frame Rate", "60p", 2, "Main1"),
+    mkTile("Shutter Speed", "on the camera", 2, "Main1"),
+    mkTile("File Format", "XAVC S 4K", 1, "Main1"),
+    mkTile("Record Setting", "150M", 1, "Main1"),
+    mkTile("Audio Rec Level", "26", 2, "Main1"),
+    mkTile("Log Shooting Setting", "Off", 1, "Main2"),
+    mkTile("APS-C S35 Shooting", "Off", 1, "Main2"),
+    mkTile("Format", "on the camera", 2, "Main2"),
+  ],
+  rows: [],
+};
+$("content").replaceChildren(...drawMain(movieMain));
+const heads = [...$("content").querySelectorAll(".tiles-page-head")].map((h) => h.textContent);
+const grids = $("content").querySelectorAll(".tiles").length;
+const spans = [...$("content").querySelectorAll(".tiles > .tile")].map((t) => [
+  t.dataset.caption,
+  t.dataset.span,
+  t.dataset.page,
+  t.classList.contains("span-2"),
+]);
+const switcher = [...$("content").querySelectorAll(".head button.sel")].map((b) => b.textContent);
+
+// patchMain updates tile text across multi-page .tiles containers, and rejects layout changes
+const updated = JSON.parse(JSON.stringify(movieMain));
+updated.tiles[7].text = "card ready";
+const patchedSameLayout = patchMain(movieMain, updated);
+const patchedText = $("content").querySelectorAll(".tiles > .tile")[7].querySelector(".val").textContent;
+const spanChanged = JSON.parse(JSON.stringify(updated));
+spanChanged.tiles[7].col_span = 1;
+const patchedDiffSpan = patchMain(updated, spanChanged);
+
+// 2D keyboard navigation across col_span and Main1 -> Main2 boundary
+$("app").hidden = false;
+$("app").classList.remove("nofile");
+if (!$("central").contains($("content"))) $("central").append($("content"));
+setWebPaneFocus("central");
+focusTile("Audio Rec Level");
+const central = $("central");
+const sendKey = (key) => {
+  const cur = $("content").querySelector(".tile.focus");
+  const ev = { key, target: cur, preventDefault() {} };
+  webPaneArrowKey(ev);
+  return $("content").querySelector(".tile.focus")?.dataset.caption || null;
+};
+const downToMain2 = sendKey("ArrowDown"); // Audio Rec Level [2..4] -> Format [2..4] on Main2
+const upToMain1 = sendKey("ArrowUp");     // Format [2..4] -> Audio Rec Level [2..4] on Main1
+const leftToRec = sendKey("ArrowLeft");   // Audio Rec Level -> Record Setting
+const leftToFmt = sendKey("ArrowLeft");   // Record Setting -> File Format (col 0)
+const upToRate = sendKey("ArrowUp");      // File Format [0..1] -> Rec Frame Rate [0..2]
+
+console.log(JSON.stringify({
+  heads, grids, spans, switcher,
+  patchedSameLayout, patchedText, patchedDiffSpan,
+  downToMain2, upToMain1, leftToRec, leftToFmt, upToRate,
+}));
+""")
+    assert got["heads"] == ["Main1", "Main2"]
+    assert got["grids"] == 2
+    assert got["switcher"] == ["S&Q", "Time-lapse"]
+    assert got["spans"][0] == ["Rec Frame Rate", "2", "Main1", True]
+    assert got["spans"][2] == ["File Format", "1", "Main1", False]
+    assert got["spans"][7] == ["Format", "2", "Main2", True]
+    assert got["patchedSameLayout"] is True
+    assert got["patchedText"] == "card ready"
+    assert got["patchedDiffSpan"] is False
+    assert got["downToMain2"] == "Format"
+    assert got["upToMain1"] == "Audio Rec Level"
+    assert got["leftToRec"] == "Record Setting"
+    assert got["leftToFmt"] == "File Format"
+    assert got["upToRate"] == "Rec Frame Rate"
+
+
+
 
 
 

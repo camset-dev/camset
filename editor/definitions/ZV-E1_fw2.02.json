@@ -3057,24 +3057,26 @@
    {
     "name": "Movie",
     "tiles": [
-     {"caption": "Rec Frame Rate", "kind": "keys", "keys": ["global:0x0204"]},
+     {"caption": "Rec Frame Rate", "kind": "keys", "keys": ["global:0x0204"], "col_span": 2},
      {
       "caption": "Shutter Speed",
       "kind": "fraction",
       "numerator_key": "set:0x017e@290",
       "denominator_key": "set:0x017e@292",
-      "live_text": "on the camera"
+      "live_text": "on the camera",
+      "col_span": 2
      },
      {
       "caption": "Aperture",
       "kind": "live_or_memory",
       "keys": [],
       "memory_keys": ["set:0x017e@288"],
-      "live_text": "on the camera"
+      "live_text": "on the camera",
+      "col_span": 2
      },
-     {"caption": "ISO", "kind": "keys", "keys": ["global:0x0dee"]},
-     {"caption": "White Balance", "kind": "keys", "keys": ["global:0x0e0a"]},
-     {"caption": "Picture Profile", "kind": "keys", "keys": ["global:0x0e0e"]},
+     {"caption": "ISO", "kind": "keys", "keys": ["global:0x0dee"], "col_span": 2},
+     {"caption": "White Balance", "kind": "keys", "keys": ["global:0x0e0a"], "col_span": 2},
+     {"caption": "Picture Profile", "kind": "keys", "keys": ["global:0x0e0e"], "col_span": 2},
      {"caption": "File Format", "kind": "keys", "keys": ["global:0x01fe"]},
      {"caption": "Record Setting", "kind": "keys", "keys": ["global:0x0216"]},
      {"caption": "Gamma Disp. Assist", "kind": "keys", "keys": ["global:0x0480"]},
@@ -3093,18 +3095,20 @@
       "kind": "fraction",
       "numerator_key": "set:0x017e@290",
       "denominator_key": "set:0x017e@292",
-      "live_text": "on the camera"
+      "live_text": "on the camera",
+      "col_span": 2
      },
      {
       "caption": "Aperture",
       "kind": "live_or_memory",
       "keys": [],
       "memory_keys": ["set:0x017e@288"],
-      "live_text": "on the camera"
+      "live_text": "on the camera",
+      "col_span": 2
      },
-     {"caption": "ISO", "kind": "keys", "keys": ["global:0x0dee"]},
-     {"caption": "White Balance", "kind": "keys", "keys": ["global:0x0e0a"]},
-     {"caption": "Picture Profile", "kind": "keys", "keys": ["global:0x0e0e"]},
+     {"caption": "ISO", "kind": "keys", "keys": ["global:0x0dee"], "col_span": 2},
+     {"caption": "White Balance", "kind": "keys", "keys": ["global:0x0e0a"], "col_span": 2},
+     {"caption": "Picture Profile", "kind": "keys", "keys": ["global:0x0e0e"], "col_span": 2},
      {"caption": "File Format", "kind": "keys", "keys": ["global:0x01fe"]},
      {"caption": "Record Setting (S&Q)", "kind": "keys", "keys": ["global:0x0252"]},
      {"caption": "Gamma Disp. Assist", "kind": "keys", "keys": ["global:0x0480"]},

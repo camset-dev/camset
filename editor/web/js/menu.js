@@ -8,10 +8,24 @@ function drawMain(j) {
   if (j.sets.length) view.set = j.set;
   // its pages' buttons say which is shown (`aria-pressed`); none in a camera's menu that names its tiles (`sets` empty)
   const head = el("div", { class: "head" }, el("h1", {}, "Main"),
-    ...j.sets.map((n, i) => el("button", { class: "sel" + (i === j.set ? " on" : ""), "aria-pressed": String(i === j.set), onclick: () => { view.set = i; maybeDraw(); } }, n)));
+    ...j.sets.map((n, i) => {
+      const id = Array.isArray(j.set_ids) && j.set_ids.length === j.sets.length ? j.set_ids[i] : i;
+      return el("button", { class: "sel" + (id === j.set ? " on" : ""), "aria-pressed": String(id === j.set), onclick: () => { view.set = id; maybeDraw(); } }, n);
+    }));
   if (!j.tiles.length) return [head, el("p", {}, "The editor has no Main page tiles for this camera. The settings are in the tabs on the left.")];
+  const pages = [];
+  for (const t of j.tiles) {
+    const pName = t.page || "";
+    if (!pages.length || pages[pages.length - 1].name !== pName) pages.push({ name: pName, tiles: [] });
+    pages[pages.length - 1].tiles.push(t);
+  }
+  const tileSections = [];
+  pages.forEach((p, idx) => {
+    if (p.name) tileSections.push(el("div", { class: "tiles-page-head" + (idx === 0 ? " first" : "") }, p.name));
+    tileSections.push(el("div", { class: "tiles", "data-page": p.name || null }, ...p.tiles.map(drawTile)));
+  });
   return [head,
-    el("div", { class: "tiles" }, ...j.tiles.map(drawTile)),
+    ...tileSections,
     el("hr", { style: { "margin-top": "10px" } }),
     el("div", { class: "strong sub" }, "All Main settings"),
     el("div", { class: "grid" }, ...j.rows.map(drawRow))];
@@ -39,8 +53,9 @@ function drawTile(t) {
   // the window draws as the current value (its hover says why)
   const options = !e ? null : e.kind === "choice" ? e.options.map(([v, label, seen]) => [v, seen === false && v !== e.value ? `${label} (not checked)` : label]) : rangeOptions(e);
   const canRangeInput = !!(e && e.kind === "range" && !options && e.editable);
-  const tile = el("div", { class: "tile" + (t.changed ? " changed" : "") + (options || canRangeInput ? " can" : "") + (view.focus === t.caption ? " focus" : ""),
-    "data-caption": t.caption, "data-key": options || canRangeInput ? e.key : null, title: t.why ? `${t.text}\n\n${t.why}` : t.text, onclick: () => focusTile(t.caption) },
+  const span = Math.max(1, Math.min(4, Number(t.col_span) || 1));
+  const tile = el("div", { class: "tile" + (span > 1 ? ` span-${span}` : "") + (t.changed ? " changed" : "") + (options || canRangeInput ? " can" : "") + (view.focus === t.caption ? " focus" : ""),
+    "data-caption": t.caption, "data-span": String(span), "data-page": t.page || "", "data-key": options || canRangeInput ? e.key : null, title: t.why ? `${t.text}\n\n${t.why}` : t.text, onclick: () => focusTile(t.caption) },
   el("div", { class: "cap" }, t.caption, t.changed ? el("span", { class: "edited" }, "  · edited") : null),
   el("div", { class: "val" }, t.text));
   if (options) {

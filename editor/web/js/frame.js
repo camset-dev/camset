@@ -1246,12 +1246,12 @@ function webPaneArrowKey(e) {
     return false;
   }
 
-  // Main page: 4-column tile grid (2 columns on <= 760px)
+  // Main page: 4-column tile grid (3 columns on <= 899px, 2 columns on <= 699px) with col_span and Main1/Main2 sub-pages
   if (view.page === "main") {
     const tiles = central ? [...central.querySelectorAll(".tiles .tile")] : [];
     const onTile = !!(target && target.closest && target.closest(".tiles .tile"));
     if (tiles.length && (onTile || !inCentral || target === central)) {
-      const cols = window.innerWidth <= 760 ? 2 : 4;
+      const cols = window.innerWidth <= 699 ? 2 : window.innerWidth <= 899 ? 3 : 4;
       let idx = tiles.findIndex((t) => t.classList.contains("focus"));
       if (idx < 0) idx = 0;
       if (e.key === "Enter" || e.key === " ") {
@@ -1263,15 +1263,47 @@ function webPaneArrowKey(e) {
       }
       if (!isArrow) return false;
       e.preventDefault();
+      // Compute 2D layout slots honoring col_span and page breaks (matches Desktop layout_main_tiles)
+      const slots = [];
+      let vRow = 0, col = 0, curPage = null;
+      for (let i = 0; i < tiles.length; i++) {
+        const p = tiles[i].dataset.page || "";
+        const span = Math.max(1, Math.min(cols, Number(tiles[i].dataset.span) || 1));
+        if (curPage !== null && p !== curPage) {
+          if (col > 0) vRow += 1;
+          col = 0;
+        }
+        curPage = p;
+        if (col > 0 && col + span > cols) {
+          vRow += 1;
+          col = 0;
+        }
+        slots.push({ i, row: vRow, c0: col, c1: col + span });
+        col += span;
+        if (col >= cols) { vRow += 1; col = 0; }
+      }
+      const cur = slots[idx];
       if (e.key === "ArrowLeft") {
-        if (idx % cols === 0) { webFocusSideCurrent(true); return true; }
+        if (cur.c0 === 0) { webFocusSideCurrent(true); return true; }
         idx -= 1;
       } else if (e.key === "ArrowRight") {
         idx = Math.min(tiles.length - 1, idx + 1);
-      } else if (e.key === "ArrowDown") {
-        idx = Math.min(tiles.length - 1, idx + cols);
-      } else if (e.key === "ArrowUp") {
-        idx = Math.max(0, idx - cols);
+      } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        const maxRow = slots[slots.length - 1].row;
+        const targetRow = e.key === "ArrowDown" ? cur.row + 1 : cur.row - 1;
+        if (targetRow >= 0 && targetRow <= maxRow) {
+          const curMid2 = cur.c0 + cur.c1;
+          let best = null;
+          for (const s of slots) {
+            if (s.row !== targetRow) continue;
+            const ov = Math.max(0, Math.min(s.c1, cur.c1) - Math.max(s.c0, cur.c0));
+            const dist = Math.abs((s.c0 + s.c1) - curMid2);
+            if (!best || ov > best.ov || (ov === best.ov && (dist < best.dist || (dist === best.dist && s.c0 < best.s.c0)))) {
+              best = { s, ov, dist };
+            }
+          }
+          if (best) idx = best.s.i;
+        }
       }
       const next = tiles[idx];
       if (next) {
@@ -2289,7 +2321,7 @@ function swapNode(node, fresh) {
 /** Main again with the same tiles and rows: the ones that changed drawn in place. Its rows are the grid's own (a row's
  *  details hold grids of sub-choices too, which are not Main's rows). */
 function patchMain(a, b) {
-  const plan = (j) => JSON.stringify([j.set, j.sets, j.tiles.map((t) => [t.caption, t.edit ? t.edit.key : null]), j.rows.map((r) => [r.key, r.caption])]);
+  const plan = (j) => JSON.stringify([j.set, j.sets, j.set_ids || null, j.tiles.map((t) => [t.caption, t.col_span || 1, t.page || "", t.edit ? t.edit.key : null]), j.rows.map((r) => [r.key, r.caption])]);
   if (plan(a) !== plan(b)) return false;
   const grid = [...$("content").children].find((c) => c.classList.contains("grid"));
   const tiles = $("content").querySelectorAll(".tiles > .tile"), rows = grid ? [...grid.children] : [];

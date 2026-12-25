@@ -2327,7 +2327,7 @@ impl App {
         let Some(sets) = self.schema.camera.main_tiles.as_ref() else { return out };
         for (idx, set) in sets.0.iter().enumerate() {
             let wanted = set.name.is_empty()
-                || mode_cols.iter().any(|m| self.menu_tile_set(m) == Some(idx));
+                || mode_cols.iter().any(|m| self.menu_tile_sets(m).contains(&idx));
             if !wanted {
                 continue;
             }

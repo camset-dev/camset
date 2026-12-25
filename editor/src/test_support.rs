@@ -93,7 +93,7 @@ pub(crate) fn stub_menus(v: &mut serde_json::Value) {
         if !s["copy_of"].is_null() || !placed {
             continue;
         }
-        let menus: &[&str] = if !s["row_mode"].is_null() || named(s, "(Movie)") {
+        let menus: &[&str] = if !s["row_mode"].is_null() || named(s, "(Movie)") || named(s, "(S&Q") || named(s, "(time-lapse)") {
             &["Movie", "S&Q"]
         } else if named(s, "(Still)") || movie.contains(&place(s)) {
             &["Still"]
