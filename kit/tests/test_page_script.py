@@ -2806,7 +2806,7 @@ def test_the_compare_bar_has_no_tab_list_and_the_toggles_say_so():
     assert 'id="cmp-tab"' not in page and '"cmp-tab"' not in script and "cmp.tab" not in script
     assert "#app.compare #side" not in page, "the Menu column shows in Compare"
     assert '"aria-pressed": String(on), "data-menu"' in script
-    assert '"aria-pressed": String(i === j.set)' in script
+    assert '"aria-pressed": String(id === j.set)' in script
 
 
 @needs_node
