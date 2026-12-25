@@ -1636,6 +1636,7 @@ fn all_shipped_definitions_main_tiles_span_and_page_invariants() {
     let dir = shipped();
     let mut checked = 0usize;
     let mut saw_a1m2 = false;
+    let mut saw_a7m5 = false;
     for entry in std::fs::read_dir(&dir).unwrap() {
         let path = entry.unwrap().path();
         if path.extension().and_then(|e| e.to_str()) != Some("json") {
@@ -1693,6 +1694,13 @@ fn all_shipped_definitions_main_tiles_span_and_page_invariants() {
                 }
             }
         }
+        let movie_set = mt.0.iter().find(|set| set.name == "Movie").expect("every shipped camera defines Movie main_tiles");
+        assert!(
+            movie_set.tiles.iter().any(|t| t.page.as_deref() == Some("Main1"))
+                && movie_set.tiles.iter().any(|t| t.page.as_deref() == Some("Main2")),
+            "{}: Movie main_tiles must contain both Main1 and Main2 pages",
+            path.display()
+        );
         if s.camera.model.as_deref() == Some("ILCE-1M2") {
             saw_a1m2 = true;
             let names: Vec<&str> = mt.0.iter().map(|t| t.name.as_str()).collect();
@@ -1705,8 +1713,21 @@ fn all_shipped_definitions_main_tiles_span_and_page_invariants() {
                 assert_eq!((m1, m2), (13, 10), "ILCE-1M2 {} split is 13 Main1 + 10 Main2", set.name);
             }
         }
+        if s.camera.model.as_deref() == Some("ILCE-7M5") {
+            saw_a7m5 = true;
+            let names: Vec<&str> = mt.0.iter().map(|t| t.name.as_str()).collect();
+            assert_eq!(names, vec!["Stills", "Movie", "S&Q", "Time-lapse"]);
+            assert_eq!(mt.0[0].tiles.len(), 16, "ILCE-7M5 Stills Main has 16 camera-verified tiles");
+            for set in &mt.0[1..=3] {
+                assert_eq!(set.tiles.len(), 28, "ILCE-7M5 {} Main1+Main2 has 28 tiles", set.name);
+                let m1 = set.tiles.iter().filter(|t| t.page.as_deref() == Some("Main1")).count();
+                let m2 = set.tiles.iter().filter(|t| t.page.as_deref() == Some("Main2")).count();
+                assert_eq!((m1, m2), (13, 15), "ILCE-7M5 {} split is 13 Main1 + 15 Main2", set.name);
+            }
+        }
         checked += 1;
     }
     assert_eq!(checked, 16);
     assert!(saw_a1m2);
+    assert!(saw_a7m5);
 }
