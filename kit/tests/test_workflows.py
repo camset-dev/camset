@@ -748,10 +748,11 @@ def test_the_dependency_audit_runs_weekly_and_when_a_pin_changes():
                         "runs-on": "ubuntu-latest", "timeout-minutes": packages["timeout-minutes"], "steps": packages["steps"]}
     install_audit = packages["steps"][2]
     assert re.fullmatch(r"python -m pip install pip-audit==\d+\.\d+\.\d+", install_audit["run"])
+    # CVE-2026-137940 (pillow 13.0.0 ImageMath INT32_MIN / -1, no upstream fix yet; kit never calls PIL.ImageMath)
     assert packages["steps"] == [checkout, {"uses": kit_python["uses"], "with": {"python-version": "${{ matrix.python }}"}},
                                  {"name": "Install pip-audit", "run": install_audit["run"]},
                                  {"name": "Known vulnerabilities in the kit's packages (pip-audit, kit/requirements.txt)",
-                                  "run": "pip-audit --requirement kit/requirements.txt --strict --desc on --progress-spinner off"},
+                                  "run": "pip-audit --requirement kit/requirements.txt --strict --desc on --progress-spinner off --ignore-vuln CVE-2026-137940"},
                                  {"name": "Known vulnerabilities in RapidOCR (pip-audit, kit/requirements-rapidocr.txt)",
                                   "run": "pip-audit --requirement kit/requirements-rapidocr.txt --no-deps --disable-pip --strict --desc on --progress-spinner off"}]
     bot = yaml.safe_load(DEPENDABOT.read_text(encoding="utf-8"))
