@@ -221,12 +221,12 @@ impl App {
     /// a row of a setting the camera keeps per-mode copies of says whose copy it shows (`"mode"`,
     /// `compare_mode_label`).
     /// Resolve the active Compare diff filter from `"diff_filter"` (`"all" | "diff" | "same"`),
-    /// falling back to legacy `"only_diff"` boolean and `self.cmp_mem.matrix_only_diff`.
+    /// defaulting to `self.cmp_mem.matrix_only_diff`.
     pub(super) fn web_diff_filter(&self, body: &Value) -> DiffFilter {
         if let Some(f) = body["diff_filter"].as_str().and_then(DiffFilter::parse) {
             return f;
         }
-        if body["only_diff"].as_bool().unwrap_or(self.cmp_mem.matrix_only_diff) {
+        if self.cmp_mem.matrix_only_diff {
             DiffFilter::Diffs
         } else {
             DiffFilter::All

@@ -1331,7 +1331,7 @@ test("headless binary serves web assets, enforces auth/CSRF, completes API contr
     const openBState = await api("state");
     assert.ok(openBState.json.compare.b, "File B should be loaded");
 
-    const cmpRes = await api("compare", { cols: [["a", 0], ["b", 0]], only_diff: false });
+    const cmpRes = await api("compare", { cols: [["a", 0], ["b", 0]], diff_filter: "all" });
     assert.equal(cmpRes.status, 200);
     assert.ok(Array.isArray(cmpRes.json.rows) && cmpRes.json.rows.length > 0);
     assert.ok(openBState.json.file.sample_words, "Compare A state metadata should expose sample_words");

@@ -188,7 +188,7 @@ fn compare_rows_as_the_window_has_them() {
     let (b, s, other) = changed_sample(&app);
     ask_upload(&mut app, "open_b", &b, "wsa_rows_B.DAT");
     let cols = json!([["a", 0], ["b", 0]]);
-    let j = ask(&mut app, "compare", json!({ "cols": cols, "only_diff": true }));
+    let j = ask(&mut app, "compare", json!({ "cols": cols, "diff_filter": "diff" }));
     assert_eq!((j["cols"][0]["name"].as_str(), j["cols"][1]["name"].as_str()), (Some("A · Live"), Some("B · Live")));
     assert_eq!((&j["cols"][0]["editable"], &j["cols"][1]["editable"]), (&json!(true), &json!(true)));
     assert!(j["three"].is_null(), "no base, no three-way");
@@ -205,11 +205,11 @@ fn compare_rows_as_the_window_has_them() {
     assert_eq!(row["arrows"], json!([[true, true]]), "arrows point into both A and B");
     assert_eq!(row["mark"], "differs");
     assert_eq!((j["counts"][1].as_u64(), j["diffs"].as_u64()), (Some(rows.len() as u64), Some(rows.len() as u64)));
-    let raw = ask(&mut app, "compare", json!({ "cols": cols, "only_diff": true, "raw": true }));
+    let raw = ask(&mut app, "compare", json!({ "cols": cols, "diff_filter": "diff", "raw": true }));
     let r = raw["rows"].as_array().unwrap().iter().find(|r| r["key"] == s.key.as_str()).unwrap();
     assert_eq!(r["cells"][1]["text"], format!("{}  [{other}]", App::describe(&s, Some(other))).as_str(), "Show raw values works outside Expert mode");
     app.prefs.expert = true;
-    let raw = ask(&mut app, "compare", json!({ "cols": cols, "only_diff": true, "raw": true }));
+    let raw = ask(&mut app, "compare", json!({ "cols": cols, "diff_filter": "diff", "raw": true }));
     let r = raw["rows"].as_array().unwrap().iter().find(|r| r["key"] == s.key.as_str()).unwrap();
     assert_eq!(r["cells"][1]["text"], format!("{}  [{other}]", App::describe(&s, Some(other))).as_str());
     // every row (All settings, the entry shown when the page names none), then an entry of the Menu and a search, each
@@ -219,16 +219,16 @@ fn compare_rows_as_the_window_has_them() {
         (app.mode, app.cols, app.cmp_mem.compare_entry, app.search) = (Mode::Compare, vec![Col::a(0), Col::b(0)], entry, q.to_string());
         app.matrix_rows().iter().map(|r| r.2[0].key.clone()).collect::<Vec<_>>()
     };
-    let all = ask(&mut app, "compare", json!({ "cols": cols, "only_diff": false }));
+    let all = ask(&mut app, "compare", json!({ "cols": cols, "diff_filter": "all" }));
     assert_eq!((all["entry"].as_str(), keys(&all)), (Some("all"), window(&mut app, BarKey::All, "")));
     assert_eq!(all["total"], app.compare_rows(None, &BarKey::All, "").len(), "without menus, the rows Compare always had and the records a Main tile shows that those leave out");
     assert_eq!(all["shown"], all["total"]);
     let tab = app.layout_tab(&s).to_string();
-    let t = ask(&mut app, "compare", json!({ "cols": cols, "only_diff": false, "entry": format!("tab:{tab}") }));
+    let t = ask(&mut app, "compare", json!({ "cols": cols, "diff_filter": "all", "entry": format!("tab:{tab}") }));
     assert_eq!((t["entry"].as_str(), keys(&t)), (Some(format!("tab:{tab}").as_str()), window(&mut app, BarKey::Tab(tab.clone()), "")));
     assert!(t["rows"].as_array().unwrap().iter().all(|r| r["tab"] == tab.as_str()));
     let word = s.name.split(' ').next().unwrap().to_uppercase();
-    let q = ask(&mut app, "compare", json!({ "cols": cols, "only_diff": false, "q": word }));
+    let q = ask(&mut app, "compare", json!({ "cols": cols, "diff_filter": "all", "q": word }));
     assert_eq!(keys(&q), window(&mut app, BarKey::All, &word));
     assert!(q["rows"].as_array().unwrap().iter().any(|r| r["key"] == s.key.as_str()));
     // an entry the Menu column does not list shows All settings, and says so
@@ -267,7 +267,7 @@ fn the_page_changes_a_value_of_file_a_in_compare() {
     ask_upload(&mut app, "open_b", &b, "wsa_pick_B.DAT");
     let cols = json!([["a", 0], ["b", 0]]);
     let row_of = |j: &Value, key: &str| j["rows"].as_array().unwrap().iter().find(|r| r["key"] == key).cloned();
-    let j = ask(&mut app, "compare", json!({ "cols": cols, "only_diff": true }));
+    let j = ask(&mut app, "compare", json!({ "cols": cols, "diff_filter": "diff" }));
     let r = row_of(&j, &s.key).unwrap();
     assert_eq!((&r["cells"][0]["editable"], &r["cells"][1]["editable"]), (&json!(true), &json!(true)), "both A and B take values");
     // the picker: the setting as the page's rows draw it, in the cell's set (for A and for B)
@@ -302,10 +302,10 @@ fn the_page_changes_a_value_of_file_a_in_compare() {
     }
     assert_eq!(app.col_value(Col::b(0), &s), Some(other), "file B unchanged");
     // the row no longer differs: kept while the page asks, gone when it does not
-    let kept = ask(&mut app, "compare", json!({ "cols": cols, "only_diff": true, "keep": s.key }));
+    let kept = ask(&mut app, "compare", json!({ "cols": cols, "diff_filter": "diff", "keep": s.key }));
     let r = row_of(&kept, &s.key).expect("kept shown");
     assert_eq!((&r["cells"][0]["edited"], &r["cells"][0]["was"], &r["mark"]), (&json!(true), &json!(App::describe(&s, was)), &json!("edited")));
-    assert!(row_of(&ask(&mut app, "compare", json!({ "cols": cols, "only_diff": true })), &s.key).is_none());
+    assert!(row_of(&ask(&mut app, "compare", json!({ "cols": cols, "diff_filter": "diff" })), &s.key).is_none());
     // undone, redone, then reverted as from Edit
     ask(&mut app, "undo", json!({}));
     assert_eq!(app.doc.as_ref().unwrap().value(0, s.slot()), was);
@@ -329,7 +329,7 @@ fn the_page_says_why_a_number_has_no_name() {
     app.apply(vec![Action::Set(0, s.slot(), v)]);
     assert_eq!(app.doc.as_ref().unwrap().value(0, s.slot()), Some(v));
     ask_upload(&mut app, "open_b", &b, "wsa_unnamed_B.DAT");
-    let j = ask(&mut app, "compare", json!({ "cols": [["a", 0], ["b", 0]], "only_diff": false }));
+    let j = ask(&mut app, "compare", json!({ "cols": [["a", 0], ["b", 0]], "diff_filter": "all" }));
     let row = j["rows"].as_array().unwrap().iter().find(|r| r["key"] == s.key.as_str()).unwrap().clone();
     assert_eq!(row["cells"][0]["text"], format!("{v} (no name yet)").as_str());
     assert_eq!(row["cells"][0]["why"], format!("The camera holds {v} here, a value Camset has no name for yet.").as_str());
@@ -345,7 +345,7 @@ fn the_page_says_why_a_number_has_no_name() {
         assert!(r["live"]["why"].as_str().unwrap().contains("a value Camset has no name for yet"));
     }
     app.prefs.expert = true;
-    let j = ask(&mut app, "compare", json!({ "cols": [["a", 0], ["b", 0]], "only_diff": false }));
+    let j = ask(&mut app, "compare", json!({ "cols": [["a", 0], ["b", 0]], "diff_filter": "all" }));
     let row = j["rows"].as_array().unwrap().iter().find(|r| r["key"] == s.key.as_str()).unwrap().clone();
     assert!(row["where"].as_str().unwrap().contains(&format!("record 0x{:04x}", s.id)));
 }
@@ -373,7 +373,7 @@ fn copy_and_merge() {
     assert_eq!(ask(&mut app, "copy", json!({ "from": ["b", 0], "to": ["a", 0], "key": s.key }))["n"], 1);
     assert_eq!(app.col_value(Col::a(0), &s), Some(other));
     assert_eq!(app.undo.len(), 1);
-    assert!(ask(&mut app, "compare", json!({ "cols": cols, "only_diff": true }))["rows"].as_array().unwrap().is_empty());
+    assert!(ask(&mut app, "compare", json!({ "cols": cols, "diff_filter": "diff" }))["rows"].as_array().unwrap().is_empty());
     assert_eq!(ask(&mut app, "state", json!({}))["edits"], 1);
     ask(&mut app, "undo", json!({}));
     assert_eq!(app.col_value(Col::a(0), &s), was);
@@ -389,7 +389,7 @@ fn copy_and_merge() {
         ask(&mut app, "undo", json!({}));
     }
     // "Copy all shown rows" from B into A: the rows that differ
-    let keys: Vec<Value> = ask(&mut app, "compare", json!({ "cols": cols, "only_diff": true }))["rows"].as_array().unwrap().iter().map(|r| r["key"].clone()).collect();
+    let keys: Vec<Value> = ask(&mut app, "compare", json!({ "cols": cols, "diff_filter": "diff" }))["rows"].as_array().unwrap().iter().map(|r| r["key"].clone()).collect();
     assert_eq!(ask(&mut app, "copy_rows", json!({ "from": ["b", 0], "to": ["a", 0], "keys": keys }))["n"], keys.len());
     assert_eq!(app.col_value(Col::a(0), &s), Some(other));
     ask(&mut app, "undo", json!({}));
@@ -397,13 +397,13 @@ fn copy_and_merge() {
     ask_upload(&mut app, "open_base", sample, "wsa_copy_Base.DAT");
     assert_eq!(answer(&mut app, "copy", json!({ "from": ["a", 0], "to": ["base", 0], "key": s.key })).status, 400, "Base is read-only");
     let three = json!([["base", 0], ["a", 0], ["b", 0]]);
-    let j = ask(&mut app, "compare", json!({ "cols": three, "only_diff": false }));
+    let j = ask(&mut app, "compare", json!({ "cols": three, "diff_filter": "all" }));
     let n = j["three"]["b"].as_u64().unwrap();
     assert!(n >= 1);
     assert_eq!((&j["three"]["a"], &j["three"]["both"], &j["three"]["conflict"]), (&json!(0), &json!(0), &json!(0)));
     assert_eq!(j["three"]["cols"], three);
     assert_eq!(j["rows"].as_array().unwrap().iter().find(|r| r["key"] == s.key.as_str()).unwrap()["three"], "b");
-    assert_eq!(ask(&mut app, "compare", json!({ "cols": three, "only_diff": false, "three": "b" }))["shown"], n);
+    assert_eq!(ask(&mut app, "compare", json!({ "cols": three, "diff_filter": "all", "three": "b" }))["shown"], n);
     let merge = |kind: &str| json!({ "base": ["base", 0], "a": ["a", 0], "b": ["b", 0], "kind": kind });
     assert_eq!(answer(&mut app, "merge", json!({ "base": ["a", 0], "a": ["a", 0], "b": ["b", 0], "kind": "b_into_a" })).status, 400);
     assert_eq!(answer(&mut app, "merge", merge("everything")).status, 400);
@@ -452,24 +452,24 @@ fn compare_records_offsets() {
     let (b, s, _) = changed_sample(&app);
     ask_upload(&mut app, "open_b", &b, "wsa_records_B.DAT");
     let cols = json!([["a", 0], ["b", 0]]);
-    let j = ask(&mut app, "compare_records", json!({ "cols": cols, "only_diff": false }));
+    let j = ask(&mut app, "compare_records", json!({ "cols": cols, "diff_filter": "all" }));
     let rows = j["rows"].as_array().unwrap();
     let live = app.doc.as_ref().unwrap().edited.sections[0].clone();
     assert_eq!((rows.len(), j["total"].as_u64()), (live.records.len(), Some(live.records.len() as u64)));
     assert_eq!(rows[0]["offset"], "000040");
     assert_eq!(rows[1]["offset"], format!("{:06x}", 0x40 + 8 + live.records[0].value.len()).as_str());
     assert_eq!(rows[0]["shape"], format!("{}×{}", live.records[0].elem_size, live.records[0].count).as_str());
-    let d = ask(&mut app, "compare_records", json!({ "cols": cols, "only_diff": true }));
+    let d = ask(&mut app, "compare_records", json!({ "cols": cols, "diff_filter": "diff" }));
     let id = format!("0x{:04x}", s.id);
     assert_eq!(d["rows"].as_array().unwrap().len(), 1);
     assert_eq!((&d["rows"][0]["id"], &d["rows"][0]["cells"][1]["differs"]), (&json!(id), &json!(true)));
     assert!(d["rows"][0]["setting"]["key"].is_string());
-    let q = ask(&mut app, "compare_records", json!({ "cols": cols, "only_diff": false, "q": id }));
+    let q = ask(&mut app, "compare_records", json!({ "cols": cols, "diff_filter": "all", "q": id }));
     assert!(q["rows"].as_array().unwrap().iter().any(|r| r["id"] == id.as_str()));
     // a memory as the baseline: its records start after the live settings'
     if let Some(&m) = app.dial_sets().first() {
         let want = 0x3c + 4 + live.records.iter().map(|r| 8 + r.value.len()).sum::<usize>() + 4;
-        let j = ask(&mut app, "compare_records", json!({ "cols": [["a", m]], "only_diff": false }));
+        let j = ask(&mut app, "compare_records", json!({ "cols": [["a", m]], "diff_filter": "all" }));
         assert_eq!(j["rows"][0]["offset"], format!("{want:06x}").as_str());
     }
     assert!(ask(&mut app, "compare_records", json!({ "cols": [] }))["rows"].as_array().unwrap().is_empty());
@@ -840,7 +840,7 @@ fn unmapped_says_what_it_means_on_every_page_that_lists_one() {
     app.open_sample();
     assert_eq!(ask(&mut app, "unmapped", json!({ "target": 0 }))["about"], json!(UNMAPPED_PAGE_WORDS));
     assert_eq!(ask(&mut app, "records", json!({ "target": 0 }))["unmapped_words"], json!(UNMAPPED_WORDS));
-    assert_eq!(ask(&mut app, "compare_records", json!({ "cols": [["a", 0]], "only_diff": false }))["unmapped_words"], json!(UNMAPPED_WORDS));
+    assert_eq!(ask(&mut app, "compare_records", json!({ "cols": [["a", 0]], "diff_filter": "all" }))["unmapped_words"], json!(UNMAPPED_WORDS));
     assert!(page_script().contains(r#"el("span", { class: "um-warn" }, j.about)"#));
     assert_eq!(page_script().matches("title: j.unmapped_words }, \"— unmapped —\"").count(), 2, "the record map and Compare's");
     assert!(!page_script().contains("Raw values have unknown meaning"), "the page's old words, gone with the window's");
@@ -1186,7 +1186,7 @@ fn the_page_follows_the_layout_in_its_groups_and_links() {
     let link = |app: &mut App| {
         let rec = ask(app, "records", json!({ "target": 0, "q": format!("0x{:04x}", fn1.id) }));
         let rec = rec["rows"].as_array().unwrap().iter().find(|r| r["setting"]["key"] == fn1.key.as_str()).unwrap()["setting"]["open_group"].clone();
-        let cmp = ask(app, "compare", json!({ "cols": [["a", 0], ["a", 1]], "only_diff": false, "q": fn1.name }));
+        let cmp = ask(app, "compare", json!({ "cols": [["a", 0], ["a", 1]], "diff_filter": "all", "q": fn1.name }));
         let cmp = cmp["rows"].as_array().unwrap().iter().find(|r| r["key"] == fn1.key.as_str()).map(|r| (r["group"].clone(), r["open_group"].clone()));
         (rec, cmp)
     };
@@ -1406,7 +1406,7 @@ fn csv_and_layout_downloads() {
     assert_eq!(answer(&mut app, "csv", json!({ "compare": true, "cols": [["a", 0]] })).status, 400);
     assert_eq!(answer(&mut app, "csv", json!({ "compare": true, "cols": [["a", 0], ["b", 0]] })).status, 400);
     if let Some(&m) = app.dial_sets().first() {
-        let c = answer(&mut app, "csv", json!({ "compare": true, "cols": [["a", 0], ["a", m]], "only_diff": false }));
+        let c = answer(&mut app, "csv", json!({ "compare": true, "cols": [["a", 0], ["a", m]], "diff_filter": "all" }));
         assert!(c.download.as_deref().unwrap().ends_with("_compare.csv"));
         let t = String::from_utf8(c.body).unwrap();
         assert_eq!(t, app.csv_text(Some((&[Col::a(0), Col::a(m)], false, app.show_raw)), 0, "", &BarKey::All, false).0);
@@ -2611,7 +2611,7 @@ fn the_pages_compare_in_each_camera_menu() {
         app.set_menu(m);
         let drawn = crate::test_support::texts(&ctx.run(egui::RawInput::default(), |ctx| eframe::App::update(&mut app, ctx, &mut frame)).shapes);
         let wcols = app.cols.clone();
-        let j = ask(&mut app, "compare", json!({ "cols": cols, "menu": m, "only_diff": false }));
+        let j = ask(&mut app, "compare", json!({ "cols": cols, "menu": m, "diff_filter": "all" }));
         let bar = app.compare_bar(app.compare_menu().as_deref(), &app.search, &|x| app.row_differs(&wcols, x));
         let want: Vec<Value> = bar.iter().map(|e| json!([App::web_entry_key(&e.key), e.label, e.count, e.badge])).collect();
         let got: Vec<Value> = j["entries"].as_array().unwrap().iter().map(|e| json!([e["key"], e["name"], e["count"], e["differ"]])).collect();
@@ -2632,7 +2632,7 @@ fn the_pages_compare_in_each_camera_menu() {
         }
         // an entry of the Menu column: its rows only
         let tab = got.iter().find_map(|e| e[0].as_str().filter(|k| k.starts_with("tab:")).map(str::to_string)).unwrap();
-        let t = ask(&mut app, "compare", json!({ "cols": cols, "menu": m, "entry": tab, "only_diff": false }));
+        let t = ask(&mut app, "compare", json!({ "cols": cols, "menu": m, "entry": tab, "diff_filter": "all" }));
         let entry = App::web_entry(&json!({ "entry": tab }));
         assert_eq!(t["rows"].as_array().unwrap().iter().map(|r| r["key"].as_str().unwrap()).collect::<Vec<_>>(),
             app.compare_rows(Some(m), &entry, "").iter().map(|r| r.2[0].key.as_str()).collect::<Vec<_>>());
@@ -2641,7 +2641,7 @@ fn the_pages_compare_in_each_camera_menu() {
     // different modes compared like for like)
     let (m, main, copy) = names.iter().find_map(|n| app.schema.settings.iter().filter(|s| s.copy_of.is_none() && s.area == "global" && !s.expert && app.menus_of(s).contains(n))
         .find_map(|s| app.copy_for_menu(s, n).map(|c| (n.clone(), s.clone(), c.clone())))).expect("a setting with a copy for a menu");
-    let j = ask(&mut app, "compare", json!({ "cols": cols, "menu": m, "only_diff": false }));
+    let j = ask(&mut app, "compare", json!({ "cols": cols, "menu": m, "diff_filter": "all" }));
     let keys: Vec<&str> = j["rows"].as_array().unwrap().iter().map(|r| r["key"].as_str().unwrap()).collect();
     assert!(keys.contains(&copy.key.as_str()) && !keys.contains(&main.key.as_str()), "{m}: {} shows {}", main.key, copy.key);
     done(&dir, &user);
@@ -2811,7 +2811,7 @@ fn main_in_menus_with_and_without_tiles_of_their_own_as_the_window() {
 fn compares_entry_counts_are_the_rows_it_lists_once_each() {
     use crate::test_support::{done, sample_app, stub_menus};
     let check = |app: &mut App, menu: Option<&str>| {
-        let mut body = json!({ "cols": [["a", 0], ["a", 1]], "only_diff": false });
+        let mut body = json!({ "cols": [["a", 0], ["a", 1]], "diff_filter": "all" });
         if let Some(m) = menu { body["menu"] = json!(m); }
         let all = ask(app, "compare", body.clone());
         for e in all["entries"].as_array().unwrap() {
@@ -3822,7 +3822,7 @@ fn newly_probed_pal_mirror_set_only_and_holds_work_in_app_and_web() {
 
     let st = ask(&mut app, "state", json!({}));
     assert!(st["compare"]["video_note"].as_str().is_some_and(|w| w.contains("(A on PAL, B on NTSC)")), "{st}");
-    let cmp = ask(&mut app, "compare", json!({ "cols": [["a", 0], ["b", 0]], "only_diff": false }));
+    let cmp = ask(&mut app, "compare", json!({ "cols": [["a", 0], ["b", 0]], "diff_filter": "all" }));
     let cmp_rows = cmp["rows"].as_array().unwrap();
     for (k, want) in [
         ("global:0x0202", "25p"),
@@ -3837,7 +3837,7 @@ fn newly_probed_pal_mirror_set_only_and_holds_work_in_app_and_web() {
     app.prefs.expert_unlock_edits = false;
     app.sync_expert_state();
 
-    let rec_map = ask(&mut app, "compare_records", json!({ "cols": [["a", 0], ["b", 0]], "only_diff": false }));
+    let rec_map = ask(&mut app, "compare_records", json!({ "cols": [["a", 0], ["b", 0]], "diff_filter": "all" }));
     let rec_rows = rec_map["rows"].as_array().unwrap();
     for (rid, want) in [
         ("0x0202", "25p"),
@@ -3870,7 +3870,7 @@ fn newly_probed_pal_mirror_set_only_and_holds_work_in_app_and_web() {
     assert_eq!(mem["cols"].as_array().map(Vec::len), Some(12), "all 12 memory slots in Memories");
     assert!(!mem["groups"].as_array().unwrap().is_empty());
 
-    let cmp_mem = ask(&mut app, "compare", json!({ "cols": [["a", 1], ["a", 4]], "only_diff": false }));
+    let cmp_mem = ask(&mut app, "compare", json!({ "cols": [["a", 1], ["a", 4]], "diff_filter": "all" }));
     let cmp_mem_keys: Vec<&str> = cmp_mem["rows"].as_array().unwrap().iter()
         .filter_map(|r| r["key"].as_str()).collect();
     for k in ["set:0x01ca", "set:0x1498", "set:0x0180@274"] {
@@ -3878,7 +3878,7 @@ fn newly_probed_pal_mirror_set_only_and_holds_work_in_app_and_web() {
     }
     assert!(cmp_mem_keys.contains(&"set:0x0c65") || cmp_mem_keys.contains(&"set:0x0ec5"), "{cmp_mem_keys:?}");
 
-    let cmp_mv = ask(&mut app, "compare", json!({ "cols": [["a", 1], ["a", 4]], "menu": "Movie", "only_diff": false }));
+    let cmp_mv = ask(&mut app, "compare", json!({ "cols": [["a", 1], ["a", 4]], "menu": "Movie", "diff_filter": "all" }));
     let cmp_mv_keys: Vec<&str> = cmp_mv["rows"].as_array().unwrap().iter()
         .filter_map(|r| r["key"].as_str()).collect();
     assert!(cmp_mv_keys.contains(&"set:0x0c65") || cmp_mv_keys.contains(&"set:0x0ec7"), "{cmp_mv_keys:?}");
@@ -3910,7 +3910,7 @@ fn unified_compare_web_api_mode_tuples_and_extra_memory_edits() {
     assert_eq!(app.col_from_json(&json!(["a", 4])), Some(Col::a(4)));
     assert_eq!(app.col_from_json(&json!(["a", 0, "NoSuchMode"])), None);
 
-    let cmp = ask(&mut app, "compare", json!({ "cols": [["a", 0, "Still"], ["a", 0, "Movie"], ["a", 4]], "only_diff": false }));
+    let cmp = ask(&mut app, "compare", json!({ "cols": [["a", 0, "Still"], ["a", 0, "Movie"], ["a", 4]], "diff_filter": "all" }));
     assert_eq!(cmp["cols"].as_array().map(Vec::len), Some(3));
     assert!(cmp["all_sections"].as_array().unwrap().iter().any(|s| s[0] == 4));
     assert!(cmp["modes"].as_array().unwrap().len() >= 2);
@@ -4492,12 +4492,12 @@ fn web_draft_definition_status_and_rev() {
     // Compare Web JSON exposes locked state per side (A unlocked, B locked), and `edit_draft` can unlock B.
     let b = app.doc.as_ref().unwrap().original.clone();
     app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
-    let j = ask(&mut app, "compare", json!({ "cols": [["a", 0], ["b", 0]], "q": s.name, "only_diff": false }));
+    let j = ask(&mut app, "compare", json!({ "cols": [["a", 0], ["b", 0]], "q": s.name, "diff_filter": "all" }));
     let row = j["rows"].as_array().unwrap().iter().find(|r| r["key"] == s.key.as_str()).expect("row");
     assert_ne!(row["cells"][0]["locked"], json!(true), "A cell unlocked when draft_ok = true: {row}");
     assert_eq!(row["cells"][1]["locked"], json!(true), "B cell stays locked when B.draft_ok = false: {row}");
     assert_eq!(answer(&mut app, "edit_draft", json!({ "src": "b" })).status, 200);
-    let j2 = ask(&mut app, "compare", json!({ "cols": [["a", 0], ["b", 0]], "q": s.name, "only_diff": false }));
+    let j2 = ask(&mut app, "compare", json!({ "cols": [["a", 0], ["b", 0]], "q": s.name, "diff_filter": "all" }));
     let row2 = j2["rows"].as_array().unwrap().iter().find(|r| r["key"] == s.key.as_str()).expect("row");
     assert_ne!(row2["cells"][1]["locked"], json!(true), "B cell unlocked after Web edit_draft for b: {row2}");
 }
@@ -4687,7 +4687,7 @@ fn web_wave1_compare_mode_cell_set_memories_and_primary_guards() {
     app.prefs.expert = true;
 
     // File B cell in compare JSON includes copy_note in `why` when a copy rule applies.
-    let cmp_b = ask(&mut app, "compare", json!({ "cols": [["a", 0], ["b", 0]], "only_diff": false }));
+    let cmp_b = ask(&mut app, "compare", json!({ "cols": [["a", 0], ["b", 0]], "diff_filter": "all" }));
     let mode_s = app.schema.settings.iter().find(|s| s.key == mode_row_key).unwrap().clone();
     let expected_note = app.copy_note_bound_for(Src::B, &mode_s, 0, &Bind::Menu).expect("File B copy_note_bound_for").0;
     let b_why = cmp_b["rows"].as_array().unwrap().iter()
@@ -4868,10 +4868,10 @@ fn web_wave2_ftp_peer_gate_throttling_col_cap_and_stale_request_skip() {
 
     // `compare` rejects excessive column lists with 400 and deduplicates valid column specs.
     let too_many_cols: Vec<Value> = (0..100).map(|i| json!(["a", i])).collect();
-    let cmp_err = answer(&mut app, "compare", json!({ "cols": too_many_cols, "only_diff": false }));
+    let cmp_err = answer(&mut app, "compare", json!({ "cols": too_many_cols, "diff_filter": "all" }));
     assert_eq!(cmp_err.status, 400);
     let dup_cols: Vec<Value> = (0..64).map(|_| json!(["a", 0])).collect();
-    let cmp = ask(&mut app, "compare", json!({ "cols": dup_cols, "only_diff": false }));
+    let cmp = ask(&mut app, "compare", json!({ "cols": dup_cols, "diff_filter": "all" }));
     assert_eq!(cmp["cols"].as_array().unwrap().len(), 1);
 
     // Stale WebRequest is skipped by web_poll without panicking.
@@ -4975,7 +4975,7 @@ fn web_wave4_contract_fixes() {
 
     // Close A while B stays open -> `web_compare` `dial` reflects B's sections.
     ask(&mut app, "close_a", json!({ "discard": true }));
-    let cmp_b_only = ask(&mut app, "compare", json!({ "cols": [["b", 0], ["b", 1]], "only_diff": false }));
+    let cmp_b_only = ask(&mut app, "compare", json!({ "cols": [["b", 0], ["b", 1]], "diff_filter": "all" }));
     assert!(!cmp_b_only["dial"].as_array().unwrap().is_empty());
 
     // 2. Dial-less camera with Memory Presets keeps primary targets `true` in flat-list and Expert modes.
@@ -4994,7 +4994,7 @@ fn web_wave4_contract_fixes() {
     let modes: Vec<String> = app.menus().iter().map(|m| m.name.clone()).collect();
     if modes.len() >= 2 {
         let cols: Vec<Value> = modes.iter().map(|m| json!(["a", 0, m])).collect();
-        let lm = ask(&mut app, "compare", json!({ "cols": cols, "only_diff": false }));
+        let lm = ask(&mut app, "compare", json!({ "cols": cols, "diff_filter": "all" }));
         let sw_row = lm["rows"].as_array().unwrap().iter().find(|r| !r["share_switch"].is_null());
         if let Some(r) = sw_row {
             let sw = &r["share_switch"];

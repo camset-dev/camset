@@ -294,7 +294,7 @@ pub(crate) struct Prefs {
     pub(crate) ai_help_mode: String,
     /// Left Tabs rail pin state: `None` = auto-collapse on windows `< 1440 px`,
     /// `Some(true)` = pinned expanded, `Some(false)` = compact Sony icon rail (`48 px`).
-    #[serde(default, alias = "nav_rail_pinned", skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) tabs_rail_pinned: Option<bool>,
     /// Left Groups rail pin state: `None` = auto-collapse on windows `< 1100 px`,
     /// `Some(true)` = pinned expanded, `Some(false)` = compact Sony numbered rail (`42 px`).

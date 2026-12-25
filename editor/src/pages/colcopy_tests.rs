@@ -94,7 +94,7 @@ fn assert_column(app: &mut App, menu: &str, iso: &Iso, want: &Setting, want_val:
     assert_eq!(rows.len(), 1, "{menu}: one Compare row shows ISO");
     assert_eq!(rows[0].2[0].key, want.key, "{menu}: the column shows the {label} copy of ISO, whichever menu is viewed");
     // the page: the same row, its key, both columns' values and the label
-    let a = crate::web::tests::answer(app, "compare", serde_json::json!({ "cols": [["a", 0], ["b", 0]], "menu": menu, "only_diff": false }));
+    let a = crate::web::tests::answer(app, "compare", serde_json::json!({ "cols": [["a", 0], ["b", 0]], "menu": menu, "diff_filter": "all" }));
     assert_eq!(a.status, 200, "{}", String::from_utf8_lossy(&a.body));
     let j: serde_json::Value = serde_json::from_slice(&a.body).unwrap();
     let hits: Vec<&serde_json::Value> = j["rows"].as_array().unwrap().iter()

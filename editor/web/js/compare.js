@@ -8,10 +8,9 @@
 let cmpWatcher = null;      // what watches which rows are on screen, for the change map's frame
 const cmpSeen = new Set();  // the rows on screen, by index
 
-/** Row filter ("all" | "diff" | "same"): `cmp.filter`, else legacy `cmp.only`, else window default. */
+/** Row filter ("all" | "diff" | "same"): `cmp.filter`, else window default. */
 function cmpFilter() {
   if (cmp.filter === "all" || cmp.filter === "diff" || cmp.filter === "same") return cmp.filter;
-  if (typeof cmp.only === "boolean") return cmp.only ? "diff" : "all";
   return state && state.compare && state.compare.only_diff_default ? "diff" : "all";
 }
 function cmpRaw() {
@@ -21,7 +20,7 @@ function cmpRaw() {
 /** What the compare asks the editor for: the page's columns, search, entry of the Menu column, camera menu (the set
  *  edited opens on its own: `target`) and filters. */
 function cmpBody() {
-  return { cols: cmp.cols || [], q: cmp.q, entry: cmp.entry, target: view.target, only_diff: cmpFilter() === "diff", diff_filter: cmpFilter(), raw: cmpRaw(), three: cmp.three, keep: cmp.kept };
+  return { cols: cmp.cols || [], q: cmp.q, entry: cmp.entry, target: view.target, diff_filter: cmpFilter(), raw: cmpRaw(), three: cmp.three, keep: cmp.kept };
 }
 
 /** A copy from Compare's rows: in a camera's menu a row holds the record for that menu, so the copy names the entry its
@@ -97,7 +96,6 @@ function cmpSync(s) {
     if (files.base) cmp.cols.push(["base", t]);
     if (files.a) cmp.cols.push(["a", t]);
     cmp.cols.push(["b", t]);
-    cmp.only = null;
     cmp.filter = null;
     cmp.cursor = null;
   } else if (files.base && files.base !== was.base) {
@@ -105,7 +103,6 @@ function cmpSync(s) {
     cmp.cols = [["base", sec], ...cmp.cols.filter(([src]) => src !== "base")];
     if (files.a && !cmp.cols.some(([src]) => src === "a")) cmp.cols.push(["a", sec]);
     if (files.b && !cmp.cols.some(([src]) => src === "b")) cmp.cols.push(["b", sec]);
-    cmp.only = null;
     cmp.filter = null;
     cmp.records = false;
     cmp.cursor = null;
@@ -173,7 +170,7 @@ function readFromCameraB() {
 
 function cmpCsvPayload() {
   return {
-    body: { target: view.target, compare: true, cols: cmp.cols, only_diff: cmpFilter() === "diff", diff_filter: cmpFilter(), raw: cmpRaw(), q: cmp.q, entry: cmp.entry },
+    body: { target: view.target, compare: true, cols: cmp.cols, diff_filter: cmpFilter(), raw: cmpRaw(), q: cmp.q, entry: cmp.entry },
     name: "compare.csv",
   };
 }

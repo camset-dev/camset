@@ -912,9 +912,9 @@ state.prefs = { expert: false, show_proof: true, show_record_ids: true, show_raw
 const plainRow = text();
 const plainNoRaw = drawRow(rNoRaw).textContent;
 const plainFirst = rowDetail(r)[0].className;
-state.prefs = { expert: true, show_proof: false };
+state.prefs = { expert: true, expert_tech_details: true, show_proof: false };
 const expertRow = text();
-state.prefs = { expert: true, show_proof: true };
+state.prefs = { expert: true, expert_tech_details: true, show_proof: true };
 const badged = text();
 console.log(JSON.stringify({ plainRow, plainNoRaw, plainFirst, expertRow, badged }));
 """)
@@ -986,7 +986,7 @@ view.only = false;
 drawContent = async () => { $("content").replaceChildren(...drawGroups([look], "Shoot", false)); };
 const link = drawRow(row("k:b2", "B second", { beside: { owner: "k:o", name: "Look", option: "B", tab: "Shoot", group: "Looks" } }));
 const linkText = link.querySelectorAll(".detail a").map((a) => a.textContent);
-state.prefs = { expert: true };
+state.prefs = { expert: true, expert_tech_details: true };
 const marked = optionWords({ names: { "1": "Name from one reader" } }, 1, "B", false, null);
 const disputed = drawRow(row("k:d", "D", { disputed: "Disputed: left out of the proofs until a mapper decides", proof: "Proved", proof_kind: "ok" })).querySelector(".more").textContent;
 state.prefs = {};
@@ -1401,7 +1401,7 @@ def test_the_record_map_opens_a_setting_by_its_key(tmp_path):
     Expert mode with the record id beside its name, and in a group that is a page an option opens ("› …"), its row is
     found and brought into view with its details unfolded."""
     got = run(tmp_path, """
-state.prefs = { expert: true, show_record_ids: true };
+state.prefs = { expert: true, expert_tech_details: true, show_record_ids: true };
 const page = { name: "Profile P1", color: "#000", page: "P1", rows: [row("k:bl", "Black Level", { record_id: "0x0123" })] };
 const exp = { name: "ISO", color: "#000", rows: [row("k:min", "ISO AUTO Min. SS", { record_id: "0x0201" }), row("k:iso", "ISO", { record_id: "0x0200" })] };
 drawContent = async () => { $("content").replaceChildren(...drawGroups([page, exp], view.tab, false)); };
@@ -2753,9 +2753,9 @@ maybeDraw = () => { drawn += 1; };
   out.badges = $("side").querySelectorAll(".badge").map((b) => b.title);
   $("side").querySelectorAll(".mi button").find((b) => b.textContent.startsWith("Shooting")).click();
   out.picked = { entry: cmp.entry, drawn, sent: sent.length, on: entries().filter((e) => e[1]).map((e) => e[0]) };
-  cmp.only = true; pageDrawSide();
+  cmp.filter = "diff"; pageDrawSide();
   out.onlyDiffer = entries().map((e) => e[0]);
-  cmp.only = null;
+  cmp.filter = null;
   view.menu = "S&Q";
   await pages.compare.load();
   out.body = sentTo("compare")[0];
@@ -3321,7 +3321,7 @@ const memPayload = {
   ],
   tabs: [{ name: "Exposure", count: 1, color: "#58a6ff" }, { name: "Shooting", count: 1, color: "#7ee787" }],
   total_rows: 2, tab: null,
-  summary: [{ section: 1, name: "Memory 1", short: "M1", edited_count: 1, items: [{ caption: "ISO", text: "AUTO", differs: true, edited: true }] }],
+  summary: [{ section: 1, name: "Memory 1", short: "M1", edited_count: 1, hud: [{ caption: "ISO", text: "AUTO", differs: true, edited: true }] }],
   buttons: [{ section: 1, recall: "Recall Memory 1 ➡ Live", recall_tip: "", register: "Register Live ➡ Memory 1", register_tip: "" }],
   groups: [{
     tab: "Exposure", group: "ISO", color: "#58a6ff",
@@ -3417,28 +3417,28 @@ pageDrawSide();
 const sideWithPages = $("side").textContent;
 const detailPagesOnly = rowDetail(row("k:a", "Alpha", { note: "Mapping note", records: "Record 0x0123", record_hex: "0x0123" })).map((n) => n.textContent).join("|");
 
-// Backward compat: { expert: true } with no individual sub-flags treats sub-flags as enabled
+// Explicit sub-flags only (ADR 31): `{ expert: true }` without sub-flags leaves sub-features disabled
 state.prefs = { expert: true };
 $("side").dataset.key = "";
 pageDrawSide();
-const sideCompat = $("side").textContent;
-const detailCompat = rowDetail(row("k:a", "Alpha", { note: "Mapping note", records: "Record 0x0123", record_hex: "0x0123" })).map((n) => n.textContent).join("|");
+const sideNoSubFlags = $("side").textContent;
+const detailNoSubFlags = rowDetail(row("k:a", "Alpha", { note: "Mapping note", records: "Record 0x0123", record_hex: "0x0123" })).map((n) => n.textContent).join("|");
 
 // Memories Slot overview wrapper & empty-card omission
 const memWithCards = el("div", {}, ...drawMemories({
   title: "Memories", intro: "", dial: [[1, "M1"]], others: [], cols: [[1, "M1"]],
-  summary: [{ section: 1, name: "Memory 1", short: "M1", edited_count: 0, items: [{ caption: "ISO", text: "AUTO", differs: false, edited: false }] }],
+  summary: [{ section: 1, name: "Memory 1", short: "M1", edited_count: 0, hud: [{ caption: "ISO", text: "AUTO", differs: false, edited: false }] }],
   buttons: [{ section: 1, recall: "Recall", recall_tip: "", register: "Register", register_tip: "" }],
   groups: [],
 }));
 const memEmptySummary = el("div", {}, ...drawMemories({
   title: "Memories", intro: "", dial: [[1, "M1"]], others: [], cols: [[1, "M1"]],
-  summary: [{ section: 1, name: "Memory 1", short: "M1", edited_count: 0, items: [] }],
+  summary: [{ section: 1, name: "Memory 1", short: "M1", edited_count: 0, hud: [] }],
   buttons: [{ section: 1, recall: "Recall", recall_tip: "", register: "Register", register_tip: "" }],
   groups: [],
 }));
 console.log(JSON.stringify({
-  labelsCount: labels.length, labels, appearLabels, headers, sideHidden, detailOff, sideWithPages, detailPagesOnly, sideCompat, detailCompat,
+  labelsCount: labels.length, labels, appearLabels, headers, sideHidden, detailOff, sideWithPages, detailPagesOnly, sideNoSubFlags, detailNoSubFlags,
   hasOverview: !!memWithCards.querySelector("details.mem-overview > summary"),
   overviewSummary: memWithCards.querySelector("details.mem-overview > summary")?.textContent || "",
   emptyOverviewOmitted: !memEmptySummary.querySelector("details.mem-overview"),
@@ -3454,7 +3454,7 @@ console.log(JSON.stringify({
     assert "Mapping note" not in got["detailOff"] and "Show in record map" not in got["detailOff"]
     assert "Unmapped records" in got["sideWithPages"] and "Record map" in got["sideWithPages"]
     assert "Show in record map" in got["detailPagesOnly"] and "Mapping note" not in got["detailPagesOnly"]
-    assert "Unmapped records" in got["sideCompat"] and "Mapping note" in got["detailCompat"]
+    assert "Unmapped records" not in got["sideNoSubFlags"] and "Mapping note" not in got["detailNoSubFlags"]
     assert got["hasOverview"] and "Slot overview" in got["overviewSummary"] and got["emptyOverviewOmitted"]
 
 
@@ -3635,10 +3635,10 @@ replies.recall = () => ({ ok: true, n: 2, left: 0, message: "" });
     cols: [[1, "Memory 1"], [2, "Memory 2"]], selected: 1, editable: true, only_diff: false,
     mode: "bank", bank: "dial",
     banks: [{ id: "dial", mode: "Stills", label: "Stills (M1–M2)", active: true, sections: [1, 2] }],
-    live_summary: { section: 0, name: "Live", short: "Live", diff_count: 0, edited_count: 0, items: [mkItem("ISO", "100", false)] },
+    live_summary: { section: 0, name: "Live", short: "Live", diff_count: 0, edited_count: 0, hud: [mkItem("ISO", "100", false)] },
     summary: [
-      { section: 1, name: "Memory 1", short: "M1", diff_count: 2, edited_count: 0, items: [mkItem("ISO", "AUTO", true)] },
-      { section: 2, name: "Memory 2", short: "M2", diff_count: 1, edited_count: 0, items: [mkItem("ISO", "400", true)] },
+      { section: 1, name: "Memory 1", short: "M1", diff_count: 2, edited_count: 0, hud: [mkItem("ISO", "AUTO", true)] },
+      { section: 2, name: "Memory 2", short: "M2", diff_count: 1, edited_count: 0, hud: [mkItem("ISO", "400", true)] },
     ],
     buttons: [{ section: 1, recall: "Recall Memory 1", recall_tip: "", register: "Register Memory 1", register_tip: "" }],
     groups: [{
@@ -4527,7 +4527,6 @@ def test_beyond_compare_filter_drag_reorder_quick_save_and_beforeunload(tmp_path
   out.same = {
     filter: cmpFilter(),
     body: cmpBody().diff_filter,
-    only: cmpBody().only_diff,
     pressed: [$("cmp-f-all").getAttribute("aria-pressed"), $("cmp-f-diff").getAttribute("aria-pressed"), $("cmp-f-same").getAttribute("aria-pressed")],
   };
   $("cmp-f-all").click();
@@ -4568,7 +4567,7 @@ def test_beyond_compare_filter_drag_reorder_quick_save_and_beforeunload(tmp_path
 """)
     assert got["initFilter"] == "diff"
     assert got["initBodyFilter"] == "diff"
-    assert got["same"] == {"filter": "same", "body": "same", "only": False, "pressed": ["false", "false", "true"]}
+    assert got["same"] == {"filter": "same", "body": "same", "pressed": ["false", "false", "true"]}
     assert got["all"] == {"filter": "all", "body": "all", "pressed": "true"}
     assert got["saveA"] and got["saveB"] and got["saveAllShown"]
     assert got["dropClassOnDragOver"] is True

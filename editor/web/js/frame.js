@@ -134,7 +134,6 @@ function resetPageDisplayDefaults() {
   openGroups.clear();
   allTabsClosed.clear();
   cmp.folded.clear();
-  cmp.only = null;
   cmp.filter = null;
   cmp.raw = null;
   cmp.three = "all";
@@ -714,9 +713,9 @@ function menuSelector() {
     }));
 }
 
-/** Whether Expert mode and individual sub-toggle `name` are active (`undefined` defaults to `true` for older payloads). */
+/** Whether Expert mode and individual sub-toggle `name` are active. */
 function expOpt(p, name) {
-  return !!(p && p.expert && p[name] !== false);
+  return !!(p && p.expert && p[name]);
 }
 
 /** The Menu column: the camera's menus to pick one of, then in Edit Main, the tabs with their colours and counts and the

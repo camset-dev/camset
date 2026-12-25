@@ -78,10 +78,12 @@ int main() {
     }
 
     // the kept fingerprints: read, compared, kept, written and read back
-    Trusted t = readTrusted(R"({"by_mac": {"00:11:22:33:44:55": "SHA256:first"}, "by_address": {"192.168.1.50": "SHA256:first"}})");
+    Trusted t;
+    CHECK(parseTrusted(R"({"by_mac": {"00:11:22:33:44:55": "SHA256:first"}, "by_address": {"192.168.1.50": "SHA256:first"}})", &t));
     CHECK(t.byMac.size() == 1 && t.byAddress.size() == 1);
-    CHECK(readTrusted("").byMac.empty());
-    CHECK(readTrusted("not json").byAddress.empty());
+    Trusted empty;
+    CHECK(parseTrusted("", &empty) && empty.byMac.empty());
+    CHECK(!parseTrusted("not json", &empty) && empty.byAddress.empty());
     // the same camera, by its MAC address or (no MAC address known) by its address
     CHECK(checkTrust(t, "SHA256:first", {"00:11:22:33:44:55"}, "192.168.1.99").verdict == "same");
     CHECK(checkTrust(t, "SHA256:first", {}, "192.168.1.50").verdict == "same");
@@ -104,7 +106,8 @@ int main() {
     trustCamera(t, "", {"AA:BB:CC:DD:EE:FF"}, "192.168.1.20");
     CHECK(t.byMac.count("AA:BB:CC:DD:EE:FF") == 0);
     t.byAddress["192.168.1.20"] = "line \"two\"\nwith a \\ backslash";
-    Trusted back = readTrusted(trustedText(t));
+    Trusted back;
+    CHECK(parseTrusted(trustedText(t), &back));
     CHECK(back.byMac == t.byMac && back.byAddress == t.byAddress);
 
     CHECK(fingerprintText("SHA256:abc\n\0junk", 16) == "SHA256:abc");
@@ -118,7 +121,8 @@ int main() {
     std::error_code ec;
     fs::remove_all(root, ec);
     CHECK(writePrivateFile(dir / "known_cameras.json", trustedText(t)));
-    CHECK(readTrusted(fileText(dir / "known_cameras.json")).byMac == t.byMac);
+    Trusted fromDisk;
+    CHECK(loadTrustedFile(dir / "known_cameras.json", &fromDisk) && fromDisk.byMac == t.byMac);
     CHECK(!fs::exists(dir / ".known_cameras.json.part"));
 #ifndef _WIN32
     CHECK(!openToOthers(dir / "known_cameras.json"));
@@ -132,7 +136,8 @@ int main() {
 
     // kept again after a connection: read, the camera added, written back whole
     CHECK(keepTrusted(dir / "kept.json", "SHA256:kept", {"0a:1b:2c:3d:4e:5f"}, "192.168.1.60"));
-    const Trusted kept = readTrusted(fileText(dir / "kept.json"));
+    Trusted kept;
+    CHECK(loadTrustedFile(dir / "kept.json", &kept));
     CHECK(kept.byMac.at("0A:1B:2C:3D:4E:5F") == "SHA256:kept" && kept.byAddress.at("192.168.1.60") == "SHA256:kept");
     const std::string changed = cameraChangedText("192.168.1.60", dir / "kept.json");
     CHECK(changed.find("192.168.1.60") != std::string::npos && changed.find("were not sent") != std::string::npos &&
@@ -305,8 +310,6 @@ int main() {
         };
         for (const std::string& raw : badJsons) {
             (void)parseTrusted(raw, &fuzzTrusted);
-            const Trusted viaLegacy = readTrusted(raw);
-            (void)viaLegacy;
         }
         Trusted badMacOnly;
         CHECK(parseTrusted("{\"by_mac\":{\"not-a-mac\":\"fp\"},\"by_address\":{\"\":\"fp\"}}", &badMacOnly));

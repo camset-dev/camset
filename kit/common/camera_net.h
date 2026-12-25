@@ -622,12 +622,6 @@ inline bool parseTrusted(const std::string& text, Trusted* out) {
     return true;
 }
 
-// Legacy convenience wrapper; use loadTrustedFile/parseTrusted where corrupt files must fail closed.
-inline Trusted readTrusted(const std::string& text) {
-    Trusted t;
-    return parseTrusted(text, &t) ? t : Trusted{};
-}
-
 // Read and validate `known_cameras.json`; returns true with empty `*out` only when the file does not exist (ENOENT).
 // Fails closed (false) if stat/open/read fails or an existing file is empty or invalid JSON.
 inline bool loadTrustedFile(const std::filesystem::path& file, Trusted* out, std::string* err = nullptr) {

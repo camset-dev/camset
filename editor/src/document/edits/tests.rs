@@ -811,7 +811,7 @@ pub(crate) mod copies_tests {
         app.apply(Vec::new());
         assert!(app.status.contains("it is view only outside Expert mode") && app.status.contains("Expert mode (⚙ Settings > Editing & Compare) copies it"), "what to do: {}", app.status);
         // the page's Compare hides unedited off-camera rows outside Expert mode
-        let j = body!(answer(&mut app, "compare", json!({ "cols": [["b", 0], ["a", 0]], "q": s.name, "only_diff": false })));
+        let j = body!(answer(&mut app, "compare", json!({ "cols": [["b", 0], ["a", 0]], "q": s.name, "diff_filter": "all" })));
         assert!(j["rows"].as_array().unwrap().iter().all(|r| r["key"] != s.key.as_str()), "off-camera row hidden outside Expert mode: {j}");
         // Expert mode changes it, and the write window lists it as not checked on the camera
         app.prefs.expert = true;

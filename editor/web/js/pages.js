@@ -139,12 +139,6 @@ function drawMemories(j) {
 
   // 2. Top Preset Slot Cards Strip (`Live (Reference)` + selectable bank slot cards; empty overview omitted)
   const renderCardBody = (card) => {
-    const hasHud = !!(card.shoot_mode || (card.exposure && card.exposure.length) || (card.hud && card.hud.length));
-    if (!hasHud) {
-      return (card.items || []).map((it) => el("div", { class: "mem-card-row" },
-        el("span", { class: "mem-card-cap" }, it.caption),
-        el("span", { class: "mem-card-val" + (it.edited ? " edited" : it.differs ? " diff" : ""), title: it.text }, it.edited ? plain("✏ " + it.text) : it.text)));
-    }
     const out = [];
     if (card.shoot_mode || (card.exposure && card.exposure.length)) {
       const hero = el("div", { class: "mem-hud-hero" });
@@ -179,10 +173,10 @@ function drawMemories(j) {
     return out;
   };
   const hasCardItems = Array.isArray(j.summary) && j.summary.some((card) =>
-    (card.items && card.items.length > 0) || !!card.shoot_mode || (card.hud && card.hud.length > 0) || (card.exposure && card.exposure.length > 0));
+    !!card.shoot_mode || (card.hud && card.hud.length > 0) || (card.exposure && card.exposure.length > 0));
   if (hasCardItems) {
     const cardEls = [];
-    if (!isCompare && j.live_summary && ((j.live_summary.items || []).length > 0 || j.live_summary.shoot_mode || (j.live_summary.hud || []).length > 0)) {
+    if (!isCompare && j.live_summary && (j.live_summary.shoot_mode || (j.live_summary.hud || []).length > 0 || (j.live_summary.exposure || []).length > 0)) {
       const live = j.live_summary;
       cardEls.push(el("div", { class: "mem-card live-ref" + (live.edited_count ? " edited" : "") },
         el("div", { class: "mem-card-head" },

@@ -36,5 +36,6 @@ Why things are done as they are: one record per decision, dated, in [Michael Nyg
 | 28 | [Full UI parity by default across Desktop Editor, Web Editor, Compare, and Proof Viewer](0028-editor-compare-and-proof-viewer-share-one-menu-layout.md) | Desktop Editor, Web Editor, Compare, and Proof Viewer share full layout, visual, and interaction parity by default, with explicit exceptions only. | 2026-11-23; changed 2026-12-25 | accepted |
 | 29 | [Every fix sweeps all cameras and surfaces and locks in a check](0029-every-fix-sweeps-all-cameras-and-surfaces-and-locks-in-a-check.md) | Every fix sweeps all camera definitions, twin implementations, UI surfaces and OS targets for the same defect, and adds a regression check. | 2026-12-16 | accepted |
 | 30 | [Camera menu structure and order match the real camera](0030-camera-menu-structure-and-order-match-the-real-camera.md) | Every application surface displays tabs, groups, rows, and submenus in the exact structure and order of the physical camera's own menu. | 2026-12-22 | accepted |
+| 31 | [Clean breaks over backwards-compatibility shims](0031-clean-breaks-over-backwards-compatibility-shims.md) | Internal code, APIs, and UI state make clean breaks without compatibility shims; only Sony formats, ADR 11, and serde defaults keep compatibility. | 2026-12-25 | accepted |
 
 <!-- end of the table -->
