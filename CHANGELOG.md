@@ -5,6 +5,24 @@ on GitHub with the editor's packages attached ([RELEASING](docs/RELEASING.md)).
 
 ## Unreleased
 
+## 0.7.1 (2026-12-25)
+
+Rebuilt the Main page across Desktop Editor, Web Editor, and Proof Viewer to match Sony's physical 4-column tile
+grid with double-wide tiles, Main1 and Main2 sub-pages, 2D keyboard arrow navigation, and camera-verified Stills,
+Movie, S&Q, and Time-lapse layouts for ILCE-1M2 fw 4.00, added ADR 31 to prefer clean breaks over internal
+backwards-compatibility shims, and fixed an OSD settle parameter bug in the mapping kit.
+
+### The editor
+
+- Camera-exact Main tile grids with multi-column spans and Main1 / Main2 sub-pages: Adds optional col_span and page fields to camera.main_tiles across the JSON Schema, Desktop Editor, Web Editor, and Proof Viewer so double-wide tiles align pixel-for-pixel across 4-column rows, multi-page Main modes render grouped Main1 and Main2 sections, and switch positions shared by multiple modes such as S&Q and Time-lapse offer a direct mode switcher in the Main header.
+- Camera-verified ILCE-1M2 fw 4.00 Main layouts and fleet sweep: Updates ILCE-1M2 fw 4.00 with hardware-verified Stills (15 tiles including double-wide Format and Image Quality Settings), Movie (13 Main1 plus 10 Main2 tiles), S&Q (13 Main1 plus 10 Main2 tiles), and Time-lapse (13 Main1 plus 10 Main2 tiles) Main layouts, and applies double-wide Movie and S&Q exposure, White Balance, and Picture Profile tile spans across the other 15 shipped camera definitions.
+- 2D Main keyboard navigation and live patch parity: Upgrades Desktop and Web Main arrow-key navigation to step by horizontal column overlap across double-wide tiles and across Main1 and Main2 boundaries, and updates Web patchMain to track tile spans, sub-pages, and canonical tile-set IDs.
+- Clean breaks over internal compatibility shims (ADR 31): Removes six internal compatibility shims across the editor, web client, and camera network helper so each internal contract has a single canonical shape.
+
+### The mapping kit
+
+- OSD settle parity and fleet Main tile invariant tests: Fixes OsdSource.settle in kit/camkit/frames.py to accept sent_at alongside OsdFeed and HdmiSource, adds fleet-wide Rust invariants checking Main tile spans, row alignment, and keys across all 16 shipped definitions, and adds Desktop, Web JS, and Proof Viewer regression tests.
+
 ## 0.7.0 (2026-12-25)
 
 Brought the Web Editor to full 4-pane desktop parity (Tabs, Groups, Items, and right Detail inspector) alongside
