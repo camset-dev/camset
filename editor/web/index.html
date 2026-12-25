@@ -191,7 +191,7 @@ select option { background: var(--panel); color: var(--text); }
 
 /* the window: top panel, Menu column, page, status bar; on a wide screen the column and the page scroll on their own */
 #app { display: grid; grid-template-columns: var(--side-w, 13.6rem) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; height: 100vh; height: 100dvh; }
-#app.nofile #side, #app.nofile #side-split { display: none; }
+#app.nofile #side, #app.nofile #side-split, #app.nofile #groups, #app.nofile #groups-split, #app.nofile #detail, #app.nofile #detail-split { display: none; }
 #app.nofile #central { grid-column: 1 / -1; }
 #top { grid-column: 1 / -1; border-bottom: 1px solid var(--sep); padding: 4px 8px; }
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 2px 0; }
@@ -237,10 +237,127 @@ select option { background: var(--panel); color: var(--text); }
 .edit-file-pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 4px; background: var(--boxed); border: 1px solid var(--sel-fg); }
 #memnote { padding: 2px 0; }
 #file strong { white-space: nowrap; }
-#side { grid-column: 1; grid-row: 2; border-right: 1px solid var(--sep); overflow: auto; padding: 8px; }
+#side { grid-column: 1; grid-row: 2; position: relative; border-right: 1px solid var(--sep); border-top: 2px solid transparent; overflow: auto; padding: 8px; }
+#side.pane-focused { border-top-color: var(--focus); }
+#side:not(.pane-focused) .mi button.on, #side:not(.pane-focused) .mi button.on:hover:not(:disabled) { background: var(--boxed); color: var(--strong); }
 #side-split { grid-column: 1; grid-row: 2; justify-self: end; align-self: stretch; width: 9px; margin-right: -5px; cursor: col-resize; z-index: 3; touch-action: none; user-select: none; }
 #side-split:hover, #side-split.drag, #side-split:focus-visible { background: linear-gradient(var(--sel-fg), var(--sel-fg)) center / 2px 100% no-repeat; outline: 0; }
-#side .menu-title { margin-bottom: 6px; }
+#side .menu-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-bottom: 6px; }
+#side .menu-title { margin: 0; }
+#side .menus-label { flex: 1 1 100%; padding-right: 28px; color: var(--weak); }
+#side .rail-pin, #groups .rail-pin { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 22px; padding: 2px 4px; background: transparent; border: 1px solid transparent; color: var(--weak); border-radius: 4px; cursor: pointer; flex: none; }
+#side .rail-pin:hover, #groups .rail-pin:hover { background: var(--h-bg); color: var(--h-fg); border-color: var(--sep); }
+@media (min-width: 761px) {
+  #side .rail-pin { position: absolute; top: 8px; right: 8px; z-index: 2; }
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .rail-pin { position: static; margin: 0 auto; }
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .menus { display: none; }
+}
+.rail-ico { display: block; width: 14px; height: 14px; }
+.rail-pin[data-state="open"] .rail-pane { fill: currentColor; opacity: 0.78; }
+.rail-pin[data-state="temp"] .rail-pane { fill: currentColor; opacity: 0.30; }
+.rail-pin[data-state="closed"] .rail-pane { fill: none; }
+/* 4-pane desktop Miller-column layout (Tabs | Groups | Items | Detail) with independent Sony-style collapsible Tabs (52px) & Groups (42px) rails using pure inline push (no floating overlay). */
+#groups { grid-column: 2; grid-row: 2; border-right: 1px solid var(--sep); border-top: 2px solid transparent; overflow: auto; padding: 8px; min-width: 0; }
+#groups.pane-focused { border-top-color: var(--focus); }
+#groups:focus, #detail:focus { outline: none; }
+#groups:not(.pane-focused) .gi button.on, #groups:not(.pane-focused) .gi button.on:hover:not(:disabled) { background: var(--boxed); color: var(--strong); }
+#groups-split { grid-column: 2; grid-row: 2; justify-self: end; align-self: stretch; width: 9px; margin-right: -5px; cursor: col-resize; z-index: 3; touch-action: none; user-select: none; }
+#groups-split:hover, #groups-split.drag, #groups-split:focus-visible { background: linear-gradient(var(--sel-fg), var(--sel-fg)) center / 2px 100% no-repeat; outline: 0; }
+#groups .grp-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin: 0 0 6px; padding-bottom: 6px; border-bottom: 1px solid var(--sep); }
+#groups .grp-title { margin: 0; font-size: 1.071rem; font-weight: normal; color: var(--strong); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#groups .gi { display: flex; align-items: center; margin: 3px 0; position: relative; }
+#groups .gi button { width: 100%; justify-content: flex-start; gap: 6px; white-space: normal; text-align: left; }
+#groups .gi .gnum { font-family: "egui Hack", ui-monospace, Menlo, Consolas, monospace; font-size: 0.786rem; color: var(--weak); min-width: 1.4em; text-align: right; flex: none; }
+#groups .gi button.on .gnum { color: inherit; opacity: 0.85; }
+#groups .gi .glab { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+#groups .gi .gcnt { color: var(--weak); font-size: 0.857rem; flex: none; }
+#groups .gi button.on .gcnt { color: inherit; opacity: 0.8; }
+#detail-split { grid-row: 2; justify-self: start; align-self: stretch; width: 9px; margin-left: -5px; cursor: col-resize; z-index: 3; touch-action: none; user-select: none; }
+#detail-split:hover, #detail-split.drag, #detail-split:focus-visible { background: linear-gradient(var(--sel-fg), var(--sel-fg)) center / 2px 100% no-repeat; outline: 0; }
+#detail { grid-row: 2; border-left: 1px solid var(--sep); border-top: 2px solid transparent; overflow: auto; padding: 8px 12px 24px; min-width: 0; background: var(--bg); }
+#detail.pane-focused { border-top-color: var(--focus); }
+#detail .d-crumb { font-size: 0.857rem; color: var(--weak); margin: 0 0 4px; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+#detail .d-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 0 0 6px; }
+#detail .d-title { margin: 0; font-size: 1.214rem; font-weight: normal; color: var(--strong); overflow-wrap: anywhere; }
+#detail .d-rec { font-family: "egui Hack", ui-monospace, Menlo, Consolas, monospace; font-size: 0.857rem; color: var(--weak); }
+#detail .d-cur { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 6px 8px; border-radius: 4px; background: var(--boxed); border: 1px solid var(--sep); margin: 0 0 10px; }
+#detail .d-cur-val { color: var(--strong); font-size: 1.071rem; }
+#detail .d-cur-val.changed { color: var(--edit); }
+#detail .d-sec { margin: 10px 0; }
+#detail .d-sec-head { font-size: 0.786rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--weak); margin: 0 0 4px; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+#detail .dopts { list-style: none; margin: 0; padding: 2px; border: 1px solid var(--sep); border-radius: 4px; background: var(--panel); max-height: 22rem; overflow-y: auto; }
+#detail .dopt { width: 100%; display: flex; align-items: center; justify-content: flex-start; gap: 6px; padding: 4px 7px; min-height: 26px; background: transparent; border: 1px solid transparent; border-radius: 3px; text-align: left; white-space: normal; }
+#detail .dopt:hover:not(:disabled) { background: var(--h-bg); color: var(--h-fg); border-color: transparent; }
+#detail .dopt.on, #detail .dopt.on:hover:not(:disabled) { background: var(--sel-bg); color: var(--sel-fg); border-color: transparent; }
+#detail:not(.pane-focused) .dopt.on, #detail:not(.pane-focused) .dopt.on:hover:not(:disabled) { background: var(--boxed); color: var(--strong); }
+#detail .dopt .ddot { width: 0.9em; text-align: center; flex: none; font-size: 0.786rem; }
+#detail .dopt .dlab { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+#detail .dopt .dtag { font-size: 0.786rem; color: var(--weak); flex: none; }
+#detail .dopt.on .dtag { color: inherit; opacity: 0.85; }
+#detail .dopt.unseen .dlab { font-style: italic; }
+#detail .dopt.greyed { opacity: 0.72; }
+#detail .d-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+#detail .d-help { margin: 6px 0; color: var(--text); line-height: 1.4; white-space: pre-wrap; }
+#detail .d-empty { color: var(--weak); padding: 12px 2px; }
+@media (min-width: 761px) {
+  /* 2-pane (Main, My Menu, Memories, All edits, FTP, Compare) */
+  #app.rail-compact:not(.nofile):not(.has-groups):not(.has-detail):not(.rail-kbd-open):not(.rail-hover-open) { grid-template-columns: 52px minmax(0, 1fr); }
+  /* 3-pane (All settings, Search: Tabs | Items | Detail) */
+  #app.has-detail:not(.has-groups):not(.nofile) { grid-template-columns: var(--side-w, 13.6rem) minmax(0, 1fr) var(--detail-w, 27rem); }
+  #app.has-detail:not(.has-groups):not(.nofile) #central { grid-column: 2; }
+  #app.has-detail:not(.has-groups):not(.nofile) #detail-split,
+  #app.has-detail:not(.has-groups):not(.nofile) #detail { grid-column: 3; }
+  #app.has-detail:not(.has-groups):not(.nofile).rail-compact:not(.rail-kbd-open):not(.rail-hover-open) { grid-template-columns: 52px minmax(0, 1fr) var(--detail-w, 27rem); }
+  /* 4-pane (Tab view: Tabs | Groups | Items | Detail) */
+  #app.has-groups.has-detail:not(.nofile) { grid-template-columns: var(--side-w, 13.6rem) var(--groups-w, 14.5rem) minmax(0, 1fr) var(--detail-w, 27rem); }
+  #app.has-groups.has-detail:not(.nofile) #central { grid-column: 3; }
+  #app.has-groups.has-detail:not(.nofile) #detail-split,
+  #app.has-groups.has-detail:not(.nofile) #detail { grid-column: 4; }
+  #app.has-groups.has-detail:not(.nofile).rail-compact:not(.rail-kbd-open):not(.rail-hover-open):not(.groups-compact) { grid-template-columns: 52px var(--groups-w, 14.5rem) minmax(0, 1fr) var(--detail-w, 27rem); }
+  #app.has-groups.has-detail:not(.nofile).rail-compact:not(.rail-kbd-open):not(.rail-hover-open).groups-compact.groups-kbd-open,
+  #app.has-groups.has-detail:not(.nofile).rail-compact:not(.rail-kbd-open):not(.rail-hover-open).groups-compact.groups-hover-open { grid-template-columns: 52px var(--groups-w, 14.5rem) minmax(0, 1fr) var(--detail-w, 27rem); }
+  #app.has-groups.has-detail:not(.nofile).groups-compact:not(.groups-kbd-open):not(.groups-hover-open):not(.rail-compact) { grid-template-columns: var(--side-w, 13.6rem) 42px minmax(0, 1fr) var(--detail-w, 27rem); }
+  #app.has-groups.has-detail:not(.nofile).groups-compact:not(.groups-kbd-open):not(.groups-hover-open).rail-compact.rail-kbd-open,
+  #app.has-groups.has-detail:not(.nofile).groups-compact:not(.groups-kbd-open):not(.groups-hover-open).rail-compact.rail-hover-open { grid-template-columns: var(--side-w, 13.6rem) 42px minmax(0, 1fr) var(--detail-w, 27rem); }
+  #app.has-groups.has-detail:not(.nofile).rail-compact:not(.rail-kbd-open):not(.rail-hover-open).groups-compact:not(.groups-kbd-open):not(.groups-hover-open) { grid-template-columns: 52px 42px minmax(0, 1fr) var(--detail-w, 27rem); }
+  /* Compact Tabs inner presentation */
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side-split { display: none; }
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side { padding: 8px 4px; overflow-x: hidden; }
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .menus { justify-content: center; border-bottom: 1px solid var(--sep); margin: 0 0 4px; padding-bottom: 4px; }
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .menus-top { justify-content: center; }
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .menus-label,
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .menus > button:not(.rail-pin),
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .menu-title,
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .foot,
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button .mlab,
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button .badge { display: none; }
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .menu-head { justify-content: center; margin-bottom: 4px; }
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi { justify-content: center; gap: 2px; margin: 3px 0; position: relative; }
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi .mark { width: 4px; height: 22px; }
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button { padding: 3px 4px; min-width: 34px; justify-content: center; }
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button::before { content: attr(data-glyph); font-size: 0.857rem; font-weight: 600; min-width: 24px; text-align: center; }
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi.has-edit::after { content: ""; position: absolute; right: 3px; top: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--edit); pointer-events: none; }
+  /* Compact Groups inner presentation (42px numbered badge rail) */
+  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups-split { display: none; }
+  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups { padding: 8px 3px; overflow-x: hidden; }
+  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .grp-head { justify-content: center; }
+  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .grp-title,
+  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi .glab,
+  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi .gcnt,
+  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi .badge { display: none; }
+  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi button { padding: 3px 2px; min-width: 28px; justify-content: center; }
+  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi .gnum { text-align: center; font-weight: 600; color: var(--text); }
+  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi.has-edit::after { content: ""; position: absolute; right: 2px; top: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--edit); pointer-events: none; }
+  /* In 3/4-pane desktop mode, #central rows stay crisp Setting | Value while #detail shows rich options, help, AI guide, copy/share, and visual widgets. */
+  #app.has-detail #central .grid { grid-template-columns: var(--grid-name-w, minmax(8rem, 1.35fr)) minmax(7rem, 1fr); column-gap: 12px; }
+  #app.has-detail #central .grid-head { grid-template-columns: var(--gh-name-w, var(--grid-name-w, minmax(8rem, 1.35fr))) minmax(7rem, 1fr); column-gap: 12px; }
+  #app.has-detail #central .grid-head .colh-details { display: none; }
+  #app.has-detail #central .grid > .row > .more,
+  #app.has-detail #central .grid > .row > .under,
+  #app.has-detail #central .grid > .row > .detail { display: none; }
+  #app.has-detail #central .grid > .row > .ctl > :is(.combo:not(.narrow), .drag, .range-gauge, .textset) { width: 100%; max-width: 15.7rem; }
+  #app.has-detail #central .row { cursor: pointer; }
+}
 /* the camera's menus to pick one of, heading the Menu column: its words, then a button per menu */
 #side .menus { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--sep); }
 #side .menus-label { flex: 1 1 100%; color: var(--weak); }
@@ -250,7 +367,17 @@ select option { background: var(--panel); color: var(--text); }
 .mi button { white-space: pre-wrap; }
 .mi button .badge { margin-left: 6px; }
 #side .foot { margin-top: 2px; }
-#central { grid-column: 2; grid-row: 2; overflow: auto; padding: 8px; min-width: 0; }
+#central { grid-column: 2; grid-row: 2; border-top: 2px solid transparent; overflow: auto; padding: 8px; min-width: 0; }
+#central.pane-focused { border-top-color: var(--focus); }
+#central:focus, #side:focus { outline: none; }
+.row.kbd-focus { background: var(--sel-bg); color: var(--sel-fg); border-radius: 3px; }
+.row.kbd-focus > .name, .row.kbd-focus > .name * { color: var(--sel-fg); }
+#central:not(.pane-focused) .row.kbd-focus { background: var(--boxed); color: var(--strong); }
+#central:not(.pane-focused) .row.kbd-focus > .name, #central:not(.pane-focused) .row.kbd-focus > .name * { color: var(--strong); }
+table.egrid.mm tbody tr.kbd-focus { background: var(--sel-bg); color: var(--sel-fg); }
+table.egrid.mm tbody tr.kbd-focus td, table.egrid.mm tbody tr.kbd-focus a { color: var(--sel-fg); }
+#central:not(.pane-focused) table.egrid.mm tbody tr.kbd-focus { background: var(--boxed); color: var(--strong); }
+#central:not(.pane-focused) table.egrid.mm tbody tr.kbd-focus td, #central:not(.pane-focused) table.egrid.mm tbody tr.kbd-focus a { color: var(--strong); }
 #statusbar { grid-column: 1 / -1; border-top: 1px solid var(--sep); padding: 4px 8px; display: flex; gap: 8px; align-items: center; white-space: nowrap; overflow: hidden; background: var(--panel); }
 #statusbar #status { overflow: hidden; text-overflow: ellipsis; }
 #statusbar #status.tone-ok { color: var(--ok); }
@@ -860,7 +987,7 @@ table.egrid.sized .cmp-v > span { max-width: none; }
   .grid { display: block; }
   details.grp > .grid { padding-left: 8px; }
   .row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 6px 2px; }
-  #side-split, #grid-head { display: none !important; }
+  #side-split, #groups, #groups-split, #detail, #detail-split, #grid-head { display: none !important; }
   .grid > .row > .ctl > :is(.combo:not(.narrow), .drag, .range-gauge, .textset) { width: 100%; }
   .grid > .row > .ctl > .combo.sub { width: calc(100% - 1rem); }
   .combo, .drag, .textset { width: 100%; }
@@ -1050,11 +1177,15 @@ button.brk-cell { min-width: 24px; padding: 1px 6px; justify-content: center; }
   </header>
   <nav id="side" aria-label="Menu"></nav>
   <div id="side-split" class="side-split" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Resize Menu column" title="Drag, or ← →, to resize Menu column; double-click to reset"></div>
-  <main id="central">
+  <nav id="groups" aria-label="Groups" hidden></nav>
+  <div id="groups-split" class="groups-split" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Resize Groups column" title="Drag, or ← →, to resize Groups column; double-click to reset" hidden></div>
+  <main id="central" tabindex="-1">
     <div id="job" class="frame" hidden></div>
     <div id="grid-head" class="grid-head" role="presentation" hidden><span class="colh">Setting<span class="colgrip" role="separator" aria-orientation="vertical" tabindex="0" data-gcol="name" aria-label="Resize Setting column" title="Drag, or ← →, to resize Setting column; double-click to reset"></span></span><span class="colh">Value<span class="colgrip" role="separator" aria-orientation="vertical" tabindex="0" data-gcol="ctl" aria-label="Resize Value column" title="Drag, or ← →, to resize Value column; double-click to reset"></span></span><span class="colh-details"><span>Details</span><span class="help-tabs" role="tablist" aria-label="Photographer guide"><span class="help-tabs-lbl">Guide:</span><button type="button" role="tab" class="help-tab" data-hmode="brief" title="Show concise 1-sentence AI summaries (camera help stays on top)">Brief</button><button type="button" role="tab" class="help-tab" data-hmode="detailed" title="Show summary plus extended photographer tips">Detailed</button><button type="button" role="tab" class="help-tab" data-hmode="off" title="Hide AI photographer guide (keeps real camera help)">Off</button></span></span></div>
     <div id="content"></div>
   </main>
+  <div id="detail-split" class="detail-split" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Resize Detail column" title="Drag, or ← →, to resize Detail column; double-click to reset" hidden></div>
+  <aside id="detail" tabindex="-1" aria-label="Setting details" hidden></aside>
   <footer id="statusbar" title="Tap for the whole message"><span id="foot-file"></span><span id="edits" aria-live="polite">No edits</span><span class="vsep"></span><button id="foot-link" class="foot-link" type="button" hidden></button><span id="foot-link-sep" class="vsep" hidden></span><span id="status" role="status" aria-live="polite"></span><button id="foot-version" class="sel weak"></button></footer>
 </div>
 <div id="windows">

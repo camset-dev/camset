@@ -721,6 +721,8 @@ impl App {
                                         (f(&KEY_CLOSE), "Close the file (with unsaved edits it asks first)"),
                                         (f(&KEY_READ), "Read the camera (with the camera link program)"),
                                         (f(&KEY_SETTINGS), "Settings"),
+                                        (f(&KEY_TOGGLE_RAIL), "Collapse or pin left Tabs column (Sony icon rail)"),
+                                        (f(&KEY_TOGGLE_GROUPS_RAIL), "Collapse or pin left Groups column (Sony numbered rail)"),
                                         (format!("{} / {}", f(&KEY_UNDO), f(&KEY_REDO)), if is_mac { "Undo / Redo" } else { "Undo / Redo (also Ctrl+Y)" }),
                                         (
                                             if is_mac { "F3 / ⇧ F3".into() } else { "F3 / Shift+F3".into() },

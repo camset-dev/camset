@@ -236,6 +236,59 @@ mod sdk_setup_tests {
         assert!(!app.link_ui.show_sdk_setup, "Escape closes SDK setup window");
     }
 
+    #[test]
+    fn connect_window_starts_compact_and_resizes_cleanly() {
+        use eframe::App as _;
+        let mut prefs = Prefs { link: "network".into(), ..Default::default() };
+        // Even if an older version saved a huge "connect" width, the redesigned picker starts compact.
+        prefs.sub_windows.insert("connect".into(), [40.0, 40.0, 1100.0, 620.0]);
+        prefs.cameras.push(KnownCamera {
+            name: "My a1 II with a very long camera nickname".into(),
+            model: "ILCE-1M2".into(),
+            link: "network".into(),
+            ip: "192.0.2.50".into(),
+            ..Default::default()
+        });
+        let mut app = App::new(vec![], prefs);
+        app.link_ui.net_health = Some(NetHealth {
+            ip: "192.0.2.50".into(),
+            grade: NetGrade::Unreachable,
+            sent: 3,
+            received: 0,
+            avg_ms: None,
+            ptp_open: false,
+            summary: "Camera did not answer at 192.0.2.50 — check Wi-Fi/LAN power and remote shooting settings on the body".into(),
+            detail: String::new(),
+        });
+        app.link_ui.show_connect = true;
+
+        let ctx = egui::Context::default();
+        let mut frame = eframe::Frame::_new_kittest();
+        let screen = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1600.0, 1000.0));
+        let mut settle = |app: &mut App| {
+            for _ in 0..4 {
+                let _ = ctx.run(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ctx| {
+                    app.update(ctx, &mut frame);
+                });
+            }
+            app.prefs.sub_windows.get("connect_picker").copied().expect("connect_picker rect recorded")
+        };
+
+        let closed_rect = settle(&mut app);
+        assert!(closed_rect[2] <= 480.0, "Connect window started too wide: {closed_rect:?}");
+
+        // Expanding the bottom manual-connection caret automatically grows window height without blowing up width.
+        app.link_ui.connect_manual_open = Some(true);
+        let manual_rect = settle(&mut app);
+        assert!(manual_rect[2] <= 480.0, "Expanding manual connection widened window: {manual_rect:?}");
+        assert!(manual_rect[3] > closed_rect[3] + 40.0, "Window height did not grow with manual caret: closed={closed_rect:?} manual={manual_rect:?}");
+
+        // Collapsing it again shrinks the window height back down cleanly.
+        app.link_ui.connect_manual_open = Some(false);
+        let back_rect = settle(&mut app);
+        assert!((back_rect[3] - closed_rect[3]).abs() <= 8.0, "Window height did not shrink back: closed={closed_rect:?} back={back_rect:?}");
+    }
+
     fn build_test_zip(entries: &[(&str, &[u8], u32, Option<&str>)]) -> Vec<u8> {
         let mut out = Vec::new();
         let mut cd = Vec::new();

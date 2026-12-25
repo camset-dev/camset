@@ -809,6 +809,10 @@ function drawRow(r) {
     name.classList.add("dt");
     name.title = "Click for more about this setting";
     pressable(name, () => {
+      if (typeof isWebDetailActive === "function" && isWebDetailActive() && !r.col) {
+        if (typeof selectWebDetailRow === "function") selectWebDetailRow(row, r);
+        return;
+      }
       const on = !xp.detail.has(r.key);
       if (on) xp.detail.add(r.key); else xp.detail.delete(r.key);
       show(on);
@@ -816,6 +820,18 @@ function drawRow(r) {
     show(xp.detail.has(r.key));
     row._show = show;
     row.append(box);
+  }
+  if (!r.col) {
+    row.addEventListener("click", () => {
+      if (typeof isWebDetailActive === "function" && isWebDetailActive() && typeof selectWebDetailRow === "function") {
+        selectWebDetailRow(row, r);
+      }
+    });
+    row.addEventListener("focusin", () => {
+      if (typeof isWebDetailActive === "function" && isWebDetailActive() && typeof selectWebDetailRow === "function") {
+        selectWebDetailRow(row, r);
+      }
+    });
   }
   // where it sits on the camera, as the window's hover says
   if (r.place) name.title = [r.place, name.title || null].filter(Boolean).join("\n");
@@ -1534,5 +1550,220 @@ function rowDetail(r) {
   }
   if (r.mymenu_on && !r.col) out.push(el("div", { class: "meta" }, ...myMenuItems(r)));
   return out;
+}
+
+/** Build the Guide (`Brief | Detailed | Off`) tab strip for the right `#detail` pane, kept in sync with `#grid-head`. */
+function makeDetailGuideTabs() {
+  const mode = typeof aiHelpMode === "function" ? aiHelpMode() : "detailed";
+  const specs = [
+    ["brief", "Brief", "Show concise 1-sentence AI summaries (camera help stays on top)"],
+    ["detailed", "Detailed", "Show summary plus extended photographer tips"],
+    ["off", "Off", "Hide AI photographer guide (keeps real camera help)"],
+  ];
+  return el("span", { class: "help-tabs", role: "tablist", "aria-label": "Photographer guide" },
+    el("span", { class: "help-tabs-lbl" }, "Guide:"),
+    ...specs.map(([id, lab, tip]) => el("button", {
+      type: "button",
+      role: "tab",
+      class: "help-tab" + (mode === id ? " on" : ""),
+      "data-hmode": id,
+      "aria-selected": String(mode === id),
+      title: tip,
+      onclick: () => { if (typeof setAiHelpMode === "function") setAiHelpMode(id); },
+    }, lab)));
+}
+
+/** Render the right `#detail` inspector pane for setting `r` (4-pane / 3-pane desktop parity with Desktop Editor). */
+function drawDetailPane(r) {
+  const pane = $("detail");
+  if (!pane) return;
+  if (!r) {
+    pane.replaceChildren(
+      el("div", { class: "d-crumb" }, el("span", {}, "Setting details"), makeDetailGuideTabs()),
+      el("div", { class: "d-empty" }, "Select a setting row on the left to inspect its options, camera help, and notes."));
+    return;
+  }
+  const set = (body) => setSetting(r, body);
+  const expert = !!(state && state.prefs && state.prefs.expert);
+  const tech = expOpt(state && state.prefs, "expert_tech_details");
+  const crumbParts = [];
+  if (view.page === "tab" && view.tab) crumbParts.push(view.tab);
+  if (view.page === "tab" && view.group) crumbParts.push(view.group);
+  else if (r.place) crumbParts.push(r.place);
+  const crumbEl = el("div", { class: "d-crumb" },
+    el("span", {}, crumbParts.join(" › ") || "Setting"),
+    makeDetailGuideTabs());
+  const headEl = el("div", { class: "d-head" },
+    el("h2", { class: "d-title" }, r.full_name || r.name),
+    expert && r.record_id ? el("span", { class: "d-rec" }, r.record_id) : null);
+
+  // Current value pill + Revert / Put back / Drill-in action buttons
+  const curBar = el("div", { class: "d-cur" },
+    el("span", { class: "small weak" }, "Current:"),
+    el("span", { class: "d-cur-val" + (r.changed ? " changed" : "") }, r.label || "—"),
+    r.wb_ctemp_summary ? el("span", { class: "small weak wb-ctemp-pill" }, `(${r.wb_ctemp_summary})`) : null,
+    r.changed ? el("span", { class: "small weak" }, `was ${r.original || "(empty)"}`) : null,
+    r.changed ? el("button", { class: "small", type: "button", onclick: () => act("revert", { target: rowTarget(r), key: r.key }) }, "Revert") : null,
+    r.put_back ? el("button", { class: "small", type: "button", "data-put-back": "", title: r.put_back_why || undefined, onclick: () => act("restore", { target: rowTarget(r), key: r.key }) }, r.put_back) : null);
+
+  const kids = [crumbEl, headEl, curBar];
+
+  // Primary interactive control (scrollable option list for choices, +/- + gauge for range, input for text, slots)
+  if (r.kind === "choice" && Array.isArray(r.options) && r.options.length) {
+    const browseBtn = (Array.isArray(r.categories) && r.categories.length >= 2) ? el("button", {
+      class: "small fp-browse-btn",
+      type: "button",
+      title: "Browse options by camera category",
+      onclick: (ev) => openFuncPicker(r, ev.currentTarget),
+    }, "Browse by category…") : null;
+    if (treeAt(r) >= 0) {
+      kids.push(el("div", { class: "d-sec" },
+        el("div", { class: "d-sec-head" }, el("span", {}, "Selection"), browseBtn),
+        el("div", { class: "d-actions" }, ...treeControls(r, set))));
+    }
+    const list = el("ul", { class: "dopts", role: "listbox", "aria-label": `${r.name} options` },
+      ...r.options.map(([v, label, seen, help]) => {
+        const isOn = v === r.value;
+        const refused = !!r.refused && r.refused.includes(v);
+        const grey = r.option_grey && r.option_grey[String(v)];
+        const unseen = seen === false && !isOn;
+        const page = (r.pages || []).find((p) => p.option === label);
+        const tag = refused ? "refused" : grey ? "greyed" : unseen ? "not checked" : page ? "›" : null;
+        const tip = [help, grey ? grey.text : null, refused ? r.refused_why : null, page ? `Opens a page of ${page.count} settings on the camera.` : null].filter(Boolean).join("\n\n") || undefined;
+        const btn = el("button", {
+          type: "button",
+          class: "dopt" + (isOn ? " on" : "") + (unseen ? " unseen" : "") + (grey || refused ? " greyed" : ""),
+          role: "option",
+          "aria-selected": String(isOn),
+          "data-val": String(v),
+          disabled: !r.editable,
+          title: tip,
+          onclick: () => { if (r.editable && v !== r.value) set({ value: v }); },
+        },
+          el("span", { class: "ddot", "aria-hidden": "true" }, isOn ? "●" : ""),
+          el("span", { class: "dlab" }, label),
+          tag ? el("span", { class: "dtag" }, tag) : null);
+        return el("li", {}, btn);
+      }));
+    kids.push(el("div", { class: "d-sec" },
+      el("div", { class: "d-sec-head" }, el("span", {}, `Options (${r.options.length})`), treeAt(r) >= 0 ? null : browseBtn),
+      list));
+  } else if (r.kind === "range") {
+    const setVal = (v) => set({ value: v });
+    const input = numberInput(r, r.name, setVal);
+    const nudge = (d) => () => set({ value: r.value + d * r.step });
+    const geom = gaugeGeometry(r);
+    kids.push(el("div", { class: "d-sec" },
+      el("div", { class: "d-sec-head" }, el("span", {}, "Value"), el("span", { class: "weak" }, rangeWords(r))),
+      el("div", { class: "drag" },
+        el("button", { class: "small", type: "button", disabled: !r.editable || r.value - r.step < r.lo, onclick: nudge(-1), "aria-label": `${r.name}: one step down` }, "−"),
+        input,
+        r.unit ? el("span", { class: "drag-unit" }, r.unit) : null,
+        el("button", { class: "small", type: "button", disabled: !r.editable || r.value + r.step > r.hi, onclick: nudge(1), "aria-label": `${r.name}: one step up` }, "+")),
+      geom ? makeRangeGauge(r, geom, setVal, false) : null));
+  } else if (r.kind === "text") {
+    const input = el("input", { type: "text", maxlength: r.max_len, value: r.label, disabled: !r.editable, spellcheck: "false", autocomplete: "off", "aria-label": r.name });
+    const apply = () => set({ text: input.value });
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") apply(); });
+    kids.push(el("div", { class: "d-sec" },
+      el("div", { class: "d-sec-head" }, el("span", {}, "Text value")),
+      el("div", { class: "textset" }, input, el("button", { class: "small", type: "button", disabled: !r.editable, onclick: apply }, "Apply"))));
+  }
+
+  // Drill-in action button (e.g. Picture Profile / Creative Look parameter page)
+  const drillPages = (r.pages || []).filter((p) => p.drill);
+  if (drillPages.length) {
+    const active = drillPages.find((p) => p.option === r.label) || drillPages[0];
+    const edSum = drillPages.reduce((n, p) => n + (p.edited || 0), 0);
+    kids.push(el("div", { class: "d-actions" }, el("button", {
+      class: "small",
+      type: "button",
+      title: `Edit ${active.option} parameters (${active.count} settings) without changing the active selection`,
+      onclick: () => openSubOption(active),
+    }, edSum ? `Edit ${active.option} › (${edSum})` : `Edit ${active.option} ›`)));
+  }
+
+  // Visual photographer-friendly widgets (AF viewfinder frame, Touch Pad Area, Bracketing 2D matrix)
+  const afNode = makeAfFrameCanvas(r);
+  if (afNode) kids.push(el("div", { class: "d-sec" }, afNode));
+  const tpadNode = makeTouchPadAreaPicker(r, set);
+  if (tpadNode) kids.push(el("div", { class: "d-sec" }, tpadNode));
+  const brkNode = makeBracket2dMatrix(r, set);
+  if (brkNode) kids.push(el("div", { class: "d-sec" }, brkNode));
+
+  // Warnings, locked notice, copy/share bar, inactive/activate banner, proof & raw info
+  if (r.warn) kids.push(el("div", { class: "warn" }, plain("⚠ " + r.warn)));
+  if (r.locked) {
+    kids.push(el("div", { class: "note", "data-locked": "", title: r.locked_why || undefined }, plain(r.locked)));
+    if (!r.editable && typeof state !== "undefined" && state && state.file && state.file.editable
+      && !state.file.edit_draft && !String(r.locked).includes("does not name")) {
+      kids.push(el("div", { class: "d-actions" }, el("button", {
+        class: "small",
+        type: "button",
+        title: "Allow editing unproved settings in this file (Save and Write to camera still flag unchecked values)",
+        onclick: () => act("unlock_unproved", { on: true }),
+      }, "Unlock unproved edits")));
+    }
+  }
+  if (r.copy_note || r.copy_badge || r.share_switch) {
+    const copyKids = [];
+    if (r.copy_badge) copyKids.push(el("span", { class: "copy-chip", title: r.copy_note || undefined }, plain(r.copy_badge.short)));
+    if (r.share_switch) {
+      const sw = r.share_switch;
+      const box = el("input", {
+        type: "checkbox",
+        checked: !!sw.separate,
+        disabled: !sw.editable,
+        onchange: () => act("set", { target: rowTarget(r), key: sw.key, value: box.checked ? sw.separate_val : sw.shared_val }, null, {
+          undo: () => { box.checked = !!sw.separate; },
+        }),
+      });
+      copyKids.push(el("label", {
+        class: "check share-toggle",
+        title: sw.editable ? `${sw.name}: ${sw.now_label} (click to set ${sw.next_label})` : `${sw.name}: view only outside Expert mode`,
+      }, box, " Separate per mode"));
+    }
+    if (copyKids.length) kids.push(el("div", { class: "copy-bar" }, ...copyKids));
+    if (r.copy_note) kids.push(el("div", { class: "note" + (r.copy_badge && r.copy_badge.kind === "out_of_step" ? " warn" : ""), "data-copy-note": "", title: r.copy_note_why || undefined }, plain(r.copy_note)));
+  }
+  for (const inact of [r.inactive, ...(r.inactive_extra || [])].filter(Boolean)) {
+    kids.push(el("div", { class: "weak d-sec" }, inact.text, " ",
+      inact.unlock ? offButton({ class: "small" }, inact.unlock, () => act("activate", {
+        target: rowTarget(r), key: r.key,
+        ...(inact.menu ? { menu: inact.menu } : {}),
+        ...(typeof inact.clause === "number" ? { clause: inact.clause } : {}),
+      }), inact.unlock_why) : null,
+      inact.muted ? el("span", { class: "small", "data-muted": "" }, " " + inact.muted) : null,
+      inact.cable ? el("span", { class: "small" }, " " + inact.cable) : null));
+  }
+  if (r.grey_note) kids.push(el("div", { class: "small weak", "data-grey": "" }, r.grey_note));
+
+  const proofMeta = [];
+  if (r.disputed && expert && tech) proofMeta.push(el("span", { class: "proof no", title: "The proofs of this setting disagree" }, r.disputed));
+  else if (r.proof && expert) proofMeta.push(el("span", { class: "proof " + (r.proof_kind || "no"), title: r.proof_why || undefined }, r.proof));
+  if (r.raw !== undefined && r.raw !== null) proofMeta.push(el("span", { class: "weak mono" }, r.kind === "text" ? `raw bytes: ${r.raw}` : `raw value: ${r.raw}`));
+  if (proofMeta.length) kids.push(el("div", { class: "meta" }, ...proofMeta));
+
+  // Full rowDetail(r): Camera help, AI guide, WB canvas, sub-choices, orientations, inline PP/CL inspector, My Menu
+  const detailLines = rowDetail(r);
+  if (detailLines.length) {
+    const box = el("div", { class: "detail d-sec" }, ...detailLines);
+    const wrap = box.querySelector(".page-drill-wrap");
+    if (wrap && wrap._loadInline) wrap._loadInline(false);
+    kids.push(box);
+  }
+  pane.replaceChildren(...kids);
+  if (typeof syncHelpTabs === "function") syncHelpTabs();
+}
+
+/** Render the right `#detail` pane for a Camera-only row (`Line::NoRecord`). */
+function drawNoRecordDetailPane(label) {
+  const pane = $("detail");
+  if (!pane) return;
+  pane.replaceChildren(
+    el("div", { class: "d-crumb" }, el("span", {}, [view.tab, view.group].filter(Boolean).join(" › ") || "Camera menu"), makeDetailGuideTabs()),
+    el("div", { class: "d-head" }, el("h2", { class: "d-title" }, label)),
+    el("div", { class: "d-cur" }, el("span", { class: "small weak" }, "Camera only — not stored in CAMSET*.DAT")),
+    el("div", { class: "d-sec" }, ...noRecordDetailNodes(label)));
 }
 

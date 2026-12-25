@@ -667,6 +667,34 @@ function probeDetails() {
  *  menu in the definition's order, the one shown pressed, each with its hover (the file's own menu says it was saved
  *  in it); in Compare each also says how many of its rows differ. Only where the definition lists two or more and the
  *  rows are laid out as on the camera (the editor sends `menus` then). */
+function webRailSvgHtml() {
+  return '<svg class="rail-ico" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect class="rail-pane" x="2" y="2.5" width="4.5" height="11" rx="1"/><rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><line x1="6.5" y1="2.5" x2="6.5" y2="13.5" stroke="currentColor" stroke-width="1.3"/></svg>';
+}
+
+function webRailToggleBtn() {
+  const compact = webRailIsCompact();
+  const app = $("app");
+  const tempOpen = compact && (app?.classList.contains("rail-kbd-open") || app?.classList.contains("rail-hover-open"));
+  const st = compact ? (tempOpen ? "temp" : "closed") : "open";
+  const tip = compact ? "Pin Tabs column open (Cmd/Ctrl+\\)" : "Collapse Tabs to Sony-style icon rail (Cmd/Ctrl+\\)";
+  const btn = el("button", { class: "small rail-pin", type: "button", "data-state": st, title: tip, "aria-label": tip,
+    onclick: (e) => { e.stopPropagation(); webRailToggle(); } });
+  btn.innerHTML = webRailSvgHtml();
+  return btn;
+}
+
+function webGroupsRailToggleBtn() {
+  const compact = webGroupsRailIsCompact();
+  const app = $("app");
+  const tempOpen = compact && (app?.classList.contains("groups-kbd-open") || app?.classList.contains("groups-hover-open"));
+  const st = compact ? (tempOpen ? "temp" : "closed") : "open";
+  const tip = compact ? "Pin Groups column open (Cmd/Ctrl+Shift+\\)" : "Collapse Groups to Sony-style numbered rail (Cmd/Ctrl+Shift+\\)";
+  const btn = el("button", { class: "small rail-pin", type: "button", "data-state": st, title: tip, "aria-label": tip,
+    onclick: (e) => { e.stopPropagation(); webGroupsRailToggle(); } });
+  btn.innerHTML = webRailSvgHtml();
+  return btn;
+}
+
 function menuSelector() {
   const s = state;
   if (!s.menus || s.menus.length < 2) return null;
@@ -698,6 +726,828 @@ function cmpHasMode() {
   return (cmp.cols || []).some((c) => c.length > 2 && !!c[2]);
 }
 
+const WEB_RAIL_KEY = "camset_web_rail_pinned";
+const WEB_GROUPS_RAIL_KEY = "camset_web_groups_rail_pinned";
+const WEB_RAIL_BREAKPOINT = 1440;
+const WEB_GROUPS_RAIL_BREAKPOINT = 1100;
+let webRailPinned = (() => {
+  try {
+    const v = localStorage.getItem(WEB_RAIL_KEY);
+    return v === "1" ? true : v === "0" ? false : null;
+  } catch { return null; }
+})();
+let webGroupsRailPinned = (() => {
+  try {
+    const v = localStorage.getItem(WEB_GROUPS_RAIL_KEY);
+    return v === "1" ? true : v === "0" ? false : null;
+  } catch { return null; }
+})();
+let webRailLastInputKbd = false;
+let webRailHoverIn = 0;
+let webRailHoverOut = 0;
+let webGroupsHoverIn = 0;
+let webGroupsHoverOut = 0;
+
+function webRailIsCompact() {
+  if (window.innerWidth <= 760) return false;
+  return webRailPinned !== null ? !webRailPinned : window.innerWidth < WEB_RAIL_BREAKPOINT;
+}
+
+function webGroupsRailIsCompact() {
+  if (window.innerWidth <= 760) return false;
+  return webGroupsRailPinned !== null ? !webGroupsRailPinned : window.innerWidth < WEB_GROUPS_RAIL_BREAKPOINT;
+}
+
+function webRailSetKbdOpen(on) {
+  const app = $("app");
+  if (!app) return;
+  const open = Boolean(on && webRailIsCompact());
+  app.classList.toggle("rail-kbd-open", open);
+  // Parent -> child cascade: opening Tabs cascades Groups open alongside it when Groups is compact.
+  if (open && webGroupsRailIsCompact()) app.classList.add("groups-kbd-open");
+  webRailApply();
+}
+
+function webRailSetHoverOpen(on) {
+  const app = $("app");
+  if (!app) return;
+  const open = Boolean(on && webRailIsCompact());
+  app.classList.toggle("rail-hover-open", open);
+  if (open && webGroupsRailIsCompact()) app.classList.add("groups-hover-open");
+  else if (!open) app.classList.remove("groups-hover-open");
+  webRailApply();
+}
+
+function webGroupsSetKbdOpen(on) {
+  const app = $("app");
+  if (!app) return;
+  app.classList.toggle("groups-kbd-open", Boolean(on && webGroupsRailIsCompact()));
+  webRailApply();
+}
+
+function webGroupsSetHoverOpen(on) {
+  const app = $("app");
+  if (!app) return;
+  app.classList.toggle("groups-hover-open", Boolean(on && webGroupsRailIsCompact()));
+  webRailApply();
+}
+
+function webGroupsClearTemp() {
+  clearTimeout(webGroupsHoverIn);
+  clearTimeout(webGroupsHoverOut);
+  const app = $("app");
+  if (app) {
+    app.classList.remove("groups-kbd-open");
+    app.classList.remove("groups-hover-open");
+  }
+  webRailApply();
+}
+
+function webSyncAutoDetailWidth() {
+  const app = $("app");
+  if (!app || !app.classList.contains("has-detail") || window.innerWidth <= 760) return;
+  if (store.get("detail_w")) return;
+  const sideW = webRailIsCompact() ? 52 : (parseFloat(store.get("side_w")) || 190);
+  const groupsW = !app.classList.contains("has-groups") ? 0 : (webGroupsRailIsCompact() ? 42 : (parseFloat(store.get("groups_w")) || 205));
+  const avail = Math.max(400, (window.innerWidth || 1280) - sideW - groupsW);
+  const autoW = Math.round(Math.max(320, Math.min(520, avail * 0.37)));
+  app.style.setProperty("--detail-w", `${autoW}px`);
+}
+
+function webRailApply() {
+  const app = $("app");
+  if (!app) return;
+  const compact = webRailIsCompact();
+  const gCompact = webGroupsRailIsCompact();
+  app.classList.toggle("rail-compact", compact);
+  app.classList.toggle("groups-compact", gCompact);
+  if (!compact) {
+    app.classList.remove("rail-kbd-open");
+    app.classList.remove("rail-hover-open");
+  }
+  if (!gCompact) {
+    app.classList.remove("groups-kbd-open");
+    app.classList.remove("groups-hover-open");
+  }
+  const tempOpen = compact && (app.classList.contains("rail-kbd-open") || app.classList.contains("rail-hover-open"));
+  const btn = $("side")?.querySelector(".rail-pin");
+  if (btn) {
+    const tip = compact ? "Pin Tabs column open (Cmd/Ctrl+\\)" : "Collapse Tabs to Sony-style icon rail (Cmd/Ctrl+\\)";
+    btn.dataset.state = compact ? (tempOpen ? "temp" : "closed") : "open";
+    btn.title = tip;
+    btn.setAttribute("aria-label", tip);
+  }
+  const gTempOpen = gCompact && (app.classList.contains("groups-kbd-open") || app.classList.contains("groups-hover-open"));
+  const gBtn = $("groups")?.querySelector(".rail-pin");
+  if (gBtn) {
+    const gTip = gCompact ? "Pin Groups column open (Cmd/Ctrl+Shift+\\)" : "Collapse Groups to Sony-style numbered rail (Cmd/Ctrl+Shift+\\)";
+    gBtn.dataset.state = gCompact ? (gTempOpen ? "temp" : "closed") : "open";
+    gBtn.title = gTip;
+    gBtn.setAttribute("aria-label", gTip);
+  }
+  webSyncAutoDetailWidth();
+}
+
+function webRailToggle() {
+  const opening = webRailIsCompact();
+  webRailPinned = opening;
+  try { localStorage.setItem(WEB_RAIL_KEY, webRailPinned ? "1" : "0"); } catch { /* ignore */ }
+  clearTimeout(webRailHoverIn);
+  clearTimeout(webRailHoverOut);
+  const app = $("app");
+  if (app) {
+    app.classList.remove("rail-kbd-open");
+    app.classList.remove("rail-hover-open");
+    // Parent -> child cascade on pin open: opening Tabs opens compact Groups temporarily; collapsing Tabs leaves Groups untouched.
+    if (opening && webGroupsRailIsCompact() && app.classList.contains("has-groups")) {
+      app.classList.add("groups-hover-open");
+    }
+  }
+  webRailApply();
+}
+
+function webGroupsRailToggle() {
+  webGroupsRailPinned = webGroupsRailIsCompact();
+  try { localStorage.setItem(WEB_GROUPS_RAIL_KEY, webGroupsRailPinned ? "1" : "0"); } catch { /* ignore */ }
+  clearTimeout(webGroupsHoverIn);
+  clearTimeout(webGroupsHoverOut);
+  $("app")?.classList.remove("groups-kbd-open");
+  $("app")?.classList.remove("groups-hover-open");
+  webRailApply();
+}
+
+/** Update `#app` multi-pane classes (`has-groups`, `has-detail`) and pane visibility for the active page. */
+function syncWebPaneLayout() {
+  const app = $("app");
+  if (!app) return;
+  const nofile = app.classList.contains("nofile");
+  const desktop = typeof isDesktop4Pane === "function" ? isDesktop4Pane() : (window.innerWidth || 1280) > 760;
+  const pn = typeof pageName === "function" ? pageName() : view.page;
+  const isEdit = !nofile && desktop && view.mode === "edit";
+  const inSubTable = !!(view.sub && view.sub.kind === "table");
+  const inSubOpt = !!(view.sub && view.sub.kind === "option");
+  const hasGroups = isEdit && pn === "tab" && !inSubTable && !inSubOpt;
+  const hasDetail = isEdit && (pn === "tab" || pn === "all" || pn === "search") && !inSubTable;
+  app.classList.toggle("has-groups", hasGroups);
+  app.classList.toggle("has-detail", hasDetail);
+  const grpEl = $("groups"), grpSp = $("groups-split"), detEl = $("detail"), detSp = $("detail-split");
+  if (grpEl) grpEl.hidden = !hasGroups;
+  if (grpSp) grpSp.hidden = !hasGroups;
+  if (detEl) detEl.hidden = !hasDetail;
+  if (detSp) detSp.hidden = !hasDetail;
+  if (!hasGroups && webPaneFocus === "groups") setWebPaneFocus("side");
+  if (!hasDetail && webPaneFocus === "detail") setWebPaneFocus("central");
+  webRailApply();
+}
+
+function webRailGlyph(ctl, label) {
+  const c = String(ctl || ""), low = String(label || "").toLowerCase();
+  if (c === "page:all" || c === "entry:all") return "≡";
+  if (c === "page:main" || c === "entry:main") return "M";
+  if (c === "page:mymenu" || c === "entry:mymenu" || low.startsWith("my menu")) return "★";
+  if (c === "page:memories" || low.startsWith("memor")) return "MR";
+  if (c === "page:edits" || low.startsWith("all edits")) return "Ed";
+  if (c === "page:ftp" || low.includes("ftp")) return "FTP";
+  if (c === "page:unmapped" || low.startsWith("unmap")) return "UN";
+  if (c === "page:records" || low.startsWith("record")) return "RM";
+  if (low.includes("shoot") || low.includes("camera")) return "SH";
+  if (low.includes("exposure") || low.includes("color")) return "±";
+  if (low.includes("focus") || low.includes("af")) return "AF";
+  if (low.includes("play")) return "PB";
+  if (low.includes("net")) return "NW";
+  if (low.includes("setup")) return "⚙";
+  if (low.includes("search")) return "🔍";
+  return (String(label || "•").replace(/^[^A-Za-z0-9]+/, "").slice(0, 2).toUpperCase()) || "•";
+}
+
+let webPaneFocus = "side";
+
+function setWebPaneFocus(which) {
+  if (!["side", "groups", "central", "detail"].includes(which)) return;
+  webPaneFocus = which;
+  for (const id of ["side", "groups", "central", "detail"]) {
+    const node = $(id);
+    if (node) node.classList.toggle("pane-focused", id === which);
+  }
+}
+
+function clearWebRowFocus() {
+  const central = $("central");
+  if (!central) return;
+  for (const el of central.querySelectorAll(".kbd-focus")) el.classList.remove("kbd-focus");
+}
+
+function focusWebRow(row) {
+  if (!row) return;
+  clearWebRowFocus();
+  setWebPaneFocus("central");
+  row.classList.add("kbd-focus");
+  if (!row.hasAttribute("tabindex")) row.setAttribute("tabindex", "-1");
+  row.focus({ preventScroll: false });
+  if (row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
+  if (row._row && typeof isWebDetailActive === "function" && isWebDetailActive()) {
+    view.selKey = row._row.key;
+    if (typeof drawDetailPane === "function") drawDetailPane(row._row);
+  }
+}
+
+function webFocusSideCurrent(fromKbd = true) {
+  setWebPaneFocus("side");
+  if (fromKbd && webRailIsCompact()) webRailSetKbdOpen(true);
+  const side = $("side");
+  const cur = side && (side.querySelector(".mi button.on") || side.querySelector(".mi button:not(:disabled)"));
+  if (cur) {
+    cur.focus({ preventScroll: false });
+    if (cur.scrollIntoView) cur.scrollIntoView({ block: "nearest" });
+  }
+}
+
+function webFocusGroupsCurrent(fromKbd = true) {
+  clearTimeout(webRailHoverIn);
+  clearTimeout(webRailHoverOut);
+  webRailSetKbdOpen(false);
+  webRailSetHoverOpen(false);
+  setWebPaneFocus("groups");
+  if (fromKbd && webGroupsRailIsCompact()) webGroupsSetKbdOpen(true);
+  const grp = $("groups");
+  const cur = grp && (grp.querySelector(".gi button.on") || grp.querySelector(".gi button:not(:disabled)"));
+  if (cur) {
+    cur.focus({ preventScroll: false });
+    if (cur.scrollIntoView) cur.scrollIntoView({ block: "nearest" });
+  }
+}
+
+function webFocusDetailStart() {
+  const det = $("detail");
+  if (!det || det.hidden) return false;
+  setWebPaneFocus("detail");
+  const target = det.querySelector(".dopt.on:not(:disabled), .dopt:not(:disabled), input:not(:disabled), select:not(:disabled), button:not(:disabled):not(.help-tab)") || det;
+  if (target) target.focus({ preventScroll: false });
+  return true;
+}
+
+function webStepGroups(dir) {
+  const grp = $("groups");
+  if (!grp || grp.hidden) return false;
+  const btns = [...grp.querySelectorAll(".gi button:not(:disabled)")];
+  if (!btns.length) return false;
+  setWebPaneFocus("groups");
+  if (webGroupsRailIsCompact()) webGroupsSetKbdOpen(true);
+  let i = btns.findIndex((b) => b.classList.contains("on"));
+  if (i < 0) i = btns.indexOf(document.activeElement);
+  const next = btns[Math.max(0, Math.min(btns.length - 1, (i >= 0 ? i : 0) + dir))];
+  if (!next) return false;
+  const gName = next.getAttribute("data-group");
+  if (gName && typeof pickWebGroup === "function") pickWebGroup(gName, true);
+  else next.click();
+  setWebPaneFocus("groups");
+  if (webGroupsRailIsCompact()) webGroupsSetKbdOpen(true);
+  const fresh = grp.querySelector(".gi button.on") || grp.querySelector(".gi button:not(:disabled)");
+  if (fresh) {
+    fresh.focus({ preventScroll: false });
+    if (fresh.scrollIntoView) fresh.scrollIntoView({ block: "nearest" });
+  }
+  return true;
+}
+
+function webStopVisible(node) {
+  if (!node || node.hidden) return false;
+  let cur = node.parentElement;
+  while (cur && cur.id !== "central") {
+    if (cur.hidden) return false;
+    if (cur.tagName === "DETAILS" && !cur.open && !(node.tagName === "SUMMARY" && cur === node.parentElement)) return false;
+    cur = cur.parentElement;
+  }
+  return true;
+}
+
+function webCentralStops() {
+  const root = $("content") || $("central");
+  if (!root) return [];
+  const raw = [...root.querySelectorAll("details.all-tab > summary, details.grp > summary, table.egrid.mm tbody tr, .grid > .row")];
+  return raw.filter(webStopVisible);
+}
+
+function webFocusCentralStart() {
+  clearTimeout(webRailHoverIn);
+  clearTimeout(webRailHoverOut);
+  clearTimeout(webGroupsHoverIn);
+  clearTimeout(webGroupsHoverOut);
+  webRailSetKbdOpen(false);
+  webRailSetHoverOpen(false);
+  webGroupsSetKbdOpen(false);
+  webGroupsSetHoverOpen(false);
+  setWebPaneFocus("central");
+  const central = $("central");
+  if (!central) return;
+  if (view.mode === "edit" && view.page === "main") {
+    const tiles = [...central.querySelectorAll(".tiles .tile")];
+    if (tiles.length) {
+      const cur = tiles.find((t) => t.classList.contains("focus")) || tiles[0];
+      if (typeof focusTile === "function" && cur.dataset.caption) focusTile(cur.dataset.caption);
+      if (!cur.hasAttribute("tabindex")) cur.setAttribute("tabindex", "-1");
+      cur.focus({ preventScroll: false });
+      if (cur.scrollIntoView) cur.scrollIntoView({ block: "nearest" });
+      return;
+    }
+  }
+  const stops = webCentralStops();
+  if (stops.length) {
+    const first = stops.find((s) => s.classList.contains("kbd-focus")) || stops[0];
+    if (first.tagName === "SUMMARY") {
+      clearWebRowFocus();
+      first.focus({ preventScroll: false });
+      if (first.scrollIntoView) first.scrollIntoView({ block: "nearest" });
+    } else {
+      focusWebRow(first);
+    }
+    return;
+  }
+  const fallback = central.querySelector("button:not(:disabled), select:not(:disabled), input:not(:disabled), summary, [tabindex='0']") || central;
+  if (fallback) fallback.focus({ preventScroll: false });
+}
+
+function webStepSide(dir) {
+  const side = $("side");
+  if (!side) return false;
+  const btns = [...side.querySelectorAll(".mi button:not(:disabled)")];
+  if (!btns.length) return false;
+  setWebPaneFocus("side");
+  if (webRailIsCompact()) webRailSetKbdOpen(true);
+  let i = btns.findIndex((b) => b.classList.contains("on"));
+  if (i < 0) i = btns.indexOf(document.activeElement);
+  // ArrowUp from the top sidebar entry moves up into the Camera menu switcher (Stills | Movie | S&Q) when present.
+  if (dir < 0 && i === 0) {
+    const menuBtn = side.querySelector(".menus button.on:not(:disabled), .menus button:not(:disabled):not(.rail-pin)");
+    if (menuBtn) {
+      menuBtn.focus({ preventScroll: false });
+      if (menuBtn.scrollIntoView) menuBtn.scrollIntoView({ block: "nearest" });
+      return true;
+    }
+  }
+  const nextIdx = Math.max(0, Math.min(btns.length - 1, (i >= 0 ? i : 0) + dir));
+  const next = btns[nextIdx];
+  if (!next) return false;
+  const ctl = next.getAttribute("data-ctl");
+  next.click();
+  setWebPaneFocus("side");
+  if (webRailIsCompact()) webRailSetKbdOpen(true);
+  const fresh = (ctl && side.querySelector(`.mi button[data-ctl="${ctl.replace(/"/g, '\\"')}"]`))
+    || side.querySelector(".mi button.on")
+    || side.querySelector(".mi button:not(:disabled)");
+  if (fresh) {
+    fresh.focus({ preventScroll: false });
+    if (fresh.scrollIntoView) fresh.scrollIntoView({ block: "nearest" });
+  }
+  return true;
+}
+
+function webPaneArrowKey(e) {
+  if (!e || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return false;
+  const app = $("app");
+  if (!app || app.hidden || app.classList.contains("nofile")) return false;
+  if (typeof dialogs !== "undefined" && dialogs.length > 0) return false;
+  if ($("mymenu") && !$("mymenu").hidden) return false;
+  if ($("moremenu") && !$("moremenu").hidden) return false;
+  if (typeof activeFuncPicker !== "undefined" && activeFuncPicker) return false;
+  if (typeof cmp !== "undefined" && cmp.pick) return false;
+  if (typeof cmpMenuBox !== "undefined" && cmpMenuBox) return false;
+
+  const target = e.target;
+  if (target && target.closest && target.closest("#top, #windows, .screensplit, .func-picker, [role='toolbar'], .fn-grid")) return false;
+
+  // Escape inside a row control returns focus to its row so arrow navigation continues seamlessly.
+  if (e.key === "Escape" && target && target.closest) {
+    const row = target.closest(".row, table.egrid.mm tbody tr");
+    if (row && target !== row) {
+      e.preventDefault();
+      focusWebRow(row);
+      return true;
+    }
+    return false;
+  }
+
+  const isArrow = e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "ArrowLeft" || e.key === "ArrowRight";
+  if (!isArrow && e.key !== "Enter" && e.key !== " ") return false;
+
+  const tag = target && target.tagName;
+  if (typeof textBox === "function" && textBox(target)) return false;
+  if (tag === "SELECT" || tag === "TEXTAREA") return false;
+  if (tag === "INPUT" && (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Enter" || e.key === " ")) return false;
+
+  const side = $("side");
+  const grp = $("groups");
+  const central = $("central");
+  const det = $("detail");
+  const inSide = !!(target && side && side.contains(target));
+  const inGroups = !!(target && grp && !grp.hidden && grp.contains(target));
+  const inCentral = !!(target && central && central.contains(target));
+  const inDetail = !!(target && det && !det.hidden && det.contains(target));
+  const activePane = inSide ? "side" : inGroups ? "groups" : inDetail ? "detail" : inCentral ? "central" : webPaneFocus;
+
+  if (activePane === "side") {
+    const inMenus = !!(target && target.closest && target.closest("#side .menus"));
+    if (inMenus && !target.classList.contains("rail-pin")) {
+      const mBtns = [...side.querySelectorAll(".menus button:not(:disabled):not(.rail-pin)")];
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        e.preventDefault();
+        if (mBtns.length) {
+          let mi = mBtns.indexOf(target);
+          if (mi < 0) mi = mBtns.findIndex((b) => b.classList.contains("on"));
+          const nextM = mBtns[Math.max(0, Math.min(mBtns.length - 1, (mi >= 0 ? mi : 0) + (e.key === "ArrowRight" ? 1 : -1)))];
+          if (nextM) {
+            nextM.click();
+            setWebPaneFocus("side");
+            if (webRailIsCompact()) webRailSetKbdOpen(true);
+            const activeM = side.querySelector(".menus button.on:not(:disabled):not(.rail-pin)") || nextM;
+            if (activeM) activeM.focus({ preventScroll: false });
+          }
+        }
+        return true;
+      }
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        const firstEntry = side.querySelector(".mi button:not(:disabled)");
+        if (firstEntry) {
+          firstEntry.focus({ preventScroll: false });
+          if (firstEntry.scrollIntoView) firstEntry.scrollIntoView({ block: "nearest" });
+        }
+        return true;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        return true;
+      }
+    }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      return webStepSide(e.key === "ArrowDown" ? 1 : -1);
+    }
+    if (e.key === "ArrowRight") {
+      e.preventDefault();
+      if (app.classList.contains("has-groups") && grp && !grp.hidden) webFocusGroupsCurrent(true);
+      else webFocusCentralStart();
+      return true;
+    }
+    return false;
+  }
+
+  if (activePane === "groups") {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      return webStepGroups(e.key === "ArrowDown" ? 1 : -1);
+    }
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      webGroupsSetKbdOpen(false);
+      webFocusSideCurrent(true);
+      return true;
+    }
+    if (e.key === "ArrowRight" || e.key === "Enter") {
+      e.preventDefault();
+      webFocusCentralStart();
+      return true;
+    }
+    return false;
+  }
+
+  if (activePane === "detail") {
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      const curRow = (view.selKey && central && central.querySelector(`.grid > .row[data-key="${CSS.escape(view.selKey)}"]`))
+        || (central && central.querySelector(".row.kbd-focus"));
+      if (curRow) focusWebRow(curRow);
+      else webFocusCentralStart();
+      return true;
+    }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const opts = det ? [...det.querySelectorAll(".dopt:not(:disabled)")] : [];
+      if (opts.length && (!target || target === det || target.closest(".dopts"))) {
+        e.preventDefault();
+        let oi = opts.indexOf(target);
+        if (oi < 0) oi = opts.findIndex((b) => b.classList.contains("on"));
+        const nextOpt = opts[Math.max(0, Math.min(opts.length - 1, (oi >= 0 ? oi : 0) + (e.key === "ArrowDown" ? 1 : -1)))];
+        if (nextOpt) {
+          nextOpt.focus({ preventScroll: false });
+          if (nextOpt.scrollIntoView) nextOpt.scrollIntoView({ block: "nearest" });
+        }
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Active pane is #central
+  if (view.mode === "compare") {
+    if (e.key === "ArrowLeft" && (!target || target === central || target === document.body)) {
+      e.preventDefault();
+      webFocusSideCurrent(true);
+      return true;
+    }
+    return false;
+  }
+
+  // Main page: 4-column tile grid (2 columns on <= 760px)
+  if (view.page === "main") {
+    const tiles = central ? [...central.querySelectorAll(".tiles .tile")] : [];
+    const onTile = !!(target && target.closest && target.closest(".tiles .tile"));
+    if (tiles.length && (onTile || !inCentral || target === central)) {
+      const cols = window.innerWidth <= 760 ? 2 : 4;
+      let idx = tiles.findIndex((t) => t.classList.contains("focus"));
+      if (idx < 0) idx = 0;
+      if (e.key === "Enter" || e.key === " ") {
+        if (onTile && tag !== "BUTTON" && tag !== "SELECT" && tag !== "INPUT") {
+          const ctl = tiles[idx].querySelector("select:not(:disabled), input:not(:disabled), button:not(:disabled)");
+          if (ctl) { e.preventDefault(); ctl.focus(); return true; }
+        }
+        return false;
+      }
+      if (!isArrow) return false;
+      e.preventDefault();
+      if (e.key === "ArrowLeft") {
+        if (idx % cols === 0) { webFocusSideCurrent(true); return true; }
+        idx -= 1;
+      } else if (e.key === "ArrowRight") {
+        idx = Math.min(tiles.length - 1, idx + 1);
+      } else if (e.key === "ArrowDown") {
+        idx = Math.min(tiles.length - 1, idx + cols);
+      } else if (e.key === "ArrowUp") {
+        idx = Math.max(0, idx - cols);
+      }
+      const next = tiles[idx];
+      if (next) {
+        setWebPaneFocus("central");
+        if (typeof focusTile === "function" && next.dataset.caption) focusTile(next.dataset.caption);
+        if (!next.hasAttribute("tabindex")) next.setAttribute("tabindex", "-1");
+        next.focus({ preventScroll: false });
+        if (next.scrollIntoView) next.scrollIntoView({ block: "nearest" });
+      }
+      return true;
+    }
+  }
+
+  // Tabs, All settings, Search, My Menu, Sub-views: unified visible stops (summaries, My Menu rows, setting rows)
+  const stops = webCentralStops();
+  if (!stops.length) {
+    if (e.key === "ArrowLeft") { e.preventDefault(); webFocusSideCurrent(true); return true; }
+    return false;
+  }
+  const curStop = (target && target.closest && target.closest("details.all-tab > summary, details.grp > summary, table.egrid.mm tbody tr, .grid > .row"))
+    || stops.find((s) => s.classList.contains("kbd-focus"))
+    || null;
+  const curIdx = curStop ? stops.indexOf(curStop) : -1;
+
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    const nextIdx = curIdx < 0
+      ? 0
+      : Math.max(0, Math.min(stops.length - 1, curIdx + (e.key === "ArrowDown" ? 1 : -1)));
+    const next = stops[nextIdx];
+    if (next) {
+      setWebPaneFocus("central");
+      if (next.tagName === "SUMMARY") {
+        clearWebRowFocus();
+        next.focus({ preventScroll: false });
+        if (next.scrollIntoView) next.scrollIntoView({ block: "nearest" });
+      } else {
+        focusWebRow(next);
+      }
+    }
+    return true;
+  }
+
+  if (e.key === "ArrowRight") {
+    if (!curStop) return false;
+    if (curStop.tagName === "SUMMARY") {
+      e.preventDefault();
+      const det = curStop.parentElement;
+      if (det && det.tagName === "DETAILS") {
+        if (!det.open) det.open = true;
+        if (typeof det._fill === "function") det._fill();
+        const freshStops = webCentralStops();
+        const at = freshStops.indexOf(curStop);
+        const inside = at >= 0 ? freshStops[at + 1] : null;
+        if (inside && det.contains(inside)) {
+          if (inside.tagName === "SUMMARY") { clearWebRowFocus(); inside.focus({ preventScroll: false }); }
+          else focusWebRow(inside);
+        }
+      }
+      return true;
+    }
+    if (curStop.classList.contains("row")) {
+      if ((curStop.classList.contains("rowhead") || curStop.classList.contains("rowownfold")) && curStop._setFolded && curStop.classList.contains("folded")) {
+        e.preventDefault();
+        curStop._setFolded(false);
+        return true;
+      }
+      if (app.classList.contains("has-detail") && det && !det.hidden) {
+        e.preventDefault();
+        if (curStop._row && typeof selectWebDetailRow === "function") selectWebDetailRow(curStop, curStop._row);
+        webFocusDetailStart();
+        return true;
+      }
+      const ctl = curStop.querySelector(".ctl select:not(:disabled), .ctl input:not(:disabled), .ctl button:not(:disabled), .name button:not(:disabled), .name a[href]");
+      if (ctl && ctl !== target) {
+        e.preventDefault();
+        ctl.focus({ preventScroll: false });
+        return true;
+      }
+    } else if (curStop.tagName === "TR") {
+      const link = curStop.querySelector("td.mm-item a, td.mm-do button:not(:disabled)");
+      if (link && link !== target) {
+        e.preventDefault();
+        link.focus({ preventScroll: false });
+        return true;
+      }
+    }
+    return false;
+  }
+
+  if (e.key === "ArrowLeft") {
+    e.preventDefault();
+    if (curStop && target && target !== curStop && curStop.contains(target) && (curStop.classList.contains("row") || curStop.tagName === "TR")) {
+      focusWebRow(curStop);
+      return true;
+    }
+    if (curStop && curStop.classList.contains("row")) {
+      if ((curStop.classList.contains("rowhead") || curStop.classList.contains("rowownfold")) && curStop._setFolded && !curStop.classList.contains("folded")) {
+        curStop._setFolded(true);
+        return true;
+      }
+      const grpSum = curStop.closest("details.grp")?.querySelector(":scope > summary");
+      if (grpSum) {
+        clearWebRowFocus();
+        grpSum.focus({ preventScroll: false });
+        if (grpSum.scrollIntoView) grpSum.scrollIntoView({ block: "nearest" });
+        return true;
+      }
+    }
+    if (app.classList.contains("has-groups") && grp && !grp.hidden) {
+      webFocusGroupsCurrent(true);
+    } else {
+      webFocusSideCurrent(true);
+    }
+    return true;
+  }
+
+  if (e.key === "Enter" && curStop && curStop.tagName === "TR" && target === curStop) {
+    const link = curStop.querySelector("td.mm-item a");
+    if (link) {
+      e.preventDefault();
+      link.click();
+      return true;
+    }
+  }
+  return false;
+}
+
+function initWebRail() {
+  const side = $("side");
+  const grp = $("groups");
+  const central = $("central");
+  const det = $("detail");
+  if (!side || side.dataset.railInit) return;
+  side.dataset.railInit = "1";
+  document.addEventListener("pointerdown", () => { webRailLastInputKbd = false; }, true);
+  document.addEventListener("keydown", (e) => {
+    webRailLastInputKbd = true;
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key === "\\") {
+      const app = $("app");
+      if (app && !app.classList.contains("nofile")) {
+        e.preventDefault();
+        if (e.shiftKey && app.classList.contains("has-groups")) webGroupsRailToggle();
+        else if (!e.shiftKey) webRailToggle();
+      }
+    }
+  }, true);
+  side.addEventListener("pointerdown", () => {
+    setWebPaneFocus("side");
+  }, true);
+  side.addEventListener("focusin", () => {
+    setWebPaneFocus("side");
+    if (webRailLastInputKbd && webRailIsCompact()) webRailSetKbdOpen(true);
+  });
+  if (grp) {
+    grp.addEventListener("pointerdown", () => {
+      setWebPaneFocus("groups");
+    }, true);
+    grp.addEventListener("focusin", () => {
+      setWebPaneFocus("groups");
+      if (webRailLastInputKbd && webGroupsRailIsCompact()) webGroupsSetKbdOpen(true);
+    });
+    grp.addEventListener("mouseenter", () => {
+      clearTimeout(webGroupsHoverOut);
+      // Seamless handoff from hovered parent #side into cascaded #groups
+      if ($("app")?.classList.contains("rail-hover-open")) {
+        clearTimeout(webRailHoverOut);
+        if (webGroupsRailIsCompact()) $("app").classList.add("groups-hover-open");
+        webRailApply();
+        return;
+      }
+      if (!webGroupsRailIsCompact() || $("app")?.classList.contains("groups-hover-open")) return;
+      clearTimeout(webGroupsHoverIn);
+      webGroupsHoverIn = setTimeout(() => webGroupsSetHoverOpen(true), 200);
+    });
+    grp.addEventListener("mouseleave", (ev) => {
+      clearTimeout(webGroupsHoverIn);
+      const to = ev && ev.relatedTarget;
+      if (to && side.contains(to)) return;
+      if ($("app")?.classList.contains("rail-hover-open")) {
+        clearTimeout(webRailHoverOut);
+        webRailHoverOut = setTimeout(() => webRailSetHoverOpen(false), 250);
+      }
+      if (!$("app")?.classList.contains("groups-hover-open")) return;
+      clearTimeout(webGroupsHoverOut);
+      webGroupsHoverOut = setTimeout(() => webGroupsSetHoverOpen(false), 250);
+    });
+    grp.addEventListener("focusout", (e) => {
+      const to = e && e.relatedTarget;
+      // Ignore relatedTarget === null (fires when DOM rebuilds buttons); collapse only when focus actually leaves.
+      if (to && !grp.contains(to) && !side.contains(to)) {
+        webGroupsSetKbdOpen(false);
+        webRailSetKbdOpen(false);
+      }
+    });
+    grp.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        webFocusCentralStart();
+      }
+    });
+  }
+  if (central) {
+    const enterCentral = () => {
+      setWebPaneFocus("central");
+      webRailSetKbdOpen(false);
+      webRailSetHoverOpen(false);
+      webGroupsSetKbdOpen(false);
+      webGroupsSetHoverOpen(false);
+    };
+    central.addEventListener("pointerdown", enterCentral, true);
+    central.addEventListener("focusin", enterCentral);
+  }
+  if (det) {
+    const enterDetail = () => {
+      setWebPaneFocus("detail");
+      webRailSetKbdOpen(false);
+      webRailSetHoverOpen(false);
+      webGroupsSetKbdOpen(false);
+      webGroupsSetHoverOpen(false);
+    };
+    det.addEventListener("pointerdown", enterDetail, true);
+    det.addEventListener("focusin", enterDetail);
+    det.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        const curRow = (view.selKey && central && central.querySelector(`.grid > .row[data-key="${CSS.escape(view.selKey)}"]`))
+          || (central && central.querySelector(".row.kbd-focus"));
+        if (curRow) focusWebRow(curRow);
+        else webFocusCentralStart();
+      }
+    });
+  }
+  side.addEventListener("mouseenter", () => {
+    clearTimeout(webRailHoverOut);
+    clearTimeout(webGroupsHoverOut);
+    if (!webRailIsCompact() || $("app").classList.contains("rail-hover-open")) return;
+    clearTimeout(webRailHoverIn);
+    webRailHoverIn = setTimeout(() => webRailSetHoverOpen(true), 200);
+  });
+  side.addEventListener("mouseleave", (ev) => {
+    clearTimeout(webRailHoverIn);
+    const to = ev && ev.relatedTarget;
+    if (to && grp && !grp.hidden && grp.contains(to)) return;
+    if (!$("app").classList.contains("rail-hover-open")) return;
+    clearTimeout(webRailHoverOut);
+    webRailHoverOut = setTimeout(() => webRailSetHoverOpen(false), 250);
+  });
+  side.addEventListener("focusout", (e) => {
+    const to = e && e.relatedTarget;
+    if (to && !side.contains(to) && !(grp && !grp.hidden && grp.contains(to))) {
+      webRailSetKbdOpen(false);
+    }
+  });
+  side.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if ($("app").classList.contains("rail-kbd-open") || $("app").classList.contains("rail-hover-open")) {
+        e.preventDefault();
+        webFocusCentralStart();
+      }
+    }
+  });
+  setWebPaneFocus(webPaneFocus);
+  let lastWasDesktop = typeof isDesktop4Pane === "function" ? isDesktop4Pane() : (window.innerWidth || 1280) > 760;
+  window.addEventListener("resize", () => {
+    const nowDesktop = typeof isDesktop4Pane === "function" ? isDesktop4Pane() : (window.innerWidth || 1280) > 760;
+    syncWebPaneLayout();
+    if (nowDesktop !== lastWasDesktop) {
+      lastWasDesktop = nowDesktop;
+      if (typeof redraw === "function" && !$("app")?.classList.contains("nofile")) redraw();
+    }
+  });
+  syncWebPaneLayout();
+}
+
 function drawSide() {
   const s = state;
   const compare = view.mode === "compare";
@@ -712,10 +1562,19 @@ function drawSide() {
   $("side").dataset.key = key;
   const go = (page, tab) => () => {
     cmpPickClose();
+    const tabChanged = page === "tab" && tab && tab !== view.tab;
     view.page = page;
     view.sub = null;
     if (tab) view.tab = tab;
+    if (tabChanged || page !== "tab") { view.group = null; view.selKey = null; }
     clearSearch();
+    // Preserve any active temporary rail expansion while the user is still browsing inside the left panes;
+    // rails collapse only when focus or pointer leaves for #central/#detail (or Escape).
+    if (webRailLastInputKbd && webRailIsCompact()) webRailSetKbdOpen(true);
+    if (page === "tab" && webGroupsRailIsCompact() && (webRailLastInputKbd || $("app")?.classList.contains("rail-hover-open"))) {
+      if (webRailLastInputKbd) webGroupsSetKbdOpen(true);
+      else webGroupsSetHoverOpen(true);
+    }
     drawSide();
     maybeDraw();
   };
@@ -724,10 +1583,14 @@ function drawSide() {
   const showing = (page) => !searching && view.page === page;
   // one entry, as the window's selectable label: a mark in its colour (the tabs), how many of its settings are edited
   // (`ctl` names it for the focus, as its words hold a count)
-  const item = ({ label, on, onclick, color, edited, title, badgeTitle, ctl }) => el("div", { class: "mi" },
+  const item = ({ label, on, onclick, color, edited, title, badgeTitle, ctl }) => el("div", { class: "mi" + (edited ? " has-edit" : "") },
     color ? el("span", { class: "mark", style: { background: color } }) : null,
-    el("button", { class: "sel" + (on ? " on" : ""), "aria-current": on ? "page" : null, title, onclick, "data-ctl": ctl || null }, label,
+    el("button", { class: "sel" + (on ? " on" : ""), "aria-current": on ? "page" : null, title: title || label, onclick, "data-ctl": ctl || null, "data-glyph": webRailGlyph(ctl, label) },
+      el("span", { class: "mlab" }, label),
       edited ? el("span", { class: "badge", title: badgeTitle || "settings edited in this tab" }, String(edited)) : null));
+  const menuHead = () => el("div", { class: "menu-head" },
+    el("h1", { class: "menu-title" }, "Menu"),
+    webRailToggleBtn());
   const side = $("side"), was = side.dataset.at, left = side.scrollLeft;
   // the column is drawn anew: the keyboard stays on the button it was on (a menu, an entry), as the window keeps it
   const mark = focusMark(side);
@@ -758,12 +1621,14 @@ function drawSide() {
     title: "Edit encrypted FTP transfer settings (FTPSET.DAT)",
     ctl: "page:ftp",
   }) : null;
+  const editMenuSel = s.file ? menuSelector() : null;
+  const cmpMenuSel = hideMenuSel ? null : menuSelector();
   const editList = !s.file ? [
-    el("h1", { class: "menu-title" }, "Menu"),
+    menuHead(),
     ftpEntry,
   ] : [
-    menuSelector(),
-    el("h1", { class: "menu-title" }, "Menu"),
+    editMenuSel,
+    menuHead(),
     s.all_settings ? item({
       label: `All settings  (${view.only ? s.all_settings.edited : s.all_settings.count})`,
       on: showing("all"),
@@ -793,7 +1658,9 @@ function drawSide() {
     el("hr"),
     foot,
   ];
-  side.replaceChildren(...(compare ? [hideMenuSel ? null : menuSelector(), el("h1", { class: "menu-title" }, "Menu"), ...entries(), el("hr"), foot] : editList).filter(Boolean));
+  side.replaceChildren(...(compare ? [cmpMenuSel, menuHead(), ...entries(), el("hr"), foot] : editList).filter(Boolean));
+  initWebRail();
+  webRailApply();
   focusAgain(side, mark);
   // the Menu as a strip (a phone): where it was, or the page now shown brought into view (an entry's, not the camera
   // menu's pressed button, which heads the strip)
@@ -886,7 +1753,7 @@ function aiHelpMode() {
 
 function syncHelpTabs() {
   const mode = aiHelpMode();
-  for (const btn of document.querySelectorAll("#grid-head .help-tab[data-hmode]")) {
+  for (const btn of document.querySelectorAll("#grid-head .help-tab[data-hmode], #detail .help-tab[data-hmode]")) {
     const on = btn.dataset.hmode === mode;
     btn.classList.toggle("on", on);
     btn.setAttribute("aria-selected", String(on));
@@ -906,6 +1773,7 @@ async function setAiHelpMode(mode) {
     const page = name && typeof pages === "object" ? pages[name] : null;
     if (shownPage && shownPage.name === name && page && typeof page.draw === "function" && $("content")) {
       loading += 1;
+      syncWebPaneLayout();
       const keep = typeof keepScroll === "function" ? keepScroll() : null;
       const mark = typeof focusMark === "function" ? focusMark($("content")) : null;
       $("content").replaceChildren(...page.draw(shownPage.data));
@@ -913,7 +1781,9 @@ async function setAiHelpMode(mode) {
       if (typeof focusAgain === "function") focusAgain($("content"), mark);
       if (name === "compare" && typeof cmpHeadGone === "function") cmpHeadGone(mark);
       drawn = contentKey();
+      syncWebPaneLayout();
       if (typeof syncGridHead === "function") syncGridHead();
+      if (typeof syncWebDetailAfterDraw === "function") syncWebDetailAfterDraw();
     } else if (typeof redraw === "function") {
       redraw();
     }
@@ -1086,6 +1956,7 @@ async function drawContent(key, whole = false) {
     // header's menu, a column picked, the three-way list; the keyboard stays on the control that changed them
     const held = same || (!!shownPage && shownPage.name === name && name === "compare");
     let drawnKey = key;
+    syncWebPaneLayout();
     if (!(same && !whole && page.patch && page.patch(shownPage.data, data))) {
       const keep = same ? keepScroll() : null;
       const mark = held ? focusMark($("content")) : null;
@@ -1107,8 +1978,10 @@ async function drawContent(key, whole = false) {
     drawn = drawnKey;
     // "← Back to Compare" is gone for good once the person goes elsewhere on their own
     if (cmp.from && !cmpFromHere()) cmp.from = null;
+    syncWebPaneLayout();
     drawSide();
     syncGridHead();
+    if (typeof syncWebDetailAfterDraw === "function") syncWebDetailAfterDraw();
   } catch (e) {
     if (n !== loading) return;
     if (e instanceof Refused) {
@@ -1173,6 +2046,107 @@ function wireSideSplit() {
     store.remove("side_w");
     app.style.removeProperty("--side-w");
     sp.removeAttribute("aria-valuenow");
+    webSyncAutoDetailWidth();
+    syncGridHead();
+  });
+}
+
+function wireGroupsSplit() {
+  const sp = $("groups-split"), app = $("app"), grp = $("groups");
+  if (!sp || !app || !grp) return;
+  const clampW = (px) => Math.round(Math.max(140, Math.min(px, Math.min(420, (window.innerWidth || 1280) - 420))));
+  const saved = parseFloat(store.get("groups_w"));
+  if (Number.isFinite(saved) && saved >= 140) app.style.setProperty("--groups-w", `${clampW(saved)}px`);
+  const curW = () => grp.getBoundingClientRect().width || parseFloat(app.style.getPropertyValue("--groups-w")) || 205;
+  const setW = (px) => {
+    const w = clampW(px);
+    app.style.setProperty("--groups-w", `${w}px`);
+    store.set("groups_w", String(w));
+    sp.setAttribute("aria-valuenow", String(w));
+    webSyncAutoDetailWidth();
+  };
+  sp.addEventListener("pointerdown", (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const x0 = e.clientX, w0 = curW();
+    sp.classList.add("drag");
+    try { if (sp.setPointerCapture) sp.setPointerCapture(e.pointerId); } catch {}
+    const onMove = (ev) => {
+      const w = clampW(w0 + ev.clientX - x0);
+      app.style.setProperty("--groups-w", `${w}px`);
+      sp.setAttribute("aria-valuenow", String(w));
+      syncGridHead();
+    };
+    const onUp = () => {
+      sp.removeEventListener("pointermove", onMove);
+      sp.classList.remove("drag");
+      store.set("groups_w", String(Math.round(curW())));
+      webSyncAutoDetailWidth();
+      syncGridHead();
+    };
+    sp.addEventListener("pointermove", onMove);
+    sp.addEventListener("pointerup", onUp, { once: true });
+    sp.addEventListener("pointercancel", onUp, { once: true });
+  });
+  sp.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    setW(curW() + (e.key === "ArrowRight" ? 16 : -16));
+    syncGridHead();
+  });
+  sp.addEventListener("dblclick", () => {
+    store.remove("groups_w");
+    app.style.removeProperty("--groups-w");
+    sp.removeAttribute("aria-valuenow");
+    webSyncAutoDetailWidth();
+    syncGridHead();
+  });
+}
+
+function wireDetailSplit() {
+  const sp = $("detail-split"), app = $("app"), det = $("detail");
+  if (!sp || !app || !det) return;
+  const clampW = (px) => Math.round(Math.max(260, Math.min(px, Math.min(720, (window.innerWidth || 1280) - 360))));
+  const saved = parseFloat(store.get("detail_w"));
+  if (Number.isFinite(saved) && saved >= 260) app.style.setProperty("--detail-w", `${clampW(saved)}px`);
+  const curW = () => det.getBoundingClientRect().width || parseFloat(app.style.getPropertyValue("--detail-w")) || 380;
+  const setW = (px) => {
+    const w = clampW(px);
+    app.style.setProperty("--detail-w", `${w}px`);
+    store.set("detail_w", String(w));
+    sp.setAttribute("aria-valuenow", String(w));
+  };
+  sp.addEventListener("pointerdown", (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const x0 = e.clientX, w0 = curW();
+    sp.classList.add("drag");
+    try { if (sp.setPointerCapture) sp.setPointerCapture(e.pointerId); } catch {}
+    const onMove = (ev) => {
+      const w = clampW(w0 - (ev.clientX - x0));
+      app.style.setProperty("--detail-w", `${w}px`);
+      sp.setAttribute("aria-valuenow", String(w));
+      syncGridHead();
+    };
+    const onUp = () => {
+      sp.removeEventListener("pointermove", onMove);
+      sp.classList.remove("drag");
+      store.set("detail_w", String(Math.round(curW())));
+      syncGridHead();
+    };
+    sp.addEventListener("pointermove", onMove);
+    sp.addEventListener("pointerup", onUp, { once: true });
+    sp.addEventListener("pointercancel", onUp, { once: true });
+  });
+  sp.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    setW(curW() + (e.key === "ArrowLeft" ? 16 : -16));
+    syncGridHead();
+  });
+  sp.addEventListener("dblclick", () => {
+    store.remove("detail_w");
+    app.style.removeProperty("--detail-w");
+    sp.removeAttribute("aria-valuenow");
+    webSyncAutoDetailWidth();
     syncGridHead();
   });
 }
@@ -1333,8 +2307,6 @@ function patchGroups(a, b) {
   const [da, db] = [onlyEdited(a), onlyEdited(b)];
   const plan = (gs) => JSON.stringify(gs.map((g) => [g.menu_tab || g.tab || "", g.name, g.family ? [g.profiles, g.params, g.cells] : 0, g.rows.map((r) => r.key), g.layout || 0]));
   if (plan(da) !== plan(db)) return false;
-  const boxes = $("content").querySelectorAll("details.grp[data-group]");
-  if (boxes.length !== db.length) return false;
   const jsonCache = new WeakMap();
   const same = (x, y) => {
     if (x === y) return true;
@@ -1344,6 +2316,35 @@ function patchGroups(a, b) {
     if (sy === undefined) { sy = JSON.stringify(y); jsonCache.set(y, sy); }
     return sx === sy;
   };
+  // 4-pane desktop Tab view: `#content` renders the single active `.grid[data-group]` directly.
+  const singleGrid = $("content").querySelector(":scope > .grid[data-group]");
+  if (singleGrid && typeof isWeb4PaneTabActive === "function" && isWeb4PaneTabActive()) {
+    const gName = singleGrid.getAttribute("data-group");
+    const i = db.findIndex((g) => g.name === gName);
+    if (i < 0) return false;
+    const g = db[i], was = da[i];
+    if (!same(was, g) && singleGrid.querySelector(".fn-grid-wrap, .ck-panel, .ck-matrix, .ck-mode-wrap, .hold-matrix-wrap, .page-drill-wrap")) return false;
+    singleGrid._group = g;
+    if (typeof webTabState !== "undefined" && webTabState) {
+      webTabState.groups = db;
+      if (typeof drawGroupsColumn === "function") drawGroupsColumn(webTabState.tab, webTabState.color, db);
+    }
+    if (!same(was, g)) {
+      const before = new Map(was.rows.map((r) => [r.key, r]));
+      for (const r of g.rows) {
+        if (same(before.get(r.key), r)) continue;
+        for (const node of singleGrid.querySelectorAll(`[data-key="${CSS.escape(r.key)}"]`)) {
+          if (typeof node._patchRow === "function") node._patchRow(r);
+          else if (node.tagName === "TD") swapNode(node, familyCell(r));
+          else if (node.classList && node.classList.contains("row")) redrawRow(node, r);
+        }
+        if (view.selKey === r.key && typeof drawDetailPane === "function") drawDetailPane(r);
+      }
+    }
+    return true;
+  }
+  const boxes = $("content").querySelectorAll("details.grp[data-group]");
+  if (boxes.length !== db.length) return false;
   for (let i = 0; i < db.length; i++) {
     if (!same(da[i], db[i]) && boxes[i].querySelector(".fn-grid-wrap, .ck-panel, .ck-matrix, .ck-mode-wrap, .hold-matrix-wrap, .page-drill-wrap")) return false;
   }
@@ -1459,10 +2460,32 @@ function patchRows(rows, asKey) {
         else if (node.classList.contains("tile")) swapNode(node, drawTile({ ...node._tile, edit: row, text: row.label, changed: row.changed }));
         else if (node.tagName === "TD") swapNode(node, familyCell({ ...row, cell_title: was.cell_title }));
         // a Main row is named by its tile
-        else if (node.classList && node.classList.contains("row")) redrawRow(node, was.caption ? { ...row, name: was.name, caption: was.caption, editable: was.editable && row.editable } : row);
+        else if (node.classList && node.classList.contains("row")) {
+          const hadFocus = node.classList.contains("kbd-focus");
+          redrawRow(node, was.caption ? { ...row, name: was.name, caption: was.caption, editable: was.editable && row.editable } : row);
+          if (hadFocus) {
+            const fresh = document.querySelector(`#content .grid > .row[data-key="${CSS.escape(k)}"]`);
+            if (fresh) fresh.classList.add("kbd-focus");
+          }
+        }
+      }
+      if (view.selKey === k && typeof isWebDetailActive === "function" && isWebDetailActive() && typeof drawDetailPane === "function") {
+        const det = $("detail");
+        const inDet = !!(det && document.activeElement && det.contains(document.activeElement));
+        const activeVal = inDet ? document.activeElement.getAttribute("data-val") : null;
+        drawDetailPane({ ...r, key: k });
+        if (inDet && det) {
+          const keep = (activeVal && det.querySelector(`.dopt[data-val="${CSS.escape(activeVal)}"]`))
+            || det.querySelector(".dopt.on:not(:disabled)")
+            || det;
+          if (keep) keep.focus({ preventScroll: true });
+        }
       }
     }
   });
+  if (typeof webTabState !== "undefined" && webTabState && typeof drawGroupsColumn === "function" && $("groups") && !$("groups").hidden) {
+    drawGroupsColumn(webTabState.tab, webTabState.color, webTabState.groups);
+  }
 }
 
 /** The answer the page was drawn from, brought up to date with the rows of a change, so the next answer is compared
@@ -1481,6 +2504,9 @@ function noteRows(rows, asKey) {
   if (d.family && Array.isArray(d.family.rows)) d.family.rows = d.family.rows.map(fix);
   if (Array.isArray(d.tiles)) d.tiles = d.tiles.map((t) => (t.edit && by.has(t.edit.key) ? { ...t, edit: fix(t.edit), text: by.get(t.edit.key).label, changed: by.get(t.edit.key).changed } : t));
   if (Array.isArray(d.groups)) for (const g of d.groups) g.rows = g.rows.map(fix);
+  if (typeof webTabState !== "undefined" && webTabState && Array.isArray(webTabState.groups)) {
+    for (const g of webTabState.groups) g.rows = g.rows.map(fix);
+  }
 }
 
 // --- the welcome page, before a file is open ---

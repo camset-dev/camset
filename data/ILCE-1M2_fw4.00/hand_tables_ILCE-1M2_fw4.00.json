@@ -1332,6 +1332,46 @@
     },
     "global:0x0e0c": {
       "name": "Spot Metering Size (movie)"
+    },
+    "global:0x12c4": {
+      "group": "Edit",
+      "name": "Copy: Target Group"
+    },
+    "global:0x12c5": {
+      "group": "Edit",
+      "name": "Copy: Still Images/Movies"
+    },
+    "global:0x12c6": {
+      "group": "Edit",
+      "name": "Copy: Target Movie (S)"
+    },
+    "global:0x12c7": {
+      "group": "Edit",
+      "name": "Copy: Target Img (Protect)"
+    },
+    "global:0x1299": {
+      "group": "Edit",
+      "name": "Copy: Target Img (Rating) ★"
+    },
+    "global:0x129a": {
+      "group": "Edit",
+      "name": "Copy: Target Img (Rating) ★★"
+    },
+    "global:0x129b": {
+      "group": "Edit",
+      "name": "Copy: Target Img (Rating) ★★★"
+    },
+    "global:0x129c": {
+      "group": "Edit",
+      "name": "Copy: Target Img (Rating) ★★★★"
+    },
+    "global:0x129d": {
+      "group": "Edit",
+      "name": "Copy: Target Img (Rating) ★★★★★"
+    },
+    "global:0x129e": {
+      "group": "Edit",
+      "name": "Copy: Target Img (Rating) ★OFF"
     }
   },
   "GREY_RULES": {
@@ -8698,7 +8738,7 @@
       "note": "The Basic Look choice of Movie- and S&Q-mode Picture Profile PPLUT4, shown as User4 on the Picture Profile list when unassigned, selecting among User1-User16. Kept in the memory sets too."
     },
     "global:0x12c4": {
-      "like": "global:0x12b7",
+      "like": "global:0x03c7",
       "name": "Copy: Target Group",
       "values": [
         [
@@ -8721,7 +8761,7 @@
       "note": "Target Group selector on the Playback > Edit > Copy form."
     },
     "global:0x12c5": {
-      "like": "global:0x12b7",
+      "like": "global:0x03c7",
       "name": "Copy: Still Images/Movies",
       "values": [
         [
@@ -8740,7 +8780,7 @@
       "note": "Still Images/Movies selector on the Playback > Edit > Copy form."
     },
     "global:0x12c6": {
-      "like": "global:0x12b7",
+      "like": "global:0x03c7",
       "name": "Copy: Target Movie (S)",
       "values": [
         [
@@ -8755,7 +8795,7 @@
       "note": "Target Movie (S) selector on the Playback > Edit > Copy form."
     },
     "global:0x12c7": {
-      "like": "global:0x12b7",
+      "like": "global:0x03c7",
       "name": "Copy: Target Img (Protect)",
       "values": [
         [
@@ -8770,7 +8810,7 @@
       "note": "Target Img (Protect) selector on the Playback > Edit > Copy form."
     },
     "global:0x1299": {
-      "like": "global:0x12b7",
+      "like": "global:0x03c7",
       "name": "Copy: Target Img (Rating) ★",
       "values": [
         [
@@ -8785,7 +8825,7 @@
       "note": "The ★ box of the Target Img (Rating) grid on the Playback > Edit > Copy form. Toggling it also writes the rating's second copy (0x16bd), which Playback Filter Condition and Rating Set(Custom Key) share."
     },
     "global:0x129a": {
-      "like": "global:0x12b7",
+      "like": "global:0x03c7",
       "name": "Copy: Target Img (Rating) ★★",
       "values": [
         [
@@ -8800,7 +8840,7 @@
       "note": "The ★★ box of the Target Img (Rating) grid on the Playback > Edit > Copy form. Toggling it also writes the rating's second copy (0x16be), which Playback Filter Condition and Rating Set(Custom Key) share."
     },
     "global:0x129b": {
-      "like": "global:0x12b7",
+      "like": "global:0x03c7",
       "name": "Copy: Target Img (Rating) ★★★",
       "values": [
         [
@@ -8815,7 +8855,7 @@
       "note": "The ★★★ box of the Target Img (Rating) grid on the Playback > Edit > Copy form. Toggling it also writes the rating's second copy (0x16bf), which Playback Filter Condition and Rating Set(Custom Key) share."
     },
     "global:0x129c": {
-      "like": "global:0x12b7",
+      "like": "global:0x03c7",
       "name": "Copy: Target Img (Rating) ★★★★",
       "values": [
         [
@@ -8830,7 +8870,7 @@
       "note": "The ★★★★ box of the Target Img (Rating) grid on the Playback > Edit > Copy form. Toggling it also writes the rating's second copy (0x16c0), which Playback Filter Condition and Rating Set(Custom Key) share."
     },
     "global:0x129d": {
-      "like": "global:0x12b7",
+      "like": "global:0x03c7",
       "name": "Copy: Target Img (Rating) ★★★★★",
       "values": [
         [
@@ -8845,7 +8885,7 @@
       "note": "The ★★★★★ box of the Target Img (Rating) grid on the Playback > Edit > Copy form. Toggling it also writes the rating's second copy (0x16c1), which Playback Filter Condition and Rating Set(Custom Key) share."
     },
     "global:0x129e": {
-      "like": "global:0x12b7",
+      "like": "global:0x03c7",
       "name": "Copy: Target Img (Rating) ★OFF",
       "values": [
         [

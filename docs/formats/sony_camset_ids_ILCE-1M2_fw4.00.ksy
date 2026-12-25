@@ -3531,27 +3531,27 @@ enums:
         settings; 1 of 1 settings on it proved on the camera.'
     0x1299:
       id: copy_target_img_rating
-      doc: 'Copy: Target Img (Rating) ★ [Playback > Copy]: 0 Not ticked, 1 Ticked. live settings; 1 of 1 settings
+      doc: 'Copy: Target Img (Rating) ★ [Playback > Edit]: 0 Not ticked, 1 Ticked. live settings; 1 of 1 settings
         on it proved on the camera.'
     0x129a:
       id: copy_target_img_rating_129a
-      doc: 'Copy: Target Img (Rating) ★★ [Playback > Copy]: 0 Not ticked, 1 Ticked. live settings; 1 of 1 settings
+      doc: 'Copy: Target Img (Rating) ★★ [Playback > Edit]: 0 Not ticked, 1 Ticked. live settings; 1 of 1 settings
         on it proved on the camera.'
     0x129b:
       id: copy_target_img_rating_129b
-      doc: 'Copy: Target Img (Rating) ★★★ [Playback > Copy]: 0 Not ticked, 1 Ticked. live settings; 1 of 1 settings
+      doc: 'Copy: Target Img (Rating) ★★★ [Playback > Edit]: 0 Not ticked, 1 Ticked. live settings; 1 of 1 settings
         on it proved on the camera.'
     0x129c:
       id: copy_target_img_rating_129c
-      doc: 'Copy: Target Img (Rating) ★★★★ [Playback > Copy]: 0 Not ticked, 1 Ticked. live settings; 1 of 1 settings
+      doc: 'Copy: Target Img (Rating) ★★★★ [Playback > Edit]: 0 Not ticked, 1 Ticked. live settings; 1 of 1 settings
         on it proved on the camera.'
     0x129d:
       id: copy_target_img_rating_129d
-      doc: 'Copy: Target Img (Rating) ★★★★★ [Playback > Copy]: 0 Not ticked, 1 Ticked. live settings; 1 of 1 settings
+      doc: 'Copy: Target Img (Rating) ★★★★★ [Playback > Edit]: 0 Not ticked, 1 Ticked. live settings; 1 of 1 settings
         on it proved on the camera.'
     0x129e:
       id: copy_target_img_rating_off
-      doc: 'Copy: Target Img (Rating) ★OFF [Playback > Copy]: 0 Not ticked, 1 Ticked. live settings; 1 of 1 settings
+      doc: 'Copy: Target Img (Rating) ★OFF [Playback > Edit]: 0 Not ticked, 1 Ticked. live settings; 1 of 1 settings
         on it proved on the camera.'
     0x12b0:
       id: playback_filter_condition_still_images_movies_12b0
@@ -3629,20 +3629,20 @@ enums:
         live settings; 1 of 1 settings on it proved on the camera.'
     0x12c4:
       id: copy_target_group
-      doc: 'Copy: Target Group [Playback > Playback Target]: 0 This Date, 1 This Folder, 2 This Media, 4 All Filtered.
-        live settings; 1 of 1 settings on it proved on the camera.'
+      doc: 'Copy: Target Group [Playback > Edit]: 0 This Date, 1 This Folder, 2 This Media, 4 All Filtered. live
+        settings; 1 of 1 settings on it proved on the camera.'
     0x12c5:
       id: copy_still_images_movies
-      doc: 'Copy: Still Images/Movies [Playback > Playback Target]: 0 All, 1 Only Still Images, 2 Only Movies. live
-        settings; 1 of 1 settings on it proved on the camera.'
+      doc: 'Copy: Still Images/Movies [Playback > Edit]: 0 All, 1 Only Still Images, 2 Only Movies. live settings;
+        1 of 1 settings on it proved on the camera.'
     0x12c6:
       id: copy_target_movie
-      doc: 'Copy: Target Movie (S) [Playback > Playback Target]: 0 All, 1 Only Shot Mark Mov.. live settings; 1
-        of 1 settings on it proved on the camera.'
+      doc: 'Copy: Target Movie (S) [Playback > Edit]: 0 All, 1 Only Shot Mark Mov.. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x12c7:
       id: copy_target_img
-      doc: 'Copy: Target Img (Protect) [Playback > Playback Target]: 0 All, 1 Only Protected Img.. live settings;
-        1 of 1 settings on it proved on the camera.'
+      doc: 'Copy: Target Img (Protect) [Playback > Edit]: 0 All, 1 Only Protected Img.. live settings; 1 of 1 settings
+        on it proved on the camera.'
     0x12c8:
       id: audio_signals_volume
       doc: 'Audio Signals Volume [Setup > Sound Option]: 0 5, 1 4, 2 3, 3 2, 4 1, 5 0. live settings; 1 of 1 settings

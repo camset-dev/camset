@@ -60,17 +60,46 @@ def relink(data, new: dict) -> int:
     return n
 
 
-def pack_plan(links, page_dir: Path, runs: Path = None, png: bool = False) -> dict:
+def visual_aliases(data) -> dict[str, str]:
+    """Map duplicate frame links sharing a `vg` visual group inside a record onto that group's first canonical link."""
+    aliases: dict[str, str] = {}
+    for r in (data.get("records") or {}).values():
+        first_by_vg: dict[str, str] = {}
+        for e in r.get("ev") or ():
+            vgs = e.get("vg")
+            frames = e.get("frames") or ()
+            if not vgs or len(vgs) != len(frames):
+                continue
+            for (link, _), vg in zip(frames, vgs, strict=True):
+                if not vg:
+                    continue
+                canon = first_by_vg.get(vg)
+                if canon is None:
+                    first_by_vg[vg] = link
+                elif link != canon and link not in aliases:
+                    aliases[link] = canon
+    return aliases
+
+
+def pack_plan(links, page_dir: Path, runs: Path = None, png: bool = False, aliases: dict[str, str] | None = None) -> dict:
     """{link: (the frame's file, its copy's link)}: the copy under frames/<run>/<its path in the run>, relative to
     the page, with a .jpg name unless png (a frame already in JPEG keeps its name). No frame of a --network or --owner
-    run (local_only) is copied: its link stays into the runs, on this computer alone."""
+    run (local_only) is copied: its link stays into the runs, on this computer alone. Byte-identical files (SHA-256)
+    and optional visual-group `aliases` reuse a single packed copy on disk."""
     frames_dir = _attr("FRAMES", FRAMES)
     local_only = _attr("local_only")
     plan, by_sha, runs = {}, {}, (runs or _attr("RUN_ROOT", RUN_ROOT)).resolve()
-    for link in sorted(links):
+    alias_map = aliases or {}
+    # Plan canonical/non-aliased links first so aliased duplicates can bind directly to them.
+    ordered = sorted(links, key=lambda lk: (1 if lk in alias_map else 0, lk))
+    for link in ordered:
         src = (Path(link) if Path(link).is_absolute() else (page_dir / link)).resolve()
         rel = src.relative_to(runs)
         if local_only is not None and rel.parts and local_only(runs / rel.parts[0]):
+            continue
+        canon = alias_map.get(link)
+        if canon and canon in plan:
+            plan[link] = plan[canon]
             continue
         if not png and src.suffix.lower() not in (".jpg", ".jpeg"):
             rel = rel.with_suffix(".jpg")
@@ -164,7 +193,9 @@ def pack(data, page_dir: Path, runs: Path = None, png: bool = False, workers: in
     frames_name = _attr("FRAMES", FRAMES)
     root = _attr("ROOT", ROOT)
     links = _attr("linked_frames", linked_frames)(data)
-    plan = _attr("pack_plan", pack_plan)(links, page_dir, runs, png)
+    aliases = visual_aliases(data)
+    plan_fn = _attr("pack_plan", pack_plan)
+    plan = plan_fn(links, page_dir, runs, png, aliases=aliases) if plan_fn is pack_plan else plan_fn(links, page_dir, runs, png)
     local = len(links) - len(plan)          # frames of --network or --owner runs: never copied (pack_plan)
     jobs = {src: page_dir / new for src, new in plan.values()}
     done, failed = _attr("pack_frames", pack_frames)(jobs, workers, say)

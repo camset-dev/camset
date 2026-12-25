@@ -5783,3 +5783,26 @@ fn web_ai_help_mode_and_design_one_fields() {
     let reset = ask(&mut app, "reset_display_prefs", json!({}));
     assert_eq!(reset["prefs"]["ai_help_mode"], json!("detailed"));
 }
+
+#[test]
+fn web_ui_sony_collapsible_nav_rail_contract() {
+    let html = include_str!("../../web/index.html");
+    let frame_js = include_str!("../../web/js/frame.js");
+    // CSS contract: 4-pane (Tabs | Groups | Items | Detail), 3-pane, and 2-pane compact rails with inline expansion (no floating overlay).
+    assert!(html.contains("#app.rail-compact:not(.nofile):not(.has-groups):not(.has-detail):not(.rail-kbd-open):not(.rail-hover-open) { grid-template-columns: 52px minmax(0, 1fr); }"));
+    assert!(html.contains("#app.has-groups.has-detail:not(.nofile) { grid-template-columns: var(--side-w, 13.6rem) var(--groups-w, 14.5rem) minmax(0, 1fr) var(--detail-w, 27rem); }"));
+    assert!(html.contains("id=\"groups\"") && html.contains("id=\"detail\""));
+    assert!(!html.contains("rail-flyout"), "Web rail must push inline rather than float an overlay");
+    assert!(html.contains("content: attr(data-glyph)"));
+    // JS contract: 1440px Tabs + 1100px Groups breakpoints, keyboard + 200ms hover-intent inline expand (250ms exit), Cmd/Ctrl+\ and Cmd/Ctrl+Shift+\ toggles.
+    assert!(frame_js.contains("const WEB_RAIL_BREAKPOINT = 1440;"));
+    assert!(frame_js.contains("const WEB_GROUPS_RAIL_BREAKPOINT = 1100;"));
+    assert!(frame_js.contains("function webRailIsCompact()"));
+    assert!(frame_js.contains("function webRailSetHoverOpen("));
+    assert!(frame_js.contains("function webRailToggle()"));
+    assert!(frame_js.contains("function initWebRail()"));
+    assert!(frame_js.contains("webRailLastInputKbd"));
+    assert!(frame_js.contains("\"data-glyph\": webRailGlyph("));
+    assert!(frame_js.contains("e.key === \"\\\\\""));
+    assert!(frame_js.contains("200);") && frame_js.contains("250);"));
+}

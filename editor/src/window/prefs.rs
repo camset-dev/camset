@@ -292,6 +292,14 @@ pub(crate) struct Prefs {
     /// Local camera help from `private/help/` always renders first regardless of this setting.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) ai_help_mode: String,
+    /// Left Tabs rail pin state: `None` = auto-collapse on windows `< 1440 px`,
+    /// `Some(true)` = pinned expanded, `Some(false)` = compact Sony icon rail (`48 px`).
+    #[serde(default, alias = "nav_rail_pinned", skip_serializing_if = "Option::is_none")]
+    pub(crate) tabs_rail_pinned: Option<bool>,
+    /// Left Groups rail pin state: `None` = auto-collapse on windows `< 1100 px`,
+    /// `Some(true)` = pinned expanded, `Some(false)` = compact Sony numbered rail (`42 px`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) groups_rail_pinned: Option<bool>,
 }
 
 impl Default for Prefs {
@@ -359,6 +367,8 @@ impl Default for Prefs {
             web_tls_key: None,
             compare_presets: Vec::new(),
             ai_help_mode: String::new(),
+            tabs_rail_pinned: None,
+            groups_rail_pinned: None,
         }
     }
 }
@@ -1251,6 +1261,8 @@ pub(crate) mod prefs_tests {
             expert_menu_open: "expanded".into(),
             expert_camera_menu_open: [("ser:TEST0001".into(), "collapsed".into())].into_iter().collect(),
             ai_help_mode: "brief".into(),
+            tabs_rail_pinned: Some(false),
+            groups_rail_pinned: Some(false),
             reopen_last: true,
             backup_on_save: false,
             last_a: Some("/tmp/A.DAT".into()),

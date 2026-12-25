@@ -170,39 +170,43 @@ pub(crate) struct StarRatingBlock {
     pub(crate) extra_lines: Vec<usize>,
 }
 
+pub(crate) enum CopyFormRow {
+    Selector { row_idx: usize, label: String },
+    StarBar(Vec<StarRatingItem>),
+}
+
 pub(crate) struct CopyFormBlock {
-    pub(crate) target_group: Option<usize>,
-    pub(crate) media_type: Option<usize>,
-    pub(crate) star_items: Vec<StarRatingItem>,
-    pub(crate) target_movie: Option<usize>,
-    pub(crate) target_protect: Option<usize>,
-    pub(crate) extra_rows: Vec<usize>,
+    pub(crate) summary_row: Option<usize>,
+    pub(crate) entries: Vec<CopyFormRow>,
 }
 
 impl CopyFormBlock {
     pub(crate) fn contains_row(&self, row_idx: usize) -> bool {
-        self.target_group == Some(row_idx)
-            || self.media_type == Some(row_idx)
-            || self.target_movie == Some(row_idx)
-            || self.target_protect == Some(row_idx)
-            || self.star_items.iter().any(|it| it.row_idx == row_idx)
-            || self.extra_rows.contains(&row_idx)
+        self.entries.iter().any(|entry| match entry {
+            CopyFormRow::Selector { row_idx: ri, .. } => *ri == row_idx,
+            CopyFormRow::StarBar(items) => items.iter().any(|it| it.row_idx == row_idx),
+        })
     }
 
     pub(crate) fn visible_rows(&self) -> Vec<usize> {
         let mut out = Vec::new();
-        for ri in [self.target_group, self.media_type].into_iter().flatten() {
-            out.push(ri);
+        for entry in &self.entries {
+            match entry {
+                CopyFormRow::Selector { row_idx, .. } => out.push(*row_idx),
+                CopyFormRow::StarBar(items) => {
+                    for it in items {
+                        out.push(it.row_idx);
+                    }
+                }
+            }
         }
-        for it in &self.star_items {
-            out.push(it.row_idx);
-        }
-        for ri in [self.target_movie, self.target_protect].into_iter().flatten() {
-            out.push(ri);
-        }
-        out.extend(&self.extra_rows);
         out
     }
+}
+
+fn clean_copy_row_label(s: &Setting) -> String {
+    let clean = s.name.strip_prefix("Copy:").map(str::trim).unwrap_or(s.name.trim());
+    if clean.is_empty() { s.name.clone() } else { clean.to_string() }
 }
 
 pub(crate) fn copy_form_block(
@@ -217,45 +221,42 @@ pub(crate) fn copy_form_block(
         return None;
     }
     let end_li = heading_span(lines, start_li)?;
-    let mut target_group = None;
-    let mut media_type = None;
-    let mut target_movie = None;
-    let mut target_protect = None;
-    let mut star_items = Vec::new();
-    let mut extra_rows = Vec::new();
+    let mut entries: Vec<CopyFormRow> = Vec::new();
+    let mut star_pos: Option<usize> = None;
+    let mut summary_row: Option<usize> = None;
+    let mut selectors = 0usize;
+    let mut star_count_total = 0usize;
+
+    // Preserve exact `lines` (`row_at`) order per ADR 30 instead of hardcoding Copy field slots.
     for l in &lines[start_li + 1..end_li] {
         let Line::Row { index, .. } = l else { continue };
         let s = &rows[*index][0];
-        let low = s.name.to_ascii_lowercase();
         if let (Some(tag), Some((on_val, off_val))) = (rating_star_tag(s), checkbox_pair(s)) {
-            star_items.push(StarRatingItem { row_idx: *index, tag, on_val, off_val });
-        } else if low.contains("target group") {
-            target_group = Some(*index);
-        } else if low.contains("still images/movies") {
-            media_type = Some(*index);
-        } else if low.contains("target movie") {
-            target_movie = Some(*index);
-        } else if low.contains("protect") {
-            target_protect = Some(*index);
+            star_count_total += 1;
+            let item = StarRatingItem { row_idx: *index, tag, on_val, off_val };
+            if let Some(pos) = star_pos {
+                if let CopyFormRow::StarBar(items) = &mut entries[pos] {
+                    items.push(item);
+                }
+            } else {
+                star_pos = Some(entries.len());
+                entries.push(CopyFormRow::StarBar(vec![item]));
+            }
         } else {
-            extra_rows.push(*index);
+            selectors += 1;
+            if summary_row.is_none() || s.name.to_ascii_lowercase().contains("target group") {
+                summary_row = Some(*index);
+            }
+            entries.push(CopyFormRow::Selector {
+                row_idx: *index,
+                label: clean_copy_row_label(s),
+            });
         }
     }
-    let selectors = [target_group, media_type, target_movie, target_protect].into_iter().flatten().count();
-    if selectors == 0 || star_items.is_empty() {
+    if selectors == 0 || star_count_total == 0 {
         return None;
     }
-    Some((
-        end_li,
-        CopyFormBlock {
-            target_group,
-            media_type,
-            star_items,
-            target_movie,
-            target_protect,
-            extra_rows,
-        },
-    ))
+    Some((end_li, CopyFormBlock { summary_row, entries }))
 }
 
 pub(crate) fn star_rating_block(lines: &[Line], rows: &[Vec<Setting>], start_li: usize) -> Option<(usize, StarRatingBlock)> {
@@ -1292,7 +1293,7 @@ impl App {
         ctx: &mut MenuPanelCtx<'_>,
     ) {
         let HeadingSpec { depth, path, at, .. } = heading;
-        let summary = block.target_group.map(|ri| {
+        let summary = block.summary_row.map(|ri| {
             let s = &ctx.active_rows[ri][0];
             let v = self.doc.as_ref().and_then(|d| d.value(self.target, s.slot()));
             Self::describe(s, v)
@@ -1324,46 +1325,36 @@ impl App {
         egui::Frame::new()
             .outer_margin(egui::Margin { left: indent.round().clamp(0.0, 127.0) as i8, right: 0, top: 2, bottom: 4 })
             .show(ui, |ui| {
-                if block.target_group.is_some() || block.media_type.is_some() {
-                    egui::Grid::new(("menu_copy_grid_top", tab, gname, &fold_id, self.target))
-                        .num_columns(2)
-                        .striped(true)
-                        .spacing([18.0, 4.0])
-                        .show(ui, |ui| {
-                            if let Some(ri) = block.target_group {
-                                draw_sel_row(self, ui, 0, "Target Group", ri, ctx);
+                let mut i = 0usize;
+                let mut grid_seq = 0usize;
+                while i < block.entries.len() {
+                    match &block.entries[i] {
+                        CopyFormRow::StarBar(items) => {
+                            ui.add_space(2.0);
+                            ui.label(RichText::new("Target Img (Rating)"));
+                            self.draw_star_bar_inline(ui, items, false, ctx);
+                            ui.add_space(2.0);
+                            i += 1;
+                        }
+                        CopyFormRow::Selector { .. } => {
+                            let start = i;
+                            while i < block.entries.len() && matches!(block.entries[i], CopyFormRow::Selector { .. }) {
+                                i += 1;
                             }
-                            if let Some(ri) = block.media_type {
-                                draw_sel_row(self, ui, 1, "Still Images/Movies", ri, ctx);
-                            }
-                        });
-                }
-                if !block.star_items.is_empty() {
-                    ui.add_space(2.0);
-                    ui.label(RichText::new("Target Img (Rating)"));
-                    self.draw_star_bar_inline(ui, &block.star_items, false, ctx);
-                    ui.add_space(2.0);
-                }
-                if block.target_movie.is_some() || block.target_protect.is_some() || !block.extra_rows.is_empty() {
-                    egui::Grid::new(("menu_copy_grid_bot", tab, gname, &fold_id, self.target))
-                        .num_columns(2)
-                        .striped(true)
-                        .spacing([18.0, 4.0])
-                        .show(ui, |ui| {
-                            if let Some(ri) = block.target_movie {
-                                let s = &active_rows[ri][0];
-                                let clean = s.name.strip_prefix("Copy:").map(str::trim).unwrap_or(&s.name);
-                                draw_sel_row(self, ui, 2, clean, ri, ctx);
-                            }
-                            if let Some(ri) = block.target_protect {
-                                draw_sel_row(self, ui, 3, "Target Img (Protect)", ri, ctx);
-                            }
-                            for (ei, &ri) in block.extra_rows.iter().enumerate() {
-                                let s = &active_rows[ri][0];
-                                let clean = s.name.strip_prefix("Copy:").map(str::trim).unwrap_or(&s.name);
-                                draw_sel_row(self, ui, 10 + ei, clean, ri, ctx);
-                            }
-                        });
+                            egui::Grid::new(("menu_copy_grid", tab, gname, &fold_id, self.target, grid_seq))
+                                .num_columns(2)
+                                .striped(true)
+                                .spacing([18.0, 4.0])
+                                .show(ui, |ui| {
+                                    for (offset, entry) in block.entries[start..i].iter().enumerate() {
+                                        if let CopyFormRow::Selector { row_idx, label } = entry {
+                                            draw_sel_row(self, ui, start + offset, label, *row_idx, ctx);
+                                        }
+                                    }
+                                });
+                            grid_seq += 1;
+                        }
+                    }
                 }
             });
         ui.add_space(4.0);

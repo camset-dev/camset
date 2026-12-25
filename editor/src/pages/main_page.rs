@@ -329,6 +329,32 @@ impl App {
         }
     }
 
+    /// The active Main page tiles for the currently selected menu/tile set.
+    pub(crate) fn main_active_tiles(&self) -> Vec<Tile> {
+        let (at, buttons) = self.main_tile_set();
+        let at = if buttons { self.main_set } else { at };
+        match &self.schema.camera.main_tiles {
+            Some(t) => t.0.get(at).or_else(|| t.0.first()).map(|s| s.tiles.clone()).unwrap_or_default(),
+            None => Vec::new(),
+        }
+    }
+
+    /// Ensure an item is selected when keyboard focus enters `Main` or `MyMenu`.
+    pub(crate) fn ensure_single_pane_selection(&mut self) {
+        match &self.view {
+            View::Main => {
+                let tiles = self.main_active_tiles();
+                if !tiles.is_empty() && !tiles.iter().any(|t| self.main_focus.as_deref() == Some(t.caption.as_str())) {
+                    self.main_focus = Some(tiles[0].caption.clone());
+                }
+            }
+            View::MyMenu => {
+                self.ensure_mymenu_selection();
+            }
+            _ => {}
+        }
+    }
+
     pub(crate) fn main_view(&mut self, ui: &mut egui::Ui) -> Vec<Action> {
         let mut actions = Vec::new();
         let (at, buttons) = self.main_tile_set();
@@ -407,6 +433,10 @@ impl App {
                     .chain(settings.iter().filter_map(|s| self.copy_note(s, target).map(|(w, _)| w))).collect();
                 let resp = if why.is_empty() { resp } else { resp.on_hover_text(why.join("\n\n")) };
                 if resp.clicked() { pick = Some(caption.to_string()); }
+                if selected && ui.data(|d| d.get_temp::<bool>(egui::Id::new("main_scroll_focus"))).unwrap_or(false) {
+                    resp.scroll_to_me(Some(egui::Align::Center));
+                    ui.data_mut(|d| d.insert_temp(egui::Id::new("main_scroll_focus"), false));
+                }
                 if let Some(s) = single {
                     // edit hint in the top-right corner, painted over the tile so its size stays the same
                     // a small down-pointing triangle (drawn, since the small font has no "▾" glyph)

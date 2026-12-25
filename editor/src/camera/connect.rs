@@ -689,9 +689,11 @@ impl App {
             .show(ui, |ui| {
                 if known_rows.is_empty() && new_found.is_empty() {
                     ui.add_space(4.0);
-                    ui.label(RichText::new("No saved cameras yet. Click Scan or open manual connection below.").small().color(tone::weak(&v)));
+                    ui.add(egui::Label::new(RichText::new("No saved cameras yet. Click Scan or open manual connection below.").small().color(tone::weak(&v))).wrap());
                     ui.add_space(4.0);
                 } else {
+                    let row_w = ui.available_width();
+                    let text_max_w = (row_w - 84.0).max(140.0);
                     let mut first = true;
                     for row in known_rows {
                         if !first { ui.separator(); }
@@ -718,21 +720,23 @@ impl App {
                         };
                         let resp = ui.horizontal(|ui| {
                             ui.vertical(|ui| {
+                                ui.set_max_width(text_max_w);
                                 ui.spacing_mut().item_spacing.y = 1.0;
                                 ui.horizontal(|ui| {
+                                    ui.set_max_width(text_max_w);
                                     ui.spacing_mut().item_spacing.x = 5.0;
                                     if row.checking_this {
                                         busy_spinner(ui);
                                     } else {
                                         ui.label(RichText::new(dot_txt).small().color(dot_col)).on_hover_text(&status_tip);
                                     }
-                                    ui.label(RichText::new(&row.title).strong()).on_hover_text(&status_tip);
+                                    ui.add(egui::Label::new(RichText::new(&row.title).strong()).truncate()).on_hover_text(&status_tip);
                                     if !row.link_txt.is_empty() {
-                                        ui.label(RichText::new(&row.link_txt).small().color(tone::weak(&v))).on_hover_text(&status_tip);
+                                        ui.add(egui::Label::new(RichText::new(&row.link_txt).small().color(tone::weak(&v))).truncate()).on_hover_text(&status_tip);
                                     }
                                 });
                                 if let Some(err) = row.health_err.as_deref() {
-                                    ui.label(RichText::new(err).small().color(tone::caution(&v))).on_hover_text(&status_tip);
+                                    ui.add(egui::Label::new(RichText::new(err).small().color(tone::caution(&v))).wrap()).on_hover_text(&status_tip);
                                 }
                             });
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -757,10 +761,11 @@ impl App {
                         let hover = d.link_hover();
                         let resp = ui.horizontal(|ui| {
                             ui.horizontal(|ui| {
+                                ui.set_max_width(text_max_w);
                                 ui.spacing_mut().item_spacing.x = 5.0;
                                 ui.label(RichText::new("●").small().color(tone::ok(&v))).on_hover_text(&hover);
-                                ui.label(RichText::new(&title).strong()).on_hover_text(&hover);
-                                ui.label(RichText::new(&link_lbl).small().color(tone::weak(&v))).on_hover_text(&hover);
+                                ui.add(egui::Label::new(RichText::new(&title).strong()).truncate()).on_hover_text(&hover);
+                                ui.add(egui::Label::new(RichText::new(&link_lbl).small().color(tone::weak(&v))).truncate()).on_hover_text(&hover);
                             });
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 if ui.add_enabled(!busy && helper, egui::Button::new("Connect").small())
@@ -943,21 +948,52 @@ impl App {
         let mut reconnect = None;
         let mut connect_found = None;
         let mut manage = false;
-        let resp = Self::prepare_window(
-            &self.prefs,
-            ctx,
-            "connect",
-            egui::Id::new("Connect to the camera"),
-            egui::Window::new("Connect to the camera").open(&mut open),
-            [420.0, 230.0],
-            [360.0, 180.0],
-        )
-        .show(ctx, |ui| {
-            egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
-                (cards, reconnect, connect_found, read, manage) = self.connect_dialog_ui(ui);
+        let screen = ctx.screen_rect();
+        let avail = screen.shrink(12.0);
+        let max_w = (avail.width() - 16.0).max(320.0);
+        let max_h = (avail.height() - 44.0).max(200.0);
+        let min_w = 360.0_f32.min(max_w);
+        let default_w = 430.0_f32.clamp(min_w, max_w);
+        let (pos, init_w) = match self.prefs.sub_windows.get("connect_picker").copied() {
+            Some([sx, sy, sw, _]) if sx.is_finite() && sy.is_finite() && sw.is_finite() && sw >= 300.0 => {
+                let cw = sw.clamp(min_w, max_w);
+                let cx = sx.clamp(avail.left(), (avail.right() - cw).max(avail.left()));
+                let cy = sy.clamp(avail.top(), (avail.bottom() - 220.0).max(avail.top()));
+                (egui::pos2(cx, cy), cw)
+            }
+            _ => (Self::centered_window_pos(ctx, default_w, 240.0), default_w),
+        };
+        let mut inner_w: Option<f32> = None;
+        let resp = egui::Window::new("Connect to the camera")
+            .id(egui::Id::new("Connect to the camera"))
+            .open(&mut open)
+            .resizable([true, false])
+            .default_pos(pos)
+            .default_size([init_w, max_h])
+            .min_width(min_w)
+            .max_width(max_w)
+            .max_height(max_h)
+            .constrain_to(screen)
+            .show(ctx, |ui| {
+                inner_w = Some(ui.available_width());
+                egui::ScrollArea::vertical()
+                    .max_height((max_h - 16.0).max(180.0))
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        (cards, reconnect, connect_found, read, manage) = self.connect_dialog_ui(ui);
+                    });
             });
-        });
-        self.record_sub_window_rect("connect", resp.as_ref());
+        if let Some(inner) = resp.as_ref().filter(|r| r.inner.is_some()) {
+            let r = inner.response.rect;
+            let w_save = inner_w.unwrap_or(r.width()).clamp(min_w, max_w);
+            if r.is_finite() && w_save >= 200.0 && r.height() >= 80.0 {
+                let rect = [r.min.x.round(), r.min.y.round(), w_save.round(), r.height().round()];
+                if self.prefs.sub_windows.get("connect_picker").copied() != Some(rect) {
+                    self.prefs.sub_windows.insert("connect_picker".to_string(), rect);
+                    self.window_changed = Some(std::time::Instant::now());
+                }
+            }
+        }
         self.camera_cards_done(cards);
         let close_reset = |app: &mut Self| {
             app.link_ui.show_connect = false;

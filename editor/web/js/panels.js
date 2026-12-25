@@ -2455,34 +2455,42 @@ function groupRows(g, where) {
       const headLine = lines[startIdx];
       if (String(headLine.head || "").trim() !== "Copy") return null;
       const endIdx = endOfHeading(startIdx);
-      let targetGroup = null, mediaType = null, targetMovie = null, targetProtect = null;
-      const starItems = [], extraRows = [];
+      const entries = [];
+      let starEntry = null;
+      let summaryRow = null;
+      let selectors = 0;
+      let starCount = 0;
+      // Follow exact `lines` (`row_at`) order per ADR 30 rather than hardcoding Copy field slots.
       for (const m of lines.slice(startIdx + 1, endIdx)) {
         if (!("key" in m) || hiddenInternal(m.key)) continue;
         const r = byKey.get(m.key);
         if (!r) continue;
-        const low = String(r.full_name || r.name || "").toLowerCase();
         const tag = ratingStarTag(r);
         const pair = checkboxPair(r);
-        if (tag && pair) starItems.push({ row: r, tag, onVal: pair[0], offVal: pair[1] });
-        else if (low.includes("target group")) targetGroup = r;
-        else if (low.includes("still images/movies")) mediaType = r;
-        else if (low.includes("target movie")) targetMovie = r;
-        else if (low.includes("protect")) targetProtect = r;
-        else extraRows.push(r);
+        if (tag && pair) {
+          starCount += 1;
+          const item = { row: r, tag, onVal: pair[0], offVal: pair[1] };
+          if (starEntry) starEntry.items.push(item);
+          else {
+            starEntry = { kind: "stars", items: [item] };
+            entries.push(starEntry);
+          }
+        } else {
+          selectors += 1;
+          const low = String(r.full_name || r.name || "").toLowerCase();
+          if (!summaryRow || low.includes("target group")) summaryRow = r;
+          const lbl = String(r.name || "").replace(/^Copy:\s*/i, "") || r.name;
+          entries.push({ kind: "sel", row: r, label: lbl });
+        }
       }
-      if (!(targetGroup || mediaType || targetMovie || targetProtect) || !starItems.length) return null;
+      if (!selectors || !starCount) return null;
       const mkRow = (lbl, r) => el("tr", {}, el("th", { class: r.changed ? "changed" : "" }, lbl + (r.changed ? " ✏" : "")), el("td", {}, compactSelect(r, false)));
-      const trows = [];
-      if (targetGroup) trows.push(mkRow("Target Group", targetGroup));
-      if (mediaType) trows.push(mkRow("Still Images/Movies", mediaType));
-      trows.push(el("tr", {}, el("th", {}, "Target Img (Rating)"), el("td", {}, makeStarBar(starItems, false))));
-      if (targetMovie) trows.push(mkRow(String(targetMovie.name || "").replace(/^Copy:\s*/i, ""), targetMovie));
-      if (targetProtect) trows.push(mkRow("Target Img (Protect)", targetProtect));
-      for (const er of extraRows) trows.push(mkRow(String(er.name || "").replace(/^Copy:\s*/i, ""), er));
+      const trows = entries.map((e) => (e.kind === "stars"
+        ? el("tr", {}, el("th", {}, "Target Img (Rating)"), el("td", {}, makeStarBar(e.items, false)))
+        : mkRow(e.label, e.row)));
       const wrap = el("div", { class: "pfc-wrap", "data-depth": String(headLine.depth + 1), style: { "--depth": String(headLine.depth + 1) } },
         el("table", { class: "egrid pfc-tbl" }, el("tbody", {}, ...trows)));
-      const sumText = targetGroup ? stripRawLabel(targetGroup.label || "") : "";
+      const sumText = summaryRow ? stripRawLabel(summaryRow.label || "") : "";
       return { endIdx, summary: sumText ? { text: sumText, active: false } : null, nodes: [wrap] };
     };
     const drawBrightnessBlock = (startIdx) => {

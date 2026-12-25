@@ -451,86 +451,82 @@ impl App {
                     let small_font = egui::TextStyle::Small.resolve(ui.style());
                     let row_h = ui.spacing().interact_size.y
                         .max(ui.fonts(|f| f.row_height(&btn_font)) + 2.0 * ui.spacing().button_padding.y);
-                    // Share one Column 1 minimum width across any `items` grids split by tables/panels in the same group.
+                    // Share one Column 1 width across any primary `items` grids split by tables/panels in the same group
+                    // so value columns always align vertically; rows under `More settings in this group` get their own
+                    // grid and width so long hidden/internal names never push primary rows apart.
                     let avail_items_w = ui.available_width();
-                    let col1_cap = (avail_items_w - 104.0).clamp(0.0, avail_items_w * 0.68);
-                    let col1_sync_id = egui::Id::new(("items_col1_w", tab, gname, self.target, clean_mode, self.only_changed));
-                    let prev_col1_w = ui.ctx().data(|d| d.get_temp::<f32>(col1_sync_id)).unwrap_or(0.0);
-                    let mut col1_min_w: f32 = 0.0;
+                    let more_col1_cap = (avail_items_w - 120.0).clamp(110.0, (avail_items_w * 0.48).clamp(110.0, 320.0));
                     let btn_pad_x = ui.spacing().button_padding.x * 2.0;
                     let gap_x = ui.spacing().item_spacing.x;
-                    let menu_shown_now = self.menu_shown();
-                    let mut scan = 0usize;
-                    while scan < items.len() {
-                        if let Some(end_li) = custom_end_li(scan) {
-                            scan += 1;
-                            while let Some(Item::Line(next_li)) = items.get(scan) {
-                                if *next_li < end_li { scan += 1; } else { break; }
+                    let measure_col1 = |from_pos: usize, to_pos: usize| -> f32 {
+                        let mut min_w: f32 = 0.0;
+                        let mut scan = from_pos;
+                        while scan < to_pos {
+                            if let Some(end_li) = custom_end_li(scan) {
+                                scan += 1;
+                                while scan < to_pos {
+                                    if let Some(Item::Line(next_li)) = items.get(scan) {
+                                        if *next_li < end_li { scan += 1; continue; }
+                                    }
+                                    break;
+                                }
+                                continue;
                             }
-                            continue;
-                        }
-                        if matches!(items[scan], Item::Orientations(..)) {
-                            scan += 1;
-                            continue;
-                        }
-                        match &items[scan] {
-                            Item::Line(li) => match &lines[*li] {
-                                Line::NoRecord { label, depth, .. } if !self.is_memory_register_label(label) => {
-                                    let w = ROW_INDENT * *depth as f32
-                                        + ui.fonts(|f| f.layout_no_wrap(label.clone(), btn_font.clone(), Color32::WHITE).size().x)
-                                        + btn_pad_x
-                                        + gap_x
-                                        + ui.fonts(|f| f.layout_no_wrap(menu_rows::CAMERA_ONLY.into(), small_font.clone(), Color32::WHITE).size().x)
-                                        + 12.0;
-                                    col1_min_w = col1_min_w.max(w);
-                                }
-                                Line::Heading { label, depth, .. } if !heading_all_hidden(*li, *depth) => {
-                                    let w = ROW_INDENT * *depth as f32
-                                        + ui.fonts(|f| f.layout_no_wrap(format!("⏷ {label}"), btn_font.clone(), Color32::WHITE).size().x)
-                                        + 4.0;
-                                    col1_min_w = col1_min_w.max(w);
-                                }
-                                Line::Row { index, depth } | Line::Screen { index, depth } if !hidden_clean[*index] => {
-                                    let is_scr = matches!(lines[*li], Line::Screen { .. });
-                                    let caret_has = is_scr || menu_rows::own_row_fold_id(&lines, active_rows, *li).is_some();
+                            if matches!(items[scan], Item::Orientations(..)) {
+                                scan += 1;
+                                continue;
+                            }
+                            match &items[scan] {
+                                Item::Line(li) => match &lines[*li] {
+                                    Line::NoRecord { label, depth, .. } if !self.is_memory_register_label(label) => {
+                                        let w = ROW_INDENT * *depth as f32
+                                            + ui.fonts(|f| f.layout_no_wrap(label.clone(), btn_font.clone(), Color32::WHITE).size().x)
+                                            + btn_pad_x
+                                            + gap_x
+                                            + ui.fonts(|f| f.layout_no_wrap(menu_rows::CAMERA_ONLY.into(), small_font.clone(), Color32::WHITE).size().x)
+                                            + 12.0;
+                                        min_w = min_w.max(w);
+                                    }
+                                    Line::Heading { label, depth, .. } if !heading_all_hidden(*li, *depth) => {
+                                        let w = ROW_INDENT * *depth as f32
+                                            + ui.fonts(|f| f.layout_no_wrap(format!("⏷ {label}"), btn_font.clone(), Color32::WHITE).size().x)
+                                            + 4.0;
+                                        min_w = min_w.max(w);
+                                    }
+                                    Line::Row { index, depth } | Line::Screen { index, depth } if !hidden_clean[*index] => {
+                                        let is_scr = matches!(lines[*li], Line::Screen { .. });
+                                        let caret_has = is_scr || menu_rows::own_row_fold_id(&lines, active_rows, *li).is_some();
+                                        let s = &active_rows[*index][0];
+                                        let title = if is_scr {
+                                            menu_rows::with_words(s.row.last().map(String::as_str).unwrap_or(s.name.as_str()), s.row_words(s.row.len().saturating_sub(1)))
+                                        } else {
+                                            self.setting_title(s)
+                                        };
+                                        let caret_w = if caret_has { 12.0 + gap_x } else { 0.0 };
+                                        let w = ROW_INDENT * *depth as f32
+                                            + caret_w
+                                            + ui.fonts(|f| f.layout_no_wrap(title, btn_font.clone(), Color32::WHITE).size().x)
+                                            + btn_pad_x;
+                                        min_w = min_w.max(w);
+                                    }
+                                    _ => {}
+                                },
+                                Item::Member(index, depth) if !hidden_clean[*index] => {
                                     let s = &active_rows[*index][0];
-                                    let title = if is_scr {
-                                        menu_rows::with_words(s.row.last().map(String::as_str).unwrap_or(s.name.as_str()), s.row_words(s.row.len().saturating_sub(1)))
-                                    } else {
-                                        self.setting_title(s)
-                                    };
-                                    let grey = self.grey(s, self.target, menu_shown_now.as_deref());
-                                    let note_w = grey.note.as_deref().filter(|n| !n.contains("HDMI device")).map_or(0.0, |n| {
-                                        gap_x + ui.fonts(|f| f.layout_no_wrap(n.to_string(), small_font.clone(), Color32::WHITE).size().x)
-                                    });
-                                    let caret_w = if caret_has { 12.0 + gap_x } else { 0.0 };
                                     let w = ROW_INDENT * *depth as f32
-                                        + caret_w
-                                        + ui.fonts(|f| f.layout_no_wrap(title, btn_font.clone(), Color32::WHITE).size().x)
-                                        + btn_pad_x
-                                        + note_w;
-                                    col1_min_w = col1_min_w.max(w);
+                                        + ui.fonts(|f| f.layout_no_wrap(self.setting_title(s), btn_font.clone(), Color32::WHITE).size().x)
+                                        + btn_pad_x;
+                                    min_w = min_w.max(w);
                                 }
                                 _ => {}
-                            },
-                            Item::Member(index, depth) if !hidden_clean[*index] => {
-                                let s = &active_rows[*index][0];
-                                let grey = self.grey(s, self.target, menu_shown_now.as_deref());
-                                let note_w = grey.note.as_deref().filter(|n| !n.contains("HDMI device")).map_or(0.0, |n| {
-                                    gap_x + ui.fonts(|f| f.layout_no_wrap(n.to_string(), small_font.clone(), Color32::WHITE).size().x)
-                                });
-                                let w = ROW_INDENT * *depth as f32
-                                    + ui.fonts(|f| f.layout_no_wrap(self.setting_title(s), btn_font.clone(), Color32::WHITE).size().x)
-                                    + btn_pad_x
-                                    + note_w;
-                                col1_min_w = col1_min_w.max(w);
                             }
-                            _ => {}
+                            scan += 1;
                         }
-                        scan += 1;
-                    }
-                    col1_min_w = col1_min_w.max(prev_col1_w).min(col1_cap);
-                    let mut observed_col1_w: f32 = 0.0;
+                        min_w
+                    };
+                    let more_pos = items.iter().position(|it| matches!(it, Item::Line(li) if matches!(lines[*li], Line::More)));
+                    let primary_col1_w = measure_col1(0, more_pos.unwrap_or(items.len()));
+                    let more_col1_w = more_pos.map_or(primary_col1_w, |mp| measure_col1(mp + 1, items.len()).min(more_col1_cap));
                     let mut drew_mem_reg_row = false;
                     let mut pos = 0;
                     while pos < items.len() {
@@ -576,10 +572,24 @@ impl App {
                             pos += 1;
                             continue;
                         }
+                        if matches!(items[pos], Item::Line(li) if matches!(lines[li], Line::More)) {
+                            ui.add_space(6.0);
+                            ui.label(RichText::new(menu_rows::MORE).strong().color(tone::weak(ui.visuals())))
+                                .on_hover_text("Camset doesn't know which menu row shows these.");
+                            pos += 1;
+                            continue;
+                        }
                         let mut end_pos = pos + 1;
-                        while end_pos < items.len() && custom_end_li(end_pos).is_none() && !matches!(items[end_pos], Item::Orientations(..)) {
+                        while end_pos < items.len()
+                            && custom_end_li(end_pos).is_none()
+                            && !matches!(items[end_pos], Item::Orientations(..))
+                            && !matches!(items[end_pos], Item::Line(li) if matches!(lines[li], Line::More))
+                        {
                             end_pos += 1;
                         }
+                        let in_more = more_pos.is_some_and(|mp| pos > mp);
+                        let col1_min_w = if in_more { more_col1_w } else { primary_col1_w };
+                        let col1_cap = if in_more { more_col1_cap } else { primary_col1_w.max(more_col1_cap) };
                         egui::Grid::new(("items", tab, gname, self.target, pos)).num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
                             for item in &items[pos..end_pos] {
                             // a screen's line draws its master's row (the rail's selection edits that record: its
@@ -605,13 +615,13 @@ impl App {
                                         }
                                         Line::NoRecord { label, depth, at } => {
                                             if self.is_memory_register_label(label) {
-                                                let nr = ui.horizontal(|ui| {
+                                                ui.horizontal(|ui| {
                                                     ui.set_min_width(col1_min_w);
+                                                    ui.set_max_width(col1_cap);
                                                     ui.add_space(ROW_INDENT * *depth as f32);
                                                     ui.label(RichText::new(label).strong())
                                                         .on_hover_text(format!("Opens {} side by side so you can adjust every slot item directly.", self.memories_title()));
                                                 });
-                                                observed_col1_w = observed_col1_w.max(nr.response.rect.width());
                                                 if ui.button(format!("Open {} ›", self.memories_title()))
                                                     .on_hover_text(format!("Pull up {} and adjust every item per slot", self.memories_title()))
                                                     .clicked()
@@ -626,6 +636,7 @@ impl App {
                                             let selected_norec = self.item_no_record.as_ref().is_some_and(|(nl, nd, na)| nl == label && nd == depth && na == at);
                                             let nr = ui.horizontal(|ui| {
                                                 ui.set_min_width(col1_min_w);
+                                                ui.set_max_width(col1_cap);
                                                 ui.add_space(ROW_INDENT * *depth as f32);
                                                 let lbl_resp = ui.selectable_label(selected_norec, RichText::new(label).color(if selected_norec { tone::chosen_text(ui.visuals()) } else { tone::weak(ui.visuals()) }))
                                                     .on_hover_text(menu_rows::NO_RECORD_HOVER);
@@ -636,7 +647,6 @@ impl App {
                                                 chip.on_hover_text(menu_rows::NO_RECORD_HOVER);
                                                 lbl_resp
                                             });
-                                            observed_col1_w = observed_col1_w.max(nr.response.rect.width());
                                             let r = nr.inner;
                                             if r.clicked() {
                                                 pick_norec = Some((label.clone(), *depth, *at));
@@ -657,8 +667,9 @@ impl App {
                                             // folds or shows them inline, the parent rows still around them
                                             let id = menu_rows::fold_id(path, at);
                                             let closed = self.folded.contains(&fold_key(&id));
-                                            let hr = ui.horizontal(|ui| {
+                                            ui.horizontal(|ui| {
                                                 ui.set_min_width(col1_min_w);
+                                                ui.set_max_width(col1_cap);
                                                 ui.add_space(ROW_INDENT * *depth as f32);
                                                 let head = RichText::new(format!("{} {label}", if closed { "⏵" } else { "⏷" })).strong();
                                                 // chosen by the keys (`item_head`): marked as a chosen row is
@@ -673,7 +684,6 @@ impl App {
                                                     r.scroll_to_me(None);
                                                 }
                                             });
-                                            observed_col1_w = observed_col1_w.max(hr.response.rect.width());
                                             ui.label("");
                                             ui.end_row();
                                             continue;
@@ -686,10 +696,10 @@ impl App {
                                     // a rail entry of the screen above: the records its pane shows are the rows under it
                                     let pr = ui.horizontal(|ui| {
                                         ui.set_min_width(col1_min_w);
+                                        ui.set_max_width(col1_cap);
                                         ui.add_space(ROW_INDENT * *depth as f32);
                                         ui.label(RichText::new(label).strong().color(tone::weak(ui.visuals())));
                                     });
-                                    observed_col1_w = observed_col1_w.max(pr.response.rect.width());
                                     pr.response.on_hover_text("A rail entry of the screen above: choosing it on the camera shows these records in its pane");
                                     ui.label("");
                                     ui.end_row();
@@ -704,8 +714,9 @@ impl App {
                                     } else {
                                         menu_rows::ALSO_KEPT
                                     };
-                                    let ar = ui.horizontal(|ui| {
+                                    ui.horizontal(|ui| {
                                         ui.set_min_width(col1_min_w);
+                                        ui.set_max_width(col1_cap);
                                         ui.add_space(ROW_INDENT * *depth as f32);
                                         let head = RichText::new(format!("{} {also_title} ({count})", if open { "⏷" } else { "⏵" })).strong().color(tone::weak(ui.visuals()));
                                         let r = ui.add(egui::Label::new(head).sense(egui::Sense::click()))
@@ -714,7 +725,6 @@ impl App {
                                             also_toggle = Some(key.clone());
                                         }
                                     });
-                                    observed_col1_w = observed_col1_w.max(ar.response.rect.width());
                                     ui.label("");
                                     ui.end_row();
                                     continue;
@@ -726,12 +736,12 @@ impl App {
                                 let s = &active_rows[index][0];
                                 if !drew_mem_reg_row && s.row.len() == 1 && self.is_memory_register_label(&s.row[0]) {
                                     drew_mem_reg_row = true;
-                                    let hr = ui.horizontal(|ui| {
+                                    ui.horizontal(|ui| {
                                         ui.set_min_width(col1_min_w);
+                                        ui.set_max_width(col1_cap);
                                         ui.label(RichText::new(&s.row[0]).strong())
                                             .on_hover_text(format!("Opens {} side by side so you can adjust every slot item directly.", self.memories_title()));
                                     });
-                                    observed_col1_w = observed_col1_w.max(hr.response.rect.width());
                                     if ui.button(format!("Open {} ›", self.memories_title()))
                                         .on_hover_text(format!("Pull up {} and adjust every item per slot", self.memories_title()))
                                         .clicked()
@@ -785,11 +795,14 @@ impl App {
                                 }
                             }
                             let col3_grey_note = grey.note.as_deref().filter(|n| !n.contains("HDMI device"));
+                            let full_title = name.text().to_string();
                             let r1_wrap = ui.allocate_ui_with_layout(
-                                egui::vec2(ui.available_size_before_wrap().x.max(col1_min_w), row_h),
+                                egui::vec2(col1_min_w, row_h),
                                 egui::Layout::left_to_right(egui::Align::Center),
                                 |ui| {
                                     ui.set_min_width(col1_min_w);
+                                    ui.set_max_width(col1_cap);
+                                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                                     if depth > 0 {
                                         ui.add_space(ROW_INDENT * depth as f32);
                                     }
@@ -816,19 +829,22 @@ impl App {
                                             fold = Some(id.clone());
                                         }
                                     }
-                                    let r = ui.selectable_label(selected, name);
-                                    if let Some(note) = col3_grey_note {
-                                        ui.label(RichText::new(note).small().color(tone::weak(ui.visuals())));
-                                    }
-                                    r
+                                    ui.selectable_label(selected, name)
                                 },
                             );
-                            observed_col1_w = observed_col1_w.max(r1_wrap.response.rect.width());
                             let r1 = r1_wrap.inner;
                             // where it sits on the camera ("On the camera: Pre-Capture Settings > Pre-Captr. Start Trigger")
-                            let r1 = match menu_rows::place_words(s) {
-                                Some(w) => r1.on_hover_text(w),
-                                None => r1,
+                            let hover_parts: Vec<String> = [
+                                Some(full_title).filter(|t| {
+                                    ui.fonts(|f| f.layout_no_wrap(t.clone(), btn_font.clone(), Color32::WHITE).size().x) > col1_cap - btn_pad_x
+                                }),
+                                col3_grey_note.map(str::to_string),
+                                menu_rows::place_words(s),
+                            ].into_iter().flatten().collect();
+                            let r1 = if hover_parts.is_empty() {
+                                r1
+                            } else {
+                                r1.on_hover_text(hover_parts.join("\n\n"))
                             };
                             // the value is cut short at the panel's edge (in full on hover), never under the detail panel
                             let full = value.text().to_string();
@@ -865,6 +881,9 @@ impl App {
                                             .clicked()
                                     {
                                         open_mem_row = true;
+                                    }
+                                    if let Some(note) = col3_grey_note {
+                                        ui.label(RichText::new(note).small().color(tone::weak(ui.visuals())));
                                     }
                                     r
                                 },
@@ -907,11 +926,6 @@ impl App {
                             }
                         });
                         pos = end_pos;
-                    }
-                    let synced_col1_w = observed_col1_w.min(col1_cap);
-                    if (synced_col1_w - prev_col1_w).abs() > 0.5 {
-                        ui.ctx().data_mut(|d| d.insert_temp(col1_sync_id, synced_col1_w));
-                        ui.ctx().request_repaint();
                     }
                     if let Some((own_key, own_name, chosen_opt, _, _)) = &active_sub_opt {
                         if !only_changed && chosen_opt.starts_with("PP") {
@@ -956,7 +970,8 @@ impl App {
                     // the row chosen goes out of sight with it: the nearest row still shown is chosen instead
                     let hidden = menu_rows::hidden(&lines, active_rows, |p| self.folded.contains(&fold_key(p)));
                     let shown: Vec<(usize, usize)> = lines.iter().enumerate().zip(&hidden).filter_map(|((at, l), h)| match l { Line::Row { index, .. } | Line::Screen { index, .. } if !h => Some((at, *index)), _ => None }).collect();
-                    let at = lines.iter().position(|l| matches!(l, Line::Row { index, .. } | Line::Screen { index, .. } if Some(*index) == current));
+                    let still_shown = current.is_some_and(|cur| shown.iter().any(|&(_, idx)| idx == cur));
+                    let at = (!still_shown).then(|| lines.iter().position(|l| matches!(l, Line::Row { index, .. } | Line::Screen { index, .. } if Some(*index) == current))).flatten();
                     if let Some(at) = at.filter(|&a| hidden[a]) {
                         let near = shown.iter().find(|(a, _)| *a > at).or(shown.iter().rev().find(|(a, _)| *a < at));
                         match near {
@@ -1107,6 +1122,10 @@ impl App {
                 self.remember_folds();
                 let hidden = menu_rows::hidden(&lines, active_rows, |p| self.folded.contains(&Self::fold_key(&tab, gname, p)));
                 let cur = Self::pick_row(active_rows, self.item.as_ref(), self.item_key.as_ref());
+                let cur_still_shown = cur.is_some_and(|c| {
+                    lines.iter().enumerate().any(|(a, l)| !hidden[a] && matches!(l, Line::Row { index, .. } | Line::Screen { index, .. } if *index == c))
+                });
+                if !cur_still_shown {
                 if let Some(at) = lines.iter().position(|l| matches!(l, Line::Row { index, .. } | Line::Screen { index, .. } if Some(*index) == cur)).filter(|&a| hidden[a]) {
                     let shown = |a: &usize| !hidden[*a] && matches!(lines[*a], Line::Row { .. } | Line::Screen { .. });
                     let near = (0..at).rev().find(shown).or_else(|| (at..lines.len()).find(shown));
@@ -1116,6 +1135,7 @@ impl App {
                     if row.is_none() {
                         self.item_head = (0..at).rev().find_map(|a| match &lines[a] { Line::Heading { path, at: places, .. } if !hidden[a] => Some(menu_rows::fold_id(path, places)), _ => None });
                     }
+                }
                 }
             }
             (Mode::Edit, View::Records) => self.head_fold = Some(collapse),

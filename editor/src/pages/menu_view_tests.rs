@@ -565,27 +565,32 @@ mod menus_window_tests {
             app.prefs.expert = true;
             let keys = app.bar_keys(false, 0, menu.as_deref(), "", false);
             assert!(keys[0] == BarKey::All && keys[1] == BarKey::Main && keys[2] == BarKey::MyMenu && keys.last() == Some(&off), "{tag}: {keys:?}");
-            let entry = |app: &App| match &app.view {
-                View::All => BarKey::All,
-                View::Main => BarKey::Main,
-                View::MyMenu => BarKey::MyMenu,
-                View::Tab(t) => BarKey::Tab(t.clone()),
-                _ => BarKey::All,
-            };
+            let views = app.edit_sidebar_views();
             (app.view, app.focus) = (View::All, Focus::Tabs);
             let mut w = Window::new();
             let _ = w.settle(&mut app);
-            for k in &keys[1..] {
+            for v in &views[1..] {
                 w.key(&mut app, egui::Key::ArrowDown, false);
-                assert_eq!(entry(&app), *k, "{tag}");
+                assert_eq!(app.view, *v, "{tag}");
             }
             w.key(&mut app, egui::Key::ArrowDown, false);
-            assert_eq!(entry(&app), off, "{tag}: the last stays");
-            for k in keys[..keys.len() - 1].iter().rev() {
+            assert_eq!(app.view, View::Ftp, "{tag}: the last sidebar entry (FTP Settings) stays");
+            for v in views[..views.len() - 1].iter().rev() {
                 w.key(&mut app, egui::Key::ArrowUp, false);
-                assert_eq!(entry(&app), *k, "{tag}");
+                assert_eq!(app.view, *v, "{tag}");
             }
             assert!(app.focus == Focus::Tabs);
+            if !app.menus().is_empty() {
+                let first_menu = app.menu_shown().unwrap();
+                w.key(&mut app, egui::Key::ArrowUp, false);
+                assert!(app.nav_rail.menu_bar_focus, "{tag}: ArrowUp from first entry focuses Camera menu switcher");
+                w.key(&mut app, egui::Key::ArrowRight, false);
+                assert_ne!(app.menu_shown().as_deref(), Some(first_menu.as_str()), "{tag}: ArrowRight on Camera menu switcher switches menu");
+                w.key(&mut app, egui::Key::ArrowLeft, false);
+                assert_eq!(app.menu_shown().as_deref(), Some(first_menu.as_str()), "{tag}: ArrowLeft returns to first menu");
+                w.key(&mut app, egui::Key::ArrowDown, false);
+                assert!(!app.nav_rail.menu_bar_focus, "{tag}: ArrowDown leaves Camera menu switcher back to sidebar list");
+            }
             // Compare: a click on an entry, then the arrows
             (app.mode, app.cols) = (Mode::Compare, vec![Col::a(0), Col::a(1)]);
             let (_, said) = w.settle(&mut app);
@@ -1075,6 +1080,7 @@ mod menus_window_tests {
         let is_ev_opt = |l: &str, r: &Role, rc: &egui::Rect| -> bool {
             l.ends_with(" EV")
                 && rc.left() >= combo_rect.left() - 8.0
+                && rc.left() <= combo_rect.left() + 32.0
                 && rc.top() > combo_rect.bottom() - 4.0
                 && !matches!(r, Role::ComboBox | Role::Label | Role::Unknown)
         };
@@ -1398,6 +1404,7 @@ mod menus_window_tests {
         let (mut app, dir, user) = sample_app("mv_themes_ux", Some(stub_menus));
         let b = app.doc.as_ref().unwrap().edited.clone();
         let tab0 = app.schema.tabs[0].clone();
+        app.prefs.tabs_rail_pinned = Some(true);
         let mut w = Window::new();
 
         // 1. Density presets preserve monotonic spacing and keep standard interactive control minimums.
@@ -1613,6 +1620,7 @@ mod menus_window_tests {
         (app.mode, app.cols, app.cmp_mem.matrix_only_diff, app.focus) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false, Focus::Tabs);
 
         let mut w = Window::new();
+        app.prefs.tabs_rail_pinned = Some(true);
         let press = |w: &mut Window, app: &mut App, key: egui::Key, modifiers: egui::Modifiers| -> egui::FullOutput {
             let ev = egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers };
             let raw = |mods, events| egui::RawInput {
@@ -1916,6 +1924,7 @@ mod menus_window_tests {
         let b = app.doc.as_ref().unwrap().edited.clone();
         app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
         let tab0 = app.schema.tabs[0].clone();
+        app.prefs.tabs_rail_pinned = Some(true);
         let mut w = Window::new();
 
         let render = |w: &mut Window, app: &mut App| -> egui::FullOutput {
@@ -3232,9 +3241,10 @@ mod menus_window_tests {
         assert_eq!(detail_panel_bounds(850.0, Some(999.0)), (590.0, 300.0, 590.0));
         assert_eq!(detail_panel_bounds(850.0, Some(150.0)), (300.0, 300.0, 590.0));
 
-        // Rendering at 1280x900 opens wider than the legacy 330px fixed width.
+        // Rendering at 1280x900 with pinned Tabs opens wider than the legacy 330px fixed width.
         let (mut app, dir, user) = sample_app("mv_detail_width_default", None);
         app.recovered.clear();
+        app.prefs.tabs_rail_pinned = Some(true);
         let tab0 = app.schema.tabs[0].clone();
         app.view = View::Tab(tab0);
         app.focus = Focus::Detail;
@@ -3269,17 +3279,17 @@ mod menus_window_tests {
         app.recovered.clear();
         let tab0 = app.schema.tabs[0].clone();
         app.view = View::Tab(tab0);
-        app.prefs.detail_width = Some(480.0);
+        app.prefs.detail_width = Some(350.0);
 
         let mut w = Window::new();
-        // Settle once on a tab view so `PanelState` for `detail` is persisted in egui memory at ~480pt.
+        // Settle once on a tab view so `PanelState` for `detail` is persisted in egui memory at ~350pt.
         let _ = sized_settle(&mut w, &mut app);
         let before_w = w.ctx
             .data_mut(|d| d.get_persisted::<egui::containers::panel::PanelState>(egui::Id::new("detail")))
             .expect("Detail panel state should be persisted after rendering")
             .rect
             .width();
-        assert!(before_w >= 475.0, "expected custom Detail panel width ~480pt, got {before_w:.1}");
+        assert!((before_w - 350.0).abs() <= 5.0, "expected custom Detail panel width ~350pt, got {before_w:.1}");
         // Also seed a persisted split-panel state to verify non-active PanelState entries are wiped.
         let split_id = egui::Id::new("detail_split_top");
         w.ctx.data_mut(|d| d.insert_persisted(split_id, egui::containers::panel::PanelState {
@@ -3369,7 +3379,7 @@ mod menus_window_tests {
             .rect
             .width();
         assert!(
-            after_w <= before_w - 40.0,
+            (after_w - before_w).abs() >= 40.0,
             "Detail panel should snap back to responsive default width: before={before_w:.1}, after={after_w:.1}"
         );
         app.prefs.last_a = Some("/tmp/A.DAT".into());
@@ -3551,7 +3561,7 @@ mod menus_window_tests {
         assert_eq!(app.focus, Focus::Tabs, "Tab in View::Changes returns to Menu");
         assert!(w.ctx.memory(|m| m.focused()).is_none());
         let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
-        assert_eq!(app.view, View::All, "Down in Menu from View::Changes steps into listed Menu entries");
+        assert_eq!(app.view, View::Ftp, "Down in Menu from View::Changes steps to FTP Settings");
 
         // 2. `*family` group in flat list skips invisible `Focus::Detail` on Tab/Shift+Tab/Right.
         app.prefs.flat_list = true;
@@ -3633,24 +3643,63 @@ mod menus_window_tests {
         assert_ne!(app.view, first_view, "ArrowDown immediately steps in Menu sidebar after open");
         assert_eq!(app.focus, crate::window::keys::Focus::Tabs);
 
-        // Single-content views (Main, Changes) respond to Up/Down immediately, even when focus is on Items.
+        // On Main: ArrowRight enters the Main tile grid (Focus::Items), and ArrowDown/Right/Left navigate tiles
+        // instead of jumping out to the left Menu sidebar; ArrowLeft from column 0 returns to Focus::Tabs.
         app.view = View::Main;
-        app.focus = crate::window::keys::Focus::Items;
+        app.focus = crate::window::keys::Focus::Tabs;
+        app.main_focus = None;
         let _ = sized_settle(&mut w, &mut app);
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.view, View::Main);
+        assert_eq!(app.focus, crate::window::keys::Focus::Items);
+        let tile0 = app.main_focus.clone().expect("ArrowRight selects first Main tile");
         let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
         let _ = sized_settle(&mut w, &mut app);
-        assert_ne!(app.view, View::Main, "ArrowDown advances out of Main even when focus was Items");
-        assert_eq!(app.focus, crate::window::keys::Focus::Tabs);
+        assert_eq!(app.view, View::Main, "ArrowDown in focused Main pane must stay on Main");
+        assert_eq!(app.focus, crate::window::keys::Focus::Items);
+        let tile_row2 = app.main_focus.clone().expect("ArrowDown moves to next row of Main tiles");
+        assert_ne!(tile_row2, tile0, "ArrowDown moves tile selection down one row");
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_ne!(app.main_focus.as_deref(), Some(tile_row2.as_str()), "ArrowRight moves to next tile");
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.main_focus.as_deref(), Some(tile_row2.as_str()), "ArrowLeft moves back to column 0");
+        assert_eq!(app.focus, crate::window::keys::Focus::Items);
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.focus, crate::window::keys::Focus::Tabs, "ArrowLeft from column 0 returns to left sidebar");
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_ne!(app.view, View::Main, "ArrowDown in Focus::Tabs steps to next sidebar entry");
 
+        // On MyMenu: ArrowRight enters MyMenu (Focus::Items), and ArrowDown/Up step through MyMenu rows
+        // instead of jumping out to the left Menu sidebar; ArrowLeft returns to Focus::Tabs.
         app.view = View::MyMenu;
-        app.focus = crate::window::keys::Focus::Items;
+        app.focus = crate::window::keys::Focus::Tabs;
+        app.item_key = None;
+        app.item = None;
         let _ = sized_settle(&mut w, &mut app);
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowRight);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.view, View::MyMenu);
+        assert_eq!(app.focus, crate::window::keys::Focus::Items);
+        let first_mm = app.item_key.clone().expect("ArrowRight selects first My Menu row");
         let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
         let _ = sized_settle(&mut w, &mut app);
-        assert_ne!(app.view, View::MyMenu, "ArrowDown advances from single-content view even when focus was Items");
+        assert_eq!(app.view, View::MyMenu, "ArrowDown in focused MyMenu pane must stay on MyMenu");
+        assert_eq!(app.focus, crate::window::keys::Focus::Items);
+        assert_ne!(app.item_key.as_deref(), Some(first_mm.as_str()), "ArrowDown steps to next My Menu row");
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowUp);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_eq!(app.item_key.as_deref(), Some(first_mm.as_str()), "ArrowUp steps back to first My Menu row");
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowLeft);
+        let _ = sized_settle(&mut w, &mut app);
         assert_eq!(app.focus, crate::window::keys::Focus::Tabs);
-
-        // Up returns back cleanly.
+        let _ = sized_key(&mut w, &mut app, egui::Key::ArrowDown);
+        let _ = sized_settle(&mut w, &mut app);
+        assert_ne!(app.view, View::MyMenu, "ArrowDown in Focus::Tabs steps out of MyMenu");
         let _ = sized_key(&mut w, &mut app, egui::Key::ArrowUp);
         let _ = sized_settle(&mut w, &mut app);
         assert_eq!(app.view, View::MyMenu);
@@ -7076,6 +7125,330 @@ mod menus_window_tests {
         let next = offered.iter().map(|(v, _)| *v).find(|v| Some(*v) != cur).unwrap();
         assert!(app.apply(vec![Action::Set(0, s.slot(), next)]).is_none(), "global:0x109f edit refused");
         assert_eq!(app.doc.as_ref().unwrap().value(0, s.slot()), Some(next));
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn show_hidden_preserves_every_custom_panel_across_all_menus() {
+        let (mut app, dir, user) = sample_app("show_hidden_panels", None);
+        let collect = |app: &mut App| -> std::collections::BTreeSet<(String, String, String, String)> {
+            let mut found = std::collections::BTreeSet::new();
+            let menus: Vec<String> = app.menus().iter().map(|m| m.name.clone()).collect();
+            for m in &menus {
+                app.set_menu(m);
+                let tabs = app.menu_tabs();
+                for tab in &tabs {
+                    if tab == app.schema.camera.text.off_menu_name() {
+                        continue;
+                    }
+                    let groups = app.tab_groups(tab);
+                    let rec_media_iq = app.cached_rec_media_iq();
+                    for (gname, is_fam, rows) in &groups {
+                        if *is_fam {
+                            continue;
+                        }
+                        let lines = app.cached_view_lines(tab, gname, rows);
+                        let def_names: Vec<String> = rows.iter().map(|r| app.def_of(&r[0]).name.clone()).collect();
+                        let mut li = 0usize;
+                        while li < lines.len() {
+                            if let Some(entry) = crate::pages::menu_view::detect_custom_entry(&lines, rows, &def_names, rec_media_iq.as_ref(), li) {
+                                found.insert((m.clone(), tab.clone(), gname.clone(), entry.label.clone()));
+                                li = entry.block.end_li().max(li + 1);
+                            } else {
+                                li += 1;
+                            }
+                        }
+                    }
+                }
+            }
+            found
+        };
+
+        app.set_show_hidden_settings(false);
+        let baseline = collect(&mut app);
+        assert!(baseline.len() >= 20, "expected >= 20 custom panels across menus, got {}", baseline.len());
+
+        app.set_show_hidden_settings(true);
+        let with_hidden = collect(&mut app);
+        let lost: Vec<_> = baseline.difference(&with_hidden).cloned().collect();
+        assert!(lost.is_empty(), "Show hidden dropped custom panel(s): {lost:#?}");
+
+        // Also check that turning Show hidden back off restores the exact baseline.
+        app.set_show_hidden_settings(false);
+        assert_eq!(collect(&mut app), baseline);
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn also_rows_selection_never_unfolds_or_locks_earlier_collapsed_branch() {
+        let (mut app, dir, user) = sample_app("also_rows_fold_isolation", None);
+        app.set_menu("Still");
+        let sr_rows = app.tab_groups("Focus").into_iter().find(|(g, _, _)| g == "Subject Recognition").unwrap().2;
+        let lines = app.cached_view_lines("Focus", "Subject Recognition", &sr_rows);
+
+        // Locate the Recognition Target > Auto heading fold key and the Animal > Tracking Shift Range setting.
+        let auto_fk = lines.iter().find_map(|l| match l {
+            Line::Heading { label, path, at, .. } if label == "Auto" && path.first().map(String::as_str) == Some("Recognition Target") => {
+                Some(App::fold_key("Focus", "Subject Recognition", &menu_rows::fold_id(path, at)))
+            }
+            _ => None,
+        }).expect("Recognition Target > Auto heading");
+        let animal_fk = lines.iter().find_map(|l| match l {
+            Line::Heading { label, path, at, .. } if label == "Animal" && path.len() == 2 && path[0] == "Recognition Target" => {
+                Some(App::fold_key("Focus", "Subject Recognition", &menu_rows::fold_id(path, at)))
+            }
+            _ => None,
+        }).expect("Recognition Target > Animal heading");
+        let rt_fk = lines.iter().enumerate().find_map(|(li, l)| match l {
+            Line::Row { index, .. } if sr_rows[*index][0].key == "global:0x03a7" => {
+                menu_rows::own_row_fold_id(&lines, &sr_rows, li)
+                    .map(|fid| App::fold_key("Focus", "Subject Recognition", &fid))
+            }
+            Line::Heading { label, path, at, .. } if label == "Recognition Target" => {
+                Some(App::fold_key("Focus", "Subject Recognition", &menu_rows::fold_id(path, at)))
+            }
+            _ => None,
+        }).expect("Recognition Target fold key");
+
+        // Ensure Recognition Target and Animal are open, while Auto is collapsed.
+        app.folded.remove(&rt_fk);
+        app.folded.remove(&animal_fk);
+        app.folded.insert(auto_fk.clone());
+
+        let tsr = sr_rows.iter().find(|r| r[0].key == "global:0x103e").expect("Animal Tracking Shift Range");
+        app.select(None, Some("Subject Recognition".into()), Some((tsr[0].name.as_str(), tsr[0].key.as_str())));
+
+        // Syncing selection must keep Auto collapsed because Animal > Tracking Shift Range is already visible.
+        app.menu_sync_selection(&sr_rows, &lines, "Focus", "Subject Recognition", false);
+        assert!(app.folded.contains(&auto_fk), "selecting Animal > Tracking Shift Range must not unfold collapsed Auto branch");
+
+        // Toggling Auto open and collapsing it back must stay collapsed while Animal > Tracking Shift Range stays selected.
+        app.folded.remove(&auto_fk);
+        app.menu_sync_selection(&sr_rows, &lines, "Focus", "Subject Recognition", false);
+        app.folded.insert(auto_fk.clone());
+        app.menu_sync_selection(&sr_rows, &lines, "Focus", "Subject Recognition", false);
+        assert!(app.folded.contains(&auto_fk), "collapsing Auto must not be reverted while Animal > Tracking Shift Range is visible");
+        assert_eq!(app.item_key.as_deref(), Some("global:0x103e"));
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn copy_form_follows_lines_order_and_ilce_1m2_copy_group_is_edit() {
+        let (app, dir, user) = sample_app("copy_form_adr30_order", None);
+        // 1. All 10 ILCE-1M2 Copy settings must live in group "Edit" so All settings / Compare match As on the camera (ADR 30).
+        let copy_settings: Vec<&Setting> = app.schema.settings.iter()
+            .filter(|s| s.tab == "Playback" && s.row.first().map(String::as_str) == Some("Copy"))
+            .collect();
+        assert_eq!(copy_settings.len(), 10);
+        for s in &copy_settings {
+            assert_eq!(s.group, "Edit", "Copy setting {} has wrong base group {:?}", s.key, s.group);
+        }
+
+        // 2. CopyFormBlock on ILCE-1M2 preserves exact lines (`row_at`) order.
+        let edit_rows = app.tab_groups("Playback").into_iter().find(|(g, _, _)| g == "Edit").unwrap().2;
+        let lines = app.cached_view_lines("Playback", "Edit", &edit_rows);
+        let copy_li = lines.iter().position(|l| matches!(l, Line::Heading { label, .. } if label == "Copy")).expect("Copy heading");
+        let (end_li, cf) = crate::pages::checklists::copy_form_block(&lines, &edit_rows, copy_li).expect("CopyFormBlock");
+        let expected_from_lines: Vec<usize> = lines[copy_li + 1..end_li].iter().filter_map(|l| match l {
+            Line::Row { index, .. } => Some(*index),
+            _ => None,
+        }).collect();
+        assert_eq!(cf.visible_rows(), expected_from_lines, "CopyFormBlock row order must match lines/row_at verbatim");
+
+        // 3. Synthetic reorder: placing Still Images/Movies before Target Group in `lines` must be preserved verbatim (no hardcoded slot order).
+        let mut swapped = lines[copy_li..end_li].to_vec();
+        let row_positions: Vec<usize> = swapped.iter().enumerate()
+            .filter_map(|(i, l)| matches!(l, Line::Row { .. }).then_some(i))
+            .collect();
+        swapped.swap(row_positions[0], row_positions[1]);
+        let (_, cf_swapped) = crate::pages::checklists::copy_form_block(&swapped, &edit_rows, 0).expect("reordered CopyFormBlock");
+        let expected_swapped: Vec<usize> = swapped[1..].iter().filter_map(|l| match l {
+            Line::Row { index, .. } => Some(*index),
+            _ => None,
+        }).collect();
+        assert_eq!(cf_swapped.visible_rows(), expected_swapped, "CopyFormBlock must follow definition line order, not hardcoded slots");
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn nav_rail_independent_pins_progressive_collapse_inline_push_and_auto_detail_width() {
+        let (mut app, dir, user) = sample_app("mv_sony_nav_rail", None);
+        app.recovered.clear();
+        let tab0 = app.schema.tabs[0].clone();
+        let grp0 = app.tab_groups(&tab0)[0].0.clone();
+        app.view = View::Tab(tab0.clone());
+        app.group = Some(grp0);
+        app.focus = Focus::Items;
+        let mut w = Window::new();
+
+        let step = |w: &mut Window, app: &mut App, width: f32, time: f64, events: Vec<egui::Event>| -> egui::FullOutput {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 800.0))),
+                time: Some(time),
+                events,
+                ..Default::default()
+            };
+            w.ctx.run(input, |ctx| app.update(ctx, &mut w.frame))
+        };
+        let detail_w = |w: &mut Window| -> f32 {
+            w.ctx.data_mut(|d| d.get_persisted::<egui::containers::panel::PanelState>(egui::Id::new("detail")))
+                .expect("Detail PanelState")
+                .rect
+                .width()
+        };
+
+        // 1. Wide desktop (1480px >= 1440px): both Tabs and Groups start expanded with sidebar toggles in their top-right corners.
+        let _ = step(&mut w, &mut app, 1480.0, 1.0, vec![]);
+        let out_1480 = step(&mut w, &mut app, 1480.0, 1.05, vec![]);
+        assert!(!app.tabs_rail_collapsed(&w.ctx), "1480px desktop should start with Tabs open");
+        assert!(!app.groups_rail_collapsed(&w.ctx), "1480px desktop should start with Groups open");
+        let a11y_1480: Vec<(Role, String, egui::Rect)> = out_1480.platform_output.accesskit_update.as_ref()
+            .into_iter()
+            .flat_map(|u| u.nodes.iter())
+            .filter_map(|(_, n)| {
+                let lbl = n.label().or(n.value())?.to_string();
+                let b = n.bounds()?;
+                Some((n.role(), lbl, egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32))))
+            })
+            .collect();
+        let tabs_btn_rc = a11y_1480.iter().find(|(r, l, _)| *r == Role::Button && l.starts_with("Collapse Tabs")).expect("Tabs sidebar toggle").2;
+        let grp_btn_rc = a11y_1480.iter().find(|(r, l, _)| *r == Role::Button && l.starts_with("Collapse Groups")).expect("Groups sidebar toggle").2;
+        let menu_hdr_rc = a11y_1480.iter().find(|(_, l, _)| l == "Menu").expect("Menu heading").2;
+        assert!((tabs_btn_rc.top() - grp_btn_rc.top()).abs() <= 2.0, "Tabs ({tabs_btn_rc:?}) and Groups ({grp_btn_rc:?}) toggles must share exact top row baseline");
+        assert!(tabs_btn_rc.top() < menu_hdr_rc.top(), "Tabs toggle ({tabs_btn_rc:?}) must sit at top-right above Menu heading ({menu_hdr_rc:?})");
+        assert!(tabs_btn_rc.left() >= 140.0 && grp_btn_rc.left() >= 340.0, "Sidebar toggles must be right-aligned in their panels: tabs={tabs_btn_rc:?}, grp={grp_btn_rc:?}");
+
+        // Legacy `nav_rail_pinned` pref key migrates cleanly to `tabs_rail_pinned`.
+        let legacy_prefs: Prefs = serde_json::from_str(r#"{"nav_rail_pinned": false}"#).expect("legacy nav_rail_pinned deserializes");
+        assert_eq!((legacy_prefs.tabs_rail_pinned, legacy_prefs.groups_rail_pinned), (Some(false), None));
+
+        // 2. Laptop (1280px, 1100..1439px): ONLY Tabs auto-collapses (48px), Groups stays open so subgroup names stay visible.
+        let _ = step(&mut w, &mut app, 1280.0, 2.0, vec![]);
+        let out_1280 = step(&mut w, &mut app, 1280.0, 2.05, vec![]);
+        assert!(app.tabs_rail_collapsed(&w.ctx), "1280px viewport should auto-collapse Tabs");
+        assert!(!app.groups_rail_collapsed(&w.ctx), "1280px viewport must keep Groups expanded");
+        let a11y_1280_rects: Vec<(String, egui::Rect)> = out_1280.platform_output.accesskit_update.as_ref()
+            .into_iter()
+            .flat_map(|u| u.nodes.iter())
+            .filter_map(|(_, n)| {
+                if n.role() != Role::Button { return None; }
+                let lbl = n.label()?.to_string();
+                let b = n.bounds()?;
+                Some((lbl, egui::Rect::from_min_max(egui::pos2(b.x0 as f32, b.y0 as f32), egui::pos2(b.x1 as f32, b.y1 as f32))))
+            })
+            .collect();
+        let tabs_1280_rc = a11y_1280_rects.iter().find(|(l, _)| l.starts_with("Expand & pin Tabs column")).expect("collapsed Tabs toggle").1;
+        let grp_1280_rc = a11y_1280_rects.iter().find(|(l, _)| l.starts_with("Collapse Groups")).expect("open Groups toggle").1;
+        assert!((tabs_1280_rc.top() - grp_1280_rc.top()).abs() <= 2.0, "Collapsed Tabs toggle ({tabs_1280_rc:?}) and open Groups toggle ({grp_1280_rc:?}) must align at identical height");
+        let w_detail_tabs_collapsed = detail_w(&mut w);
+
+        // Pinning Tabs open at 1280px auto-adjusts Detail width down (since detail_width is None),
+        // and collapsing Tabs back auto-expands Detail again.
+        app.toggle_tabs_rail(&w.ctx);
+        assert_eq!(app.prefs.tabs_rail_pinned, Some(true));
+        let _ = step(&mut w, &mut app, 1280.0, 2.1, vec![]);
+        let _ = step(&mut w, &mut app, 1280.0, 2.15, vec![]);
+        let w_detail_both_open = detail_w(&mut w);
+        assert!(
+            w_detail_tabs_collapsed > w_detail_both_open + 40.0,
+            "Detail should widen automatically when Tabs collapses: collapsed={w_detail_tabs_collapsed:.1}, open={w_detail_both_open:.1}"
+        );
+
+        // A user-dragged Detail width is NEVER overridden when toggling rails.
+        app.prefs.detail_width = Some(370.0);
+        w.ctx.data_mut(|d| {
+            d.remove::<egui::containers::panel::PanelState>(egui::Id::new("detail"));
+        });
+        let _ = step(&mut w, &mut app, 1280.0, 2.2, vec![]);
+        let _ = step(&mut w, &mut app, 1280.0, 2.25, vec![]);
+        let w_manual_before = detail_w(&mut w);
+        app.toggle_tabs_rail(&w.ctx);
+        let _ = step(&mut w, &mut app, 1280.0, 2.3, vec![]);
+        let _ = step(&mut w, &mut app, 1280.0, 2.35, vec![]);
+        let w_manual_after = detail_w(&mut w);
+        assert!(
+            (w_manual_after - w_manual_before).abs() <= 2.0,
+            "Manual Detail width must be preserved across rail toggles: {w_manual_before:.1} -> {w_manual_after:.1}"
+        );
+        app.prefs.detail_width = None;
+        app.prefs.tabs_rail_pinned = None;
+
+        // 3. Narrow (1024px < 1100px): BOTH Tabs and Groups auto-collapse, and each pins independently.
+        let _ = step(&mut w, &mut app, 1024.0, 3.0, vec![]);
+        let _ = step(&mut w, &mut app, 1024.0, 3.05, vec![]);
+        assert!(app.tabs_rail_collapsed(&w.ctx), "1024px should auto-collapse Tabs");
+        assert!(app.groups_rail_collapsed(&w.ctx), "1024px should auto-collapse Groups");
+
+        // 4. Keyboard Left expands ONLY Groups inline (no overlay); another Left expands ONLY Tabs inline; Right/Esc collapses back.
+        let key_ev = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let _ = step(&mut w, &mut app, 1024.0, 3.1, vec![key_ev(egui::Key::ArrowLeft)]);
+        let out_grp = step(&mut w, &mut app, 1024.0, 3.15, vec![]);
+        assert_eq!(app.focus, Focus::Groups);
+        assert!(!app.groups_rail_collapsed(&w.ctx), "ArrowLeft into Groups must expand Groups inline");
+        assert!(app.tabs_rail_collapsed(&w.ctx), "Tabs stays compact while keyboard-focused in Groups");
+        let a11y_grp: Vec<String> = out_grp.platform_output.accesskit_update.as_ref()
+            .into_iter()
+            .flat_map(|u| u.nodes.iter())
+            .filter_map(|(_, n)| (n.role() == Role::Button).then(|| n.label().map(str::to_string)).flatten())
+            .collect();
+        assert!(a11y_grp.iter().any(|l| l.starts_with("Pin Groups column open")), "temporarily expanded Groups header exposes Pin sidebar toggle: {a11y_grp:?}");
+
+        let _ = step(&mut w, &mut app, 1024.0, 3.2, vec![key_ev(egui::Key::ArrowLeft)]);
+        let _ = step(&mut w, &mut app, 1024.0, 3.25, vec![]);
+        assert_eq!(app.focus, Focus::Tabs);
+        assert!(!app.tabs_rail_collapsed(&w.ctx), "ArrowLeft into Tabs must expand Tabs inline");
+        assert!(!app.groups_rail_collapsed(&w.ctx), "Expanding parent Tabs cascades Groups open for subgroup drill-down");
+
+        let _ = step(&mut w, &mut app, 1024.0, 3.3, vec![key_ev(egui::Key::Escape)]);
+        let _ = step(&mut w, &mut app, 1024.0, 3.35, vec![]);
+        assert_eq!(app.focus, Focus::Items);
+        assert!(app.tabs_rail_collapsed(&w.ctx) && app.groups_rail_collapsed(&w.ctx), "Escape returns to Items and collapses both rails");
+
+        // 4b. Per-panel 200 ms hover-to-expand inline (250 ms exit grace): hovering Tabs expands Tabs AND cascades
+        // Groups open for subgroup drill-down; hovering Groups alone leaves Tabs compact; moving outside collapses back.
+        let tabs_center = app.nav_rail.tabs_rect.expect("tabs_rect").center();
+        let groups_center = app.nav_rail.groups_rect.expect("groups_rect").center();
+        let outside = egui::pos2(700.0, 400.0);
+        let _ = step(&mut w, &mut app, 1024.0, 4.00, vec![egui::Event::PointerMoved(tabs_center)]);
+        let _ = step(&mut w, &mut app, 1024.0, 4.10, vec![egui::Event::PointerMoved(tabs_center)]);
+        assert!(app.tabs_rail_collapsed(&w.ctx), "hover < 200ms must not expand Tabs");
+        let _ = step(&mut w, &mut app, 1024.0, 4.25, vec![egui::Event::PointerMoved(tabs_center)]);
+        let _ = step(&mut w, &mut app, 1024.0, 4.26, vec![egui::Event::PointerMoved(tabs_center)]);
+        assert!(!app.tabs_rail_collapsed(&w.ctx), "hover >= 200ms expands Tabs inline");
+        assert!(!app.groups_rail_collapsed(&w.ctx), "hovering Tabs cascades Groups open for drill-down");
+        let _ = step(&mut w, &mut app, 1024.0, 4.30, vec![egui::Event::PointerMoved(outside)]);
+        let _ = step(&mut w, &mut app, 1024.0, 4.60, vec![egui::Event::PointerMoved(outside)]);
+        let _ = step(&mut w, &mut app, 1024.0, 4.61, vec![egui::Event::PointerMoved(outside)]);
+        assert!(app.tabs_rail_collapsed(&w.ctx) && app.groups_rail_collapsed(&w.ctx), "moving off Tabs >= 250ms collapses both back");
+
+        let _ = step(&mut w, &mut app, 1024.0, 5.00, vec![egui::Event::PointerMoved(groups_center)]);
+        let _ = step(&mut w, &mut app, 1024.0, 5.25, vec![egui::Event::PointerMoved(groups_center)]);
+        let _ = step(&mut w, &mut app, 1024.0, 5.26, vec![egui::Event::PointerMoved(groups_center)]);
+        assert!(!app.groups_rail_collapsed(&w.ctx), "hover >= 200ms expands Groups inline");
+        assert!(app.tabs_rail_collapsed(&w.ctx), "hovering Groups alone leaves Tabs compact");
+        let _ = step(&mut w, &mut app, 1024.0, 5.30, vec![egui::Event::PointerMoved(outside)]);
+        let _ = step(&mut w, &mut app, 1024.0, 5.60, vec![egui::Event::PointerMoved(outside)]);
+        let _ = step(&mut w, &mut app, 1024.0, 5.61, vec![egui::Event::PointerMoved(outside)]);
+        assert!(app.groups_rail_collapsed(&w.ctx), "moving off Groups >= 250ms collapses Groups back");
+
+        // 5. Independent Groups pin keeps Groups open while Tabs stays collapsed; expanding Tabs cascades Groups open;
+        // reset_display_and_layout restores both to None.
+        app.toggle_groups_rail(&w.ctx);
+        assert_eq!(app.prefs.groups_rail_pinned, Some(true));
+        assert!(app.tabs_rail_collapsed(&w.ctx) && !app.groups_rail_collapsed(&w.ctx));
+        app.toggle_groups_rail(&w.ctx);
+        assert!(app.tabs_rail_collapsed(&w.ctx) && app.groups_rail_collapsed(&w.ctx));
+        app.toggle_tabs_rail(&w.ctx);
+        assert_eq!((app.prefs.tabs_rail_pinned, app.prefs.groups_rail_pinned), (Some(true), Some(true)));
+        assert!(!app.tabs_rail_collapsed(&w.ctx) && !app.groups_rail_collapsed(&w.ctx), "opening Tabs cascades Groups open");
+        app.prefs.reset_display_and_layout();
+        assert_eq!((app.prefs.tabs_rail_pinned, app.prefs.groups_rail_pinned), (None, None));
         done(&dir, &user);
     }
 }

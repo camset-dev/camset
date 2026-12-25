@@ -188,7 +188,7 @@ impl App {
     }
 
     /// Keep selection valid within `active_rows`/`lines`, promoting sub-choices to owner and unfolding ancestors.
-    pub(super) fn menu_sync_selection(&mut self, active_rows: &[Vec<Setting>], lines: &[Line], tab: &str, gname: &str, in_option_page: bool) {
+    pub(crate) fn menu_sync_selection(&mut self, active_rows: &[Vec<Setting>], lines: &[Line], tab: &str, gname: &str, in_option_page: bool) {
         let fold_key = |path: &[String]| Self::fold_key(tab, gname, path);
         if !in_option_page {
             if let Some(i) = Self::pick_row(active_rows, self.item.as_ref(), self.item_key.as_ref()).filter(|i| !menu_rows::order(lines).contains(i)) {
@@ -249,10 +249,25 @@ impl App {
                 }
             }
             Some(i) => {
+                let hidden = menu_rows::hidden(lines, active_rows, |p| self.folded.contains(&fold_key(p)));
                 let mut unfolded = false;
-                if let Some(at) = lines.iter().position(|l| matches!(l, Line::Row { index, .. } | Line::Screen { index, .. } if *index == i)) {
-                    for p in menu_rows::headings_above(lines, active_rows, at) {
-                        unfolded |= self.folded.remove(&fold_key(&p));
+                let direct_matches: Vec<usize> = lines.iter().enumerate()
+                    .filter_map(|(at, l)| matches!(l, Line::Row { index, .. } | Line::Screen { index, .. } if *index == i).then_some(at))
+                    .collect();
+                if !direct_matches.is_empty() {
+                    // Only unfold collapsed ancestors if EVERY occurrence of this setting (e.g. `also_rows` copies)
+                    // is currently hidden; clicking a visible copy must never force-open another collapsed branch.
+                    if !direct_matches.iter().any(|&at| !hidden[at]) {
+                        let primary_row = &active_rows[i][0].row;
+                        let target_at = direct_matches.iter().copied()
+                            .find(|&at| {
+                                let above = menu_rows::headings_above(lines, active_rows, at);
+                                primary_row.len() >= above.len() && above.iter().zip(primary_row.iter()).all(|(a, b)| a.first().map(String::as_str) == Some(b.as_str()) || a.last().map(String::as_str) == Some(b.as_str()))
+                            })
+                            .unwrap_or(direct_matches[0]);
+                        for p in menu_rows::headings_above(lines, active_rows, target_at) {
+                            unfolded |= self.folded.remove(&fold_key(&p));
+                        }
                     }
                 } else if let Some(at) = lines.iter().position(|l| {
                     matches!(l, Line::Screen { index, .. } if menu_rows::screen_panes(&active_rows[*index][0], active_rows).iter().any(|p| p.rows.contains(&i)))

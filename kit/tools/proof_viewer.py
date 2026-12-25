@@ -804,6 +804,87 @@ def _structure_screen_node(x: dict, by_key: dict) -> bool:
     return True
 
 
+def _iq_slot_and_label(name: str) -> tuple[str | None, str, bool]:
+    """Parse an Image Quality Settings record name into `(slot_key, clean_label, is_copy)`."""
+    trimmed = (name or "").strip()
+    if not trimmed.endswith(")"):
+        return None, trimmed, False
+    open_i = trimmed.rfind("(")
+    if open_i <= 0:
+        return None, trimmed, False
+    prefix = trimmed[:open_i].strip()
+    tag = trimmed[open_i + 1:-1].strip().lower()
+    is_copy = False
+    if tag.endswith(", copy"):
+        is_copy = True
+        tag = tag[:-6].strip()
+    elif tag.endswith(" copy"):
+        is_copy = True
+        tag = tag[:-5].strip()
+    if tag in ("one slot", "stills"):
+        slot = "one"
+    elif tag in ("slot 1", "slot 1 stills"):
+        slot = "slot1"
+    elif tag in ("slot 2", "slot 2 stills"):
+        slot = "slot2"
+    else:
+        return None, trimmed, False
+    label = f"{prefix} (copy)" if is_copy else prefix
+    return slot, label, is_copy
+
+
+def _iq_param_rank(prefix: str) -> int:
+    low = prefix.lower()
+    if low.startswith("file format"):
+        return 0
+    if low.startswith("raw file type"):
+        return 1
+    if "quality" in low:
+        return 2
+    if "image size" in low:
+        return 3
+    return 4
+
+
+def _structure_image_quality_node(x: dict, by_key: dict) -> bool:
+    """Group dual-slot Image Quality Settings records into Standard / Slot 1 / Slot 2 subsections matching the editor."""
+    recs = x.get("recs") or []
+    if x.get("l") != "Image Quality Settings" or x.get("kids") or x.get("subs") or len(recs) < 4:
+        return False
+    buckets: dict[str, list[tuple[int, int, int, str, list[str]]]] = {"one": [], "slot1": [], "slot2": []}
+    other: list[tuple[str, list[str]]] = []
+    for gi, grp in enumerate(_group_linked_keys(recs, by_key)):
+        name = (by_key.get(grp[0]) or {}).get("name") or grp[0]
+        slot, label, is_copy = _iq_slot_and_label(name)
+        if slot is not None:
+            base = label[:-7].strip() if is_copy and label.endswith(" (copy)") else label
+            buckets[slot].append((_iq_param_rank(base), 1 if is_copy else 0, gi, label, grp))
+        else:
+            other.append((name, grp))
+    if not (buckets["one"] and (buckets["slot1"] or buckets["slot2"])):
+        return False
+    mode = x.get("mode")
+    slot_titles = (
+        ("one", "Standard (One slot)"),
+        ("slot1", "Slot 1 (Sort Recording)"),
+        ("slot2", "Slot 2 (Sort Recording)"),
+    )
+    kids = []
+    for si, (skey, title) in enumerate(slot_titles):
+        items = sorted(buckets[skey], key=lambda t: (t[0], t[1], t[2]))
+        if not items:
+            continue
+        skids = [_make_tree_node(f"{x['id']}:iq{si}_{ki}", lbl, grp, mode) for ki, (_, _, _, lbl, grp) in enumerate(items)]
+        slot_node = _make_tree_node(f"{x['id']}:iq{si}", title, [], mode, skids)
+        slot_node["flat"] = True
+        kids.append(slot_node)
+    for oi, (name, grp) in enumerate(other):
+        kids.append(_make_tree_node(f"{x['id']}:iqx{oi}", name, grp, mode))
+    x["recs"] = []
+    x["kids"] = kids
+    return True
+
+
 def _split_companion_recs(x: dict, by_key: dict) -> None:
     """Keep primary row setting(s) matching the node label on `x['recs']` and move companion rows into `x['kids']`."""
     recs = x.get("recs") or []
@@ -894,7 +975,13 @@ def tree_menu(doc, recs, here: Path, tree: dict, shared_modes: dict | None = Non
         # the tree knows none (headings with no walk frames of their own)
         m, hit = placement.grown(cam_tree, modes, leaves, menus, r["t"], r["cg"], r["n"])
         if hit and s is not None and "row" in s and not s.get("under_option") and not option_page(r, hit):
-            hit = _follow_placed_row(m, hit, s["row"])
+            srow = s["row"]
+            if hit["id"] in m.where and [norm(x) for x in m.where[hit["id"]][1]] != [norm(x) for x in srow]:
+                g_node = m.where[hit["id"]][0][1]
+                top_node = next((k for k in (g_node.get("rows") if isinstance(g_node, dict) else ()) if norm(k["l"]) == norm(srow[0])), None)
+                hit = _follow_placed_row(m, top_node or hit, srow)
+            else:
+                hit = _follow_placed_row(m, hit, srow)
         g = None if hit else cam_tree.hang(r["t"], menus, r["cg"], r["n"])[1]
         if hit and under_row_option(r, hit):
             # on the page an option of the row opens (Zebra Level's Custom 1 boxes) or beside the row's options
@@ -905,12 +992,10 @@ def tree_menu(doc, recs, here: Path, tree: dict, shared_modes: dict | None = Non
         elif hit:
             hit["recs"].append(r["k"])
             if s is not None and hit["id"] in m.where:
-                tab_name, grp_name = m.where[hit["id"]][0][:2]
-                t_node = m.by_tab.get(tab_name)
-                g_node = next((grp for grp in (t_node.get("groups") if t_node else ()) if grp["name"] == grp_name), None)
+                g_node = m.where[hit["id"]][0][1]
                 for extra in s.get("also_rows") or ():
                     erow = extra.get("row") or ()
-                    if not erow or g_node is None:
+                    if not erow or not isinstance(g_node, dict):
                         continue
                     top_node = next((k for k in g_node.get("rows") or () if norm(k["l"]) == norm(erow[0])), None)
                     if top_node is None:
@@ -937,7 +1022,7 @@ def tree_menu(doc, recs, here: Path, tree: dict, shared_modes: dict | None = Non
             for x, _ in nodes(g["rows"]):
                 if x["id"] in words:
                     x["icon"] = words[x["id"]]          # the page draws "label (words)"
-                if not _structure_screen_node(x, by_key):
+                if not _structure_screen_node(x, by_key) and not _structure_image_quality_node(x, by_key):
                     _split_companion_recs(x, by_key)
                 if x["id"] in fams:
                     _attach_option_subs(x, fams[x["id"]], by_key)
@@ -1643,18 +1728,79 @@ def _parse_args() -> tuple:
 
 
 def dedup_evidence(ev: dict, here: Path, doc: dict) -> dict:
-    """Deduplicate identical and value-blind proof frames/entries before writing viewer data."""
+    """Deduplicate identical, cropped menu-body identical, and value-blind proof frames/entries."""
+    try:
+        from PIL import Image  # optional; falls back to exact byte hash if unavailable
+    except Exception:
+        Image = None
+
     sha_cache: dict[str, str | None] = {}
+    img_info_by_sha: dict[str, tuple[str | None, bool]] = {}
     local_cache: dict[str, bool] = {}
+
+    def _path_of(link: str) -> Path:
+        return Path(link) if Path(link).is_absolute() else (here / link)
 
     def sha_of(link: str) -> str | None:
         if link not in sha_cache:
-            p = Path(link) if Path(link).is_absolute() else (here / link)
+            p = _path_of(link)
             try:
                 sha_cache[link] = hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else None
             except OSError:
                 sha_cache[link] = None
         return sha_cache[link]
+
+    def _analyze_image(link: str) -> tuple[str | None, bool]:
+        """Return `(cropped_body_sha, is_notice_dialog)` for `link` (>=64px screenshots); `(None, False)` otherwise."""
+        sh = sha_of(link)
+        if sh is None:
+            return None, False
+        if sh in img_info_by_sha:
+            return img_info_by_sha[sh]
+        body_hash: str | None = None
+        notice = False
+        if Image is not None:
+            p = _path_of(link)
+            try:
+                with Image.open(p) as im:
+                    w, h = im.size
+                    if w >= 64 and h >= 64:
+                        rgb = im.convert("RGB")
+                        body = rgb.crop((0, int(h * 0.12), w, h))
+                        body_hash = f"b:{w}x{h}:{hashlib.sha256(body.tobytes()).hexdigest()}"
+                        # Detect Sony OK-only popup notice dialogs (dark header + dark left rail + centered orange OK).
+                        small = rgb.resize((80, 60), Image.Resampling.NEAREST)
+                        spx = small.tobytes()
+                        top_b = sum(
+                            1 for y in range(7) for x in range(80)
+                            if max(spx[(y * 80 + x) * 3:(y * 80 + x) * 3 + 3]) > 80
+                        ) / (7 * 80)
+                        if top_b < 0.005:
+                            left_b = sum(
+                                1 for y in range(9, 51) for x in range(10)
+                                if max(spx[(y * 80 + x) * 3:(y * 80 + x) * 3 + 3]) > 80
+                            ) / (42 * 10)
+                            if left_b < 0.005:
+                                ok_o = sum(
+                                    1 for y in range(39, 52) for x in range(24, 56)
+                                    if spx[(y * 80 + x) * 3] > 140
+                                    and spx[(y * 80 + x) * 3 + 1] < 90
+                                    and spx[(y * 80 + x) * 3 + 2] < 35
+                                ) / (13 * 32)
+                                notice = ok_o > 0.20
+            except Exception:
+                body_hash = None
+                notice = False
+        img_info_by_sha[sh] = (body_hash, notice)
+        return body_hash, notice
+
+    def visual_sig(link: str) -> str | None:
+        bh, _ = _analyze_image(link)
+        return bh if bh is not None else sha_of(link)
+
+    def is_notice_frame(link: str) -> bool:
+        _, notice = _analyze_image(link)
+        return notice
 
     def is_local_run(run_name: str | None) -> bool:
         if not run_name:
@@ -1683,9 +1829,6 @@ def dedup_evidence(ev: dict, here: Path, doc: dict) -> dict:
         if isinstance(s, dict) and s.get("key")
     }
 
-    def frame_sig(frames) -> tuple[str, ...]:
-        return tuple(sha_of(lk) or lk for lk, _ in frames)
-
     def is_proof_complete(e: dict) -> bool:
         steps = {st for _, st in (e.get("frames") or ())}
         return ("after OK" in steps and "option lit" in steps) or (bool(e.get("blind_row")) and "option lit" in steps)
@@ -1693,6 +1836,7 @@ def dedup_evidence(ev: dict, here: Path, doc: dict) -> dict:
     def proof_sort_key(idx_entry: tuple[int, dict]) -> tuple:
         idx, e = idx_entry
         return (
+            1 if e.get("notice") else 0,
             0 if is_proof_complete(e) else 1,
             -len(e.get("frames") or ()),
             0 if e.get("seen") else 1,
@@ -1715,6 +1859,9 @@ def dedup_evidence(ev: dict, here: Path, doc: dict) -> dict:
             out[sk] = entries
             continue
 
+        def frame_sig(frames) -> tuple[str, ...]:
+            return tuple(visual_sig(lk) or sha_of(lk) or lk for lk, _ in frames)
+
         norm_entries: list[dict] = []
         for e in entries:
             if not isinstance(e, dict):
@@ -1726,28 +1873,30 @@ def dedup_evidence(ev: dict, here: Path, doc: dict) -> dict:
                 for lk, st in (ne.get("frames") or ())
             ]
             how = ne.get("how")
+            if how == "proof" and any(st == "after OK" and is_notice_frame(lk) for lk, st in frames):
+                ne["notice"] = True
             if how == "edge":
-                seen_shas = set()
+                seen_sigs = set()
                 collapsed = []
                 for lk, st in frames:
-                    sh = sha_of(lk)
-                    if sh is not None:
-                        if sh in seen_shas:
+                    sig = visual_sig(lk)
+                    if sig is not None:
+                        if sig in seen_sigs:
                             continue
-                        seen_shas.add(sh)
+                        seen_sigs.add(sig)
                     collapsed.append([lk, st])
                 frames = collapsed
             elif how in ("drive", "event", "hand"):
                 orig_len = len(frames)
                 collapsed = []
-                prev_sh = None
+                prev_sig = None
                 prev_st = None
                 for lk, st in frames:
-                    sh = sha_of(lk)
-                    if collapsed and sh is not None and sh == prev_sh and (st == prev_st or orig_len > 2):
+                    sig = visual_sig(lk)
+                    if collapsed and sig is not None and sig == prev_sig and (st == prev_st or orig_len > 2):
                         continue
                     collapsed.append([lk, st])
-                    prev_sh = sh
+                    prev_sig = sig
                     prev_st = st
                 frames = collapsed
             ne["frames"] = frames
@@ -1760,21 +1909,21 @@ def dedup_evidence(ev: dict, here: Path, doc: dict) -> dict:
                     continue
                 for lk, st in ne["frames"]:
                     if st == "after OK":
-                        sh = sha_of(lk)
-                        if sh is not None:
-                            after_vals[sh].add(ne.get("v"))
-            blind_shas = {sh for sh, vals in after_vals.items() if len(vals) >= 3}
-            if blind_shas:
+                        sig = visual_sig(lk)
+                        if sig is not None:
+                            after_vals[sig].add(ne.get("v"))
+            blind_sigs = {sig for sig, vals in after_vals.items() if len(vals) >= 3}
+            if blind_sigs:
                 for ne in norm_entries:
                     if ne.get("how") != "proof":
                         continue
                     if any(st == "option lit" for _, st in ne["frames"]) and any(
-                        st == "after OK" and sha_of(lk) in blind_shas for lk, st in ne["frames"]
+                        st == "after OK" and visual_sig(lk) in blind_sigs for lk, st in ne["frames"]
                     ):
                         ne["frames"] = [
                             [lk, st]
                             for lk, st in ne["frames"]
-                            if not (st == "after OK" and sha_of(lk) in blind_shas)
+                            if not (st == "after OK" and visual_sig(lk) in blind_sigs)
                         ]
                         ne["blind_row"] = True
 
@@ -1793,13 +1942,14 @@ def dedup_evidence(ev: dict, here: Path, doc: dict) -> dict:
             proofs = [(i, ne) for i, ne in group if ne.get("how") == "proof"]
             others = [(i, ne) for i, ne in group if ne.get("how") != "proof"]
 
-            # 1. Proofs: dedup per (run, blind_row, (step, sha)), then cap to at most 2 distinct signatures per (sk, v)
+            # 1. Proofs: dedup per (run, blind_row, visual frames), then across runs by visual signature,
+            # keeping at most 2 genuinely distinct visual proofs per (sk, v).
             by_run_sig: dict[tuple, list[tuple[int, dict]]] = collections.defaultdict(list)
             for i, ne in proofs:
                 sig = (
                     str(ne.get("run") or ""),
                     bool(ne.get("blind_row")),
-                    tuple((st, sha_of(lk) or lk) for lk, st in ne["frames"]),
+                    tuple((st, visual_sig(lk) or sha_of(lk) or lk) for lk, st in ne["frames"]),
                 )
                 by_run_sig[sig].append((i, ne))
             per_run = [min(items, key=proof_sort_key) for items in by_run_sig.values()]
@@ -1808,15 +1958,15 @@ def dedup_evidence(ev: dict, here: Path, doc: dict) -> dict:
                 _, ne = item
                 vsig = (
                     bool(ne.get("blind_row")),
-                    tuple((st, sha_of(lk) or lk) for lk, st in ne["frames"]),
-                    str(ne.get("run") or ""),
+                    tuple((st, visual_sig(lk) or sha_of(lk) or lk) for lk, st in ne["frames"]),
                 )
                 by_visual[vsig].append(item)
             surv_proofs = [min(items, key=proof_sort_key) for items in by_visual.values()]
             surv_proofs.sort(key=proof_sort_key)
             kept_all.extend(surv_proofs[:2])
 
-            # 2. Non-proofs: dedup exact frame-hash signature per how, and drop 1-frame subsets of multi-frame entries
+            # 2. Non-proofs: dedup visual frame-signature per how, drop 1-frame subsets of multi-frame entries,
+            # and sample massive edge sweeps down to representative boundary frames.
             by_how: dict[str, list[tuple[int, dict]]] = collections.defaultdict(list)
             for i, ne in others:
                 by_how[str(ne.get("how") or "")].append((i, ne))
@@ -1827,15 +1977,52 @@ def dedup_evidence(ev: dict, here: Path, doc: dict) -> dict:
                         by_sig[frame_sig(ne["frames"])].append((i, ne))
                     deduped = [(sig, max(cands, key=nonproof_pick_key)) for sig, cands in by_sig.items()]
                     multi_hashes = {sh for sig, _ in deduped if len(sig) >= 2 for sh in sig}
-                    for sig, item in deduped:
-                        if len(sig) == 1 and sig[0] in multi_hashes:
-                            continue
-                        kept_all.append(item)
+                    surv = [item for sig, item in deduped if not (len(sig) == 1 and sig[0] in multi_hashes)]
+                    if how == "edge" and len(surv) > 12:
+                        surv.sort(key=lambda item: item[0])
+                        picks = sorted({0, 1, 2, len(surv) - 3, len(surv) - 2, len(surv) - 1}
+                                       | {int(round(k * (len(surv) - 1) / 11)) for k in range(12)})
+                        surv = [surv[p] for p in picks[:12]]
+                    kept_all.extend(surv)
                 else:
                     kept_all.extend(items)
 
         kept_all.sort(key=lambda item: item[0])
-        out[sk] = [ne for _, ne in kept_all]
+        # Cap massive per-record edge-sweep sequences (e.g. hundreds of AF point coordinates) to 16 boundary samples.
+        edge_pos = [pos for pos, (_, ne) in enumerate(kept_all) if ne.get("how") == "edge"]
+        if len(edge_pos) > 16:
+            keep_edges = {edge_pos[int(round(k * (len(edge_pos) - 1) / 15))] for k in range(16)}
+            drop_edges = set(edge_pos) - keep_edges
+            kept_all = [item for pos, item in enumerate(kept_all) if pos not in drop_edges]
+        final_entries = [ne for _, ne in kept_all]
+
+        # Tag frames that share a visual signature with another frame in this record so the UI renders
+        # a compact clickable reference chip instead of repeating the same screenshot.
+        sig_counts: collections.Counter[str] = collections.Counter()
+        for ne in final_entries:
+            for lk, _ in ne.get("frames") or ():
+                sig = visual_sig(lk)
+                if sig is not None:
+                    sig_counts[sig] += 1
+        shared_ids: dict[str, str] = {}
+        for ne in final_entries:
+            vgs: list[str | None] = []
+            any_shared = False
+            for lk, _ in ne.get("frames") or ():
+                sig = visual_sig(lk)
+                if sig is not None and sig_counts[sig] >= 2:
+                    if sig not in shared_ids:
+                        shared_ids[sig] = f"v{len(shared_ids) + 1}"
+                    vgs.append(shared_ids[sig])
+                    any_shared = True
+                else:
+                    vgs.append(None)
+            if any_shared:
+                ne["vg"] = vgs
+            else:
+                ne.pop("vg", None)
+
+        out[sk] = final_entries
     return out
 
 

@@ -1965,17 +1965,19 @@ pub(crate) mod facts_tests {
         press(&mut app, egui::Key::ArrowUp);
         assert_eq!(app.view, View::Main);
         press(&mut app, egui::Key::ArrowUp);
+        assert_eq!(app.view, View::All, "All settings first");
         press(&mut app, egui::Key::ArrowUp);
-        assert_eq!(app.view, View::All, "All settings first, and no further");
-        for _ in 0..20 {
+        assert_eq!(app.view, View::All, "ArrowUp above All settings focuses Camera menu switcher without leaving All");
+        for _ in 0..25 {
             press(&mut app, egui::Key::ArrowDown);
         }
         let off = app.schema.camera.text.off_menu_name().to_string();
+        assert_eq!(app.view, View::Ftp, "steps all the way down through Memories, All edits, and FTP Settings");
         let last_tab = app.schema.tabs.last().unwrap().clone();
-        assert_eq!(app.view, View::Tab(last_tab), "without Expert mode, stops at the last camera tab");
         app.prefs.expert = true;
+        app.view = View::Tab(last_tab);
         press(&mut app, egui::Key::ArrowDown);
-        assert_eq!(app.view, View::Tab(off.clone()), "in Expert mode, the entry for what the menus do not hold, last");
+        assert_eq!(app.view, View::Tab(off.clone()), "in Expert mode, the entry for what the menus do not hold follows the camera tabs");
         app.prefs.expert = false;
         // from Main's page, Left takes the Menu's column
         (app.view, app.focus) = (View::Main, Focus::Items);

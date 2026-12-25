@@ -67,7 +67,13 @@ header.top h1 { font-size: 1.15rem; font-weight: 500; margin: 0; color: var(--st
 
 .cols { display: grid; grid-template-columns: var(--mw1, 200px) 7px var(--mw2, 270px) 7px var(--mw3, minmax(300px, 1fr)) 7px minmax(220px, 1.15fr); height: calc(100vh - var(--top)); }
 .col { overflow: auto; min-width: 0; padding: 10px 10px 40px; border-right: 1px solid var(--rule); }
-.cols .col { border-right: 0; }
+.cols .col { border-right: 0; border-top: 2px solid transparent; }
+.cols .col.pane-focused { border-top-color: var(--link); }
+.cols .col:not(.pane-focused) .sel[aria-current="true"],
+.cols .col:not(.pane-focused) .item[aria-current="true"] > *,
+.cols .col:not(.pane-focused) .item.main-tile[aria-current="true"],
+.cols .col:not(.pane-focused) .opts li.on { background: var(--hover); color: var(--strong); border-color: var(--rule); }
+.cols .col:focus { outline: none; }
 .col:last-child { border-right: 0; }
 .col h2 { font-size: 1.05rem; font-weight: 500; margin: 0 0 8px; padding: 0 4px 6px; border-bottom: 1px solid var(--rule); color: var(--strong); display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
 .back { display: none; }
@@ -140,8 +146,75 @@ header.top h1 { font-size: 1.15rem; font-weight: 500; margin: 0; color: var(--st
 .screenview .items { align-content: start; }
 .screenview .items > .empty { grid-column: 1 / -1; padding: 6px; }
 
-/* column 4: the chosen row */
-.crumb { font-size: .82rem; margin-bottom: 2px; }
+/* column 4: the chosen row — compact header, 3-tab inspector (Proof / Guide / Technical), side-by-side options + hero shot */
+.crumb { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: .82rem; margin-bottom: 4px; }
+.crumb .mode-pill { font: .72rem var(--mono); padding: 1px 6px; border-radius: 3px; border: 1px solid var(--rule); background: var(--side); color: var(--ink); margin-right: 4px; }
+.crumb .crumb-btn { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: none; }
+.crumb .crumb-btn:hover { text-decoration: underline; }
+.crumb .sep { color: var(--muted); user-select: none; }
+.dhead-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; margin: 0 0 4px; }
+.dhead-row .title { margin: 0; }
+.status-pill { display: inline-flex; align-items: center; gap: 4px; font-size: .78rem; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--rule); background: var(--side); color: var(--muted); white-space: nowrap; }
+.status-pill.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, var(--rule)); }
+.status-pill.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--rule)); }
+.status-pill.na { color: #9fb0d6; }
+.cur-pill { display: inline-flex; align-items: center; gap: 5px; font-size: .8rem; padding: 2px 8px; border-radius: 4px; background: var(--field); border: 1px solid var(--rule); color: var(--strong); }
+.cur-pill .cdot { color: var(--sel); font-size: .72rem; }
+.brief-line { font-size: .88rem; color: var(--muted); margin: 2px 0 8px; max-width: 78ch; line-height: 1.35; }
+.rtabs { display: flex; align-items: center; gap: 2px; border-bottom: 1px solid var(--rule); margin: 8px 0 10px; }
+.rtabs button { background: transparent; border: 0; border-bottom: 2px solid transparent; padding: 6px 12px; font-size: .86rem; font-weight: 500; color: var(--muted); cursor: pointer; margin-bottom: -1px; }
+.rtabs button:hover { color: var(--ink); }
+.rtabs button[aria-selected="true"] { color: var(--strong); border-bottom-color: var(--accent); }
+.rtab-pane[hidden] { display: none; }
+.proof-split { display: grid; grid-template-columns: minmax(185px, 250px) minmax(0, 1fr); gap: 14px; align-items: start; }
+@media (max-width: 1120px) { .proof-split { grid-template-columns: minmax(0, 1fr); } .proof-stage { position: static; } }
+.proof-split.no-opts { grid-template-columns: minmax(0, 1fr); }
+.proof-opts { min-width: 0; }
+.proof-stage { min-width: 0; position: sticky; top: 8px; align-self: start; }
+.proof-stage.flash { animation: stageFlash .35s ease; }
+@keyframes stageFlash { 0% { box-shadow: 0 0 0 2px var(--accent); border-radius: 6px; } 100% { box-shadow: 0 0 0 0 transparent; border-radius: 6px; } }
+.stage-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 2px 0 6px; }
+.stage-title { font-size: .84rem; color: var(--strong); font-weight: 600; }
+.step-seg { display: inline-flex; border: 1px solid var(--rule); border-radius: 5px; overflow: hidden; margin-left: auto; }
+.step-seg button { border: 0; border-right: 1px solid var(--rule); border-radius: 0; padding: 3px 9px; font-size: .78rem; background: var(--field); color: var(--muted); cursor: pointer; }
+.step-seg button:last-child { border-right: 0; }
+.step-seg button:hover { color: var(--ink); }
+.step-seg button.on { background: var(--sel); color: var(--sel-ink); font-weight: 600; }
+.help-dot { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--rule); color: var(--muted); font-size: .72rem; cursor: help; flex: 0 0 auto; }
+.storyboard { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; align-items: start; margin-top: 6px; }
+.storyboard.single { grid-template-columns: minmax(0, 560px); }
+.sb-step { display: flex; flex-direction: column; gap: 4px; min-width: 0; background: var(--side); border: 1px solid var(--rule); border-radius: 6px; padding: 6px; }
+.sb-badge { display: inline-flex; align-items: center; gap: 5px; font-size: .76rem; font-weight: 600; color: var(--strong); }
+.sb-badge .sb-num { display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; border-radius: 50%; background: var(--sel); color: var(--sel-ink); font-size: .7rem; flex: 0 0 auto; }
+.sb-badge .sb-sub { font-weight: 400; color: var(--muted); font-size: .74rem; }
+.sb-step figure { margin: 0; }
+.sb-step img { width: 100%; height: auto; display: block; border-radius: 4px; cursor: zoom-in; border: 1px solid var(--rule); }
+.sb-step figcaption { font-size: .75rem; color: var(--muted); margin-top: 4px; line-height: 1.3; }
+.sb-arrow { align-self: center; font-size: 1.15rem; color: var(--muted); user-select: none; padding: 0 2px; }
+@media (max-width: 980px) { .storyboard { grid-template-columns: minmax(0, 1fr); } .sb-arrow { transform: rotate(90deg); justify-self: center; padding: 2px 0; } }
+.path-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin-top: 8px; padding: 5px 8px; background: var(--side); border: 1px solid var(--rule); border-radius: 5px; font-size: .78rem; color: var(--muted); }
+.path-bar .pb-lbl { font-weight: 600; color: var(--ink); margin-right: 2px; }
+.path-bar .pb-sep { opacity: .55; }
+.path-bar button.pb-shot { border: 1px solid var(--rule); background: var(--field); color: var(--ink); border-radius: 4px; padding: 2px 7px; font-size: .75rem; cursor: pointer; }
+.path-bar button.pb-shot:hover { border-color: var(--accent); color: var(--strong); }
+.audit-drawer { margin-top: 10px; }
+.audit-sec { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--rule); }
+.audit-sec:first-of-type { margin-top: 6px; padding-top: 0; border-top: 0; }
+.proof-stage .thumbs { grid-template-columns: minmax(0, 640px); margin-top: 6px; }
+.proof-stage .ev { margin-top: 6px; border-left-width: 2px; }
+.sec-head { font-size: .74rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 8px 0 4px; }
+.proof-opts .sec-head { margin-top: 0; }
+.tech-kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 14px; font-size: .84rem; margin: 4px 0 10px; }
+.tech-kv dt { color: var(--muted); white-space: nowrap; }
+.tech-kv dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.opt-help-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.opt-help-list li { padding: 6px 8px; border: 1px solid var(--rule); border-radius: 4px; background: var(--side); font-size: .84rem; }
+.opt-help-list li b { color: var(--strong); }
+.opts li .curdot { color: var(--sel); font-size: .7rem; width: .9em; text-align: center; flex: 0 0 auto; }
+.opts li.cur .curdot { color: inherit; }
+details.walk-list { margin: 4px 0; font-size: .82rem; color: var(--muted); }
+details.walk-list > summary { cursor: pointer; width: fit-content; }
+details.walk-list > summary:hover { color: var(--ink); }
 .title { font-size: 1.6rem; color: var(--strong); margin: 0 0 4px; line-height: 1.2; overflow-wrap: anywhere; }
 .help { color: var(--ink); margin: 0 0 6px; max-width: 75ch; }
 .pv-help-tabs { display: inline-flex; align-items: center; gap: 2px; font-size: .82rem; color: var(--muted); }
@@ -169,17 +242,18 @@ details.readings .rd b { color: var(--ink); font-weight: 500; }
 .meta .ok { color: var(--ok); } .meta .warn { color: var(--warn); }
 .note { font-size: .84rem; color: var(--muted); margin: 6px 0; max-width: 80ch; }
 .why { color: var(--warn); font-size: .86rem; margin: 2px 0 6px; }
-.opts { list-style: none; margin: 8px 0; padding: 0; }
-.opts li { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; padding: 3px 8px; border-radius: 3px; min-height: 28px; }
-.opts li .v { font: .76rem var(--mono); color: var(--muted); min-width: 2.2em; text-align: right; }
+.opts { list-style: none; margin: 4px 0 6px; padding: 3px; max-height: 440px; overflow-y: auto; border: 1px solid var(--rule); border-radius: 4px; background: var(--side); }
+@media (max-width: 1120px) { .opts { max-height: 210px; } }
+.opts li { display: flex; flex-wrap: wrap; gap: 0 6px; align-items: center; padding: 4px 7px; border-radius: 3px; min-height: 28px; font-size: .86rem; }
+.opts li .v { font: .72rem var(--mono); color: var(--muted); min-width: 1.8em; text-align: right; }
 .opts li .lab { flex: 1; overflow-wrap: anywhere; }
-.opts li .pf { font-size: .76rem; color: var(--muted); white-space: nowrap; }
+.opts li .pf { font-size: .74rem; color: var(--muted); white-space: nowrap; }
 .opts li .pf.yes { color: var(--ok); }
 .opts li.has { cursor: pointer; } .opts li.has:hover { background: var(--hover); }
-.opts li .pics { font: .76rem var(--mono); color: var(--accent); white-space: nowrap; }
-.opts li.cur { background: var(--sel); color: var(--sel-ink); }
-.opts li.cur .v, .opts li.cur .pf, .opts li.cur .pics { color: inherit; }
-.opts li.on { outline: 2px solid var(--accent); outline-offset: -2px; }
+.opts li .pics { font: .74rem var(--mono); color: var(--accent); white-space: nowrap; }
+.opts li.cur { font-weight: 500; }
+.opts li.on { background: var(--sel); color: var(--sel-ink); }
+.opts li.on .v, .opts li.on .pf, .opts li.on .pics, .opts li.on .hq, .opts li.on .curdot { color: inherit; }
 .rec { border-top: 1px solid var(--rule); margin-top: 14px; padding-top: 10px; }
 .rec:first-of-type { border-top: 0; margin-top: 4px; }
 .rec h3 { margin: 0; font-size: 1.05rem; font-weight: 500; color: var(--strong); display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
@@ -205,9 +279,21 @@ details.more > summary:hover { color: var(--strong); }
 .thumbs figure { margin: 0; max-width: 640px; }
 .thumbs img { width: 100%; height: auto; max-height: 480px; object-fit: contain; border-radius: 3px; border: 1px solid var(--rule); cursor: zoom-in; background: #000; display: block; }
 .thumbs figcaption { font-size: .76rem; line-height: 1.3; color: var(--muted); overflow-wrap: anywhere; margin-top: 2px; }
-.reclist { list-style: none; margin: 6px 0; padding: 0; }
-.reclist button { background: none; border: 0; cursor: pointer; color: var(--ink); padding: 3px 6px; border-radius: 3px; text-align: left; width: 100%; display: flex; gap: 8px; align-items: baseline; }
+.refchip { display: inline-flex; align-items: center; gap: 6px; font-size: .78rem; color: var(--muted); background: var(--side); border: 1px dashed var(--rule); border-radius: 4px; padding: 5px 9px; cursor: pointer; text-align: left; max-width: 100%; overflow-wrap: anywhere; align-self: start; }
+.refchip:hover { color: var(--strong); border-color: var(--sel); background: var(--hover); }
+.optstrip { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 10px; margin-top: 8px; }
+.optcard { border: 1px solid var(--rule); border-radius: 4px; padding: 8px; background: var(--side); display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.optcard.cur { border-color: var(--sel); }
+.optcard .oc-head { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; font-size: .82rem; }
+.optcard .oc-head b { color: var(--strong); font-weight: 500; }
+.optcard img { width: 100%; height: auto; max-height: 220px; object-fit: contain; border-radius: 3px; border: 1px solid var(--rule); cursor: zoom-in; background: #000; display: block; }
+.optcard .oc-foot { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: .74rem; color: var(--muted); }
+.tools button.on { background: var(--sel); color: var(--sel-ink); border-color: var(--sel); }
+.reclist { list-style: none; margin: 6px 0; padding: 0; border: 1px solid var(--rule); border-radius: 4px; background: var(--side); }
+.reclist li + li { border-top: 1px solid var(--rule); }
+.reclist button { background: none; border: 0; cursor: pointer; color: var(--ink); padding: 6px 8px; border-radius: 3px; text-align: left; width: 100%; display: flex; gap: 8px; align-items: center; }
 .reclist button:hover { background: var(--hover); }
+.reclist button .rval { margin-left: auto; color: var(--muted); font-size: .82rem; overflow-wrap: anywhere; text-align: right; }
 .empty { color: var(--muted); }
 /* Main tiles: 4-col camera grid, responsive down to 2 cols */
 .items.main-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 4px; align-content: start; }
@@ -432,6 +518,80 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
   .lay.stacked { grid-template-columns: var(--lw1, 400px) 7px minmax(0, 1fr); } }
 @media (max-width: 859px) { .lay { display: block; height: auto; } .lay .col { border: 0; overflow: visible; } .lay .split, .arrange { display: none; }
   #lcenter { display: block; } .hexwrap { height: 60vh; } .lay-detail { max-height: none; } }
+#menu .mhead, #groups .ghead { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; padding: 0 4px 6px; }
+#menu .mhead h2, #groups .ghead h2 { margin: 0; padding: 0; border: 0; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#groups .ghead { border-bottom: 1px solid var(--rule); }
+.rail-pin { margin-left: auto; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 24px; min-height: 22px; padding: 2px 4px; background: transparent; color: var(--muted); border: 1px solid transparent; border-radius: 4px; cursor: pointer; flex: 0 0 auto; font-size: .76rem; }
+.rail-pin:hover { color: var(--strong); background: var(--hover); border-color: var(--rule); }
+.rail-ico { display: block; width: 14px; height: 14px; }
+.rail-pin[data-state="open"] .rail-pane { fill: currentColor; opacity: .78; }
+.rail-pin[data-state="temp"] .rail-pane { fill: currentColor; opacity: .30; }
+.rail-pin[data-state="closed"] .rail-pane { fill: none; }
+/* Sony-style independent collapsible Tabs (48px icon rail) and Groups (42px numbered badges) using pure inline push (no floating overlay):
+   >= 1440px both open · 1100–1439px Tabs compact / Groups open · 760–1099px both compact. */
+@media (min-width: 760px) {
+  .tabstrip { display: none !important; }
+  /* Both Tabs and Groups expanded inline (wide desktop, pinned open, or keyboard/hover cascaded) */
+  body:not(.tabs-compact):not(.groups-compact) .cols { grid-template-columns: var(--mw1, 188px) 7px var(--mw2, 220px) 7px var(--mw3, minmax(220px, 1fr)) 7px minmax(220px, 1.15fr); grid-template-rows: minmax(0, 1fr); }
+  body:not(.tabs-compact):not(.groups-compact) #menu { display: block; grid-column: 1; grid-row: 1; }
+  body:not(.tabs-compact):not(.groups-compact) .csplit[data-mcol="1"] { display: block; grid-column: 2; grid-row: 1; }
+  body:not(.tabs-compact):not(.groups-compact) #groups { display: block; grid-column: 3; grid-row: 1; border-bottom: 0; }
+  body:not(.tabs-compact):not(.groups-compact) .csplit[data-mcol="2"] { display: block; grid-column: 4; grid-row: 1; cursor: col-resize; background: linear-gradient(var(--rule), var(--rule)) center / 1px 100% no-repeat; }
+  body:not(.tabs-compact):not(.groups-compact) #items { grid-column: 5; grid-row: 1; }
+  body:not(.tabs-compact):not(.groups-compact) .csplit[data-mcol="3"] { grid-column: 6; grid-row: 1; }
+  body:not(.tabs-compact):not(.groups-compact) #detail { grid-column: 7; grid-row: 1; }
+
+  /* Only Tabs compact (48px), Groups stays full-width and resizable */
+  body.tabs-compact:not(.groups-compact) .cols { grid-template-columns: 48px var(--mw2, 230px) 7px var(--mw3, minmax(240px, 1fr)) 7px minmax(240px, 1.15fr); grid-template-rows: minmax(0, 1fr); }
+  body.tabs-compact:not(.groups-compact) .csplit[data-mcol="1"] { display: none !important; }
+  body.tabs-compact:not(.groups-compact) #menu { display: block; grid-column: 1; grid-row: 1; padding: 10px 3px; overflow-x: hidden; }
+  body.tabs-compact:not(.groups-compact) #groups { display: block; grid-column: 2; grid-row: 1; border-bottom: 0; }
+  body.tabs-compact:not(.groups-compact) .csplit[data-mcol="2"] { display: block; grid-column: 3; grid-row: 1; cursor: col-resize; background: linear-gradient(var(--rule), var(--rule)) center / 1px 100% no-repeat; }
+  body.tabs-compact:not(.groups-compact) #items { grid-column: 4; grid-row: 1; }
+  body.tabs-compact:not(.groups-compact) .csplit[data-mcol="3"] { grid-column: 5; grid-row: 1; }
+  body.tabs-compact:not(.groups-compact) #detail { grid-column: 6; grid-row: 1; }
+
+  /* Only Groups compact (42px), Tabs stays full-width */
+  body.groups-compact:not(.tabs-compact) .cols { grid-template-columns: var(--mw1, 196px) 7px 42px var(--mw3, minmax(240px, 1fr)) 7px minmax(240px, 1.15fr); grid-template-rows: minmax(0, 1fr); }
+  body.groups-compact:not(.tabs-compact) .csplit[data-mcol="1"] { display: block; grid-column: 2; grid-row: 1; }
+  body.groups-compact:not(.tabs-compact) .csplit[data-mcol="2"] { display: none !important; }
+  body.groups-compact:not(.tabs-compact) #menu { display: block; grid-column: 1; grid-row: 1; }
+  body.groups-compact:not(.tabs-compact) #groups { display: block; grid-column: 3; grid-row: 1; padding: 10px 2px; overflow-x: hidden; border-bottom: 0; }
+  body.groups-compact:not(.tabs-compact) #items { grid-column: 4; grid-row: 1; }
+  body.groups-compact:not(.tabs-compact) .csplit[data-mcol="3"] { grid-column: 5; grid-row: 1; }
+  body.groups-compact:not(.tabs-compact) #detail { grid-column: 6; grid-row: 1; }
+
+  /* Both Tabs (48px) and Groups (42px) compact */
+  body.tabs-compact.groups-compact .cols { grid-template-columns: 48px 42px var(--mw3, minmax(260px, 1fr)) 7px minmax(260px, 1.15fr); grid-template-rows: minmax(0, 1fr); }
+  body.tabs-compact.groups-compact .csplit[data-mcol="1"], body.tabs-compact.groups-compact .csplit[data-mcol="2"] { display: none !important; }
+  body.tabs-compact.groups-compact #menu { display: block; grid-column: 1; grid-row: 1; padding: 10px 3px; overflow-x: hidden; }
+  body.tabs-compact.groups-compact #groups { display: block; grid-column: 2; grid-row: 1; padding: 10px 2px; overflow-x: hidden; border-bottom: 0; }
+  body.tabs-compact.groups-compact #items { grid-column: 3; grid-row: 1; }
+  body.tabs-compact.groups-compact .csplit[data-mcol="3"] { grid-column: 4; grid-row: 1; }
+  body.tabs-compact.groups-compact #detail { grid-column: 5; grid-row: 1; }
+
+  /* Compact Tabs inner presentation */
+  body.tabs-compact #menu .menus,
+  body.tabs-compact #menu .mnote,
+  body.tabs-compact #menu #mtitle,
+  body.tabs-compact #menu .sel .tlab,
+  body.tabs-compact #menu .sel .n { display: none; }
+  body.tabs-compact #menu .mhead { justify-content: center; padding: 0 0 6px; }
+  body.tabs-compact #menu .mhead .rail-pin { margin-left: 0; }
+  body.tabs-compact #menu .sel { justify-content: center; padding: 5px 2px; gap: 3px; }
+  body.tabs-compact #menu .sel .bar { width: 3px; height: 18px; }
+  body.tabs-compact #menu .sel::after { content: attr(data-glyph); font-size: .78rem; font-weight: 600; min-width: 24px; text-align: center; }
+
+  /* Compact Groups inner presentation */
+  body.groups-compact #groups #gtitle,
+  body.groups-compact #groups .sep,
+  body.groups-compact #groups .sel .glab,
+  body.groups-compact #groups .sel .n { display: none; }
+  body.groups-compact #groups .ghead { justify-content: center; padding: 0 0 6px; border-bottom: 1px solid var(--rule); }
+  body.groups-compact #groups .ghead .rail-pin { margin-left: 0; }
+  body.groups-compact #groups .sel { justify-content: center; padding: 5px 2px; }
+  body.groups-compact #groups .num { min-width: 1.4em; text-align: center; font-weight: 600; }
+}
 /* compact and medium (under 760): one pane at a time */
 @media (max-width: 759px) {
   .cols { display: block; height: auto; }
@@ -470,15 +630,15 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
   <p class="file" id="loading">Loading… This page needs a current Chrome, Edge, Firefox or Safari (15 or newer) with JavaScript on.</p>
   <noscript><p class="file">This page needs JavaScript: turn it on, in a current Chrome, Edge, Firefox or Safari (15 or newer).</p></noscript>
 </header>
-<nav class="tabstrip" id="tabstrip" aria-label="Tabs"><span class="modes strip-menus" role="group" aria-label="Camera menu" hidden></span><span class="striptabs"></span></nav>
+<nav class="tabstrip" id="tabstrip" aria-label="Tabs"><span class="modes strip-menus" role="group" aria-label="Camera menu" hidden></span><span class="striptabs"></span><button class="rail-pin" id="strip-rail-pin" type="button" data-state="open" aria-label="Collapse Tabs to Sony-style icon rail" title="Collapse Tabs to Sony-style icon rail (Cmd/Ctrl+\)"><svg class="rail-ico" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect class="rail-pane" x="2" y="2.5" width="4.5" height="11" rx="1"/><rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><line x1="6.5" y1="2.5" x2="6.5" y2="13.5" stroke="currentColor" stroke-width="1.3"/></svg></button></nav>
 <div class="cols" id="cols" data-show="items">
-  <section class="col" id="menu" aria-label="Menu"><div class="menus" id="menus" role="group" aria-label="Camera menu" hidden></div><h2 id="mtitle">Menu</h2><p class="mnote" id="mnote" hidden></p><ul class="list" id="tabs"></ul></section>
+  <section class="col" id="menu" aria-label="Menu"><div class="mhead"><h2 id="mtitle">Menu</h2><button class="rail-pin" id="rail-pin" type="button" data-state="open" aria-label="Collapse or pin Tabs column" title="Collapse or pin Tabs column (Cmd/Ctrl+\)"><svg class="rail-ico" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect class="rail-pane" x="2" y="2.5" width="4.5" height="11" rx="1"/><rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><line x1="6.5" y1="2.5" x2="6.5" y2="13.5" stroke="currentColor" stroke-width="1.3"/></svg></button></div><div class="menus" id="menus" role="group" aria-label="Camera menu" hidden></div><p class="mnote" id="mnote" hidden></p><ul class="list" id="tabs"></ul></section>
   <div class="split csplit" data-mcol="1" role="separator" aria-orientation="vertical" tabindex="0" title="Drag, or ← →, to resize; double-click to reset" aria-label="Resize the menu column"></div>
-  <section class="col" id="groups" aria-label="Groups"><h2 id="gtitle"></h2><ul class="list" id="glist"></ul></section>
+  <section class="col" id="groups" aria-label="Groups"><div class="ghead"><h2 id="gtitle"></h2><button class="rail-pin" id="grp-rail-pin" type="button" data-state="open" aria-label="Collapse or pin Groups column" title="Collapse or pin Groups column (Cmd/Ctrl+Shift+\)"><svg class="rail-ico" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect class="rail-pane" x="2" y="2.5" width="4.5" height="11" rx="1"/><rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><line x1="6.5" y1="2.5" x2="6.5" y2="13.5" stroke="currentColor" stroke-width="1.3"/></svg></button></div><ul class="list" id="glist"></ul></section>
   <div class="split csplit" data-mcol="2" role="separator" aria-orientation="vertical" tabindex="0" title="Drag, or ← →, to resize; double-click to reset" aria-label="Resize the groups column"></div>
   <section class="col" id="items" aria-label="Rows"><h2><button class="back" id="back-groups">← Groups</button><span id="ititle"></span><button class="button foldall" id="expand-all" hidden></button><span class="key" id="icount"></span></h2><div class="items-head" id="ihead" role="presentation" hidden></div><div class="items" id="ilist"></div></section>
   <div class="split csplit" data-mcol="3" role="separator" aria-orientation="vertical" tabindex="0" title="Drag, or ← →, to resize; double-click to reset" aria-label="Resize the rows column"></div>
-  <section class="col" id="detail" aria-label="The chosen row"><h2><button class="back" id="back-items">← Rows</button><span></span></h2><div id="dbody"></div></section>
+  <section class="col" id="detail" tabindex="-1" aria-label="The chosen row"><h2><button class="back" id="back-items">← Rows</button><span></span></h2><div id="dbody"></div></section>
 </div>
 <div class="lay" id="lay" hidden>
   <section class="col" id="ltree" aria-label="Structure"><h2><span>Structure</span><span class="key">as the definition's container block places it</span></h2><div class="tt" id="tree" role="tree" aria-label="The file's structure"></div></section>
@@ -1324,8 +1484,8 @@ function nodeFoldInfo(node, searching) {
   const single = isSingleNode(node), isScreen = !!(node.screen !== undefined && node.kids.length);
   const visKids = !isScreen && node.kids.some(keepNode);
   const visSubs = node.subs.some((s) => s.keys.some((k) => R[k] && keepRec(R[k])));
-  const foldable = isScreen || visKids || visSubs || (ownKept.length > 0 && !single);
-  const open = foldable && (state.open.has(node.id) || searching);
+  const foldable = !node.flat && (isScreen || visKids || visSubs || (ownKept.length > 0 && !single));
+  const open = node.flat ? true : (foldable && (state.open.has(node.id) || searching));
   return { own, ownKept, single, isScreen, visKids, visSubs, foldable, open };
 }
 function screenSel(node) {
@@ -1471,6 +1631,354 @@ function linesOf(group) {
   return lines;
 }
 
+const TABS_RAIL_PREF = "camset-viewer-tabs-pinned";
+const GROUPS_RAIL_PREF = "camset-viewer-groups-pinned";
+const TABS_RAIL_BREAKPOINT = 1440;
+const GROUPS_RAIL_BREAKPOINT = 1100;
+let pvTabsPinned = (() => {
+  const v = store.get(TABS_RAIL_PREF);
+  return v === "1" ? true : v === "0" ? false : null;
+})();
+let pvGroupsPinned = (() => {
+  const v = store.get(GROUPS_RAIL_PREF);
+  return v === "1" ? true : v === "0" ? false : null;
+})();
+let pvKbdExpandTabs = false;
+let pvKbdExpandGroups = false;
+let pvHoverExpandTabs = false;
+let pvHoverExpandGroups = false;
+let pvTabsHoverIn = 0, pvTabsHoverOut = 0;
+let pvGroupsHoverIn = 0, pvGroupsHoverOut = 0;
+let pvLastInputKbd = false;
+
+function pvTabsBaseCompact() {
+  const vw = typeof window !== "undefined" ? window.innerWidth : 1480;
+  if (vw < 760) return false;
+  return pvTabsPinned !== null ? !pvTabsPinned : vw < TABS_RAIL_BREAKPOINT;
+}
+
+function pvGroupsBaseCompact() {
+  const vw = typeof window !== "undefined" ? window.innerWidth : 1480;
+  if (vw < 760) return false;
+  return pvGroupsPinned !== null ? !pvGroupsPinned : vw < GROUPS_RAIL_BREAKPOINT;
+}
+
+function pvRailGlyph(tabName) {
+  const low = String(tabName || "").toLowerCase();
+  if (low === "main") return "M";
+  if (low.startsWith("my menu")) return "★";
+  if (low.includes("shoot") || low.includes("camera")) return "SH";
+  if (low.includes("exposure") || low.includes("color")) return "±";
+  if (low.includes("focus") || low.includes("af")) return "AF";
+  if (low.includes("play")) return "PB";
+  if (low.includes("net")) return "NW";
+  if (low.includes("setup")) return "ST";
+  if (low.includes("memor")) return "MR";
+  if (low.includes("not in")) return "…";
+  if (low.includes("unmap")) return "UN";
+  return (String(tabName || "•").replace(/[^A-Za-z0-9]+/g, "").slice(0, 2).toUpperCase()) || "•";
+}
+
+function pvRailClearKbd() {
+  clearTimeout(pvTabsHoverIn); clearTimeout(pvTabsHoverOut);
+  clearTimeout(pvGroupsHoverIn); clearTimeout(pvGroupsHoverOut);
+  if (pvKbdExpandTabs || pvKbdExpandGroups || pvHoverExpandTabs || pvHoverExpandGroups) {
+    pvKbdExpandTabs = false;
+    pvKbdExpandGroups = false;
+    pvHoverExpandTabs = false;
+    pvHoverExpandGroups = false;
+    pvRailApply();
+  }
+}
+
+function pvRailApply() {
+  const inMenu = $("lay").hidden;
+  const tabsBase = pvTabsBaseCompact() && inMenu;
+  const groupsBase = pvGroupsBaseCompact() && inMenu;
+  const tabsTemp = pvKbdExpandTabs || pvHoverExpandTabs;
+  // Cascading parent -> child: opening Tabs temporarily also opens Groups so users can drill straight into a subgroup.
+  const groupsTemp = pvKbdExpandGroups || pvHoverExpandGroups || (tabsBase && tabsTemp);
+  const tabsCompact = tabsBase && !tabsTemp;
+  const groupsCompact = groupsBase && !groupsTemp;
+  document.body.classList.toggle("tabs-compact", tabsCompact);
+  document.body.classList.toggle("groups-compact", groupsCompact);
+  const tBtn = $("rail-pin");
+  if (tBtn) {
+    const tTip = tabsBase
+      ? "Pin Tabs column open (Cmd/Ctrl+\\)"
+      : "Collapse Tabs to Sony-style icon rail (Cmd/Ctrl+\\)";
+    tBtn.dataset.state = tabsBase ? (tabsTemp ? "temp" : "closed") : "open";
+    tBtn.title = tTip;
+    tBtn.setAttribute("aria-label", tTip);
+  }
+  const gBtn = $("grp-rail-pin");
+  if (gBtn) {
+    const gTip = groupsBase
+      ? "Pin Groups column open (Cmd/Ctrl+Shift+\\)"
+      : "Collapse Groups to Sony-style numbered rail (Cmd/Ctrl+Shift+\\)";
+    gBtn.dataset.state = groupsBase ? (groupsTemp ? "temp" : "closed") : "open";
+    gBtn.title = gTip;
+    gBtn.setAttribute("aria-label", gTip);
+  }
+}
+
+function pvToggleTabsRail() {
+  pvTabsPinned = pvTabsBaseCompact();
+  store.set(TABS_RAIL_PREF, pvTabsPinned ? "1" : "0");
+  clearTimeout(pvTabsHoverIn); clearTimeout(pvTabsHoverOut);
+  pvKbdExpandTabs = false;
+  pvHoverExpandTabs = false;
+  // Expanding Tabs also opens a collapsed Groups column; collapsing Tabs leaves Groups untouched.
+  if (pvTabsPinned && pvGroupsBaseCompact()) {
+    pvGroupsPinned = true;
+    store.set(GROUPS_RAIL_PREF, "1");
+    clearTimeout(pvGroupsHoverIn); clearTimeout(pvGroupsHoverOut);
+    pvKbdExpandGroups = false;
+    pvHoverExpandGroups = false;
+  }
+  pvRailApply();
+  if (typeof fit === "function") fit();
+}
+
+function pvToggleGroupsRail() {
+  pvGroupsPinned = pvGroupsBaseCompact();
+  store.set(GROUPS_RAIL_PREF, pvGroupsPinned ? "1" : "0");
+  clearTimeout(pvGroupsHoverIn); clearTimeout(pvGroupsHoverOut);
+  pvKbdExpandGroups = false;
+  pvHoverExpandGroups = false;
+  pvRailApply();
+  if (typeof fit === "function") fit();
+}
+
+function initPvRail() {
+  const menuEl = $("menu"), grpEl = $("groups"), pinBtn = $("rail-pin"), grpPinBtn = $("grp-rail-pin"), stripPin = $("strip-rail-pin");
+  if (!menuEl || !grpEl || menuEl.dataset.railInit) return;
+  menuEl.dataset.railInit = "1";
+  document.addEventListener("pointerdown", () => { pvLastInputKbd = false; }, true);
+  document.addEventListener("keydown", () => { pvLastInputKbd = true; }, true);
+  if (pinBtn) pinBtn.addEventListener("click", (e) => { e.stopPropagation(); pvToggleTabsRail(); });
+  if (grpPinBtn) grpPinBtn.addEventListener("click", (e) => { e.stopPropagation(); pvToggleGroupsRail(); });
+  if (stripPin) stripPin.addEventListener("click", (e) => { e.stopPropagation(); pvToggleTabsRail(); });
+  menuEl.addEventListener("mouseenter", () => {
+    clearTimeout(pvTabsHoverOut);
+    clearTimeout(pvGroupsHoverOut);
+    if (!pvTabsBaseCompact() || pvHoverExpandTabs) return;
+    clearTimeout(pvTabsHoverIn);
+    pvTabsHoverIn = setTimeout(() => {
+      pvHoverExpandTabs = true;
+      pvHoverExpandGroups = false;
+      clearTimeout(pvGroupsHoverIn); clearTimeout(pvGroupsHoverOut);
+      pvRailApply();
+    }, 200);
+  });
+  menuEl.addEventListener("mouseleave", (ev) => {
+    clearTimeout(pvTabsHoverIn);
+    const to = ev && ev.relatedTarget;
+    if (to && grpEl.contains(to)) return;
+    if (!pvHoverExpandTabs) return;
+    clearTimeout(pvTabsHoverOut);
+    pvTabsHoverOut = setTimeout(() => { pvHoverExpandTabs = false; pvRailApply(); }, 250);
+  });
+  grpEl.addEventListener("mouseenter", () => {
+    clearTimeout(pvGroupsHoverOut);
+    clearTimeout(pvTabsHoverOut);
+    if (!pvGroupsBaseCompact()) return;
+    // Seamless handoff: moving from hover-expanded Tabs directly into Groups keeps both stable with zero jump.
+    if (pvHoverExpandTabs) {
+      pvHoverExpandGroups = true;
+      pvRailApply();
+      return;
+    }
+    if (pvHoverExpandGroups) return;
+    clearTimeout(pvGroupsHoverIn);
+    pvGroupsHoverIn = setTimeout(() => {
+      pvHoverExpandGroups = true;
+      pvHoverExpandTabs = false;
+      clearTimeout(pvTabsHoverIn); clearTimeout(pvTabsHoverOut);
+      pvRailApply();
+    }, 200);
+  });
+  grpEl.addEventListener("mouseleave", (ev) => {
+    clearTimeout(pvGroupsHoverIn);
+    const to = ev && ev.relatedTarget;
+    if (to && menuEl.contains(to)) return;
+    if (pvHoverExpandTabs) {
+      clearTimeout(pvTabsHoverOut);
+      pvTabsHoverOut = setTimeout(() => { pvHoverExpandTabs = false; pvRailApply(); }, 250);
+    }
+    if (!pvHoverExpandGroups) return;
+    clearTimeout(pvGroupsHoverOut);
+    pvGroupsHoverOut = setTimeout(() => { pvHoverExpandGroups = false; pvRailApply(); }, 250);
+  });
+  menuEl.addEventListener("focusin", () => {
+    setPvPaneFocus("menu");
+    if (pvLastInputKbd && pvTabsBaseCompact()) {
+      pvKbdExpandTabs = true;
+      pvKbdExpandGroups = false;
+      pvRailApply();
+    }
+  });
+  menuEl.addEventListener("focusout", (ev) => {
+    const to = ev && ev.relatedTarget;
+    // Ignore relatedTarget === null (fires when draw() replaces buttons in place); only collapse on real focus exit.
+    if (to && !menuEl.contains(to) && !grpEl.contains(to) && pvKbdExpandTabs) {
+      pvKbdExpandTabs = false;
+      pvRailApply();
+    }
+  });
+  grpEl.addEventListener("focusin", () => {
+    setPvPaneFocus("groups");
+    if (pvLastInputKbd && pvGroupsBaseCompact()) {
+      pvKbdExpandGroups = true;
+      if (!pvTabsBaseCompact()) pvKbdExpandTabs = false;
+      pvRailApply();
+    }
+  });
+  grpEl.addEventListener("focusout", (ev) => {
+    const to = ev && ev.relatedTarget;
+    if (to && !grpEl.contains(to) && !menuEl.contains(to) && (pvKbdExpandGroups || pvKbdExpandTabs)) {
+      pvKbdExpandGroups = false;
+      pvKbdExpandTabs = false;
+      pvRailApply();
+    }
+  });
+  for (const id of ["menu", "groups", "items", "detail"]) {
+    const colEl = $(id);
+    if (!colEl) continue;
+    colEl.addEventListener("pointerdown", () => {
+      setPvPaneFocus(id);
+      if (id === "items" || id === "detail") {
+        pvRailClearKbd();
+      }
+    }, true);
+    if (id === "items" || id === "detail") {
+      colEl.addEventListener("focusin", () => {
+        setPvPaneFocus(id);
+        pvRailClearKbd();
+      });
+    }
+  }
+  const focusDetailPane = () => {
+    setPvPaneFocus("detail");
+    const dbody = $("dbody");
+    const target = (dbody && (dbody.querySelector(".opts li.on, .opts li.has, button:not(:disabled), a[href], [tabindex='0']"))) || $("detail");
+    if (target) target.focus({ preventScroll: false });
+  };
+  $("detail").addEventListener("keydown", (e) => {
+    if ($("cols").hidden || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.target && e.target.closest && e.target.closest("input, select, textarea")) return;
+    if (e.key === "ArrowLeft" || e.key === "Escape") {
+      e.preventDefault();
+      setPvPaneFocus("items");
+      if (state.item) refocusItem(state.item);
+      return;
+    }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const opts = [...$("dbody").querySelectorAll(".opts li.has")];
+      if (!opts.length) return;
+      const inOpts = e.target && e.target.closest && e.target.closest(".opts");
+      if (!inOpts && e.target !== $("detail")) return;
+      e.preventDefault();
+      const curIdx = opts.findIndex((li) => li.classList.contains("on") || li === e.target);
+      const nextIdx = Math.max(0, Math.min(opts.length - 1, (curIdx >= 0 ? curIdx : 0) + (e.key === "ArrowDown" ? 1 : -1)));
+      const nextOpt = opts[nextIdx];
+      if (nextOpt) { nextOpt.click(); nextOpt.focus({ preventScroll: false }); }
+    }
+  });
+  const stepNavList = (container, dir) => {
+    const btns = [...container.querySelectorAll("button.sel")];
+    if (!btns.length) return;
+    const i = btns.findIndex((b) => b.getAttribute("aria-current") === "true");
+    const next = btns[Math.max(0, Math.min(btns.length - 1, (i >= 0 ? i : 0) + dir))];
+    if (!next) return;
+    next.click();
+    // draw() replaces container's children, so re-focus the fresh active button rather than the detached node.
+    const fresh = container.querySelector('button.sel[aria-current="true"]') || container.querySelector("button.sel");
+    if (fresh) fresh.focus({ preventScroll: false });
+  };
+  menuEl.addEventListener("keydown", (e) => {
+    const inMenus = !!(e.target && e.target.closest && e.target.closest("#menus"));
+    if (inMenus) {
+      const mBtns = [...$("menus").querySelectorAll("button")];
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        e.preventDefault();
+        setPvPaneFocus("menu");
+        if (mBtns.length) {
+          let mi = mBtns.indexOf(e.target);
+          if (mi < 0) mi = mBtns.findIndex((b) => b.getAttribute("aria-pressed") === "true");
+          const nextM = mBtns[Math.max(0, Math.min(mBtns.length - 1, (mi >= 0 ? mi : 0) + (e.key === "ArrowRight" ? 1 : -1)))];
+          if (nextM) {
+            nextM.click();
+            const activeM = $("menus").querySelector('button[aria-pressed="true"]') || nextM;
+            if (activeM) activeM.focus();
+          }
+        }
+        return;
+      }
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setPvPaneFocus("menu");
+        const curT = $("tabs").querySelector('button.sel[aria-current="true"]') || $("tabs").querySelector("button.sel");
+        if (curT) curT.focus();
+        return;
+      }
+      if (e.key === "ArrowUp") { e.preventDefault(); return; }
+      if (e.key === "Escape") { e.preventDefault(); pvRailClearKbd(); setPvPaneFocus("items"); if (state.item) refocusItem(state.item); return; }
+    }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      setPvPaneFocus("menu");
+      if (e.key === "ArrowUp" && !$("menus").hidden) {
+        const btns = [...$("tabs").querySelectorAll("button.sel")];
+        const i = btns.findIndex((b) => b.getAttribute("aria-current") === "true");
+        if (i <= 0) {
+          const activeM = $("menus").querySelector('button[aria-pressed="true"]') || $("menus").querySelector("button");
+          if (activeM) { activeM.focus(); return; }
+        }
+      }
+      stepNavList($("tabs"), e.key === "ArrowDown" ? 1 : -1);
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      pvKbdExpandTabs = false;
+      pvKbdExpandGroups = pvGroupsBaseCompact();
+      pvRailApply();
+      setPvPaneFocus("groups");
+      const curG = $("glist").querySelector('button.sel[aria-current="true"]') || $("glist").querySelector("button.sel");
+      if (curG) curG.focus();
+    } else if (e.key === "Escape") { e.preventDefault(); pvRailClearKbd(); setPvPaneFocus("items"); if (state.item) refocusItem(state.item); }
+  });
+  grpEl.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setPvPaneFocus("groups"); stepNavList($("glist"), e.key === "ArrowDown" ? 1 : -1); }
+    else if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      pvKbdExpandGroups = false;
+      pvKbdExpandTabs = pvTabsBaseCompact();
+      pvRailApply();
+      setPvPaneFocus("menu");
+      const curT = $("tabs").querySelector('button.sel[aria-current="true"]') || $("tabs").querySelector("button.sel");
+      if (curT) curT.focus();
+    } else if (e.key === "ArrowRight" || e.key === "Enter") {
+      e.preventDefault();
+      pvRailClearKbd();
+      setPvPaneFocus("items");
+      if (state.item) refocusItem(state.item);
+    } else if (e.key === "Escape") { e.preventDefault(); pvRailClearKbd(); setPvPaneFocus("items"); if (state.item) refocusItem(state.item); }
+  });
+  pvFocusDetail = focusDetailPane;
+  setPvPaneFocus("items");
+  pvRailApply();
+}
+let pvPaneFocus = "items";
+let pvFocusDetail = () => {};
+function setPvPaneFocus(which) {
+  if (!["menu", "groups", "items", "detail"].includes(which)) return;
+  pvPaneFocus = which;
+  for (const id of ["menu", "groups", "items", "detail"]) {
+    const colEl = $(id);
+    if (colEl) colEl.classList.toggle("pane-focused", id === which);
+  }
+}
+
 function draw() {
   drawMenuPicker();
   updateHiddenBtn();
@@ -1480,9 +1988,26 @@ function draw() {
     || visTabs[0] || DATA.menu[0];
   state.tab = tab.tab;
   const tabCounts = new Map(visTabs.map((t) => [t.tab, tabCount(t)]));
-  const tabButton = (t) => el("button", { class: "sel", "aria-current": String(t.tab === state.tab), title: t.tab === "Unmapped records" ? TAB_RECORDS : TAB_COUNT,
-    onclick: () => { state.tab = t.tab; state.group = state.item = null; show("groups"); draw(); } },
-    el("span", { class: "bar", style: `background:${color(t.tab)}` }), el("span", {}, t.tab), el("span", { class: "n" }, `(${tabCounts.get(t.tab)})`));
+  const tabButton = (t) => el("button", { class: "sel", "aria-current": String(t.tab === state.tab), "data-glyph": pvRailGlyph(t.tab), title: `${t.tab} (${tabCounts.get(t.tab)}) — ${t.tab === "Unmapped records" ? TAB_RECORDS : TAB_COUNT}`,
+    onclick: () => {
+      state.tab = t.tab;
+      state.group = state.item = null;
+      if (pvLastInputKbd && pvTabsBaseCompact()) pvKbdExpandTabs = true;
+      if (pvGroupsBaseCompact()) {
+        if (pvLastInputKbd) pvKbdExpandGroups = true;
+        else pvHoverExpandGroups = true;
+      }
+      pvRailApply();
+      show("groups");
+      draw();
+      if (pvLastInputKbd) {
+        const fresh = $("tabs").querySelector('button.sel[aria-current="true"]');
+        if (fresh) fresh.focus({ preventScroll: true });
+      }
+    } },
+    el("span", { class: "bar", style: `background:${color(t.tab)}` }),
+    el("span", { class: "tlab" }, t.tab),
+    el("span", { class: "n" }, `(${tabCounts.get(t.tab)})`));
   $("tabs").replaceChildren(...visTabs.map((t) => el("li", {}, tabButton(t))));
   tabstripParts().tabs.replaceChildren(...visTabs.map(tabButton));
 
@@ -1495,10 +2020,21 @@ function draw() {
   const off = groups.findIndex((g) => g.num === null);
   $("glist").replaceChildren(...groups.flatMap((g, i) => [
     i === off ? el("li", { class: "sep" }, OFF_ROWS) : null,
-    el("li", {}, el("button", { class: "sel", "aria-current": String(g.id === state.group),
-      onclick: () => { state.group = g.id; state.item = null; show("items"); draw(); } },
-      el("span", { class: "num" }, g.num ?? ""), el("span", {}, g.name),
+    el("li", {}, el("button", { class: "sel", "aria-current": String(g.id === state.group), title: `${g.num ? `${g.num}. ` : ""}${g.name} (${g.n})`,
+      onclick: () => {
+        state.group = g.id;
+        state.item = null;
+        if (pvLastInputKbd && pvGroupsBaseCompact()) { pvKbdExpandGroups = true; pvRailApply(); }
+        show("items");
+        draw();
+        if (pvLastInputKbd) {
+          const fresh = $("glist").querySelector('button.sel[aria-current="true"]');
+          if (fresh) fresh.focus({ preventScroll: true });
+        }
+      } },
+      el("span", { class: "num" }, g.num ?? (i + 1)), el("span", { class: "glab" }, g.name),
       el("span", { class: "n" }, `(${g.n})`)))]).filter(Boolean));
+  initPvRail();
 
   const lines = group ? (group.spec ? specialLines(group.spec) : linesOf(group)) : [];
   currentLines = lines;
@@ -1662,36 +2198,119 @@ function detail(it, tab, group) {
     ancestors.unshift(anc);
     pid = anc.parentId;
   }
-  const ancestorLabels = ancestors.length
-    ? ancestors.map((a) => (a.sub ? a.sub.name : a.node && drawnLabel(a.node))).filter(Boolean)
-    : (it.under ? [drawnLabel(it.under)] : []);
-  const out = [el("div", { class: "crumb", style: `color:${color(tab)}` }, [tab, group && group.name, ...ancestorLabels].filter(Boolean).join(" > "))];
+  const crumbKids = [];
+  if (DATA.menus && DATA.menus.length > 1 && state.menu && state.menu !== "all") {
+    crumbKids.push(el("span", { class: "mode-pill", title: "Active camera shooting mode" }, state.menu));
+  }
+  const crumbParts = [];
+  if (tab) crumbParts.push({ text: tab, jump: null });
+  if (group && group.name) crumbParts.push({ text: group.name, jump: null });
+  if (ancestors.length) {
+    for (const a of ancestors) {
+      const txt = a.sub ? a.sub.name : (a.node && drawnLabel(a.node));
+      if (txt) crumbParts.push({ text: txt, jump: a.id || null });
+    }
+  } else if (it.under) {
+    crumbParts.push({ text: drawnLabel(it.under), jump: it.under.id || null });
+  }
+  crumbParts.forEach((p, idx) => {
+    if (idx > 0) crumbKids.push(el("span", { class: "sep" }, " > "));
+    if (p.jump) {
+      crumbKids.push(el("button", { class: "crumb-btn", type: "button", title: `Jump to ${p.text}`,
+        onclick: () => { state.item = p.jump; draw(); } }, p.text));
+    } else {
+      crumbKids.push(el("span", {}, p.text));
+    }
+  });
+  const out = [el("div", { class: "crumb", style: `color:${color(tab)}` }, crumbKids)];
   if (it.sub || (it.node && !it.rec)) {
     const node = it.node;
     out.push(el("div", { class: "title" }, it.sub ? `${drawnLabel(node)}: ${it.sub.name}` : drawnLabel(node)));
     if (!it.sub && node.st && !["walked", "submenu"].includes(node.st)) out.push(el("div", { class: "why" }, own(STATES, node.st) || node.st, node.why ? `: ${node.why}` : ""));
-    if (!it.sub && node.help) out.push(helpBlock(node.help, node.hg, node.hs));
-    if (!it.sub && node.opts.length) out.push(walkBlock(node));
     // a screen's also-kept fold carries its rows itself: the section node's own "recs" is empty
     const rs = it.sub || it.fold ? it.rs : node.recs.map((k) => R[k]).filter((r) => r && keepRec(r));
-    // a row that is one setting: that setting's own detail at once, which is where the screen that confirms its value
-    // is (docs/decisions/0028); a row of several: the list that picks one of them
     if (!it.sub && rs.length === 1) {
-      out.push(record(rs[0], false));
+      out.push(record(rs[0], false, !it.sub ? node : null, ancestors));
       if (DATA.public && rs[0].proved) out.push(el("p", { class: "note" }, NO_PICTURES));
     } else if (rs.length) {
-      out.push(el("div", { class: "meta" }, `${rs.length} setting${rs.length === 1 ? "" : "s"} here; choose one:`));
-      out.push(el("ul", { class: "reclist" }, rowsOf(rs).map((row) => el("li", {}, el("button", {
-        onclick: () => { if (it.toggle) state.open.add(it.toggle); state.item = row[0].k; draw(); } },
-        el("span", { class: "dot " + (row.every((r) => r.proved) ? "yes" : row.some((r) => r.proved) ? "part" : "") }), row[0].n,
-        el("span", { class: "key" }, row.map((r) => r.k).join(" · ")))))));
-    } else if (!node.kids.length && !node.subs.length) out.push(el("p", { class: "empty" }, "No setting in the file belongs to this row."));
+      if (!it.sub && node.help) out.push(helpBlock(node.help, node.hg, node.hs));
+      out.push(el("div", { class: "sec-head" }, `${rs.length} setting${rs.length === 1 ? "" : "s"} here — choose one`));
+      out.push(el("ul", { class: "reclist" }, rowsOf(rs).map((row) => {
+        const valTxt = fmtWithRaw(row[0], shownVal(row[0]));
+        return el("li", {}, el("button", {
+          onclick: () => { if (it.toggle) state.open.add(it.toggle); state.item = row[0].k; draw(); } },
+          el("span", { class: "dot " + (row.every((r) => r.proved) ? "yes" : row.some((r) => r.proved) ? "part" : "") }),
+          el("span", {}, row[0].n),
+          el("span", { class: "rval" }, valTxt),
+          el("span", { class: "key" }, row.map((r) => r.k).join(" · "))));
+      })));
+    } else if (!it.sub && (node.kids.length || node.subs.length)) {
+      if (node.help) out.push(helpBlock(node.help, node.hg, node.hs));
+      const makeChildLi = (kid) => {
+        const krs = recsOf(kid).filter(keepRec);
+        if (!krs.length && !kid.kids.length && !kid.subs.length && !kid.cam) return null;
+        const kProved = krs.filter((r) => r.proved).length;
+        const kNa = krs.filter((r) => !r.proved && r.why).length;
+        const dotCls = krs.length ? (kProved === krs.length ? "yes" : kNa && !kProved ? "na" : kProved ? "part" : "") : "";
+        const valTxt = krs.length === 1 ? fmtWithRaw(krs[0], shownVal(krs[0]))
+          : krs.length > 1 ? `${krs.length} settings`
+          : kid.kids.length ? `${kid.kids.length} items ›` : "";
+        const targetId = krs.length === 1 && !kid.kids.length && !kid.subs.length ? kid.id : kid.id;
+        return el("li", {}, el("button", { type: "button",
+          onclick: () => { if (it.toggle) state.open.add(it.toggle); state.item = targetId; draw(); } },
+          el("span", { class: "dot " + dotCls }),
+          el("span", {}, drawnLabel(kid)),
+          valTxt ? el("span", { class: "rval" }, valTxt) : null));
+      };
+      if (node.kids.some((k) => k.flat)) {
+        let anyShown = false;
+        for (const kid of node.kids) {
+          if (kid.flat && kid.kids.length) {
+            const subItems = kid.kids.map(makeChildLi).filter(Boolean);
+            if (!subItems.length) continue;
+            anyShown = true;
+            out.push(el("div", { class: "sec-head" }, drawnLabel(kid)));
+            out.push(el("ul", { class: "reclist" }, subItems));
+          } else {
+            const li = makeChildLi(kid);
+            if (li) { anyShown = true; out.push(el("ul", { class: "reclist" }, [li])); }
+          }
+        }
+        if (!anyShown) out.push(el("p", { class: "empty" }, "No setting in the file belongs to this menu."));
+      } else {
+      const childItems = [];
+      for (const kid of node.kids) {
+        const li = makeChildLi(kid);
+        if (li) childItems.push(li);
+      }
+      for (const sub of node.subs) {
+        const srs = sub.keys.map((k) => R[k]).filter((r) => r && keepRec(r));
+        if (!srs.length) continue;
+        const sProved = srs.filter((r) => r.proved).length;
+        const dotCls = sProved === srs.length ? "yes" : sProved ? "part" : "";
+        const subId = `${node.id}|${sub.name}`;
+        childItems.push(el("li", {}, el("button", { type: "button",
+          onclick: () => { if (it.toggle) state.open.add(it.toggle); state.item = subId; draw(); } },
+          el("span", { class: "dot " + dotCls }),
+          el("span", {}, sub.name),
+          el("span", { class: "rval" }, `${srs.length} setting${srs.length === 1 ? "" : "s"} ›`))));
+      }
+      if (childItems.length) {
+        out.push(el("div", { class: "sec-head" }, `Inside this menu (${childItems.length} item${childItems.length === 1 ? "" : "s"})`));
+        out.push(el("ul", { class: "reclist" }, childItems));
+      } else {
+        out.push(el("p", { class: "empty" }, "No setting in the file belongs to this menu."));
+      }
+      }
+    } else if (!node.kids.length && !node.subs.length) {
+      if (!it.sub && node.help) out.push(helpBlock(node.help, node.hg, node.hs));
+      if (!it.sub && node.opts.length) out.push(walkBlock(node));
+      out.push(el("p", { class: "empty" }, "No setting in the file belongs to this row."));
+    }
   } else {
     const rs = it.same || [it.rec];
     out.push(el("div", { class: "title" }, it.rec.n));
-    if (it.node && it.node.help && !rs.some((r) => r.hs === "camera")) out.push(helpBlock(it.node.help, it.node.hg, it.node.hs));
-    if (it.node && it.node.opts.length) out.push(walkBlock(it.node));
-    for (const r of rs) out.push(record(r, rs.length > 1));
+    for (const r of rs) out.push(record(r, rs.length > 1, it.node || null, ancestors));
     if (DATA.public && rs.some((r) => r.proved)) out.push(el("p", { class: "note" }, NO_PICTURES));
   }
   const memTab = DATA.menu.find((t) => t.kind === "memories");
@@ -1713,7 +2332,12 @@ const NO_PICTURES = "The camera's screens that proved these values exist only fo
 function walkBlock(node) {
   const g = el("div", { class: "gallery" });
   const seq = node.walk.map(([src, lab]) => ({ src, cap: `pass 1 walk · ${src.split("/").pop()} · ${lab}` }));
-  return el("div", {}, el("div", { class: "meta" }, `The camera lists: ${node.opts.join(" · ")}`),
+  const listEl = node.opts.length > 8
+    ? el("details", { class: "walk-list" },
+        el("summary", {}, `The camera lists ${node.opts.length} options…`),
+        el("div", { class: "meta" }, node.opts.join(" · ")))
+    : el("div", { class: "meta" }, `The camera lists: ${node.opts.join(" · ")}`);
+  return el("div", {}, listEl,
     node.walk.length ? el("div", { class: "tools" }, el("button", { onclick: () => {
       if (g.childElementCount) { g.replaceChildren(); return; }
       g.replaceChildren(el("div", { class: "ev" }, el("div", { class: "what" }, el("b", {}, "The walk"), " · each option with the cursor on it (pass 1)"),
@@ -1721,24 +2345,22 @@ function walkBlock(node) {
     } }, `The walk's pictures (${node.walk.length})`)) : null, g);
 }
 
-// one record: the editor's option list with the file's value lit, the proof state, and the frames by value
-function record(r, several) {
+// Session preference for Compare options strip: "option lit" (consistent menu screen per option) or "after OK".
+let compareStep = "option lit";
+
+// one record: compact status header + 3-tab inspector (Proof | Guide | Technical) with side-by-side options + Action -> Result storyboard
+function record(r, several, node = null, ancestors = []) {
   const g = el("div", { class: "gallery" });
+  const stageHead = el("div", { class: "stage-head" });
   const oh = new Map((r.oh || []).map(([v, t, gs, who]) => [v, [t, gs, who]]));          // each option's text, its guides, whose
+  const optEls = new Map();
   let open;
-  // an option chosen: its pictures below the list, its help under it (a click in the help stays in it)
-  const choose = (value, li) => {
-    for (const x of box.querySelectorAll(".opts li.on")) x.classList.remove("on");
-    for (const x of box.querySelectorAll(".opts .ohelp")) x.remove();
-    if (open === value) { g.replaceChildren(); open = undefined; return; }
-    open = value; g.replaceChildren(...(value === "all" || counts[value] ? gallery(r, value === "all" ? undefined : value) : []));
-    if (!li) return;
-    li.classList.add("on");
-    const h = oh.get(value), hb = h && helpBlock(h[0], h[1], h[2], "ohelp");
-    if (hb) { for (const ev of ["click", "keydown"]) hb.addEventListener(ev, (e) => e.stopPropagation()); li.append(hb); }
-  };
+  let lastVal;
   const counts = {};
   for (const e of r.ev) counts[e.v] = (counts[e.v] || 0) + e.frames.length;
+  const optValCount = new Set(r.ev.filter((e) => known(e.v) && e.frames.length).map((e) => e.v)).size;
+  const hasOptionLit = r.ev.some((e) => e.how === "proof" && (e.frames || []).some(([, st]) => st === "option lit"));
+  const hasAfterOk = r.ev.some((e) => e.how === "proof" && (e.frames || []).some(([, st]) => st === "after OK"));
   const proved = new Set(r.pv || []);
   const labelled = new Set(r.vals.map((x) => x[0]));
   // number records carry no labels: their list is the values the proofs wrote and the file's
@@ -1752,49 +2374,236 @@ function record(r, several) {
   const spot = spotOf(r.k), back = mmBack(r);
   const bytes = spot ? el("button", { class: "linkish", title: "The record's bytes in the file layout view, this setting's lit",
     onclick: () => showInLayout(r.k) }, `0x${hexOff(spot.rec.off + 8 + spot.part[0])} in the file layout →`) : null;
-  const box = el("div", { class: "rec" },
-    several ? el("h3", {}, r.n, el("span", { class: "key" }, r.k)) : null,
-    r.hs === "camera" ? helpBlock(r.help, r.hg, r.hs) : null,
-    aiGuideBlock(r),
-    el("div", { class: "meta" },
-      r.proved ? el("span", { class: "ok" }, `Proved on the camera${r.vals.length ? ` (${np}/${r.vals.length})` : r.sampled ? " (sampled)" : ""}`)
-        : r.draft ? el("span", { class: "warn" }, "Draft (extracted from firmware, not proved on a camera)")
-        : r.why ? el("span", { class: "na", title: r.why.why }, `${own(WHY, r.why.kind) || r.why.kind}: ${r.why.why}`) : el("span", { class: "warn" }, "Not proved"),
-      el("span", {}, `In ${setName(CMP.show)}: ${fmtWithRaw(r, cur)}`,
-        osCur ? el("span", { class: "syschip", title: `Value belongs to ${osCur}, not ${sys}` }, osCur) : null),
-      comparing() ? el("span", { class: differs(r) ? "dif" : "" }, `in ${cmpName()}: ${fmtWithRaw(r, cv)}`,
-        osCv ? el("span", { class: "syschip", title: `Value belongs to ${osCv}, not ${sys}` }, osCv) : null) : null,
-      bytes,
-      r.menu.length ? el("span", {}, r.menu[0]) : null),
-    r.x ? el("div", { class: "note" }, "Internal record (hidden by default): a derived working copy, flag, or alternate numbering not shown as a normal camera menu item.") : null,
-    r.k.startsWith("set:") ? el("div", { class: "note" }, "Memory-set record (hidden by default): stored inside saved memory sets rather than live settings.") : null,
-    r.raw !== undefined ? el("div", { class: "note" }, "Unmapped record (hidden by default): bytes present in the settings file that no definition setting covers yet.") : null,
-    r.us ? el("div", { class: "meta" }, el("span", { class: "na", title: r.us.why },
-      `${own(WHY, r.us.kind) || r.us.kind} in ${setList(r.us.sets)}: ${r.us.why}`)) : null,
-    all.length ? el("ul", { class: "opts" }, all.map(([v, lab]) => {
-      const n = counts[v] || 0, h = oh.get(v), can = n || h;
+
+  // Clickable parent-menu path preview (ancestor walk frames + this row's Pass 1 walk frames)
+  const navTrail = (() => {
+    const items = [];
+    for (const a of (ancestors || [])) {
+      const an = a && a.node;
+      if (an && an.walk && an.walk.length) {
+        items.push({ label: drawnLabel(an), frames: an.walk.map(([src, lab]) => ({ src, cap: `${drawnLabel(an)} (menu walk) · ${lab}` })) });
+      }
+    }
+    if (node && node.walk && node.walk.length) {
+      items.push({ label: `${drawnLabel(node)} (all options)`, frames: node.walk.map(([src, lab]) => ({ src, cap: `${drawnLabel(node)} (pass 1 walk) · ${lab}` })) });
+    }
+    return items;
+  })();
+
+  const syncCompareBtns = () => {
+    const seg = box.querySelector(".step-seg");
+    if (seg) seg.hidden = open !== "strip";
+    for (const b of box.querySelectorAll(".step-seg button")) {
+      b.classList.toggle("on", b.getAttribute("data-step") === (compareStep === "option lit" ? "option-lit" : "after-ok"));
+    }
+  };
+  const setCompareStep = (step) => {
+    compareStep = step;
+    syncCompareBtns();
+    if (open === "strip") choose("strip", null, false);
+  };
+  const flashStage = () => {
+    stageEl.classList.remove("flash");
+    void stageEl.offsetWidth;
+    stageEl.classList.add("flash");
+    if (typeof stageEl.getBoundingClientRect === "function" && typeof stageEl.scrollIntoView === "function") {
+      const rect = stageEl.getBoundingClientRect();
+      const vh = window.innerHeight || document.documentElement.clientHeight || 800;
+      if (rect.top < 0 || rect.top > vh - 140) stageEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  };
+
+  const choose = (value, li, fromUser = Boolean(li)) => {
+    for (const x of box.querySelectorAll(".opts li.on")) x.classList.remove("on");
+    for (const x of box.querySelectorAll(".tools button[data-mode].on")) x.classList.remove("on");
+    for (const x of box.querySelectorAll(".opts .ohelp")) x.remove();
+    open = value;
+    if (value === "strip") {
+      stageHead.replaceChildren(el("span", { class: "stage-title" }, `Comparing ${optValCount} options · ${compareStep === "option lit" ? "In menu (option lit)" : "After OK (confirmed)"}`));
+      g.replaceChildren(...optionStrip(r, (v) => choose(v, null, true), compareStep));
+      const sb = box.querySelector(".tools button[data-mode='strip']");
+      if (sb) sb.classList.add("on");
+      syncCompareBtns();
+      return;
+    }
+    if (value === "all") {
+      stageHead.replaceChildren(el("span", { class: "stage-title" }, `All captures (${r.pics})`));
+      const ab = box.querySelector(".tools button[data-mode='all']");
+      if (ab) ab.classList.add("on");
+      g.replaceChildren(...gallery(r, undefined, walkAudit, navTrail));
+      syncCompareBtns();
+      return;
+    }
+    lastVal = value;
+    const selBtn = box.querySelector(".tools button[data-mode='one']");
+    if (selBtn) selBtn.classList.add("on");
+    syncCompareBtns();
+    const targetLi = li || (known(value) ? optEls.get(value) : null);
+    if (targetLi) {
+      targetLi.classList.add("on");
+      if (!li && typeof targetLi.scrollIntoView === "function") targetLi.scrollIntoView({ block: "nearest" });
+      if (li) {
+        const h = oh.get(value), hb = h && helpBlock(h[0], h[1], h[2], "ohelp");
+        if (hb) { for (const ev of ["click", "keydown"]) hb.addEventListener(ev, (e) => e.stopPropagation()); targetLi.append(hb); }
+      }
+    }
+    const optText = known(value) ? label(r, value) : "Selected";
+    stageHead.replaceChildren(
+      el("span", { class: "stage-title" }, `${optText}`),
+      el("span", { class: "help-dot", title: `How to read pairs: Step 1 shows the option highlighted before OK; Step 2 shows the camera screen after OK. ${BAR_DOT}` }, "?"),
+    );
+    if (counts[value]) {
+      g.replaceChildren(...gallery(r, value, walkAudit, navTrail));
+    } else if (r.pics) {
+      g.replaceChildren(el("p", { class: "empty" }, `No proof screenshot kept for "${label(r, value)}". Pick an option marked ▣ or switch to Compare options.`));
+    } else {
+      g.replaceChildren();
+    }
+    if (fromUser) flashStage();
+  };
+
+  const statusPill = r.proved
+    ? el("span", { class: "status-pill ok" }, `✓ Proved on the camera${r.vals.length ? ` (${np}/${r.vals.length})` : r.sampled ? " (sampled)" : ""}`)
+    : r.draft ? el("span", { class: "status-pill warn" }, "Draft (extracted from firmware, not proved on a camera)")
+    : r.why ? el("span", { class: "status-pill na", title: r.why.why }, `${own(WHY, r.why.kind) || r.why.kind}: ${r.why.why}`)
+    : el("span", { class: "status-pill warn" }, "Not proved");
+
+  const curPill = el("span", { class: "cur-pill", title: `Current value in ${setName(CMP.show)}` },
+    el("span", { class: "cdot" }, "●"),
+    `${setName(CMP.show)}: ${fmtWithRaw(r, cur)}`,
+    osCur ? el("span", { class: "syschip", title: `Value belongs to ${osCur}, not ${sys}` }, osCur) : null);
+
+  const cmpPill = comparing() ? el("span", { class: "cur-pill" + (differs(r) ? " dif" : "") },
+    `${cmpName()}: ${fmtWithRaw(r, cv)}`,
+    osCv ? el("span", { class: "syschip", title: `Value belongs to ${osCv}, not ${sys}` }, osCv) : null) : null;
+
+  const briefText = (r.help || (node && node.help) || "").trim();
+  const shortBrief = briefText ? (briefText.length > 160 ? briefText.slice(0, 157).trimEnd() + "…" : briefText) : "";
+
+  const hasPictures = Boolean(r.pics || (node && node.walk && node.walk.length));
+  const defaultTab = hasPictures ? "proof" : (DATA.public ? "guide" : (all.length ? "proof" : "guide"));
+  const tabBtns = {}, tabPanes = {};
+  const setTab = (name) => {
+    for (const [k, btn] of Object.entries(tabBtns)) btn.setAttribute("aria-selected", String(k === name));
+    for (const [k, pane] of Object.entries(tabPanes)) pane.hidden = k !== name;
+  };
+
+  // --- Tab 1: Proof (side-by-side Option list + Hero screenshot) ---
+  const optListEl = all.length ? el("div", { class: "proof-opts" },
+    el("div", { class: "sec-head" }, `Options (${all.length})`),
+    el("ul", { class: "opts" }, all.map(([v, lab]) => {
+      const n = counts[v] || 0, h = oh.get(v), can = n || h || all.length > 0;
       const os = otherSystemOf(r, v, sys), isCur = v === cur, isCmp = v === cv && cv !== cur;
       const optLabel = lab || shownNumber(r, v);
-      const li = el("li", { class: [isCur ? "cur" : "", isCmp ? "cmpv" : "", os && !isCur && !isCmp ? "other-sys" : "", can ? "has" : ""].join(" ").trim() || undefined, tabindex: can ? "0" : undefined,
-          title: [h ? helpTip(h[0], h[2]) : null, os ? `Offered only in ${os}, not ${sys}` : null].filter(Boolean).join("\n\n") || undefined },
-        el("span", { class: "v" }, String(v)), el("span", { class: "lab" }, optLabel,
+      const li = el("li", { class: [isCur ? "cur" : "", isCmp ? "cmpv" : "", os && !isCur && !isCmp ? "other-sys" : "", can ? "has" : ""].join(" ").trim() || undefined,
+          tabindex: can ? "0" : undefined,
+          title: [isCur ? `Current value in ${setName(CMP.show)}` : null, `Raw code: ${v}`, h ? helpTip(h[0], h[2]) : null, os ? `Offered only in ${os}, not ${sys}` : null].filter(Boolean).join("\n\n") || undefined },
+        el("span", { class: "curdot", "aria-hidden": "true" }, isCur ? "●" : ""),
+        el("span", { class: "lab" }, optLabel,
           os ? el("span", { class: "syschip", title: `Offered in ${os}` }, os) : null),
-        el("span", { class: "pf" + (proved.has(v) ? " yes" : "") }, proved.has(v) ? "✓ proved" : "", isCmp ? el("span", { class: "cmptag" }, ` ◆ ${cmpName()}`) : ""),
-        n ? el("span", { class: "pics" }, `▣ ${n}`) : null, h ? el("span", { class: "hq", title: "Help: click the option to read it here" }, "?") : null);
+        el("span", { class: "pf" + (proved.has(v) ? " yes" : "") }, proved.has(v) ? "✓" : "", isCmp ? el("span", { class: "cmptag" }, ` ◆`) : ""),
+        n ? el("span", { class: "pics", title: `${PICS(n)} for this option` }, `▣ ${n}`) : null,
+        h ? el("span", { class: "hq", title: "Has option help" }, "?") : null);
+      optEls.set(v, li);
       if (can) {
         li.addEventListener("click", () => choose(v, li));
         li.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); choose(v, li); } });
       }
       return li;
-    })) : null,
-    el("div", { class: "tools" }, r.pics ? [el("button", { onclick: () => choose("all", null) }, `All pictures (${r.pics})`), `the screen that confirms this value is shown, its other pictures folded; click a value marked ▣ for another's${oh.size ? " (? for its help)" : ""}`]
-      : oh.size ? "Click an option marked ? for its help." : (r.proved && !back && !DATA.public ? "Proved without menu frames (a camera-written file, a registration or a fixed cell)." : "")),
+    }))) : null;
+
+  const walkAudit = (node && node.walk && node.walk.length) ? (() => {
+    const seq = node.walk.map(([src, lab]) => ({ src, cap: `pass 1 walk · ${src.split("/").pop()} · ${lab}` }));
+    return {
+      tag: "Pass 1 walk",
+      count: node.walk.length,
+      title: `Pass 1 walk (${PICS(node.walk.length)}): each option with the cursor on it`,
+      body: el("div", { class: "thumbs" }, node.walk.map(([src, lab], i) => el("figure", {},
+        el("img", { src, loading: "lazy", alt: lab, onclick: () => big(seq, i) }),
+        el("figcaption", {}, lab)))),
+    };
+  })() : null;
+
+  const stepToggle = hasOptionLit && hasAfterOk ? [
+    el("span", { class: "step-seg", role: "group", "aria-label": "Compare options frame step", hidden: true },
+      el("button", { type: "button", "data-step": "option-lit", class: compareStep === "option lit" ? "on" : undefined,
+        title: "Compare every option inside the camera option menu (before OK)",
+        onclick: () => setCompareStep("option lit") }, "In menu"),
+      el("button", { type: "button", "data-step": "after-ok", class: compareStep === "after OK" ? "on" : undefined,
+        title: "Compare every option's post-OK confirmation screen",
+        onclick: () => setCompareStep("after OK") }, "After OK")),
+  ] : null;
+
+  const stageEl = el("div", { class: "proof-stage" },
+    el("div", { class: "tools" }, r.pics ? [
+        el("button", { "data-mode": "one", onclick: () => choose(lastVal !== undefined ? lastVal : confirmValue(r), null, false), title: "Show the confirming screenshot for the selected option" }, "Selected"),
+        optValCount >= 2 ? el("button", { "data-mode": "strip", onclick: () => choose("strip", null, false), title: "Show one picture per option side by side" }, `Compare options (${optValCount})`) : null,
+        el("button", { "data-mode": "all", onclick: () => choose("all", null, false), title: "Show every kept screenshot for this setting" }, `All captures (${r.pics})`),
+        ...(stepToggle || []),
+      ] : [
+        !DATA.public && r.proved && !back ? el("span", {}, "Proved without menu frames (camera-written file, registration, or fixed cell).") : null,
+      ]),
+    r.pics ? stageHead : null,
     back,
     g,
-    r.note ? el("div", { class: "note" }, r.note) : null,
-    el("div", { class: "meta" }, `Record ${r.k}${r.run ? ` · ${r.run}` : ""}${r.date ? ` · ${r.date}` : ""}`));
+    !r.pics && walkAudit ? el("details", { class: "more audit-drawer" }, el("summary", {}, walkAudit.title), walkAudit.body) : null);
+
+  tabPanes.proof = el("div", { class: "rtab-pane", role: "tabpanel", hidden: defaultTab !== "proof" || undefined },
+    el("div", { class: "proof-split" + (optListEl ? "" : " no-opts") }, optListEl, stageEl));
+
+  // --- Tab 2: Guide (Camera In-Camera Guide + Photographer Guide + option help) ---
+  const camHelp = r.hs === "camera" ? helpBlock(r.help, r.hg, r.hs)
+    : (node && node.help ? helpBlock(node.help, node.hg, node.hs) : null);
+  const optHelpRows = all.filter(([v]) => oh.has(v)).map(([v, lab]) => {
+    const h = oh.get(v);
+    return el("li", {}, el("b", {}, lab || shownNumber(r, v)), " — ", helpBlock(h[0], h[1], h[2], "ohelp"));
+  });
+  tabPanes.guide = el("div", { class: "rtab-pane", role: "tabpanel", hidden: defaultTab !== "guide" || undefined },
+    camHelp,
+    aiGuideBlock(r),
+    optHelpRows.length ? el("div", { class: "sec-head" }, `Option descriptions (${optHelpRows.length})`) : null,
+    optHelpRows.length ? el("ul", { class: "opt-help-list" }, optHelpRows) : null,
+    !camHelp && !r.help && !r.guide && !optHelpRows.length ? el("p", { class: "empty" }, "No guide text for this setting yet.") : null);
+
+  // --- Tab 3: Technical (Record key, hex offset, raw codes, run/date, walk list) ---
+  const techRows = [
+    ["Record", el("span", { class: "key" }, r.k)],
+    bytes ? ["File bytes", bytes] : null,
+    r.menu.length ? ["Proved menu path", r.menu.join(" · ")] : null,
+    r.run ? ["Proof run", `${r.run}${r.date ? ` (${r.date})` : ""}`] : null,
+    r.us ? ["Unproved sets", `${own(WHY, r.us.kind) || r.us.kind} in ${setList(r.us.sets)}: ${r.us.why}`] : null,
+    node && node.opts && node.opts.length ? ["Camera menu list", node.opts.join(" · ")] : null,
+    all.length ? ["Raw codes", all.map(([v, lab]) => `${v}=${lab || shownNumber(r, v)}`).join(" · ")] : null,
+  ].filter(Boolean);
+  tabPanes.tech = el("div", { class: "rtab-pane", role: "tabpanel", hidden: defaultTab !== "tech" || undefined },
+    el("dl", { class: "tech-kv" }, techRows.flatMap(([k, val]) => [el("dt", {}, k), el("dd", {}, val)])),
+    r.note ? el("div", { class: "note" }, r.note) : null);
+
+  const tabDefs = [
+    ["proof", r.pics ? `Proof (${r.pics})` : (all.length ? `Options (${all.length})` : "Proof")],
+    ["guide", "Guide"],
+    ["tech", "Technical"],
+  ];
+  const tabBar = el("div", { class: "rtabs", role: "tablist" }, tabDefs.map(([k, lbl]) => {
+    const b = el("button", { type: "button", role: "tab", "aria-selected": String(k === defaultTab),
+      onclick: () => setTab(k) }, lbl);
+    tabBtns[k] = b;
+    return b;
+  }));
+
+  const box = el("div", { class: "rec" },
+    several ? el("h3", {}, r.n, el("span", { class: "key" }, r.k)) : null,
+    el("div", { class: "meta" }, statusPill, curPill, cmpPill),
+    shortBrief ? el("div", { class: "brief-line" }, shortBrief) : null,
+    r.x ? el("div", { class: "note" }, "Internal record (hidden by default): a derived working copy, flag, or alternate numbering not shown as a normal camera menu item.") : null,
+    r.k.startsWith("set:") ? el("div", { class: "note" }, "Memory-set record (hidden by default): stored inside saved memory sets rather than live settings.") : null,
+    r.raw !== undefined ? el("div", { class: "note" }, "Unmapped record (hidden by default): bytes present in the settings file that no definition setting covers yet.") : null,
+    tabBar,
+    tabPanes.proof,
+    tabPanes.guide,
+    tabPanes.tech);
   // one click on the row opens on the screen that confirms its value, never on an empty panel (docs/decisions/0028)
-  const start = r.pics ? confirmValue(r) : undefined;
+  const start = r.pics ? confirmValue(r) : (known(cur) ? cur : undefined);
   if (start !== undefined) choose(start, null);
   return box;
 }
@@ -1863,7 +2672,7 @@ function byValue(r) {
 function proofSets(r, proofs) {
   const by = new Map();
   for (const e of proofs) { if (!by.has(e.v)) by.set(e.v, []); by.get(e.v).push(e); }
-  const order = byValue(r), score = (e) => 2 * e.frames.length + (e.run === r.run ? 1 : 0);
+  const order = byValue(r), score = (e) => (e.notice ? -10 : 0) + 2 * e.frames.length + (e.run === r.run ? 1 : 0);
   return [...by].map(([v, es]) => {
     const i = es.reduce((best, e, j) => (score(e) >= score(es[best]) ? j : best), 0);
     return { v, lead: es[i], others: es.filter((_, j) => j !== i) };
@@ -1899,77 +2708,225 @@ function confirmValue(r) {
   return any !== undefined ? any : (r.pics ? "all" : undefined);
 }
 
-function gallery(r, value) {
+function gallery(r, value, extraAudit = null, navTrail = null) {
   const parts = galleryParts(r, value), all = value === undefined, seq = [];
+  const seen = new Map();
+  const auditSections = [];
   const name = (v) => `${v} = ${label(r, v)}`;
   const proofName = (e) => (known(e.v) ? label(r, e.v) : e.label || "");
-  // an entry's frames, each with its caption in words: a proof's in the order a person reads them (proofShots), the
-  // others numbered by the step they are of
+  const vgOf = (e, src, step) => {
+    if (!e.vg || !e.frames) return null;
+    const idx = e.frames.findIndex(([f, s]) => f === src && s === step);
+    return idx >= 0 ? (e.vg[idx] || null) : null;
+  };
   const shotsOf = (e) => (e.how === "proof" ? proofShots(e.frames, proofName(e))
     : e.frames.map(([src, step], n) => [src, step, stepWords(e.how, step, n, e.frames.length)]));
-  // some of an entry's frames as thumbnails: a caption in words, the file name on hover and in the lightbox, which
-  // walks every thumbnail of the gallery in the order drawn (the folded ones too)
-  const thumbs = (e, shots) => el("div", { class: "thumbs" }, shots.map(([src, step, cap]) => {
-    const i = seq.length, file = src.split("/").pop();
+  const addShotNode = (e, src, step, cap) => {
+    const file = src.split("/").pop(), vg = vgOf(e, src, step), refKey = vg || src;
+    const prev = seen.get(refKey);
+    if (prev) {
+      return el("button", { class: "refchip", type: "button", title: `${e.run} · ${file} · ${cap}`,
+        onclick: () => big(seq, prev.idx) }, `↳ Same screen as ${prev.where} (${prev.file})`);
+    }
+    const i = seq.length;
+    const where = known(e.v)
+      ? `${label(r, e.v)} (${step === "after OK" ? "after OK" : step === "option lit" ? "before OK" : (HOW[e.how] || e.how)})`
+      : `${e.run} · ${HOW[e.how] || e.how}`;
+    seen.set(refKey, { idx: i, file, where });
     seq.push({ src, cap: `${e.run} · ${file} · ${cap}${known(e.v) ? " · value " + e.v : ""}` });
     return el("figure", { title: file }, el("img", { src, loading: "lazy", alt: cap, onclick: () => big(seq, i) }), el("figcaption", {}, cap));
-  }));
-  // what the disclosure under a proof holds: the frames before its confirmation, the option lit among them
-  const beforeWords = (rest) => `before OK (${PICS(rest.length)}): `
-    + (rest.length === 1 ? "the option lit, where the round dot still marks the value before"
-      : "the option lit, and the other steps this proof kept");
-  // one proof: the run, the option chosen, the row it went through, and the ONE screen that confirms the value, the
-  // one after OK, every other frame of it behind a disclosure that says what it holds (docs/decisions/0028).
-  // `folded` says the proof is itself behind one (another run's), where its frames are out of the way already.
+  };
+  const thumbs = (e, shots) => el("div", { class: "thumbs" }, shots.map(([src, step, cap]) => addShotNode(e, src, step, cap)));
+  // Action -> Result storyboard (ADR 28): Step 1 (option lit before OK) -> Step 2 (after OK confirmation) side by side.
   const proof = (e, cls, head, folded) => {
-    const lost = proofLost(e.frames, !!e.blind_row), seen = listSeen(e), shots = shotsOf(e);
-    const at = folded ? 0 : Math.max(0, shots.findIndex(([, step]) => step === "after OK"));
-    const shown = folded ? shots : shots.slice(at, at + 1), rest = folded ? [] : shots.filter((_, i) => i !== at);
+    const lost = proofLost(e.frames, !!e.blind_row), seenList = listSeen(e), shots = shotsOf(e);
+    if (folded) {
+      return el("div", { class: cls },
+        el("div", { class: "what" }, head ? [head, " · "] : null, el("b", {}, "Proof"), ` · ${e.run}`, e.label ? ` · option "${e.label}"` : ""),
+        e.row ? el("div", { class: "where" }, e.row) : null,
+        thumbs(e, shots),
+        seenList ? el("div", { class: "where" }, seenList) : null);
+    }
+    const litShot = shots.find(([, step]) => step === "option lit") || null;
+    const okShot = shots.find(([, step]) => step === "after OK") || null;
+    const extraShots = shots.filter((s) => s !== litShot && s !== okShot);
+    const optLbl = proofName(e) || "option";
+    let bodyEl;
+    if (litShot && okShot && !e.notice) {
+      const s1 = el("div", { class: "sb-step" },
+        el("div", { class: "sb-badge" }, el("span", { class: "sb-num" }, "1"), "Selected in menu", el("span", { class: "sb-sub" }, "before OK")),
+        addShotNode(e, litShot[0], litShot[1], litShot[2]));
+      const s2 = el("div", { class: "sb-step" },
+        el("div", { class: "sb-badge" }, el("span", { class: "sb-num" }, "2"), "Confirmed on camera", el("span", { class: "sb-sub" }, "after OK")),
+        addShotNode(e, okShot[0], okShot[1], okShot[2]));
+      bodyEl = el("div", { class: "storyboard" }, s1, el("span", { class: "sb-arrow", "aria-hidden": "true" }, "→"), s2);
+    } else if (litShot && okShot && e.notice) {
+      // One-time popup notice dialog (e.g. HEIF alert): show Step 1 as hero and tuck notice into Audit trail.
+      bodyEl = el("div", { class: "storyboard single" },
+        el("div", { class: "sb-step" },
+          el("div", { class: "sb-badge" }, el("span", { class: "sb-num" }, "1"), `Selected "${optLbl}" in menu`, el("span", { class: "sb-sub" }, "before OK")),
+          addShotNode(e, litShot[0], litShot[1], litShot[2])));
+      extraShots.push(okShot);
+    } else if (okShot || litShot) {
+      const only = okShot || litShot;
+      const isOk = only[1] === "after OK";
+      bodyEl = el("div", { class: "storyboard single" },
+        el("div", { class: "sb-step" },
+          el("div", { class: "sb-badge" }, el("span", { class: "sb-num" }, "1"),
+            isOk ? "Confirmed on camera" : "Selected in menu",
+            el("span", { class: "sb-sub" }, isOk ? "after OK" : "before OK")),
+          addShotNode(e, only[0], only[1], only[2])));
+    } else {
+      bodyEl = thumbs(e, shots);
+    }
+    if (extraShots.length) {
+      auditSections.push({
+        tag: "extra frames",
+        count: extraShots.length,
+        title: `Extra proof frames (${PICS(extraShots.length)})`,
+        body: thumbs(e, extraShots),
+      });
+    }
     return el("div", { class: cls },
       el("div", { class: "what" }, head ? [head, " · "] : null, el("b", {}, "Proof"), ` · ${e.run}`, e.label ? ` · option "${e.label}"` : ""),
-      e.row ? el("div", { class: "where" }, e.row) : null,
-      thumbs(e, shown),
-      seen ? el("div", { class: "where" }, seen) : null,
-      lost.length ? el("div", { class: "where" }, lost.length === 2 ? "No pictures kept for this proof." : `No picture ${lost[0]} kept for this proof.`) : null,
-      rest.length ? el("details", { class: "more" }, el("summary", {}, beforeWords(rest)), thumbs(e, rest)) : null);
+      bodyEl,
+      seenList ? el("div", { class: "where" }, seenList) : null,
+      lost.length ? el("div", { class: "where" }, lost.length === 2 ? "No pictures kept for this proof." : `No picture ${lost[0]} kept for this proof.`) : null);
   };
-  const out = [el("p", { class: "gnote" }, "A value is proved by two pictures: the screen after OK, showing the value set, and the option list before OK. "
-    + "The one after OK is shown; every other picture of the value is behind a disclosure that says what it holds. "
-    + BAR_DOT + " The screens on the way and the ones captured by hand are extra evidence, not contradictions.")];
+  const out = [];
   const sets = proofSets(r, parts.proofs);
   if (!sets.length) out.push(el("p", { class: "gnote" }, all ? "No proof pictures here: the pictures below are the way there or by hand."
     : "No proof pictures for this value: its pictures below are the way there or by hand."));
   for (const s of sets) {
     const head = all ? el("b", {}, name(s.v)) : null;
-    if (!s.others.length) { out.push(proof(s.lead, "ev proof", head, false)); continue; }
-    const n = s.others.length + 1, sameRun = s.others.some((e) => e.run === s.lead.run);
-    out.push(el("div", { class: "ev proof" },
-      el("div", { class: "what" }, head ? [head, " · "] : null, el("b", {}, `Proved ${n} times`)),
-      proof(s.lead, "sub", null, false),
-      el("details", { class: "more" }, el("summary", {}, `${sameRun ? "other proofs" : "other runs"} (${n - 1})`),
-        s.others.map((e) => proof(e, "sub", null, true)))));
+    out.push(proof(s.lead, "ev proof", head, false));
+    if (s.others.length) {
+      const sameRun = s.others.some((e) => e.run === s.lead.run);
+      const count = s.others.reduce((k, e) => k + e.frames.length, 0);
+      const tag = sameRun ? "other proofs" : "other runs";
+      auditSections.push({
+        tag,
+        count,
+        title: `${sameRun ? "Other proofs" : "Other runs"} (${s.others.length}${all ? ` · ${label(r, s.v)}` : ""})`,
+        body: el("div", {}, s.others.map((e) => proof(e, "sub", null, true))),
+      });
+    }
   }
-  // the rest, folded: each entry headed by its value ("Changed …" where the value was not read), the run, the row;
-  // when there are no formal proofs for this value (sets.length === 0), auto-open the first non-empty evidence fold
+  // Compact Menu path bar showing how the camera navigated here + 1-click parent/walk/transit previews.
+  const leadRow = sets[0]?.lead?.row || (r.menu && r.menu[0]) || "";
+  const driveFrames = parts.drive.flatMap((e) => (e.frames || []).map(([src, st]) => ({ src, cap: `${e.run} · ${e.row || "navigation"} · ${st || "step"}` })));
+  if (!all && (leadRow || (navTrail && navTrail.length) || driveFrames.length)) {
+    const barKids = [el("span", { class: "pb-lbl" }, "Menu path:")];
+    if (leadRow) {
+      leadRow.split(/\s*>\s*/).forEach((seg, idx) => {
+        if (idx > 0) barKids.push(el("span", { class: "pb-sep" }, "›"));
+        barKids.push(el("span", {}, seg));
+      });
+    }
+    for (const item of (navTrail || [])) {
+      barKids.push(el("button", { class: "pb-shot", type: "button",
+        title: `View camera screen(s) for ${item.label}`,
+        onclick: () => big(item.frames, 0) }, `▣ ${item.label} (${item.frames.length})`));
+    }
+    if (driveFrames.length) {
+      barKids.push(el("button", { class: "pb-shot", type: "button",
+        title: "View the step-by-step camera screens taken to reach this setting",
+        onclick: () => big(driveFrames, 0) }, `▣ Steps to reach (${driveFrames.length})`));
+    }
+    out.push(el("div", { class: "path-bar" }, barKids));
+  }
   const order = byValue(r);
-  let autoOpened = sets.length > 0;
-  const fold = (es, summary) => {
-    if (!es.length) return null;
-    const n = es.reduce((k, e) => k + e.frames.length, 0);
-    const shouldOpen = !autoOpened;
-    autoOpened = true;
-    return el("details", { class: "more", open: shouldOpen || undefined }, el("summary", {}, summary(n)), es.slice().sort((a, b) => order(a.v, b.v)).map((e) => el("div", { class: "ev side" },
-      el("div", { class: "what" }, el("b", {}, known(e.v) ? name(e.v) : "Changed (value not read from the screen)"),
-        known(e.v) ? "" : ` · ${HOW[e.how] || e.how}`, ` · ${e.run}`, e.how === "proof" && e.label ? ` · option "${e.label}"` : ""),
-      e.row && e.row !== "by hand" ? el("div", { class: "where" }, e.row) : null,
-      e.how !== "proof" && e.label ? el("div", { class: "where" }, e.label) : null,
-      thumbs(e, shotsOf(e)))));
+  const renderSide = (e) => el("div", { class: "ev side" },
+    el("div", { class: "what" }, el("b", {}, known(e.v) ? name(e.v) : "Changed (value not read from the screen)"),
+      known(e.v) ? "" : ` · ${HOW[e.how] || e.how}`, ` · ${e.run}`, e.how === "proof" && e.label ? ` · option "${e.label}"` : ""),
+    e.row && e.row !== "by hand" ? el("div", { class: "where" }, e.row) : null,
+    e.how !== "proof" && e.label ? el("div", { class: "where" }, e.label) : null,
+    thumbs(e, shotsOf(e)));
+  const addAuditList = (es, tag, titleFn) => {
+    if (!es.length) return;
+    const sorted = es.slice().sort((a, b) => order(a.v, b.v));
+    const n = sorted.reduce((k, e) => k + e.frames.length, 0);
+    const CAP = 12;
+    let body;
+    if (sorted.length <= CAP) {
+      body = el("div", {}, sorted.map(renderSide));
+    } else {
+      const head = sorted.slice(0, 8), tail = sorted.slice(8);
+      const holder = el("div", {}, head.map(renderSide));
+      const moreBtn = el("button", { class: "refchip", type: "button", onclick: () => {
+        moreBtn.replaceWith(...tail.map(renderSide));
+      } }, `Show ${tail.length} more entries…`);
+      holder.append(moreBtn);
+      body = holder;
+    }
+    auditSections.push({ tag, count: n, title: titleFn(n), body });
   };
-  out.push(fold(parts.drive, (n) => `On the way (${PICS(n)}): the screens the kit went through to set ${all ? "these values" : "this value"}`),
-    fold(parts.hand, (n) => `By hand (${PICS(n)}): screens captured by the owner`),
-    fold(parts.edge, (n) => `Edge checks (${PICS(n)}): focus frame boundary sweeps`),
-    fold(parts.changed, (n) => `Changed (${PICS(n)}): the setting changed, its value not read from the screen`));
+  addAuditList(parts.drive, "On the way", (n) => `On the way (${PICS(n)}): screens the kit went through`);
+  addAuditList(parts.hand, "By hand", (n) => `By hand (${PICS(n)}): screens captured by the owner`);
+  addAuditList(parts.edge, "Edge checks", (n) => `Edge checks (${PICS(n)}): focus frame boundary sweeps`);
+  addAuditList(parts.changed, "Changed", (n) => `Changed (${PICS(n)}): setting changed, value not read from screen`);
+  if (extraAudit) auditSections.push(extraAudit);
+  if (auditSections.length) {
+    const totalPics = auditSections.reduce((k, s) => k + (s.count || 0), 0);
+    const tags = [...new Set(auditSections.map((s) => s.tag))].join(", ");
+    // Single flat audit drawer (zero stacked/nested carrots); auto-open only when no formal proof screenshot exists.
+    out.push(el("details", { class: "more audit-drawer", open: sets.length === 0 ? true : undefined },
+      el("summary", {}, `Audit trail (${PICS(totalPics)}): ${tags}`),
+      auditSections.map((s) => el("div", { class: "audit-sec" },
+        el("div", { class: "sec-head" }, s.title),
+        s.body))));
+  }
   return out.filter(Boolean);
+}
+
+// One confirming screenshot per option, side by side in camera order, with duplicate screens shown as reference chips.
+function optionStrip(r, onDetail, preferStep = "after OK") {
+  const order = byValue(r), cur = shownVal(r), proved = new Set(r.pv || []);
+  const proofs = proofSets(r, r.ev.filter((e) => known(e.v) && e.how === "proof" && e.frames.length));
+  const bestByV = new Map();
+  for (const s of proofs) bestByV.set(s.v, s.lead);
+  for (const e of r.ev) {
+    if (!known(e.v) || !e.frames.length || bestByV.has(e.v)) continue;
+    bestByV.set(e.v, e);
+  }
+  const vals = [...bestByV.keys()].sort(order);
+  if (!vals.length) return [el("p", { class: "gnote" }, "No option screenshots available for this setting.")];
+  const seq = [], seen = new Map();
+  const vgOf = (e, src, step) => {
+    if (!e.vg || !e.frames) return null;
+    const idx = e.frames.findIndex(([f, s]) => f === src && s === step);
+    return idx >= 0 ? (e.vg[idx] || null) : null;
+  };
+  const cards = vals.map((v) => {
+    const e = bestByV.get(v), lab = label(r, v);
+    const shots = e.how === "proof" ? proofShots(e.frames, lab) : e.frames.map(([src, step], n) => [src, step, stepWords(e.how, step, n, e.frames.length)]);
+    const wantStep = preferStep === "option lit" && shots.some(([, step]) => step === "option lit") ? "option lit" : "after OK";
+    const at = Math.max(0, shots.findIndex(([, step]) => step === wantStep));
+    const [src, step, cap] = shots[at];
+    const file = src.split("/").pop(), vg = vgOf(e, src, step), refKey = vg || src;
+    const prev = seen.get(refKey);
+    let media;
+    if (prev) {
+      media = el("button", { class: "refchip", type: "button", title: `${e.run} · ${file} · ${cap}`,
+        onclick: () => big(seq, prev.idx) }, `↳ Same screen as ${prev.where} (${prev.file})`);
+    } else {
+      const i = seq.length;
+      seen.set(refKey, { idx: i, file, where: `${lab} (${step === "after OK" ? "after OK" : step === "option lit" ? "before OK" : (HOW[e.how] || e.how)})` });
+      seq.push({ src, cap: `${v} = ${lab} · ${e.run} · ${file} · ${cap}` });
+      media = el("img", { src, loading: "lazy", alt: `${lab}: ${cap}`, title: file, onclick: () => big(seq, i) });
+    }
+    return el("div", { class: "optcard" + (v === cur ? " cur" : "") },
+      el("div", { class: "oc-head" }, el("span", { class: "v" }, String(v)), el("b", {}, lab),
+        proved.has(v) ? el("span", { class: "pf yes" }, "✓") : null),
+      media,
+      el("div", { class: "oc-foot" },
+        el("span", {}, `${e.run} · ${step === "after OK" ? "after OK" : step === "option lit" ? "before OK" : (HOW[e.how] || e.how)}`),
+        onDetail ? el("button", { class: "linkish", type: "button", onclick: () => onDetail(v) }, "Details →") : null));
+  });
+  return [
+    el("p", { class: "gnote" }, `Showing 1 confirming picture per option (${vals.length} options). Click any picture to zoom, or Details → for before-OK and audit frames.`),
+    el("div", { class: "optstrip" }, cards),
+  ];
 }
 
 // ---- help text (the owner, 2026-11-06: "when an item is selected or hovered, can we get the help text"): a setting's,
@@ -2376,17 +3333,52 @@ document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") hide(); else if (e.key === "ArrowLeft") step(-1); else if (e.key === "ArrowRight") step(1);
     return;
   }
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key === "\\" && !$("cols").hidden) {
+    e.preventDefault();
+    if (e.shiftKey) pvToggleGroupsRail(); else pvToggleTabsRail();
+    return;
+  }
   if ($("cols").hidden || e.altKey || e.ctrlKey || e.metaKey) return;
-  if (e.target && e.target.closest && e.target.closest("input, select, textarea, .rail")) return;
+  if (e.target && e.target.closest && e.target.closest("input, select, textarea, .rail, #menu, #groups, #detail")) return;
   if (!["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft"].includes(e.key)) return;
   const items = [...$("ilist").querySelectorAll(".item")];
   if (!items.length) return;
+  setPvPaneFocus("items");
   const i = items.findIndex((b) => b.getAttribute("aria-current") === "true");
-  const curEl = i >= 0 ? items[i] : items[0];
+  const curIdx = i >= 0 ? i : 0;
+  const curEl = items[curIdx];
   const curId = curEl.getAttribute("data-id");
   const curLine = currentLines.find((x) => x.id === curId);
+  const selectIdx = (idx) => {
+    const next = items[Math.max(0, Math.min(items.length - 1, idx))];
+    if (!next) return;
+    const nid = next.getAttribute("data-id");
+    if (!selectItemInPlace(nid, false)) { state.item = nid; draw(); }
+    intoView("ilist");
+    refocusItem(nid);
+  };
+  if ($("ilist").classList.contains("main-tiles")) {
+    const cols = window.innerWidth <= 960 ? 2 : 4;
+    e.preventDefault();
+    if (e.key === "ArrowDown") selectIdx(Math.min(items.length - 1, curIdx + cols));
+    else if (e.key === "ArrowUp") selectIdx(Math.max(0, curIdx - cols));
+    else if (e.key === "ArrowRight") {
+      if ((curIdx + 1) % cols === 0 || curIdx === items.length - 1) pvFocusDetail();
+      else selectIdx(curIdx + 1);
+    } else if (e.key === "ArrowLeft") {
+      if (curIdx % cols === 0) {
+        pvKbdExpandTabs = false;
+        pvKbdExpandGroups = pvGroupsBaseCompact();
+        pvRailApply();
+        setPvPaneFocus("groups");
+        const curG = $("glist").querySelector('button.sel[aria-current="true"]') || $("glist").querySelector("button.sel");
+        if (curG) curG.focus();
+      } else selectIdx(curIdx - 1);
+    }
+    return;
+  }
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-    const next = items[Math.max(0, Math.min(items.length - 1, (i >= 0 ? i : 0) + (e.key === "ArrowDown" ? 1 : -1)))];
+    const next = items[Math.max(0, Math.min(items.length - 1, curIdx + (e.key === "ArrowDown" ? 1 : -1)))];
     if (next && (i < 0 || next !== items[i])) {
       e.preventDefault();
       const nid = next.getAttribute("data-id");
@@ -2396,23 +3388,27 @@ document.addEventListener("keydown", (e) => {
     }
     return;
   }
-  if (e.key === "ArrowRight" && curLine && curLine.toggle) {
+  if (e.key === "ArrowRight") {
     e.preventDefault();
-    if (!curLine.open) {
-      state.open.add(curLine.toggle);
-      state.item = curId;
-      draw();
-      intoView("ilist");
-      refocusItem(curId);
-    } else {
+    if (curLine && curLine.toggle) {
+      if (!curLine.open) {
+        state.open.add(curLine.toggle);
+        state.item = curId;
+        draw();
+        intoView("ilist");
+        refocusItem(curId);
+        return;
+      }
       const child = currentLines.find((x) => x.id && x.parentId === curId);
       if (child) {
         state.item = child.id;
         draw();
         intoView("ilist");
         refocusItem(child.id);
+        return;
       }
     }
+    pvFocusDetail();
     return;
   }
   if (e.key === "ArrowLeft" && curLine) {
@@ -2430,6 +3426,15 @@ document.addEventListener("keydown", (e) => {
       draw();
       intoView("ilist");
       refocusItem(pid);
+    } else {
+      // At top level of Items: ArrowLeft steps into Groups and expands it inline if compact.
+      e.preventDefault();
+      pvKbdExpandTabs = false;
+      pvKbdExpandGroups = pvGroupsBaseCompact();
+      pvRailApply();
+      setPvPaneFocus("groups");
+      const curG = $("glist").querySelector('button.sel[aria-current="true"]') || $("glist").querySelector("button.sel");
+      if (curG) curG.focus();
     }
   }
 });
@@ -4168,7 +5173,7 @@ $("m-menu").onclick = () => { setMode("menu"); draw(); };
 $("m-layout").onclick = () => setMode("layout");
 window.addEventListener("resize", redrawMaps);
 
-function fit() { document.documentElement.style.setProperty("--top", ($("top").offsetHeight + ($("lay").hidden ? $("tabstrip").offsetHeight : 0)) + "px"); syncMenuSplits(); }
+function fit() { pvRailApply(); document.documentElement.style.setProperty("--top", ($("top").offsetHeight + ($("lay").hidden ? $("tabstrip").offsetHeight : 0)) + "px"); syncMenuSplits(); }
 window.addEventListener("resize", fit);
 let timer = null;
 $("q").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { state.q = $("q").value; draw(); }, 150); });

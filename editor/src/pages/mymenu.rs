@@ -385,6 +385,75 @@ impl App {
         chosen
     }
 
+    /// Navigable rows on the My Menu page in display order: visible places across pages, then My Menu's own settings.
+    fn mymenu_nav_stops(&self) -> Vec<(Option<String>, String, String, Option<Setting>)> {
+        let mut out = Vec::new();
+        if let (Some(mm), Some(pages)) = (self.schema.camera.my_menu.as_ref(), self.mymenu_places()) {
+            for (p, places) in pages.iter().enumerate() {
+                let first_empty = places.iter().position(|x| x.empty);
+                let rec_id = mm.records[p];
+                for (i, place) in places.iter().enumerate() {
+                    if place.empty && mm.packed && first_empty != Some(i) {
+                        continue;
+                    }
+                    if let Some(s) = self.schema.settings.iter().find(|s| s.area == "global" && s.id == rec_id && s.index == Some(i as u16)) {
+                        out.push((None, s.name.clone(), s.key.clone(), place.settings.first().cloned()));
+                    }
+                }
+            }
+        }
+        for (group, rows) in self.mymenu_groups() {
+            for row in rows {
+                let s = &row[0];
+                out.push((Some(group.clone()), s.name.clone(), s.key.clone(), None));
+            }
+        }
+        out
+    }
+
+    /// Ensure the first navigable row of `MyMenu` is selected when keyboard focus enters the pane.
+    pub(crate) fn ensure_mymenu_selection(&mut self) {
+        let stops = self.mymenu_nav_stops();
+        if stops.is_empty() {
+            return;
+        }
+        let has_cur = stops.iter().any(|(g, n, k, _)| {
+            self.item_key.as_deref() == Some(k.as_str())
+                || (g.is_some() && self.group.as_deref() == g.as_deref() && self.item.as_deref() == Some(n.as_str()))
+        });
+        if !has_cur {
+            let (g, n, k, _) = &stops[0];
+            self.select(None, g.clone(), Some((n.as_str(), k.as_str())));
+        }
+    }
+
+    /// Step keyboard selection up or down within `MyMenu` places and tab settings.
+    pub(crate) fn step_mymenu_nav(&mut self, ctx: &egui::Context, dir: i32) {
+        let stops = self.mymenu_nav_stops();
+        if stops.is_empty() {
+            return;
+        }
+        let cur = stops.iter().position(|(g, n, k, _)| {
+            self.item_key.as_deref() == Some(k.as_str())
+                || (g.is_some() && self.group.as_deref() == g.as_deref() && self.item.as_deref() == Some(n.as_str()))
+        });
+        let next = match cur {
+            Some(i) => ((i as i32) + dir).clamp(0, (stops.len() - 1) as i32) as usize,
+            None => 0,
+        };
+        let (g, n, k, _) = &stops[next];
+        self.select(None, g.clone(), Some((n.as_str(), k.as_str())));
+        ctx.data_mut(|d| d.insert_temp(egui::Id::new("mymenu_scroll_focus"), true));
+    }
+
+    /// Open the currently selected My Menu place's underlying setting in its camera menu (`Enter`).
+    pub(crate) fn activate_mymenu_selection(&mut self) {
+        let stops = self.mymenu_nav_stops();
+        if let Some((_, _, _, Some(target))) = stops.into_iter().find(|(_, _, k, _)| self.item_key.as_deref() == Some(k.as_str())) {
+            self.open_in_menu(&target);
+        }
+    }
+
     /// The right-click menu of a setting row: Add to / Remove from My Menu, like the camera's trash-button menu.
     pub(crate) fn mymenu_context(&mut self, resp: &egui::Response, s: &Setting, actions: &mut Vec<Action>) {
         if self.mymenu_pages().is_none() { return; }
@@ -464,11 +533,16 @@ impl App {
                             let mark = if place.edited { format!("{EDIT_MARK} ") } else { String::new() };
                             let was = if place.edited { format!("\nWas: {}", place.was) } else { String::new() };
                             if chosen == Some((p, i)) {
-                                let r = ui.label(RichText::new(format!("▶ {}", i + 1)).strong()).on_hover_text("The place opened from Compare");
+                                let r = ui.label(RichText::new(format!("▶ {}", i + 1)).strong().color(ui.visuals().selection.stroke.color))
+                                    .on_hover_text("Selected My Menu place");
                                 let key = egui::Id::new(("mymenu_place_shown", p, i));
-                                if ui.data(|d| d.get_temp::<bool>(key)).is_none() {
+                                let want_scroll = ui.data(|d| d.get_temp::<bool>(egui::Id::new("mymenu_scroll_focus"))).unwrap_or(false);
+                                if want_scroll || ui.data(|d| d.get_temp::<bool>(key)).is_none() {
                                     r.scroll_to_me(Some(egui::Align::Center));
-                                    ui.data_mut(|d| d.insert_temp(key, true));
+                                    ui.data_mut(|d| {
+                                        d.insert_temp(key, true);
+                                        d.insert_temp(egui::Id::new("mymenu_scroll_focus"), false);
+                                    });
                                 }
                             } else {
                                 ui.label(RichText::new((i + 1).to_string()).color(weak));

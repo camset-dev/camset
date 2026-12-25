@@ -1341,7 +1341,7 @@ impl App {
         let DetailTarget { tab, group, linked, group_rows, editable } = target;
         let s = &linked[0];
         let group_rows = group_rows.unwrap_or(&[]);
-        if self.mode != Mode::Edit || self.view != View::All || self.expert_hidden_settings() {
+        if self.mode != Mode::Edit || self.view != View::All || self.prefs.flat_list || self.expert_tech_details() {
             return;
         }
         if wb_fine_tune_axis(&s.name).is_some() || is_wb_kelvin_sub(s) {

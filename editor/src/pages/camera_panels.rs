@@ -1029,6 +1029,7 @@ impl App {
 pub(crate) struct BrightnessBlock {
     pub(crate) setup_idx: usize,
     pub(crate) manual_idx: usize,
+    pub(crate) expert_rows: Vec<usize>,
 }
 
 impl BrightnessBlock {
@@ -1062,9 +1063,14 @@ pub(crate) fn brightness_block(
     let end_li = heading_span(lines, start_li)?;
     let mut setup_idx = None;
     let mut manual_idx = None;
+    let mut expert_rows = Vec::new();
     for l in &lines[start_li + 1..end_li] {
-        let Line::Row { index, .. } = l else { return None };
+        let Line::Row { index, .. } = l else { continue };
         let s = &rows[*index][0];
+        if App::expert_only(s) {
+            expert_rows.push(*index);
+            continue;
+        }
         let last = s.row.last().map(String::as_str).unwrap_or("");
         if last == "Brightness Setup" || (s.values.len() == 2 && s.values.iter().any(|(_, l)| l.eq_ignore_ascii_case("Manual"))) {
             setup_idx = Some(*index);
@@ -1072,7 +1078,7 @@ pub(crate) fn brightness_block(
             manual_idx = Some(*index);
         }
     }
-    Some((end_li, BrightnessBlock { setup_idx: setup_idx?, manual_idx: manual_idx? }))
+    Some((end_li, BrightnessBlock { setup_idx: setup_idx?, manual_idx: manual_idx?, expert_rows }))
 }
 
 impl App {
@@ -1125,6 +1131,15 @@ impl App {
                             ui.end_row();
                         }
                     });
+                if self.expert_hidden_settings() && !block.expert_rows.is_empty() {
+                    for &ri in &block.expert_rows {
+                        let s = &ctx.active_rows[ri][0];
+                        if ui.selectable_label(ctx.current == Some(ri), RichText::new(&s.name).small().weak()).clicked() {
+                            *ctx.pick_item = Some((s.name.clone(), s.key.clone()));
+                            self.focus = Focus::Items;
+                        }
+                    }
+                }
             });
     }
 }

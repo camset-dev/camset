@@ -2316,8 +2316,11 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
           for (let i = 0; i < 80; i++) {
             const busy = document.getElementById("busy");
             const h1 = document.querySelector("#content h1");
+            const gTitle = document.querySelector("#groups .grp-title");
             const settled = typeof contentKey === "function" ? drawn === contentKey() : true;
-            if ((!busy || busy.hidden) && settled && h1 && h1.textContent.includes(${JSON.stringify(tabName)})) break;
+            const titleOk = (gTitle && !document.getElementById("groups").hidden && gTitle.textContent.includes(${JSON.stringify(tabName)}))
+              || (h1 && h1.textContent.includes(${JSON.stringify(tabName)}));
+            if ((!busy || busy.hidden) && settled && titleOk) break;
             await new Promise((r) => setTimeout(r, 40));
           }
           if (typeof foldAll === "function") foldAll(false);
@@ -2328,6 +2331,157 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
         await audit(`${vpName} ${tabName}`);
 
         if (!mobile && tabName === "Shooting") {
+          // Verify Sony collapsible left rail in real Chromium: auto-compact (< 1440px), inline keyboard expand,
+          // top-right partially-shaded SVG toggle (data-state open/temp/closed), and Cmd/Ctrl+\ toggle.
+          const railCheck = await browser.evalJs(`(async () => {
+            const app = document.getElementById("app");
+            const side = document.getElementById("side");
+            const pin = side.querySelector(".rail-pin");
+            const vw = window.innerWidth;
+            const autoCompact = vw < 1440;
+            const initCompact = app.classList.contains("rail-compact");
+            const initW = side.getBoundingClientRect().width;
+            const initState = pin?.dataset.state || "";
+            const hasSvg = Boolean(pin?.querySelector("svg.rail-ico"));
+            const tabBtn = side.querySelector('[data-ctl="tab:Shooting"]');
+            const glyph = tabBtn?.getAttribute("data-glyph") || "";
+            const cleanText = (tabBtn?.textContent || "").trim();
+            // Test temporary inline keyboard + hover expansion when compact (no fixed overlay).
+            let kbdTempState = null, kbdSidePos = null, kbdW = 0, hoverTempState = null, hoverW = 0;
+            if (initCompact) {
+              webRailSetKbdOpen(true);
+              await new Promise((r) => requestAnimationFrame(r));
+              kbdTempState = side.querySelector(".rail-pin")?.dataset.state || "";
+              kbdSidePos = getComputedStyle(side).position;
+              kbdW = side.getBoundingClientRect().width;
+              webRailSetKbdOpen(false);
+              await new Promise((r) => requestAnimationFrame(r));
+              side.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
+              await new Promise((r) => setTimeout(r, 240));
+              hoverTempState = side.querySelector(".rail-pin")?.dataset.state || "";
+              hoverW = side.getBoundingClientRect().width;
+              side.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
+              await new Promise((r) => setTimeout(r, 290));
+              // Click the top-right sidebar square button to pin #side expanded so #side-split drag runs below.
+              side.querySelector(".rail-pin")?.click();
+              await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+            }
+            const expandedPin = side.querySelector(".rail-pin");
+            const expandedState = expandedPin?.dataset.state || "";
+            const expandedW = side.getBoundingClientRect().width;
+            const sideRect = side.getBoundingClientRect();
+            const pinRect = expandedPin?.getBoundingClientRect();
+            const h1Rect = side.querySelector("h1.menu-title")?.getBoundingClientRect();
+            const pinTopRight = Boolean(pinRect && pinRect.right >= sideRect.right - 24 && (!h1Rect || pinRect.top <= h1Rect.top + 4));
+            return {
+              autoCompact, initCompact, initW, initState, hasSvg, glyph, cleanText,
+              kbdTempState, kbdSidePos, kbdW, hoverTempState, hoverW, expandedState, expandedW, pinTopRight,
+            };
+          })()`);
+          assert.equal(railCheck.hasSvg, true, `${vpName}: .rail-pin must render inline SVG sidebar icon`);
+          assert.equal(railCheck.glyph, "SH", `${vpName}: Shooting tab missing data-glyph="SH"`);
+          assert.ok(railCheck.cleanText.startsWith("Shooting"), `${vpName}: tab textContent polluted by glyph: ${railCheck.cleanText}`);
+          if (railCheck.autoCompact) {
+            assert.equal(railCheck.initCompact, true, `${vpName}: expected compact rail below 1440px`);
+            assert.ok(railCheck.initW >= 44 && railCheck.initW <= 60, `${vpName}: expected ~52px compact rail, got ${railCheck.initW}`);
+            assert.equal(railCheck.initState, "closed", `${vpName}: collapsed icon should have data-state=closed`);
+            assert.equal(railCheck.kbdTempState, "temp", `${vpName}: keyboard-expanded icon should have data-state=temp`);
+            assert.notEqual(railCheck.kbdSidePos, "fixed", `${vpName}: keyboard rail must push inline, not float fixed overlay`);
+            assert.ok(railCheck.kbdW >= 140, `${vpName}: keyboard-expanded #side should widen inline, got ${railCheck.kbdW}`);
+            assert.equal(railCheck.hoverTempState, "temp", `${vpName}: hover-expanded icon should have data-state=temp`);
+            assert.ok(railCheck.hoverW >= 140, `${vpName}: 200ms hover on #side should widen inline, got ${railCheck.hoverW}`);
+          }
+          assert.equal(railCheck.expandedState, "open", `${vpName}: expanded icon should have data-state=open`);
+          assert.ok(railCheck.expandedW >= 140, `${vpName}: expanded #side width expected >= 140px, got ${railCheck.expandedW}`);
+          assert.equal(railCheck.pinTopRight, true, `${vpName}: .rail-pin must sit in top-right corner of #side`);
+
+          // Verify ADR 28 4-pane layout (Tabs | Groups | Items | Detail), aligned top-right rail icons,
+          // active-pane top focus bar, and full 4-pane keyboard arrow navigation.
+          const kbdPane = await browser.evalJs(`(async () => {
+            const app = document.getElementById("app");
+            const side = document.getElementById("side");
+            const grp = document.getElementById("groups");
+            const central = document.getElementById("central");
+            const det = document.getElementById("detail");
+            const sendKey = (target, key) => target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+            const curCtl = () => side.querySelector(".mi button.on")?.getAttribute("data-ctl") || "";
+            const isOpaqueBorder = (el) => {
+              const c = getComputedStyle(el).borderTopColor;
+              return c !== "rgba(0, 0, 0, 0)" && c !== "transparent";
+            };
+            const has4Panes = app.classList.contains("has-groups") && app.classList.contains("has-detail")
+              && !grp.hidden && !det.hidden
+              && grp.querySelectorAll(".gi button").length > 0
+              && Boolean(det.querySelector(".d-title"));
+            const sidePin = side.querySelector(".rail-pin");
+            const grpPin = grp.querySelector(".rail-pin");
+            const pinsAligned = Boolean(sidePin && grpPin && Math.abs(sidePin.getBoundingClientRect().top - grpPin.getBoundingClientRect().top) <= 2.5);
+            // Focus Shooting in #side, verify top focus bar on #side
+            side.querySelector('[data-ctl="tab:Shooting"]')?.focus();
+            await new Promise((r) => requestAnimationFrame(r));
+            const sideFocused = side.classList.contains("pane-focused") && isOpaqueBorder(side) && !isOpaqueBorder(grp) && !isOpaqueBorder(central) && !isOpaqueBorder(det);
+            // ArrowDown steps to next sidebar tab, ArrowUp returns to Shooting
+            sendKey(document.activeElement || document, "ArrowDown");
+            await new Promise((r) => setTimeout(r, 80));
+            const afterDownCtl = curCtl();
+            sendKey(document.activeElement || document, "ArrowUp");
+            await new Promise((r) => setTimeout(r, 120));
+            const afterUpCtl = curCtl();
+            // ArrowRight moves into #groups (top focus bar switches to #groups)
+            sendKey(document.activeElement || document, "ArrowRight");
+            await new Promise((r) => requestAnimationFrame(r));
+            const groupsFocused = grp.classList.contains("pane-focused") && isOpaqueBorder(grp) && !isOpaqueBorder(side);
+            const grpBefore = grp.querySelector(".gi button.on")?.getAttribute("data-group") || "";
+            sendKey(document.activeElement || grp, "ArrowDown");
+            await new Promise((r) => requestAnimationFrame(r));
+            const grpAfterDown = grp.querySelector(".gi button.on")?.getAttribute("data-group") || "";
+            sendKey(document.activeElement || grp, "ArrowUp");
+            await new Promise((r) => requestAnimationFrame(r));
+            // ArrowRight moves into #central (Items)
+            sendKey(document.activeElement || grp, "ArrowRight");
+            await new Promise((r) => requestAnimationFrame(r));
+            const centralFocused = central.classList.contains("pane-focused") && isOpaqueBorder(central) && !isOpaqueBorder(grp);
+            const detBefore = det.querySelector(".d-title")?.textContent || "";
+            // ArrowDown inside #central steps onto next setting row and updates #detail
+            sendKey(document.activeElement || central, "ArrowDown");
+            await new Promise((r) => requestAnimationFrame(r));
+            const rowFocused = Boolean(central.querySelector(".row.kbd-focus"));
+            const detAfterDown = det.querySelector(".d-title")?.textContent || "";
+            // ArrowRight from #central row steps into #detail (top focus bar moves to #detail)
+            sendKey(document.activeElement || central, "ArrowRight");
+            await new Promise((r) => requestAnimationFrame(r));
+            const detailFocused = det.classList.contains("pane-focused") && isOpaqueBorder(det) && !isOpaqueBorder(central);
+            // ArrowLeft walks back: #detail -> #central -> #groups -> #side
+            sendKey(document.activeElement || det, "ArrowLeft");
+            await new Promise((r) => requestAnimationFrame(r));
+            const backCentral = central.classList.contains("pane-focused");
+            sendKey(document.activeElement || central, "ArrowLeft");
+            await new Promise((r) => requestAnimationFrame(r));
+            const backGroups = grp.classList.contains("pane-focused");
+            sendKey(document.activeElement || grp, "ArrowLeft");
+            await new Promise((r) => requestAnimationFrame(r));
+            const backToSide = side.classList.contains("pane-focused") && !grp.classList.contains("pane-focused");
+            return {
+              has4Panes, pinsAligned, sideFocused, afterDownCtl, afterUpCtl,
+              groupsFocused, grpBefore, grpAfterDown, centralFocused, rowFocused,
+              detBefore, detAfterDown, detailFocused, backCentral, backGroups, backToSide,
+            };
+          })()`);
+          assert.equal(kbdPane.has4Panes, true, `${vpName}: Web Editor must render all 4 panes (Tabs | Groups | Items | Detail)`);
+          assert.equal(kbdPane.pinsAligned, true, `${vpName}: #side and #groups top-right sidebar icons must align on the same top baseline`);
+          assert.equal(kbdPane.sideFocused, true, `${vpName}: #side must show 2px top focus bar when active`);
+          assert.notEqual(kbdPane.afterDownCtl, "tab:Shooting", `${vpName}: ArrowDown in #side must step to next tab`);
+          assert.equal(kbdPane.afterUpCtl, "tab:Shooting", `${vpName}: ArrowUp in #side must return to Shooting`);
+          assert.equal(kbdPane.groupsFocused, true, `${vpName}: ArrowRight from #side must move .pane-focused to #groups`);
+          assert.notEqual(kbdPane.grpAfterDown, kbdPane.grpBefore, `${vpName}: ArrowDown in #groups must switch active group`);
+          assert.equal(kbdPane.centralFocused, true, `${vpName}: ArrowRight from #groups must move .pane-focused to #central`);
+          assert.equal(kbdPane.rowFocused, true, `${vpName}: ArrowDown in #central must focus a setting row`);
+          assert.notEqual(kbdPane.detAfterDown, "", `${vpName}: #detail must render selected row details`);
+          assert.equal(kbdPane.detailFocused, true, `${vpName}: ArrowRight from #central row must move .pane-focused to #detail`);
+          assert.equal(kbdPane.backCentral, true, `${vpName}: ArrowLeft from #detail must return to #central`);
+          assert.equal(kbdPane.backGroups, true, `${vpName}: ArrowLeft from #central must return to #groups`);
+          assert.equal(kbdPane.backToSide, true, `${vpName}: ArrowLeft from #groups must return to #side`);
+
           // Real mouse drag on #side-split
           const sideBefore = await browser.evalJs(`(() => {
             const sp = document.getElementById("side-split");
@@ -2375,11 +2529,11 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
             assert.ok(gridAfter.docW <= gridAfter.vw + 2, `${vpName}: #grid-head grip drag overflowed viewport`);
             await browser.evalJs(`(() => { store.remove("gh_name_w"); document.getElementById("app").style.removeProperty("--gh-name-w"); syncGridHead(); })()`);
           }
-          // Click sticky #grid-head Photographer guide tabs (Detailed -> Off -> Brief)
+          // Click Photographer guide tabs in #detail (Detailed -> Off -> Brief)
           const guideCheck = await browser.evalJs(`(async () => {
-            const detTab = document.querySelector('#grid-head .help-tab[data-hmode="detailed"]');
-            const offTab = document.querySelector('#grid-head .help-tab[data-hmode="off"]');
-            const briefTab = document.querySelector('#grid-head .help-tab[data-hmode="brief"]');
+            const detTab = document.querySelector('#detail .help-tab[data-hmode="detailed"]') || document.querySelector('#grid-head .help-tab[data-hmode="detailed"]');
+            const offTab = document.querySelector('#detail .help-tab[data-hmode="off"]') || document.querySelector('#grid-head .help-tab[data-hmode="off"]');
+            const briefTab = document.querySelector('#detail .help-tab[data-hmode="brief"]') || document.querySelector('#grid-head .help-tab[data-hmode="brief"]');
             if (!detTab || !offTab || !briefTab) return { present: false };
             const waitSettle = async (pred) => {
               const deadline = Date.now() + 2000;
@@ -2392,20 +2546,36 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
               return false;
             };
             detTab.click();
-            await waitSettle(() => detTab.getAttribute("aria-selected") === "true");
-            const detSel = detTab.getAttribute("aria-selected");
-            offTab.click();
-            await waitSettle(() => offTab.getAttribute("aria-selected") === "true" && document.querySelectorAll("#content .ai-guide").length === 0);
-            const offCount = document.querySelectorAll("#content .ai-guide").length;
-            briefTab.click();
-            await waitSettle(() => briefTab.getAttribute("aria-selected") === "true");
-            const briefSel = briefTab.getAttribute("aria-selected");
+            await waitSettle(() => (document.querySelector('#detail .help-tab[data-hmode="detailed"]')?.getAttribute("aria-selected") === "true"));
+            const detSel = document.querySelector('#detail .help-tab[data-hmode="detailed"]')?.getAttribute("aria-selected");
+            document.querySelector('#detail .help-tab[data-hmode="off"]')?.click();
+            await waitSettle(() => (document.querySelector('#detail .help-tab[data-hmode="off"]')?.getAttribute("aria-selected") === "true") && document.querySelectorAll("#detail .ai-guide").length === 0);
+            const offCount = document.querySelectorAll("#detail .ai-guide").length;
+            document.querySelector('#detail .help-tab[data-hmode="brief"]')?.click();
+            await waitSettle(() => (document.querySelector('#detail .help-tab[data-hmode="brief"]')?.getAttribute("aria-selected") === "true"));
+            const briefSel = document.querySelector('#detail .help-tab[data-hmode="brief"]')?.getAttribute("aria-selected");
             return { present: true, detSel, offCount, briefSel };
           })()`);
-          assert.equal(guideCheck.present, true, `${vpName}: missing #grid-head .help-tab buttons`);
+          assert.equal(guideCheck.present, true, `${vpName}: missing .help-tab buttons in #detail`);
           assert.equal(guideCheck.detSel, "true", `${vpName}: Detailed tab did not activate`);
-          assert.equal(guideCheck.offCount, 0, `${vpName}: Off tab left .ai-guide blocks visible`);
+          assert.equal(guideCheck.offCount, 0, `${vpName}: Off tab left .ai-guide blocks visible in #detail`);
           assert.equal(guideCheck.briefSel, "true", `${vpName}: Brief tab did not reactivate`);
+        }
+
+        if (tabName === "Playback") {
+          const copyRows = await browser.evalJs(`(() => {
+            const grpBtn = document.querySelector('#groups .gi button[data-group="Edit"]') || document.querySelector('#groups .gi button[data-group="Copy"]');
+            if (grpBtn && !document.getElementById("groups").hidden) grpBtn.click();
+            const sum = [...document.querySelectorAll("#content summary")].find((s) => (s.textContent || "").trim().startsWith("Copy") || (s.textContent || "").trim().startsWith("Edit"));
+            const det = sum?.closest("details");
+            if (det) det.open = true;
+            const tbl = document.querySelector("#content table.pfc-tbl");
+            return tbl ? [...tbl.querySelectorAll("tbody tr th")].map((th) => th.textContent.replace(/\\s*✏$/, "").trim()) : [];
+          })()`);
+          if (copyRows.length > 0) {
+            assert.equal(copyRows[0], "Target Group", `${vpName}: Copy block row 1 should follow definition order (got ${JSON.stringify(copyRows)})`);
+            assert.ok(copyRows.includes("Still Images/Movies") && copyRows.includes("Target Img (Rating)"), `${vpName}: Copy block missing expected rows: ${JSON.stringify(copyRows)}`);
+          }
         }
 
         if (tabName === "Exposure/Color") {

@@ -165,7 +165,7 @@ let state = null;
 // page: "main", "tab" or "edits"; a search (q) shows its results over any of them; menu: the camera's menu picked on
 // this page (null: the one the set edited opens on, as the editor says in `state.menu`), sent with each request that
 // lists rows, as `target` is, and kept nowhere else
-const view = { page: "main", tab: null, sub: null, target: 0, q: "", only: false, set: 0, focus: null, mode: "edit", menu: null };
+const view = { page: "main", tab: null, group: null, selKey: null, sub: null, target: 0, q: "", only: false, set: 0, focus: null, mode: "edit", menu: null };
 let drawn = null;          // what the page was last drawn for
 let loading = 0;           // the newest page request; answers to older ones are dropped
 let hits = null;           // settings the search found

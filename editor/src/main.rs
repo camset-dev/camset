@@ -931,6 +931,42 @@ struct CameraLinkState {
     read_back_now: bool,
 }
 
+/// Progressive viewport width breakpoints for the Sony-style collapsible left rails:
+/// `>= 1440 pt` both open · `1100..1439 pt` Tabs collapses (48 pt) while Groups stays open · `< 1100 pt` both collapse.
+pub(crate) const TABS_RAIL_AUTO_BREAKPOINT: f32 = 1440.0;
+pub(crate) const GROUPS_RAIL_AUTO_BREAKPOINT: f32 = 1100.0;
+const NAV_RAIL_HOVER_OPEN_S: f64 = 0.20;
+const NAV_RAIL_HOVER_CLOSE_S: f64 = 0.25;
+
+#[derive(Default)]
+pub(crate) struct NavRailState {
+    pub(crate) kbd_expand_tabs: bool,
+    pub(crate) kbd_expand_groups: bool,
+    pub(crate) hover_expand_tabs: bool,
+    pub(crate) hover_expand_groups: bool,
+    pub(crate) tabs_enter_at: Option<f64>,
+    pub(crate) tabs_leave_at: Option<f64>,
+    pub(crate) groups_enter_at: Option<f64>,
+    pub(crate) groups_leave_at: Option<f64>,
+    pub(crate) tabs_rect: Option<egui::Rect>,
+    pub(crate) groups_rect: Option<egui::Rect>,
+    pub(crate) last_viewport_w: Option<f32>,
+    pub(crate) menu_bar_focus: bool,
+}
+
+impl NavRailState {
+    pub(crate) fn clear_temp(&mut self) {
+        self.kbd_expand_tabs = false;
+        self.kbd_expand_groups = false;
+        self.hover_expand_tabs = false;
+        self.hover_expand_groups = false;
+        self.tabs_enter_at = None;
+        self.tabs_leave_at = None;
+        self.groups_enter_at = None;
+        self.groups_leave_at = None;
+    }
+}
+
 struct App {
     /// The camera definition the open file is read with (`Schema::default()`, no definition, before one is picked).
     schema: Schema,
@@ -946,6 +982,8 @@ struct App {
     applied_style: Option<(tone::ThemeId, u8, u32, u32)>,
     /// Desktop UI context captured on frame 1 so background worker threads can wake the window immediately on completion.
     egui_ctx: Option<egui::Context>,
+    /// Transient hover-intent & bounding rects for the collapsible Sony-style left navigation rail.
+    nav_rail: NavRailState,
     show_settings: bool,
     settings_tab: SettingsTab,
     /// Pending inline confirmation in Settings > Appearance > Reset to defaults.
@@ -1169,6 +1207,7 @@ impl App {
             applied_font: String::new(),
             applied_style: None,
             egui_ctx: None,
+            nav_rail: NavRailState::default(),
             show_settings: false,
             settings_tab: SettingsTab::Appearance,
             settings_reset_ask: None,
@@ -1983,11 +2022,30 @@ impl eframe::App for App {
         });
         // the Menu on the left, Edit's and Compare's (not beside Compare's record map)
         let has_compare_any = self.doc.is_some() || self.compare.is_some();
-        if (self.mode == Mode::Edit && (self.doc.is_some() || self.ftp.ftp_doc.is_some())) || (self.mode == Mode::Compare && !self.cmp_mem.compare_records && has_compare_any) {
-            egui::SidePanel::left("tabs").resizable(true).default_width(190.0).show(ctx, |ui| match self.mode {
-                Mode::Edit => self.side_bar(ui),
-                Mode::Compare => self.compare_side_bar(ui),
-            });
+        let show_left_nav = (self.mode == Mode::Edit && (self.doc.is_some() || self.ftp.ftp_doc.is_some()))
+            || (self.mode == Mode::Compare && !self.cmp_mem.compare_records && has_compare_any);
+        self.update_nav_rail_state(ctx, show_left_nav);
+        let tabs_collapsed = show_left_nav && self.tabs_rail_collapsed(ctx);
+        self.nav_rail.tabs_rect = None;
+        self.nav_rail.groups_rect = None;
+        if show_left_nav {
+            let panel_frame = |lx: i8, rx: i8| egui::Frame::side_top_panel(&ctx.style()).inner_margin(egui::Margin { left: lx, right: rx, top: 8, bottom: 6 });
+            let resp = if tabs_collapsed {
+                egui::SidePanel::left("tabs_rail")
+                    .resizable(false)
+                    .exact_width(48.0)
+                    .frame(panel_frame(4, 4))
+                    .show(ctx, |ui| match self.mode {
+                        Mode::Edit => self.compact_tabs_rail(ui),
+                        Mode::Compare => self.compact_compare_rail(ui),
+                    })
+            } else {
+                egui::SidePanel::left("tabs").resizable(true).default_width(190.0).frame(panel_frame(8, 8)).show(ctx, |ui| match self.mode {
+                    Mode::Edit => self.side_bar(ui),
+                    Mode::Compare => self.compare_side_bar(ui),
+                })
+            };
+            self.nav_rail.tabs_rect = Some(resp.response.rect);
         }
         let show_compare_minimap = self.mode == Mode::Compare
             && !self.cmp_mem.compare_records

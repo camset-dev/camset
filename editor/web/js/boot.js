@@ -623,9 +623,11 @@ document.addEventListener("keydown", (e) => {
     } else if (view.mode === "edit" && view.page === "tab" && view.sub && !textBox(document.activeElement)) {
       e.preventDefault();
       exitSubView(view.sub.owner_key || null);
+    } else if (typeof webPaneArrowKey === "function") {
+      webPaneArrowKey(e);
     }
   } else if (e.key === "Tab") keepTabInWindow(e);
-  else shortcut(e);
+  else if (!shortcut(e) && typeof webPaneArrowKey === "function") webPaneArrowKey(e);
 });
 
 // a tap or a click elsewhere closes the menus and the picker floating over the page
@@ -677,6 +679,8 @@ window.addEventListener("beforeunload", (e) => {
 
 wireCmpOverflowPop(document);
 wireSideSplit();
+wireGroupsSplit();
+wireDetailSplit();
 wireGridHead();
 setPageTheme(pageTheme());
 setPageFont(pageFont());

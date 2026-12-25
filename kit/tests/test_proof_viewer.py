@@ -273,9 +273,9 @@ def test_pack_leaves_a_frame_it_could_not_copy_linked_into_runs(runs):
 
 # ---------------------------------------------------------------- help text, My Menu and the Main page from the runs
 
-def png(p: Path):
+def png(p: Path, color: tuple[int, int, int] = (90, 90, 90)):
     p.parent.mkdir(parents=True, exist_ok=True)
-    Image.new("RGB", (8, 6), (90, 90, 90)).save(p)
+    Image.new("RGB", (8, 6), color).save(p)
 
 
 def lines(p: Path, rows):
@@ -2385,18 +2385,18 @@ def three_menu_page(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("CAMSET_CAMERA", THREE_CAM)
     root = tmp_path / "runs" / THREE_CAM
     (root / "_viewer").mkdir(parents=True)
-    for run, n in (("kit2_pass2", "0001"), ("kit2_pass2b", "0011")):          # one value proved twice, in two runs
-        png(root / run / "shots" / f"{n}_chosen.png")
-        png(root / run / "shots" / f"{n}_menu.png")
+    for idx, (run, n) in enumerate((("kit2_pass2", "0001"), ("kit2_pass2b", "0011"))):  # one value proved twice, in two runs
+        png(root / run / "shots" / f"{n}_chosen.png", (40 + idx * 40, 80, 120))
+        png(root / run / "shots" / f"{n}_menu.png", (60 + idx * 40, 120, 160))
         lines(root / run / "proofs.jsonl", [{"path": ["Drive Mode"], "label": "Continuous Shooting",
                                              "chosen_frame": f"{n}_chosen.png", "row_frame": f"{n}_menu.png",
                                              "changes": [{"key": "global:0x0001", "before": 0, "after": 1}]}])
-    for f in ("d1.png", "d2.png"):
-        png(root / "kit2_drive" / "shots" / f)
+    for idx, f in enumerate(("d1.png", "d2.png")):
+        png(root / "kit2_drive" / "shots" / f, (180 + idx * 20, 100, 60))
     lines(root / "kit2_drive" / "drive.jsonl", [{"path": ["Shooting", "Drive Mode"], "screens": [
         {"frame": "d1.png", "after": "menu"}, {"frame": "d2.png", "after": "enter:continuous"}],
         "changes": [{"key": "global:0x0001", "before": 0, "after": 1}]}])
-    png(root / "kit2_hand" / "shots" / "h1.png")
+    png(root / "kit2_hand" / "shots" / "h1.png", (100, 180, 100))
     lines(root / "kit2_hand" / "hand.jsonl", [{"note": "the owner's screen", "frames": [{"frame": "h1.png", "kind": "menu"}],
                                                "changes": [{"key": "global:0x0001", "before": 0, "after": 1}]}])
     monkeypatch.setattr(sys, "argv", ["proof_viewer.py"])
@@ -2677,10 +2677,9 @@ console.log(JSON.stringify(out));
 
 @needs_node
 def test_a_value_opens_on_its_one_confirmation_screen():
-    """Decision 28's third rule, on the page's own gallery() (node): of a value's pictures the one screen that confirms
-    it, the one after OK, is there to see, and every other frame of it stays behind a disclosure that says what it is
-    and is closed: the option lit before OK, the other runs' proofs, the screens on the way, the owner's, and the
-    changes whose value no screen was read from. Today both of a proof's two frames are drawn side by side."""
+    """Decision 28's third rule, on the page's own gallery() (node): a value's lead proof opens as a side-by-side
+    Action -> Result storyboard (1. Selected in menu before OK -> 2. Confirmed on camera after OK), while every
+    other frame (other runs, On the way, By hand, Changed) stays collapsed inside a single Audit trail disclosure."""
     code = ('const el = (tag, attrs = {}, ...kids) => ({ tag, attrs: attrs || {}, kids: kids.flat()'
             ".filter((k) => k !== null && k !== undefined && k !== false) });\n"
             + 'const label = (r, v) => { if (v === null || v === undefined) return ""; const x = r.vals.find((p) => p[0] === v); return x ? x[1] : String(v); };\n'
@@ -2691,15 +2690,15 @@ def test_a_value_opens_on_its_one_confirmation_screen():
     assert r.returncode == 0, r.stderr
     got = json.loads(r.stdout)
     shown = [s for s in got["shots"] if not s["folded"]]
-    assert len(shown) == 1 and shown[0]["src"] == "lead_menu.png" and "after OK" in shown[0]["alt"], \
-        f"one click, one screen: the confirmation after OK, not {[s['src'] for s in shown]}"
-    assert {s["src"] for s in got["shots"] if s["folded"]} == {"lead_chosen.png", "old_menu.png", "old_chosen.png",
+    assert [s["src"] for s in shown] == ["lead_chosen.png", "lead_menu.png"], \
+        f"storyboard must show before-OK -> after-OK pair, not {[s['src'] for s in shown]}"
+    assert "before OK" in shown[0]["alt"] and "after OK" in shown[1]["alt"]
+    assert {s["src"] for s in got["shots"] if s["folded"]} == {"old_menu.png", "old_chosen.png",
                                                                "w1.png", "w2.png", "h1.png", "c1.png"}
-    assert got["folds"] and all(not f["open"] for f in got["folds"]), "each disclosure closed, not open"
+    assert len(got["folds"]) == 1 and not got["folds"][0]["open"], "single closed Audit trail drawer"
     sums = [f["sum"] for f in got["folds"]]
-    assert any("before OK" in s or "option lit" in s for s in sums), "the fold holding the option lit says so"
     for words in ("other", "On the way", "By hand", "Changed"):
-        assert any(words in s for s in sums), f"no fold says it holds {words}: {sums}"
+        assert any(words in s for s in sums), f"Audit trail summary missing {words}: {sums}"
 
 
 ONE_SHOT = """
@@ -2721,23 +2720,21 @@ console.log(JSON.stringify(out));
 
 @needs_node
 def test_one_click_on_a_proved_row_opens_its_confirmation_screen(three_menu_page):
-    """The same rule on the page whole (node, the made-up DOM): one click on a proved row opens on the single screen
-    that confirms its value, the one after OK, and every other frame of that value stays behind a closed disclosure
-    that says what it is. Today a click on the row draws no picture at all, and the option's two frames are both drawn
-    once a value is clicked."""
+    """The same rule on the page whole (node, the made-up DOM): one click on a proved row opens on the 2-step
+    Action -> Result storyboard (1. Selected in menu -> 2. Confirmed after OK), and all extra runs / transit / by-hand
+    frames stay inside one closed Audit trail disclosure."""
     got = page_run(three_menu_page, ONE_SHOT)
     assert not got.get("failed"), got.get("failed")
     assert got["row"] and "Drive Mode" in got["row"], "the proved row is there to click"
     assert "Proved on the camera" in got["opened"], f"the click opened the row: {got['opened']}"
     shown = [s for s in got["shots"] if not s["folded"]]
-    assert len(shown) == 1 and shown[0]["src"] == "0001_menu.png" and "after OK" in shown[0]["alt"], \
-        f"one click, one screen: the confirmation after OK, not {[s['src'] for s in shown]}"
-    assert {s["src"] for s in got["shots"] if s["folded"]} >= {"0001_chosen.png", "0011_menu.png", "0011_chosen.png",
+    assert [s["src"] for s in shown] == ["0001_chosen.png", "0001_menu.png"], \
+        f"one click opens before-OK -> after-OK storyboard, not {[s['src'] for s in shown]}"
+    assert "before OK" in shown[0]["alt"] and "after OK" in shown[1]["alt"]
+    assert {s["src"] for s in got["shots"] if s["folded"]} >= {"0011_menu.png", "0011_chosen.png",
                                                                "d1.png", "d2.png", "h1.png"}
-    assert got["folds"] and all(not f["open"] for f in got["folds"]), "each disclosure closed, not open"
-    assert any("before OK" in f["sum"] or "option lit" in f["sum"] for f in got["folds"])
-    assert any("other" in f["sum"] for f in got["folds"]) and any("On the way" in f["sum"] for f in got["folds"])
-    assert any("By hand" in f["sum"] for f in got["folds"])
+    assert len(got["folds"]) == 1 and not got["folds"][0]["open"], "single closed Audit trail drawer"
+    assert "other" in got["folds"][0]["sum"] and "On the way" in got["folds"][0]["sum"] and "By hand" in got["folds"][0]["sum"]
 
 
 @needs_node
@@ -3837,5 +3834,281 @@ def test_proof_viewer_real_chromium_layout_and_column_resize(built_public_viewer
     if res.returncode == 77:
         pytest.skip(res.stdout.strip() or "Chromium/Chrome/Edge not found")
     assert res.returncode == 0, f"stdout:\n{res.stdout}\nstderr:\n{res.stderr}"
+
+
+def test_dedup_evidence_collapses_cross_run_visual_dups_tags_vg_and_caps_edges(tmp_path, monkeypatch):
+    """Cross-run proofs with identical cropped menu body collapse to 1, tiny body edits never false-merge, notice dialogs deprioritize, and huge edge sweeps cap to 12."""
+    runs = tmp_path / "runs"
+    cam_dir = runs / THREE_CAM
+    viewer = cam_dir / "_viewer"
+    viewer.mkdir(parents=True)
+    run_a = cam_dir / "kit2_pass2" / "shots"
+    run_b = cam_dir / "kit2_pass3" / "shots"
+    run_a.mkdir(parents=True)
+    run_b.mkdir(parents=True)
+
+    def shot(p: Path, body_rgb: tuple[int, int, int], bar_rgb: tuple[int, int, int], stripe_x: int = 10, badge_rgb: tuple[int, int, int] | None = None) -> Path:
+        im = Image.new("RGB", (80, 80), body_rgb)
+        for y in range(16, 72):
+            for x in range(stripe_x, min(80, stripe_x + 18)):
+                im.putpixel((x, y), (240, 220, 180))
+        if badge_rgb is not None:
+            # Tiny 4x4 badge change in the menu body (simulating RAW M vs RAW S or a radio dot).
+            for y in range(30, 34):
+                for x in range(66, 70):
+                    im.putpixel((x, y), badge_rgb)
+        for y in range(8):  # top 10% status bar (<12% crop)
+            for x in range(80):
+                im.putpixel((x, y), bar_rgb)
+        im.save(p)
+        return p
+
+    def notice_shot(p: Path) -> Path:
+        """Synthetic Sony OK-only popup notice dialog (dark top bar, dark left rail, centered orange OK button)."""
+        im = Image.new("RGB", (80, 80), (0, 0, 0))
+        for y in range(52, 68):
+            for x in range(25, 55):
+                im.putpixel((x, y), (200, 60, 10))
+        im.save(p)
+        return p
+
+    # Visually identical menu body across two runs with different top-bar battery color -> collapses to 1 proof.
+    shot(run_a / "ok1.png", (40, 80, 120), (255, 0, 0), stripe_x=10)
+    shot(run_a / "lit1.png", (180, 100, 40), (255, 0, 0), stripe_x=45)
+    shot(run_b / "ok1_b.png", (40, 80, 120), (0, 255, 0), stripe_x=10)
+    shot(run_b / "lit1_b.png", (180, 100, 40), (0, 255, 0), stripe_x=45)
+    # Different value with only a tiny 4x4 badge change in the menu body -> MUST NOT merge with ok1!
+    shot(run_a / "ok2_badge.png", (40, 80, 120), (255, 0, 0), stripe_x=10, badge_rgb=(255, 255, 0))
+    shot(run_a / "lit2.png", (100, 140, 60), (255, 0, 0), stripe_x=45)
+    # Popup notice dialog for v=1 captured later in the same run -> flagged notice=True and sorted after clean ok1.
+    notice_shot(run_a / "notice1.png")
+    # Drive frame with identical menu body to ok1 -> tagged with shared vg across entries.
+    shot(run_a / "drv_dup.png", (40, 80, 120), (0, 0, 255), stripe_x=10)
+    # Distinct checkerboard pattern for drv_uniq so it never collides with ok1/lit1 or edge frames.
+    uniq_im = Image.new("RGB", (80, 80), (20, 20, 20))
+    for y in range(16, 76):
+        for x in range(80):
+            if ((x // 8) + (y // 8)) % 2 == 0:
+                uniq_im.putpixel((x, y), (235, 235, 235))
+    uniq_im.save(run_a / "drv_uniq.png")
+
+    edge_entries = []
+    for k in range(20):
+        # Distinct 2D block positions across the frame so visual dedup keeps them distinct and exercises the cap.
+        im = Image.new("RGB", (80, 80), (10, 10, 10))
+        bx = (k % 5) * 14 + 4
+        by = 16 + (k // 5) * 14
+        for y in range(by, min(78, by + 12)):
+            for x in range(bx, min(78, bx + 12)):
+                im.putpixel((x, y), (240, 240, 240))
+        fp = run_a / f"edge_{k:02d}.png"
+        im.save(fp)
+        edge_entries.append({"v": 80, "how": "edge", "run": "kit2_pass2", "row": "Focus Area", "label": "",
+                             "frames": [[f"../kit2_pass2/shots/edge_{k:02d}.png", "edge"]]})
+
+    monkeypatch.setattr(pv, "RUN_ROOT", cam_dir)
+    doc = {"settings": [{"key": "global:0x0020", "row": ["Quality"]}]}
+    ev = {
+        "global:0x0020": [
+            {"v": 1, "how": "proof", "run": "kit2_pass2", "row": "Quality", "label": "RAW",
+             "frames": [["../kit2_pass2/shots/ok1.png", "after OK"], ["../kit2_pass2/shots/lit1.png", "option lit"]]},
+            {"v": 1, "how": "proof", "run": "kit2_pass3", "row": "Quality", "label": "RAW",
+             "frames": [["../kit2_pass3/shots/ok1_b.png", "after OK"], ["../kit2_pass3/shots/lit1_b.png", "option lit"]]},
+            {"v": 1, "how": "proof", "run": "kit2_pass2", "row": "Quality", "label": "RAW",
+             "frames": [["../kit2_pass2/shots/notice1.png", "after OK"], ["../kit2_pass2/shots/lit1.png", "option lit"]]},
+            {"v": 2, "how": "proof", "run": "kit2_pass2", "row": "Quality", "label": "RAW S",
+             "frames": [["../kit2_pass2/shots/ok2_badge.png", "after OK"], ["../kit2_pass2/shots/lit2.png", "option lit"]]},
+            {"v": 1, "how": "drive", "run": "kit2_pass2", "row": "Quality", "label": "",
+             "frames": [["../kit2_pass2/shots/drv_dup.png", "menu"], ["../kit2_pass2/shots/drv_uniq.png", "right"]]},
+            *edge_entries,
+        ]
+    }
+    deduped = pv.dedup_evidence(ev, viewer, doc)["global:0x0020"]
+    proofs_v1 = [e for e in deduped if e["how"] == "proof" and e["v"] == 1]
+    proofs_v2 = [e for e in deduped if e["how"] == "proof" and e["v"] == 2]
+    drives = [e for e in deduped if e["how"] == "drive"]
+    edges = [e for e in deduped if e["how"] == "edge"]
+    assert len(proofs_v1) == 2, f"expected clean ok1 + distinct notice1, got {len(proofs_v1)}"
+    assert not proofs_v1[0].get("notice") and proofs_v1[1].get("notice") is True, "clean menu proof must rank ahead of popup notice dialog"
+    assert len(proofs_v2) == 1
+    v1_vg = proofs_v1[0].get("vg") and proofs_v1[0]["vg"][0]
+    v2_vg = proofs_v2[0].get("vg") and proofs_v2[0]["vg"][0]
+    assert v1_vg is not None and v1_vg != v2_vg, "tiny 4x4 badge change in menu body must never merge across options"
+    assert len(drives) == 1
+    assert v1_vg == drives[0]["vg"][0] and drives[0]["vg"][1] is None
+    assert len(edges) == 12, f"edge sweeps should cap at 12 representative entries, got {len(edges)}"
+
+    # viewer_pack visual_aliases maps drv_dup onto canonical ok1 so --pack writes one JPEG on disk.
+    from viewer_pack import visual_aliases
+    data_mock = {"records": {"global:0x0020": {"ev": deduped}}}
+    aliases = visual_aliases(data_mock)
+    assert aliases.get("../kit2_pass2/shots/drv_dup.png") == "../kit2_pass2/shots/ok1.png"
+    assert "../kit2_pass2/shots/ok2_badge.png" not in aliases
+    links = {"../kit2_pass2/shots/ok1.png", "../kit2_pass2/shots/ok2_badge.png", "../kit2_pass2/shots/drv_dup.png", "../kit2_pass2/shots/drv_uniq.png"}
+    plan = pv.pack_plan(links, viewer, cam_dir, aliases=aliases)
+    assert plan["../kit2_pass2/shots/drv_dup.png"][1] == plan["../kit2_pass2/shots/ok1.png"][1]
+    assert plan["../kit2_pass2/shots/ok2_badge.png"][1] != plan["../kit2_pass2/shots/ok1.png"][1]
+    assert plan["../kit2_pass2/shots/drv_uniq.png"][1] != plan["../kit2_pass2/shots/ok1.png"][1]
+
+
+def test_structure_image_quality_node_groups_by_slot_in_camera_order():
+    """Dual-slot Image Quality Settings nodes structure into Standard / Slot 1 / Slot 2 subsections in camera order."""
+    doc = definitions.load_public(A1)
+    by_key = {s["key"]: s for s in doc["settings"]}
+    iq_keys = [s["key"] for s in doc["settings"] if s.get("row") == ["Image Quality Settings"]]
+    assert len(iq_keys) == 18
+    node = pv._make_tree_node("n_iq", "Image Quality Settings", iq_keys)
+    assert pv._structure_image_quality_node(node, by_key) is True
+    assert node["recs"] == []
+    assert [k["l"] for k in node["kids"]] == [
+        "Standard (One slot)",
+        "Slot 1 (Sort Recording)",
+        "Slot 2 (Sort Recording)",
+    ]
+    for slot_kid in node["kids"]:
+        non_copy = [k["l"] for k in slot_kid["kids"] if not k["l"].endswith("(copy)")]
+        assert non_copy == ["File Format", "RAW File Type", "JPEG/HEIF Quality", "JPEG/HEIF Image Size"]
+        copies = [k["l"] for k in slot_kid["kids"] if k["l"].endswith("(copy)")]
+        assert copies == ["JPEG/HEIF Quality (copy)", "JPEG/HEIF Image Size (copy)"]
+
+
+@needs_node
+def test_gallery_reference_chips_and_option_strip():
+    """Duplicate frames (by src or vg) render as clickable .refchip links, and optionStrip renders 1 shot per option."""
+    code = (
+        'const el = (tag, attrs = {}, ...kids) => ({ tag, attrs: attrs || {}, kids: kids.flat()'
+        '.filter((k) => k !== null && k !== undefined && k !== false) });\n'
+        'const label = (r, v) => { if (v === null || v === undefined) return ""; const x = r.vals.find((p) => p[0] === v); return x ? x[1] : String(v); };\n'
+        'const shownVal = () => 1;\n'
+        'const opened = []; const big = (seq, i) => opened.push({ len: seq.length, i, src: seq[i].src });\n'
+        + "".join(page_line(n) for n in ("known", "BAR_DOT", "PICS", "HOW"))
+        + "".join(page_function(n) for n in ("proofShots", "proofLost", "listSeen", "galleryParts", "byValue",
+                                             "proofSets", "stepWords", "gallery", "optionStrip"))
+        + """
+const r = {
+  k: "global:0x0020", vals: [[1, "RAW"], [2, "JPEG"]], pv: [1, 2], run: "kit2_pass2",
+  ev: [
+    { v: 1, how: "proof", run: "kit2_pass2", label: "RAW",
+      frames: [["../a/ok1.png", "after OK"], ["../a/lit1.png", "option lit"]], vg: ["v1", null] },
+    { v: 1, how: "drive", run: "kit2_pass2", label: "",
+      frames: [["../a/drv_same.png", "menu"], ["../a/drv_new.png", "right"]], vg: ["v1", null] },
+    { v: 2, how: "proof", run: "kit2_pass2", label: "JPEG",
+      frames: [["../a/ok2.png", "after OK"], ["../a/lit2.png", "option lit"]] },
+  ],
+};
+const walk = (n, out = []) => {
+  if (!n || typeof n !== "object") return out;
+  out.push(n);
+  for (const k of n.kids || []) walk(k, out);
+  return out;
+};
+const gNodes = gallery(r, 1).flatMap((n) => walk(n));
+const gImgs = gNodes.filter((n) => n.tag === "img").map((n) => n.attrs.src);
+const gChips = gNodes.filter((n) => n.tag === "button" && n.attrs.class === "refchip");
+gChips[0].attrs.onclick();
+const sNodes = optionStrip(r, null, "after OK").flatMap((n) => walk(n));
+const sCards = sNodes.filter((n) => n.tag === "div" && String(n.attrs.class || "").includes("optcard"));
+const sImgs = sNodes.filter((n) => n.tag === "img").map((n) => n.attrs.src);
+const sLitImgs = optionStrip(r, null, "option lit").flatMap((n) => walk(n)).filter((n) => n.tag === "img").map((n) => n.attrs.src);
+console.log(JSON.stringify({ gImgs, chipCount: gChips.length, chipText: gChips[0].kids.join(""), opened, cardCount: sCards.length, sImgs, sLitImgs }));
+"""
+    )
+    r = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    got = json.loads(r.stdout)
+    assert "../a/drv_same.png" not in got["gImgs"], "visually duplicate frame should not render a duplicate <img>"
+    assert got["chipCount"] == 1 and "Same screen as" in got["chipText"] and "ok1.png" in got["chipText"]
+    assert got["opened"] == [{"len": 3, "i": 1, "src": "../a/ok1.png"}]
+    assert got["cardCount"] == 2 and got["sImgs"] == ["../a/ok1.png", "../a/ok2.png"]
+    assert got["sLitImgs"] == ["../a/lit1.png", "../a/lit2.png"]
+
+
+@needs_node
+def test_right_panel_three_tabs_and_split_proof_layout(three_menu_page):
+    """Selecting a proved setting renders compact 3-tab inspector (Proof/Guide/Technical), side-by-side .proof-split, and re-clicking selected option never blanks the proof."""
+    script = """
+const recDm = DATA.records["global:0x0001"];
+if (recDm && Array.isArray(recDm.ev)) {
+  recDm.ev.push({
+    v: 0, how: "proof", run: "kit2_pass2", label: "Single Shooting",
+    frames: [["../kit2_pass2/shots/0001_chosen.png", "after OK"], ["../kit2_pass2/shots/0001_menu.png", "option lit"]],
+  });
+}
+const group = [...$("glist").querySelectorAll("button")].find((b) => b.textContent.includes("Drive Mode"));
+if (group) group.click();
+const row = [...$("ilist").querySelectorAll(".item")].find((e) => e.textContent.includes("Drive Mode") && !e.textContent.includes("Limit"));
+if (row) row.click();
+const tabs = [...$("dbody").querySelectorAll(".rtabs button[role='tab']")];
+const initSel = tabs.map((b) => b.getAttribute("aria-selected"));
+const panes = [...$("dbody").querySelectorAll(".rtab-pane")];
+const split = $("dbody").querySelector(".proof-split");
+const optOn = $("dbody").querySelector(".opts li.on");
+// Clicking the already-selected option keeps the hero proof image visible (never blanks out).
+if (optOn) optOn.click();
+const imgsAfterReclick = $("dbody").querySelectorAll(".proof-stage img").length;
+// Switching to Guide and Technical toggles pane hidden flags cleanly.
+tabs[1].click();
+const guideHidden = panes.map((p) => !!p.hidden);
+tabs[2].click();
+const techHidden = panes.map((p) => !!p.hidden);
+tabs[0].click();
+// Storyboard shows 2 steps (Selected in menu -> Confirmed on camera), Menu path bar, and single Audit trail fold.
+const sbSteps = $("dbody").querySelectorAll(".storyboard .sb-step").length;
+const pathBtns = [...$("dbody").querySelectorAll(".path-bar button.pb-shot")];
+const auditFolds = $("dbody").querySelectorAll(".proof-stage details").length;
+// Clicking a Menu path button opens the lightbox on that parent menu shot, and Escape closes it.
+let pathOpenedBox = false;
+if (pathBtns.length) {
+  pathBtns[0].click();
+  pathOpenedBox = $("box").classList.contains("open");
+  if (typeof hide === "function") hide();
+}
+// Compare options toggle switches cards cleanly between "In menu" (option lit) and "After OK" (after OK).
+const cmpBtn = [...$("dbody").querySelectorAll("button")].find((b) => (b.textContent || "").includes("Compare options"));
+let cmpInMenu = [], cmpAfterOk = [];
+if (cmpBtn) {
+  cmpBtn.click();
+  const inMenuBtn = [...$("dbody").querySelectorAll(".step-seg button")].find((b) => (b.textContent || "").includes("In menu"));
+  const afterOkBtn = [...$("dbody").querySelectorAll(".step-seg button")].find((b) => (b.textContent || "").includes("After OK"));
+  if (inMenuBtn) {
+    inMenuBtn.click();
+    cmpInMenu = [...$("dbody").querySelectorAll(".optcard img")].map((i) => i.getAttribute("src") || i.src || "");
+  }
+  if (afterOkBtn) {
+    afterOkBtn.click();
+    cmpAfterOk = [...$("dbody").querySelectorAll(".optcard img")].map((i) => i.getAttribute("src") || i.src || "");
+  }
+}
+console.log(JSON.stringify({
+  tabLabels: tabs.map((b) => b.textContent),
+  initSel,
+  hasSplit: !!split,
+  hasOptOn: !!optOn,
+  imgsAfterReclick,
+  guideHidden,
+  techHidden,
+  sbSteps,
+  pathBtnCount: pathBtns.length,
+  pathOpenedBox,
+  auditFolds,
+  cmpInMenu,
+  cmpAfterOk,
+}));
+"""
+    got = page_run(three_menu_page, script)
+    assert not got.get("failed"), got.get("failed")
+    assert len(got["tabLabels"]) == 3
+    assert got["tabLabels"][0].startswith("Proof") and got["tabLabels"][1] == "Guide" and got["tabLabels"][2] == "Technical"
+    assert got["initSel"] == ["true", "false", "false"]
+    assert got["hasSplit"] is True and got["hasOptOn"] is True
+    assert got["imgsAfterReclick"] >= 2, "re-clicking selected option keeps the 2-step storyboard visible"
+    assert got["guideHidden"] == [True, False, True]
+    assert got["techHidden"] == [True, True, False]
+    assert got["sbSteps"] == 2 and got["pathBtnCount"] >= 1 and got["pathOpenedBox"] is True
+    assert got["auditFolds"] == 1, "all extra captures collapse into one single Audit trail drawer"
+    assert len(got["cmpInMenu"]) >= 2 and len(got["cmpAfterOk"]) >= 2
+    assert got["cmpInMenu"] != got["cmpAfterOk"], "Compare options In menu vs After OK must switch displayed frames"
+
+
 
 

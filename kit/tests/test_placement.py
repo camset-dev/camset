@@ -547,7 +547,7 @@ def test_the_viewer_and_the_definition_hang_every_record_on_the_same_row():
     tabs = [t for b in answer for t in b["tabs"]] if answer and "tabs" in answer[0] else answer
     where, made = {}, []
 
-    split_id = re.compile(r":(?:c\d+|u\d+|uk\d+_\d+|p\d+(?:k\d+)?|also|ak\d+)$")
+    split_id = re.compile(r":(?:c\d+|u\d+|uk\d+_\d+|p\d+(?:k\d+)?|also|ak\d+|iq\d+(?:_\d+)?|iqx\d+)$")
     opt_id = re.compile(r":u(?:k)?\d+")
 
     def walk(nodes, path, tab, under_opt=False):
@@ -557,9 +557,9 @@ def test_the_viewer_and_the_definition_hang_every_record_on_the_same_row():
             is_opt = under_opt or bool(opt_id.search(nid))
             here = path if is_split else path + [n["l"]]
             for k in n["recs"]:
-                where[k] = (tab, here, "sub") if is_opt else (tab, here)
+                where.setdefault(k, []).append((tab, here, "sub") if is_opt else (tab, here))
             for k in [k for sub in n.get("subs") or [] for k in sub["keys"]]:
-                where[k] = (tab, here, "sub")          # a family's records: the row's subsections
+                where.setdefault(k, []).append((tab, here, "sub"))          # a family's records: the row's subsections
             if n.get("made"):
                 made.append(n)
             walk(n["kids"], here, tab, is_opt)
@@ -574,7 +574,7 @@ def test_the_viewer_and_the_definition_hang_every_record_on_the_same_row():
         if len(w) == 2:
             return w[1] == s["row"]
         return s["row"] == w[1] or (s["row"][:len(w[1])] == w[1] and s["row"][len(w[1])] == s.get("under_option"))
-    assert placed and all(same(s, where.get(s["key"])) for s in placed)
+    assert placed and all(any(same(s, w) for w in where.get(s["key"], [])) for s in placed)
     assert made and all(n["walk"] == [] and n["st"] == "proof" for n in made)
     hold = next(x for t in tabs if t["tab"] == "Shooting" for g in t["groups"] for x in g["rows"] if x["l"] == "Reg. Custom Shoot Set")
     assert "Recall Custom hold 1" in [k["l"] for k in hold["kids"]]

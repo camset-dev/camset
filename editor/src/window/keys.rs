@@ -68,6 +68,13 @@ pub(crate) const KEY_COLLAPSE_ALL: egui::KeyboardShortcut = egui::KeyboardShortc
 /// Expand all, in Edit and Compare (`App::fold_all`): Cmd/Ctrl+Shift+↓, the page's too.
 pub(crate) const KEY_EXPAND_ALL: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND.plus(egui::Modifiers::SHIFT), egui::Key::ArrowDown);
 
+/// Toggle the left Tabs column between full labels and the Sony-style compact icon rail (`Cmd/Ctrl+\`).
+pub(crate) const KEY_TOGGLE_RAIL: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Backslash);
+
+/// Toggle the left Groups column between full names and the Sony-style numbered badge rail (`Cmd/Ctrl+Shift+\`).
+pub(crate) const KEY_TOGGLE_GROUPS_RAIL: egui::KeyboardShortcut =
+    egui::KeyboardShortcut::new(egui::Modifiers::COMMAND.plus(egui::Modifiers::SHIFT), egui::Key::Backslash);
+
 /// Whether `ctx` targets an Apple OS (`Mac` or `IOS`) for keyboard shortcut presentation.
 pub(crate) fn is_mac_os(ctx: &egui::Context) -> bool {
     matches!(ctx.os(), egui::os::OperatingSystem::Mac | egui::os::OperatingSystem::IOS)
@@ -89,6 +96,7 @@ fn shortcut_key_label(key: egui::Key) -> &'static str {
         egui::Key::Colon => ":",
         egui::Key::OpenBracket => "[",
         egui::Key::CloseBracket => "]",
+        egui::Key::Backslash => "\\",
         _ => key.name(),
     }
 }
@@ -175,6 +183,34 @@ impl App {
 
     /// Arrow keys and `Tab` / `Shift+Tab` pane traversal in Edit mode (`Focus::Tabs` ↔ `Groups` ↔ `Items` ↔ `Detail`).
     pub(crate) fn keyboard_nav(&mut self, ctx: &egui::Context) {
+        let nav_key = !typing(ctx) && ctx.input(|i| {
+            i.key_pressed(egui::Key::ArrowLeft)
+                || i.key_pressed(egui::Key::ArrowRight)
+                || i.key_pressed(egui::Key::ArrowUp)
+                || i.key_pressed(egui::Key::ArrowDown)
+                || i.key_pressed(egui::Key::Tab)
+                || i.key_pressed(egui::Key::Enter)
+        });
+        self.keyboard_nav_inner(ctx);
+        if nav_key {
+            match self.focus {
+                Focus::Tabs => {
+                    self.nav_rail.kbd_expand_tabs = self.tabs_rail_base_compact(ctx);
+                    self.nav_rail.kbd_expand_groups = false;
+                }
+                Focus::Groups => {
+                    self.nav_rail.kbd_expand_groups = self.groups_rail_base_compact(ctx);
+                    self.nav_rail.kbd_expand_tabs = false;
+                }
+                Focus::Items | Focus::Detail => {
+                    self.nav_rail.kbd_expand_tabs = false;
+                    self.nav_rail.kbd_expand_groups = false;
+                }
+            }
+        }
+    }
+
+    fn keyboard_nav_inner(&mut self, ctx: &egui::Context) {
         if self.mode == Mode::Compare {
             self.compare_keyboard_nav(ctx);
             return;
@@ -221,7 +257,8 @@ impl App {
             self.keep_focus(ctx);
         }
         // Single-content sidebar views (`Main`, `MyMenu`, `Search`, `Memories`, `Changes`, `Unmapped`, `Records`, `Ftp`):
-        // 2-pane traversal between the Menu (`Focus::Tabs`) and the right content pane (`Focus::Items`).
+        // 2-pane traversal between the Menu (`Focus::Tabs`) and the right content pane (`Focus::Items`),
+        // with full arrow-key item navigation inside `Main` and `MyMenu` when `Focus::Items` is active.
         if !has_detail_pane {
             if ctx.memory(|m| m.focused().is_none()) {
                 let (plain_tab, shift_tab) = consume_pane_tab(ctx);
@@ -229,19 +266,87 @@ impl App {
                     self.item_strip = None;
                     self.items_has_grid_row.set(false);
                     self.focus = if self.focus == Focus::Tabs { Focus::Items } else { Focus::Tabs };
+                    if self.focus == Focus::Items {
+                        self.ensure_single_pane_selection();
+                    }
                     return;
                 }
             }
-            if left {
-                self.item_strip = None;
-                self.items_has_grid_row.set(false);
-                self.focus = Focus::Tabs;
-            } else if right {
-                self.item_strip = None;
-                self.items_has_grid_row.set(false);
-                self.focus = Focus::Items;
+            match &self.view {
+                View::Main => {
+                    let tiles = self.main_active_tiles();
+                    if self.focus == Focus::Tabs {
+                        if right {
+                            self.item_strip = None;
+                            self.items_has_grid_row.set(false);
+                            self.focus = Focus::Items;
+                            self.ensure_single_pane_selection();
+                            ctx.data_mut(|d| d.insert_temp(egui::Id::new("main_scroll_focus"), true));
+                        }
+                        return;
+                    }
+                    let cur = tiles.iter().position(|t| self.main_focus.as_deref() == Some(t.caption.as_str()));
+                    if left {
+                        if tiles.is_empty() || cur.is_none_or(|i| i % 4 == 0) {
+                            self.focus = Focus::Tabs;
+                        } else if let Some(i) = cur {
+                            self.main_focus = Some(tiles[i - 1].caption.clone());
+                            ctx.data_mut(|d| d.insert_temp(egui::Id::new("main_scroll_focus"), true));
+                        }
+                    } else if right && !tiles.is_empty() {
+                        let next = cur.map_or(0, |i| (i + 1).min(tiles.len() - 1));
+                        self.main_focus = Some(tiles[next].caption.clone());
+                        ctx.data_mut(|d| d.insert_temp(egui::Id::new("main_scroll_focus"), true));
+                    } else if down && !tiles.is_empty() {
+                        let next = cur.map_or(0, |i| (i + 4).min(tiles.len() - 1));
+                        self.main_focus = Some(tiles[next].caption.clone());
+                        ctx.data_mut(|d| d.insert_temp(egui::Id::new("main_scroll_focus"), true));
+                    } else if up && !tiles.is_empty() {
+                        let next = cur.map_or(0, |i| i.saturating_sub(4));
+                        self.main_focus = Some(tiles[next].caption.clone());
+                        ctx.data_mut(|d| d.insert_temp(egui::Id::new("main_scroll_focus"), true));
+                    }
+                    return;
+                }
+                View::MyMenu => {
+                    if self.focus == Focus::Tabs {
+                        if right {
+                            self.item_strip = None;
+                            self.items_has_grid_row.set(false);
+                            self.focus = Focus::Items;
+                            self.ensure_single_pane_selection();
+                            ctx.data_mut(|d| d.insert_temp(egui::Id::new("mymenu_scroll_focus"), true));
+                        }
+                        return;
+                    }
+                    if left {
+                        self.focus = Focus::Tabs;
+                        return;
+                    }
+                    if down || up {
+                        self.step_mymenu_nav(ctx, if down { 1 } else { -1 });
+                        return;
+                    }
+                    if ctx.memory(|m| m.focused().is_none())
+                        && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter))
+                    {
+                        self.activate_mymenu_selection();
+                    }
+                    return;
+                }
+                _ => {
+                    if left {
+                        self.item_strip = None;
+                        self.items_has_grid_row.set(false);
+                        self.focus = Focus::Tabs;
+                    } else if right {
+                        self.item_strip = None;
+                        self.items_has_grid_row.set(false);
+                        self.focus = Focus::Items;
+                    }
+                    return;
+                }
             }
-            return;
         }
         let in_family = tab.as_deref().is_some_and(|t| {
             matches!(self.sub_view, Some(GroupSubView::FamilyTable { .. })) || self.active_group_is_family(t)
@@ -905,6 +1010,12 @@ impl App {
             }
         }
         if pressed(&KEY_FIND) && self.doc.is_some() { ctx.memory_mut(|m| m.request_focus(egui::Id::new(SEARCH_ID))); }
+        if pressed(&KEY_TOGGLE_GROUPS_RAIL) && self.mode == Mode::Edit && matches!(self.view, View::Tab(_)) && self.doc.is_some() {
+            self.toggle_groups_rail(ctx);
+        }
+        if pressed(&KEY_TOGGLE_RAIL) && (self.doc.is_some() || self.compare.is_some() || self.ftp.ftp_doc.is_some()) {
+            self.toggle_tabs_rail(ctx);
+        }
         if pressed(&KEY_CLOSE) { self.close_file(); }
         if pressed(&KEY_READ) && self.have_helper() && self.link_ui.camera_job.is_none() {
             if self.prefs.link.is_empty() { self.link_ui.show_connect = true; } else { self.start_camera_job(None); }
@@ -970,6 +1081,10 @@ impl App {
                 if let Some(GroupSubView::OptionPage { owner_key, owner_name, group, .. }) = self.sub_view.take() {
                     self.select(None, Some(group), Some((&owner_name, &owner_key)));
                 }
+                self.focus = Focus::Items;
+            }
+            else if self.nav_rail.kbd_expand_tabs || self.nav_rail.kbd_expand_groups || self.nav_rail.hover_expand_tabs || self.nav_rail.hover_expand_groups {
+                self.nav_rail.clear_temp();
                 self.focus = Focus::Items;
             }
         }

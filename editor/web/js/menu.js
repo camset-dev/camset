@@ -165,11 +165,151 @@ function drawAll(j = {}) {
   return [head, ...sections];
 }
 
-/** A tab: its name (and the layout switch when the definition says where its settings sit on the camera), then its
- *  groups as the window's collapsing headers in the tab's colour. */
+/** Whether desktop multi-pane layout (`> 760 px`) is active in a real 4-pane DOM. */
+function isDesktop4Pane() {
+  return typeof window !== "undefined" && (window.innerWidth || 0) > 760 && !!$("groups") && !!$("detail");
+}
+
+/** Whether 4-pane Tab mode (`Tabs | Groups | Items | Detail`) is currently engaged by `syncWebPaneLayout()`. */
+function isWeb4PaneTabActive() {
+  const app = $("app");
+  return !!(isDesktop4Pane() && app && app.classList.contains("has-groups"));
+}
+
+/** Whether the right `#detail` pane is currently active for the shown page. */
+function isWebDetailActive() {
+  const app = $("app");
+  return !!(app && app.classList.contains("has-detail") && isDesktop4Pane());
+}
+
+let webTabState = null; // { tab, color, groups, j }
+
+/** Render the 2nd column (`#groups`) for 4-pane desktop Tab view, with independent top-right sidebar toggle. */
+function drawGroupsColumn(tabName, tabColor, groups) {
+  const host = $("groups");
+  if (!host) return;
+  const toggleBtn = typeof webGroupsRailToggleBtn === "function" ? webGroupsRailToggleBtn() : null;
+  const head = el("div", { class: "grp-head" },
+    el("h2", { class: "grp-title", style: tabColor ? { color: tabColor } : undefined }, tabName || "Groups"),
+    toggleBtn);
+  const items = groups.map((g, idx) => {
+    const on = g.name === view.group;
+    const edited = groupEditedCount(g);
+    const num = String(idx + 1);
+    const cnt = groupCount(g);
+    const title = `${num}. ${g.name} (${cnt})${edited ? ` · ${edited} edited` : ""}`;
+    return el("div", { class: "gi" + (edited ? " has-edit" : "") },
+      el("button", {
+        type: "button",
+        class: "sel" + (on ? " on" : ""),
+        "data-group": g.name,
+        "aria-current": on ? "true" : "false",
+        title,
+        onclick: () => pickWebGroup(g.name, true),
+      },
+        el("span", { class: "gnum" }, num),
+        el("span", { class: "glab" }, `${g.page ? "› " : ""}${g.name}`),
+        el("span", { class: "gcnt" }, `(${cnt})`),
+        edited ? el("span", { class: "badge", title: "settings edited in this group" }, String(edited)) : null));
+  });
+  host.replaceChildren(head, ...items);
+  if (typeof webRailApply === "function") webRailApply();
+}
+
+/** Switch the active group inside 4-pane Tab view without re-fetching the tab from the server. */
+function pickWebGroup(groupName, keepKbdOpen = true) {
+  if (!webTabState) return;
+  const g = webTabState.groups.find((x) => x.name === groupName) || webTabState.groups[0];
+  if (!g) return;
+  view.group = g.name;
+  view.selKey = null;
+  if (!keepKbdOpen && typeof webGroupsClearTemp === "function") webGroupsClearTemp();
+  drawGroupsColumn(webTabState.tab, webTabState.color, webTabState.groups);
+  const nodes = drawActiveGroupContent(g, webTabState.tab, webTabState.color, webTabState.j);
+  const content = $("content");
+  if (content) content.replaceChildren(...nodes);
+  if ($("central")) $("central").scrollTop = 0;
+  if (typeof syncGridHead === "function") syncGridHead();
+  syncWebDetailAfterDraw();
+  // Re-focus the fresh active group button so keyboard/click browsing inside #groups never drops focus.
+  const freshBtn = $("groups")?.querySelector(".gi button.on");
+  if (freshBtn && keepKbdOpen) freshBtn.focus({ preventScroll: true });
+}
+
+/** Build `#content` for the active group in 4-pane Tab view. */
+function drawActiveGroupContent(g, tabName, tabColor, j = {}) {
+  const head = el("div", { class: "head" },
+    cmpBackButton(),
+    el("h1", { style: { color: tabColor } }, g.name),
+    j.places ? layoutSwitch(j.flat) : null);
+  if (g.family) {
+    return [head, drawFamily(g, new Set([g.name]), true)];
+  }
+  const body = el("div", { class: "grid", "data-group": g.name });
+  body._group = g;
+  body._where = tabName;
+  body.append(...groupRows(g, tabName));
+  foldRows(body);
+  return [head, body];
+}
+
+/** Select a row in `#central` and populate the right `#detail` inspector pane. */
+function selectWebDetailRow(rowNode, r) {
+  if (!r || !isWebDetailActive()) return;
+  const changed = view.selKey !== r.key;
+  view.selKey = r.key;
+  if (typeof clearWebRowFocus === "function") clearWebRowFocus();
+  if (rowNode) rowNode.classList.add("kbd-focus");
+  if (typeof drawDetailPane === "function" && (changed || !$("detail")?.childElementCount)) {
+    drawDetailPane(r);
+  }
+}
+
+/** After drawing `#content`, ensure `#detail` shows `view.selKey` (or auto-selects the first visible setting row). */
+function syncWebDetailAfterDraw() {
+  if (!isWebDetailActive()) return;
+  const content = $("content");
+  if (!content) return;
+  let targetRow = null;
+  if (view.selKey) {
+    targetRow = content.querySelector(`.grid > .row[data-key="${CSS.escape(view.selKey)}"]`);
+    if (targetRow && targetRow.hidden) targetRow = null;
+  }
+  if (!targetRow) {
+    for (const n of content.querySelectorAll(".grid > .row")) {
+      if (n.hidden || !n._row) continue;
+      if (typeof webStopVisible === "function" && !webStopVisible(n)) continue;
+      targetRow = n;
+      break;
+    }
+  }
+  if (targetRow && targetRow._row) {
+    view.selKey = targetRow._row.key;
+    if (typeof clearWebRowFocus === "function") clearWebRowFocus();
+    targetRow.classList.add("kbd-focus");
+    if (typeof drawDetailPane === "function") drawDetailPane(targetRow._row);
+  } else if (typeof drawDetailPane === "function") {
+    drawDetailPane(null);
+  }
+}
+
+/** A tab: on desktop (`> 760 px`), 4-pane Miller layout (`#groups` column + active group in `#central` + `#detail`);
+ *  on mobile (`<= 760 px`), collapsible `<details class="grp">` accordion. */
 function drawTab(groups, j = {}) {
   const t = (state.tab_info || []).find((x) => x.name === view.tab);
   groups = onlyEdited(groups);
+  if (isWeb4PaneTabActive()) {
+    webTabState = { tab: view.tab, color: t && t.color, groups, j };
+    if (!groups.length) {
+      drawGroupsColumn(view.tab, t && t.color, []);
+      return [el("div", { class: "head" }, cmpBackButton(), el("h1", { style: { color: t && t.color } }, view.tab), j.places ? layoutSwitch(j.flat) : null),
+        el("p", {}, "No settings match.")];
+    }
+    let active = groups.find((g) => g.name === view.group) || groups[0];
+    view.group = active.name;
+    drawGroupsColumn(view.tab, t && t.color, groups);
+    return drawActiveGroupContent(active, view.tab, t && t.color, j);
+  }
   const head = el("div", { class: "head" }, cmpBackButton(), el("h1", { style: { color: t && t.color } }, view.tab), groups.length ? groupFolds("of this tab") : null, j.places ? layoutSwitch(j.flat) : null);
   if (!groups.length) return [head, el("p", {}, "No settings match.")];
   return [head, ...drawGroups(groups, view.tab, view.only)];
@@ -310,25 +450,26 @@ function drawGroups(groups, where, allOpen) {
     // what Collapse all and Expand all need (`foldAll`): the view the group is in, its rows' box
     Object.assign(d, { _group: g, _where: where, _body: body });
     const fill = () => { if (!body.childElementCount) { body.append(...groupRows(d._group, where)); foldRows(body); } };
+    d._fill = fill;
     if (d.open) fill();
     d.addEventListener("toggle", () => {
       if (d.open) { open.add(g.name); fill(); } else open.delete(g.name);
       if (typeof saveWebFolds === "function") saveWebFolds();
     });
     const sum = d.querySelector(":scope > summary");
-    const firstItemFocus = () => {
-      const firstRow = [...body.children].find((n) => !n.hidden && (n.classList.contains("row") || n.classList.contains("screensplit")));
-      if (!firstRow) return null;
-      return firstRow.querySelector(":scope > .name[tabindex], button:not(:disabled), select:not(:disabled), input:not(:disabled), [tabindex]:not([tabindex='-1'])");
-    };
+    const firstItemRow = () => [...body.children].find((n) => !n.hidden && (n.classList.contains("row") || n.classList.contains("screensplit"))) || null;
     if (sum) {
       sum.addEventListener("keydown", (e) => {
         if (e.key === "ArrowRight") {
           e.preventDefault();
           if (!d.open) { d.open = true; open.add(g.name); }
           fill();
-          const target = firstItemFocus();
-          if (target) target.focus();
+          const row = firstItemRow();
+          if (row && typeof focusWebRow === "function") focusWebRow(row);
+          else if (row) {
+            const target = row.querySelector(":scope > .name[tabindex], button:not(:disabled), select:not(:disabled), input:not(:disabled), [tabindex]:not([tabindex='-1'])");
+            if (target) target.focus();
+          }
         }
       });
     }
@@ -349,6 +490,7 @@ function drawGroups(groups, where, allOpen) {
       }
       if (e.key === "ArrowLeft" && sum) {
         e.preventDefault();
+        if (typeof clearWebRowFocus === "function") clearWebRowFocus();
         sum.focus();
       }
     });
@@ -436,6 +578,13 @@ function noRecordRow(l) {
     name.setAttribute("aria-expanded", String(on));
   };
   pressable(name, () => {
+    if (typeof isWebDetailActive === "function" && isWebDetailActive()) {
+      if (typeof clearWebRowFocus === "function") clearWebRowFocus();
+      row.classList.add("kbd-focus");
+      view.selKey = null;
+      if (typeof drawNoRecordDetailPane === "function") drawNoRecordDetailPane(l.no_record);
+      return;
+    }
     const on = !xp.noRecOpen.has(l.no_record);
     if (on) xp.noRecOpen.add(l.no_record); else xp.noRecOpen.delete(l.no_record);
     show(on);
@@ -864,12 +1013,14 @@ async function openSetting(s) {
   const place = menuPlace(s.open_tab || s.tab);
   view.page = place.page;
   if (place.tab) view.tab = place.tab;
+  if (place.page === "tab" && (s.open_group || s.group)) view.group = s.open_group || s.group;
   view.sub = (s.open_sub && place.page === "tab") ? { ...s.open_sub, tab: place.tab } : null;
   clearSearch();
   const where = place.page === "tab" ? place.tab : place.page;
   if (!openGroups.has(where)) openGroups.set(where, new Set());
   openGroups.get(where).add(s.open_group || s.group);
   const shown = s.open_key || s.key;
+  view.selKey = shown;
   xp.detail.add(shown);
   xp.reveal = shown;
   xp.subFocus = shown;
@@ -880,15 +1031,19 @@ async function openSetting(s) {
   if (menu) refresh();
   // its own row of the group, not its copy in another row's details (a choice shown under its option)
   const key = CSS.escape(shown);
-  let at = document.querySelector(`details.grp > .grid > [data-key="${key}"]`);
+  let at = document.querySelector(`#content > .grid > [data-key="${key}"]`) || document.querySelector(`details.grp > .grid > [data-key="${key}"]`);
   if (!at) {
     // as on the camera a sub-choice is no row: its owner's row opens, its details showing it beside the option, marked
-    const owner = [...document.querySelectorAll("details.grp > .grid > .row")].find((n) => n._row && n._row.subs && (n._row.subs.rows || []).some((x) => x.key === shown));
+    const topRows = [...document.querySelectorAll("#content > .grid > .row"), ...document.querySelectorAll("details.grp > .grid > .row")];
+    const owner = topRows.find((n) => n._row && n._row.subs && (n._row.subs.rows || []).some((x) => x.key === shown));
     if (owner) {
       xp.detail.add(owner._row.key);
+      view.selKey = owner._row.key;
       if (owner.hidden) unfoldTo(owner);
       redrawRow(owner, owner._row);
-      const fresh = document.querySelector(`details.grp > .grid > [data-key="${CSS.escape(owner._row.key)}"]`);
+      const okey = CSS.escape(owner._row.key);
+      const fresh = document.querySelector(`#content > .grid > [data-key="${okey}"]`) || document.querySelector(`details.grp > .grid > [data-key="${okey}"]`);
+      if (fresh && fresh._row && typeof selectWebDetailRow === "function") selectWebDetailRow(fresh, fresh._row);
       at = (fresh && fresh.querySelector(`.subs [data-key="${key}"]`)) || fresh;
     }
   }
@@ -898,9 +1053,10 @@ async function openSetting(s) {
     const head = document.querySelector(`[data-also="${CSS.escape(alsoId)}"]`);
     if (head && !xp.screenAlso.has(alsoId)) head.querySelector(".name").click();
   }
-  at = at || document.querySelector(`[data-key="${key}"]`);
-  const topNode = at && (at.closest("details.grp > .grid > *") || at);
+  at = at || document.querySelector(`#content [data-key="${key}"]`);
+  const topNode = at && (at.closest("#content > .grid > *, details.grp > .grid > *") || at);
   if (topNode && topNode.hidden) unfoldTo(topNode);
+  if (at && at._row && typeof selectWebDetailRow === "function") selectWebDetailRow(at, at._row);
   if (at) at.scrollIntoView({ block: "center" });
   xp.reveal = null;
   return at;
