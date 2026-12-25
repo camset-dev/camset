@@ -88,7 +88,6 @@ impl App {
                 "shoot_mode": card.shoot_mode.map(item_json),
                 "exposure": card.exposure.into_iter().map(item_json).collect::<Vec<_>>(),
                 "hud": card.hud.into_iter().map(item_json).collect::<Vec<_>>(),
-                "items": card.items.into_iter().map(item_json).collect::<Vec<_>>(),
             })
         }
         let summary_cards: Vec<Value> = self.memory_summary_cards(&shown, &summary_baselines, mode_hint, &kept)

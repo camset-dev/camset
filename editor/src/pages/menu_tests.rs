@@ -876,11 +876,11 @@ pub(crate) mod facts_tests {
         let still_set = app.menu_sets(Some("Still")).into_iter().find(|&s| s != 0).unwrap();
         let cols = [Col::a(0), Col::a(still_set)];
         for menu in ["Still", "Movie"] {
-            let body = serde_json::json!({ "compare": true, "cols": [["a", 0], ["a", still_set]], "only_diff": false, "menu": menu, "entry": "tab:Shooting" });
+            let body = serde_json::json!({ "compare": true, "cols": [["a", 0], ["a", still_set]], "diff_filter": "all", "menu": menu, "entry": "tab:Shooting" });
             let r = crate::web::tests::answer(&mut app, "csv", body);
             let want = app.csv_text_in(Some(menu), Some((&cols, false, app.show_raw)), 0, "", &BarKey::Tab("Shooting".into()), false).0;
             assert_eq!(String::from_utf8(r.body).unwrap(), want, "{menu}: the CSV the window exports");
-            let a = crate::web::tests::answer(&mut app, "compare", serde_json::json!({ "cols": [["a", 0], ["a", still_set]], "menu": menu, "only_diff": false }));
+            let a = crate::web::tests::answer(&mut app, "compare", serde_json::json!({ "cols": [["a", 0], ["a", still_set]], "menu": menu, "diff_filter": "all" }));
             let j: serde_json::Value = serde_json::from_slice(&a.body).unwrap();
             let page: Vec<u64> = j["sections"].as_array().unwrap().iter().map(|s| s[0].as_u64().unwrap()).collect();
             assert_eq!(page, app.picker_sets(Some(menu), &cols).into_iter().map(|s| s as u64).collect::<Vec<_>>(), "{menu}: the window's column picker");
@@ -1053,7 +1053,7 @@ pub(crate) mod facts_tests {
         assert_eq!(bound, "global:0x0df4", "Compare's row shows Movie's copy");
         let row = app.compare_rows(Some("Movie"), &BarKey::All, "").iter().find(|r| r.2[0].key == bound).cloned().unwrap();
         // the page's link on that row says the same place
-        let a = crate::web::tests::answer(&mut app, "compare", serde_json::json!({ "cols": [["a", 0], ["a", 1]], "menu": "Movie", "only_diff": false }));
+        let a = crate::web::tests::answer(&mut app, "compare", serde_json::json!({ "cols": [["a", 0], ["a", 1]], "menu": "Movie", "diff_filter": "all" }));
         let j: serde_json::Value = serde_json::from_slice(&a.body).unwrap();
         let link = j["rows"].as_array().unwrap().iter().find(|r| r["key"] == bound.as_str()).cloned().unwrap();
         app.open_in_edit_from_compare(&row.2[0], 0);
@@ -1367,7 +1367,7 @@ pub(crate) mod facts_tests {
         let cmp = app.compare_rows(menu.as_deref(), &BarKey::Tab("Shooting".into()), "");
         let titles: Vec<String> = cmp.iter().map(|r| app.compare_title(r)).filter(|n| n.starts_with("Recording Media")).collect();
         assert!(titles.contains(&"Recording Media (Still)".to_string()) && titles.contains(&"Recording Media (Movie)".to_string()), "{titles:?}");
-        let mut body = serde_json::json!({ "cols": [["a", 0], ["a", 1]], "only_diff": false, "entry": "tab:Shooting" });
+        let mut body = serde_json::json!({ "cols": [["a", 0], ["a", 1]], "diff_filter": "all", "entry": "tab:Shooting" });
         if let Some(m) = &menu { body["menu"] = serde_json::json!(m); }
         let page: serde_json::Value = serde_json::from_slice(&answer(&mut app, "compare", body).body).unwrap();
         assert!(page["rows"].as_array().unwrap().iter().any(|r| r["name"] == "Recording Media (Movie)"), "the page's Compare");

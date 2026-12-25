@@ -158,7 +158,7 @@ pub(crate) mod copy_tests {
         app.apply(acts);
         assert_eq!((app.col_value(Col::a(0), &one.2[0]), app.col_value(Col::a(0), &two.2[0])), (Some(b1), Some(a2)), "the other profile is left as it was");
         // the page counts the same rows
-        let j: serde_json::Value = serde_json::from_slice(&crate::web::tests::answer(&mut app, "compare", serde_json::json!({ "cols": [["a", 0], ["b", 0]], "only_diff": false })).body).unwrap();
+        let j: serde_json::Value = serde_json::from_slice(&crate::web::tests::answer(&mut app, "compare", serde_json::json!({ "cols": [["a", 0], ["b", 0]], "diff_filter": "all" })).body).unwrap();
         // (Compare's All for the page's columns: the rows as before menus and the records a Main tile shows that those
         // leave out, a memory's own with a memory column only, which these are not)
         assert_eq!(j["total"], serde_json::json!(app.compare_rows_in(None, &BarKey::All, "", &[Col::a(0), Col::b(0)]).len()));
@@ -659,7 +659,7 @@ pub(crate) mod copy_tests {
                 under.sort();
                 assert_eq!(under, all, "{at}: each record of All under one entry");
                 // the page: the same rows under Main, with the same titles
-                let mut body = serde_json::json!({ "cols": [["a", 0], ["a", mem]], "entry": "main", "only_diff": false });
+                let mut body = serde_json::json!({ "cols": [["a", 0], ["a", mem]], "entry": "main", "diff_filter": "all" });
                 if let Some(m) = menu { body["menu"] = serde_json::json!(m); }
                 let a = crate::web::tests::answer(&mut app, "compare", body);
                 let j: serde_json::Value = serde_json::from_slice(&a.body).unwrap();
@@ -827,7 +827,7 @@ pub(crate) mod copy_tests {
         assert_eq!(app.col_value(Col::a(0), &movie), Some(other), "the movie copy apart stayed");
         app.undo();
         // the page's Compare cell says the same, and the row labels the fallback
-        let a = crate::web::tests::answer(&mut app, "compare", serde_json::json!({ "cols": [["a", 0], ["a", 1]], "menu": "Movie", "only_diff": false }));
+        let a = crate::web::tests::answer(&mut app, "compare", serde_json::json!({ "cols": [["a", 0], ["a", 1]], "menu": "Movie", "diff_filter": "all" }));
         let j: serde_json::Value = serde_json::from_slice(&a.body).unwrap();
         let r = j["rows"].as_array().unwrap().iter().find(|r| r["key"] == iso.key.as_str()).cloned().unwrap();
         assert!(r["cells"][0]["why"].as_str().is_some_and(|w| w.contains("in the Still menu too")), "{r}");
@@ -904,7 +904,7 @@ pub(crate) mod copy_tests {
         assert!(app.copy_row(std::slice::from_ref(&num), Col::b(m), Col::a(m)).is_empty() && app.copy_txn.copy_skipped.get().expert == 1);
         app.apply(Vec::new());
         assert!(app.status.contains("Expert mode's own record"), "{}", app.status);
-        let a = crate::web::tests::answer(&mut app, "compare", serde_json::json!({ "cols": [["a", m], ["b", m]], "entry": "main", "only_diff": false }));
+        let a = crate::web::tests::answer(&mut app, "compare", serde_json::json!({ "cols": [["a", m], ["b", m]], "entry": "main", "diff_filter": "all" }));
         let j: serde_json::Value = serde_json::from_slice(&a.body).unwrap();
         let row = j["rows"].as_array().unwrap().iter().find(|r| r["key"] == num.key.as_str()).cloned().unwrap();
         assert!(row["cells"][0]["why"].as_str().is_some_and(|w| w.contains(&tile.caption)) && row["arrows"][0] == serde_json::json!([false, false]), "{row}");
@@ -950,7 +950,7 @@ pub(crate) mod copy_tests {
             let a = crate::web::tests::answer(app, name, body);
             (a.status, serde_json::from_slice(&a.body).unwrap_or(serde_json::Value::Null))
         };
-        let (_, j) = ask(&mut app, "compare", serde_json::json!({ "cols": [["a", 0], ["b", 0]], "entry": "mymenu", "only_diff": false }));
+        let (_, j) = ask(&mut app, "compare", serde_json::json!({ "cols": [["a", 0], ["b", 0]], "entry": "mymenu", "diff_filter": "all" }));
         let row = j["rows"].as_array().unwrap().iter().find(|r| r["key"] == place.key.as_str()).cloned().expect("the place's row");
         assert!(row["cells"][0]["why"].as_str().is_some_and(|w| w.contains("My Menu page")) && row["cells"][0].get("editable").is_none() && row["arrows"][0] == serde_json::json!([false, false]), "{row}");
         let (status, _) = ask(&mut app, "set", serde_json::json!({ "target": 0, "key": place.key, "value": other, "col": ["a", 0] }));
@@ -1106,7 +1106,7 @@ pub(crate) mod memory_settings_tests {
         assert!(!iy.differs && !(0..3).any(|i| iy.differs_at(i)), "the same in both memories: no difference, the live baseline holding nothing");
         assert!(app.row_differs(&cols, &x) && !app.row_differs(&cols, &y));
         // the page's cells and counts
-        let j: serde_json::Value = serde_json::from_slice(&crate::web::tests::answer(&mut app, "compare", serde_json::json!({ "cols": [["a", 0], ["a", 1], ["a", 2]], "only_diff": false, "entry": "tab:Focus", "menu": "Still" })).body).unwrap();
+        let j: serde_json::Value = serde_json::from_slice(&crate::web::tests::answer(&mut app, "compare", serde_json::json!({ "cols": [["a", 0], ["a", 1], ["a", 2]], "diff_filter": "all", "entry": "tab:Focus", "menu": "Still" })).body).unwrap();
         let row = |k: &str| j["rows"].as_array().unwrap().iter().find(|r| r["key"] == k).cloned().unwrap_or_else(|| panic!("{k} listed"));
         let (rx, ry) = (row(&x.key), row(&y.key));
         assert_eq!(rx["cells"][0]["stored"], false);
@@ -1359,8 +1359,8 @@ pub(crate) mod memory_settings_tests {
         }
         let cards = app.memory_summary_cards(&[1], &[0], Some("Stills"), &[]);
         assert_eq!(cards.len(), 1);
-        assert!(!cards[0].items.is_empty() && cards[0].items.len() <= 5);
-        assert!(cards[0].items.iter().all(|it| !it.text.trim().is_empty() && it.text.trim() != "—"), "dash/empty items skipped: {:?}", cards[0].items.iter().map(|i| (&i.caption, &i.text)).collect::<Vec<_>>());
+        assert!(!cards[0].hud.is_empty() && cards[0].hud.len() <= 8);
+        assert!(cards[0].hud.iter().all(|it| !it.text.trim().is_empty() && it.text.trim() != "—"), "dash/empty HUD items skipped: {:?}", cards[0].hud.iter().map(|i| (&i.caption, &i.text)).collect::<Vec<_>>());
         done(&dir, &user);
     }
 

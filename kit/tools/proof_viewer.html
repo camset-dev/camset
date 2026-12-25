@@ -1033,7 +1033,6 @@ const MEM_ROW_REC_KEYS = (() => {
   return keys;
 })();
 const HIDDEN_PREF = "camset-viewer-hidden";
-const LEGACY_EXPERT_PREF = "camset-viewer-expert";
 function hiddenCount(tabs) {
   const seen = new Set();
   const walk = (nodes) => {
@@ -1118,7 +1117,7 @@ function setShowHidden(on, chosen = false) {
   updateHiddenBtn();
   if (chosen) store.set(HIDDEN_PREF, showHidden ? "1" : "0");
 }
-if (!DATA.foreign) setShowHidden((store.get(HIDDEN_PREF) ?? store.get(LEGACY_EXPERT_PREF)) === "1");
+if (!DATA.foreign) setShowHidden(store.get(HIDDEN_PREF) === "1");
 menuTitle();
 // a row's label as the page draws it: the camera's, and where its icon alone tells it from a row of its label beside it,
 // the icon's words after it ("Custom Key/Dial Set. (Movie)": the node's icon, the definition's row_icons)

@@ -547,7 +547,6 @@ for (const [id, filterMode] of [["cmp-f-all", "all"], ["cmp-f-diff", "diff"], ["
   if (b) {
     b.addEventListener("click", () => {
       cmp.filter = filterMode;
-      cmp.only = null;
       cmp.kept = null;
       if (state) drawCompareBar(state, state.file);
       if (typeof drawSide === "function") drawSide();

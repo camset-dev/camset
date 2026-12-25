@@ -7318,9 +7318,9 @@ mod menus_window_tests {
         assert!(tabs_btn_rc.top() < menu_hdr_rc.top(), "Tabs toggle ({tabs_btn_rc:?}) must sit at top-right above Menu heading ({menu_hdr_rc:?})");
         assert!(tabs_btn_rc.left() >= 140.0 && grp_btn_rc.left() >= 340.0, "Sidebar toggles must be right-aligned in their panels: tabs={tabs_btn_rc:?}, grp={grp_btn_rc:?}");
 
-        // Legacy `nav_rail_pinned` pref key migrates cleanly to `tabs_rail_pinned`.
-        let legacy_prefs: Prefs = serde_json::from_str(r#"{"nav_rail_pinned": false}"#).expect("legacy nav_rail_pinned deserializes");
-        assert_eq!((legacy_prefs.tabs_rail_pinned, legacy_prefs.groups_rail_pinned), (Some(false), None));
+        // Unknown old keys are ignored cleanly via `serde(default)` without bespoke aliases (ADR 31).
+        let old_prefs: Prefs = serde_json::from_str(r#"{"nav_rail_pinned": false}"#).expect("unknown key ignored cleanly");
+        assert_eq!((old_prefs.tabs_rail_pinned, old_prefs.groups_rail_pinned), (None, None));
 
         // 2. Laptop (1280px, 1100..1439px): ONLY Tabs auto-collapses (48px), Groups stays open so subgroup names stay visible.
         let _ = step(&mut w, &mut app, 1280.0, 2.0, vec![]);

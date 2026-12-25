@@ -22,7 +22,7 @@ pub(crate) struct MemorySummaryItem {
     pub(crate) edited: bool,
 }
 
-/// Compact summary card for one displayed memory column (camera HUD hero + 2-column grid + legacy 5-item fallback).
+/// Compact summary card for one displayed memory column (camera HUD hero + 2-column grid).
 #[derive(Clone)]
 pub(crate) struct MemorySummaryCard {
     pub(crate) section: usize,
@@ -33,7 +33,6 @@ pub(crate) struct MemorySummaryCard {
     pub(crate) shoot_mode: Option<MemorySummaryItem>,
     pub(crate) exposure: Vec<MemorySummaryItem>,
     pub(crate) hud: Vec<MemorySummaryItem>,
-    pub(crate) items: Vec<MemorySummaryItem>,
 }
 
 fn short_mode_code(label: &str) -> String {
@@ -544,22 +543,6 @@ impl App {
                 .collect();
             hud.truncate(8);
 
-            // 4. Legacy 5-item compatibility list (never empty on camera files, zero "—" items, edited/differs first)
-            let mut combined: Vec<MemorySummaryItem> = exposure.iter()
-                .filter(|it| it.text.trim() != "—" && !it.text.trim().is_empty())
-                .chain(hud.iter())
-                .map(|it| MemorySummaryItem {
-                    caption: it.caption.clone(),
-                    text: it.text.clone(),
-                    differs: it.differs,
-                    edited: it.edited,
-                })
-                .collect();
-            let (hot, rest): (Vec<_>, Vec<_>) = combined.drain(..).partition(|it| it.edited || it.differs);
-            let mut items = hot;
-            items.extend(rest);
-            items.truncate(5);
-
             let diff_count = if m == base {
                 0
             } else {
@@ -584,7 +567,6 @@ impl App {
                 shoot_mode,
                 exposure,
                 hud,
-                items,
             }
         }).collect();
         let mut cache = self.caches.mem_cards_cache.borrow_mut();
@@ -934,21 +916,6 @@ impl App {
                                                                     .on_hover_text(format!("{}: {}", item.caption, item.text));
                                                             });
                                                         }
-                                                    });
-                                                }
-                                            } else {
-                                                for item in &card.items {
-                                                    ui.horizontal(|ui| {
-                                                        ui.set_max_width(inner_w);
-                                                        ui.label(RichText::new(format!("{}:", item.caption)).small().color(tone::weak(&v)));
-                                                        let mut txt = RichText::new(if item.edited { format!("{EDIT_MARK} {}", item.text) } else { item.text.clone() }).small();
-                                                        if item.edited {
-                                                            txt = txt.color(tone::edit(&v)).strong();
-                                                        } else if item.differs {
-                                                            txt = txt.strong().background_color(tone::differs(&v));
-                                                        }
-                                                        ui.add(egui::Label::new(txt).truncate().selectable(false))
-                                                            .on_hover_text(format!("{}: {}", item.caption, item.text));
                                                     });
                                                 }
                                             }
@@ -1523,13 +1490,13 @@ mod tests {
 
         let cards = app.memory_summary_cards(&[1, 2, 3], &[0, 0, 0], Some("Stills"), &[]);
         assert_eq!(cards.len(), 3);
-        assert!(cards.iter().all(|c| !c.items.is_empty() && c.items.len() <= 5));
+        assert!(cards.iter().all(|c| c.shoot_mode.is_some() && !c.exposure.is_empty() && !c.hud.is_empty()));
 
         let live_cards = app.memory_summary_cards(&[0], &[0], Some("Stills"), &[]);
         assert_eq!(live_cards.len(), 1);
         assert_eq!(live_cards[0].section, 0);
         assert_eq!(live_cards[0].diff_count, 0);
-        assert!(!live_cards[0].items.is_empty());
+        assert!(live_cards[0].shoot_mode.is_some() && !live_cards[0].hud.is_empty());
 
         let (bank_secs, _) = app.active_bank_sections(&banks, &app.dial_sets());
         assert_eq!(bank_secs, vec![1, 2, 3]);
