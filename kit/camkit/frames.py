@@ -440,7 +440,7 @@ class OsdSource:
         return f
 
     def settle(self, before: Frame | None, tag="f", expect_change: bool | None = None,
-               timeout=3.0, quiet=0.2, poll=0.04, on=None) -> tuple[Frame, bool]:
+               timeout=3.0, quiet=0.2, poll=0.04, sent_at: float | None = None, on=None) -> tuple[Frame, bool]:
         """Poll until the screen has not changed for `quiet` s; (frame, changed since `before`).
 
         When a change is expected but nothing has moved yet, keep waiting for up to `timeout`

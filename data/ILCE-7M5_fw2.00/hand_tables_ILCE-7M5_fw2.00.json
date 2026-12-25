@@ -19756,6 +19756,7 @@
       "modes": [
         "Stills"
       ],
+      "main_tiles": "Stills",
       "hover": "The menu the camera shows with its Still/Movie/S&Q switch on Still: still image shooting.",
       "guide": [
         "still image"
@@ -19769,6 +19770,7 @@
         "S&Q",
         "Time-lapse"
       ],
+      "main_tiles": "Movie",
       "hover": "The menu the camera shows with its Still/Movie/S&Q switch on Movie or S&Q: movie and slow & quick motion shooting.",
       "guide": [
         "movie",

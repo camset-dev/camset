@@ -3186,15 +3186,23 @@ function tileText(t, f, sec) {
 const DASH = "— stands where the section shown holds no value for a setting (a memory set keeps no live-only setting) or a stored time has no denominator";
 function mainLines(mode) {
   const cmpOn = comparing();
-  return mode.tiles.map((t, i) => {
+  const out = [];
+  let curPage = null;
+  mode.tiles.forEach((t, i) => {
+    const p = t.page || "";
+    if (p && p !== curPage) {
+      out.push({ head: p });
+      curPage = p;
+    }
     const ks = [...new Set([...(t.keys || []), ...(t.memory_keys || []), t.numerator_key, t.denominator_key].filter(Boolean))];
     const rs = ks.map((k) => R[k]).filter(Boolean), proved = rs.filter((r) => r.proved).length, v = tileText(t, L.f, CMP.show);
     const cv = !cmpOn ? "" : CMP.with === "other" ? tileText(t, L.other, CMP.show) : tileText(t, L.f, partnerOf(CMP.show));
-    return { id: `main:${mode.name}:${i}`, special: "tile", name: t.caption, value: v, cv, dif: cmpOn && cv !== v, rs, tile: t, mode,
+    out.push({ id: `main:${mode.name}:${i}`, special: "tile", name: t.caption, value: v, cv, dif: cmpOn && cv !== v, rs, tile: t, mode,
       dot: rs.length ? (proved === rs.length ? "yes" : proved ? "part" : "") : null,
       title: `${t.caption}: ${tileKeys(t, CMP.show).map((k) => (R[k] ? R[k].n : k)).join(" · ") || `the file holds none here (${t.live_text || "on the camera"})`}`
-        + (v.includes("—") ? `. ${DASH}` : "") };
+        + (v.includes("—") ? `. ${DASH}` : "") });
   });
+  return out;
 }
 function tileDetail(it, crumb) {
   const t = it.tile, m = it.mode, sec = CMP.show, live = t.live_text || "on the camera", title = DATA.main.title;

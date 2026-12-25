@@ -2056,11 +2056,32 @@ impl App {
         words.join(" ")
     }
 
-    /// The index in `camera.main_tiles` of the tile set the Main page shows in menu `menu` (`MenuDef::main_tiles`);
+    /// The indices in `camera.main_tiles` of the tile sets the Main page offers in menu `menu`:
+    /// `MenuDef::main_tiles` first, followed by any additional `camera.main_tiles` entry matching a
+    /// mode in `MenuDef::modes` (e.g. `S&Q` and `Time-lapse` sharing the `S&Q` switch position).
+    /// Empty without menus or where `MenuDef::main_tiles` is unset.
+    pub(crate) fn menu_tile_sets(&self, menu: &str) -> Vec<usize> {
+        let Some(m) = self.menu_named(menu) else { return Vec::new() };
+        let Some(primary) = m.main_tiles.as_deref() else { return Vec::new() };
+        let Some(sets) = self.schema.camera.main_tiles.as_ref() else { return Vec::new() };
+        let mut out = Vec::new();
+        if let Some(i) = sets.0.iter().position(|t| t.name == primary) {
+            out.push(i);
+        }
+        for mode in &m.modes {
+            if let Some(i) = sets.0.iter().position(|t| t.name == *mode) {
+                if !out.contains(&i) {
+                    out.push(i);
+                }
+            }
+        }
+        out
+    }
+
+    /// The primary index in `camera.main_tiles` of the tile set the Main page shows in menu `menu` (`MenuDef::main_tiles`);
     /// None without menus or where the menu names none there.
     pub(crate) fn menu_tile_set(&self, menu: &str) -> Option<usize> {
-        let name = self.menu_named(menu)?.main_tiles.as_deref()?;
-        self.schema.camera.main_tiles.as_ref()?.0.iter().position(|t| t.name == name)
+        self.menu_tile_sets(menu).first().copied()
     }
 
     /// The sets the "Editing:" row offers in menu `menu`: the live settings and, outside Expert mode, the memory sets

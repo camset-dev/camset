@@ -5806,3 +5806,48 @@ fn web_ui_sony_collapsible_nav_rail_contract() {
     assert!(frame_js.contains("e.key === \"\\\\\""));
     assert!(frame_js.contains("200);") && frame_js.contains("250);"));
 }
+
+#[test]
+fn web_main_emits_col_span_pages_and_sq_timelapse_switcher() {
+    let mut app = App::new(vec![], Prefs::default());
+    app.open_sample();
+    // Stills: single page, Row 2 Format + Image Quality Settings both col_span 2, no switcher buttons
+    let stills = ask(&mut app, "main", json!({ "target": 0, "menu": "Still", "set": 0 }));
+    assert!(stills["sets"].as_array().unwrap().is_empty());
+    let stiles = stills["tiles"].as_array().unwrap();
+    assert_eq!(stiles.len(), 15);
+    assert_eq!(stiles[4]["caption"], json!("Format"));
+    assert_eq!(stiles[4]["col_span"], json!(2));
+    assert_eq!(stiles[5]["caption"], json!("Image Quality Settings"));
+    assert_eq!(stiles[5]["col_span"], json!(2));
+    assert!(stiles[0].get("page").is_none());
+
+    // Movie: Main1 (13 tiles) + Main2 (10 tiles), Rec Frame Rate & Audio Rec Level & File Settings col_span 2
+    let movie = ask(&mut app, "main", json!({ "target": 0, "menu": "Movie", "set": 0 }));
+    assert!(movie["sets"].as_array().unwrap().is_empty());
+    let mtiles = movie["tiles"].as_array().unwrap();
+    assert_eq!(mtiles.len(), 23);
+    assert_eq!(mtiles[0]["page"], json!("Main1"));
+    assert_eq!(mtiles[0]["col_span"], json!(2));
+    assert_eq!(mtiles[12]["caption"], json!("Audio Rec Level"));
+    assert_eq!(mtiles[12]["col_span"], json!(2));
+    assert_eq!(mtiles[13]["page"], json!("Main2"));
+    assert_eq!(mtiles[15]["caption"], json!("Format"));
+    assert_eq!(mtiles[15]["col_span"], json!(2));
+    assert_eq!(mtiles[17]["caption"], json!("File Settings"));
+    assert_eq!(mtiles[17]["col_span"], json!(2));
+
+    // S&Q menu shares S&Q (2) and Time-lapse (3) Main sets -> switcher offers both with canonical global indices
+    let sq = ask(&mut app, "main", json!({ "target": 0, "menu": "S&Q", "set": 0 }));
+    assert_eq!(sq["sets"], json!(["S&Q", "Time-lapse"]));
+    assert_eq!(sq["set_ids"], json!([2, 3]));
+    assert_eq!(sq["set"], json!(2));
+    assert_eq!(sq["tiles"][0]["caption"], json!("S&Q Frame Rate Settings"));
+    assert_eq!(sq["tiles"][0]["col_span"], json!(2));
+    let tl = ask(&mut app, "main", json!({ "target": 0, "menu": "S&Q", "set": 3 }));
+    assert_eq!(tl["sets"], json!(["S&Q", "Time-lapse"]));
+    assert_eq!(tl["set_ids"], json!([2, 3]));
+    assert_eq!(tl["set"], json!(3));
+    assert_eq!(tl["tiles"][0]["caption"], json!("Frame Rate Settings"));
+    assert_eq!(tl["tiles"][0]["col_span"], json!(2));
+}

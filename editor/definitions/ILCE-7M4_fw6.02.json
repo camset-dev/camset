@@ -3362,26 +3362,28 @@
      },
      {"caption": "Exposure Comp.", "kind": "keys", "keys": ["global:0x0eb1"]},
      {"caption": "ISO", "kind": "keys", "keys": ["global:0x0e5f"]},
-     {"caption": "Slot 1", "kind": "keys", "keys": ["global:0x0181", "global:0x0183"]},
-     {"caption": "Slot 2", "kind": "keys", "keys": ["global:0x018d", "global:0x0191", "global:0x0195"]},
+     {"caption": "Format", "col_span": 2, "kind": "keys", "keys": [], "live_text": "on the camera"},
+     {"caption": "Image Quality Settings", "col_span": 2, "kind": "keys", "keys": ["global:0x0175"]},
      {"caption": "Aspect Ratio", "kind": "keys", "keys": ["global:0x0199"]},
-     {"caption": "Recording Media", "kind": "keys", "keys": ["global:0x0233"]},
+     {"caption": "Rec. Media Settings", "kind": "keys", "keys": ["global:0x0233"]},
      {"caption": "Shoot Mode", "kind": "live_or_memory", "keys": ["global:0x1554"], "memory_keys": ["set:0x0b88"]},
-     {"caption": "Focus Area", "kind": "keys", "keys": ["global:0x1274"]},
+     {"caption": "Drive Mode", "kind": "keys", "keys": ["global:0x18cd"]},
      {"caption": "Flash Mode", "kind": "keys", "keys": ["global:0x02f6"]},
      {"caption": "Flash Comp.", "kind": "keys", "keys": ["global:0x02f8"]},
      {"caption": "Wireless Flash", "kind": "keys", "keys": ["global:0x02fc"]},
      {"caption": "White Balance", "kind": "keys", "keys": ["global:0x0e7f"]},
-     {"caption": "Focus Mode", "kind": "keys", "keys": ["global:0x031b"]},
-     {"caption": "Drive Mode", "kind": "keys", "keys": ["global:0x18cd"]}
+     {"caption": "Focus Mode", "kind": "keys", "keys": ["global:0x0e63"]},
+     {"caption": "Focus Area", "kind": "keys", "keys": ["global:0x1274"]}
     ]
    },
    {
     "name": "Movie",
     "tiles": [
-     {"caption": "Rec Frame Rate", "kind": "keys", "keys": ["global:0x01a1"]},
+     {"caption": "Rec Frame Rate", "col_span": 2, "page": "Main1", "kind": "keys", "keys": ["global:0x01a1"]},
      {
       "caption": "Shutter Speed",
+      "col_span": 2,
+      "page": "Main1",
       "kind": "fraction",
       "numerator_key": "set:0x00e0@290",
       "denominator_key": "set:0x00e0@292",
@@ -3389,29 +3391,61 @@
      },
      {
       "caption": "Aperture",
+      "col_span": 2,
+      "page": "Main1",
       "kind": "live_or_memory",
       "keys": [],
       "memory_keys": ["set:0x00e0@288"],
       "live_text": "on the camera"
      },
-     {"caption": "ISO", "kind": "keys", "keys": ["global:0x0e61"]},
-     {"caption": "White Balance", "kind": "keys", "keys": ["global:0x0e81"]},
-     {"caption": "Picture Profile", "kind": "keys", "keys": ["global:0x0e95"]},
-     {"caption": "File Format", "kind": "keys", "keys": ["global:0x019b"]},
-     {"caption": "Record Setting", "kind": "keys", "keys": ["global:0x01b3"]},
-     {"caption": "Gamma Disp. Assist", "kind": "keys", "keys": ["global:0x042c"]},
-     {"caption": "Proxy Recording", "kind": "keys", "keys": ["global:0x021b"]},
-     {"caption": "Audio Rec Level", "kind": "keys", "keys": ["global:0x0018"]},
-     {"caption": "SteadyShot", "kind": "keys", "keys": ["global:0x0296"]}
+     {"caption": "ISO", "col_span": 2, "page": "Main1", "kind": "keys", "keys": ["global:0x0e61"]},
+     {"caption": "White Balance", "col_span": 2, "page": "Main1", "kind": "keys", "keys": ["global:0x0e81"]},
+     {"caption": "Picture Profile", "col_span": 2, "page": "Main1", "kind": "keys", "keys": ["global:0x0e95"]},
+     {"caption": "File Format", "page": "Main1", "kind": "keys", "keys": ["global:0x019b"]},
+     {"caption": "Record Setting", "page": "Main1", "kind": "keys", "keys": ["global:0x01b3"]},
+     {"caption": "Gamma Display Assist", "page": "Main1", "kind": "keys", "keys": ["global:0x042c"]},
+     {"caption": "Gamma Disp. Assist Typ.", "page": "Main1", "kind": "keys", "keys": ["global:0x042d"]},
+     {"caption": "Proxy Recording", "page": "Main1", "kind": "keys", "keys": ["global:0x021b"]},
+     {"caption": "Wind Noise Reduct.", "page": "Main1", "kind": "keys", "keys": ["global:0x028a"]},
+     {"caption": "Audio Rec Level", "col_span": 2, "page": "Main1", "kind": "keys", "keys": ["global:0x0018"]},
+     {"caption": "APS-C S35 Shooting", "page": "Main2", "kind": "keys", "keys": ["global:0x0221"]},
+     {"caption": "Format", "col_span": 2, "page": "Main2", "kind": "keys", "keys": [], "live_text": "on the camera"},
+     {"caption": "Recording Media", "page": "Main2", "kind": "keys", "keys": ["global:0x0235"]},
+     {
+      "caption": "File Settings",
+      "col_span": 2,
+      "page": "Main2",
+      "kind": "keys",
+      "keys": ["global:0x023f", "global:0x0240", "global:0x1d72"]
+     },
+     {
+      "caption": "Shoot Mode",
+      "page": "Main2",
+      "kind": "live_or_memory",
+      "keys": ["global:0x0241"],
+      "memory_keys": ["set:0x0b88"]
+     },
+     {"caption": "SteadyShot", "page": "Main2", "kind": "keys", "keys": ["global:0x0296"]},
+     {"caption": "Focus Mode", "page": "Main2", "kind": "keys", "keys": ["global:0x0e65"]},
+     {"caption": "Focus Area", "page": "Main2", "kind": "keys", "keys": ["global:0x1274"]},
+     {"caption": "Face/Eye Prior. in AF", "page": "Main2", "kind": "keys", "keys": ["global:0x0345"]},
+     {"caption": "Face/Eye Subject", "page": "Main2", "kind": "keys", "keys": ["global:0x0347"]}
     ]
    },
    {
     "name": "S&Q",
     "tiles": [
-     {"caption": "S&Q Frame Rate", "kind": "keys", "keys": ["global:0x01e3"]},
-     {"caption": "Rec Frame Rate (S&Q)", "kind": "keys", "keys": ["global:0x01db"]},
+     {
+      "caption": "S&Q Frame Rate Settings",
+      "col_span": 2,
+      "page": "Main1",
+      "kind": "keys",
+      "keys": ["global:0x01db", "global:0x01e3"]
+     },
      {
       "caption": "Shutter Speed",
+      "col_span": 2,
+      "page": "Main1",
       "kind": "fraction",
       "numerator_key": "set:0x00e0@290",
       "denominator_key": "set:0x00e0@292",
@@ -3419,20 +3453,45 @@
      },
      {
       "caption": "Aperture",
+      "col_span": 2,
+      "page": "Main1",
       "kind": "live_or_memory",
       "keys": [],
       "memory_keys": ["set:0x00e0@288"],
       "live_text": "on the camera"
      },
-     {"caption": "ISO", "kind": "keys", "keys": ["global:0x0e61"]},
-     {"caption": "White Balance", "kind": "keys", "keys": ["global:0x0e81"]},
-     {"caption": "Picture Profile", "kind": "keys", "keys": ["global:0x0e95"]},
-     {"caption": "File Format", "kind": "keys", "keys": ["global:0x019b"]},
-     {"caption": "Record Setting (S&Q)", "kind": "keys", "keys": ["global:0x01ef"]},
-     {"caption": "Gamma Disp. Assist", "kind": "keys", "keys": ["global:0x042c"]},
-     {"caption": "Proxy Recording", "kind": "keys", "keys": ["global:0x021b"]},
-     {"caption": "Audio Rec Level", "kind": "keys", "keys": ["global:0x0018"]},
-     {"caption": "SteadyShot", "kind": "keys", "keys": ["global:0x0296"]}
+     {"caption": "ISO", "col_span": 2, "page": "Main1", "kind": "keys", "keys": ["global:0x0e61"]},
+     {"caption": "White Balance", "col_span": 2, "page": "Main1", "kind": "keys", "keys": ["global:0x0e81"]},
+     {"caption": "Picture Profile", "col_span": 2, "page": "Main1", "kind": "keys", "keys": ["global:0x0e95"]},
+     {"caption": "File Format", "page": "Main1", "kind": "keys", "keys": ["global:0x019b"]},
+     {"caption": "S&Q Record Setting", "page": "Main1", "kind": "keys", "keys": ["global:0x01ef"]},
+     {"caption": "Gamma Display Assist", "page": "Main1", "kind": "keys", "keys": ["global:0x042c"]},
+     {"caption": "Gamma Disp. Assist Typ.", "page": "Main1", "kind": "keys", "keys": ["global:0x042d"]},
+     {"caption": "Proxy Recording", "page": "Main1", "kind": "keys", "keys": ["global:0x021b"]},
+     {"caption": "Wind Noise Reduct.", "page": "Main1", "kind": "keys", "keys": ["global:0x028a"]},
+     {"caption": "Audio Rec Level", "col_span": 2, "page": "Main1", "kind": "keys", "keys": ["global:0x0018"]},
+     {"caption": "APS-C S35 Shooting", "page": "Main2", "kind": "keys", "keys": ["global:0x0221"]},
+     {"caption": "Format", "col_span": 2, "page": "Main2", "kind": "keys", "keys": [], "live_text": "on the camera"},
+     {"caption": "Recording Media", "page": "Main2", "kind": "keys", "keys": ["global:0x0235"]},
+     {
+      "caption": "File Settings",
+      "col_span": 2,
+      "page": "Main2",
+      "kind": "keys",
+      "keys": ["global:0x023f", "global:0x0240", "global:0x1d72"]
+     },
+     {
+      "caption": "S&Q Shoot Mode",
+      "page": "Main2",
+      "kind": "live_or_memory",
+      "keys": ["global:0x0241"],
+      "memory_keys": ["set:0x0b88"]
+     },
+     {"caption": "SteadyShot", "page": "Main2", "kind": "keys", "keys": ["global:0x0296"]},
+     {"caption": "Focus Mode", "page": "Main2", "kind": "keys", "keys": ["global:0x0e65"]},
+     {"caption": "Focus Area", "page": "Main2", "kind": "keys", "keys": ["global:0x1274"]},
+     {"caption": "Face/Eye Prior. in AF", "page": "Main2", "kind": "keys", "keys": ["global:0x0345"]},
+     {"caption": "Face/Eye Subject", "page": "Main2", "kind": "keys", "keys": ["global:0x0347"]}
     ]
    }
   ],

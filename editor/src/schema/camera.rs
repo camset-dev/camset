@@ -290,6 +290,10 @@ pub enum TileKind {
 #[serde(default)]
 pub struct Tile {
     pub caption: String,
+    /// How many columns of the 4-column Main grid this tile spans (`1..=4`, default `1`).
+    pub col_span: Option<u8>,
+    /// Optional sub-page heading the camera groups this tile under (e.g. `"Main1"`, `"Main2"`).
+    pub page: Option<String>,
     pub kind: TileKind,
     pub keys: Vec<String>,
     pub memory_keys: Vec<String>,
@@ -300,6 +304,11 @@ pub struct Tile {
 }
 
 impl Tile {
+    /// Columns spanned on the 4-column Main grid (clamped to `1..=4`, default `1`).
+    pub fn span(&self) -> usize {
+        usize::from(self.col_span.unwrap_or(1).clamp(1, 4))
+    }
+
     /// The setting keys the tile shows when editing `target` (0 = live settings).
     pub fn keys_for(&self, target: usize) -> Vec<&str> {
         match self.kind {

@@ -2196,7 +2196,7 @@ def test_osd_settle_waits_two_renewals(monkeypatch):
     pictures[:] = [(0.0, 7)]
     before = peek()
     t0 = Clock.t
-    f, moved = src.settle(before, "x", expect_change=True)
+    f, moved = src.settle(before, "x", expect_change=True, sent_at=t0)
     assert not moved and Clock.t - t0 >= frames.OsdSource.LATE
 
 

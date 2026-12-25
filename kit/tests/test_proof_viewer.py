@@ -624,7 +624,7 @@ def test_a_camera_without_help_runs_gets_the_projects_own_help(clone, monkeypatc
     assert data["guides"] == []
     assert not any(x.get("help") for x, _ in pv.menu_nodes(data["menu"]))
     assert data["my_menu"]["read"] == [] and len(data["my_menu"]["names"]) > 100
-    assert [m["name"] for m in data["main"]["modes"]] == ["Stills", "Movie", "S&Q"] and not any(m["frames"] for m in data["main"]["modes"])
+    assert [m["name"] for m in data["main"]["modes"]] == ["Stills", "Movie", "S&Q", "Time-lapse"] and not any(m["frames"] for m in data["main"]["modes"])
 
 
 def test_the_cameras_page_shows_a_given_file_and_opens(clone, monkeypatch, capsys):
@@ -798,7 +798,7 @@ def test_the_page_carries_help_my_menu_and_main_with_their_frames(clone, monkeyp
     assert re.search(r"\b2\s*\|\s*3\s*\|\s*Camera guide texts linked to a guide frame", table), table
     assert re.search(r"\b1\s*\|\s*3\s*\|\s*Camera guide texts with differing OCR/VLM readings", table), table
     assert re.search(r"\b1\s*\|\s*[\d,]+\s*\|\s*Setting-less rows with guide", table), table
-    assert "My Menu item names with a picture" in table and re.search(r"\b1\s*\|\s*3\s*\|\s*Main page modes with a frame", table), table
+    assert "My Menu item names with a picture" in table and re.search(r"\b1\s*\|\s*4\s*\|\s*Main page modes with a frame", table), table
     data = page_data_of(Path(out[-1]))
     r, gs = data["records"][key], data["guides"]
     assert r["help"] == "Made-up setting help." and r["hs"] == "camera"
@@ -812,7 +812,7 @@ def test_the_page_carries_help_my_menu_and_main_with_their_frames(clone, monkeyp
     assert [(x["l"], x["help"], x["hs"]) for x in rows] == [(bare, "A made-up action guide.", "camera")]
     assert data["help_source"] == {"camera": 2, "own": 1}          # the row's guide and key's help; key2's help
     assert data["my_menu"]["read"][0]["frames"] == [["../kit2_mymenu_scan/shots/p.png", "kit2_mymenu_scan · page 1 read back on the camera"]]
-    assert [m["frames"] for m in data["main"]["modes"]][1:] == [[], []] and data["main"]["modes"][0]["run"] == "kit2_page_scan"
+    assert [m["frames"] for m in data["main"]["modes"]][1:] == [[], [], []] and data["main"]["modes"][0]["run"] == "kit2_page_scan"
     # packed, every one of those frames is copied beside the page and linked there
     n = len(pv.linked_frames(data))
     out = build(monkeypatch, capsys, "--pack")

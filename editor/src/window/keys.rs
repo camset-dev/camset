@@ -286,25 +286,28 @@ impl App {
                         return;
                     }
                     let cur = tiles.iter().position(|t| self.main_focus.as_deref() == Some(t.caption.as_str()));
-                    if left {
-                        if tiles.is_empty() || cur.is_none_or(|i| i % 4 == 0) {
-                            self.focus = Focus::Tabs;
-                        } else if let Some(i) = cur {
-                            self.main_focus = Some(tiles[i - 1].caption.clone());
-                            ctx.data_mut(|d| d.insert_temp(egui::Id::new("main_scroll_focus"), true));
+                    let dir = if left {
+                        Some(crate::pages::main_page::MainNavDir::Left)
+                    } else if right {
+                        Some(crate::pages::main_page::MainNavDir::Right)
+                    } else if down {
+                        Some(crate::pages::main_page::MainNavDir::Down)
+                    } else if up {
+                        Some(crate::pages::main_page::MainNavDir::Up)
+                    } else {
+                        None
+                    };
+                    if let Some(dir) = dir {
+                        match crate::pages::main_page::step_main_tile(&tiles, cur, dir) {
+                            Some(next) => {
+                                self.main_focus = Some(tiles[next].caption.clone());
+                                ctx.data_mut(|d| d.insert_temp(egui::Id::new("main_scroll_focus"), true));
+                            }
+                            None if left => {
+                                self.focus = Focus::Tabs;
+                            }
+                            None => {}
                         }
-                    } else if right && !tiles.is_empty() {
-                        let next = cur.map_or(0, |i| (i + 1).min(tiles.len() - 1));
-                        self.main_focus = Some(tiles[next].caption.clone());
-                        ctx.data_mut(|d| d.insert_temp(egui::Id::new("main_scroll_focus"), true));
-                    } else if down && !tiles.is_empty() {
-                        let next = cur.map_or(0, |i| (i + 4).min(tiles.len() - 1));
-                        self.main_focus = Some(tiles[next].caption.clone());
-                        ctx.data_mut(|d| d.insert_temp(egui::Id::new("main_scroll_focus"), true));
-                    } else if up && !tiles.is_empty() {
-                        let next = cur.map_or(0, |i| i.saturating_sub(4));
-                        self.main_focus = Some(tiles[next].caption.clone());
-                        ctx.data_mut(|d| d.insert_temp(egui::Id::new("main_scroll_focus"), true));
                     }
                     return;
                 }

@@ -318,21 +318,179 @@ impl App {
             self.open_sample_camera(&m, &fw);
         }
     }
+}
+
+/// One tile's laid-out geometry on the 4-column Main grid.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct MainTileSlot {
+    pub(crate) index: usize,
+    pub(crate) visual_row: usize,
+    pub(crate) col_start: usize,
+    pub(crate) col_end: usize,
+}
+
+/// One sub-page of Main tiles (e.g. `Some("Main1")`, `Some("Main2")`, or `None` for single-page Stills).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MainPageGroup {
+    pub(crate) name: Option<String>,
+    /// Each visual row holds the indices into `tiles` rendered left-to-right on that row.
+    pub(crate) rows: Vec<Vec<usize>>,
+}
+
+/// Full 2D layout of a Main tile set, shared between rendering and 2D keyboard navigation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MainLayout {
+    pub(crate) pages: Vec<MainPageGroup>,
+    pub(crate) slots: Vec<MainTileSlot>,
+}
+
+/// Direction for 2D keyboard navigation over the Main tile grid.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MainNavDir {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+/// Pack `tiles` into camera-exact 4-column rows grouped by optional `tile.page` (`Main1`, `Main2`, …).
+pub(crate) fn layout_main_tiles(tiles: &[Tile]) -> MainLayout {
+    let mut pages: Vec<MainPageGroup> = Vec::new();
+    let mut slots: Vec<MainTileSlot> = Vec::with_capacity(tiles.len());
+    let mut visual_row = 0usize;
+    let mut cur_page_name: Option<Option<&str>> = None;
+    let mut col = 0usize;
+
+    for (index, tile) in tiles.iter().enumerate() {
+        let p_name = tile.page.as_deref().filter(|s| !s.is_empty());
+        let new_page = cur_page_name != Some(p_name);
+        if new_page {
+            if !pages.is_empty() && col > 0 {
+                visual_row += 1;
+            }
+            pages.push(MainPageGroup { name: p_name.map(str::to_string), rows: Vec::new() });
+            cur_page_name = Some(p_name);
+            col = 0;
+        }
+        let span = tile.span();
+        let page = pages.last_mut().expect("page group just created");
+        if col == 0 || col + span > 4 {
+            if col > 0 {
+                visual_row += 1;
+            }
+            page.rows.push(Vec::new());
+            col = 0;
+        }
+        let row_vec = page.rows.last_mut().expect("row just created");
+        row_vec.push(index);
+        slots.push(MainTileSlot { index, visual_row, col_start: col, col_end: col + span });
+        col += span;
+        if col >= 4 {
+            visual_row += 1;
+            col = 0;
+        }
+    }
+
+    MainLayout { pages, slots }
+}
+
+/// Step keyboard selection on the Main tile grid, respecting `col_span` and multi-page (`Main1`/`Main2`) rows.
+/// Returns `None` on `MainNavDir::Left` from column 0 so the caller can return focus to the left tab rail.
+pub(crate) fn step_main_tile(tiles: &[Tile], cur: Option<usize>, dir: MainNavDir) -> Option<usize> {
+    if tiles.is_empty() {
+        return None;
+    }
+    let layout = layout_main_tiles(tiles);
+    let Some(i) = cur.filter(|&idx| idx < layout.slots.len()) else {
+        return match dir {
+            MainNavDir::Left => None,
+            MainNavDir::Right | MainNavDir::Down | MainNavDir::Up => Some(0),
+        };
+    };
+    let slot = layout.slots[i];
+    match dir {
+        MainNavDir::Left => {
+            if slot.col_start == 0 {
+                None
+            } else {
+                Some(i - 1)
+            }
+        }
+        MainNavDir::Right => Some((i + 1).min(tiles.len() - 1)),
+        MainNavDir::Down | MainNavDir::Up => {
+            let max_row = layout.slots.last().map_or(0, |s| s.visual_row);
+            let target_row = match dir {
+                MainNavDir::Down => {
+                    if slot.visual_row >= max_row {
+                        return Some(i);
+                    }
+                    slot.visual_row + 1
+                }
+                MainNavDir::Up => {
+                    if slot.visual_row == 0 {
+                        return Some(i);
+                    }
+                    slot.visual_row - 1
+                }
+                _ => unreachable!(),
+            };
+            let cur_mid2 = slot.col_start + slot.col_end; // 2 * midpoint for exact integer comparison
+            layout
+                .slots
+                .iter()
+                .filter(|s| s.visual_row == target_row)
+                .max_by(|a, b| {
+                    let ov = |s: &MainTileSlot| s.col_end.min(slot.col_end).saturating_sub(s.col_start.max(slot.col_start));
+                    let dist = |s: &MainTileSlot| (s.col_start + s.col_end).abs_diff(cur_mid2);
+                    ov(a)
+                        .cmp(&ov(b))
+                        .then_with(|| dist(b).cmp(&dist(a)))
+                        .then_with(|| b.col_start.cmp(&a.col_start))
+                })
+                .map(|s| s.index)
+                .or(Some(i))
+        }
+    }
+}
+
+impl App {
+    /// Allowed `camera.main_tiles` indices for the active menu and the default index among them.
+    /// When the menu ties to 1 tile set (e.g. `Still` -> `Stills`), `buttons` is empty; when a
+    /// switch position covers multiple tile sets (e.g. `S&Q` / `Time-lapse`), `buttons` lists just
+    /// those sets; when no menu ties a tile set, `buttons` lists every set in `camera.main_tiles`.
+    pub(crate) fn main_tile_choices(&self) -> (usize, Vec<usize>) {
+        let Some(sets) = self.schema.camera.main_tiles.as_ref() else { return (0, Vec::new()) };
+        if sets.0.is_empty() {
+            return (0, Vec::new());
+        }
+        let tied = self.menu_shown().map(|m| self.menu_tile_sets(&m)).unwrap_or_default();
+        if tied.len() == 1 {
+            return (tied[0], Vec::new());
+        }
+        let choices: Vec<usize> = if tied.len() > 1 { tied } else { (0..sets.0.len()).collect() };
+        let active = if choices.contains(&self.main_set) {
+            self.main_set
+        } else {
+            // Prefer the tile set matching the currently edited set's mode (e.g. Time-lapse Memory 1..3),
+            // falling back to the first allowed choice.
+            self.set_mode(self.target)
+                .and_then(|mode| choices.iter().copied().find(|&i| sets.0[i].name == mode))
+                .unwrap_or(choices[0])
+        };
+        (active, choices)
+    }
 
     /// The tile set the Main page shows (an index into `camera.main_tiles`), and whether the page offers its own buttons
-    /// to pick one: the set the camera's menu shown names (`menu_tile_set`), and no buttons, where the definition ties
-    /// one to it; else the one last picked with those buttons (`main_set`).
+    /// to pick one.
+    #[cfg(test)]
     pub(crate) fn main_tile_set(&self) -> (usize, bool) {
-        match self.menu_shown().and_then(|m| self.menu_tile_set(&m)) {
-            Some(i) => (i, false),
-            None => (self.main_set, true),
-        }
+        let (at, choices) = self.main_tile_choices();
+        (at, choices.len() > 1)
     }
 
     /// The active Main page tiles for the currently selected menu/tile set.
     pub(crate) fn main_active_tiles(&self) -> Vec<Tile> {
-        let (at, buttons) = self.main_tile_set();
-        let at = if buttons { self.main_set } else { at };
+        let (at, _) = self.main_tile_choices();
         match &self.schema.camera.main_tiles {
             Some(t) => t.0.get(at).or_else(|| t.0.first()).map(|s| s.tiles.clone()).unwrap_or_default(),
             None => Vec::new(),
@@ -357,18 +515,29 @@ impl App {
 
     pub(crate) fn main_view(&mut self, ui: &mut egui::Ui) -> Vec<Action> {
         let mut actions = Vec::new();
-        let (at, buttons) = self.main_tile_set();
+        let (at, choices) = self.main_tile_choices();
         ui.horizontal(|ui| {
             ui.heading(self.schema.camera.text.main_title());
             ui.add_space(12.0);
-            let names: Vec<String> = self.schema.camera.main_tiles.as_ref().filter(|_| buttons).map(|t| t.0.iter().map(|s| s.name.clone()).collect()).unwrap_or_default();
-            for (i, n) in names.iter().enumerate() {
-                ui.selectable_value(&mut self.main_set, i, n);
+            if choices.len() > 1 {
+                let names: Vec<(usize, String)> = self
+                    .schema
+                    .camera
+                    .main_tiles
+                    .as_ref()
+                    .map(|t| choices.iter().filter_map(|&i| t.0.get(i).map(|s| (i, s.name.clone()))).collect())
+                    .unwrap_or_default();
+                let mut chosen = at;
+                for (i, n) in names {
+                    if ui.selectable_value(&mut chosen, i, n).clicked() {
+                        self.main_set = chosen;
+                    }
+                }
             }
         });
         ui.add_space(6.0);
         // a button clicked just now picks the set at once
-        let at = if buttons { self.main_set } else { at };
+        let (at, _) = self.main_tile_choices();
         let tiles: Vec<Tile> = match &self.schema.camera.main_tiles {
             Some(t) => t.0.get(at).or_else(|| t.0.first()).map(|s| s.tiles.clone()).unwrap_or_default(),
             None => Vec::new(),
@@ -383,128 +552,163 @@ impl App {
         };
         let target = self.target;
         let foreign = self.foreign_model(&doc.edited).is_some();
-        // tiles
+        // tiles: grouped into camera sub-pages (Main1 / Main2) with explicit 4-column rows honoring col_span.
+        // Outer width of a 1-column tile is 150 (inner) + 20 (horizontal margin) = 170; gap between tiles is 6.
+        // A tile of span s gets inner width 150*s + 26*(s-1) so its outer box aligns pixel-for-pixel with s single tiles.
+        const UNIT_INNER_W: f32 = 150.0;
+        const MARGIN_X: f32 = 10.0;
+        const GAP: f32 = 6.0;
+        let layout = layout_main_tiles(&tiles);
         let mut pick = None;
         let editable_doc = self.editable();
-        egui::Grid::new(("main_tiles", at)).spacing([6.0, 6.0]).show(ui, |ui| {
-            for (n, tile) in tiles.iter().enumerate() {
-                let caption = tile.caption.as_str();
-                let text = self.tile_text(doc, target, tile);
-                let on_camera = text == Self::live_text(tile);
-                let settings = self.tile_settings(tile);
-                let changed = settings.iter().any(|s| self.changed(s));
-                // a tile with one plain setting (a list of values or a number) can be edited in place
-                let single = match settings.as_slice() {
-                    [s] if editable_doc && self.tile_changes_in_place(s, target) => Some(s.clone()),
-                    _ => None,
-                };
-                let selected = self.main_focus.as_deref() == Some(caption);
-                let spoken = format!("{caption}: {text}{}", if changed { ", edited" } else { "" });
-                let v = ui.visuals().clone();
-                let fill = if selected { tone::chosen(&v) } else { tone::raised(&v) };
-                let ink = if selected { tone::chosen_text(&v) } else { v.text_color() };
-                let weak = if selected { tone::chosen_text(&v) } else { tone::weak(&v) };
-                // another camera's values are greyed out, as everywhere
-                let greyed = if selected { tone::chosen_text(&v) } else { v.weak_text_color() };
-                let resp = egui::Frame::new().fill(fill).corner_radius(4.0).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
-                    ui.set_min_size(egui::vec2(150.0, 54.0));
-                    ui.set_max_width(150.0);
-                    ui.vertical(|ui| {
-                        let cap = if changed {
-                            let mut job = egui::text::LayoutJob::default();
-                            let small = egui::TextStyle::Small.resolve(ui.style());
-                            job.append(caption, 0.0, egui::TextFormat::simple(small.clone(), weak));
-                            job.append(&format!("  {EDIT_MARK} edited"), 0.0, egui::TextFormat::simple(small, tone::edit(&v)));
-                            egui::Label::new(job)
-                        } else {
-                            egui::Label::new(RichText::new(caption).small().color(weak))
-                        };
-                        ui.add(cap.truncate());
-                        let mut t = RichText::new(text).size(18.0).strong().color(if foreign { greyed } else { ink });
-                        if changed && !selected { t = t.color(tone::edit(&v)); }
-                        ui.add(egui::Label::new(t).truncate());
-                    });
-                }).response.interact(egui::Sense::click());
-                let resp = as_button(resp, &spoken);
-                let resp = if on_camera { resp.on_hover_text(ON_CAMERA_HOVER) } else { resp };
-                // a number with no name yet says why on hover, and a value the camera keeps in more than one record what
-                // changing it changes (`copy_note`)
-                let why: Vec<String> = settings.iter().filter_map(|s| self.unnamed_why(s, doc.value(target, s.slot())))
-                    .chain(settings.iter().filter_map(|s| self.copy_note(s, target).map(|(w, _)| w))).collect();
-                let resp = if why.is_empty() { resp } else { resp.on_hover_text(why.join("\n\n")) };
-                if resp.clicked() { pick = Some(caption.to_string()); }
-                if selected && ui.data(|d| d.get_temp::<bool>(egui::Id::new("main_scroll_focus"))).unwrap_or(false) {
-                    resp.scroll_to_me(Some(egui::Align::Center));
-                    ui.data_mut(|d| d.insert_temp(egui::Id::new("main_scroll_focus"), false));
+        for (p_idx, page) in layout.pages.iter().enumerate() {
+            if p_idx > 0 {
+                ui.add_space(10.0);
+            }
+            if let Some(page_name) = &page.name {
+                ui.label(RichText::new(page_name).strong());
+                ui.add_space(4.0);
+            }
+            for (r_idx, row) in page.rows.iter().enumerate() {
+                if r_idx > 0 {
+                    ui.add_space(GAP);
                 }
-                if let Some(s) = single {
-                    // edit hint in the top-right corner, painted over the tile so its size stays the same
-                    // a small down-pointing triangle (drawn, since the small font has no "▾" glyph)
-                    let c = resp.rect.right_top() + egui::vec2(-10.0, 9.0);
-                    ui.painter().add(egui::Shape::convex_polygon(
-                        vec![c + egui::vec2(-4.0, -2.0), c + egui::vec2(4.0, -2.0), c + egui::vec2(0.0, 3.0)],
-                        tone::weak(ui.visuals()), egui::Stroke::NONE));
-                    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-                    let id = ui.make_persistent_id(("tile_pop", caption));
-                    let cur = doc.value(target, s.slot());
-                    if resp.clicked() {
-                        ui.memory_mut(|m| m.toggle_popup(id));
-                        if let Some(v) = cur { ui.data_mut(|d| d.insert_temp(id.with("num"), v)); }
-                    }
-                    let mut set_to: Option<i64> = None;
-                    // a number box needs clicks inside the popup, so only close it on clicks outside
-                    let close = if self.edit_range(&s).is_some() { egui::PopupCloseBehavior::CloseOnClickOutside } else { egui::PopupCloseBehavior::CloseOnClick };
-                    egui::popup_below_widget(ui, id, &resp, close, |ui| {
-                        ui.set_min_width(220.0);
-                        ui.label(RichText::new(caption).small().color(tone::weak(ui.visuals())));
-                        // a value the camera keeps in more than one record: what a choice here changes, before it is made
-                        if let Some((note, hover)) = self.copy_note(&s, target) {
-                            ui.set_max_width(320.0);
-                            ui.add(egui::Label::new(RichText::new(note).small().color(tone::note(ui.visuals()))).wrap()).on_hover_text(hover);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(GAP, GAP);
+                    for &tile_idx in row {
+                        let tile = &tiles[tile_idx];
+                        let span = tile.span() as f32;
+                        let inner_w = UNIT_INNER_W * span + (2.0 * MARGIN_X + GAP) * (span - 1.0);
+                        let caption = tile.caption.as_str();
+                        let text = self.tile_text(doc, target, tile);
+                        let on_camera = text == Self::live_text(tile);
+                        let settings = self.tile_settings(tile);
+                        let changed = settings.iter().any(|s| self.changed(s));
+                        // a tile with one plain setting (a list of values or a number) can be edited in place
+                        let single = match settings.as_slice() {
+                            [s] if editable_doc && self.tile_changes_in_place(s, target) => Some(s.clone()),
+                            _ => None,
+                        };
+                        let selected = self.main_focus.as_deref() == Some(caption);
+                        let spoken = format!("{caption}: {text}{}", if changed { ", edited" } else { "" });
+                        let v = ui.visuals().clone();
+                        let fill = if selected { tone::chosen(&v) } else { tone::raised(&v) };
+                        let ink = if selected { tone::chosen_text(&v) } else { v.text_color() };
+                        let weak = if selected { tone::chosen_text(&v) } else { tone::weak(&v) };
+                        // another camera's values are greyed out, as everywhere
+                        let greyed = if selected { tone::chosen_text(&v) } else { v.weak_text_color() };
+                        let resp = egui::Frame::new()
+                            .fill(fill)
+                            .corner_radius(4.0)
+                            .inner_margin(egui::Margin::symmetric(MARGIN_X as i8, 6))
+                            .show(ui, |ui| {
+                                ui.set_min_size(egui::vec2(inner_w, 54.0));
+                                ui.set_max_width(inner_w);
+                                ui.vertical(|ui| {
+                                    let cap = if changed {
+                                        let mut job = egui::text::LayoutJob::default();
+                                        let small = egui::TextStyle::Small.resolve(ui.style());
+                                        job.append(caption, 0.0, egui::TextFormat::simple(small.clone(), weak));
+                                        job.append(&format!("  {EDIT_MARK} edited"), 0.0, egui::TextFormat::simple(small, tone::edit(&v)));
+                                        egui::Label::new(job)
+                                    } else {
+                                        egui::Label::new(RichText::new(caption).small().color(weak))
+                                    };
+                                    ui.add(cap.truncate());
+                                    let mut t = RichText::new(text).size(18.0).strong().color(if foreign { greyed } else { ink });
+                                    if changed && !selected { t = t.color(tone::edit(&v)); }
+                                    ui.add(egui::Label::new(t).truncate());
+                                });
+                            })
+                            .response
+                            .interact(egui::Sense::click());
+                        let resp = as_button(resp, &spoken);
+                        let resp = if on_camera && tile.kind != TileKind::Keys {
+                            resp.on_hover_text(ON_CAMERA_HOVER)
+                        } else if on_camera && settings.is_empty() {
+                            resp.on_hover_text("Camera-only display or action; not stored in a settings file.")
+                        } else {
+                            resp
+                        };
+                        // a number with no name yet says why on hover, and a value the camera keeps in more than one record what
+                        // changing it changes (`copy_note`)
+                        let why: Vec<String> = settings.iter().filter_map(|s| self.unnamed_why(s, doc.value(target, s.slot())))
+                            .chain(settings.iter().filter_map(|s| self.copy_note(s, target).map(|(w, _)| w))).collect();
+                        let resp = if why.is_empty() { resp } else { resp.on_hover_text(why.join("\n\n")) };
+                        if resp.clicked() { pick = Some(caption.to_string()); }
+                        if selected && ui.data(|d| d.get_temp::<bool>(egui::Id::new("main_scroll_focus"))).unwrap_or(false) {
+                            resp.scroll_to_me(Some(egui::Align::Center));
+                            ui.data_mut(|d| d.insert_temp(egui::Id::new("main_scroll_focus"), false));
                         }
-                        if let Some((lo, hi)) = self.edit_range(&s) {
-                            let step = s.step.unwrap_or(1).max(1);
-                            let mut v = ui.data(|d| d.get_temp::<i64>(id.with("num"))).or(cur).unwrap_or(lo);
-                            ui.horizontal(|ui| {
-                                named(ui.add(number_box(&s, &mut v, lo, hi, step)), caption);
-                                let snapped = snap_to_step(v, lo, hi, step);
-                                if ui.button("OK").clicked() {
-                                    if Some(snapped) != cur { set_to = Some(snapped); }
-                                    ui.memory_mut(|m| m.close_popup());
+                        if let Some(s) = single {
+                            // edit hint in the top-right corner, painted over the tile so its size stays the same
+                            // a small down-pointing triangle (drawn, since the small font has no "▾" glyph)
+                            let c = resp.rect.right_top() + egui::vec2(-10.0, 9.0);
+                            ui.painter().add(egui::Shape::convex_polygon(
+                                vec![c + egui::vec2(-4.0, -2.0), c + egui::vec2(4.0, -2.0), c + egui::vec2(0.0, 3.0)],
+                                tone::weak(ui.visuals()), egui::Stroke::NONE));
+                            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                            let id = ui.make_persistent_id(("tile_pop", at, caption));
+                            let cur = doc.value(target, s.slot());
+                            if resp.clicked() {
+                                ui.memory_mut(|m| m.toggle_popup(id));
+                                if let Some(v) = cur { ui.data_mut(|d| d.insert_temp(id.with("num"), v)); }
+                            }
+                            let mut set_to: Option<i64> = None;
+                            // a number box needs clicks inside the popup, so only close it on clicks outside
+                            let close = if self.edit_range(&s).is_some() { egui::PopupCloseBehavior::CloseOnClickOutside } else { egui::PopupCloseBehavior::CloseOnClick };
+                            egui::popup_below_widget(ui, id, &resp, close, |ui| {
+                                ui.set_min_width(220.0);
+                                ui.label(RichText::new(caption).small().color(tone::weak(ui.visuals())));
+                                // a value the camera keeps in more than one record: what a choice here changes, before it is made
+                                if let Some((note, hover)) = self.copy_note(&s, target) {
+                                    ui.set_max_width(320.0);
+                                    ui.add(egui::Label::new(RichText::new(note).small().color(tone::note(ui.visuals()))).wrap()).on_hover_text(hover);
+                                }
+                                if let Some((lo, hi)) = self.edit_range(&s) {
+                                    let step = s.step.unwrap_or(1).max(1);
+                                    let mut v = ui.data(|d| d.get_temp::<i64>(id.with("num"))).or(cur).unwrap_or(lo);
+                                    ui.horizontal(|ui| {
+                                        named(ui.add(number_box(&s, &mut v, lo, hi, step)), caption);
+                                        let snapped = snap_to_step(v, lo, hi, step);
+                                        if ui.button("OK").clicked() {
+                                            if Some(snapped) != cur { set_to = Some(snapped); }
+                                            ui.memory_mut(|m| m.close_popup());
+                                        }
+                                    });
+                                    ui.data_mut(|d| d.insert_temp(id.with("num"), v));
+                                } else {
+                                    egui::ScrollArea::vertical()
+                                        .id_salt(("tile_pop_scroll", at, caption))
+                                        .max_height(ui.spacing().combo_height)
+                                        .auto_shrink([false, true])
+                                        .show(ui, |ui| {
+                                            ui.set_min_width(ui.available_width());
+                                            for (v, label) in self.offered_values(&s, target) {
+                                                let grey = self.option_grey(&s, v, target, self.menu_shown().as_deref());
+                                                let shown = if grey.is_some() { format!("{label} (greyed)") } else { label };
+                                                let text = if grey.is_some() && cur != Some(v) {
+                                                    RichText::new(shown).color(tone::weak(ui.visuals()))
+                                                } else {
+                                                    RichText::new(shown)
+                                                };
+                                                let mut resp = ui.selectable_label(cur == Some(v), text);
+                                                if let Some((why, _)) = grey {
+                                                    resp = resp.on_hover_text(why);
+                                                }
+                                                if resp.clicked() && cur != Some(v) {
+                                                    set_to = Some(v);
+                                                }
+                                            }
+                                        });
                                 }
                             });
-                            ui.data_mut(|d| d.insert_temp(id.with("num"), v));
-                        } else {
-                            egui::ScrollArea::vertical()
-                                .id_salt(("tile_pop_scroll", caption))
-                                .max_height(ui.spacing().combo_height)
-                                .auto_shrink([false, true])
-                                .show(ui, |ui| {
-                                    ui.set_min_width(ui.available_width());
-                                    for (v, label) in self.offered_values(&s, target) {
-                                        let grey = self.option_grey(&s, v, target, self.menu_shown().as_deref());
-                                        let shown = if grey.is_some() { format!("{label} (greyed)") } else { label };
-                                        let text = if grey.is_some() && cur != Some(v) {
-                                            RichText::new(shown).color(tone::weak(ui.visuals()))
-                                        } else {
-                                            RichText::new(shown)
-                                        };
-                                        let mut resp = ui.selectable_label(cur == Some(v), text);
-                                        if let Some((why, _)) = grey {
-                                            resp = resp.on_hover_text(why);
-                                        }
-                                        if resp.clicked() && cur != Some(v) {
-                                            set_to = Some(v);
-                                        }
-                                    }
-                                });
+                            if let Some(v) = set_to { actions.push(Action::Set(target, s.slot(), v)); }
                         }
-                    });
-                    if let Some(v) = set_to { actions.push(Action::Set(target, s.slot(), v)); }
-                }
-                if (n + 1) % 4 == 0 { ui.end_row(); }
+                    }
+                });
             }
-        });
+        }
         if pick.is_some() { self.main_focus = pick; }
         ui.add_space(10.0);
         ui.separator();

@@ -5,6 +5,26 @@ on GitHub with the editor's packages attached ([RELEASING](docs/RELEASING.md)).
 
 ## Unreleased
 
+## 0.7.1 (2026-12-25)
+
+Rebuilt the Main page across Desktop Editor, Web Editor, and Proof Viewer to match Sony's physical 4-column tile
+grid with double-wide tiles, Main1 and Main2 sub-pages, 2D keyboard arrow navigation, and camera-exact Main1 and
+Main2 layouts across all 16 shipped cameras (hardware-verified on ILCE-1M2 fw 4.00 and ILCE-7M5 fw 2.00, and
+aligned with Sony's official Help Guide Main1 and Main2 screens across all 14 other bodies), added ADR 31 to
+prefer clean breaks over internal backwards-compatibility shims, and fixed an OSD settle parameter bug in the
+mapping kit.
+
+### The editor
+
+- Camera-exact Main tile grids with multi-column spans and Main1 / Main2 sub-pages: Adds optional col_span and page fields to camera.main_tiles across the JSON Schema, Desktop Editor, Web Editor, and Proof Viewer so double-wide tiles align pixel-for-pixel across 4-column rows, multi-page Main modes render grouped Main1 and Main2 sections, and switch positions shared by multiple modes such as S&Q and Time-lapse offer a direct mode switcher in the Main header.
+- All-16-camera Main1 and Main2 layouts (hardware-verified on ILCE-1M2 and ILCE-7M5, Help Guide-aligned on all 14 other bodies): Updates ILCE-1M2 fw 4.00 with hardware-verified Stills (15 tiles including double-wide Format and Image Quality Settings), Movie (13 Main1 plus 10 Main2 tiles), S&Q (13 Main1 plus 10 Main2 tiles), and Time-lapse (13 Main1 plus 10 Main2 tiles) Main layouts; updates ILCE-7M5 fw 2.00 with hardware-verified 16-tile Stills, 13-tile Main1 (with Audio Noise Reduct.), 15-tile Main2 (with Proxy Recording and 32-bit float audio tiles), and Movie / S&Q / Time-lapse switcher bindings; and aligns all 14 other shipped cameras with Sony's official Help Guide Main1 and Main2 screens (single-slot vs dual-slot Stills grids, ILCE-9M3 Flash Timing Setting, ILME-FX2 Stills Main1 and Main2, ZV-E1 and ZV-E10M2 Microphone Directivity, and Time-lapse Main sets on all 8 Time-lapse-capable bodies).
+- 2D Main keyboard navigation and live patch parity: Upgrades Desktop and Web Main arrow-key navigation to step by horizontal column overlap across double-wide tiles and across Main1 and Main2 boundaries, and updates Web patchMain to track tile spans, sub-pages, and canonical tile-set IDs.
+- Clean breaks over internal compatibility shims (ADR 31): Removes six internal compatibility shims across the editor, web client, and camera network helper so each internal contract has a single canonical shape.
+
+### The mapping kit
+
+- OSD settle parity and fleet Main tile invariant tests: Fixes OsdSource.settle in kit/camkit/frames.py to accept sent_at alongside OsdFeed and HdmiSource, adds fleet-wide Rust invariants checking Main tile spans, row alignment, and keys across all 16 shipped definitions, and adds Desktop, Web JS, and Proof Viewer regression tests.
+
 ## 0.7.0 (2026-12-25)
 
 Brought the Web Editor to full 4-pane desktop parity (Tabs, Groups, Items, and right Detail inspector) alongside

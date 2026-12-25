@@ -721,22 +721,26 @@ try {
       document.getElementById("groups").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
       await new Promise((r) => requestAnimationFrame(r));
       const escRestored = document.body.classList.contains("groups-compact");
+      const waitUntil = async (fn, limitMs = 1500) => {
+        const deadline = Date.now() + limitMs;
+        while (Date.now() < deadline) {
+          if (fn()) return true;
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        return !!fn();
+      };
       // Hovering #groups for 200ms expands ONLY #groups inline; leaving collapses it back after 250ms.
       document.getElementById("groups").dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
-      await new Promise((r) => setTimeout(r, 240));
-      const hoverExpandedGroups = !document.body.classList.contains("groups-compact");
+      const hoverExpandedGroups = await waitUntil(() => !document.body.classList.contains("groups-compact"));
       const hoverTabsStillCompact = document.body.classList.contains("tabs-compact");
       const hoverGrpState = document.getElementById("grp-rail-pin")?.dataset.state;
       document.getElementById("groups").dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
-      await new Promise((r) => setTimeout(r, 290));
-      const hoverCollapsedBack = document.body.classList.contains("groups-compact");
+      const hoverCollapsedBack = await waitUntil(() => document.body.classList.contains("groups-compact"));
       // Hovering parent #menu (Tabs) cascades #groups open alongside #menu for subgroup drill-down!
       document.getElementById("menu").dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
-      await new Promise((r) => setTimeout(r, 240));
-      const hoverMenuExpandedBoth = !document.body.classList.contains("tabs-compact") && !document.body.classList.contains("groups-compact");
+      const hoverMenuExpandedBoth = await waitUntil(() => !document.body.classList.contains("tabs-compact") && !document.body.classList.contains("groups-compact"));
       document.getElementById("menu").dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
-      await new Promise((r) => setTimeout(r, 290));
-      const hoverMenuCollapsedBoth = document.body.classList.contains("tabs-compact") && document.body.classList.contains("groups-compact");
+      const hoverMenuCollapsedBoth = await waitUntil(() => document.body.classList.contains("tabs-compact") && document.body.classList.contains("groups-compact"));
       return {
         tabsOn, groupsOn, menuW, groupsW, itemsLeftCompact,
         tabsStillCompact, groupsPinnedOpen, itemsLeftAfterGrpPin, menuPos, grpPos,
