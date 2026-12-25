@@ -419,3 +419,13 @@ date,path,count,uniques
 2026-12-24,/camset-dev/camset/actions/runs/48628329961,8,1
 2026-12-24,/camset-dev/camset/actions/runs/50150148800,7,1
 2026-12-24,/camset-dev/camset/actions/workflows/editor-ci.yml,7,1
+2026-12-25,/camset-dev/camset,90,25
+2026-12-25,/camset-dev/camset/actions,33,2
+2026-12-25,/camset-dev/camset/releases,8,5
+2026-12-25,/camset-dev/camset/actions/runs/50150148800,7,1
+2026-12-25,/camset-dev/camset/issues,6,3
+2026-12-25,/camset-dev/camset/tree/main/editor,4,3
+2026-12-25,/camset-dev/camset/tree/main/editor/definitions,4,3
+2026-12-25,/camset-dev/camset/actions/workflows/editor-ci.yml,4,1
+2026-12-25,/camset-dev/camset/pulls,4,1
+2026-12-25,/camset-dev/camset/releases/tag/v0.6.4,3,3
