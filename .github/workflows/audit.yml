@@ -82,9 +82,16 @@ jobs:
         run: python -m pip install pip-audit==2.10.1
       # pip-audit has pip resolve the requirements in a virtual environment of its own, made and removed for the
       # check (a dry run: nothing is installed), so what it audits is what kit/requirements.txt brings on this
-      # Python, nothing of the runner's; --strict fails the run when a package cannot be checked at all
+      # Python, nothing of the runner's; --strict fails the run when a package cannot be checked at all.
+      #
+      # Ignored advisories (same rule as editor/.cargo/audit.toml — what it is, why it does not apply, what clears it):
+      # - CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9, pillow 13.0.0): PIL.ImageMath integer divide/modulo overflow (INT32_MIN / -1)
+      #   on crafted mode-I TIFFs; no upstream fix version has been released on PyPI yet. The kit never imports or calls
+      #   PIL.ImageMath. Remove this ignore once a fixed Pillow release is pinned in kit/requirements.txt (set aside 2026-12-25).
       - name: Known vulnerabilities in the kit's packages (pip-audit, kit/requirements.txt)
-        run: pip-audit --requirement kit/requirements.txt --strict --desc on --progress-spinner off
+        run: >-
+          pip-audit --requirement kit/requirements.txt --strict --desc on --progress-spinner off
+          --ignore-vuln CVE-2026-137940
       # --disable-pip skips pip's --require-hashes transitive check against omitted deps already audited in kit/requirements.txt
       - name: Known vulnerabilities in RapidOCR (pip-audit, kit/requirements-rapidocr.txt)
         run: pip-audit --requirement kit/requirements-rapidocr.txt --no-deps --disable-pip --strict --desc on --progress-spinner off

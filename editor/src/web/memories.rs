@@ -75,24 +75,24 @@ impl App {
         let active_tab = tab_filter.filter(|t| tabs.iter().any(|(x, _)| x == t));
         let tab_json: Vec<Value> = tabs.iter().map(|(t, c)| json!({ "name": t, "count": c, "color": css_color(tab_color(cam, t)) })).collect();
 
-        let item_json = |it: crate::pages::memories::MemorySummaryItem| {
+        fn item_json(it: crate::pages::memories::MemorySummaryItem) -> Value {
             json!({ "caption": it.caption, "text": it.text, "differs": it.differs, "edited": it.edited })
-        };
-        let summary_json = |card: crate::pages::memories::MemorySummaryCard| {
+        }
+        fn summary_json(card: crate::pages::memories::MemorySummaryCard) -> Value {
             json!({
                 "section": card.section,
                 "name": card.name,
                 "short": card.short,
                 "diff_count": card.diff_count,
                 "edited_count": card.edited_count,
-                "shoot_mode": card.shoot_mode.map(&item_json),
-                "exposure": card.exposure.into_iter().map(&item_json).collect::<Vec<_>>(),
-                "hud": card.hud.into_iter().map(&item_json).collect::<Vec<_>>(),
-                "items": card.items.into_iter().map(&item_json).collect::<Vec<_>>(),
+                "shoot_mode": card.shoot_mode.map(item_json),
+                "exposure": card.exposure.into_iter().map(item_json).collect::<Vec<_>>(),
+                "hud": card.hud.into_iter().map(item_json).collect::<Vec<_>>(),
+                "items": card.items.into_iter().map(item_json).collect::<Vec<_>>(),
             })
-        };
+        }
         let summary_cards: Vec<Value> = self.memory_summary_cards(&shown, &summary_baselines, mode_hint, &kept)
-            .into_iter().map(&summary_json).collect();
+            .into_iter().map(summary_json).collect();
         let selected_sec = selected.filter(|s| shown.contains(s)).or_else(|| shown.first().copied());
         let live_summary = self.memory_summary_cards(&[0], &[0], mode_hint, &kept).into_iter().next().map(summary_json);
         let diff_pairs: Vec<(usize, usize)> = selected_sec.filter(|_| selected.is_some()).map(|s| vec![(0, s)]).unwrap_or(pairs);
