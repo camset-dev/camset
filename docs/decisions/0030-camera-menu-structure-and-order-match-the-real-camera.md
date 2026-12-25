@@ -2,6 +2,7 @@
 
 - **Date:** 2026-12-22
 - **Status:** accepted
+- **Area:** Product, UI & Security
 - **Rule:** Every application surface displays tabs, groups, rows, and submenus in the exact structure and order of the physical camera's own menu.
 
 ## Context

@@ -2,6 +2,7 @@
 
 - **Date:** 2026-10 (first kit); changed 2026-11-19
 - **Status:** accepted
+- **Area:** Camera Safety & Mapping Rules
 - **Never broken:** 11th in AGENTS.md's list
 - **Rule:** The camera is free for tests, which run without asking: the owner is asked only for physical actions
   (switches, dials, turning the camera, cables, opening the screen, by-hand menu actions and resets) and visual checks,

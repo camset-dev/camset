@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-01; changed 2026-11-13 and 2026-11-19
 - **Status:** accepted
+- **Area:** Camera Safety & Mapping Rules
 - **Never broken:** 3rd in AGENTS.md's list
 - **Rule:** Never format or delete a card. The one exception is a camera whose owner has written a dated owner decision
   in its reviewed scope (so far the maintainer's a1 II): it names the row by its path, and only a

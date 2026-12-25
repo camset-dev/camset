@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-01; changed 2026-11-05, 2026-11-08, 2026-11-14 and 2026-11-19
 - **Status:** accepted
+- **Area:** Camera Safety & Mapping Rules
 - **Never broken:** 5th in AGENTS.md's list
 - **Rule:** No hand-made settings files: the kit, and whoever maps a camera, changes settings on the camera and watches,
   never by editing a file, and uploads only settings files that camera wrote, each checked by its bytes against that

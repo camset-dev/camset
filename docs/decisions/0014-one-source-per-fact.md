@@ -1,7 +1,8 @@
 # 14. One source per fact
 
-- **Date:** 2026-11-03; changed 2026-11-06 and 2026-11-19
+- **Date:** 2026-11-03; changed 2026-11-06, 2026-11-19 and 2026-12-25
 - **Status:** accepted
+- **Area:** Architecture, Data & Contracts
 - **Rule:** Each fact is edited in one place; pages are rendered from their sources, and the few generated files
   committed are rebuilt by their tool, never by hand.
 
@@ -33,8 +34,9 @@ written only by `kit/definition_update.py --write`, never by the hook
 | The definition viewer | the definitions, their samples (`kit/tools/make_sample.py`), `kit/tools/proof_viewer.html` | `proof_viewer.py --public`: the site's `viewer/`, each release's `camset-viewer.html` |
 | The data files' shape | `schemas/*.schema.json` | the Data files page; `check-jsonschema` |
 | How a camera behaves | `docs/models/<model>_fw<fw>.md` | its measured block, from the definition; its nav entry |
-| Why things are done as they are | each record here | `docs/decisions/index.md`'s table |
-| What the kit never sends | `kit/camkit/safety.py` | `kit/common/never_touch.h` |
+| Why things are done as they are | each record here | `docs/decisions/index.md`'s tables grouped by `Area` |
+| Shared Desktop/Web theme tokens | `editor/src/window/tone.rs` | Desktop egui styling and Web Editor CSS variables |
+| What the kit never sends | `kit/camkit/safety/` (`inputs.py`, `rows.py`) | `kit/common/never_touch.h` |
 | How the kit works | `docs/KIT_PLAN.md` | |
 | The rules that are never broken | each one's record here, its Rule line (the record marked Never broken) | AGENTS.md's list of them; `docs/decisions/index.md`'s table |
 | How an owner allows more, and the kit's own mapping rules; how long things take | the playbook, sections 1 and 11 | |
@@ -44,6 +46,7 @@ written only by `kit/definition_update.py --write`, never by the hook
 | The SDK's terms; releases | `docs/RELEASING.md` | |
 | Installing and running the kit | `kit/setup.py`; `docs/QUICKSTART.md`; `docs/PORTING.md`; each tool's `--help` | |
 
+Before 2026-12-25 the safety table still cited `kit/camkit/safety.py`, did not list shared theme tokens, and the decisions index was a single flat table.
 Before 2026-11-19 the mapping rules were edited in the playbook's section 1, AGENTS.md restating the rules that are
 never broken by hand.
 Before 2026-11-06 the file format's one source was the Kaitai spec; the record first named MkDocs (mkdocs-macros) as

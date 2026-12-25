@@ -2,6 +2,7 @@
 
 - **Date:** 2026-10 (first kit); changed 2026-11-19
 - **Status:** accepted
+- **Area:** Camera Safety & Mapping Rules
 - **Never broken:** 12th in AGENTS.md's list
 - **Rule:** Every run starts from a known file and ends restoring it: it downloads its start file first and, at its end,
   uploads it, waits for the camera's restart, downloads again and checks the records match, and live state the file does

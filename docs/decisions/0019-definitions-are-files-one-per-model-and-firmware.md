@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-04; carried out 2026-11-06; changed 2026-11-11
 - **Status:** accepted
+- **Area:** Architecture, Data & Contracts
 - **Rule:** Camera definitions are files, one per model and firmware, never built into the editor: a camera mapped with
   the kit works the same day, with no new release.
 

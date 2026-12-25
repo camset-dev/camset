@@ -581,6 +581,7 @@
     },
     "Brightness": {
       "help": "The viewfinder's brightness when it is set by hand.",
+      "guide": "Keep the EVF at 0 indoors so preview contrast stays faithful to your histogram and zebras; an overly bright viewfinder hides underexposure. Step down in dark theaters to save night vision, or up outdoors in harsh sun when glare competes with the eyecup.",
       "affects": "Viewfinder & Monitor"
     },
     "Bulb Exposure Time Setting": {
@@ -4103,8 +4104,14 @@
       "guide": "Push to +1 or +2 outdoors in glare so menus stay readable, then drop back down indoors to avoid judging exposures way too dark. Trust the histogram and zebras over screen luminance, especially when dimming saves battery.",
       "affects": "Monitor only"
     },
+    "Monitor Brightness Brightness Setup Manual": {
+      "help": "Sets the rear LCD monitor backlight level (-2 to +2) when Monitor Brightness is set to Manual.",
+      "guide": "Keep at 0 in normal indoor light and judge exposure from the histogram or zebras rather than screen brightness alone. Step up to +1 or +2 for bright daylight framing, or down to -1/-2 at night to conserve battery and avoid glare.",
+      "affects": "Monitor only"
+    },
     "Monitor Brightness Manual": {
       "help": "The monitor's brightness when it is set by hand.",
+      "guide": "Use 0 as a baseline in shade or indoors so images on the rear LCD do not trick you into underexposing shadows. Raise it in sunny locations to read menus clearly, and dim it during night shoots to protect night vision and battery life.",
       "affects": "Monitor only"
     },
     "Monitor Brightness Type": {
@@ -6765,6 +6772,21 @@
       "guide": "Use a brief 3 to 10 second delay to let tripod vibrations die down after pressing the shutter without a cable release. Reserve longer delays for staging sunrise sequences or stepping cleanly out of frame.",
       "affects": "Exposure"
     },
+    "Shooting Touch Function Touch Focus": {
+      "help": "Chooses whether tapping the LCD in Touch Focus mode only sets focus (Touch Focus) or also locks exposure on the tapped spot (Touch Focus+AE).",
+      "guide": "Pick Touch Focus for steady studio or stage lighting so moving the AF point never shifts exposure unexpectedly. Use Touch Focus+AE for backlit candid portraits or run-and-gun scenes where brightness should match the tapped face.",
+      "affects": "Controls & Dials"
+    },
+    "Shooting Touch Function Touch Shutter": {
+      "help": "Chooses whether tapping the LCD in Touch Shutter mode only focuses and fires (Touch Shutter) or also sets exposure at the tapped spot (Touch Shutter+AE).",
+      "guide": "Choose Touch Shutter when exposure is already dialed in for even light so quick taps fire consistently. Enable Touch Shutter+AE for fast street or family snapshots in mixed shade and sun where metering should follow your subject.",
+      "affects": "Controls & Dials"
+    },
+    "Shooting Touch Function Touch Tracking": {
+      "help": "Chooses whether tapping a subject in Touch Tracking mode only tracks focus (Touch Tracking) or also adjusts exposure for that subject (TouchTracking+AE).",
+      "guide": "Choose Touch Tracking in controlled lighting or fixed manual exposure so tapping never produces brightness jumps while filming. Turn on TouchTracking+AE for walk-and-talk video or backlit action crossing sun and shadow.",
+      "affects": "Controls & Dials"
+    },
     "Shooting family (stills / movie / time-lapse)": {
       "help": "Selects the active camera shooting family (Stills, Movie, or S&Q / Time-lapse).",
       "affects": "Movie & S&Q"
@@ -7642,6 +7664,11 @@
     "Viewfinder Brightness Setup": {
       "help": "Chooses whether electronic viewfinder brightness adjusts automatically or uses a manual level.",
       "guide": "Auto adapts cleanly when stepping between dim interiors and glaring noon sun without menu diving. Switch to Manual while critically judging exposure so automatic brightness shifts never fool your eye into over- or underexposing.",
+      "affects": "Viewfinder only"
+    },
+    "Viewfinder Brightness Manual Value": {
+      "help": "Sets the electronic viewfinder backlight level (-2 to +2) when Viewfinder Brightness is set to Manual.",
+      "guide": "Start near 0 so EVF tones stay predictable and always confirm exposure with zebras or the live histogram. Lower it during night photography to preserve dark adaptation, or raise it outdoors when strong glare hits the eyecup.",
       "affects": "Viewfinder only"
     },
     "Viewfinder Magnifi.": {

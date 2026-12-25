@@ -2,6 +2,7 @@
 
 - **Date:** 2026-10-27; changed 2026-11-06
 - **Status:** accepted
+- **Area:** Architecture, Data & Contracts
 - **Rule:** The definition, the kit's contract with the editor, only grows: the kit adds fields first, and outside the
   file block the editor ignores those it does not know.
 

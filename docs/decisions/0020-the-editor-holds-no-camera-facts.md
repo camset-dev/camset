@@ -1,7 +1,8 @@
 # 20. The editor holds no camera facts
 
-- **Date:** 2026-11-04; carried out 2026-11-06; changed 2026-11-13
+- **Date:** 2026-11-04; carried out 2026-11-06; changed 2026-11-13 and 2026-12-25
 - **Status:** accepted
+- **Area:** Architecture, Data & Contracts
 - **Rule:** The editor holds no camera facts: each, the file's layout included, is in the definition, and an unknown
   kind is refused; the kit's move into the camera's data.
 
@@ -20,9 +21,9 @@ other additive `camera` keys; a per-setting `expert` flag), so a definition can 
 changing the program. The editor holds only the vocabulary the block's words name and generic photography; it refuses
 a kind it does not know by name, and reads a file by trial against every loaded block. The kit keeps a camera's facts
 as its data (the camera file and the hand tables in `data/<model>_fw<fw>/`), but the safety lists, which guard every
-body, stay code, extended with each body's names. The a1 II's tables still in the kit's code (`kit/camkit/models.py`)
-apply to that body alone, each marked to move into its data.
+body, stay code, extended with each body's names. Per-camera lookup tables proved on a body have moved into `data/<model>_fw<fw>/` (`camera_<model>_fw<fw>.json` and `hand_tables_<model>_fw<fw>.json`), and `kit/camkit/models.py` now holds only file-header identity checks.
 
+Before 2026-12-25 the a1 II's lookup tables still lived in `kit/camkit/models.py`.
 Before 2026-11-13 the record spoke of the editor alone.
 
 ## Consequences

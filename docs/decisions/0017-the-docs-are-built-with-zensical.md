@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-03
 - **Status:** accepted
+- **Area:** Engineering Process & Releases
 - **Rule:** The docs site is built with Zensical from mkdocs.yml; MkDocs, Material for MkDocs and mkdocs-macros are no
   longer used.
 

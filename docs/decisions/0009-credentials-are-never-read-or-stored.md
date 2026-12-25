@@ -2,6 +2,7 @@
 
 - **Date:** 2026-10 (first kit); changed 2026-11-05, 2026-11-13, 2026-11-14, 2026-11-15, 2026-11-19 and 2026-12-07
 - **Status:** accepted
+- **Area:** Camera Safety & Mapping Rules
 - **Never broken:** 10th in AGENTS.md's list
 - **Rule:** Credentials are never typed, read, OCR'd, screenshotted or stored: the user name and password live only in
   `~/.config/camset/network.json`, which the owner writes (mode 600 on macOS and Linux), never committed, and nothing is

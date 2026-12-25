@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-01; changed 2026-11-13 and 2026-11-19
 - **Status:** accepted
+- **Area:** Camera Safety & Mapping Rules
 - **Never broken:** 4th in AGENTS.md's list
 - **Rule:** Never Initialize, Reset Network Set. or SSID/PW Reset; a reset for a proof only the narrowest, only if the
   owner allows it, with their file put back after. The one exception is a camera whose owner has written a dated owner

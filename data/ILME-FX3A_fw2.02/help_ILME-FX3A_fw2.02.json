@@ -19,6 +19,11 @@
    "guide": "Start lower when plugging in headphones so sudden audio peaks or camera beeps never shock your ears, especially at loud events. Raise modestly to check interview clarity outdoors on the built-in speaker; this never alters captured audio gain.",
    "affects": "Audio"
   },
+  "global:0x0052": {
+   "help": "Sets the rear LCD monitor backlight level (-2 to +2) when Monitor Brightness is set to Manual.",
+   "guide": "Keep at 0 in normal indoor light and judge exposure from the histogram or zebras rather than screen brightness alone. Step up to +1 or +2 for bright daylight framing, or down to -1/-2 at night to conserve battery and avoid glare.",
+   "affects": "Monitor only"
+  },
   "global:0x0053": {
    "help": "Applies a customizable tone curve, color matrix, and detail preset (PP1-PP11, such as S-Log3 or HLG) over Creative Look.",
    "guide": "Off uses Creative Look. Profiles like S-Log3 maximize dynamic range for color grading in 10-bit video, while HLG delivers quick HDR output. Avoid leaving a Log Picture Profile active for still photography: it raises minimum base ISO and shifts the camera's meter and JPEG preview dramatically flatter than standard stills.",
@@ -7886,6 +7891,11 @@
    "help": "Sets the color temperature and tint preset (Auto, Daylight, Shade, Flash, Kelvin, Custom).",
    "guide": "RAW shooters can adjust white balance freely in post, though locking a fixed preset or Kelvin keeps consistent previews and speeds up batch culling. Video and JPEG/HEIF shooters bake white balance into the file — always lock Kelvin or Custom WB for interviews, multi-cam shoots, and dramatic sunsets.",
    "affects": "White Balance"
+  },
+  "global:0x0ccb": {
+   "help": "Sets the electronic viewfinder backlight level (-2 to +2) when Viewfinder Brightness is set to Manual.",
+   "guide": "Start near 0 so EVF tones stay predictable and always confirm exposure with zebras or the live histogram. Lower it during night photography to preserve dark adaptation, or raise it outdoors when strong glare hits the eyecup.",
+   "affects": "Viewfinder only"
   },
   "global:0x0ccc[0]": {
    "help": "The menu item in the first place of My Menu page 1.",
