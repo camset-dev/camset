@@ -2375,6 +2375,14 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
             const expandedPin = side.querySelector(".rail-pin");
             const expandedState = expandedPin?.dataset.state || "";
             const expandedW = side.getBoundingClientRect().width;
+            const expTabBtn = side.querySelector('[data-ctl="tab:Shooting"]');
+            const expSvgRect = expTabBtn?.querySelector("svg.rail-svg")?.getBoundingClientRect();
+            const expandedSvgVisible = Boolean(expSvgRect && expSvgRect.width >= 12 && expSvgRect.height >= 12);
+            const expIconTileBg = expTabBtn?.querySelector(".ricon") ? getComputedStyle(expTabBtn.querySelector(".ricon")).backgroundColor : "";
+            const expandedIconTinted = Boolean(expIconTileBg && expIconTileBg !== "rgba(0, 0, 0, 0)" && expIconTileBg !== "transparent");
+            const expGnum = document.querySelector("#groups .gi .gnum");
+            const expGnumBg = expGnum ? getComputedStyle(expGnum).backgroundColor : "";
+            const expandedGroupBadgeTinted = Boolean(expGnumBg && expGnumBg !== "rgba(0, 0, 0, 0)" && expGnumBg !== "transparent");
             const expandedCrumbHidden = (() => {
               const c = document.querySelector("#central .head-tab-crumb");
               return !c || getComputedStyle(c).display === "none";
@@ -2385,7 +2393,7 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
             const pinTopRight = Boolean(pinRect && pinRect.right >= sideRect.right - 24 && (!h1Rect || pinRect.top <= h1Rect.top + 4));
             return {
               autoCompact, initCompact, initW, initState, hasSvg, iconKind, compactSvgVisible, compactTileTinted,
-              compactCrumbShown, expandedCrumbHidden, cleanText,
+              compactCrumbShown, expandedCrumbHidden, expandedSvgVisible, expandedIconTinted, expandedGroupBadgeTinted, cleanText,
               kbdTempState, kbdSidePos, kbdW, hoverTempState, hoverW, expandedState, expandedW, pinTopRight,
             };
           })()`);
@@ -2406,6 +2414,9 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
             assert.ok(railCheck.hoverW >= 140, `${vpName}: 200ms hover on #side should widen inline, got ${railCheck.hoverW}`);
           }
           assert.equal(railCheck.expandedState, "open", `${vpName}: expanded icon should have data-state=open`);
+          assert.equal(railCheck.expandedSvgVisible, true, `${vpName}: expanded Tabs pane must keep vector <svg class="rail-svg"> visible`);
+          assert.equal(railCheck.expandedIconTinted, true, `${vpName}: expanded Tabs pane must keep color-tinted .ricon tile`);
+          assert.equal(railCheck.expandedGroupBadgeTinted, true, `${vpName}: expanded Groups pane must keep tab-tinted .gnum badge`);
           assert.equal(railCheck.expandedCrumbHidden, true, `${vpName}: Tab › Subgroup header breadcrumb hides when both rails are open`);
           assert.ok(railCheck.expandedW >= 140, `${vpName}: expanded #side width expected >= 140px, got ${railCheck.expandedW}`);
           assert.equal(railCheck.pinTopRight, true, `${vpName}: .rail-pin must sit in top-right corner of #side`);

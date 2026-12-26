@@ -87,23 +87,51 @@ button:active:not(:disabled), .button:active:not(:disabled):not([aria-disabled="
 .sel[aria-current="true"] .n { color: inherit; opacity: .8; }
 .list { list-style: none; margin: 0; padding: 0; }
 
-/* column 1: the tabs, each with its colour bar as in the editor */
+/* column 1: the tabs, each with its color-tinted vector icon tile in both expanded and compact states */
 #menu h2 { color: var(--muted); font-size: 1.2rem; border: 0; }
 #menu .mnote { color: var(--muted); font-size: .85rem; margin: -4px 4px 8px; }
-.bar { width: 7px; align-self: stretch; border-radius: 2px; flex: 0 0 auto; }
-#menu .sel { font-size: 1rem; padding: 5px 6px; }
-#menu .sel .ricon { display: none; width: 18px; height: 18px; align-items: center; justify-content: center; flex: 0 0 auto; pointer-events: none; }
-#menu .sel .ricon svg.rail-svg, .tabstrip .sel .ricon { display: none; }
-#menu .sel .ricon svg.rail-svg { width: 18px; height: 18px; display: block; overflow: visible; }
+.bar { display: none; }
+#menu .sel, .tabstrip .sel { font-size: 1rem; padding: 4px 6px; align-items: center; gap: 8px; }
+#menu .sel .ricon, .tabstrip .sel .ricon {
+  display: inline-flex; width: 25px; height: 21px; border-radius: 3.5px; align-items: center; justify-content: center; flex: 0 0 auto; pointer-events: none;
+  background: color-mix(in srgb, var(--tile-c, #626c7c) 26%, var(--side));
+  color: #e8ecf2;
+  border: 1px solid color-mix(in srgb, var(--tile-c, #626c7c) 38%, var(--bg));
+}
+#menu .sel[aria-current="true"] .ricon, .tabstrip .sel[aria-current="true"] .ricon {
+  background: var(--tile-ac, var(--sel)); color: #ffffff; border-color: rgba(255, 255, 255, 0.42);
+}
+#menu .sel .ricon svg.rail-svg, .tabstrip .sel .ricon svg.rail-svg { width: 15px; height: 15px; display: block; overflow: visible; }
 .ititle-crumb { display: none; align-items: baseline; gap: 6px; }
 .ititle-crumb .ititle-tab { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; cursor: pointer; }
 .ititle-crumb .ititle-tab:hover { text-decoration: underline; }
 .ititle-crumb .ititle-sep { color: var(--muted); user-select: none; }
 
-/* column 2: groups, numbered as the camera numbers them */
+/* column 2: groups, numbered with tab-tinted badges in both expanded and compact states */
 #groups h2 { border-bottom-color: currentColor; }
-#groups .num { font: .75rem var(--mono); color: var(--muted); min-width: 1.5em; text-align: right; }
-#groups .sel[aria-current="true"] .num { color: inherit; }
+#groups .sel { align-items: center; gap: 8px; }
+#groups .num {
+  font: 600 .76rem var(--body); display: inline-flex; align-items: center; justify-content: center;
+  min-width: 22px; height: 19px; padding: 0 4px; border-radius: 3.5px; flex: 0 0 auto;
+  background: color-mix(in srgb, var(--tab-c, #626c7c) 24%, var(--side));
+  color: #e8ecf2;
+  border: 1px solid color-mix(in srgb, var(--tab-c, #626c7c) 36%, var(--bg));
+}
+#groups .sel[aria-current="true"] .num {
+  background: var(--tab-ac, var(--sel)); color: #ffffff; border-color: rgba(255, 255, 255, 0.42);
+}
+@media (prefers-color-scheme: light) {
+  #menu .sel .ricon, .tabstrip .sel .ricon {
+    background: color-mix(in srgb, var(--tile-c, #626c7c) 16%, var(--side));
+    color: color-mix(in srgb, var(--tile-ac, #626c7c) 45%, var(--strong));
+    border-color: color-mix(in srgb, var(--tile-c, #626c7c) 30%, var(--bg));
+  }
+  #groups .num {
+    background: color-mix(in srgb, var(--tab-c, #626c7c) 16%, var(--side));
+    color: color-mix(in srgb, var(--tab-ac, #626c7c) 45%, var(--strong));
+    border-color: color-mix(in srgb, var(--tab-c, #626c7c) 28%, var(--bg));
+  }
+}
 .sep { margin: 12px 4px 4px; padding-top: 8px; border-top: 1px solid var(--rule); font-size: .78rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 
 /* column 3: every row of the group and its value, the camera's submenus indented */
@@ -542,7 +570,7 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
 @media (min-width: 760px) {
   .tabstrip { display: none !important; }
   /* Both Tabs and Groups expanded inline (wide desktop, pinned open, or keyboard/hover cascaded) */
-  body:not(.tabs-compact):not(.groups-compact) .cols { grid-template-columns: var(--mw1, 188px) 7px var(--mw2, 220px) 7px var(--mw3, minmax(220px, 1fr)) 7px minmax(220px, 1.15fr); grid-template-rows: minmax(0, 1fr); }
+  body:not(.tabs-compact):not(.groups-compact) .cols { grid-template-columns: var(--mw1, 208px) 7px var(--mw2, 220px) 7px var(--mw3, minmax(220px, 1fr)) 7px minmax(220px, 1.15fr); grid-template-rows: minmax(0, 1fr); }
   body:not(.tabs-compact):not(.groups-compact) #menu { display: block; grid-column: 1; grid-row: 1; }
   body:not(.tabs-compact):not(.groups-compact) .csplit[data-mcol="1"] { display: block; grid-column: 2; grid-row: 1; }
   body:not(.tabs-compact):not(.groups-compact) #groups { display: block; grid-column: 3; grid-row: 1; border-bottom: 0; }
@@ -562,7 +590,7 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
   body.tabs-compact:not(.groups-compact) #detail { grid-column: 6; grid-row: 1; }
 
   /* Only Groups compact (42px), Tabs stays full-width */
-  body.groups-compact:not(.tabs-compact) .cols { grid-template-columns: var(--mw1, 196px) 7px 42px var(--mw3, minmax(240px, 1fr)) 7px minmax(240px, 1.15fr); grid-template-rows: minmax(0, 1fr); }
+  body.groups-compact:not(.tabs-compact) .cols { grid-template-columns: var(--mw1, 208px) 7px 42px var(--mw3, minmax(240px, 1fr)) 7px minmax(240px, 1.15fr); grid-template-rows: minmax(0, 1fr); }
   body.groups-compact:not(.tabs-compact) .csplit[data-mcol="1"] { display: block; grid-column: 2; grid-row: 1; }
   body.groups-compact:not(.tabs-compact) .csplit[data-mcol="2"] { display: none !important; }
   body.groups-compact:not(.tabs-compact) #menu { display: block; grid-column: 1; grid-row: 1; }
@@ -606,8 +634,10 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
   body.tabs-compact #menu .sel[aria-current="true"]:hover {
     background: var(--tile-ac, var(--sel)); color: #ffffff; border-color: rgba(255, 255, 255, 0.36);
   }
-  body.tabs-compact #menu .sel .ricon,
-  body.tabs-compact #menu .sel .ricon svg.rail-svg { display: inline-flex; }
+  body.tabs-compact #menu .sel .ricon {
+    display: inline-flex; width: 18px; height: 18px; background: transparent; border: 0; color: inherit;
+  }
+  body.tabs-compact #menu .sel .ricon svg.rail-svg { display: block; width: 18px; height: 18px; }
 
   /* Compact Groups inner presentation (42px tab-tinted numbered badge rail) */
   body.groups-compact #groups #gtitle,
@@ -633,7 +663,9 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
   body.groups-compact #groups .sel[aria-current="true"]:hover {
     background: var(--tab-ac, var(--sel)); color: #ffffff; border-color: rgba(255, 255, 255, 0.36);
   }
-  body.groups-compact #groups .num { min-width: 0; text-align: center; font-weight: 600; font-size: .82rem; color: inherit; }
+  body.groups-compact #groups .num {
+    min-width: 0; height: auto; padding: 0; background: transparent; border: 0; text-align: center; font-weight: 600; font-size: .82rem; color: inherit;
+  }
 
   /* Top Tab › Subgroup breadcrumb in Column 3 whenever either left rail is collapsed */
   body.tabs-compact #itabcrumb:not(:empty),

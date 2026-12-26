@@ -865,26 +865,19 @@ impl App {
         Self::with_muted_selection(ui, focused, body)
     }
 
-    /// One entry of the Menu (`BarEntry`), Edit's or Compare's: its colour mark (Main's in the strong text colour, none
-    /// for All settings), its words `text`, chosen or not, its hover, and its badge (Compare's `diff`: the rows that
-    /// differ; Edit's: the settings edited, `badge_hover`). True when clicked.
-    fn bar_entry_ui(ui: &mut egui::Ui, e: &BarEntry, text: String, selected: bool, diff: bool, badge_hover: &str) -> bool {
+    /// One entry of the Menu (`BarEntry`), Edit's or Compare's: its color-tinted clean-room vector icon tile, its words
+    /// `text`, chosen or not, its hover, and its badge (Compare's `diff`: the rows that differ; Edit's: the settings
+    /// edited, `badge_hover`). True when clicked.
+    fn bar_entry_ui(&self, ui: &mut egui::Ui, e: &BarEntry, text: String, selected: bool, diff: bool, badge_hover: &str) -> bool {
+        let (icon, tile_col) = self.tab_rail_icon_and_color(&e.key, &e.label, e.color);
         ui.horizontal(|ui| {
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(6.0, 20.0), egui::Sense::hover());
-            let mark = match (&e.key, e.color) {
-                (BarKey::All, _) => None,
-                (_, Some(c)) => Some(c),
-                (_, None) => Some(ui.visuals().strong_text_color()),
-            };
-            if let Some(c) = mark {
-                ui.painter().rect_filled(rect, 2.0, c);
-            }
+            let icon_resp = Self::inline_rail_icon_tile(ui, icon, tile_col, selected);
             let r = ui.selectable_label(selected, RichText::new(text));
             let r = match &e.hover { Some(h) => r.on_hover_text(h), None => r };
             if e.badge > 0 {
                 if diff { Self::diff_badge(ui, e.badge.to_string(), badge_hover) } else { Self::badge(ui, e.badge.to_string(), badge_hover) }
             }
-            r.clicked()
+            icon_resp.clicked() || r.clicked()
         }).inner
     }
 
@@ -1090,7 +1083,7 @@ impl App {
                                 BarKey::All => "edited settings across all tabs".to_string(),
                                 _ => "settings edited in this tab".to_string(),
                             };
-                            let clicked = Self::bar_entry_ui(ui, e, text, selected, false, &hover);
+                            let clicked = self.bar_entry_ui(ui, e, text, selected, false, &hover);
                             if selected && scroll_tabs_focus {
                                 ui.scroll_to_cursor(None);
                             }
@@ -1152,6 +1145,7 @@ impl App {
                     let has_mem = self.has_memories();
                     let mem_title = if has_mem { self.memories_title() } else { String::new() };
                     let rec_pages = self.expert_record_pages();
+                    let util_col = egui::Color32::from_rgb(98, 108, 124);
                     let mut special_go: Option<View> = None;
                     Self::with_muted_selection(ui, list_focused, |ui| {
                         if has_search {
@@ -1160,21 +1154,33 @@ impl App {
                             if r.clicked() { special_go = Some(View::Search); }
                         }
                         if has_mem {
-                            let r = ui.selectable_label(self.view == View::Memories, mem_title).on_hover_text(mem_hover);
-                            if self.view == View::Memories && scroll_tabs_focus { r.scroll_to_me(None); }
-                            if r.clicked() { special_go = Some(View::Memories); }
+                            ui.horizontal(|ui| {
+                                let ico = Self::inline_rail_icon_tile(ui, RailIcon::Memories, util_col, self.view == View::Memories);
+                                let r = ui.selectable_label(self.view == View::Memories, &mem_title).on_hover_text(mem_hover);
+                                if self.view == View::Memories && scroll_tabs_focus { r.scroll_to_me(None); }
+                                if ico.clicked() || r.clicked() { special_go = Some(View::Memories); }
+                            });
                         }
-                        let r = ui.selectable_label(self.view == View::Changes, format!("All edits ({n_changes})"));
-                        if self.view == View::Changes && scroll_tabs_focus { r.scroll_to_me(None); }
-                        if r.clicked() { special_go = Some(View::Changes); }
+                        ui.horizontal(|ui| {
+                            let ico = Self::inline_rail_icon_tile(ui, RailIcon::Edits, util_col, self.view == View::Changes);
+                            let r = ui.selectable_label(self.view == View::Changes, format!("All edits ({n_changes})"));
+                            if self.view == View::Changes && scroll_tabs_focus { r.scroll_to_me(None); }
+                            if ico.clicked() || r.clicked() { special_go = Some(View::Changes); }
+                        });
                         if rec_pages {
-                            let r = ui.selectable_label(self.view == View::Unmapped, "Unmapped records");
-                            if self.view == View::Unmapped && scroll_tabs_focus { r.scroll_to_me(None); }
-                            if r.clicked() { special_go = Some(View::Unmapped); }
-                            let r = ui.selectable_label(self.view == View::Records, "Record map")
-                                .on_hover_text("Every record of the set in file order, mapped or not, so an unmapped record can be read next to its neighbours");
-                            if self.view == View::Records && scroll_tabs_focus { r.scroll_to_me(None); }
-                            if r.clicked() { special_go = Some(View::Records); }
+                            ui.horizontal(|ui| {
+                                let ico = Self::inline_rail_icon_tile(ui, RailIcon::Records, util_col, self.view == View::Unmapped);
+                                let r = ui.selectable_label(self.view == View::Unmapped, "Unmapped records");
+                                if self.view == View::Unmapped && scroll_tabs_focus { r.scroll_to_me(None); }
+                                if ico.clicked() || r.clicked() { special_go = Some(View::Unmapped); }
+                            });
+                            ui.horizontal(|ui| {
+                                let ico = Self::inline_rail_icon_tile(ui, RailIcon::Records, util_col, self.view == View::Records);
+                                let r = ui.selectable_label(self.view == View::Records, "Record map")
+                                    .on_hover_text("Every record of the set in file order, mapped or not, so an unmapped record can be read next to its neighbours");
+                                if self.view == View::Records && scroll_tabs_focus { r.scroll_to_me(None); }
+                                if ico.clicked() || r.clicked() { special_go = Some(View::Records); }
+                            });
                         }
                     });
                     if let Some(v) = special_go {
@@ -1194,16 +1200,20 @@ impl App {
                     }
                     let edits = self.ftp.ftp_doc.as_ref().map_or(0, |f| f.changed_count());
                     let lbl = if edits > 0 {
-                        format!("📡 FTP Settings ({edits})")
+                        format!("FTP Settings ({edits})")
                     } else {
-                        "📡 FTP Settings".to_string()
+                        "FTP Settings".to_string()
                     };
+                    let util_col = egui::Color32::from_rgb(98, 108, 124);
                     let mut ftp_clicked = false;
                     Self::with_muted_selection(ui, list_focused, |ui| {
-                        let r = ui.selectable_label(self.view == View::Ftp, lbl)
-                            .on_hover_text("Open or edit encrypted Sony FTP transfer settings (FTPSET.DAT)");
-                        if self.view == View::Ftp && scroll_tabs_focus { r.scroll_to_me(None); }
-                        if r.clicked() { ftp_clicked = true; }
+                        ui.horizontal(|ui| {
+                            let ico = Self::inline_rail_icon_tile(ui, RailIcon::Ftp, util_col, self.view == View::Ftp);
+                            let r = ui.selectable_label(self.view == View::Ftp, lbl)
+                                .on_hover_text("Open or edit encrypted Sony FTP transfer settings (FTPSET.DAT)");
+                            if self.view == View::Ftp && scroll_tabs_focus { r.scroll_to_me(None); }
+                            if ico.clicked() || r.clicked() { ftp_clicked = true; }
+                        });
                     });
                     if ftp_clicked {
                         self.nav_rail.menu_bar_focus = false;
@@ -1273,7 +1283,7 @@ impl App {
                     for e in &entries {
                         let selected = e.key == self.compare_key();
                         let text = format!("{}  ({})", e.label, e.count.unwrap_or_default());
-                        if Self::bar_entry_ui(ui, e, text, selected, true, "rows that differ between the columns") {
+                        if self.bar_entry_ui(ui, e, text, selected, true, "rows that differ between the columns") {
                             go = Some(e.key.clone());
                         }
                     }
@@ -2057,10 +2067,19 @@ fn rail_surface_colors(
     (fill, fg, stroke)
 }
 
-fn paint_rail_icon(painter: &egui::Painter, c: egui::Pos2, icon: RailIcon, fg: egui::Color32, bg: egui::Color32) {
+fn paint_rail_icon_scaled(
+    painter: &egui::Painter,
+    c: egui::Pos2,
+    icon: RailIcon,
+    fg: egui::Color32,
+    bg: egui::Color32,
+    scale: f32,
+) {
     use std::f32::consts::PI;
-    let stroke = egui::Stroke::new(1.5_f32, fg);
-    let thin = egui::Stroke::new(1.3_f32, fg);
+    let s = scale;
+    let pt = |dx: f32, dy: f32| egui::pos2(c.x + dx * s, c.y + dy * s);
+    let stroke = egui::Stroke::new((1.5_f32 * s).max(1.15_f32), fg);
+    let thin = egui::Stroke::new((1.3_f32 * s).max(1.05_f32), fg);
     let poly = |pts: Vec<egui::Pos2>, closed: bool, st: egui::Stroke| {
         if closed {
             painter.add(egui::epaint::PathShape::closed_line(pts, st));
@@ -2074,200 +2093,116 @@ fn paint_rail_icon(painter: &egui::Painter, c: egui::Pos2, icon: RailIcon, fg: e
                 .map(|k| {
                     let a = -PI / 2.0 + (k as f32) * (PI / 5.0);
                     let r = if k % 2 == 0 { 6.5 } else { 2.75 };
-                    egui::pos2(c.x + r * a.cos(), c.y + r * a.sin())
+                    pt(r * a.cos(), r * a.sin())
                 })
                 .collect();
             poly(pts, true, stroke);
         }
         RailIcon::Home => {
-            poly(
-                vec![
-                    egui::pos2(c.x - 6.5, c.y - 0.3),
-                    egui::pos2(c.x, c.y - 6.0),
-                    egui::pos2(c.x + 6.5, c.y - 0.3),
-                ],
-                false,
-                stroke,
-            );
-            poly(
-                vec![
-                    egui::pos2(c.x - 4.6, c.y - 1.2),
-                    egui::pos2(c.x - 4.6, c.y + 5.6),
-                    egui::pos2(c.x + 4.6, c.y + 5.6),
-                    egui::pos2(c.x + 4.6, c.y - 1.2),
-                ],
-                false,
-                stroke,
-            );
-            poly(
-                vec![
-                    egui::pos2(c.x - 1.5, c.y + 5.6),
-                    egui::pos2(c.x - 1.5, c.y + 1.9),
-                    egui::pos2(c.x + 1.5, c.y + 1.9),
-                    egui::pos2(c.x + 1.5, c.y + 5.6),
-                ],
-                false,
-                thin,
-            );
+            poly(vec![pt(-6.5, -0.3), pt(0.0, -6.0), pt(6.5, -0.3)], false, stroke);
+            poly(vec![pt(-4.6, -1.2), pt(-4.6, 5.6), pt(4.6, 5.6), pt(4.6, -1.2)], false, stroke);
+            poly(vec![pt(-1.5, 5.6), pt(-1.5, 1.9), pt(1.5, 1.9), pt(1.5, 5.6)], false, thin);
         }
         RailIcon::CameraStill => {
-            let body = egui::Rect::from_min_max(egui::pos2(c.x - 6.5, c.y - 3.2), egui::pos2(c.x + 6.5, c.y + 5.5));
-            painter.rect_stroke(body, 1.6_f32, stroke, egui::StrokeKind::Inside);
-            poly(
-                vec![
-                    egui::pos2(c.x - 2.8, c.y - 3.2),
-                    egui::pos2(c.x - 1.8, c.y - 5.4),
-                    egui::pos2(c.x + 1.8, c.y - 5.4),
-                    egui::pos2(c.x + 2.8, c.y - 3.2),
-                ],
-                false,
-                stroke,
-            );
-            painter.circle_stroke(egui::pos2(c.x, c.y + 1.2), 2.45_f32, stroke);
+            let body = egui::Rect::from_min_max(pt(-6.5, -3.2), pt(6.5, 5.5));
+            painter.rect_stroke(body, 1.6_f32 * s, stroke, egui::StrokeKind::Inside);
+            poly(vec![pt(-2.8, -3.2), pt(-1.8, -5.4), pt(1.8, -5.4), pt(2.8, -3.2)], false, stroke);
+            painter.circle_stroke(pt(0.0, 1.2), 2.45_f32 * s, stroke);
         }
         RailIcon::CameraMovie => {
-            let body = egui::Rect::from_min_max(egui::pos2(c.x - 6.6, c.y - 3.8), egui::pos2(c.x + 2.3, c.y + 4.2));
-            painter.rect_stroke(body, 1.5_f32, stroke, egui::StrokeKind::Inside);
-            poly(
-                vec![
-                    egui::pos2(c.x + 2.3, c.y - 1.3),
-                    egui::pos2(c.x + 6.6, c.y - 3.5),
-                    egui::pos2(c.x + 6.6, c.y + 3.7),
-                    egui::pos2(c.x + 2.3, c.y + 1.5),
-                ],
-                true,
-                stroke,
-            );
-            painter.circle_filled(egui::pos2(c.x - 3.8, c.y - 1.3), 1.15_f32, fg);
+            let body = egui::Rect::from_min_max(pt(-6.6, -3.8), pt(2.3, 4.2));
+            painter.rect_stroke(body, 1.5_f32 * s, stroke, egui::StrokeKind::Inside);
+            poly(vec![pt(2.3, -1.3), pt(6.6, -3.5), pt(6.6, 3.7), pt(2.3, 1.5)], true, stroke);
+            painter.circle_filled(pt(-3.8, -1.3), 1.15_f32 * s, fg);
         }
         RailIcon::Exposure => {
-            let box_r = egui::Rect::from_center_size(c, egui::vec2(12.2, 12.2));
-            painter.rect_stroke(box_r, 1.6_f32, stroke, egui::StrokeKind::Inside);
+            let box_r = egui::Rect::from_center_size(c, egui::vec2(12.2 * s, 12.2 * s));
+            painter.rect_stroke(box_r, 1.6_f32 * s, stroke, egui::StrokeKind::Inside);
             painter.line_segment(
-                [egui::pos2(box_r.left() + 1.3, box_r.bottom() - 1.3), egui::pos2(box_r.right() - 1.3, box_r.top() + 1.3)],
+                [
+                    egui::pos2(box_r.left() + 1.3 * s, box_r.bottom() - 1.3 * s),
+                    egui::pos2(box_r.right() - 1.3 * s, box_r.top() + 1.3 * s),
+                ],
                 thin,
             );
-            painter.line_segment([egui::pos2(c.x - 4.0, c.y - 2.6), egui::pos2(c.x - 1.0, c.y - 2.6)], thin);
-            painter.line_segment([egui::pos2(c.x - 2.5, c.y - 4.1), egui::pos2(c.x - 2.5, c.y - 1.1)], thin);
-            painter.line_segment([egui::pos2(c.x + 1.0, c.y + 2.8), egui::pos2(c.x + 4.0, c.y + 2.8)], thin);
+            painter.line_segment([pt(-4.0, -2.6), pt(-1.0, -2.6)], thin);
+            painter.line_segment([pt(-2.5, -4.1), pt(-2.5, -1.1)], thin);
+            painter.line_segment([pt(1.0, 2.8), pt(4.0, 2.8)], thin);
         }
         RailIcon::Focus => {
-            let (x0, x1, y0, y1, arm) = (c.x - 6.8, c.x + 6.8, c.y - 5.2, c.y + 5.2, 2.5);
-            poly(vec![egui::pos2(x0, y0 + arm), egui::pos2(x0, y0), egui::pos2(x0 + arm, y0)], false, thin);
-            poly(vec![egui::pos2(x1 - arm, y0), egui::pos2(x1, y0), egui::pos2(x1, y0 + arm)], false, thin);
-            poly(vec![egui::pos2(x0, y1 - arm), egui::pos2(x0, y1), egui::pos2(x0 + arm, y1)], false, thin);
-            poly(vec![egui::pos2(x1 - arm, y1), egui::pos2(x1, y1), egui::pos2(x1, y1 - arm)], false, thin);
-            // Crisp geometric vector "AF" strokes inside the focus reticle
-            poly(vec![egui::pos2(c.x - 3.7, c.y + 2.5), egui::pos2(c.x - 2.05, c.y - 2.5), egui::pos2(c.x - 0.4, c.y + 2.5)], false, thin);
-            painter.line_segment([egui::pos2(c.x - 3.15, c.y + 0.9), egui::pos2(c.x - 0.95, c.y + 0.9)], thin);
-            poly(vec![egui::pos2(c.x + 1.0, c.y + 2.5), egui::pos2(c.x + 1.0, c.y - 2.5), egui::pos2(c.x + 3.8, c.y - 2.5)], false, thin);
-            painter.line_segment([egui::pos2(c.x + 1.0, c.y - 0.1), egui::pos2(c.x + 3.2, c.y - 0.1)], thin);
+            let (x0, x1, y0, y1, arm) = (-6.8, 6.8, -5.2, 5.2, 2.5);
+            poly(vec![pt(x0, y0 + arm), pt(x0, y0), pt(x0 + arm, y0)], false, thin);
+            poly(vec![pt(x1 - arm, y0), pt(x1, y0), pt(x1, y0 + arm)], false, thin);
+            poly(vec![pt(x0, y1 - arm), pt(x0, y1), pt(x0 + arm, y1)], false, thin);
+            poly(vec![pt(x1 - arm, y1), pt(x1, y1), pt(x1, y1 - arm)], false, thin);
+            poly(vec![pt(-3.7, 2.5), pt(-2.05, -2.5), pt(-0.4, 2.5)], false, thin);
+            painter.line_segment([pt(-3.15, 0.9), pt(-0.95, 0.9)], thin);
+            poly(vec![pt(1.0, 2.5), pt(1.0, -2.5), pt(3.8, -2.5)], false, thin);
+            painter.line_segment([pt(1.0, -0.1), pt(3.2, -0.1)], thin);
         }
         RailIcon::Playback => {
-            let scr = egui::Rect::from_min_max(egui::pos2(c.x - 6.5, c.y - 4.6), egui::pos2(c.x + 6.5, c.y + 4.6));
-            painter.rect_stroke(scr, 1.5_f32, stroke, egui::StrokeKind::Inside);
+            let scr = egui::Rect::from_min_max(pt(-6.5, -4.6), pt(6.5, 4.6));
+            painter.rect_stroke(scr, 1.5_f32 * s, stroke, egui::StrokeKind::Inside);
             painter.add(egui::Shape::convex_polygon(
-                vec![egui::pos2(c.x - 1.8, c.y - 2.5), egui::pos2(c.x + 2.7, c.y), egui::pos2(c.x - 1.8, c.y + 2.5)],
+                vec![pt(-1.8, -2.5), pt(2.7, 0.0), pt(-1.8, 2.5)],
                 fg,
                 egui::Stroke::NONE,
             ));
         }
         RailIcon::Network => {
-            painter.circle_stroke(c, 6.1_f32, stroke);
-            painter.line_segment([egui::pos2(c.x - 5.9, c.y), egui::pos2(c.x + 5.9, c.y)], thin);
+            painter.circle_stroke(c, 6.1_f32 * s, stroke);
+            painter.line_segment([pt(-5.9, 0.0), pt(5.9, 0.0)], thin);
             for sign in [-1.0_f32, 1.0_f32] {
                 let arc: Vec<egui::Pos2> = (0..=8)
                     .map(|k| {
                         let t = -PI / 2.0 + (k as f32) * (PI / 8.0);
-                        egui::pos2(c.x + sign * 2.75 * t.cos(), c.y + 6.0 * t.sin())
+                        pt(sign * 2.75 * t.cos(), 6.0 * t.sin())
                     })
                     .collect();
                 poly(arc, false, thin);
             }
         }
         RailIcon::Setup => {
-            let box_r = egui::Rect::from_min_max(egui::pos2(c.x - 6.5, c.y - 2.9), egui::pos2(c.x + 6.5, c.y + 5.4));
-            painter.rect_stroke(box_r, 1.5_f32, stroke, egui::StrokeKind::Inside);
-            poly(
-                vec![
-                    egui::pos2(c.x - 2.4, c.y - 2.9),
-                    egui::pos2(c.x - 2.4, c.y - 5.2),
-                    egui::pos2(c.x + 2.4, c.y - 5.2),
-                    egui::pos2(c.x + 2.4, c.y - 2.9),
-                ],
-                false,
-                stroke,
-            );
-            painter.line_segment([egui::pos2(c.x - 6.0, c.y + 0.8), egui::pos2(c.x + 6.0, c.y + 0.8)], thin);
-            painter.rect_filled(egui::Rect::from_center_size(egui::pos2(c.x, c.y + 0.8), egui::vec2(2.3, 2.3)), 0.5_f32, fg);
+            let box_r = egui::Rect::from_min_max(pt(-6.5, -2.9), pt(6.5, 5.4));
+            painter.rect_stroke(box_r, 1.5_f32 * s, stroke, egui::StrokeKind::Inside);
+            poly(vec![pt(-2.4, -2.9), pt(-2.4, -5.2), pt(2.4, -5.2), pt(2.4, -2.9)], false, stroke);
+            painter.line_segment([pt(-6.0, 0.8), pt(6.0, 0.8)], thin);
+            painter.rect_filled(egui::Rect::from_center_size(pt(0.0, 0.8), egui::vec2(2.3 * s, 2.3 * s)), 0.5_f32 * s, fg);
         }
         RailIcon::Sliders => {
             for (dy, dx) in [(-4.0_f32, -2.1_f32), (0.0, 2.3), (4.0, -0.7)] {
-                painter.line_segment([egui::pos2(c.x - 5.8, c.y + dy), egui::pos2(c.x + 5.8, c.y + dy)], thin);
-                let kp = egui::pos2(c.x + dx, c.y + dy);
-                painter.circle_filled(kp, 1.65_f32, bg);
-                painter.circle_stroke(kp, 1.65_f32, thin);
+                painter.line_segment([pt(-5.8, dy), pt(5.8, dy)], thin);
+                let kp = pt(dx, dy);
+                painter.circle_filled(kp, 1.65_f32 * s, bg);
+                painter.circle_stroke(kp, 1.65_f32 * s, thin);
             }
         }
         RailIcon::Memories => {
-            poly(
-                vec![
-                    egui::pos2(c.x - 4.7, c.y - 5.8),
-                    egui::pos2(c.x + 2.1, c.y - 5.8),
-                    egui::pos2(c.x + 4.7, c.y - 3.2),
-                    egui::pos2(c.x + 4.7, c.y + 5.8),
-                    egui::pos2(c.x - 4.7, c.y + 5.8),
-                ],
-                true,
-                stroke,
-            );
+            poly(vec![pt(-4.7, -5.8), pt(2.1, -5.8), pt(4.7, -3.2), pt(4.7, 5.8), pt(-4.7, 5.8)], true, stroke);
             for dx in [-2.2_f32, -0.4, 1.4] {
-                painter.line_segment([egui::pos2(c.x + dx, c.y - 4.1), egui::pos2(c.x + dx, c.y - 1.7)], thin);
+                painter.line_segment([pt(dx, -4.1), pt(dx, -1.7)], thin);
             }
         }
         RailIcon::Edits => {
-            poly(
-                vec![
-                    egui::pos2(c.x + 2.4, c.y - 5.4),
-                    egui::pos2(c.x + 5.1, c.y - 2.7),
-                    egui::pos2(c.x - 2.0, c.y + 4.4),
-                    egui::pos2(c.x - 5.3, c.y + 5.3),
-                    egui::pos2(c.x - 4.4, c.y + 2.0),
-                ],
-                true,
-                stroke,
-            );
-            painter.line_segment([egui::pos2(c.x - 0.5, c.y + 5.3), egui::pos2(c.x + 5.3, c.y + 5.3)], thin);
+            poly(vec![pt(2.4, -5.4), pt(5.1, -2.7), pt(-2.0, 4.4), pt(-5.3, 5.3), pt(-4.4, 2.0)], true, stroke);
+            painter.line_segment([pt(-0.5, 5.3), pt(5.3, 5.3)], thin);
         }
         RailIcon::Ftp => {
-            poly(
-                vec![
-                    egui::pos2(c.x - 5.6, c.y + 1.8),
-                    egui::pos2(c.x - 5.6, c.y + 5.3),
-                    egui::pos2(c.x + 5.6, c.y + 5.3),
-                    egui::pos2(c.x + 5.6, c.y + 1.8),
-                ],
-                false,
-                stroke,
-            );
-            painter.line_segment([egui::pos2(c.x, c.y + 2.8), egui::pos2(c.x, c.y - 5.0)], stroke);
-            poly(
-                vec![
-                    egui::pos2(c.x - 2.8, c.y - 2.1),
-                    egui::pos2(c.x, c.y - 5.0),
-                    egui::pos2(c.x + 2.8, c.y - 2.1),
-                ],
-                false,
-                stroke,
-            );
+            poly(vec![pt(-5.6, 1.8), pt(-5.6, 5.3), pt(5.6, 5.3), pt(5.6, 1.8)], false, stroke);
+            painter.line_segment([pt(0.0, 2.8), pt(0.0, -5.0)], stroke);
+            poly(vec![pt(-2.8, -2.1), pt(0.0, -5.0), pt(2.8, -2.1)], false, stroke);
         }
         RailIcon::Records => {
             for (dx, dy) in [(-2.8_f32, -2.8_f32), (2.8, -2.8), (-2.8, 2.8), (2.8, 2.8)] {
-                let r = egui::Rect::from_center_size(egui::pos2(c.x + dx, c.y + dy), egui::vec2(4.2, 4.2));
-                painter.rect_stroke(r, 1.0_f32, thin, egui::StrokeKind::Inside);
+                let r = egui::Rect::from_center_size(pt(dx, dy), egui::vec2(4.2 * s, 4.2 * s));
+                painter.rect_stroke(r, 1.0_f32 * s, thin, egui::StrokeKind::Inside);
             }
         }
     }
+}
+
+fn paint_rail_icon(painter: &egui::Painter, c: egui::Pos2, icon: RailIcon, fg: egui::Color32, bg: egui::Color32) {
+    paint_rail_icon_scaled(painter, c, icon, fg, bg, 1.0);
 }
 
 impl App {
@@ -2341,6 +2276,52 @@ impl App {
         }
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tip));
         resp.on_hover_text(tip)
+    }
+
+    /// Inline color-tinted vector icon tile displayed beside each entry in the expanded Tabs sidebar.
+    fn inline_rail_icon_tile(
+        ui: &mut egui::Ui,
+        icon: RailIcon,
+        base_color: egui::Color32,
+        selected: bool,
+    ) -> egui::Response {
+        let h = ui.spacing().interact_size.y.clamp(18.0, 22.0);
+        let w = (h * 1.18).round();
+        let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::click());
+        if ui.is_rect_visible(rect) {
+            let v = ui.visuals();
+            let (fill, fg, border) = rail_surface_colors(v, base_color, selected, resp.hovered());
+            ui.painter().rect_filled(rect, 3.5, fill);
+            ui.painter().rect_stroke(rect, 3.5, border, egui::StrokeKind::Inside);
+            paint_rail_icon_scaled(ui.painter(), rect.center(), icon, fg, fill, (h / 25.5).clamp(0.72, 0.88));
+        }
+        resp
+    }
+
+    /// Inline tab-tinted numbered badge (`1`..`N`) displayed beside each subgroup name in the expanded Groups column.
+    fn inline_group_num_badge(
+        ui: &mut egui::Ui,
+        num: &str,
+        tab_base_color: egui::Color32,
+        selected: bool,
+    ) -> egui::Response {
+        let h = ui.spacing().interact_size.y.clamp(17.0, 20.0);
+        let w = (h * 1.16).round().max(21.0);
+        let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::click());
+        if ui.is_rect_visible(rect) {
+            let v = ui.visuals();
+            let (fill, fg, border) = rail_surface_colors(v, tab_base_color, selected, resp.hovered());
+            ui.painter().rect_filled(rect, 3.5, fill);
+            ui.painter().rect_stroke(rect, 3.5, border, egui::StrokeKind::Inside);
+            ui.painter().text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                num,
+                egui::FontId::proportional((h * 0.60).clamp(10.5, 11.8)),
+                fg,
+            );
+        }
+        resp
     }
 
     fn rail_tile_btn(
@@ -2580,8 +2561,12 @@ impl App {
                 });
             });
             ui.separator();
+            let raw_tab_col = {
+                let tc = tab_color(&self.schema.camera, tab);
+                if tc == egui::Color32::GRAY { egui::Color32::from_rgb(98, 108, 124) } else { tc }
+            };
             egui::ScrollArea::vertical().id_salt("groups_scroll").auto_shrink([false, false]).show(ui, |ui| {
-                for (name, family, rows) in groups {
+                for (idx, (name, family, rows)) in groups.iter().enumerate() {
                     let all: Vec<&Setting> = if *family { rows[0].iter().collect() } else { rows.iter().flatten().collect() };
                     let n = if *family {
                         rows[0].len()
@@ -2595,13 +2580,15 @@ impl App {
                     let page = !*family && self.camera_layout() && all.iter().any(|s| s.on_page())
                         && !all.iter().any(|s| s.placed() && !s.on_page());
                     let text = RichText::new(if page { format!("› {name}  ({n})") } else { format!("{name}  ({n})") });
+                    let num = (idx + 1).to_string();
                     ui.horizontal(|ui| {
                         if page {
                             ui.add_space(12.0);
                         }
+                        let num_resp = Self::inline_group_num_badge(ui, &num, raw_tab_col, selected);
                         let resp = ui.selectable_label(selected, text);
                         let resp = if page { resp.on_hover_text("A page of settings an option opens on the camera (Right on it)") } else { resp };
-                        if resp.clicked() {
+                        if num_resp.clicked() || resp.clicked() {
                             *pick_group = Some(name.clone());
                         }
                         if edited > 0 {

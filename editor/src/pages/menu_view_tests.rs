@@ -8066,6 +8066,40 @@ mod menus_window_tests {
         let focus_count = drawn.iter().filter(|t| t.as_str() == "Focus").count();
         assert!(focus_count >= 2, "expected Focus in both nav bar and prominent collapsed header breadcrumb: {drawn:?}");
 
+        // 3. Render at 1480px (both Tabs and Groups expanded): expanded panes keep their vector icon tiles and
+        //    numbered subgroup badges ("1", "2", ...) beside the full labels.
+        let run_1480 = |w: &mut Window, app: &mut App| -> (Vec<String>, Said) {
+            let frame = &mut w.frame;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1480.0, 900.0))),
+                ..Default::default()
+            };
+            let out = w.ctx.run(input, |ctx| app.update(ctx, frame));
+            let drawn = crate::test_support::texts(&out.shapes);
+            let said = out
+                .platform_output
+                .accesskit_update
+                .map(|t| {
+                    t.nodes
+                        .iter()
+                        .filter_map(|(id, n)| n.label().or(n.value()).map(|l| (*id, n.role(), l.to_string(), n.toggled())))
+                        .collect()
+                })
+                .unwrap_or_default();
+            (drawn, said)
+        };
+        let _ = run_1480(&mut w, &mut app);
+        let (drawn_exp, said_exp) = run_1480(&mut w, &mut app);
+        assert!(!app.tabs_rail_collapsed(&w.ctx) && !app.groups_rail_collapsed(&w.ctx));
+        assert!(
+            drawn_exp.iter().any(|t| t == "1") && drawn_exp.iter().any(|t| t == "2"),
+            "expanded Groups pane must render numbered subgroup badges 1, 2 beside labels: {drawn_exp:?}"
+        );
+        assert!(
+            said_exp.iter().any(|(_, r, l, _)| *r == Role::Button && l.starts_with("Focus Area  (")),
+            "expanded Groups pane keeps full selectable subgroup label: {said_exp:?}"
+        );
+
         done(&dir, &user);
     }
 }
