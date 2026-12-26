@@ -1347,11 +1347,13 @@ pub fn visuals_for(theme: ThemeId) -> Visuals {
     v.widgets.hovered.weak_bg_fill = p.h_bg;
     v.widgets.hovered.bg_stroke = Stroke::new(border_w, p.h_line);
     v.widgets.hovered.fg_stroke = Stroke::new(1.5_f32, p.h_fg);
+    v.widgets.hovered.expansion = 0.5;
 
     v.widgets.active.bg_fill = p.a_bg;
     v.widgets.active.weak_bg_fill = p.a_bg;
     v.widgets.active.bg_stroke = Stroke::new(border_w, p.a_line);
     v.widgets.active.fg_stroke = Stroke::new(1.5_f32, p.a_fg);
+    v.widgets.active.expansion = -0.5;
 
     v.widgets.open.bg_fill = p.h_bg;
     v.widgets.open.weak_bg_fill = p.h_bg;
@@ -1700,6 +1702,16 @@ mod tests {
             // Surface differentiation
             check(contrast(p.differs, p.panel) >= 1.10, format!("{name}: differs vs panel too subtle"));
             check(contrast(p.card, p.panel) >= 1.04, format!("{name}: card vs panel too subtle"));
+
+            // Tactile button push feedback: active press visibly contracts relative to hovered & resting states.
+            check(
+                v.widgets.active.expansion < v.widgets.inactive.expansion
+                    && v.widgets.active.expansion < v.widgets.hovered.expansion,
+                format!(
+                    "{name}: active expansion ({}) must contract below inactive ({}) and hovered ({})",
+                    v.widgets.active.expansion, v.widgets.inactive.expansion, v.widgets.hovered.expansion
+                ),
+            );
         }
         assert!(fails.is_empty(), "WCAG failures:\n{}", fails.join("\n"));
     }

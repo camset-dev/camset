@@ -289,6 +289,217 @@ mod sdk_setup_tests {
         assert!((back_rect[3] - closed_rect[3]).abs() <= 8.0, "Window height did not shrink back: closed={closed_rect:?} back={back_rect:?}");
     }
 
+    #[test]
+    fn connect_buttons_depress_and_fire_on_single_click_without_row_overlay_theft() {
+        use eframe::App as _;
+        let dir = std::env::temp_dir().join(format!("camset_conn_btn_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let fake_probe = dir.join("fake_probe_stub");
+        std::fs::write(&fake_probe, b"stub").unwrap();
+
+        let make_app = || {
+            let mut prefs = Prefs {
+                link: "usb".into(),
+                probe_path: Some(fake_probe.to_string_lossy().into_owned()),
+                ..Default::default()
+            };
+            prefs.cameras.push(KnownCamera {
+                name: "Studio a1 II".into(),
+                model: "ILCE-1M2".into(),
+                link: "network".into(),
+                ip: "192.0.2.50".into(),
+                ..Default::default()
+            });
+            let mut app = App::new(vec![], prefs);
+            app.link_ui.discovered.push(Discovered {
+                model: "ILCE-7M5".into(),
+                connection: "USB".into(),
+                id: "9999999".into(),
+                ..Default::default()
+            });
+            app.link_ui.show_connect = true;
+            app
+        };
+
+        let screen = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1280.0, 900.0));
+        let find_connect_buttons = |tree: &egui::accesskit::TreeUpdate| -> Vec<egui::Rect> {
+            let mut rects: Vec<egui::Rect> = tree
+                .nodes
+                .iter()
+                .filter(|(_, n)| n.role() == egui::accesskit::Role::Button && n.label() == Some("Connect"))
+                .filter_map(|(_, n)| {
+                    let b = n.bounds()?;
+                    Some(egui::Rect::from_min_max(
+                        egui::pos2(b.x0 as f32, b.y0 as f32),
+                        egui::pos2(b.x1 as f32, b.y1 as f32),
+                    ))
+                })
+                .collect();
+            rects.sort_by(|a, b| a.min.y.partial_cmp(&b.min.y).unwrap());
+            rects
+        };
+        let button_painted_rect = |shapes: &[egui::epaint::ClippedShape], target: egui::Pos2| -> Option<(egui::Rect, egui::Stroke)> {
+            let mut best: Option<(f32, egui::Rect, egui::Stroke)> = None;
+            fn visit(shapes: &[egui::epaint::Shape], target: egui::Pos2, best: &mut Option<(f32, egui::Rect, egui::Stroke)>) {
+                for s in shapes {
+                    match s {
+                        egui::epaint::Shape::Rect(r) if r.rect.expand(4.0).contains(target) && r.rect.width() < 140.0 && r.rect.height() < 48.0 => {
+                            let area = r.rect.width() * r.rect.height();
+                            if best.is_none_or(|(b_area, _, _)| area < b_area) {
+                                *best = Some((area, r.rect, r.stroke));
+                            }
+                        }
+                        egui::epaint::Shape::Vec(v) => visit(v, target, best),
+                        _ => {}
+                    }
+                }
+            }
+            for cs in shapes {
+                visit(std::slice::from_ref(&cs.shape), target, &mut best);
+            }
+            best.map(|(_, rect, stroke)| (rect, stroke))
+        };
+
+        // 1. Saved (KnownCamera) row: single-click on left label does not connect, pointer-down on
+        //    "Connect" visibly depresses the button (not stolen by conn_known_dbl), and releasing
+        //    completes connection on a SINGLE click.
+        {
+            let mut app = make_app();
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            let mut frame = eframe::Frame::_new_kittest();
+            let mut t = 1.0_f64;
+            let mut step = |app: &mut App, events: Vec<egui::Event>| -> egui::FullOutput {
+                t += 0.05;
+                ctx.run(
+                    egui::RawInput { screen_rect: Some(screen), time: Some(t), events, ..Default::default() },
+                    |ctx| app.update(ctx, &mut frame),
+                )
+            };
+
+            let _ = step(&mut app, vec![]);
+            let out = step(&mut app, vec![]);
+            let btns = find_connect_buttons(out.platform_output.accesskit_update.as_ref().expect("accesskit tree"));
+            assert_eq!(btns.len(), 2, "expected Connect buttons for known + found rows: {btns:?}");
+            let known_btn = btns[0].center();
+
+            // Single-click on the row's left info area (left of the Connect button) must NOT trigger connect.
+            let info_pos = egui::pos2(btns[0].min.x - 80.0, known_btn.y);
+            let _ = step(&mut app, vec![
+                egui::Event::PointerMoved(info_pos),
+                egui::Event::PointerButton { pos: info_pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE },
+            ]);
+            let _ = step(&mut app, vec![
+                egui::Event::PointerMoved(info_pos),
+                egui::Event::PointerButton { pos: info_pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE },
+            ]);
+            assert!(app.link_ui.show_connect, "single click on row text must not trigger connect");
+            assert!(app.link_ui.camera_job.is_none());
+
+            // Hover over "Connect", then press primary mouse button down: button must receive active press
+            // and visibly shrink inward (`active.expansion < hovered.expansion`).
+            let hover_out = step(&mut app, vec![egui::Event::PointerMoved(known_btn)]);
+            let (hover_rect, _) = button_painted_rect(&hover_out.shapes, known_btn).expect("hovered Connect button rect");
+
+            let down_out = step(&mut app, vec![
+                egui::Event::PointerMoved(known_btn),
+                egui::Event::PointerButton { pos: known_btn, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE },
+            ]);
+            let (active_rect, active_stroke) = button_painted_rect(&down_out.shapes, known_btn).expect("active Connect button rect");
+            assert!(
+                active_rect.width() < hover_rect.width() && active_rect.height() < hover_rect.height(),
+                "Connect button did not visibly depress on mouse-down (overlay stole press?): hover={hover_rect:?} active={active_rect:?}"
+            );
+            assert_eq!(
+                active_stroke.color,
+                ctx.style().visuals.widgets.active.bg_stroke.color,
+                "Connect button did not enter active widget visual state on mouse-down"
+            );
+
+            // Release mouse button (a single click): Connect dialog closes immediately and Read job starts.
+            let _ = step(&mut app, vec![
+                egui::Event::PointerMoved(known_btn),
+                egui::Event::PointerButton { pos: known_btn, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE },
+            ]);
+            assert!(!app.link_ui.show_connect, "single click on Connect must close dialog immediately");
+            assert_eq!(app.prefs.link, "network");
+            assert_eq!(app.prefs.camera_ip, "192.0.2.50");
+            assert!(
+                app.link_ui.camera_job.as_ref().is_some_and(|j| j.kind == JobKind::Read),
+                "single click on known Connect must start JobKind::Read immediately"
+            );
+        }
+
+        // 2. Unmatched discovered row: single click on its "Connect" button also fires immediately,
+        //    and double-clicking the left info area still works as a shortcut.
+        {
+            let mut app = make_app();
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            let mut frame = eframe::Frame::_new_kittest();
+            let mut t = 10.0_f64;
+            let mut step = |app: &mut App, events: Vec<egui::Event>| -> egui::FullOutput {
+                t += 0.05;
+                ctx.run(
+                    egui::RawInput { screen_rect: Some(screen), time: Some(t), events, ..Default::default() },
+                    |ctx| app.update(ctx, &mut frame),
+                )
+            };
+
+            let _ = step(&mut app, vec![]);
+            let out = step(&mut app, vec![]);
+            let btns = find_connect_buttons(out.platform_output.accesskit_update.as_ref().expect("accesskit tree"));
+            let found_btn = btns[1].center();
+
+            let _ = step(&mut app, vec![
+                egui::Event::PointerMoved(found_btn),
+                egui::Event::PointerButton { pos: found_btn, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE },
+            ]);
+            let _ = step(&mut app, vec![
+                egui::Event::PointerMoved(found_btn),
+                egui::Event::PointerButton { pos: found_btn, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE },
+            ]);
+            assert!(!app.link_ui.show_connect, "single click on discovered Connect must close dialog immediately");
+            assert_eq!(app.prefs.link, "usb");
+            assert!(
+                app.link_ui.camera_job.as_ref().is_some_and(|j| j.kind == JobKind::Read),
+                "single click on discovered Connect must start JobKind::Read immediately"
+            );
+        }
+
+        // 3. Double-clicking a row's left info area still triggers connect cleanly.
+        {
+            let mut app = make_app();
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            let mut frame = eframe::Frame::_new_kittest();
+            let mut t = 20.0_f64;
+            let mut step = |app: &mut App, events: Vec<egui::Event>| -> egui::FullOutput {
+                t += 0.04;
+                ctx.run(
+                    egui::RawInput { screen_rect: Some(screen), time: Some(t), events, ..Default::default() },
+                    |ctx| app.update(ctx, &mut frame),
+                )
+            };
+
+            let _ = step(&mut app, vec![]);
+            let out = step(&mut app, vec![]);
+            let btns = find_connect_buttons(out.platform_output.accesskit_update.as_ref().expect("accesskit tree"));
+            let info_pos = egui::pos2(btns[0].min.x - 80.0, btns[0].center().y);
+            for pressed in [true, false, true, false] {
+                let _ = step(&mut app, vec![
+                    egui::Event::PointerMoved(info_pos),
+                    egui::Event::PointerButton { pos: info_pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE },
+                ]);
+            }
+            assert!(!app.link_ui.show_connect, "double-clicking left camera info area should still connect");
+            assert!(app.link_ui.camera_job.as_ref().is_some_and(|j| j.kind == JobKind::Read));
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     fn build_test_zip(entries: &[(&str, &[u8], u32, Option<&str>)]) -> Vec<u8> {
         let mut out = Vec::new();
         let mut cd = Vec::new();

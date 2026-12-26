@@ -121,7 +121,8 @@ button {
   cursor: pointer; white-space: nowrap; text-align: left;
 }
 button:hover:not(:disabled) { background: var(--h-bg); color: var(--h-fg); border-color: var(--h-line); border-radius: 3px; }
-button:active:not(:disabled) { background: var(--a-bg); color: var(--a-fg); border-color: var(--a-line); }
+button:active:not(:disabled) { background: var(--a-bg); color: var(--a-fg); border-color: var(--a-line); transform: translateY(1px); }
+@media (prefers-reduced-motion: reduce) { button:active:not(:disabled) { transform: none; } }
 button:disabled, button.off, button.off:hover, button.off:active { background: var(--d-bg); color: var(--d-fg); border-color: transparent; cursor: default; }
 .tip[role=button] { cursor: help; }
 button.sel { background: transparent; }

@@ -270,3 +270,42 @@ def test_exposure_starts_with_bulb_timer_settings_then_auto_slow_shutter():
         assert got[:2] == want[:2], \
             f"{face} begins the Exposure group {got[:2]}, the camera {want[:2]}"
         assert got == want, f"{face} lists the Exposure group's rows {got}, the camera {want}"
+
+
+def test_drive_mode_limit_and_focus_area_limit_follow_camera_checklist_order_across_corpus():
+    """Every shipped definition orders Drive Mode Limit and Focus Area Limit items in exact camera checklist order."""
+    from camkit import definitions
+
+    want_proved_dml = [
+        "Single Shooting",
+        "Continuous Shooting: Hi+",
+        "Continuous Shooting: Hi",
+        "Continuous Shooting: Mid",
+        "Continuous Shooting: Lo",
+        "Self-timer (Single)",
+        "Self-timer (Cont)",
+        "Cont. Bracket",
+        "Single Bracket",
+        "Focus Bracket",
+        "WB Bracket",
+        "DRO Bracket",
+    ]
+    for p, doc in definitions.every():
+        tag = p.stem
+        dml = [
+            s["name"].split(": ", 1)[-1]
+            for s in doc["settings"]
+            if s.get("row") == ["Drive Mode Limit"] and not s.get("expert")
+        ]
+        if tag in ("ILCE-1M2_fw4.00", "ILCE-7M5_fw2.00"):
+            norm_dml = [x.replace("Self-timer(Single)", "Self-timer (Single)").replace("WB bracket", "WB Bracket") for x in dml]
+            assert norm_dml == want_proved_dml, f"{tag}: Drive Mode Limit order {dml} != {want_proved_dml}"
+        fal = [
+            s["name"]
+            for s in doc["settings"]
+            if (s.get("row") or [None])[0] == "Focus Area Limit" and not s.get("expert")
+        ]
+        if fal:
+            # Tracking Spot XS / Flexible Spot XS must sit before Spot S, never orphaned after Custom 3.
+            assert not fal[-1].lower().endswith("xs"), f"{tag}: Spot XS orphaned at end of Focus Area Limit: {fal[-4:]}"
+

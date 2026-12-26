@@ -4110,5 +4110,14 @@ console.log(JSON.stringify({
     assert got["cmpInMenu"] != got["cmpAfterOk"], "Compare options In menu vs After OK must switch displayed frames"
 
 
+def test_proof_viewer_buttons_have_tactile_active_press_css():
+    html = (Path(__file__).resolve().parents[1] / "tools" / "proof_viewer.html").read_text(encoding="utf-8")
+    assert "button:active:not(:disabled)" in html
+    assert "transform: translateY(1px)" in html
+    assert ".rtabs button:active, .pv-help-tabs button:active { transform: none; }" in html
+    assert "prefers-reduced-motion: reduce" in html
+
+
+
 
 

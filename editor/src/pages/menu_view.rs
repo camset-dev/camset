@@ -722,6 +722,14 @@ enum ItemsNavStop {
 }
 
 impl App {
+    /// True when `s` is the camera's live-family switch indicator (`camera.live_mode.key`) and not the row's
+    /// own `"Shoot Mode"` setting (for example a separate Still/Movie/S&Q switch-position record).
+    pub(crate) fn is_live_family_mirror(&self, s: &Setting) -> bool {
+        let d = self.def_of(s);
+        self.schema.camera.live_mode.as_ref().is_some_and(|lm| lm.key == d.key)
+            && !menu_rows::is_own(d)
+    }
+
     /// Identify redundant internal mode/memory-bookkeeping rows purely from definition metadata
     /// (`camera.live_mode` and `camera.text.memory_register_menu`).
     pub(crate) fn is_internal_mode_row(&self, s: &Setting, target: usize) -> bool {
@@ -731,12 +739,8 @@ impl App {
         if s.row.len() != 1 {
             return false;
         }
-        let live_row = self.schema.camera.live_mode.as_ref()
-            .and_then(|lm| self.index_of_key(&lm.key))
-            .and_then(|i| self.schema.settings[i].row.first())
-            .map(String::as_str);
         let mem_reg_row = self.schema.camera.text.memory_register_menu.as_deref().filter(|t| !t.is_empty());
-        (live_row.is_some_and(|r| s.row[0] == r) && (s.in_sets || !s.scalar))
+        self.is_live_family_mirror(s)
             || (mem_reg_row.is_some_and(|r| s.row[0] == r) && !s.in_sets && target == 0)
     }
 

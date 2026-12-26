@@ -45,6 +45,9 @@ header.top h1 { font-size: 1.15rem; font-weight: 500; margin: 0; color: var(--st
 /* the definition viewer (proof_viewer.py --public): its one action stands out, and a standing notice says when a file
    is read with another firmware's definition or with none */
 .button.primary { background: var(--sel); color: var(--sel-ink); border-color: var(--sel); font-weight: 500; }
+button:active:not(:disabled), .button:active:not(:disabled):not([aria-disabled="true"]) { transform: translateY(1px); }
+.rtabs button:active, .pv-help-tabs button:active { transform: none; }
+@media (prefers-reduced-motion: reduce) { button:active:not(:disabled), .button:active:not(:disabled):not([aria-disabled="true"]) { transform: none; } }
 .button:disabled, button:disabled, .button[aria-disabled="true"] { opacity: .5; cursor: default; }
 .notice { flex: 1 0 100%; font-size: .86rem; background: var(--side); border-left: 3px solid var(--warn); border-radius: 0 3px 3px 0; padding: 5px 9px; overflow-wrap: anywhere; }
 .notice a, .nodef a { color: var(--link); }

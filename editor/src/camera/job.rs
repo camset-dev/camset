@@ -949,6 +949,7 @@ impl App {
             self.set_camera_report(CameraReport { title: "✖ Camera link program not found".into(), ok: false,
                 lines: vec![("Choose the camera link program under ⚙ Settings. Nothing was read or written.".into(), true)], probe: String::new(), retry: None, offer_usb: false, put_back: false });
             self.status = "Camera link program not found: choose it in Settings".into();
+            if let Some(ctx) = &self.egui_ctx { ctx.request_repaint(); }
             return;
         };
         let network = self.prefs.link == "network";
@@ -970,6 +971,7 @@ impl App {
             self.set_camera_report(CameraReport { title: "✖ No camera address".into(), ok: false,
                 lines: vec![("The link is set to Network but no address is given. Open Connect to the camera, search for the camera or type its address.".into(), true)], probe: String::new(), retry: None, offer_usb: false, put_back: false });
             self.status = "Camera: no address set".into();
+            if let Some(ctx) = &self.egui_ctx { ctx.request_repaint(); }
             return;
         }
         let dir = Self::camera_dir();
@@ -1110,6 +1112,7 @@ impl App {
         self.status = what;
         let as_b = kind == JobKind::Read && std::mem::take(&mut self.link_ui.read_as_b);
         self.link_ui.camera_job = Some(CameraJob { kind, started: std::time::Instant::now(), result, backup, agreed, as_b, timing, target: job_target, skip_pre_read, skip_verify });
+        if let Some(ctx) = &self.egui_ctx { ctx.request_repaint(); }
     }
 
     /// "Try again" on a camera report: the job again; a read before a write opens the Write window again; the

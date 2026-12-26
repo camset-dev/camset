@@ -7728,6 +7728,86 @@ console.log(JSON.stringify({
     assert got["upToRate"] == "Rec Frame Rate"
 
 
+@needs_node
+def test_connect_buttons_show_immediate_feedback_and_active_press_css(tmp_path):
+    """Web Connect buttons have tactile :active CSS, stop propagation to .conn-row, and render Connecting…/Scanning… at 0 ms."""
+    css = PAGE.read_text(encoding="utf-8")
+    assert "button:active:not(:disabled)" in css and "transform: translateY(1px)" in css
+    assert "prefers-reduced-motion: reduce" in css
+
+    got = run(tmp_path, r"""
+(async () => {
+  let pendingResolve = null;
+  act = (what, body) => new Promise((resolve) => {
+    sent.push([what, body]);
+    pendingResolve = resolve;
+  });
+  let readClicks = 0;
+  $("b-read").addEventListener("click", () => { readClicks += 1; });
+
+  xp.camera = {
+    link: "network", ip: "192.0.2.10", busy: false, msg: "", detail: "", text: "",
+    known: [{ index: 0, name: "Studio a1 II", model: "ILCE-1M2", serial: "123", mac: "02:00:00:00:00:01", ip: "192.0.2.10", link: "Network 192.0.2.10", last_seen: "now" }],
+    found: [{ index: 0, model: "ILCE-7M5", link: "USB", serial: "999", mac: "", name: "", can_name: true, serial_why: "", mac_why: "", link_hover: "" }],
+    found_line: "", learned: "", steps: [], checks: [], steps_open: false,
+    have_helper: true, helper: "(found) camset_probe", probe_custom: false, credentials_note: "", login_saved: true,
+    login_allowed: true, login_disabled_why: null,
+    sdk: { probe_outdated: false, checking_tools: false, building: null },
+    button: { text: "Network", up: null, tip: "" },
+  };
+  xp.windows.connect = true;
+  xp.keys.connect = null;
+  drawConnect();
+
+  const getRowBtns = () => [...$("connect").querySelectorAll(".conn-row button")];
+  const getScanBtn = () => [...$("connect").querySelectorAll(".conn-head-acts button")][0];
+
+  // 1. Clicking Scan immediately transitions synchronously to "🔍 Scanning…" + spinner + disabled before act resolves.
+  getScanBtn().click();
+  const scanLabelInFlight = getScanBtn().textContent;
+  const scanDisabledInFlight = !!getScanBtn().disabled;
+  const scanHasSpinner = !!$("connect").querySelector(".conn-head-acts .spinner");
+  pendingResolve({ message: "done" });
+  await tick();
+  const scanLabelAfter = getScanBtn().textContent;
+
+  // 2. Clicking Connect on known row calls stopPropagation, immediately transitions to "Connecting…" + disabled,
+  //    and closes #connect + triggers #b-read once camera_use_known resolves.
+  let stopped = false;
+  getRowBtns()[0].dispatchEvent({ type: "click", stopPropagation() { stopped = true; } });
+  const connectingCamInFlight = xp.connectingCam;
+  const rowLabelsInFlight = getRowBtns().map((b) => [b.textContent, !!b.disabled]);
+  pendingResolve({ message: "done" });
+  await tick();
+  const closedAfterConnect = !xp.windows.connect && !!$("connect").hidden && xp.connectingCam === null;
+
+  console.log(JSON.stringify({
+    sent,
+    scanLabelInFlight,
+    scanDisabledInFlight,
+    scanHasSpinner,
+    scanLabelAfter,
+    stopped,
+    connectingCamInFlight,
+    rowLabelsInFlight,
+    closedAfterConnect,
+    readClicks,
+  }));
+})();
+""")
+    assert got["scanLabelInFlight"] == "🔍 Scanning…"
+    assert got["scanDisabledInFlight"] is True and got["scanHasSpinner"] is True
+    assert got["scanLabelAfter"] == "🔍 Scan"
+    assert got["stopped"] is True
+    assert got["connectingCamInFlight"] == "known:0"
+    assert got["rowLabelsInFlight"] == [["Connecting…", True], ["Connect", True]]
+    assert got["closedAfterConnect"] is True
+    assert got["readClicks"] == 1
+    assert [s[0] for s in got["sent"]] == ["camera_search", "camera_use_known"]
+    assert got["sent"][1][1] == {"index": 0}
+
+
+
 
 
 

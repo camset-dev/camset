@@ -84,8 +84,12 @@ def expert_why(s: dict, slots: frozenset = frozenset(), mirror: dict = None, han
         return "a remembered companion state record"
     if "(menu choice)" in lower_name:
         return "an internal menu-choice companion mirror record"
-    if name in ("Shooting family (stills / movie / time-lapse)", "S&Q Motion or Time-lapse active"):
-        return "a duplicate 3-way shooting family or S&Q active flag"
+    if name in (
+        "Shooting family (stills / movie / S&Q / time-lapse)",
+        "Shooting family (stills / movie / time-lapse)",
+        "S&Q Motion or Time-lapse active",
+    ):
+        return "a duplicate shooting family or S&Q active flag"
     if "alt numbering" in lower_name:
         return "an internal alternate-numbering duplicate record"
     if "(x1000)" in lower_name:
@@ -693,20 +697,32 @@ def camera_order(doc: dict) -> None:
 
     _fal_order = {
         "wide": 0, "zone": 1, "center": 2, "center fix": 2,
-        "spot: xs": 3, "flexible spot xs": 3,
+        "spot: xs": 3, "flexible spot xs": 3, "spot xs": 3,
         "spot: s": 4, "flexible spot s": 4, "spot s": 4,
         "spot: m": 5, "flexible spot m": 5, "spot m": 5,
         "spot: l": 6, "flexible spot l": 6, "spot l": 6,
         "spot: xl": 7, "flexible spot xl": 7, "spot xl": 7,
         "flexible spot": 7,
-        "expand spot": 8, "expand flexible spot": 8,
+        "expand spot": 8, "expand flexible spot": 8, "expanded flexible spot": 8,
         "custom 1": 9, "custom 2": 10, "custom 3": 11, "custom": 12,
     }
     _dml_order = {
-        "single shooting": 0, "continuous shooting": 1, "speed priority continuous": 2,
-        "self-timer": 3, "self-timer(single)": 4, "self-timer (single)": 4,
-        "self-timer(cont)": 5, "self-timer (cont)": 5,
-        "cont. bracket": 6, "single bracket": 7, "focus bracket": 8, "wb bracket": 9, "dro bracket": 10,
+        "single shooting": 0, "1 image shooting": 0,
+        "continuous shooting: hi+": 1, "cont. shooting hi plus": 1, "cont. shooting: hi+": 1,
+        "continuous shooting: hi": 2, "cont. shooting hi": 2, "cont. shooting: hi": 2,
+        "continuous shooting: mid": 3, "cont. shooting mid": 3, "cont. shooting: mid": 3,
+        "continuous shooting: lo": 4, "cont. shooting lo": 4, "cont. shooting: lo": 4,
+        "continuous shooting": 5, "cont. shooting": 5,
+        "speed priority continuous": 6, "spd priority cont.": 6, "speed priority cont.": 6,
+        "self-timer": 7, "self timer": 7,
+        "self-timer(single)": 8, "self-timer (single)": 8,
+        "self-timer(cont)": 9, "self-timer (cont)": 9, "cont. self timer": 9, "self-timer (cont.)": 9,
+        "cont. bracket": 10,
+        "single bracket": 11, "bracket single": 11,
+        "focus bracket": 12,
+        "wb bracket": 13, "white balance bracket": 13,
+        "dro bracket": 14, "dro adv bracket": 14,
+        "drive mode cont. shooting limited": 90,
     }
     _recog_sel_order = {
         "auto": 0, "human": 1, "animal/bird": 2, "animal": 3, "bird": 4, "insect": 5, "car/train": 6, "airplane": 7,
@@ -733,12 +749,12 @@ def camera_order(doc: dict) -> None:
         if row and row[0] == "Image Quality Settings":
             return (s["order"], _iq_sub_rank(s), idx)
         if row and row[0] == "Focus Area Limit":
-            suffix = (s.get("name") or "").split(": ", 1)[-1].strip().lower()
+            suffix = re.sub(r"^focus area limit[:\s]+", "", (s.get("name") or "").strip(), flags=re.IGNORECASE).strip().lower()
             is_trk = 1 if suffix.startswith("tracking") else 0
-            base = re.sub(r"^tracking[:\s]+", "", suffix).strip()
+            base = re.sub(r"^tracking(?:\s+af)?[:\s]+", "", suffix).strip()
             return (s["order"], (is_trk, _fal_order.get(base, 99)), idx)
         if row and row[0] == "Drive Mode Limit":
-            suffix = (s.get("name") or "").split(": ", 1)[-1].strip().lower()
+            suffix = re.sub(r"^drive mode limit[:\s]+", "", (s.get("name") or "").strip(), flags=re.IGNORECASE).strip().lower()
             return (s["order"], (0, _dml_order.get(suffix, 99)), idx)
         if row and row[0] == "Recog Trgt Select Set":
             suffix = (s.get("name") or "").split(": ", 1)[-1].strip().lower()
@@ -1430,7 +1446,8 @@ def _normalize_seed_menu_and_groups(doc: dict, settings: list[dict], doc_tier: s
     if doc_tier in ("unverified", "mixed"):
         cam_menu_names = [m["name"] for m in ((doc.get("camera") or {}).get("menus") or ()) if m.get("name")]
 
-        # Place live_mode and Shoot Mode Dial Position on Shoot Mode row (matching ILCE-1M2 and ILCE-7M5).
+        # Place live_mode and Shoot Mode Dial Position on Shoot Mode row (matching ILCE-1M2 and ILCE-7M5),
+        # and ensure the primary Shoot Mode record covers any camera menu lacking its own Shoot Mode record.
         lm_key = ((doc.get("camera") or {}).get("live_mode") or {}).get("key")
         sm_host = next((s for s in settings if s.get("row") == ["Shoot Mode"] and s.get("row_at")), None)
         if sm_host is not None:
@@ -1451,6 +1468,30 @@ def _normalize_seed_menu_and_groups(doc: dict, settings: list[dict], doc_tier: s
                         _set_place_field(s, "row_menus", list(cam_menu_names))
                     elif sm_host.get("row_menus"):
                         _set_place_field(s, "row_menus", list(sm_host["row_menus"]))
+            primary_sm = next(
+                (
+                    s for s in settings
+                    if s.get("row") == ["Shoot Mode"]
+                    and not s.get("expert")
+                    and s.get("name") in ("Shoot Mode", "Shoot Mode (Menu)")
+                ),
+                None,
+            )
+            if primary_sm is not None and cam_menu_names:
+                covered_sm_menus = {
+                    m
+                    for s in settings
+                    if s.get("row") == ["Shoot Mode"]
+                    and not s.get("expert")
+                    and s is not primary_sm
+                    and not (s.get("key") == lm_key and s.get("name") != "Shoot Mode")
+                    and s.get("name") != "Shoot Mode Dial Position"
+                    for m in (s.get("row_menus") or ())
+                }
+                cur_menus = list(primary_sm.get("row_menus") or ())
+                want_menus = [m for m in cam_menu_names if m in cur_menus or m not in covered_sm_menus]
+                if want_menus and want_menus != cur_menus:
+                    _set_place_field(primary_sm, "row_menus", want_menus)
 
         # Place stored per-memory Aperture (F-number) on Camera Set. Memory (matching ILCE-1M2 and ILCE-7M5).
         mem_host = next((s for s in settings if s.get("row") == ["Camera Set. Memory"] and s.get("row_at")), None)

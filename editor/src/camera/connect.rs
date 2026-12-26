@@ -598,8 +598,10 @@ impl App {
                 {
                     manage = true;
                 }
-                if ui.add_enabled(!busy && helper, egui::Button::new("🔍 Scan").small())
-                    .on_disabled_hover_text("Needs the camera link program")
+                let scanning = self.link_ui.camera_job.as_ref().is_some_and(|j| j.kind == JobKind::Discover);
+                let scan_lbl = if scanning { "🔍 Scanning…" } else { "🔍 Scan" };
+                if ui.add_enabled(!busy && helper, egui::Button::new(scan_lbl).small())
+                    .on_disabled_hover_text(if busy { "Camera link is busy…" } else { "Needs the camera link program" })
                     .on_hover_text(search_tip())
                     .clicked()
                 {
@@ -608,6 +610,27 @@ impl App {
                 if busy { busy_spinner(ui); }
             });
         });
+
+        if let Some(job) = &self.link_ui.camera_job {
+            let (title, line, _) = job.progress();
+            ui.add_space(3.0);
+            egui::Frame::new()
+                .fill(tone::raised(&v))
+                .corner_radius(5.0)
+                .inner_margin(egui::Margin::symmetric(8, 5))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        busy_spinner(ui);
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 1.0;
+                            ui.label(RichText::new(title).small().strong());
+                            if !line.is_empty() {
+                                ui.add(egui::Label::new(RichText::new(line).small().color(tone::weak(&v))).wrap());
+                            }
+                        });
+                    });
+                });
+        }
 
         // Show helper banner only when missing or outdated.
         if !helper {
@@ -718,8 +741,10 @@ impl App {
                         } else {
                             "Double-click row or click Connect to read settings.".to_string()
                         };
-                        let resp = ui.horizontal(|ui| {
-                            ui.vertical(|ui| {
+                        let mut info_rect = egui::Rect::NOTHING;
+                        let mut btn_rect = egui::Rect::NOTHING;
+                        ui.horizontal(|ui| {
+                            let info_resp = ui.vertical(|ui| {
                                 ui.set_max_width(text_max_w);
                                 ui.spacing_mut().item_spacing.y = 1.0;
                                 ui.horizontal(|ui| {
@@ -739,18 +764,29 @@ impl App {
                                     ui.add(egui::Label::new(RichText::new(err).small().color(tone::caution(&v))).wrap()).on_hover_text(&status_tip);
                                 }
                             });
+                            info_rect = info_resp.response.rect;
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.add_enabled(!busy && helper, egui::Button::new("Connect").small())
-                                    .on_disabled_hover_text("Needs the camera link program")
-                                    .on_hover_text("Switch to this camera and read its live settings")
-                                    .clicked()
-                                {
+                                let btn = ui.add_enabled(!busy && helper, egui::Button::new("Connect").small())
+                                    .on_disabled_hover_text(if busy { "Camera link is busy…" } else { "Needs the camera link program" })
+                                    .on_hover_text("Switch to this camera and read its live settings");
+                                btn_rect = btn.rect;
+                                if btn.clicked() {
                                     reconnect = Some(row.index);
                                 }
                             });
                         });
-                        if !busy && helper && ui.interact(resp.response.rect, egui::Id::new(("conn_known_dbl", row.index)), egui::Sense::click()).double_clicked() {
-                            reconnect = Some(row.index);
+                        if !busy && helper {
+                            let mut dbl_rect = info_rect;
+                            if btn_rect.width() > 0.0 {
+                                dbl_rect.max.x = dbl_rect.max.x.min(btn_rect.min.x - 4.0);
+                            }
+                            if dbl_rect.width() > 8.0 && dbl_rect.height() > 4.0
+                                && ui.interact(dbl_rect, egui::Id::new(("conn_known_dbl", row.index)), egui::Sense::click())
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .double_clicked()
+                            {
+                                reconnect = Some(row.index);
+                            }
                         }
                     }
                     for (fi, d) in new_found.into_iter().enumerate() {
@@ -759,26 +795,39 @@ impl App {
                         let (link_lbl, _) = d.link_lines();
                         let title = if d.model.trim().is_empty() { "Found camera".to_string() } else { d.model.trim().to_string() };
                         let hover = d.link_hover();
-                        let resp = ui.horizontal(|ui| {
-                            ui.horizontal(|ui| {
+                        let mut info_rect = egui::Rect::NOTHING;
+                        let mut btn_rect = egui::Rect::NOTHING;
+                        ui.horizontal(|ui| {
+                            let info_resp = ui.horizontal(|ui| {
                                 ui.set_max_width(text_max_w);
                                 ui.spacing_mut().item_spacing.x = 5.0;
                                 ui.label(RichText::new("●").small().color(tone::ok(&v))).on_hover_text(&hover);
                                 ui.add(egui::Label::new(RichText::new(&title).strong()).truncate()).on_hover_text(&hover);
                                 ui.add(egui::Label::new(RichText::new(&link_lbl).small().color(tone::weak(&v))).truncate()).on_hover_text(&hover);
                             });
+                            info_rect = info_resp.response.rect;
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.add_enabled(!busy && helper, egui::Button::new("Connect").small())
-                                    .on_disabled_hover_text("Needs the camera link program")
-                                    .on_hover_text("Save this camera and read its live settings")
-                                    .clicked()
-                                {
+                                let btn = ui.add_enabled(!busy && helper, egui::Button::new("Connect").small())
+                                    .on_disabled_hover_text(if busy { "Camera link is busy…" } else { "Needs the camera link program" })
+                                    .on_hover_text("Save this camera and read its live settings");
+                                btn_rect = btn.rect;
+                                if btn.clicked() {
                                     connect_found = Some(d.clone());
                                 }
                             });
                         });
-                        if !busy && helper && ui.interact(resp.response.rect, egui::Id::new(("conn_found_dbl", fi)), egui::Sense::click()).double_clicked() {
-                            connect_found = Some(d);
+                        if !busy && helper {
+                            let mut dbl_rect = info_rect;
+                            if btn_rect.width() > 0.0 {
+                                dbl_rect.max.x = dbl_rect.max.x.min(btn_rect.min.x - 4.0);
+                            }
+                            if dbl_rect.width() > 8.0 && dbl_rect.height() > 4.0
+                                && ui.interact(dbl_rect, egui::Id::new(("conn_found_dbl", fi)), egui::Sense::click())
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .double_clicked()
+                            {
+                                connect_found = Some(d);
+                            }
                         }
                     }
                 }
@@ -857,7 +906,8 @@ impl App {
                             }
                             let ip_empty = self.prefs.camera_ip.trim().is_empty();
                             let checking = self.link_ui.net_check.is_some();
-                            if ui.add_enabled(!checking && !ip_empty, egui::Button::new("Check").small())
+                            let check_lbl = if checking { "Checking…" } else { "Check" };
+                            if ui.add_enabled(!checking && !ip_empty, egui::Button::new(check_lbl).small())
                                 .on_disabled_hover_text(if ip_empty { "Enter the camera IP address first" } else { "Checking Wi-Fi / LAN link…" })
                                 .on_hover_text("Check latency, packet loss, and whether the remote control port answers")
                                 .clicked()

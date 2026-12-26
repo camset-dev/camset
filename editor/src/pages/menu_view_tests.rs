@@ -7506,4 +7506,96 @@ mod menus_window_tests {
         assert!(!buttons(&said, "S&Q").is_empty() && !buttons(&said, "Time-lapse").is_empty());
         done(&dir, &user);
     }
+
+    #[test]
+    fn shoot_mode_visible_and_drive_mode_limit_camera_ordered_across_all_definitions() {
+        use crate::pages::menu_view::{detect_custom_entry, CustomBlock};
+        let (mut app, dir, user) = sample_app("shoot_mode_and_dml_corpus", None);
+        let dml_rank = |lbl: &str| -> usize {
+            let low = lbl.trim().to_ascii_lowercase();
+            if low.contains("single shooting") || low.contains("1 image shooting") { 0 }
+            else if low.contains("hi+") || low.contains("hi plus") { 1 }
+            else if low.ends_with(": hi") || low.ends_with(" hi") { 2 }
+            else if low.ends_with(": mid") || low.ends_with(" mid") { 3 }
+            else if low.ends_with(": lo") || low.ends_with(" lo") { 4 }
+            else if low == "continuous shooting" || low == "cont. shooting" { 5 }
+            else if low.contains("speed priority") || low.contains("spd priority") { 6 }
+            else if (low.contains("self-timer") && low.contains("cont")) || low.contains("cont. self timer") { 9 }
+            else if low.contains("self-timer") || low.contains("self timer") { 8 }
+            else if low.contains("cont. bracket") { 10 }
+            else if low.contains("single bracket") || low.contains("bracket single") { 11 }
+            else if low.contains("focus bracket") { 12 }
+            else if low.contains("wb bracket") || low.contains("white balance bracket") { 13 }
+            else if low.contains("dro") && low.contains("bracket") { 14 }
+            else { 99 }
+        };
+
+        // 1. Desktop UI renders "Shoot Mode" in Shooting > Shooting Mode across Still, Movie, and S&Q on ILCE-1M2.
+        app.select(Some(View::Tab("Shooting".into())), Some("Shooting Mode".into()), None);
+        let mut w = Window::new();
+        for menu_name in ["Still", "Movie", "S&Q"] {
+            app.set_menu(menu_name);
+            let (drawn, _) = w.settle(&mut app);
+            assert!(
+                drawn.iter().any(|t| t == "Shoot Mode" || t.ends_with(" Shoot Mode")),
+                "ILCE-1M2 {menu_name}: expected Shoot Mode visible in Shooting > Shooting Mode, got: {drawn:?}"
+            );
+        }
+
+        // 2. Corpus sweep across all 16 shipped definitions: Shoot Mode is present & non-internal in every camera menu,
+        //    and Drive Mode Limit checklist items match the camera's exact top-to-bottom sequence.
+        let samples: Vec<(String, String)> = app.defs.samples().into_iter().map(|(i, _)| {
+            let d = &app.defs.list[i];
+            (d.model.clone(), d.firmware().to_string())
+        }).collect();
+        assert_eq!(samples.len(), 16);
+        for (model, fw) in samples {
+            let tag = format!("{model} fw {fw}");
+            app.open_sample_by_camera_now(&model, &fw);
+            let menu_names: Vec<String> = app.menus().iter().map(|m| m.name.clone()).collect();
+            for m in &menu_names {
+                app.set_menu(m);
+                let groups = app.tab_groups("Shooting");
+                let (_, _, sm_rows) = groups
+                    .iter()
+                    .find(|(n, _, _)| n == "Shooting Mode")
+                    .unwrap_or_else(|| panic!("{tag} ({m}): missing Shooting Mode group"));
+                let has_visible_shoot_mode = sm_rows
+                    .iter()
+                    .any(|r| r[0].row == ["Shoot Mode"] && !app.is_internal_mode_row(&r[0], 0));
+                assert!(has_visible_shoot_mode, "{tag} ({m}): Shoot Mode missing or marked internal in Shooting > Shooting Mode");
+            }
+
+            app.set_menu("Still");
+            let groups = app.tab_groups("Shooting");
+            if let Some((_, _, dm_rows)) = groups.iter().find(|(n, _, _)| n == "Drive Mode") {
+                let lines = app.view_lines("Shooting", "Drive Mode", dm_rows);
+                let def_names: Vec<String> = dm_rows.iter().map(|r| app.def_of(&r[0]).name.clone()).collect();
+                for li in 0..lines.len() {
+                    if let Some(entry) = detect_custom_entry(&lines, dm_rows, &def_names, None, li) {
+                        if entry.label == "Drive Mode Limit" {
+                            if let CustomBlock::Checklist(_, chk) = entry.block {
+                                let labels: Vec<String> = chk.items.iter().map(|it| it.label.clone()).collect();
+                                let ranks: Vec<usize> = labels.iter().map(|l| dml_rank(l)).collect();
+                                assert!(
+                                    ranks.iter().all(|&r| r < 99),
+                                    "{tag}: unrecognized Drive Mode Limit item in {labels:?}"
+                                );
+                                for pair in ranks.windows(2) {
+                                    assert!(
+                                        pair[0] <= pair[1],
+                                        "{tag}: Drive Mode Limit out of camera order: {labels:?} (ranks={ranks:?})"
+                                    );
+                                }
+                                if model == "ILCE-1M2" || model == "ILCE-7M5" {
+                                    assert_eq!(ranks, vec![0, 1, 2, 3, 4, 8, 9, 10, 11, 12, 13, 14], "{tag}: {labels:?}");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        done(&dir, &user);
+    }
 }
