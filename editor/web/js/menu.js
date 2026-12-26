@@ -833,7 +833,9 @@ function redrawRow(node, r) {
   const was = node._row || {};
   const fresh = drawRow(was.depth !== undefined ? { ...r, depth: was.depth } : r);
   fresh.hidden = node.hidden;
+  if (node.classList && node.classList.contains("kbd-focus")) fresh.classList.add("kbd-focus");
   swapNode(node, fresh);
+  return fresh;
 }
 
 /** How many settings in a group hold edits (direct rows, sub-choices shown beside owners, and placed drill-down settings). */

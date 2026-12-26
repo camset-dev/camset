@@ -287,6 +287,7 @@ pub(crate) fn star_rating_block(lines: &[Line], rows: &[Vec<Setting>], start_li:
 
 pub(crate) struct ChecklistItem {
     pub(crate) row_idx: usize,
+    pub(crate) line_idx: usize,
     pub(crate) label: String,
     pub(crate) on_val: i64,
     pub(crate) off_val: i64,
@@ -358,6 +359,7 @@ pub(crate) fn checklist_block(lines: &[Line], rows: &[Vec<Setting>], start_li: u
             if let Some((on_val, off_val)) = checkbox_pair(s) {
                 items.push(ChecklistItem {
                     row_idx: *index,
+                    line_idx: li,
                     label: clean_checklist_label(label, &s.name),
                     on_val,
                     off_val,
@@ -828,6 +830,7 @@ pub(crate) fn playback_filter_block(lines: &[Line], rows: &[Vec<Setting>], start
 
 struct CheckboxCell<'a> {
     row_idx: usize,
+    line_idx: Option<usize>,
     label: &'a str,
     on_val: i64,
     off_val: i64,
@@ -838,7 +841,11 @@ struct CheckboxCell<'a> {
 
 impl<'a> CheckboxCell<'a> {
     fn new(row_idx: usize, label: &'a str, on_val: i64, off_val: i64) -> Self {
-        Self { row_idx, label, on_val, off_val, editable_override: None, foreign_override: None, force_disabled_title: None }
+        Self { row_idx, line_idx: None, label, on_val, off_val, editable_override: None, foreign_override: None, force_disabled_title: None }
+    }
+    fn at_line(mut self, li: usize) -> Self {
+        self.line_idx = Some(li);
+        self
     }
     fn access(mut self, editable: bool, foreign: bool) -> Self {
         self.editable_override = Some(editable);
@@ -858,13 +865,14 @@ impl App {
         cell: CheckboxCell<'_>,
         ctx: &mut MenuPanelCtx<'_>,
     ) {
-        let CheckboxCell { row_idx, label, on_val, off_val, editable_override, foreign_override, force_disabled_title } = cell;
+        let CheckboxCell { row_idx, line_idx, label, on_val, off_val, editable_override, foreign_override, force_disabled_title } = cell;
         let editable = editable_override.unwrap_or(ctx.editable);
         let foreign = foreign_override.unwrap_or(ctx.foreign);
-        let MenuPanelCtx { current, moved, active_rows, actions, pick_item, .. } = &mut *ctx;
-        let (current, moved) = (*current, *moved);
+        let MenuPanelCtx { current, active_line, moved, active_rows, actions, pick_item, pick_line, .. } = &mut *ctx;
+        let (current, active_line, moved) = (*current, *active_line, *moved);
         let actions: &mut Vec<Action> = actions;
         let pick_item: &mut Option<(String, String)> = pick_item;
+        let pick_line: &mut Option<usize> = pick_line;
         let row = &active_rows[row_idx];
         let s = &row[0];
         let cur = self.doc.as_ref().and_then(|d| d.value(self.target, s.slot()));
@@ -872,7 +880,10 @@ impl App {
         let locked = !editable || !self.shape_ok(s) || self.locked_why(s, self.target).is_some();
         let can_edit = !locked && !(checked && force_disabled_title.is_some());
         let edited = row.iter().any(|l| self.changed(l));
-        let selected = current == Some(row_idx);
+        let selected = current == Some(row_idx) && match (line_idx, active_line) {
+            (Some(li), Some(al)) => li == al,
+            _ => true,
+        };
         let v = ui.visuals().clone();
         ui.horizontal(|ui| {
             let mut cb = ui.add_enabled(can_edit, egui::Checkbox::without_text(&mut checked));
@@ -882,6 +893,7 @@ impl App {
             if cb.changed() {
                 actions.push(Action::Set(self.target, s.slot(), if checked { on_val } else { off_val }));
                 *pick_item = Some((s.name.clone(), s.key.clone()));
+                *pick_line = line_idx;
             }
             let text = if edited { format!("{EDIT_MARK} {label}") } else { label.to_string() };
             let mut rt = RichText::new(text);
@@ -893,6 +905,7 @@ impl App {
             let r = ui.selectable_label(selected, rt).on_hover_text(&s.name);
             if r.clicked() {
                 *pick_item = Some((s.name.clone(), s.key.clone()));
+                *pick_line = line_idx;
                 self.focus = Focus::Items;
             }
             if selected && moved {
@@ -1100,9 +1113,9 @@ impl App {
                     .show(ui, |ui| {
                         for ri in 0..mid {
                             let left = &block.items[ri];
-                            self.draw_checkbox_cell(ui, CheckboxCell::new(left.row_idx, &left.label, left.on_val, left.off_val), ctx);
+                            self.draw_checkbox_cell(ui, CheckboxCell::new(left.row_idx, &left.label, left.on_val, left.off_val).at_line(left.line_idx), ctx);
                             if let Some(right) = block.items.get(ri + mid) {
-                                self.draw_checkbox_cell(ui, CheckboxCell::new(right.row_idx, &right.label, right.on_val, right.off_val), ctx);
+                                self.draw_checkbox_cell(ui, CheckboxCell::new(right.row_idx, &right.label, right.on_val, right.off_val).at_line(right.line_idx), ctx);
                             } else {
                                 ui.label("");
                             }

@@ -1213,8 +1213,10 @@ function webPaneArrowKey(e) {
   if (activePane === "detail") {
     if (e.key === "ArrowLeft") {
       e.preventDefault();
-      const curRow = (view.selKey && central && central.querySelector(`.grid > .row[data-key="${CSS.escape(view.selKey)}"]`))
-        || (central && central.querySelector(".row.kbd-focus"));
+      const kbdRow = central && central.querySelector(".row.kbd-focus");
+      const curRow = (kbdRow && (!view.selKey || kbdRow.dataset.key === view.selKey) ? kbdRow : null)
+        || (view.selKey && central && central.querySelector(`.grid > .row[data-key="${CSS.escape(view.selKey)}"]`))
+        || kbdRow;
       if (curRow) focusWebRow(curRow);
       else webFocusCentralStart();
       return true;
@@ -1530,8 +1532,10 @@ function initWebRail() {
     det.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        const curRow = (view.selKey && central && central.querySelector(`.grid > .row[data-key="${CSS.escape(view.selKey)}"]`))
-          || (central && central.querySelector(".row.kbd-focus"));
+        const kbdRow = central && central.querySelector(".row.kbd-focus");
+        const curRow = (kbdRow && (!view.selKey || kbdRow.dataset.key === view.selKey) ? kbdRow : null)
+          || (view.selKey && central && central.querySelector(`.grid > .row[data-key="${CSS.escape(view.selKey)}"]`))
+          || kbdRow;
         if (curRow) focusWebRow(curRow);
         else webFocusCentralStart();
       }
@@ -2492,12 +2496,7 @@ function patchRows(rows, asKey) {
         else if (node.tagName === "TD") swapNode(node, familyCell({ ...row, cell_title: was.cell_title }));
         // a Main row is named by its tile
         else if (node.classList && node.classList.contains("row")) {
-          const hadFocus = node.classList.contains("kbd-focus");
           redrawRow(node, was.caption ? { ...row, name: was.name, caption: was.caption, editable: was.editable && row.editable } : row);
-          if (hadFocus) {
-            const fresh = document.querySelector(`#content .grid > .row[data-key="${CSS.escape(k)}"]`);
-            if (fresh) fresh.classList.add("kbd-focus");
-          }
         }
       }
       if (view.selKey === k && typeof isWebDetailActive === "function" && isWebDetailActive() && typeof drawDetailPane === "function") {

@@ -1838,6 +1838,7 @@ impl App {
         }
         self.group = group;
         (self.item, self.item_key) = row.map_or((None, None), |(n, k)| (Some(n.to_string()), Some(k.to_string())));
+        self.item_line = None;
         self.item_head = None;
         self.item_no_record = None;
         self.sub_focus = None;

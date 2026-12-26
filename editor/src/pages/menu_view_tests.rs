@@ -7598,4 +7598,111 @@ mod menus_window_tests {
         }
         done(&dir, &user);
     }
+
+    #[test]
+    fn subject_recognition_expanded_arrow_down_continues_through_animal_without_wrapping_up() {
+        let (mut app, dir, user) = sample_app("mv_subj_recog_also_rows", None);
+        app.set_menu("Still");
+        app.select(Some(View::Tab("Focus".into())), Some("Subject Recognition".into()), None);
+        app.fold_all(false);
+
+        let groups = app.tab_groups("Focus");
+        let (_, _, rows) = groups
+            .iter()
+            .find(|(n, _, _)| n == "Subject Recognition")
+            .expect("Subject Recognition group");
+        let lines = app.view_lines("Focus", "Subject Recognition", rows);
+
+        let (animal_li, animal_fold_id) = lines
+            .iter()
+            .enumerate()
+            .find_map(|(li, l)| match l {
+                Line::Heading { path, at, .. } if path == &["Recognition Target", "Animal"] => {
+                    Some((li, menu_rows::fold_id(path, at)))
+                }
+                _ => None,
+            })
+            .expect("Recognition Target > Animal heading");
+        let (bird_li, bird_fold_id) = lines
+            .iter()
+            .enumerate()
+            .find_map(|(li, l)| match l {
+                Line::Heading { path, at, .. } if path == &["Recognition Target", "Bird"] => {
+                    Some((li, menu_rows::fold_id(path, at)))
+                }
+                _ => None,
+            })
+            .expect("Recognition Target > Bird heading");
+        assert!(bird_li > animal_li);
+
+        // Start focused on the `Recognition Target > Animal` heading with all branches expanded.
+        app.item = None;
+        app.item_key = None;
+        app.item_line = None;
+        app.item_head = Some(animal_fold_id);
+        app.focus = crate::window::keys::Focus::Items;
+
+        let mut w = Window::new();
+        let _ = w.settle(&mut app);
+
+        // First ArrowDown enters `Animal > Tracking Shift Range` (line index strictly inside Animal..Bird, not Auto or Animal/Bird).
+        w.key(&mut app, egui::Key::ArrowDown, false);
+        let (_, said_tsr) = w.settle(&mut app);
+        let tsr_li = app.item_line.expect("item_line tracked on Animal > Tracking Shift Range");
+        assert_eq!(app.item.as_deref(), Some("Tracking Shift Range"));
+        assert!(
+            tsr_li > animal_li && tsr_li < bird_li,
+            "expected Tracking Shift Range under Animal ({animal_li}..{bird_li}), got line {tsr_li}"
+        );
+        // Only the active branch's Tracking Shift Range row is marked selected/toggled in the UI.
+        let toggled_tsr = said_tsr
+            .iter()
+            .filter(|(_, r, l, tog)| *r == Role::Button && l == "Tracking Shift Range" && *tog == Some(Toggled::True))
+            .count();
+        assert_eq!(toggled_tsr, 1, "only one Tracking Shift Range copy should be highlighted as selected");
+
+        // Keep pressing ArrowDown all the way through Animal's items and sub-checklist until we reach `Bird`.
+        let mut prev_pos = tsr_li;
+        let mut reached_bird = false;
+        for step in 0..16 {
+            w.key(&mut app, egui::Key::ArrowDown, false);
+            let _ = w.settle(&mut app);
+            if app.item_head.as_ref() == Some(&bird_fold_id) {
+                reached_bird = true;
+                break;
+            }
+            if let Some(li) = app.item_line {
+                assert!(
+                    li > animal_li && li < bird_li && li > prev_pos,
+                    "step {step}: ArrowDown wrapped or jumped out of Animal ({animal_li}..{bird_li}); prev={prev_pos}, now={li}, item={:?}",
+                    app.item
+                );
+                prev_pos = li;
+            } else if let Some(ref hid) = app.item_head {
+                let h_li = lines
+                    .iter()
+                    .position(|l| matches!(l, Line::Heading { path, at, .. } if menu_rows::fold_id(path, at) == *hid))
+                    .expect("heading line index");
+                assert!(
+                    h_li > animal_li && h_li < bird_li && h_li > prev_pos,
+                    "step {step}: heading wrapped out of Animal ({animal_li}..{bird_li}); prev={prev_pos}, now={h_li}, head={hid:?}"
+                );
+                prev_pos = h_li;
+            } else {
+                panic!("step {step}: lost both item_line and item_head");
+            }
+        }
+        assert!(reached_bird, "ArrowDown through Animal must continue directly onto Bird heading");
+
+        // Pressing ArrowUp from Bird steps back onto the last item under Animal (not Auto > Animal or Animal/Bird).
+        w.key(&mut app, egui::Key::ArrowUp, false);
+        let _ = w.settle(&mut app);
+        let back_li = app.item_line.expect("ArrowUp from Bird lands on Animal's last item");
+        assert!(
+            back_li > animal_li && back_li < bird_li,
+            "ArrowUp from Bird must land inside Animal ({animal_li}..{bird_li}), got {back_li}"
+        );
+
+        done(&dir, &user);
+    }
 }

@@ -21,12 +21,14 @@ pub(crate) struct MenuPanelCtx<'a> {
     pub(crate) gname: &'a str,
     pub(crate) active_rows: &'a [Vec<Setting>],
     pub(crate) current: Option<usize>,
+    pub(crate) active_line: Option<usize>,
     pub(crate) moved: bool,
     pub(crate) editable: bool,
     pub(crate) foreign: bool,
     pub(crate) actions: &'a mut Vec<Action>,
     pub(crate) fold: &'a mut Option<Vec<String>>,
     pub(crate) pick_item: &'a mut Option<(String, String)>,
+    pub(crate) pick_line: &'a mut Option<usize>,
     pub(crate) pick_norec: &'a mut Option<(String, usize, i64)>,
 }
 
@@ -716,7 +718,7 @@ enum ItemsNavStop {
     FnMode { fold_id: Vec<String>, count: usize },
     FnTile { slots: Vec<Option<usize>> },
     CustomKeySurface { fold_id: Vec<String>, count: usize },
-    Row(usize),
+    Row { row_idx: usize, line_idx: Option<usize> },
     NoRecord { label: String, depth: usize, at: i64 },
     Heading(Vec<String>),
 }

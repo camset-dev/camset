@@ -1073,6 +1073,10 @@ struct App {
     /// camera ("Fixed Speed REC" under Remote Zoom Speed and under Custom Key Z. Speed): a key of one of its
     /// settings. Ignored when only one row bears the name, so a jump that sets `item` alone still lands.
     item_key: Option<String>,
+    /// Active `lines` index when the same setting appears under multiple branches (`also_rows`, such as Subject
+    /// Recognition's `Auto > Animal`, `Animal/Bird > Animal: Detailed Setting`, and `Animal`), so keyboard stepping
+    /// stays in the user's branch instead of jumping back to the first copy.
+    item_line: Option<usize>,
     /// A row of the camera's menu that holds others, chosen in the items column in place of a setting (its labels, as
     /// `fold_key` takes them): Up and Down stop on it, Enter or Space folds or shows what it holds, Left folds it and
     /// Right shows it. Any setting chosen clears it (`select`).
@@ -1258,6 +1262,7 @@ impl App {
             group: None,
             item: None,
             item_key: None,
+            item_line: None,
             item_head: None,
             item_no_record: None,
             folded: Default::default(),

@@ -1051,6 +1051,7 @@ impl App {
         *self.open_page.borrow_mut() = None;
         *self.open_drill.borrow_mut() = None;
         *self.open_table.borrow_mut() = None;
+        self.item_line = None;
         self.item_head = None;
         self.item_no_record = None;
         self.sub_focus = None;

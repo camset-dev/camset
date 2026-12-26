@@ -7807,6 +7807,101 @@ def test_connect_buttons_show_immediate_feedback_and_active_press_css(tmp_path):
     assert got["sent"][1][1] == {"index": 0}
 
 
+@needs_node
+def test_also_rows_expanded_keyboard_nav_and_patch_keep_active_branch(tmp_path):
+    """When a setting (`also_rows`, such as Subject Recognition > Tracking Shift Range) appears under multiple expanded
+    branches (`Auto > Animal`, `Animal/Bird > Animal: Detailed Setting`, and `Animal`), keyboard stepping, returning from
+    `#detail` via ArrowLeft/Escape, and `patchRows` keep `.kbd-focus` on the active branch and continue down to `Bird`."""
+    got = run(tmp_path, r"""
+$("app").hidden = false;
+$("app").classList.remove("nofile");
+$("app").classList.add("has-groups", "has-detail");
+$("detail").hidden = false;
+if (!$("central").contains($("content"))) $("central").append($("content"));
+view.mode = "edit";
+view.page = "tab";
+view.tab = "Focus";
+view.group = "Subject Recognition";
+
+const tsr = row("k:tsr", "Tracking Shift Range", { kind: "choice", value: 1, label: "3", options: [[0, "1", true, null], [1, "3", true, null], [2, "5", true, null]] });
+const g = {
+  name: "Subject Recognition",
+  color: "#e67e22",
+  clean_mode: true,
+  rows: [tsr],
+  layout: [
+    { head: "Auto", depth: 0, path: ["Recognition Target", "Auto"], at: [27, 0] },
+    { head: "Animal", depth: 1, path: ["Recognition Target", "Auto", "Animal"], at: [27, 0, 1] },
+    { key: "k:tsr", depth: 2 },
+    { head: "Animal/Bird", depth: 0, path: ["Recognition Target", "Animal/Bird"], at: [27, 2] },
+    { head: "Animal: Detailed Setting", depth: 1, path: ["Recognition Target", "Animal/Bird", "Animal: Detailed Setting"], at: [27, 2, 0] },
+    { key: "k:tsr", depth: 2 },
+    { head: "Animal", depth: 0, path: ["Recognition Target", "Animal"], at: [27, 3] },
+    { key: "k:tsr", depth: 1 },
+    { head: "Bird", depth: 0, path: ["Recognition Target", "Bird"], at: [27, 4] },
+    { key: "k:tsr", depth: 1 },
+  ],
+};
+xp.rowFolds.clear();
+const grid = el("div", { class: "grid" }, ...groupRows(g, "tab:Focus"));
+foldRows(grid);
+$("content").replaceChildren(grid);
+
+const stops = () => webCentralStops();
+const animalHead = stops().find((n) => n.classList.contains("rowhead") && n.textContent === "Animal" && n.dataset.depth === "0");
+focusWebRow(animalHead);
+
+const sendArrow = (key, targetNode = null) => {
+  const t = targetNode || document.activeElement;
+  webPaneArrowKey({ key, target: t, preventDefault() {} });
+  return $("central").querySelector(".row.kbd-focus");
+};
+
+// 1. ArrowDown from `Animal` heading lands on the 3rd `k:tsr` copy (under `Animal`), not the 1st or 2nd.
+const onAnimalTsr = sendArrow("ArrowDown", animalHead);
+const allTsr = () => [...$("content").querySelectorAll('.grid > .row[data-key="k:tsr"]')];
+const branchIdxAfterDown = allTsr().indexOf(onAnimalTsr);
+
+// 2. ArrowRight enters `#detail`, and ArrowLeft returns to the 3rd `k:tsr` copy (not the 1st).
+webPaneArrowKey({ key: "ArrowRight", target: onAnimalTsr, preventDefault() {} });
+const paneInDetail = webPaneFocus;
+const backFromArrowLeft = sendArrow("ArrowLeft", $("detail"));
+const branchIdxAfterLeft = allTsr().indexOf(backFromArrowLeft);
+
+// 3. Escape inside `#detail` also returns to the 3rd `k:tsr` copy.
+webPaneArrowKey({ key: "ArrowRight", target: backFromArrowLeft, preventDefault() {} });
+$("detail").dispatchEvent({ type: "keydown", key: "Escape", preventDefault() {} });
+const branchIdxAfterEscape = allTsr().indexOf($("central").querySelector(".row.kbd-focus"));
+
+// 4. `patchRows` redrawing all `k:tsr` copies keeps `.kbd-focus` on the 3rd copy (and only one copy has `.kbd-focus`).
+patchRows([{ ...tsr, value: 2, label: "5", changed: true }]);
+const focusedCopiesAfterPatch = allTsr().map((n, i) => n.classList.contains("kbd-focus") ? i : -1).filter((i) => i >= 0);
+
+// 5. Next ArrowDown steps cleanly onto `Bird` heading instead of wrapping up to `Auto > Animal` or `Animal/Bird`.
+const afterPatchRow = $("central").querySelector(".row.kbd-focus");
+const nextAfterAnimalTsr = sendArrow("ArrowDown", afterPatchRow);
+
+console.log(JSON.stringify({
+  totalTsrCopies: allTsr().length,
+  branchIdxAfterDown,
+  paneInDetail,
+  branchIdxAfterLeft,
+  branchIdxAfterEscape,
+  focusedCopiesAfterPatch,
+  nextHeadText: nextAfterAnimalTsr && nextAfterAnimalTsr.querySelector(".name")?.textContent,
+  nextHeadDepth: nextAfterAnimalTsr && nextAfterAnimalTsr.dataset.depth,
+}));
+""")
+    assert got["totalTsrCopies"] == 4
+    assert got["branchIdxAfterDown"] == 2
+    assert got["paneInDetail"] == "detail"
+    assert got["branchIdxAfterLeft"] == 2
+    assert got["branchIdxAfterEscape"] == 2
+    assert got["focusedCopiesAfterPatch"] == [2]
+    assert got["nextHeadText"] == "Bird" and got["nextHeadDepth"] == "0"
+
+
+
 
 
 
