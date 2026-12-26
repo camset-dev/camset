@@ -2,6 +2,7 @@
 
 - **Date:** 2026-12-16
 - **Status:** accepted
+- **Area:** Engineering Process & Releases
 - **Rule:** Every fix sweeps all camera definitions, twin implementations, UI surfaces and OS targets for the same defect, and adds a regression check.
 
 ## Context

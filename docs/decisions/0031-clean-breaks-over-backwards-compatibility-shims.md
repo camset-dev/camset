@@ -2,6 +2,7 @@
 
 - **Date:** 2026-12-25
 - **Status:** accepted
+- **Area:** Engineering Process & Releases
 - **Rule:** Internal code, APIs, and UI state make clean breaks without compatibility shims; only Sony formats, ADR 11, and serde defaults keep compatibility.
 
 ## Context

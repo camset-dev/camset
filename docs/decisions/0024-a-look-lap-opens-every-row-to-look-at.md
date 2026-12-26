@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-15; changed 2026-11-19 and 2026-12-07
 - **Status:** accepted
+- **Area:** Camera Safety & Mapping Rules
 - **Never broken:** 9th in AGENTS.md's list
 - **Rule:** A look lap, a run of `kit/drive.py` or `kit/crawl_run.py` given `--network`, may open any row to look at, no
   decision naming it, with up, down and MENU alone, asking local readers only and keeping no screen's text; never what

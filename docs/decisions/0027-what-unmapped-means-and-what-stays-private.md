@@ -1,7 +1,8 @@
 # 27. What "unmapped" means, and what stays private
 
-- **Date:** 2026-11-20
+- **Date:** 2026-11-20; changed 2026-12-25
 - **Status:** accepted
+- **Area:** Mapping Pipeline, Readers & Evidence
 - **Rule:** Which records never changed stays in the mapper's private ledger: the public files say what "unmapped" means
   and never list or count them.
 
@@ -29,8 +30,10 @@ files say what "unmapped" means, true of every such record whether it changed or
 changes it, so it does not know what the record holds, and a change to it is not proved on the camera and is at the
 user's own risk. They never list such records by whether they changed, nor count them, nor say which files the mapping
 kept. The editor says it in its own words, the same in the window and the page (`UNMAPPED_WORDS` and
-`UNMAPPED_PAGE_WORDS` in `editor/src/schema.rs`), and the data files' page and the editor's guide say it for their
+`UNMAPPED_PAGE_WORDS` in `editor/src/schema/setting.rs`), and the data files' page and the editor's guide say it for their
 readers.
+
+Before 2026-12-25 the record pointed to `editor/src/schema.rs`, since split into `editor/src/schema/` (text brought in line with the code).
 
 ## Consequences
 

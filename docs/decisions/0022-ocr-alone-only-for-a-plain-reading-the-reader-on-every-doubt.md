@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-13
 - **Status:** accepted; in place in stages (see Consequences)
+- **Area:** Mapping Pipeline, Readers & Evidence
 - **Rule:** OCR alone settles only a plain reading; on any doubt the reader is asked first, and where they differ a
   fresh frame and a third vote decide.
 

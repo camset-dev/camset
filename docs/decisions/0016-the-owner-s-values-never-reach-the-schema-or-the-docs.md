@@ -2,6 +2,7 @@
 
 - **Date:** 2026-10-29; changed 2026-11-19
 - **Status:** accepted
+- **Area:** Camera Safety & Mapping Rules
 - **Never broken:** 13th in AGENTS.md's list
 - **Rule:** The owner's values never reach a definition, the data files or the docs, which hold names and value meanings
   only: two owners who map the same model and firmware get the same definition. A value a camera held, and how, when, in

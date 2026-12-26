@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-23; changed 2026-12-25
 - **Status:** accepted
+- **Area:** Product, UI & Security
 - **Rule:** Desktop Editor, Web Editor, Compare, and Proof Viewer share full layout, visual, and interaction parity by default, with explicit exceptions only.
 
 ## Context

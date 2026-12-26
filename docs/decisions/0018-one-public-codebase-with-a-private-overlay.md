@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-03; changed 2026-11-11 and 2026-11-19
 - **Status:** accepted
+- **Area:** Architecture, Data & Contracts
 - **Rule:** All the code lives in one public repository; what must not be published is data, kept in `private/`, a
   repository of its own beside the code and ignored by it.
 

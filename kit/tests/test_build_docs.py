@@ -181,10 +181,12 @@ def docs_tree(tmp_path, monkeypatch):
     (d / "models").mkdir()
     (d / "decisions" / "0001-first.md").write_text(
         "# 1. The first, with a | in it\n\n- **Date:** 2026-10 (first kit)\n- **Status:** accepted\n"
+        "- **Area:** Engineering Process & Releases\n"
         "- **Rule:** The first rule.\n\n## Context\n", encoding="utf-8")
     (d / "decisions" / "0002-second.md").write_text(
         "# 2. The second\n\n- **Date:** 2026-11-04\n- **Status:** accepted (see [1](0001-first.md)); carried out\n"
-        "  2026-11-06\n- **Rule:** The second rule, which runs on to a\n  second line.\n\n## Context\n", encoding="utf-8")
+        "  2026-11-06\n- **Area:** Engineering Process & Releases\n"
+        "- **Rule:** The second rule, which runs on to a\n  second line.\n\n## Context\n", encoding="utf-8")
     (d / "decisions" / "index.md").write_text(
         f"# Decisions\n\nWritten by hand.\n\n{build_docs.DECISIONS_START}\nSTALE ROW\n{build_docs.DECISIONS_END}\n",
         encoding="utf-8")
@@ -216,12 +218,14 @@ def test_the_decisions_table_has_each_records_status(docs_tree):
     (d / "0003-third.md").write_text(
         "# 3. The third\n\n- **Date:** 2026-11-08\n- **Status:** withdrawn 2026-11-13; replaced by\n"
         "  [1](0001-first.md) and [2](0002-second.md) (the second's rule, in brief); its working notes moved to\n"
-        "  [the guide](../GUIDE.md#a-part)\n- **Rule:** The third.\n\n## Context\n", encoding="utf-8")
+        "  [the guide](../GUIDE.md#a-part)\n- **Area:** Engineering Process & Releases\n"
+        "- **Rule:** The third.\n\n## Context\n", encoding="utf-8")
     (d / "0004-fourth.md").write_text(
         "# 4. The fourth\n\n- **Date:** 2026-11-08\n- **Status:** withdrawn, and replaced by a record that says "
-        "at some length why it had to go, and when\n- **Rule:** The fourth.\n\n## Context\n", encoding="utf-8")
+        "at some length why it had to go, and when\n- **Area:** Engineering Process & Releases\n"
+        "- **Rule:** The fourth.\n\n## Context\n", encoding="utf-8")
     text = build_docs.decisions_index()
-    assert "\n| # | Decision | The rule | Date | Status |\n|---|---|---|---|---|\n| 1 |" in text
+    assert "\n## Engineering Process & Releases\n\n| # | Decision | The rule | Date | Status |\n|---|---|---|---|---|\n| 1 |" in text
     assert "| 1 | [The first, with a \\| in it](0001-first.md) | The first rule. | 2026-10 (first kit) | accepted |\n" in text
     assert ("| 2 | [The second](0002-second.md) | The second rule, which runs on to a second line. "
             "| 2026-11-04; carried out 2026-11-06 | accepted |\n") in text
@@ -238,17 +242,20 @@ def test_the_decisions_table_has_each_records_rule_in_a_sentence(docs_tree):
     so the table never shows a gap or a paragraph."""
     d = docs_tree / "docs" / "decisions"
     (d / "0003-third.md").write_text(
-        "# 3. The third\n\n- **Date:** 2026-11-08\n- **Rule:** As [decision 1](0001-first.md) says, a | b.\n"
+        "# 3. The third\n\n- **Date:** 2026-11-08\n- **Area:** Engineering Process & Releases\n"
+        "- **Rule:** As [decision 1](0001-first.md) says, a | b.\n"
         "- **Status:** accepted\n\n## Context\n", encoding="utf-8")
     assert "| 3 | [The third](0003-third.md) | As decision 1 says, a \\| b. | 2026-11-08 | accepted |\n" in (
         build_docs.decisions_index())
-    (d / "0003-third.md").write_text("# 3. The third\n\n- **Date:** 2026-11-08\n- **Status:** accepted\n\n## Context\n",
+    (d / "0003-third.md").write_text("# 3. The third\n\n- **Date:** 2026-11-08\n- **Status:** accepted\n"
+                                     "- **Area:** Engineering Process & Releases\n\n## Context\n",
                                      encoding="utf-8")
     with pytest.raises(SystemExit, match=r"0003-third\.md needs a '- \*\*Rule:\*\*' line"):
         build_docs.decisions_index()
     long = "A rule " + "that goes on " * 13 + "and on."
     assert len(long) > build_docs.RULE_CHARS
     (d / "0003-third.md").write_text(f"# 3. The third\n\n- **Date:** 2026-11-08\n- **Status:** accepted\n"
+                                     f"- **Area:** Engineering Process & Releases\n"
                                      f"- **Rule:** {long}\n\n## Context\n", encoding="utf-8")
     with pytest.raises(SystemExit, match=rf"0003-third\.md: its Rule line is {len(long)} characters.*at most "
                                          rf"{build_docs.RULE_CHARS}"):
@@ -261,9 +268,48 @@ def test_every_decision_record_says_its_rule_in_one_short_sentence():
     rows = build_docs.decision_rows()
     whole = {n for _, n, _, _ in build_docs.never_broken_rules()}
     assert len(rows) >= 22 and [r[0] for r in rows] == list(range(1, len(rows) + 1))
-    for n, _title, _name, rule, _when, _said in rows:
+    for n, _title, _name, rule, _when, _said, area in rows:
         limit = build_docs.NEVER_BROKEN_CHARS if n in whole else build_docs.RULE_CHARS
         assert 0 < len(rule) <= limit and rule.endswith("."), n
+        assert area in build_docs.DECISION_AREAS, (n, area)
+
+
+def test_decisions_index_groups_by_area_and_rejects_unknown_area(docs_tree):
+    d = docs_tree / "docs" / "decisions"
+    (d / "0003-third.md").write_text(
+        "# 3. The third\n\n- **Date:** 2026-12-25\n- **Status:** accepted\n"
+        "- **Area:** Product, UI & Security\n- **Rule:** Product rule.\n\n## Context\n", encoding="utf-8")
+    text = build_docs.decisions_index()
+    assert text.index("## Product, UI & Security") < text.index("## Engineering Process & Releases")
+    assert "| 3 | [The third](0003-third.md) | Product rule. | 2026-12-25 | accepted |\n" in text
+    (d / "0004-fourth.md").write_text(
+        "# 4. The fourth\n\n- **Date:** 2026-12-25\n- **Status:** accepted\n"
+        "- **Area:** Unknown Area\n- **Rule:** Bad area.\n\n## Context\n", encoding="utf-8")
+    with pytest.raises(SystemExit, match=r"0004-fourth\.md: needs a '- \*\*Area:\*\*' line"):
+        build_docs.decisions_index()
+    (d / "0004-fourth.md").write_text(
+        "# 4. The fourth\n\n- **Date:** 2026-12-25\n- **Status:** accepted\n"
+        "- **Rule:** Missing area.\n\n## Context\n", encoding="utf-8")
+    with pytest.raises(SystemExit, match=r"0004-fourth\.md: needs a '- \*\*Area:\*\*' line"):
+        build_docs.decisions_index()
+
+
+def test_decision_records_cite_existing_repo_paths():
+    import re
+    missing = []
+    for p in sorted((ROOT / "docs" / "decisions").glob("0*.md")):
+        for idx, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+            if line.lstrip().startswith("Before "):
+                continue
+            for m in re.finditer(r"`((?:kit|editor|docs|data|schemas|\.github)/[A-Za-z0-9_./-]+)`", line):
+                rel = m.group(1)
+                if "*" in rel or "<" in rel or rel.endswith("/"):
+                    continue
+                if rel.startswith(("private/", "runs/")):
+                    continue
+                if not (ROOT / rel).exists():
+                    missing.append(f"{p.name}:{idx}: `{rel}`")
+    assert not missing, "ADR(s) cite missing repo paths:\n  " + "\n  ".join(missing)
 
 
 def test_the_nav_lists_every_model_page(docs_tree):

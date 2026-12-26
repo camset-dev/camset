@@ -21,6 +21,7 @@
   },
   "global:0x0052": {
    "help": "The monitor's brightness when it is set by hand.",
+   "guide": "Use 0 as a baseline in shade or indoors so images on the rear LCD do not trick you into underexposing shadows. Raise it in sunny locations to read menus clearly, and dim it during night shoots to protect night vision and battery life.",
    "affects": "Monitor only"
   },
   "global:0x0053": {
@@ -7883,6 +7884,7 @@
   },
   "global:0x0c89": {
    "help": "The viewfinder's brightness when it is set by hand.",
+   "guide": "Keep the EVF at 0 indoors so preview contrast stays faithful to your histogram and zebras; an overly bright viewfinder hides underexposure. Step down in dark theaters to save night vision, or up outdoors in harsh sun when glare competes with the eyecup.",
    "affects": "Viewfinder & Monitor"
   },
   "global:0x0c8a[0]": {

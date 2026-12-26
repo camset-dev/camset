@@ -485,6 +485,14 @@ def between(text: str, start: str, end: str, body: str, where: str) -> str:
 DECISIONS_START = "<!-- the table: written by kit/tools/build_docs.py from the records in this folder; edit those -->"
 DECISIONS_END = "<!-- end of the table -->"
 
+DECISION_AREAS = (
+    "Camera Safety & Mapping Rules",
+    "Architecture, Data & Contracts",
+    "Mapping Pipeline, Readers & Evidence",
+    "Product, UI & Security",
+    "Engineering Process & Releases",
+)
+
 
 STATUS_CHARS = 60          # the decisions table's Status column: at most this many characters, of whole clauses
 RULE_CHARS = 160           # a record's Rule line, the table's "The rule" column: one plain sentence of at most this many
@@ -577,17 +585,21 @@ def never_broken_rules() -> list:
 
 
 def decision_rows() -> list:
-    """(number, title, file name, rule, date, status) of every record in docs/decisions/, from its own heading, Date
-    line, Rule line and Status line; a record whose Status says it was carried out later says so beside its date. The
-    rule is the Rule line as written, one plain sentence of at most RULE_CHARS characters, or, for a rule that is never
-    broken (never_broken), the whole rule, of at most NEVER_BROKEN_CHARS (a record without one, or with a longer one,
-    stops the build); the status is the Status line as status_cell shortens it."""
+    """(number, title, file name, rule, date, status, area) of every record in docs/decisions/, from its own heading,
+    Date line, Area line, Rule line and Status line; a record whose Status says it was carried out later says so beside
+    its date. The rule is the Rule line as written, one plain sentence of at most RULE_CHARS characters, or, for a rule
+    that is never broken (never_broken), the whole rule, of at most NEVER_BROKEN_CHARS (a record without one, or with a
+    longer one, stops the build); the status is the Status line as status_cell shortens it; the area must be one of
+    DECISION_AREAS."""
     out = []
     for p, text, where in records():
         head = re.search(r"^# (\d+)\. (.+)$", text, re.M)
         date = re.search(r"^- \*\*Date:\*\* (.+)$", text, re.M)
         if not head or not date:
             raise SystemExit(f"{where} needs a '# N. Title' heading and a '- **Date:**' line")
+        area = header_line(text, "Area")
+        if area not in DECISION_AREAS:
+            raise SystemExit(f"{where}: needs a '- **Area:**' line naming one of: {', '.join(DECISION_AREAS)}")
         rule = header_line(text, "Rule")
         if not rule:
             raise SystemExit(f"{where} needs a '- **Rule:**' line beside its Date and Status: the decision in one plain "
@@ -605,19 +617,27 @@ def decision_rows() -> list:
         said = header_line(text, "Status")
         done = re.search(r"carried out\s+(\d{4}-\d{2}-\d{2})", said)
         when = date.group(1).strip() + (f"; carried out {done.group(1)}" if done else "")
-        out.append((int(head.group(1)), head.group(2).strip(), p.name, rule, when, status_cell(said)))
+        out.append((int(head.group(1)), head.group(2).strip(), p.name, rule, when, status_cell(said), area))
     return out
 
 
 def decisions_index(doc=None) -> str:
-    """docs/decisions/index.md with its table written from the records: number, title, the rule in a sentence, date
-    and status (each edited once, in its record: docs/decisions/0014)."""
+    """docs/decisions/index.md with its tables grouped by Area, written from the records: number, title, the rule in a
+    sentence, date and status (each edited once, in its record: docs/decisions/0014)."""
     p = DOCS / "decisions" / "index.md"
-    rows = "".join(f"| {n} | [{esc(title)}]({name}) | {esc(rule)} | {esc(when)} | {esc(said)} |\n"
-                   for n, title, name, rule, when, said in decision_rows())
-    return between(p.read_text(encoding="utf-8"), DECISIONS_START, DECISIONS_END,
-                   "\n| # | Decision | The rule | Date | Status |\n|---|---|---|---|---|\n" + rows + "\n",
-                   "docs/decisions/index.md")
+    by_area: dict[str, list] = {a: [] for a in DECISION_AREAS}
+    for row in decision_rows():
+        by_area[row[6]].append(row)
+    sections = []
+    for area in DECISION_AREAS:
+        group = by_area[area]
+        if not group:
+            continue
+        rows = "".join(f"| {n} | [{esc(title)}]({name}) | {esc(rule)} | {esc(when)} | {esc(said)} |\n"
+                       for n, title, name, rule, when, said, _area in group)
+        sections.append(f"## {area}\n\n| # | Decision | The rule | Date | Status |\n|---|---|---|---|---|\n{rows}")
+    body = "\n" + "\n".join(sections) + "\n"
+    return between(p.read_text(encoding="utf-8"), DECISIONS_START, DECISIONS_END, body, "docs/decisions/index.md")
 
 
 RULES_START = ("<!-- the rules: written by kit/tools/build_docs.py from the records in docs/decisions/ marked "

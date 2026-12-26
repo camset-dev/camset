@@ -2,6 +2,7 @@
 
 - **Date:** 2026-10 (first kit); changed 2026-11-15, 2026-11-19 and 2026-12-07
 - **Status:** accepted
+- **Area:** Camera Safety & Mapping Rules
 - **Never broken:** 1st in AGENTS.md's list
 - **Rule:** Audio output settings (beeps, audio signals, volume, speaker, headphone and monitoring levels) are changed remotely only with headphones plugged in or explicit `--allow-audio` / `--headphones` owner consent, and the Screen Reader only as [decision 3](0003-the-screen-reader-only-with-headphones-in.md) says; active flash triggers (`Test Flash`, `Modelling`) and hardware sensor, shutter or lens actions (`Cleaning Mode`, `Sensor Cleaning`, `Pixel Mapping`, `Auto Pixel Mapping`, `Anti-dust Function`, `Preset Focus/Zoom`) stay blocked remotely. Harmless menu-only settings (flash mode, wireless flash, red-eye, illuminator, tally lamps, video light, Pre-AF, Eye-Start AF, Shutter When Pwr OFF, SteadyShot, monitor brightness, Auto Power OFF Temp., cooling fan) open normally. The one picture for the Playback rows is taken only on the owner's word, which they type themselves at their own terminal to `kit/tools/take_picture.py`, never an agent for them.
 

@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-01 to 2026-11-03; changed 2026-11-06, 2026-11-11, 2026-11-17, 2026-11-19 and 2026-12-07
 - **Status:** accepted
+- **Area:** Camera Safety & Mapping Rules
 - **Never broken:** 6th in AGENTS.md's list
 - **Rule:** C4 only as guarded Help, on a menu or option screen whose footer draws the help button: never in Playback or
   with a picture displayed, where it deletes, nor on the shooting screen, where it does whatever the body assigns to it;

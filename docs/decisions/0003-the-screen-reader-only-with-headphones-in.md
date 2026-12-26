@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-01; changed 2026-11-19 and 2026-12-07
 - **Status:** accepted
+- **Area:** Camera Safety & Mapping Rules
 - **Never broken:** 2nd in AGENTS.md's list
 - **Rule:** The camera's Screen Reader is changed remotely only with headphones in and its volume at the lowest first,
   and only with the owner's word each time: turned On only so, its other settings changed with it Off, and the owner's

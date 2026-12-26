@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-10; changed 2026-11-19
 - **Status:** accepted
+- **Area:** Camera Safety & Mapping Rules
 - **Never broken:** 7th in AGENTS.md's list
 - **Rule:** No key but MENU on the shooting screen, where a key does what the body makes of it (a Custom Key, the focus
   frame, a dial's change to the live exposure, which no file puts back), unless the run names the key for that press:

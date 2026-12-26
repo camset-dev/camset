@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-19
 - **Status:** accepted
+- **Area:** Camera Safety & Mapping Rules
 - **Never broken:** 14th in AGENTS.md's list
 - **Rule:** A user LUT reaches the camera only through `kit/tools/lut_import.py`, run on the owner's word for that run,
   which the run carries as `--allow "Manage User LUTs"`: a `.cube` file from that clone's `private/lut/`, by Sony's

@@ -19,6 +19,11 @@
    "guide": "Tune headphone level comfortably when checking dialogue clarity on set so you catch subtle cloth rustle or hum before wrapping. Keep speaker playback low in public spaces, and remember loud monitoring never alters captured audio gain.",
    "affects": "Monitor only"
   },
+  "global:0x0052": {
+   "help": "Sets the rear LCD monitor backlight level (-2 to +2) when Monitor Brightness is set to Manual.",
+   "guide": "Keep at 0 in normal indoor light and judge exposure from the histogram or zebras rather than screen brightness alone. Step up to +1 or +2 for bright daylight framing, or down to -1/-2 at night to conserve battery and avoid glare.",
+   "affects": "Monitor only"
+  },
   "global:0x0053": {
    "help": "Applies a customizable tone curve, color matrix, and detail preset (PP1-PP11, such as S-Log3 or HLG) over Creative Look.",
    "guide": "Off uses Creative Look. Profiles like S-Log3 maximize dynamic range for color grading in 10-bit video, while HLG delivers quick HDR output. Avoid leaving a Log Picture Profile active for still photography: it raises minimum base ISO and shifts the camera's meter and JPEG preview dramatically flatter than standard stills.",
@@ -7717,6 +7722,11 @@
    "guide": "RAW shooters can adjust white balance freely in post, though locking a fixed preset or Kelvin keeps consistent previews and speeds up batch culling. Video and JPEG/HEIF shooters bake white balance into the file — always lock Kelvin or Custom WB for interviews, multi-cam shoots, and dramatic sunsets.",
    "affects": "White Balance"
   },
+  "global:0x0c8b": {
+   "help": "Sets the electronic viewfinder backlight level (-2 to +2) when Viewfinder Brightness is set to Manual.",
+   "guide": "Start near 0 so EVF tones stay predictable and always confirm exposure with zebras or the live histogram. Lower it during night photography to preserve dark adaptation, or raise it outdoors when strong glare hits the eyecup.",
+   "affects": "Viewfinder only"
+  },
   "global:0x0c8c[0]": {
    "help": "The menu item in the first place of My Menu page 1.",
    "guide": "Group your 6-12 most-used maintenance and mode toggles on My Menu page 1 (like Format, Airplane Mode, SteadyShot, Silent Mode, or Save/Load Settings) so they sit one button press away. Avoid cluttering My Menu with items already accessible via Fn or custom buttons.",
@@ -10575,6 +10585,21 @@
    "help": "Selects exposure mode (P/A/S/M) used during S&Q or Time-lapse recording.",
    "guide": "Flip to S&Q Motion for smooth in-camera slow- or fast-motion bursts of a few seconds to minutes. Pick Time-lapse for long intervals spanning minutes to hours, since lower capture cadence spares battery and card capacity dramatically.",
    "affects": "Movie & S&Q"
+  },
+  "global:0x1197": {
+   "help": "Chooses whether tapping the LCD in Touch Focus mode only sets focus (Touch Focus) or also locks exposure on the tapped spot (Touch Focus+AE).",
+   "guide": "Pick Touch Focus for steady studio or stage lighting so moving the AF point never shifts exposure unexpectedly. Use Touch Focus+AE for backlit candid portraits or run-and-gun scenes where brightness should match the tapped face.",
+   "affects": "Controls & Dials"
+  },
+  "global:0x1198": {
+   "help": "Chooses whether tapping a subject in Touch Tracking mode only tracks focus (Touch Tracking) or also adjusts exposure for that subject (TouchTracking+AE).",
+   "guide": "Choose Touch Tracking in controlled lighting or fixed manual exposure so tapping never produces brightness jumps while filming. Turn on TouchTracking+AE for walk-and-talk video or backlit action crossing sun and shadow.",
+   "affects": "Controls & Dials"
+  },
+  "global:0x1199": {
+   "help": "Chooses whether tapping the LCD in Touch Shutter mode only focuses and fires (Touch Shutter) or also sets exposure at the tapped spot (Touch Shutter+AE).",
+   "guide": "Choose Touch Shutter when exposure is already dialed in for even light so quick taps fire consistently. Enable Touch Shutter+AE for fast street or family snapshots in mixed shade and sun where metering should follow your subject.",
+   "affects": "Controls & Dials"
   },
   "global:0x11a2": {
    "help": "Lets you use touch on the shooting screen.",

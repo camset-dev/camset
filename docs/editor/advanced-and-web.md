@@ -19,7 +19,7 @@ Outside Expert mode, you can toggle **Show raw values (number stored beside each
 
 ## Web page for phones and tablets
 
-Enable **Settings > Camera support & web page > Web page for a phone or tablet** to serve a browser interface backed by the open desktop session. Edits appear immediately in both windows.
+Enable **Settings > Camera support & web page > Web page for a phone or tablet** to serve a browser interface backed by the open desktop session. On desktop viewports it shares full 4-pane parity with the Desktop Editor (**Tabs | Groups | Items | Detail**, independent collapsible left rails with inline push and hover-to-expand, 2 px active-pane top focus bars, full keyboard arrow navigation, camera-exact **Main1** / **Main2** 4-column tile grids with double-wide tiles, and photographer-friendly detail inspectors), collapsing into a single-column flow on mobile viewports (`<= 760 px`; [decision 28](../decisions/0028-editor-compare-and-proof-viewer-share-one-menu-layout.md)). Edits appear immediately in both windows.
 
 - Open the printed URL from a phone, tablet, or computer and enter the one-time **access code**.
 - Toggle **Use HTTPS (TLS)** (automatic self-signed certificate or custom PEM chain & key) and click **↻ Restart web page** to apply port, network, or HTTPS changes while running.
@@ -36,6 +36,8 @@ Enable **Settings > Camera support & web page > Web page for a phone or tablet**
 | **Host desktop-only OS actions** | Opening local OS folders or standalone files on the host computer (**Open backups folder**, local run **Open proof viewer**, **Third-party licences**). |
 
 ## Securing remote access
+
+For the full Web Editor security and trust model, see [decision 32](../decisions/0032-web-editor-security-and-trust-model.md).
 
 !!! tip "Built-in HTTPS (TLS)"
     Enable **Use HTTPS (TLS)** in **Settings > Camera support & web page** (or pass `--web-tls`) to encrypt the access code, settings, `FTPSET.DAT` / live FTP transfers, and write-only camera login (`network.json`) updates on the wire. Accidental plain `http://` browser requests to an HTTPS port are redirected to `https://` (`308 Permanent Redirect`).

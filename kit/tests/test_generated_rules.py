@@ -17,8 +17,10 @@ AGENTS_HEAD = "# Briefing\n\n## Rules that are never broken\n\nWritten by hand.\
 AGENTS_TAIL = "\nThe kit enforces most of them itself.\n"
 
 
-def record(n: int, rule: str, mark: str = "", status: str = "accepted") -> str:
+def record(n: int, rule: str, mark: str = "", status: str = "accepted",
+           area: str = "Engineering Process & Releases") -> str:
     return (f"# {n}. Record {n}\n\n- **Date:** 2026-11-0{n % 9 + 1}\n- **Status:** {status}\n"
+            f"- **Area:** {area}\n"
             + (f"- **Never broken:** {mark}\n" if mark else "") + f"- **Rule:** {rule}\n\n## Context\n")
 
 

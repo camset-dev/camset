@@ -2,6 +2,7 @@
 
 - **Date:** 2026-10 (first kit); changed 2026-11 through 2026-12-07
 - **Status:** accepted
+- **Area:** Camera Safety & Mapping Rules
 - **Never broken:** 8th in AGENTS.md's list
 - **Rule:** Language, `Date/Time Setup`, root `Area/Date/Time`, `Remote Shoot Function`, `PC Remote Function` /
   `PC Remote Cnct`, pairing/WPS/access-point/cloud rows, and keyboard entry screens (`Edit Device Name`, `Set Photographer`,

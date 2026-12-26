@@ -2,6 +2,7 @@
 
 - **Date:** 2026-11-19
 - **Status:** accepted
+- **Area:** Mapping Pipeline, Readers & Evidence
 - **Rule:** A public proof lists what was chosen on the camera and what was named from another setting's proof, marking
   the latter once per setting, never per value.
 

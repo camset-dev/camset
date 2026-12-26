@@ -1,7 +1,8 @@
 # 23. A ledger says what is settled, and a proof is made once
 
-- **Date:** 2026-11-14; changed 2026-11-18 and 2026-11-19
+- **Date:** 2026-11-14; changed 2026-11-18, 2026-11-19 and 2026-12-25
 - **Status:** accepted
+- **Area:** Mapping Pipeline, Readers & Evidence
 - **Rule:** A generated ledger gives each row, value and record one status, an inferred value never proved; runs print
   it unless given --skip-settled; one proof is enough.
 
@@ -24,7 +25,7 @@ its own check.
 
 ## Decision
 
-The coverage ledger (`kit/camkit/coverage.py`) gives every menu row, setting value and file record one status, the
+The coverage ledger (`kit/camkit/coverage/`) gives every menu row, setting value and file record one status, the
 first that applies in a fixed order, generated each time from the sources that exist; what a look found goes into the
 camera's private looks file, never with a value. Its public form is built from the public sources alone and the seen
 file, which holds only what a look establishes for every camera of the model
@@ -39,6 +40,7 @@ shared list (`camkit.definitions.inferred`): the ledger reads that and infers no
 form, which has only the definition's mark on such a setting, calls each value its proof lists "proved or named from a
 shared list". A row of no setting that a proof went through holds the setting that proof proved.
 
+Before 2026-12-25 the ledger path pointed to `kit/camkit/coverage.py`, since split into the `kit/camkit/coverage/` package (text brought in line with the code).
 Before 2026-11-19 the ledger inferred a value itself (one proved on another setting listing the same values on its row
 or array, two values on its own record as the list names them, no proof reading it as another), and before 2026-11-18
 a value counted only once a proof chose it on its own setting, such a row not yet tried. Until 2026-11-19 the public
