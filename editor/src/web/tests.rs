@@ -5793,8 +5793,8 @@ fn web_ui_sony_collapsible_nav_rail_contract() {
     assert!(html.contains("#app.has-groups.has-detail:not(.nofile) { grid-template-columns: var(--side-w, 13.6rem) var(--groups-w, 14.5rem) minmax(0, 1fr) var(--detail-w, 27rem); }"));
     assert!(html.contains("id=\"groups\"") && html.contains("id=\"detail\""));
     assert!(!html.contains("rail-flyout"), "Web rail must push inline rather than float an overlay");
-    assert!(html.contains("content: attr(data-glyph)"));
-    // JS contract: 1440px Tabs + 1100px Groups breakpoints, keyboard + 200ms hover-intent inline expand (250ms exit), Cmd/Ctrl+\ and Cmd/Ctrl+Shift+\ toggles.
+    assert!(html.contains("svg.rail-svg") && html.contains("--tile-c") && html.contains("--tab-c") && html.contains(".head-tab-crumb"));
+    // JS contract: 1440px Tabs + 1100px Groups breakpoints, clean-room SVG vector icons + color tiles, keyboard + 200ms hover-intent inline expand (250ms exit), Cmd/Ctrl+\ and Cmd/Ctrl+Shift+\ toggles.
     assert!(frame_js.contains("const WEB_RAIL_BREAKPOINT = 1440;"));
     assert!(frame_js.contains("const WEB_GROUPS_RAIL_BREAKPOINT = 1100;"));
     assert!(frame_js.contains("function webRailIsCompact()"));
@@ -5802,7 +5802,7 @@ fn web_ui_sony_collapsible_nav_rail_contract() {
     assert!(frame_js.contains("function webRailToggle()"));
     assert!(frame_js.contains("function initWebRail()"));
     assert!(frame_js.contains("webRailLastInputKbd"));
-    assert!(frame_js.contains("\"data-glyph\": webRailGlyph("));
+    assert!(frame_js.contains("function webRailIconKind(") && frame_js.contains("function webRailIconNode(") && frame_js.contains("function webRailTileColors("));
     assert!(frame_js.contains("e.key === \"\\\\\""));
     assert!(frame_js.contains("200);") && frame_js.contains("250);"));
 }

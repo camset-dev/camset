@@ -75,10 +75,17 @@ impl App {
             self.sub_view = None;
             self.select(None, group.map(str::to_string), Some((&own_name, &own_key)));
             self.focus = Focus::Items;
-        } else if jump_to_group && self.sub_view.is_some() {
-            self.nav_record_before_change();
-            self.sub_view = None;
-            self.focus = Focus::Items;
+        } else if jump_to_group {
+            if self.sub_view.is_some() {
+                self.nav_record_before_change();
+                self.sub_view = None;
+                self.focus = Focus::Items;
+            } else {
+                self.focus = Focus::Groups;
+                if self.groups_rail_base_compact(ui.ctx()) {
+                    self.nav_rail.kbd_expand_groups = true;
+                }
+            }
         }
     }
 
@@ -98,7 +105,12 @@ impl App {
                 self.focus_items_on_click(ui);
                 self.edit_nav_bar_ui(ui, &cur_tab, Some(gname));
                 let mut drew_switch = false;
+                let rail_collapsed = !cur_tab.is_empty() && (self.tabs_rail_collapsed(ui.ctx()) || self.groups_rail_collapsed(ui.ctx()));
                 ui.horizontal(|ui| {
+                    if rail_collapsed {
+                        ui.label(RichText::new(&cur_tab).strong().color(tab_ink(ui.visuals(), &self.schema.camera, &cur_tab)));
+                        ui.label(RichText::new("›").color(tone::weak(ui.visuals())));
+                    }
                     ui.label(RichText::new(gname).strong());
                     let ctx = ui.ctx().clone();
                     let keys = |s: &egui::KeyboardShortcut| format_shortcut(&ctx, s);

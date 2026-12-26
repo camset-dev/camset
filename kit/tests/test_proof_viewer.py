@@ -4153,6 +4153,48 @@ console.log(JSON.stringify({
     assert got["wbWarm"] == "Fluor. Warm"
 
 
+@needs_node
+def test_proof_viewer_rail_vector_icons_and_tab_colors():
+    """Proof viewer compact rail maps all camera tabs to clean-room SVG vector icons (swapping Still vs Movie camera icon)
+    and computes per-tab color-tile palettes with contrast-safe active fills."""
+    code = (
+        "".join(page_function(n) for n in ("own", "el", "pvRailIconKind", "pvRailTileColors", "pvRailIconNode"))
+        + """
+const document = {
+  createElement(tag) { return { tag, attrs: {}, kids: [], set className(v) { this.attrs.class = v; }, setAttribute(k, v) { this.attrs[k] = v; }, addEventListener() {}, append(...ks) { this.kids.push(...ks); } }; },
+  createElementNS(_ns, tag) { return this.createElement(tag); },
+};
+const DATA = {
+  colors: {
+    "Shooting": [202, 12, 53],
+    "Focus": [160, 28, 239],
+    "Setup": [186, 150, 8],
+  },
+};
+const focusNode = pvRailIconNode(pvRailIconKind("Focus", "Still"));
+console.log(JSON.stringify({
+  stillShoot: pvRailIconKind("Shooting", "Still"),
+  movieShoot: pvRailIconKind("Shooting", "Movie"),
+  sqShoot: pvRailIconKind("Shooting", "S&Q"),
+  allKinds: ["My Menu", "Main", "Exposure/Color", "Focus", "Playback", "Network", "Setup", "Memories 1, 2, 3"].map((t) => pvRailIconKind(t, "Still")),
+  focusColors: pvRailTileColors("Focus"),
+  setupColors: pvRailTileColors("Setup"),
+  focusSvgKids: focusNode.kids[0].kids.length,
+}));
+"""
+    )
+    r = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    got = json.loads(r.stdout)
+    assert got["stillShoot"] == "camera-still"
+    assert got["movieShoot"] == "camera-movie" and got["sqShoot"] == "camera-movie"
+    assert got["allKinds"] == ["star", "home", "exposure", "focus", "playback", "network", "setup", "memories"]
+    assert got["focusColors"] == ["#a01cef", "#a01cef"]
+    assert got["setupColors"][0] == "#ba9608" and got["setupColors"][1] != "#ba9608"
+    assert got["focusSvgKids"] == 2
+
+
+
 
 
 

@@ -205,6 +205,11 @@ let webTabState = null; // { tab, color, groups, j }
 function drawGroupsColumn(tabName, tabColor, groups) {
   const host = $("groups");
   if (!host) return;
+  const [grpC, grpAc] = typeof webRailTileColors === "function"
+    ? webRailTileColors("tab:" + (tabName || ""), tabColor)
+    : [tabColor || "#626c7c", tabColor || "#626c7c"];
+  host.style.setProperty("--tab-c", grpC);
+  host.style.setProperty("--tab-ac", grpAc);
   const toggleBtn = typeof webGroupsRailToggleBtn === "function" ? webGroupsRailToggleBtn() : null;
   const head = el("div", { class: "grp-head" },
     el("h2", { class: "grp-title", style: tabColor ? { color: tabColor } : undefined }, tabName || "Groups"),
@@ -255,8 +260,18 @@ function pickWebGroup(groupName, keepKbdOpen = true) {
 
 /** Build `#content` for the active group in 4-pane Tab view. */
 function drawActiveGroupContent(g, tabName, tabColor, j = {}) {
+  const tabCrumb = tabName ? el("span", { class: "head-tab-crumb" },
+    el("button", {
+      type: "button",
+      class: "crumb-tab-btn",
+      style: tabColor ? { color: tabColor } : undefined,
+      title: `Open ${tabName} subgroups`,
+      onclick: () => { if (typeof webFocusGroupsCurrent === "function") webFocusGroupsCurrent(true); },
+    }, tabName),
+    el("span", { class: "crumb-sep", "aria-hidden": "true" }, "›")) : null;
   const head = el("div", { class: "head" },
     cmpBackButton(),
+    tabCrumb,
     el("h1", { style: { color: tabColor } }, g.name),
     j.places ? layoutSwitch(j.flat) : null);
   if (g.family) {

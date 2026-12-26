@@ -324,7 +324,12 @@ impl App {
                         }
                     });
                 } else {
+                    let rail_collapsed = self.tabs_rail_collapsed(ui.ctx()) || self.groups_rail_collapsed(ui.ctx());
                     ui.horizontal(|ui| {
+                        if rail_collapsed {
+                            ui.label(RichText::new(tab).strong().color(tab_ink(ui.visuals(), &self.schema.camera, tab)));
+                            ui.label(RichText::new("›").color(tone::weak(ui.visuals())));
+                        }
                         ui.label(RichText::new(gname).strong());
                         if has_folds {
                             let ctx = ui.ctx().clone();

@@ -8024,6 +8024,80 @@ console.log(JSON.stringify({
     assert got["span2Cls"] == "val"
 
 
+@needs_node
+def test_web_compact_rail_vector_icons_tab_colors_and_group_breadcrumb(tmp_path):
+    """Compact Web rail renders clean-room SVG vector icons (including mode-aware Still vs Movie camera icon), color-tile
+    CSS variables (--tile-c / --tile-ac) without polluting button textContent, tab-colored subgroup badges (--tab-c),
+    and the Tab › Subgroup header breadcrumb."""
+    got = run(tmp_path, r"""
+state = {
+  ...state,
+  menus: [{ name: "Still" }, { name: "Movie" }],
+  menu: "Still",
+  all_settings: { count: 120, edited: 0 },
+  main_sets: ["Stills"],
+  my_menu: { name: "My Menu", label: "My Menu", color: "#827f81", edited: 0 },
+  tab_info: [
+    { name: "Shooting", color: "#ca0c35", count: 40, edited: 0 },
+    { name: "Exposure/Color", color: "#d6229e", count: 30, edited: 0 },
+    { name: "Focus", color: "#a01cef", count: 25, edited: 1 },
+    { name: "Playback", color: "#0878f9", count: 10, edited: 0 },
+    { name: "Network", color: "#17a535", count: 8, edited: 0 },
+    { name: "Setup", color: "#ba9608", count: 15, edited: 0 },
+  ],
+  memories: "Memories (1–3)",
+  edits: 2,
+};
+view.mode = "edit"; view.page = "tab"; view.tab = "Focus"; view.menu = "Still";
+pageDrawSide();
+const iconsStill = [...$("side").querySelectorAll(".mi button")].map((b) => [
+  b.getAttribute("data-ctl"),
+  b.getAttribute("data-icon"),
+  b.style.getPropertyValue("--tile-c"),
+  b.style.getPropertyValue("--tile-ac"),
+  !!b.querySelector("svg.rail-svg"),
+  b.textContent,
+]);
+view.menu = "Movie";
+$("side").dataset.key = "";
+pageDrawSide();
+const shootIconMovie = $("side").querySelector('.mi button[data-ctl="tab:Shooting"]')?.getAttribute("data-icon");
+
+drawGroupsColumn("Focus", "#a01cef", [{ name: "AF/MF", rows: [], beside: false }, { name: "Focus Area", rows: [], beside: false }]);
+const grpTabC = $("groups").style.getPropertyValue("--tab-c");
+const headNodes = drawActiveGroupContent({ name: "Focus Area", rows: [], layout: [] }, "Focus", "#a01cef", { places: true, flat: false });
+const head = headNodes[0];
+const crumbBtn = head.querySelector(".head-tab-crumb .crumb-tab-btn");
+const h1Text = head.querySelector("h1")?.textContent;
+console.log(JSON.stringify({
+  iconsStill,
+  shootIconMovie,
+  grpTabC,
+  crumbText: crumbBtn && crumbBtn.textContent,
+  h1Text,
+}));
+""")
+    by_ctl = {ctl: (ico, tc, tac, has_svg, txt) for ctl, ico, tc, tac, has_svg, txt in got["iconsStill"]}
+    assert by_ctl["page:all"][0] == "sliders" and by_ctl["page:all"][3] is True
+    assert by_ctl["page:main"][0] == "home"
+    assert by_ctl["page:mymenu"][0] == "star"
+    assert by_ctl["tab:Shooting"][:2] == ("camera-still", "#ca0c35")
+    assert by_ctl["tab:Exposure/Color"][:2] == ("exposure", "#d6229e")
+    assert by_ctl["tab:Focus"][:2] == ("focus", "#a01cef")
+    # Pure stroke SVG leaves button textContent untouched (no "AF" prefix leak)
+    assert by_ctl["tab:Focus"][4] == "Focus  (25)1"
+    assert by_ctl["tab:Playback"][:2] == ("playback", "#0878f9")
+    assert by_ctl["tab:Network"][:2] == ("network", "#17a535")
+    assert by_ctl["tab:Setup"][0] == "setup" and by_ctl["tab:Setup"][1] == "#ba9608"
+    assert by_ctl["tab:Setup"][2] != "#ba9608", "bright Setup gold active fill is darkened slightly for white-icon contrast"
+    assert by_ctl["page:memories"][0] == "memories"
+    assert by_ctl["page:edits"][0] == "edits"
+    assert got["shootIconMovie"] == "camera-movie"
+    assert got["grpTabC"] == "#a01cef"
+    assert got["crumbText"] == "Focus" and got["h1Text"] == "Focus Area"
+
+
+
 
 
 

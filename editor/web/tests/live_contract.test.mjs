@@ -2344,7 +2344,13 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
             const initState = pin?.dataset.state || "";
             const hasSvg = Boolean(pin?.querySelector("svg.rail-ico"));
             const tabBtn = side.querySelector('[data-ctl="tab:Shooting"]');
-            const glyph = tabBtn?.getAttribute("data-glyph") || "";
+            const iconKind = tabBtn?.getAttribute("data-icon") || "";
+            const svgRect = tabBtn?.querySelector("svg.rail-svg")?.getBoundingClientRect();
+            const compactSvgVisible = Boolean(svgRect && svgRect.width >= 14 && svgRect.height >= 14);
+            const tileBg = tabBtn ? getComputedStyle(tabBtn).backgroundColor : "";
+            const compactTileTinted = Boolean(tileBg && tileBg !== "rgba(0, 0, 0, 0)" && tileBg !== "transparent");
+            const crumbEl = document.querySelector("#central .head-tab-crumb");
+            const compactCrumbShown = crumbEl ? getComputedStyle(crumbEl).display !== "none" : false;
             const cleanText = (tabBtn?.textContent || "").trim();
             // Test temporary inline keyboard + hover expansion when compact (no fixed overlay).
             let kbdTempState = null, kbdSidePos = null, kbdW = 0, hoverTempState = null, hoverW = 0;
@@ -2369,22 +2375,30 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
             const expandedPin = side.querySelector(".rail-pin");
             const expandedState = expandedPin?.dataset.state || "";
             const expandedW = side.getBoundingClientRect().width;
+            const expandedCrumbHidden = (() => {
+              const c = document.querySelector("#central .head-tab-crumb");
+              return !c || getComputedStyle(c).display === "none";
+            })();
             const sideRect = side.getBoundingClientRect();
             const pinRect = expandedPin?.getBoundingClientRect();
             const h1Rect = side.querySelector("h1.menu-title")?.getBoundingClientRect();
             const pinTopRight = Boolean(pinRect && pinRect.right >= sideRect.right - 24 && (!h1Rect || pinRect.top <= h1Rect.top + 4));
             return {
-              autoCompact, initCompact, initW, initState, hasSvg, glyph, cleanText,
+              autoCompact, initCompact, initW, initState, hasSvg, iconKind, compactSvgVisible, compactTileTinted,
+              compactCrumbShown, expandedCrumbHidden, cleanText,
               kbdTempState, kbdSidePos, kbdW, hoverTempState, hoverW, expandedState, expandedW, pinTopRight,
             };
           })()`);
           assert.equal(railCheck.hasSvg, true, `${vpName}: .rail-pin must render inline SVG sidebar icon`);
-          assert.equal(railCheck.glyph, "SH", `${vpName}: Shooting tab missing data-glyph="SH"`);
-          assert.ok(railCheck.cleanText.startsWith("Shooting"), `${vpName}: tab textContent polluted by glyph: ${railCheck.cleanText}`);
+          assert.equal(railCheck.iconKind, "camera-still", `${vpName}: Shooting tab missing data-icon="camera-still"`);
+          assert.ok(railCheck.cleanText.startsWith("Shooting"), `${vpName}: tab textContent polluted by icon: ${railCheck.cleanText}`);
           if (railCheck.autoCompact) {
             assert.equal(railCheck.initCompact, true, `${vpName}: expected compact rail below 1440px`);
             assert.ok(railCheck.initW >= 44 && railCheck.initW <= 60, `${vpName}: expected ~52px compact rail, got ${railCheck.initW}`);
             assert.equal(railCheck.initState, "closed", `${vpName}: collapsed icon should have data-state=closed`);
+            assert.equal(railCheck.compactSvgVisible, true, `${vpName}: collapsed rail tile must display vector <svg class="rail-svg">`);
+            assert.equal(railCheck.compactTileTinted, true, `${vpName}: collapsed rail tile must render non-transparent tinted fill`);
+            assert.equal(railCheck.compactCrumbShown, true, `${vpName}: collapsed rail must display Tab › Subgroup header breadcrumb`);
             assert.equal(railCheck.kbdTempState, "temp", `${vpName}: keyboard-expanded icon should have data-state=temp`);
             assert.notEqual(railCheck.kbdSidePos, "fixed", `${vpName}: keyboard rail must push inline, not float fixed overlay`);
             assert.ok(railCheck.kbdW >= 140, `${vpName}: keyboard-expanded #side should widen inline, got ${railCheck.kbdW}`);
@@ -2392,6 +2406,7 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
             assert.ok(railCheck.hoverW >= 140, `${vpName}: 200ms hover on #side should widen inline, got ${railCheck.hoverW}`);
           }
           assert.equal(railCheck.expandedState, "open", `${vpName}: expanded icon should have data-state=open`);
+          assert.equal(railCheck.expandedCrumbHidden, true, `${vpName}: Tab › Subgroup header breadcrumb hides when both rails are open`);
           assert.ok(railCheck.expandedW >= 140, `${vpName}: expanded #side width expected >= 140px, got ${railCheck.expandedW}`);
           assert.equal(railCheck.pinTopRight, true, `${vpName}: .rail-pin must sit in top-right corner of #side`);
 

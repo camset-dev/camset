@@ -7985,4 +7985,87 @@ mod menus_window_tests {
 
         done(&dir, &user);
     }
+
+    #[test]
+    fn compact_rail_renders_color_tinted_vector_icons_tab_badges_and_breadcrumb() {
+        use crate::pages::menu_view::RailIcon;
+        let (mut app, dir, user) = sample_app("mv_compact_vector_rail", None);
+
+        // 1. Verify clean-room vector icon mapping + mode-aware Shooting camera icon (Still vs Movie/S&Q) + 6 distinct tab colors.
+        app.set_menu("Still");
+        assert_eq!(app.tab_rail_icon_and_color(&BarKey::All, "All settings", None).0, RailIcon::Sliders);
+        assert_eq!(app.tab_rail_icon_and_color(&BarKey::Main, "Main", None).0, RailIcon::Home);
+        assert_eq!(app.tab_rail_icon_and_color(&BarKey::MyMenu, "My Menu", None).0, RailIcon::Star);
+        assert_eq!(app.tab_rail_icon_and_color(&BarKey::Tab("Shooting".into()), "Shooting", None).0, RailIcon::CameraStill);
+        assert_eq!(app.tab_rail_icon_and_color(&BarKey::Tab("Exposure/Color".into()), "Exposure/Color", None).0, RailIcon::Exposure);
+        assert_eq!(app.tab_rail_icon_and_color(&BarKey::Tab("Focus".into()), "Focus", None).0, RailIcon::Focus);
+        assert_eq!(app.tab_rail_icon_and_color(&BarKey::Tab("Playback".into()), "Playback", None).0, RailIcon::Playback);
+        assert_eq!(app.tab_rail_icon_and_color(&BarKey::Tab("Network".into()), "Network", None).0, RailIcon::Network);
+        assert_eq!(app.tab_rail_icon_and_color(&BarKey::Tab("Setup".into()), "Setup", None).0, RailIcon::Setup);
+
+        let distinct_cols: std::collections::HashSet<[u8; 3]> = [
+            "Shooting", "Exposure/Color", "Focus", "Playback", "Network", "Setup",
+        ]
+        .into_iter()
+        .map(|t| {
+            let c = app.tab_rail_icon_and_color(&BarKey::Tab(t.into()), t, None).1;
+            [c.r(), c.g(), c.b()]
+        })
+        .collect();
+        assert_eq!(distinct_cols.len(), 6, "all 6 camera tabs must keep distinct color-tile tints");
+
+        app.set_menu("Movie");
+        assert_eq!(
+            app.tab_rail_icon_and_color(&BarKey::Tab("Shooting".into()), "Shooting", None).0,
+            RailIcon::CameraMovie,
+            "Movie menu swaps Shooting rail tile to movie camera icon"
+        );
+        app.set_menu("Still");
+
+        // 2. Render at 1024px (both Tabs and Groups collapsed) on Focus > Focus Area:
+        //    - No legacy 2-letter text abbreviations ("SH", "PB", "NW") drawn
+        //    - Accessible icon buttons & numbered subgroup buttons exposed
+        //    - Prominent `Focus` › `Focus Area` header breadcrumb rendered in Column 3.
+        app.select(Some(View::Tab("Focus".into())), Some("Focus Area".into()), None);
+        app.focus = crate::window::keys::Focus::Items;
+        let mut w = Window::new();
+        let run_1024 = |w: &mut Window, app: &mut App| -> (Vec<String>, Said) {
+            let frame = &mut w.frame;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1024.0, 800.0))),
+                ..Default::default()
+            };
+            let out = w.ctx.run(input, |ctx| app.update(ctx, frame));
+            let drawn = crate::test_support::texts(&out.shapes);
+            let said = out
+                .platform_output
+                .accesskit_update
+                .map(|t| {
+                    t.nodes
+                        .iter()
+                        .filter_map(|(id, n)| n.label().or(n.value()).map(|l| (*id, n.role(), l.to_string(), n.toggled())))
+                        .collect()
+                })
+                .unwrap_or_default();
+            (drawn, said)
+        };
+        let _ = run_1024(&mut w, &mut app);
+        let (drawn, said) = run_1024(&mut w, &mut app);
+        assert!(app.tabs_rail_collapsed(&w.ctx) && app.groups_rail_collapsed(&w.ctx));
+        for legacy in ["SH", "PB", "NW"] {
+            assert!(!drawn.iter().any(|t| t == legacy), "legacy text glyph {legacy:?} should be replaced by vector icon");
+        }
+        assert!(
+            said.iter().any(|(_, r, l, _)| *r == Role::Button && l.starts_with("Focus  (")),
+            "Focus vector tile button must carry full accessible label: {said:?}"
+        );
+        assert!(
+            said.iter().any(|(_, r, l, _)| *r == Role::Button && l == "2. Focus Area"),
+            "Compact Groups rail must expose numbered Focus Area badge button: {said:?}"
+        );
+        let focus_count = drawn.iter().filter(|t| t.as_str() == "Focus").count();
+        assert!(focus_count >= 2, "expected Focus in both nav bar and prominent collapsed header breadcrumb: {drawn:?}");
+
+        done(&dir, &user);
+    }
 }

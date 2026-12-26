@@ -321,7 +321,7 @@ select option { background: var(--panel); color: var(--text); }
   #app.has-groups.has-detail:not(.nofile).groups-compact:not(.groups-kbd-open):not(.groups-hover-open).rail-compact.rail-kbd-open,
   #app.has-groups.has-detail:not(.nofile).groups-compact:not(.groups-kbd-open):not(.groups-hover-open).rail-compact.rail-hover-open { grid-template-columns: var(--side-w, 13.6rem) 42px minmax(0, 1fr) var(--detail-w, 27rem); }
   #app.has-groups.has-detail:not(.nofile).rail-compact:not(.rail-kbd-open):not(.rail-hover-open).groups-compact:not(.groups-kbd-open):not(.groups-hover-open) { grid-template-columns: 52px 42px minmax(0, 1fr) var(--detail-w, 27rem); }
-  /* Compact Tabs inner presentation */
+  /* Compact Tabs inner presentation: Sony-style color-tinted square tiles + clean-room SVG vector icons */
   #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side-split { display: none; }
   #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side { padding: 8px 4px; overflow-x: hidden; }
   #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .menus { justify-content: center; border-bottom: 1px solid var(--sep); margin: 0 0 4px; padding-bottom: 4px; }
@@ -330,15 +330,32 @@ select option { background: var(--panel); color: var(--text); }
   #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .menus > button:not(.rail-pin),
   #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .menu-title,
   #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .foot,
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi .mark,
   #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button .mlab,
   #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button .badge { display: none; }
   #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .menu-head { justify-content: center; margin-bottom: 4px; }
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi { justify-content: center; gap: 2px; margin: 3px 0; position: relative; }
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi .mark { width: 4px; height: 22px; }
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button { padding: 3px 4px; min-width: 34px; justify-content: center; }
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button::before { content: attr(data-glyph); font-size: 0.857rem; font-weight: 600; min-width: 24px; text-align: center; }
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi.has-edit::after { content: ""; position: absolute; right: 3px; top: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--edit); pointer-events: none; }
-  /* Compact Groups inner presentation (42px numbered badge rail) */
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi { justify-content: center; gap: 0; margin: 3px 0; position: relative; }
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button {
+    width: 42px; height: 34px; min-width: 42px; min-height: 34px; padding: 0; border-radius: 4px; justify-content: center; align-items: center;
+    background: color-mix(in srgb, var(--tile-c, #626c7c) var(--if-light, 16%) var(--if-dark, 27%), var(--card));
+    color: var(--if-light, color-mix(in srgb, var(--tile-ac, #626c7c) 45%, var(--strong))) var(--if-dark, #e8ecf2);
+    border: 1px solid color-mix(in srgb, var(--tile-c, #626c7c) var(--if-light, 30%) var(--if-dark, 38%), var(--panel));
+  }
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--tile-c, #626c7c) var(--if-light, 26%) var(--if-dark, 42%), var(--card));
+    color: var(--if-light, var(--strong)) var(--if-dark, #ffffff);
+    border-color: color-mix(in srgb, var(--tile-c, #626c7c) 58%, var(--panel));
+    border-radius: 4px;
+  }
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button.on,
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side:not(.pane-focused) .mi button.on,
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button.on:hover:not(:disabled),
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side:not(.pane-focused) .mi button.on:hover:not(:disabled) {
+    background: var(--tile-ac, var(--sel-bg)); color: #ffffff; border-color: rgba(255, 255, 255, 0.36);
+  }
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button .ricon { display: inline-flex; }
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi.has-edit::after { content: ""; position: absolute; right: 3px; top: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--edit); box-shadow: 0 0 0 1.5px var(--panel); pointer-events: none; }
+  /* Compact Groups inner presentation (42px tab-tinted numbered badge rail) */
   #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups-split { display: none; }
   #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups { padding: 8px 3px; overflow-x: hidden; }
   #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .grp-head { justify-content: center; }
@@ -346,9 +363,31 @@ select option { background: var(--panel); color: var(--text); }
   #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi .glab,
   #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi .gcnt,
   #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi .badge { display: none; }
-  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi button { padding: 3px 2px; min-width: 28px; justify-content: center; }
-  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi .gnum { text-align: center; font-weight: 600; color: var(--text); }
-  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi.has-edit::after { content: ""; position: absolute; right: 2px; top: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--edit); pointer-events: none; }
+  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi { justify-content: center; margin: 3px 0; }
+  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi button {
+    width: 32px; height: 24px; min-width: 32px; min-height: 24px; padding: 0; border-radius: 4px; justify-content: center; align-items: center;
+    background: color-mix(in srgb, var(--tab-c, #626c7c) var(--if-light, 16%) var(--if-dark, 25%), var(--card));
+    color: var(--if-light, color-mix(in srgb, var(--tab-ac, #626c7c) 45%, var(--strong))) var(--if-dark, #e8ecf2);
+    border: 1px solid color-mix(in srgb, var(--tab-c, #626c7c) var(--if-light, 28%) var(--if-dark, 36%), var(--panel));
+  }
+  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi button:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--tab-c, #626c7c) var(--if-light, 26%) var(--if-dark, 40%), var(--card));
+    border-color: color-mix(in srgb, var(--tab-c, #626c7c) 56%, var(--panel));
+    border-radius: 4px;
+  }
+  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi button.on,
+  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups:not(.pane-focused) .gi button.on,
+  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi button.on:hover:not(:disabled),
+  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups:not(.pane-focused) .gi button.on:hover:not(:disabled) {
+    background: var(--tab-ac, var(--sel-bg)); color: #ffffff; border-color: rgba(255, 255, 255, 0.36);
+  }
+  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi .gnum { min-width: 0; text-align: center; font-weight: 600; font-size: 0.857rem; color: inherit; opacity: 1; }
+  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi.has-edit::after { content: ""; position: absolute; right: 2px; top: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--edit); box-shadow: 0 0 0 1.5px var(--panel); pointer-events: none; }
+  /* Top Tab › Subgroup breadcrumb in Column 3 whenever either left rail is collapsed */
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) .head-tab-crumb,
+  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) .head-tab-crumb { display: inline-flex; }
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) .head-tab-crumb + h1,
+  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) .head-tab-crumb + h1 { color: var(--strong) !important; }
   /* In 3/4-pane desktop mode, #central rows stay crisp Setting | Value while #detail shows rich options, help, AI guide, copy/share, and visual widgets. */
   #app.has-detail #central .grid { grid-template-columns: var(--grid-name-w, minmax(8rem, 1.35fr)) minmax(7rem, 1fr); column-gap: 12px; }
   #app.has-detail #central .grid-head { grid-template-columns: var(--gh-name-w, var(--grid-name-w, minmax(8rem, 1.35fr))) minmax(7rem, 1fr); column-gap: 12px; }
@@ -366,7 +405,13 @@ select option { background: var(--panel); color: var(--text); }
 .mi { display: flex; align-items: center; gap: 6px; margin: 5px 0; }
 .mi .mark { width: 6px; height: 20px; border-radius: 2px; flex: none; }
 .mi button { white-space: pre-wrap; }
+.mi button .ricon { display: none; align-items: center; justify-content: center; width: 18px; height: 18px; flex: none; pointer-events: none; }
+.mi button .ricon svg.rail-svg { width: 18px; height: 18px; display: block; overflow: visible; }
 .mi button .badge { margin-left: 6px; }
+.head-tab-crumb { display: none; align-items: center; gap: 6px; font-size: 1.357rem; }
+.head-tab-crumb .crumb-tab-btn { background: transparent; border: 0; padding: 0 2px; min-height: 0; font: inherit; cursor: pointer; }
+.head-tab-crumb .crumb-tab-btn:hover { text-decoration: underline; background: transparent; border-color: transparent; }
+.head-tab-crumb .crumb-sep { color: var(--weak); user-select: none; }
 #side .foot { margin-top: 2px; }
 #central { grid-column: 2; grid-row: 2; border-top: 2px solid transparent; overflow: auto; padding: 8px; min-width: 0; }
 #central.pane-focused { border-top-color: var(--focus); }
