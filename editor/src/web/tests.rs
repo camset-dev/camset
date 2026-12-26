@@ -5850,4 +5850,23 @@ fn web_main_emits_col_span_pages_and_sq_timelapse_switcher() {
     assert_eq!(tl["set"], json!(3));
     assert_eq!(tl["tiles"][0]["caption"], json!("Frame Rate Settings"));
     assert_eq!(tl["tiles"][0]["col_span"], json!(2));
+
+    // Shoot Mode badges and MR1–MR3 details across Stills, Movie, S&Q, Time-lapse, and Memory slots
+    let stills_sm = stiles.iter().find(|t| t["caption"] == "Shoot Mode").unwrap();
+    assert_eq!(stills_sm["text"], json!("M"));
+    assert!(stills_sm["why"].as_str().unwrap().contains("Camera Memory Recall (Stills MR1–MR3):"));
+    let stills_sm_row = stills["rows"].as_array().unwrap().iter().find(|r| r["caption"] == "Shoot Mode").unwrap();
+    assert_eq!(stills_sm_row["mr_recall"]["bank"], json!("Stills"));
+    assert_eq!(stills_sm_row["mr_recall"]["slots"].as_array().unwrap().len(), 3);
+
+    let stills_mem1 = ask(&mut app, "main", json!({ "target": 1, "menu": "Still", "set": 0 }));
+    let stills_mem1_sm = stills_mem1["tiles"].as_array().unwrap().iter().find(|t| t["caption"] == "Shoot Mode").unwrap();
+    assert_eq!(stills_mem1_sm["text"], json!("MR1 P"));
+
+    let movie_sm = mtiles.iter().find(|t| t["caption"] == "Shoot Mode").unwrap();
+    assert_eq!(movie_sm["text"], json!("AUTO"));
+    let sq_sm = sq["tiles"].as_array().unwrap().iter().find(|t| t["caption"] == "S&Q Shoot Mode").unwrap();
+    assert_eq!(sq_sm["text"], json!("S&Q AUTO"));
+    let tl_sm = tl["tiles"].as_array().unwrap().iter().find(|t| t["caption"] == "Shoot Mode").unwrap();
+    assert_eq!(tl_sm["text"], json!("AUTO"));
 }

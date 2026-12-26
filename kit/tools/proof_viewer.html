@@ -3174,6 +3174,24 @@ function describeV(r, v) {
 }
 // what a tile shows for one section of a file, as the editor's tile_text: a fraction n/d (n" when d is 1) from a memory
 // set, the definition's words where the section holds none ("on the camera"), else its settings' values joined by " · "
+function shootModeTileBadge(caption, raw) {
+  const clean = String(raw || "").includes(": ") ? String(raw).split(": ").slice(1).join(": ").trim() : String(raw || "").trim();
+  if (!clean || clean === "—" || clean === "-") return "—";
+  const low = clean.toLowerCase();
+  let b = clean;
+  if (low === "p" || low === "program auto" || low === "mode program") b = "P";
+  else if (low === "a" || low === "aperture priority" || low === "aperture prio." || low === "mode iris") b = "A";
+  else if (low === "s" || low === "shutter priority" || low === "mode shutter") b = "S";
+  else if (low === "m" || low === "manual exposure" || low === "manual exp." || low === "mode manual") b = "M";
+  else if (low === "flexible exp. mode" || low === "flexible exp." || low === "flex") b = "Flex";
+  else if (["intelligent auto", "superior auto", "auto", "auto mode", "ia", "ia+"].includes(low)) b = "AUTO";
+  else if (low === "cam.set1" || low === "mr1") b = "MR1";
+  else if (low === "cam.set2" || low === "mr2") b = "MR2";
+  else if (low === "cam.set3" || low === "mr3") b = "MR3";
+  else if (low.startsWith("cam.set m")) b = "MR " + clean.split(/\s+/).pop().toUpperCase();
+  else if (low === "scene selection" || low.startsWith("scn")) b = "SCN";
+  return caption === "S&Q Shoot Mode" && b !== "—" ? `S&Q ${b}` : b;
+}
 function tileText(t, f, sec) {
   if (!f || sec === null || sec === undefined) return "";
   const live = t.live_text || "on the camera";
@@ -3183,7 +3201,13 @@ function tileText(t, f, sec) {
     return typeof n !== "number" || typeof d !== "number" ? "—" : d > 1 ? `${n}/${d}` : d === 1 ? `${n}"` : "—";
   }
   const ks = tileKeys(t, sec).filter((k) => R[k]);
-  return ks.length ? ks.map((k) => describeV(R[k], valueIn(f, sec, k))).join(" · ") : live;
+  if (!ks.length) return live;
+  const joined = ks.map((k) => describeV(R[k], valueIn(f, sec, k))).join(" · ");
+  if ((t.caption === "Shoot Mode" || t.caption === "S&Q Shoot Mode") && typeof shootModeTileBadge === "function") {
+    const b = shootModeTileBadge(t.caption, joined);
+    return sec > 0 && b !== "—" && !b.includes("MR") ? (t.caption === "S&Q Shoot Mode" ? `S&Q MR${((sec - 1) % 3) + 1} ${b.replace(/^S&Q /, "")}` : `MR${((sec - 1) % 3) + 1} ${b}`) : b;
+  }
+  return joined;
 }
 // a tile's "—", explained (the editor draws it so)
 const DASH = "— stands where the section shown holds no value for a setting (a memory set keeps no live-only setting) or a stored time has no denominator";

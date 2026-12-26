@@ -2157,6 +2157,10 @@ def _reconcile_mixed_places(settings: list[dict], menu: list[dict], doc_tier: st
             s["name"] = "Exposure Mode (Movie)"
         for s in em_sq:
             s["name"] = "Exposure Mode (S&Q)"
+    for s in settings:
+        nm = s.get("name") or ""
+        if re.match(r"^(Exposure Mode|Shoot Mode)\s+\(0x[0-9a-fA-F]{4}\)$", nm) and s.get("group") == "Shooting Mode":
+            s["name"] = "Exposure Mode (S&Q)"
 
     # Disambiguate unverified duplicate 'after still img crt' sharing a row with a proved record.
     has_proved_crt = any(

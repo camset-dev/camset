@@ -854,6 +854,11 @@
    "guide": "Manual Exposure and Flexible Exp. Mode lock cinematic shutter angles cleanly; Aperture Priority shifts background blur effortlessly; Shutter Priority locks outdoor motion blur. Intelligent Auto fits casual run-and-gun filming across unpredictable light swings.",
    "affects": "Exposure"
   },
+  "global:0x02af": {
+   "help": "Selects the exposure mode (P, A, S, M, Flexible Exp. Mode, or Auto) used for Slow & Quick (S&Q) and Time-lapse shooting.",
+   "guide": "Manual Exposure and Flexible Exp. Mode keep slow-motion shutter speeds matched to your high capture frame rate (for example 1/250 s at 120 fps) so motion blur stays crisp and flicker-free.",
+   "affects": "Movie & S&Q"
+  },
   "global:0x02b0": {
    "help": "Selects P, A, S, M, or Auto shooting mode.",
    "guide": "Manual Exposure and Flexible Exp. Mode lock cinematic shutter angles cleanly; Aperture Priority shifts background blur effortlessly; Shutter Priority locks outdoor motion blur. Intelligent Auto fits casual run-and-gun filming across unpredictable light swings.",

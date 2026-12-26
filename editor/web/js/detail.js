@@ -703,6 +703,67 @@ function drawRow(r) {
   if (tpadNode) under.push(tpadNode);
   const brkNode = makeBracket2dMatrix(r, set);
   if (brkNode) under.push(brkNode);
+  if (r.mr_recall && Array.isArray(r.mr_recall.slots) && r.mr_recall.slots.length) {
+    const mr = r.mr_recall;
+    const curTarget = Number.isInteger(mr.target) ? mr.target : view.target;
+    const pickTarget = (sec) => {
+      if (sec === view.target) return;
+      view.target = sec;
+      if (typeof drawTargets === "function") drawTargets();
+      if (typeof refresh === "function") refresh();
+      else if (typeof maybeDraw === "function") maybeDraw();
+    };
+    const pills = [
+      el("button", {
+        type: "button",
+        class: "small sel" + (curTarget === 0 ? " on" : ""),
+        "aria-pressed": String(curTarget === 0),
+        title: "View and edit Live camera settings on Main",
+        onclick: () => pickTarget(0),
+      }, "Live"),
+      ...mr.slots.map((sl) => {
+        const isEmpty = sl.registered === false;
+        const text = isEmpty ? `${sl.mr} ${sl.badge} (empty)` : (!sl.badge || sl.badge === "—" ? sl.mr : `${sl.mr} ${sl.badge}`);
+        const tipLines = [
+          `${sl.name} (${sl.mr})` + (sl.registered === true ? " — registered on body" : isEmpty ? " — slot empty on body" : ""),
+          sl.summary || null,
+          "Click to view or edit this memory slot on Main.",
+        ].filter(Boolean);
+        const active = curTarget === sl.section;
+        return el("button", {
+          type: "button",
+          class: "small sel" + (active ? " on" : ""),
+          "aria-pressed": String(active),
+          title: tipLines.join("\n"),
+          onclick: () => pickTarget(sl.section),
+        }, text);
+      }),
+    ];
+    if (mr.has_memories) {
+      pills.push(el("button", {
+        type: "button",
+        class: "small",
+        title: "Compare and copy Live and MR1–MR3 memory slots side by side",
+        onclick: () => {
+          if (typeof memView !== "undefined" && memView) {
+            memView.bank = mr.dedicated ? `mode:${mr.bank}` : "dial";
+          }
+          if (typeof memOpen === "function") memOpen();
+          else { view.page = "memories"; if (typeof maybeDraw === "function") maybeDraw(); }
+        },
+      }, "Memories ›"));
+    }
+    const curSlot = mr.slots.find((sl) => sl.section === curTarget);
+    const stateWord = curSlot ? (curSlot.registered === true ? "registered" : curSlot.registered === false ? "empty on body" : "saved slot") : "";
+    const subText = curSlot
+      ? (curSlot.summary
+          ? `${curSlot.name} (${stateWord}): ${curSlot.summary} · card M1–M4 are separate CAMSET01–04.DAT files`
+          : `${curSlot.name} (${stateWord}) · card M1–M4 are stored as separate CAMSET01–04.DAT files`)
+      : `${mr.dedicated ? `${mr.bank} MR1–MR3` : "Dial MR1–MR3"} presets in this file · card M1–M4 live as separate CAMSET01–04.DAT files`;
+    under.push(el("div", { class: "mr-recall-strip", "data-mr-recall": "" },
+      el("div", { class: "mr-recall-pills" }, ...pills),
+      el("div", { class: "small weak mr-recall-sub" }, subText)));
+  }
   if (r.warn) under.push(el("div", { class: "warn" }, plain("⚠ " + r.warn)));
   // view only outside Expert mode (a copy the camera keeps of another setting, or a setting no menu writes): why, in
   // the window's words, the definition's own reason on hover

@@ -7705,4 +7705,98 @@ mod menus_window_tests {
 
         done(&dir, &user);
     }
+
+    #[test]
+    fn main_shoot_mode_renders_camera_badges_and_mr_recall_across_all_16_cameras() {
+        let (mut app, dir, user) = sample_app("mv_main_shoot_mode_mr", None);
+        app.view = View::Main;
+        app.set_menu("Still");
+
+        // 1. ILCE-1M2 Live Stills (`global:0x10b6 = 4`, `scalar = false, count = 1`) renders `"M"` (never raw `"4"`),
+        //    and switching to Still Memory 1 (`target = 1`) renders `"MR1 P"`, plus interactive MR1–MR3 pills on Main.
+        let stills_tiles = app.main_active_tiles();
+        let sm_tile = stills_tiles.iter().find(|t| t.caption == "Shoot Mode").expect("Stills Shoot Mode tile");
+        assert_eq!(app.tile_text(app.doc.as_ref().unwrap(), 0, sm_tile), "M");
+        assert_eq!(app.tile_text(app.doc.as_ref().unwrap(), 1, sm_tile), "MR1 P");
+
+        let mut w = Window::new();
+        let (drawn_live, said_live) = w.settle(&mut app);
+        assert!(drawn_live.iter().any(|t| t == "M"), "Main Stills Live must draw M badge: {drawn_live:?}");
+        assert!(
+            drawn_live.iter().any(|t| t.contains("MR1–MR3")),
+            "All Main settings must render MR1–MR3 recall row: {drawn_live:?}"
+        );
+        // Click the MR1 pill on Main -> switches `app.target` to Still Memory 1 (`1`), updating tile to `MR1 P`.
+        let mr1_label = said_live
+            .iter()
+            .find_map(|(_, r, l, _)| (*r == Role::Button && l.starts_with("MR1 ")).then(|| l.clone()))
+            .expect("MR1 pill button on Main");
+        let (drawn_mr1, _) = w.click(&mut app, &said_live, Role::Button, &mr1_label);
+        assert_eq!(app.target, 1, "clicking MR1 pill on Main switches Editing target to section 1");
+        assert!(drawn_mr1.iter().any(|t| t == "MR1 P"), "Main Stills Memory 1 must draw MR1 P: {drawn_mr1:?}");
+        app.target = 0;
+
+        // 2. Dial-MR body (e.g. ILCE-1_fw4.00): when Live dial position is `5` (`MR1`) and Memory 1 holds `2` (`A`),
+        //    Live Main `Shoot Mode` renders `"MR1 A"`.
+        app.open_sample_by_camera_now("ILCE-1", "4.00");
+        app.set_menu("Still");
+        let dial_s = app.schema.settings.iter().find(|s| s.key == "global:0x10b7").unwrap().clone();
+        let mem_s = app.schema.settings.iter().find(|s| s.key == "set:0x0b8f").unwrap().clone();
+        app.doc.as_mut().unwrap().edited.sections[0].get_mut(dial_s.id).unwrap().put(dial_s.index, 5).unwrap();
+        app.doc.as_mut().unwrap().edited.sections[1].get_mut(mem_s.id).unwrap().put(mem_s.index, 2).unwrap();
+        let a1_tiles = app.main_active_tiles();
+        let a1_sm = a1_tiles.iter().find(|t| t.caption == "Shoot Mode").unwrap();
+        assert_eq!(app.tile_text(app.doc.as_ref().unwrap(), 0, a1_sm), "MR1 A");
+
+        // 3. Corpus sweep across all 16 camera definitions, all Main tile sets (Stills, Movie, S&Q, Time-lapse),
+        //    and all sections (Live + every Memory slot): Shoot Mode never renders a raw integer or wrong-mode label.
+        let allowed_badges = [
+            "P", "A", "S", "M", "AUTO", "Flex", "SCN",
+            "MR1", "MR2", "MR3", "MR M1", "MR M2", "MR M3", "MR M4",
+        ];
+        let samples: Vec<(String, String)> = app.defs.samples().into_iter().map(|(i, _)| {
+            let d = &app.defs.list[i];
+            (d.model.clone(), d.firmware().to_string())
+        }).collect();
+        for (model, fw) in samples {
+            let tag = format!("{model} fw {fw}");
+            app.open_sample_by_camera_now(&model, &fw);
+            let n_secs = app.n_sections();
+            let sets = app.schema.camera.main_tiles.clone().map(|m| m.0).unwrap_or_default();
+            for ts in &sets {
+                for tile in &ts.tiles {
+                    if !crate::pages::main_page::is_shoot_mode_tile(tile) {
+                        continue;
+                    }
+                    for sec in 0..n_secs {
+                        let info = app.shoot_mode_tile_info(app.doc.as_ref().unwrap(), sec, Some(&ts.name), tile);
+                        let badge = info.tile_badge.as_str();
+                        assert!(
+                            !badge.chars().all(|c| c.is_ascii_digit()),
+                            "{tag} [{}] sec={sec}: Shoot Mode rendered raw number {badge:?}",
+                            ts.name
+                        );
+                        let core = badge.strip_prefix("S&Q ").unwrap_or(badge);
+                        let valid = allowed_badges.contains(&core)
+                            || (core.starts_with("MR") && core.split_whitespace().nth(1).is_some_and(|m| allowed_badges.contains(&m)));
+                        assert!(
+                            valid,
+                            "{tag} [{}] sec={sec}: unexpected Shoot Mode badge {badge:?} (full={:?})",
+                            ts.name,
+                            info.full_mode
+                        );
+                        if ts.name != "Stills" && sec == 0 {
+                            assert_ne!(
+                                core, "SCN",
+                                "{tag} [{}] Live: Movie/S&Q/Time-lapse Shoot Mode must read its own mode record, not Stills SCN",
+                                ts.name
+                            );
+                        }
+                    }
+                }
+            }
+        }
+
+        done(&dir, &user);
+    }
 }

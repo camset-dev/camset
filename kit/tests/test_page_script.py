@@ -7901,6 +7901,85 @@ console.log(JSON.stringify({
     assert got["nextHeadText"] == "Bird" and got["nextHeadDepth"] == "0"
 
 
+@needs_node
+def test_web_main_shoot_mode_renders_mr_recall_pills_and_switches_target(tmp_path):
+    """Web Main Shoot Mode row renders MR1–MR3 preset pills + Memories button, switches view.target on pill click, and
+    survives patchMain updates cleanly."""
+    got = run(tmp_path, r"""
+let refreshed = 0, memOpened = 0;
+refresh = async () => { refreshed += 1; };
+memOpen = () => { memOpened += 1; };
+view.target = 0;
+const makeMain = (target, badge) => ({
+  set: 0,
+  sets: [],
+  set_ids: [],
+  tiles: [{ caption: "Shoot Mode", text: badge, changed: false, col_span: 1, why: "Manual Exposure (M)\n\nCamera Memory Recall (Stills MR1–MR3):" }],
+  rows: [row("global:0x10b6", "Shoot Mode", {
+    caption: "Shoot Mode",
+    kind: "fixed",
+    editable: false,
+    label: "M",
+    mr_recall: {
+      bank: "Stills",
+      dedicated: true,
+      target,
+      has_memories: true,
+      full_mode: "Manual Exposure (M)",
+      slots: [
+        { section: 1, mr: "MR1", name: "Still Memory 1", badge: "M", registered: true, summary: "1/250 · F5.6 · ISO AUTO" },
+        { section: 2, mr: "MR2", name: "Still Memory 2", badge: "A", registered: false, summary: "" },
+        { section: 3, mr: "MR3", name: "Still Memory 3", badge: "P", registered: false, summary: "" },
+      ],
+    },
+  })],
+});
+const m0 = makeMain(0, "M");
+$("content").replaceChildren(...drawMain(m0));
+const strip = $("content").querySelector("[data-mr-recall]");
+const btns = [...strip.querySelectorAll("button")].map((b) => [b.textContent, b.getAttribute("aria-pressed")]);
+const sub0 = strip.querySelector(".mr-recall-sub").textContent;
+
+// Clicking MR1 M switches view.target to 1 and triggers refresh
+strip.querySelectorAll("button")[1].click();
+const targetAfterMr1 = view.target;
+
+// patchMain updates Shoot Mode tile + MR strip in place when target/state updates
+const m1 = makeMain(1, "MR1 M");
+const patched = patchMain(m0, m1);
+const tileValAfterPatch = $("content").querySelector(".tile .val").textContent;
+const sub1 = $("content").querySelector("[data-mr-recall] .mr-recall-sub").textContent;
+
+// Clicking Memories › opens Memories on mode:Stills
+$("content").querySelectorAll("[data-mr-recall] button")[4].click();
+
+console.log(JSON.stringify({
+  btns,
+  sub0,
+  targetAfterMr1,
+  refreshed,
+  patched,
+  tileValAfterPatch,
+  sub1,
+  memBank: memView.bank,
+  memOpened,
+}));
+""")
+    assert got["btns"] == [
+        ["Live", "true"],
+        ["MR1 M", "false"],
+        ["MR2 A (empty)", "false"],
+        ["MR3 P (empty)", "false"],
+        ["Memories ›", None],
+    ]
+    assert "Stills MR1–MR3" in got["sub0"] and "M1–M4" in got["sub0"]
+    assert got["targetAfterMr1"] == 1 and got["refreshed"] == 1
+    assert got["patched"] is True and got["tileValAfterPatch"] == "MR1 M"
+    assert "Still Memory 1 (registered): 1/250 · F5.6 · ISO AUTO" in got["sub1"]
+    assert got["memBank"] == "mode:Stills" and got["memOpened"] == 1
+
+
+
 
 
 

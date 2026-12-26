@@ -3424,7 +3424,7 @@
       "caption": "Shoot Mode",
       "kind": "live_or_memory",
       "keys": ["global:0x13e1"],
-      "memory_keys": ["set:0x11ad"],
+      "memory_keys": ["set:0x0b8d"],
       "page": "Main2"
      },
      {"caption": "SteadyShot", "page": "Main2", "kind": "keys", "keys": ["global:0x02f9"]},
@@ -3486,7 +3486,7 @@
       "caption": "S&Q Shoot Mode",
       "kind": "live_or_memory",
       "keys": ["global:0x13e2"],
-      "memory_keys": ["set:0x11ad"],
+      "memory_keys": ["set:0x0b8d"],
       "page": "Main2"
      },
      {"caption": "SteadyShot", "page": "Main2", "kind": "keys", "keys": ["global:0x02f9"]},
@@ -3548,7 +3548,7 @@
       "caption": "Shoot Mode",
       "kind": "live_or_memory",
       "keys": ["global:0x13e3"],
-      "memory_keys": ["set:0x11ad"],
+      "memory_keys": ["set:0x0b8d"],
       "page": "Main2"
      },
      {"caption": "SteadyShot", "page": "Main2", "kind": "keys", "keys": ["global:0x02f9"]},

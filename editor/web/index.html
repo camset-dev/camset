@@ -416,6 +416,8 @@ table.egrid.mm tbody tr.kbd-focus td, table.egrid.mm tbody tr.kbd-focus a { colo
 .tile.can::after { content: ""; position: absolute; right: 6px; top: 7px; border: 4px solid transparent; border-top: 5px solid var(--weak); border-bottom: 0; pointer-events: none; }
 :where(.tile) select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; margin: 0; }
 .tile:focus-within { outline: 1px solid var(--sel-fg); outline-offset: 1px; }
+.mr-recall-strip { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.mr-recall-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 .sub { margin: 8px 0 4px; }
 /* the rows: egui's striped Grid, the name at the left and the control in a fixed column */
 .grid { display: grid; grid-template-columns: var(--grid-name-w, fit-content(22rem)) var(--grid-ctl-w, 15.7rem) minmax(0, 1fr); column-gap: 18px; }

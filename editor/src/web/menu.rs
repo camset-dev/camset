@@ -34,18 +34,25 @@ impl App {
         let Some(doc) = &self.doc else { return json!({ "sets": names, "set_ids": set_ids, "set": active_idx, "tiles": [], "rows": [] }) };
         let editable = self.editable();
         let (mut tiles, mut rows) = (Vec::new(), Vec::new());
+        let active_set_name = pages.get(active_idx).map(|p| p.name.as_str());
         for tile in pages.get(active_idx).map_or(&[][..], |p| p.tiles.as_slice()) {
             let caption = tile.caption.as_str();
             let settings: Vec<&Setting> = tile.keys_for(target).into_iter().filter_map(|k| self.schema.settings.iter().find(|s| s.key == k)).collect();
             let changed = settings.iter().any(|s| Self::setting_changed_in(doc, target, s));
+            let shoot_info = crate::pages::main_page::is_shoot_mode_tile(tile)
+                .then(|| self.shoot_mode_tile_info(doc, target, active_set_name, tile));
             // every record holding the setting, this one first, as a change on the page sets them all
             let linked = |s: &Setting| self.web_linked(target, &s.key).map(|mut l| {
                 l.sort_by_key(|o| o.key != s.key);
                 l
             });
+            let tile_txt = match &shoot_info {
+                Some(info) => info.tile_badge.clone(),
+                None => self.web_tile_text(doc, target, tile, &settings),
+            };
             let mut t = json!({
                 "caption": caption,
-                "text": self.web_tile_text(doc, target, tile, &settings),
+                "text": tile_txt,
                 "changed": changed,
                 "col_span": tile.span(),
             });
@@ -53,9 +60,15 @@ impl App {
                 t["page"] = json!(page);
             }
             // a number with no name yet says why on hover, and a value the camera keeps in more than one record what
-            // changing it changes (`copy_note`), as the window's tile does
-            let why: Vec<String> = settings.iter().filter_map(|s| self.unnamed_why(s, doc.value(target, s.slot())))
-                .chain(settings.iter().filter_map(|s| self.copy_note(s, target).map(|(w, _)| w))).collect();
+            // changing it changes (`copy_note`), as the window's tile does; Shoot Mode adds full mode & MR1–MR3 details
+            let mut why: Vec<String> = Vec::new();
+            if let Some(info) = &shoot_info {
+                if !info.hover_details.is_empty() {
+                    why.push(info.hover_details.clone());
+                }
+            }
+            why.extend(settings.iter().filter_map(|s| self.unnamed_why(s, doc.value(target, s.slot()))));
+            why.extend(settings.iter().filter_map(|s| self.copy_note(s, target).map(|(w, _)| w)));
             if !why.is_empty() {
                 t["why"] = json!(why.join("\n\n"));
             }
@@ -106,6 +119,28 @@ impl App {
                 };
                 row["name"] = json!(label);
                 row["caption"] = json!(caption);
+                if let Some(info) = &shoot_info {
+                    if row["kind"] == json!("fixed") && row["label"] == json!(s.slot().0.to_string()) || row["label"].as_str().is_some_and(|l| l.chars().all(|c| c.is_ascii_digit())) {
+                        row["label"] = json!(Self::describe_shoot_mode_setting(s, doc.value(target, s.slot())));
+                    }
+                    if !info.mr_slots.is_empty() {
+                        row["mr_recall"] = json!({
+                            "bank": info.bank_label,
+                            "dedicated": info.has_dedicated_banks,
+                            "target": target,
+                            "has_memories": self.has_memories(),
+                            "full_mode": info.full_mode,
+                            "slots": info.mr_slots.iter().map(|sl| json!({
+                                "section": sl.section,
+                                "mr": sl.mr_code,
+                                "name": sl.slot_name,
+                                "badge": sl.exp_badge,
+                                "registered": sl.registered,
+                                "summary": sl.summary,
+                            })).collect::<Vec<_>>(),
+                        });
+                    }
+                }
                 rows.push(row);
             }
         }

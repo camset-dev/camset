@@ -993,7 +993,7 @@ enums:
         setting(s) (not yet proved on the camera).'
     0x02af:
       id: exposure_mode_02af
-      doc: 'Exposure Mode (0x02af) [Shooting > Shooting Mode]: 0 Intelligent Auto, 1 Program Auto, 2 Aperture Priority,
+      doc: 'Exposure Mode (S&Q) [Shooting > Shooting Mode]: 0 Intelligent Auto, 1 Program Auto, 2 Aperture Priority,
         3 Shutter Priority, 4 Manual Exposure, 5 Flexible Exp. Mode, 6 Memory recall, 7 -. live settings; 1 draft
         setting(s) (not yet proved on the camera).'
     0x02b0:

@@ -312,7 +312,7 @@
             "global:0x1c3b"
           ],
           "memory_keys": [
-            "set:0x125d"
+            "set:0x0b8a"
           ]
         },
         {
@@ -537,10 +537,10 @@
           "page": "Main2",
           "kind": "live_or_memory",
           "keys": [
-            "global:0x1c34"
+            "global:0x1c3c"
           ],
           "memory_keys": [
-            "set:0x125d"
+            "set:0x0b8a"
           ]
         },
         {
@@ -778,10 +778,10 @@
           "page": "Main2",
           "kind": "live_or_memory",
           "keys": [
-            "global:0x1c34"
+            "global:0x1c3d"
           ],
           "memory_keys": [
-            "set:0x125d"
+            "set:0x0b8a"
           ]
         },
         {
@@ -1022,7 +1022,7 @@
             "global:0x1c3e"
           ],
           "memory_keys": [
-            "set:0x125d"
+            "set:0x0b8a"
           ]
         },
         {

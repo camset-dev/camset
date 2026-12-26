@@ -3024,7 +3024,7 @@
      },
      {"caption": "Aspect Ratio", "kind": "keys", "keys": ["global:0x01fa"]},
      {"caption": "Rec. Media Settings", "kind": "keys", "keys": ["global:0x0294"]},
-     {"caption": "Shoot Mode", "kind": "live_or_memory", "keys": ["global:0x1c3b"], "memory_keys": ["set:0x125d"]},
+     {"caption": "Shoot Mode", "kind": "live_or_memory", "keys": ["global:0x1c3b"], "memory_keys": ["set:0x0b8a"]},
      {"caption": "Drive Mode", "kind": "keys", "keys": ["global:0x02b1"]},
      {"caption": "Flash Mode", "kind": "keys", "keys": ["global:0x0353"]},
      {"caption": "Flash Comp.", "kind": "keys", "keys": ["global:0x0355"]},
@@ -3082,8 +3082,8 @@
       "caption": "Shoot Mode",
       "page": "Main2",
       "kind": "live_or_memory",
-      "keys": ["global:0x1c34"],
-      "memory_keys": ["set:0x125d"]
+      "keys": ["global:0x1c3c"],
+      "memory_keys": ["set:0x0b8a"]
      },
      {"caption": "Audio Sampling", "page": "Main2", "kind": "keys", "keys": [], "live_text": "on the camera"},
      {"caption": "Audio Channels", "page": "Main2", "kind": "keys", "keys": [], "live_text": "on the camera"},
@@ -3149,8 +3149,8 @@
       "caption": "S&Q Shoot Mode",
       "page": "Main2",
       "kind": "live_or_memory",
-      "keys": ["global:0x1c34"],
-      "memory_keys": ["set:0x125d"]
+      "keys": ["global:0x1c3d"],
+      "memory_keys": ["set:0x0b8a"]
      },
      {"caption": "Audio Sampling", "page": "Main2", "kind": "keys", "keys": [], "live_text": "on the camera"},
      {"caption": "Audio Channels", "page": "Main2", "kind": "keys", "keys": [], "live_text": "on the camera"},
@@ -3217,7 +3217,7 @@
       "page": "Main2",
       "kind": "live_or_memory",
       "keys": ["global:0x1c3e"],
-      "memory_keys": ["set:0x125d"]
+      "memory_keys": ["set:0x0b8a"]
      },
      {"caption": "Audio Sampling", "page": "Main2", "kind": "keys", "keys": [], "live_text": "on the camera"},
      {"caption": "Audio Channels", "page": "Main2", "kind": "keys", "keys": [], "live_text": "on the camera"},

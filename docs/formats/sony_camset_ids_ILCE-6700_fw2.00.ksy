@@ -990,8 +990,8 @@ enums:
         Priority, 4 Manual Exposure, 5 Flexible Exp. Mode, 6 Memory recall, 7 -. live settings; 1 draft setting(s)
         (not yet proved on the camera).'
     0x02ab:
-      id: shoot_mode_02ab
-      doc: 'Shoot Mode (0x02ab) [Shooting > Shooting Mode]: 0 Intelligent Auto, 1 Program Auto, 2 Aperture Priority,
+      id: exposure_mode_02ab
+      doc: 'Exposure Mode (S&Q) [Shooting > Shooting Mode]: 0 Intelligent Auto, 1 Program Auto, 2 Aperture Priority,
         3 Shutter Priority, 4 Manual Exposure, 5 Flexible Exp. Mode, 6 Memory recall, 7 -. live settings; 1 draft
         setting(s) (not yet proved on the camera).'
     0x02ac:
@@ -5062,6 +5062,7 @@ enums:
   registration_autofocus_area_spot_position_y_0_degrees: 0x01ce
   registration_autofocus_area_spot_position_y_90_degrees: 0x01d0
   registration_autofocus_area_spot_position_y_270_degrees: 0x01d2
+  shoot_mode_02ab: 0x02ab
   select_playback_media: 0x0c3e
   iso_auto_range_limit_min: 0x0df4
   iso_auto_min: 0x0df6

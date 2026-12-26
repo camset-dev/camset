@@ -470,7 +470,12 @@ impl App {
             return "—".into();
         };
         if !s.scalar && s.index.is_none() && s.text.is_none() {
-            return Self::describe_record_elements(s, rec).unwrap_or_else(|| rec.display_value());
+            if let Some(elems) = Self::describe_record_elements(s, rec) {
+                return elems;
+            }
+            if rec.count > 1 || rec.get(None).is_none() {
+                return rec.display_value();
+            }
         }
         Self::describe(s, rec.get(s.index))
     }

@@ -347,7 +347,7 @@
           "page": "Main2",
           "kind": "live_or_memory",
           "keys": [
-            "global:0x0241"
+            "global:0x0247"
           ],
           "memory_keys": [
             "set:0x0b88"
@@ -552,7 +552,7 @@
           "page": "Main2",
           "kind": "live_or_memory",
           "keys": [
-            "global:0x0241"
+            "global:0x0249"
           ],
           "memory_keys": [
             "set:0x0b88"
