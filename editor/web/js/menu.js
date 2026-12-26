@@ -54,10 +54,12 @@ function drawTile(t) {
   const options = !e ? null : e.kind === "choice" ? e.options.map(([v, label, seen]) => [v, seen === false && v !== e.value ? `${label} (not checked)` : label]) : rangeOptions(e);
   const canRangeInput = !!(e && e.kind === "range" && !options && e.editable);
   const span = Math.max(1, Math.min(4, Number(t.col_span) || 1));
+  const tLen = String(t.text || "").length, capLen = 13 * span;
+  const valCls = "val" + (tLen > capLen + 5 ? " xcompact" : tLen > capLen ? " compact" : "");
   const tile = el("div", { class: "tile" + (span > 1 ? ` span-${span}` : "") + (t.changed ? " changed" : "") + (options || canRangeInput ? " can" : "") + (view.focus === t.caption ? " focus" : ""),
     "data-caption": t.caption, "data-span": String(span), "data-page": t.page || "", "data-key": options || canRangeInput ? e.key : null, title: t.why ? `${t.text}\n\n${t.why}` : t.text, onclick: () => focusTile(t.caption) },
   el("div", { class: "cap" }, t.caption, t.changed ? el("span", { class: "edited" }, "  · edited") : null),
-  el("div", { class: "val" }, t.text));
+  el("div", { class: valCls }, t.text));
   if (options) {
     // the whole tile opens the list, as a click on it opens the window's
     const sel = el("select", { "aria-label": t.caption, "data-ctl": "value", onfocus: () => focusTile(t.caption),

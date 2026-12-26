@@ -3025,7 +3025,7 @@
      {"caption": "Aspect Ratio", "kind": "keys", "keys": ["global:0x01fa"]},
      {"caption": "Rec. Media Settings", "kind": "keys", "keys": ["global:0x0294"]},
      {"caption": "Shoot Mode", "kind": "live_or_memory", "keys": ["global:0x1c3b"], "memory_keys": ["set:0x0b8a"]},
-     {"caption": "Drive Mode", "kind": "keys", "keys": ["global:0x02b1"]},
+     {"caption": "Drive Mode", "kind": "keys", "keys": ["global:0x15ce"]},
      {"caption": "Flash Mode", "kind": "keys", "keys": ["global:0x0353"]},
      {"caption": "Flash Comp.", "kind": "keys", "keys": ["global:0x0355"]},
      {"caption": "Wireless Flash", "kind": "keys", "keys": ["global:0x0359"]},

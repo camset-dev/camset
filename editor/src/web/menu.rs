@@ -41,14 +41,22 @@ impl App {
             let changed = settings.iter().any(|s| Self::setting_changed_in(doc, target, s));
             let shoot_info = crate::pages::main_page::is_shoot_mode_tile(tile)
                 .then(|| self.shoot_mode_tile_info(doc, target, active_set_name, tile));
+            let compact_other = if shoot_info.is_none() {
+                self.compact_non_shoot_tile_info(doc, target, tile)
+            } else {
+                None
+            };
             // every record holding the setting, this one first, as a change on the page sets them all
             let linked = |s: &Setting| self.web_linked(target, &s.key).map(|mut l| {
                 l.sort_by_key(|o| o.key != s.key);
                 l
             });
-            let tile_txt = match &shoot_info {
-                Some(info) => info.tile_badge.clone(),
-                None => self.web_tile_text(doc, target, tile, &settings),
+            let tile_txt = if let Some(info) = &shoot_info {
+                info.tile_badge.clone()
+            } else if let Some((short, _)) = &compact_other {
+                short.clone()
+            } else {
+                self.web_tile_text(doc, target, tile, &settings)
             };
             let mut t = json!({
                 "caption": caption,
@@ -60,11 +68,15 @@ impl App {
                 t["page"] = json!(page);
             }
             // a number with no name yet says why on hover, and a value the camera keeps in more than one record what
-            // changing it changes (`copy_note`), as the window's tile does; Shoot Mode adds full mode & MR1–MR3 details
+            // changing it changes (`copy_note`), as the window's tile does; Shoot Mode & compact badges add full details
             let mut why: Vec<String> = Vec::new();
             if let Some(info) = &shoot_info {
                 if !info.hover_details.is_empty() {
                     why.push(info.hover_details.clone());
+                }
+            } else if let Some((_, full_hover)) = &compact_other {
+                if !full_hover.is_empty() {
+                    why.push(full_hover.clone());
                 }
             }
             why.extend(settings.iter().filter_map(|s| self.unnamed_why(s, doc.value(target, s.slot()))));

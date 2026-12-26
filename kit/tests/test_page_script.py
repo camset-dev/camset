@@ -7979,6 +7979,51 @@ console.log(JSON.stringify({
     assert got["memBank"] == "mode:Stills" and got["memOpened"] == 1
 
 
+@needs_node
+def test_web_main_compact_badges_and_adaptive_tile_font_classes(tmp_path):
+    """Web Main drawTile renders concise badges (e.g. Cont. Hi+), keeps full option labels in the tile <select> and hover
+    title, and applies .val.compact / .val.xcompact when multi-part tile text exceeds 13 * col_span characters."""
+    got = run(tmp_path, r"""
+const tDrive = drawTile({
+  caption: "Drive Mode",
+  text: "Cont. Hi+",
+  changed: false,
+  col_span: 1,
+  why: "Continuous Shooting: Hi+ (30 images/s E-Shutter)",
+  edit: {
+    key: "global:0x1486",
+    kind: "choice",
+    editable: true,
+    value: 1,
+    options: [
+      [0, "Single Shooting", true],
+      [1, "Continuous Shooting Hi+", true],
+      [4, "Continuous Shooting Lo", true],
+    ],
+  },
+});
+const tMid = drawTile({ caption: "Image Quality", text: "14-char-string1", changed: false, col_span: 1 });
+const tLong = drawTile({ caption: "Image Quality", text: "20-character-string!!", changed: false, col_span: 1 });
+const tSpan2 = drawTile({ caption: "Image Quality Settings", text: "RAW & JPEG · Lossless L", changed: false, col_span: 2 });
+console.log(JSON.stringify({
+  driveVal: tDrive.querySelector(".val").textContent,
+  driveCls: tDrive.querySelector(".val").className,
+  driveTitle: tDrive.getAttribute("title"),
+  driveOpts: [...tDrive.querySelectorAll("select option")].map((o) => o.textContent),
+  midCls: tMid.querySelector(".val").className,
+  longCls: tLong.querySelector(".val").className,
+  span2Cls: tSpan2.querySelector(".val").className,
+}));
+""")
+    assert got["driveVal"] == "Cont. Hi+"
+    assert got["driveCls"] == "val"
+    assert "Cont. Hi+\n\nContinuous Shooting: Hi+" in got["driveTitle"]
+    assert got["driveOpts"] == ["Single Shooting", "Continuous Shooting Hi+", "Continuous Shooting Lo"]
+    assert got["midCls"] == "val compact"
+    assert got["longCls"] == "val xcompact"
+    assert got["span2Cls"] == "val"
+
+
 
 
 

@@ -7799,4 +7799,190 @@ mod menus_window_tests {
 
         done(&dir, &user);
     }
+
+    #[test]
+    fn main_drive_mode_and_compact_tiles_keep_discriminating_suffixes_across_all_16_cameras() {
+        let (mut app, dir, user) = sample_app("mv_main_drive_mode_compact", None);
+        app.view = View::Main;
+        app.set_menu("Still");
+
+        // 1. ILCE-1M2_fw4.00 Stills `Drive Mode` (`global:0x1486`): all 12 modes render concise camera badges
+        //    so Lo / Mid / Hi / Hi+, timers, and brackets are never chopped off at "Continuous Sho…".
+        let dm_tile = app
+            .main_active_tiles()
+            .into_iter()
+            .find(|t| t.caption == "Drive Mode")
+            .expect("ILCE-1M2 Stills Drive Mode tile");
+        let dm_s = app.schema.settings.iter().find(|s| s.key == "global:0x1486").unwrap().clone();
+        let expected_a1m2 = [
+            (0, "Single"),
+            (1, "Cont. Hi+"),
+            (2, "Cont. Hi"),
+            (3, "Cont. Mid"),
+            (4, "Cont. Lo"),
+            (9, "Focus BRK"),
+        ];
+        for (code, want) in expected_a1m2 {
+            app.doc.as_mut().unwrap().edited.sections[0]
+                .get_mut(dm_s.id)
+                .unwrap()
+                .put(dm_s.index, code)
+                .unwrap();
+            let got = app.tile_text(app.doc.as_ref().unwrap(), 0, &dm_tile);
+            assert_eq!(got, want, "ILCE-1M2 Drive Mode code {code}");
+        }
+        for (code, prefix) in [(5, "Timer "), (6, "Timer "), (7, "BRK C"), (8, "BRK S"), (10, "WB BRK"), (11, "DRO BRK")] {
+            app.doc.as_mut().unwrap().edited.sections[0]
+                .get_mut(dm_s.id)
+                .unwrap()
+                .put(dm_s.index, code)
+                .unwrap();
+            let got = app.tile_text(app.doc.as_ref().unwrap(), 0, &dm_tile);
+            assert!(got.starts_with(prefix), "ILCE-1M2 Drive Mode code {code}: expected {prefix:?}, got {got:?}");
+            assert!(got.chars().count() <= 16, "ILCE-1M2 Drive Mode code {code} badge too long: {got:?}");
+        }
+
+        // Verify Desktop Window actually draws `"Cont. Hi+"` on the tile while keeping full label in `All Main settings`.
+        app.doc.as_mut().unwrap().edited.sections[0]
+            .get_mut(dm_s.id)
+            .unwrap()
+            .put(dm_s.index, 1)
+            .unwrap();
+        let (_, hover_hi_plus) = app
+            .compact_non_shoot_tile_info(app.doc.as_ref().unwrap(), 0, &dm_tile)
+            .expect("Drive Mode compact info");
+        assert!(
+            hover_hi_plus.contains("Continuous Shooting: Hi+"),
+            "Drive Mode hover must explain full Continuous Shooting speed: {hover_hi_plus:?}"
+        );
+        let mut w = Window::new();
+        let (drawn, _) = w.settle(&mut app);
+        assert!(drawn.iter().any(|t| t == "Cont. Hi+"), "Main tile must draw Cont. Hi+: {drawn:?}");
+        assert!(
+            drawn.iter().any(|t| t.contains("Continuous Shooting Hi+")),
+            "All Main settings row must retain full option name: {drawn:?}"
+        );
+
+        // 2. ILCE-7M5_fw2.00 Stills `Drive Mode` uses `global:0x15ce` so Hi+, Hi, Mid, Lo are all distinct.
+        app.open_sample_by_camera_now("ILCE-7M5", "2.00");
+        app.set_menu("Still");
+        let m5_dm = app
+            .main_active_tiles()
+            .into_iter()
+            .find(|t| t.caption == "Drive Mode")
+            .expect("ILCE-7M5 Stills Drive Mode tile");
+        assert_eq!(m5_dm.keys, vec!["global:0x15ce".to_string()]);
+        let m5_s = app.schema.settings.iter().find(|s| s.key == "global:0x15ce").unwrap().clone();
+        for (code, want) in [(0, "Single"), (1, "Cont. Hi+"), (2, "Cont. Hi"), (3, "Cont. Mid"), (4, "Cont. Lo")] {
+            app.doc.as_mut().unwrap().edited.sections[0]
+                .get_mut(m5_s.id)
+                .unwrap()
+                .put(m5_s.index, code)
+                .unwrap();
+            assert_eq!(app.tile_text(app.doc.as_ref().unwrap(), 0, &m5_dm), want, "ILCE-7M5 code {code}");
+        }
+
+        // 3. ILME-FX3_fw7.02 resolves `Cont. Shooting` speed from companion `global:0x04b7` (`Drive Mode Cont. Shooting`)
+        //    and Movie `Exposure Mode` renders camera badge (`P`, `A`, `S`, `M`, `AUTO`).
+        app.open_sample_by_camera_now("ILME-FX3", "7.02");
+        app.set_menu("Still");
+        let fx3_dm = app
+            .main_active_tiles()
+            .into_iter()
+            .find(|t| t.caption == "Drive Mode")
+            .expect("FX3 Stills Drive Mode tile");
+        let fx3_primary = app.schema.settings.iter().find(|s| s.key == "global:0x02ae").unwrap().clone();
+        let fx3_speed = app.schema.settings.iter().find(|s| s.key == "global:0x04b7").unwrap().clone();
+        app.doc.as_mut().unwrap().edited.sections[0]
+            .get_mut(fx3_primary.id)
+            .unwrap()
+            .put(fx3_primary.index, 1)
+            .unwrap();
+        for (spd_code, want) in [(0, "Cont. Hi+"), (1, "Cont. Hi"), (2, "Cont. Mid"), (3, "Cont. Lo")] {
+            app.doc.as_mut().unwrap().edited.sections[0]
+                .get_mut(fx3_speed.id)
+                .unwrap()
+                .put(fx3_speed.index, spd_code)
+                .unwrap();
+            assert_eq!(app.tile_text(app.doc.as_ref().unwrap(), 0, &fx3_dm), want, "FX3 speed {spd_code}");
+        }
+        app.set_menu("Movie");
+        let fx3_em = app
+            .main_active_tiles()
+            .into_iter()
+            .find(|t| t.caption == "Exposure Mode")
+            .expect("FX3 Movie Exposure Mode tile");
+        let em_txt = app.tile_text(app.doc.as_ref().unwrap(), 0, &fx3_em);
+        assert!(["P", "A", "S", "M", "AUTO", "Flex"].contains(&em_txt.as_str()), "FX3 Movie Exposure Mode badge: {em_txt:?}");
+
+        // 4. Sibling compact badges unit checks (`Focus Area`, `RAW File Type`, `White Balance`).
+        assert_eq!(crate::pages::main_page::compact_focus_area_badge("Tracking: Spot XS"), "Trk Spot XS");
+        assert_eq!(crate::pages::main_page::compact_focus_area_badge("Tracking AF Expanded Flexible Spot"), "Trk Expand");
+        assert_eq!(crate::pages::main_page::compact_raw_file_type_badge("Lossless Comp (S)"), "Lossless S");
+        assert_eq!(crate::pages::main_page::compact_white_balance_badge("Fluor.: Warm White"), "Fluor. Warm");
+
+        // 5. Full 16-camera corpus sweep: every 1-column `Drive Mode`, `Focus Area`, `RAW File Type`, and `White Balance`
+        //    tile fits cleanly without truncating discriminating suffixes, and all 4 continuous speeds are distinct.
+        let samples: Vec<(String, String)> = app
+            .defs
+            .samples()
+            .into_iter()
+            .map(|(i, _)| {
+                let d = &app.defs.list[i];
+                (d.model.clone(), d.firmware().to_string())
+            })
+            .collect();
+        for (model, fw) in samples {
+            let tag = format!("{model} fw {fw}");
+            app.open_sample_by_camera_now(&model, &fw);
+            let sets = app.schema.camera.main_tiles.clone().map(|m| m.0).unwrap_or_default();
+            for ts in &sets {
+                for tile in &ts.tiles {
+                    if tile.span() != 1 {
+                        continue;
+                    }
+                    if !matches!(tile.caption.as_str(), "Drive Mode" | "Focus Area" | "RAW File Type" | "White Balance") {
+                        continue;
+                    }
+                    let keys = tile.keys_for(0);
+                    if keys.len() != 1 {
+                        continue;
+                    }
+                    let Some(idx) = app.index_of_key(keys[0]) else { continue };
+                    let s = app.schema.settings[idx].clone();
+                    if s.values.is_empty() {
+                        continue;
+                    }
+                    let has_rec = app.doc.as_ref().unwrap().edited.sections[0].get(s.id).is_some();
+                    if !has_rec {
+                        continue;
+                    }
+                    let mut cont_seen = std::collections::BTreeSet::new();
+                    for &(code, _) in &s.values {
+                        let _ = app.doc.as_mut().unwrap().edited.sections[0]
+                            .get_mut(s.id)
+                            .unwrap()
+                            .put(s.index, code);
+                        let badge = app.tile_text(app.doc.as_ref().unwrap(), 0, tile);
+                        assert!(
+                            badge.chars().count() <= 17,
+                            "{tag} [{}] {}: option {code} rendered overly long 1-col badge {badge:?}",
+                            ts.name,
+                            tile.caption
+                        );
+                        if tile.caption == "Drive Mode" && badge.starts_with("Cont. ") && badge != "Cont. BRK" && badge != "Cont. Timer" {
+                            cont_seen.insert(badge);
+                        }
+                    }
+                    if tile.caption == "Drive Mode" && s.values.iter().any(|(_, l)| l.contains("Hi+")) {
+                        let want: std::collections::BTreeSet<String> =
+                            ["Cont. Lo", "Cont. Mid", "Cont. Hi", "Cont. Hi+"].into_iter().map(String::from).collect();
+                        assert_eq!(cont_seen, want, "{tag} [{}] Drive Mode continuous speed badges must all be distinct", ts.name);
+                    }
+                }
+            }
+        }
+
+        done(&dir, &user);
+    }
 }

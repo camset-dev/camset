@@ -4118,6 +4118,41 @@ def test_proof_viewer_buttons_have_tactile_active_press_css():
     assert "prefers-reduced-motion: reduce" in html
 
 
+@needs_node
+def test_proof_viewer_compact_main_tile_badges():
+    """Proof viewer compactMainTileBadge formats Drive Mode (including companion Cont. Shooting speed), Focus Area,
+    RAW File Type, and White Balance badges identically to Desktop and Web."""
+    code = (
+        "".join(page_function(n) for n in ("tileKeys", "describeV", "shootModeTileBadge", "compactMainTileBadge", "tileText"))
+        + """
+const R = {
+  "global:0x02ae": { k: "global:0x02ae", n: "Drive Mode", g: "Drive Mode", is: true, vals: [[0, "Single Shooting"], [1, "Cont. Shooting"]] },
+  "global:0x04b7": { k: "global:0x04b7", n: "Drive Mode Cont. Shooting", g: "Drive Mode", is: true, vals: [[0, "Continuous Shooting: Hi+"], [2, "Continuous Shooting: Mid"]] },
+};
+const vals = { "global:0x02ae": 1, "global:0x04b7": 2 };
+const valueIn = (_f, _sec, k) => vals[k];
+console.log(JSON.stringify({
+  hiPlus: compactMainTileBadge("Drive Mode", "Continuous Shooting Hi+"),
+  lo: compactMainTileBadge("Drive Mode", "Continuous Shooting: Lo"),
+  fx3Mid: tileText({ caption: "Drive Mode", kind: "keys", keys: ["global:0x02ae"] }, {}, 0),
+  expMode: tileText({ caption: "Exposure Mode", kind: "keys", keys: ["global:0x02ae"] }, { dummy: 1 }, 0),
+  spotXs: compactMainTileBadge("Focus Area", "Tracking: Spot XS"),
+  rawS: compactMainTileBadge("RAW File Type", "Lossless Comp (S)"),
+  wbWarm: compactMainTileBadge("White Balance", "Fluor.: Warm White"),
+}));
+"""
+    )
+    r = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    got = json.loads(r.stdout)
+    assert got["hiPlus"] == "Cont. Hi+"
+    assert got["lo"] == "Cont. Lo"
+    assert got["fx3Mid"] == "Cont. Mid"
+    assert got["spotXs"] == "Trk Spot XS"
+    assert got["rawS"] == "Lossless S"
+    assert got["wbWarm"] == "Fluor. Warm"
+
+
 
 
 

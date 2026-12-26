@@ -5869,4 +5869,15 @@ fn web_main_emits_col_span_pages_and_sq_timelapse_switcher() {
     assert_eq!(sq_sm["text"], json!("S&Q AUTO"));
     let tl_sm = tl["tiles"].as_array().unwrap().iter().find(|t| t["caption"] == "Shoot Mode").unwrap();
     assert_eq!(tl_sm["text"], json!("AUTO"));
+
+    // Drive Mode & compact 1-column badges on Web Main preserve discriminating speed/size suffixes and full hover + options
+    ask(&mut app, "set", json!({ "target": 0, "key": "global:0x1486", "value": 1 }));
+    let stills_hi = ask(&mut app, "main", json!({ "target": 0, "menu": "Still", "set": 0 }));
+    let dm_tile = stills_hi["tiles"].as_array().unwrap().iter().find(|t| t["caption"] == "Drive Mode").unwrap();
+    assert_eq!(dm_tile["text"], json!("Cont. Hi+"));
+    assert!(dm_tile["why"].as_str().unwrap().contains("Continuous Shooting: Hi+"));
+    let dm_opts = dm_tile["edit"]["options"].as_array().unwrap();
+    assert!(dm_opts.iter().any(|o| o[0] == 1 && o[1].as_str().unwrap().contains("Continuous Shooting")));
+    let dm_row = stills_hi["rows"].as_array().unwrap().iter().find(|r| r["caption"] == "Drive Mode").unwrap();
+    assert!(dm_row["label"].as_str().unwrap().contains("Continuous Shooting"));
 }

@@ -3192,6 +3192,101 @@ function shootModeTileBadge(caption, raw) {
   else if (low === "scene selection" || low.startsWith("scn")) b = "SCN";
   return caption === "S&Q Shoot Mode" && b !== "—" ? `S&Q ${b}` : b;
 }
+function compactMainTileBadge(caption, raw, f = null, sec = 0) {
+  const s = String(raw || "").trim(), low = s.toLowerCase();
+  if (!s || s === "—") return s;
+  const findDriveSub = (names) => {
+    if (!f || typeof R !== "object" || !R) return "";
+    for (const want of names) {
+      const wl = want.toLowerCase();
+      const rec = Object.values(R).find((r) => r && r.g === "Drive Mode" && (sec === 0 || r.is) && String(r.n || "").toLowerCase() === wl);
+      if (rec) {
+        const useSec = rec.is ? sec : 0;
+        const v = describeV(rec, valueIn(f, useSec, rec.k));
+        if (v && v !== "—") return v;
+      }
+    }
+    return "";
+  };
+  if (caption === "Drive Mode") {
+    if (low === "single shooting" || low === "1 image shooting") return "Single";
+    if (low.includes("spd priority") || low.includes("speed prior")) return "Spd Cont.";
+    if (low.startsWith("continuous shooting") || low.startsWith("cont. shooting")) {
+      const src = (low.endsWith("hi+") || low.endsWith(" hi") || low.endsWith(" mid") || low.endsWith(" lo") || low.endsWith(" low"))
+        ? low
+        : findDriveSub(["Drive memory - continuous shooting speed", "Drive Mode / Continuous Shooting", "Drive Mode Cont. Shooting", "Drive Mode Cont. Shooting Limited"]).toLowerCase();
+      if (src.endsWith("hi+") || src.includes(": hi+")) return "Cont. Hi+";
+      if (src.endsWith(" hi") || src.includes(": hi")) return "Cont. Hi";
+      if (src.endsWith(" mid") || src.includes(": mid")) return "Cont. Mid";
+      if (src.endsWith(" lo") || src.endsWith(" low") || src.includes(": lo")) return "Cont. Lo";
+      return "Cont.";
+    }
+    if (low.includes("single burst") || low === "drive mode burst shooting") {
+      const src = (low.endsWith("hi") || low.endsWith("mid") || low.endsWith("lo"))
+        ? low
+        : findDriveSub(["Drive Mode Single Burst Shooting"]).toLowerCase();
+      if (src.endsWith("hi")) return "Burst Hi";
+      if (src.endsWith("mid")) return "Burst Mid";
+      if (src.endsWith("lo")) return "Burst Lo";
+      return "Single Burst";
+    }
+    if (low.includes("self-timer(cont") || low.includes("cont. self timer")) {
+      const sub = findDriveSub(["Drive memory - continuous self-timer variant", "Drive Mode / Self-timer(Cont.)", "Drive Mode Cont. Self Timer"]).toLowerCase();
+      const m = low.match(/(\d+)\s*sec.*?(\d+)\s*img/) || sub.match(/(\d+)\s*sec.*?(\d+)\s*img/);
+      return m ? `Timer ${m[1]}s ×${m[2]}` : "Cont. Timer";
+    }
+    if (low.includes("self-timer") || low === "self timer") {
+      const sub = findDriveSub(["Drive memory - self-timer delay", "Drive Mode / Self-timer(Single)", "Drive Mode Self Timer"]).toLowerCase();
+      const m = low.match(/(\d+)\s*sec/) || sub.match(/(\d+)\s*sec/);
+      return m ? `Timer ${m[1]}s` : "Self-timer";
+    }
+    if (low.includes("cont. bracket")) return "Cont. BRK";
+    if (low.includes("single bracket") || low.includes("bracket single")) return "Single BRK";
+    if (low.includes("focus bracket")) return "Focus BRK";
+    if (low.includes("white balance bracket") || low.includes("wb bracket")) return low.endsWith(": hi") ? "WB BRK Hi" : low.endsWith(": lo") ? "WB BRK Lo" : "WB BRK";
+    if (low.includes("dro bracket") || low.includes("dro adv bracket")) return low.endsWith(": hi") ? "DRO BRK Hi" : low.endsWith(": lo") ? "DRO BRK Lo" : "DRO BRK";
+    if (low.includes("lpf bracket")) return "LPF BRK";
+    if (low === "remote commander") return "Remote";
+    if (low === "drive mode motion shot") return "Motion Shot";
+  }
+  if (caption === "Focus Area") {
+    const m = low.match(/^(?:tracking:\s*|tracking af\s+)(.+)$/);
+    if (m) {
+      const r = m[1].trim();
+      if (r === "wide") return "Trk Wide";
+      if (r === "zone") return "Trk Zone";
+      if (r === "center" || r === "center fix") return "Trk Center";
+      if (r === "expand spot" || r === "expanded flexible spot") return "Trk Expand";
+      const sp = r.match(/(?:flexible\s+)?spot:?\s+(xs|s|m|l|xl)$/);
+      if (sp) return `Trk Spot ${sp[1].toUpperCase()}`;
+      const cu = r.match(/^custom\s+([123])$/);
+      if (cu) return `Trk Custom ${cu[1]}`;
+    }
+    if (low === "expanded flexible spot") return "Expand Spot";
+    const sp = low.match(/^(?:flexible\s+)?spot:?\s+(xs|s|m|l|xl)$/);
+    if (sp) return `Spot ${sp[1].toUpperCase()}`;
+  }
+  if (caption === "RAW File Type") {
+    if (s === "Lossless Comp (L)") return "Lossless L";
+    if (s === "Lossless Comp (M)") return "Lossless M";
+    if (s === "Lossless Comp (S)") return "Lossless S";
+    if (s === "Lossless Comp") return "Lossless";
+    if (s === "Compressed(HQ)" || s === "Compressed (HQ)") return "Comp. HQ";
+    if (s === "Type Lossless Quality Priority") return "Lossless Qual.";
+    if (s === "Type Lossless Cont. Shoot Priority") return "Lossless Cont.";
+  }
+  if (caption === "White Balance") {
+    if (s === "Fluor.: Warm White" || s === "Fluorescent Minus 1 Warm White") return "Fluor. Warm";
+    if (s === "Fluor.: Cool White" || s === "Fluorescent 0 White") return "Fluor. Cool";
+    if (s === "Fluor.: Day White" || s === "Fluorescent Plus 1 Day White") return "Fluor. Day W";
+    if (s === "Fluor.: Daylight" || s === "Fluorescent Plus 2 Day Light") return "Fluor. Day";
+    if (s === "Color Temp Color Filter" || s === "C.Temp./Filter") return "C.Temp/Filter";
+    if (s === "Custom White Balance Set") return "Custom Set";
+    if (s === "Custom White Balance") return "Custom WB";
+    if (s === "Underwater Auto") return "Underwater";
+  }
+  return s;
+}
 function tileText(t, f, sec) {
   if (!f || sec === null || sec === undefined) return "";
   const live = t.live_text || "on the camera";
@@ -3203,10 +3298,11 @@ function tileText(t, f, sec) {
   const ks = tileKeys(t, sec).filter((k) => R[k]);
   if (!ks.length) return live;
   const joined = ks.map((k) => describeV(R[k], valueIn(f, sec, k))).join(" · ");
-  if ((t.caption === "Shoot Mode" || t.caption === "S&Q Shoot Mode") && typeof shootModeTileBadge === "function") {
+  if ((t.caption === "Shoot Mode" || t.caption === "S&Q Shoot Mode" || t.caption === "Exposure Mode") && typeof shootModeTileBadge === "function") {
     const b = shootModeTileBadge(t.caption, joined);
     return sec > 0 && b !== "—" && !b.includes("MR") ? (t.caption === "S&Q Shoot Mode" ? `S&Q MR${((sec - 1) % 3) + 1} ${b.replace(/^S&Q /, "")}` : `MR${((sec - 1) % 3) + 1} ${b}`) : b;
   }
+  if (typeof compactMainTileBadge === "function") return compactMainTileBadge(t.caption, joined, f, sec);
   return joined;
 }
 // a tile's "—", explained (the editor draws it so)
