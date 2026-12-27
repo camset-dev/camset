@@ -1767,4 +1767,202 @@ pub(crate) mod memory_settings_tests {
 
         done(&dir, &user);
     }
+
+    #[test]
+    fn compare_and_memories_enforce_camera_menu_mode_parity_across_all_16_definitions() {
+        let (mut app, dir, user) = sample_app("cmp_mode_parity_16_defs", None);
+        let samples: Vec<(String, String)> = app
+            .defs
+            .samples()
+            .into_iter()
+            .map(|(i, _)| {
+                let d = &app.defs.list[i];
+                (d.model.clone(), d.firmware().to_string())
+            })
+            .collect();
+        assert_eq!(samples.len(), 16);
+
+        let mut mode_banks_checked = 0usize;
+        let mut dual_slot_iq_checked = 0usize;
+
+        for (model, fw) in &samples {
+            let tag = format!("{model} fw {fw}");
+            app.open_sample_by_camera_now(model, fw);
+            app.prefs.expert = false;
+            app.prefs.flat_list = false;
+            app.sync_expert_state();
+
+            let menus: Vec<(usize, String, Vec<String>)> = app
+                .menus()
+                .iter()
+                .enumerate()
+                .map(|(i, m)| (i, m.name.clone(), m.modes.clone()))
+                .collect();
+            if menus.len() >= 2 {
+                for (mi, menu_name, menu_modes) in &menus {
+                    let mem_secs: Vec<usize> = (1..app.n_sections())
+                        .filter(|&sec| {
+                            app.schema
+                                .camera
+                                .memory_mode(sec)
+                                .is_some_and(|mm| menu_modes.iter().any(|x| x == mm))
+                        })
+                        .collect();
+                    let cols: Vec<Col> = std::iter::once(Col::with_mode(Src::A, 0, Some(*mi)))
+                        .chain(mem_secs.iter().copied().map(Col::a))
+                        .collect();
+
+                    // 1. Single-mode Compare (`Live (mode) + mode memories`) never leaks rows outside `menu_name`.
+                    let rows = app.compare_rows_in(None, &BarKey::All, "", &cols);
+                    assert!(!rows.is_empty(), "{tag} ({menu_name}): expected non-empty Compare rows");
+                    for (_, grp, linked) in rows.iter() {
+                        let lead = &linked[0];
+                        let rm = app.menus_of(lead);
+                        assert!(
+                            rm.is_empty() || rm.iter().any(|x| x == menu_name),
+                            "{tag} ({menu_name}): out-of-mode row {:?} (group {grp}, menus {rm:?}) leaked into Compare",
+                            lead.name
+                        );
+                    }
+                    if menu_name != "Still" {
+                        assert!(
+                            !rows.iter().any(|r| r.0 == "Shooting" && r.2[0].name.starts_with("JPEG/HEIF Switch")),
+                            "{tag} ({menu_name}): Still-only Shooting > JPEG/HEIF Switch must never appear in {menu_name} Compare"
+                        );
+                    }
+
+                    // 2. Memory-only selection (`[S&Q 1, S&Q 2, S&Q 3]` without Live) auto-syncs menu and hides out-of-mode rows.
+                    if mem_secs.len() >= 2 {
+                        mode_banks_checked += 1;
+                        app.set_menu("Still");
+                        let mem_only_cols: Vec<Col> = mem_secs.iter().copied().map(Col::a).collect();
+                        // Simulate picker selection via Web `/api/compare` and Desktop `set_menu` sync.
+                        app.cols = mem_only_cols.clone();
+                        let eff = app.col_effective_menu(mem_only_cols[0]);
+                        assert_eq!(eff, Some(menu_name.as_str()), "{tag}: memory section effective menu mismatch");
+                        app.set_menu(menu_name);
+                        let mem_only_rows = app.compare_rows(app.compare_menu().as_deref(), &BarKey::All, "");
+                        for (_, grp, linked) in mem_only_rows.iter() {
+                            let rm = app.menus_of(&linked[0]);
+                            assert!(
+                                rm.is_empty() || rm.iter().any(|x| x == menu_name),
+                                "{tag} ({menu_name} memories only): out-of-mode row {:?} (group {grp}, menus {rm:?}) leaked",
+                                linked[0].name
+                            );
+                        }
+                        if menu_name != "Still" {
+                            assert!(
+                                !mem_only_rows.iter().any(|r| r.0 == "Shooting" && r.2[0].name.starts_with("JPEG/HEIF Switch")),
+                                "{tag} ({menu_name} memories only): Shooting > JPEG/HEIF Switch leaked"
+                            );
+                        }
+
+                        // 3. Mixed-mode Compare (`Still · Live` + `S&Q · Live` + `S&Q 1`): Still-only rows are absent (`—`)
+                        //    in `S&Q 1` and never create a false diff between `S&Q · Live` and `S&Q 1`.
+                        if menu_name != "Still" {
+                            if let Some((still_mi, _, _)) = menus.iter().find(|(_, n, _)| n == "Still") {
+                                let sq_only_pair = vec![
+                                    Col::with_mode(Src::A, 0, Some(*mi)),
+                                    Col::a(mem_secs[0]),
+                                ];
+                                let mixed_cols = vec![
+                                    Col::with_mode(Src::A, 0, Some(*mi)),
+                                    Col::a(mem_secs[0]),
+                                    Col::with_mode(Src::A, 0, Some(*still_mi)),
+                                ];
+                                let mixed_rows = app.compare_rows_in(None, &BarKey::All, "", &mixed_cols);
+                                for (_, _, linked) in mixed_rows.iter() {
+                                    let lead = &linked[0];
+                                    let rm = app.menus_of(lead);
+                                    if !rm.is_empty() && !rm.iter().any(|x| x == menu_name) {
+                                        assert!(
+                                            !app.col_present(&mixed_cols, Col::a(mem_secs[0]), lead),
+                                            "{tag} ({menu_name}): Still-only {:?} must be absent (—) in memory section {}",
+                                            lead.name,
+                                            mem_secs[0]
+                                        );
+                                        assert!(
+                                            !app.row_differs(&sq_only_pair, lead),
+                                            "{tag} ({menu_name}): Still-only {:?} must never flag a diff between {menu_name} Live and memory {}",
+                                            lead.name,
+                                            mem_secs[0]
+                                        );
+                                    }
+                                }
+                            }
+                        }
+
+                        // 4. Memories page mode-bank filtering (Desktop & Web `/api/memories`) excludes out-of-mode rows.
+                        if let Some(bank_mode) = app.schema.camera.memory_mode(mem_secs[0]).map(str::to_string) {
+                            let mem_page_rows = app.memory_page_rows_for_mode("", Some(&bank_mode));
+                            for (_, _, linked) in mem_page_rows.iter() {
+                                let rm = app.menus_of(&linked[0]);
+                                assert!(
+                                    rm.is_empty() || rm.iter().any(|x| x == menu_name),
+                                    "{tag} Memories ({bank_mode}): out-of-mode row {:?} leaked",
+                                    linked[0].name
+                                );
+                            }
+                            if menu_name != "Still" {
+                                let web_mem = crate::web::tests::answer(
+                                    &mut app,
+                                    "memories",
+                                    serde_json::json!({ "bank": format!("mode:{bank_mode}"), "only_diff": false }),
+                                );
+                                let wj: serde_json::Value = serde_json::from_slice(&web_mem.body).unwrap();
+                                let wshoot_names: Vec<&str> = wj["groups"]
+                                    .as_array()
+                                    .unwrap()
+                                    .iter()
+                                    .filter(|g| g["tab"] == "Shooting")
+                                    .flat_map(|g| g["rows"].as_array().unwrap())
+                                    .filter_map(|r| r["name"].as_str())
+                                    .collect();
+                                assert!(
+                                    !wshoot_names.iter().any(|n| n.starts_with("JPEG/HEIF Switch")),
+                                    "{tag} Web Memories ({bank_mode}): Shooting > JPEG/HEIF Switch leaked"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 5. Across every dual-slot definition, Compare hides inactive Image Quality Settings rows when Show hidden is off.
+            app.set_menu("Still");
+            if let Some(rm) = app.cached_rec_media_iq() {
+                if let (Some(slot1_v), Some(sort_v)) = (
+                    rm.values.iter().find_map(|(v, l)| (l == "Slot 1").then_some(*v)),
+                    rm.values.iter().find_map(|(v, l)| (l == "Sort Recording").then_some(*v)),
+                ) {
+                    dual_slot_iq_checked += 1;
+                    let still_mi = app.mode_index("Still");
+                    let cols = vec![
+                        Col::with_mode(Src::A, 0, still_mi),
+                        Col::a(1),
+                    ];
+                    app.apply(vec![Action::Set(0, rm.slot(), slot1_v), Action::Set(1, rm.slot(), slot1_v)]);
+                    let slot1_rows = app.compare_rows_in(Some("Still"), &BarKey::Tab("Shooting".into()), "", &cols);
+                    let has_sort_slot2 = slot1_rows.iter().any(|r| {
+                        r.2[0].row.first().map(String::as_str) == Some("Image Quality Settings")
+                            && r.2[0].name.contains("(Slot 2)")
+                    });
+                    assert!(!has_sort_slot2, "{tag}: (Slot 2) rows must hide when all compared columns use Slot 1");
+
+                    app.apply(vec![Action::Set(0, rm.slot(), sort_v), Action::Set(1, rm.slot(), sort_v)]);
+                    let sort_rows = app.compare_rows_in(Some("Still"), &BarKey::Tab("Shooting".into()), "", &cols);
+                    let has_one_slot = sort_rows.iter().any(|r| {
+                        r.2[0].row.first().map(String::as_str) == Some("Image Quality Settings")
+                            && r.2[0].name.contains("(one slot)")
+                    });
+                    assert!(!has_one_slot, "{tag}: (one slot) rows must hide when all compared columns use Sort Recording");
+                }
+            }
+        }
+
+        assert!(mode_banks_checked >= 20, "expected >= 20 mode-banked memory groups checked, got {mode_banks_checked}");
+        assert!(dual_slot_iq_checked >= 10, "expected >= 10 dual-slot definitions checked, got {dual_slot_iq_checked}");
+
+        done(&dir, &user);
+    }
 }

@@ -8245,4 +8245,125 @@ mod menus_window_tests {
 
         done(&dir, &user);
     }
+
+    #[test]
+    fn custom_panel_inline_controls_stay_in_group_across_all_16_definitions() {
+        use crate::pages::menu_view::{detect_custom_entry, CustomBlock};
+        let (mut app, dir, user) = sample_app("custom_panel_group_anchor_guard", None);
+        let samples: Vec<(String, String)> = app
+            .defs
+            .samples()
+            .into_iter()
+            .map(|(i, _)| {
+                let d = &app.defs.list[i];
+                (d.model.clone(), d.firmware().to_string())
+            })
+            .collect();
+        assert_eq!(samples.len(), 16);
+
+        let mut total_panels = 0usize;
+        let mut total_picks = 0usize;
+
+        for (model, fw) in &samples {
+            let tag = format!("{model} fw {fw}");
+            app.open_sample_by_camera_now(model, fw);
+            app.prefs.expert = false;
+            app.prefs.flat_list = false;
+            app.sync_expert_state();
+
+            let menus: Vec<String> = app.menus().iter().map(|m| m.name.clone()).collect();
+            let menu_iter: Vec<Option<String>> = if menus.is_empty() {
+                vec![None]
+            } else {
+                menus.into_iter().map(Some).collect()
+            };
+
+            for m_opt in menu_iter {
+                if let Some(ref m) = m_opt {
+                    app.set_menu(m);
+                }
+                let tabs = app.menu_tabs();
+                for tab in tabs {
+                    let groups = app.tab_groups(&tab);
+                    for (grp, family, rows) in groups {
+                        if family {
+                            continue;
+                        }
+                        let lines = app.cached_view_lines(&tab, &grp, &rows);
+                        let def_names: Vec<String> = rows.iter().map(|r| app.def_of(&r[0]).name.clone()).collect();
+                        let rec_media_iq = app.cached_rec_media_iq();
+
+                        let mut candidate_picks: Vec<(String, String, &'static str)> = Vec::new();
+                        let mut li = 0usize;
+                        while li < lines.len() {
+                            if let Some(entry) = detect_custom_entry(&lines, &rows, &def_names, rec_media_iq.as_ref(), li) {
+                                total_panels += 1;
+                                let end_li = entry.block.end_li().max(li + 1);
+                                for sub_li in li..end_li {
+                                    if let Some(Line::Row { index, .. }) = lines.get(sub_li) {
+                                        let s = &rows[*index][0];
+                                        candidate_picks.push((s.name.clone(), s.key.clone(), "block_row"));
+                                    }
+                                }
+                                if let CustomBlock::ImageQuality(_, ref iq) = entry.block {
+                                    if let Some(ref rm) = iq.rec_media {
+                                        candidate_picks.push((rm.name.clone(), rm.key.clone(), "iq_rec_media"));
+                                    }
+                                    if let Some(jh_idx) = iq.jh_switch_idx {
+                                        let s = &rows[jh_idx][0];
+                                        candidate_picks.push((s.name.clone(), s.key.clone(), "iq_jpeg_heif"));
+                                    }
+                                }
+                                li = end_li;
+                            } else {
+                                if let Line::Screen { index, .. } = &lines[li] {
+                                    if let Some(row_lbl) = rows[*index][0].row.first().map(String::as_str) {
+                                        let orient_keys: Vec<(String, String)> = app
+                                            .collect_orientation_rows(row_lbl, 0, false)
+                                            .into_iter()
+                                            .flat_map(|(_, cols)| cols.into_iter().flatten().map(|x| (x.name.clone(), x.key.clone())).collect::<Vec<_>>())
+                                            .collect();
+                                        for (oname, okey) in orient_keys {
+                                            candidate_picks.push((oname, okey, "orientation_cell"));
+                                        }
+                                    }
+                                }
+                                li += 1;
+                            }
+                        }
+
+                        for (raw_name, raw_key, kind) in candidate_picks {
+                            let (rname, rkey) = if rows.iter().any(|r| r[0].key == raw_key && r[0].name == raw_name) {
+                                (raw_name, raw_key)
+                            } else if let (Some(cur_m), Some(idx)) = (app.menu_shown(), app.index_of_key(&raw_key)) {
+                                let shown = app.listed_record(&app.schema.settings[idx], app.target, &cur_m);
+                                (shown.name, shown.key)
+                            } else {
+                                (raw_name, raw_key)
+                            };
+                            app.select(Some(View::Tab(tab.clone())), Some(grp.clone()), Some((&rname, &rkey)));
+                            app.follow_selection();
+                            total_picks += 1;
+                            assert_eq!(
+                                app.view,
+                                View::Tab(tab.clone()),
+                                "{tag} ({m_opt:?}) {tab} > {grp}: {kind} ({rname} / {rkey}) jumped tab to {:?}",
+                                app.view
+                            );
+                            assert_eq!(
+                                app.group.as_deref(),
+                                Some(grp.as_str()),
+                                "{tag} ({m_opt:?}) {tab} > {grp}: {kind} ({rname} / {rkey}) jumped group to {:?}",
+                                app.group
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        assert!(total_panels >= 150, "expected >= 150 custom panels swept across corpus, got {total_panels}");
+        assert!(total_picks >= 1000, "expected >= 1000 custom-panel control picks verified, got {total_picks}");
+
+        done(&dir, &user);
+    }
 }

@@ -217,6 +217,35 @@ impl App {
         self.cols = next;
         self.cmp_mem.diff_cursor = None;
         self.cmp_mem.cmp_head = None;
+        if !Self::any_mode_col(&self.cols) && !self.cols.is_empty() {
+            let mut uniq: Option<String> = None;
+            let mut all_scoped = true;
+            for c in &self.cols {
+                match self.col_effective_menu(*c) {
+                    Some(m) => {
+                        if let Some(ref prev) = uniq {
+                            if prev != m {
+                                all_scoped = false;
+                                break;
+                            }
+                        } else {
+                            uniq = Some(m.to_string());
+                        }
+                    }
+                    None => {
+                        all_scoped = false;
+                        break;
+                    }
+                }
+            }
+            if all_scoped {
+                if let Some(m) = uniq {
+                    if self.menu_shown().as_deref() != Some(m.as_str()) {
+                        self.set_menu(&m);
+                    }
+                }
+            }
+        }
     }
 
     fn apply_slot_toggle(
@@ -2056,7 +2085,7 @@ impl App {
                         let first_a = cols.iter().find(|c| c.src == Src::A && self.col_present(&cols, **c, s)).copied()
                             .or_else(|| cols.iter().find(|c| c.editable() && self.col_present(&cols, **c, s)).copied());
                         let a_sec = first_a.map_or(0, |c| c.section);
-                        let a_mode = first_a.and_then(|c| self.col_mode_name(c).map(str::to_string));
+                        let a_mode = first_a.and_then(|c| self.col_effective_menu(c).map(str::to_string));
                         let mut name_rect: Option<egui::Rect> = None;
                         body.row(full_h, |mut tr| {
                             tr.col(|ui| {
@@ -2145,7 +2174,7 @@ impl App {
                                             self.status = self.readonly_cell_why(*c, cell_s, false);
                                         }
                                         if r.hovered() {
-                                            if let Some(m) = self.col_mode_name(*c) {
+                                            if let Some(m) = self.col_effective_menu(*c) {
                                                 r.on_hover_text(format!("Not kept in {m} / {}", self.schema.camera.target_name(c.section)));
                                             }
                                         }
@@ -2255,7 +2284,7 @@ impl App {
                                             ui.close_menu();
                                         }
                                         if open_here && ui.button(format!("Open in Edit: {}", self.col_name(*c))).on_hover_text("Open this setting in Edit, in this column's set").clicked() {
-                                            open_edit = Some((cell_s.clone(), self.col_mode_name(*c).map(str::to_string), c.section));
+                                            open_edit = Some((cell_s.clone(), self.col_effective_menu(*c).map(str::to_string), c.section));
                                             ui.close_menu();
                                         }
                                         if edited {

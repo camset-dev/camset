@@ -430,7 +430,7 @@ impl App {
             let first_a = cols.iter().find(|c| c.src == Src::A && self.col_present(cols, **c, s)).copied();
             let into = first_a.map_or(0, |c| c.section);
             let open_s = first_a.map(|fc| self.col_record(cols, fc, s)).unwrap_or(s);
-            let open_menu = first_a.and_then(|fc| self.col_mode_name(fc)).or(menu);
+            let open_menu = first_a.and_then(|fc| self.col_effective_menu(fc)).or(menu);
             let mut row = json!({
                 "tab": t, "group": g, "color": css_color(tab_color(&self.schema.camera, t)),
                 "key": s.key, "name": self.compare_title_in(cols, &(t.clone(), g.clone(), linked.clone())), "record": format!("0x{:04x}", s.id), "in_sets": s.in_sets, "live": kept_in(s, 0), "locked": locked,
@@ -459,7 +459,7 @@ impl App {
             }
             if let Some(o) = row.as_object_mut() {
                 o.extend(self.compare_place(open_s, into, open_menu));
-                if let Some(m) = first_a.and_then(|fc| self.col_mode_name(fc)) {
+                if let Some(m) = first_a.and_then(|fc| self.col_effective_menu(fc)) {
                     o.insert("open_menu".into(), json!(m));
                 }
                 // which mode's copy the row shows (`compare_mode_label`)

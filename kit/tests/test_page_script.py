@@ -8097,6 +8097,61 @@ console.log(JSON.stringify({
     assert got["crumbText"] == "Focus" and got["h1Text"] == "Focus Area"
 
 
+@needs_node
+def test_every_custom_panel_wrapper_is_registered_for_live_web_redraw_and_sq_compare_syncs_menu(tmp_path) -> None:
+    """CI guard: every `*-wrap`/`*-panel`/`*-matrix` custom widget emitted by `panels.js` must appear in
+    `CUSTOM_WIDGET_SEL` in `frame.js` so `patchGroups`/`setSetting` redraws in place, and memory-only
+    Compare selections (`S&Q 1..3`) sync `view.menu` to their camera menu."""
+    import re
+
+    panels_src = (ROOT / "editor/web/js/panels.js").read_text(encoding="utf-8")
+    frame_src = (ROOT / "editor/web/js/frame.js").read_text(encoding="utf-8")
+
+    m = re.search(r'const\s+CUSTOM_WIDGET_SEL\s*=\s*"([^"]+)"', frame_src)
+    assert m, "CUSTOM_WIDGET_SEL missing in editor/web/js/frame.js"
+    registered = {tok.strip().lstrip(".") for tok in m.group(1).split(",") if tok.strip()}
+
+    emitted = set(re.findall(r'class:\s*"([a-z0-9_-]+-(?:wrap|panel|matrix))"', panels_src))
+    assert len(emitted) >= 15, f"expected >= 15 custom wrapper classes in panels.js, found {sorted(emitted)}"
+    missing = sorted(emitted - registered)
+    assert not missing, (
+        f"Custom widget wrapper class(es) in panels.js missing from CUSTOM_WIDGET_SEL in frame.js: {missing}"
+    )
+
+    got = run(tmp_path, """
+state = {
+  ...state,
+  file: { name: "CAMSET01.DAT", editable: true },
+  menus: [
+    { name: "Still", modes: ["Stills"] },
+    { name: "Movie", modes: ["Movie"] },
+    { name: "S&Q", modes: ["S&Q", "Time-lapse"] },
+  ],
+  memory_modes: [
+    ["Stills", [1, 2, 3]],
+    ["Movie", [4, 5, 6]],
+    ["S&Q", [7, 8, 9]],
+    ["Time-lapse", [10, 11, 12]],
+  ],
+};
+view.mode = "compare";
+view.menu = "Still";
+drawSide = () => {};
+maybeDraw = () => {};
+cmpApplyCols([["a", 7], ["a", 8], ["a", 9]]);
+const afterSqOnly = view.menu;
+cmpApplyCols([["a", 1], ["a", 7]]);
+const afterMixed = view.menu;
+cmpApplyCols([["a", 10], ["a", 11]]);
+const afterTlOnly = view.menu;
+console.log(JSON.stringify({ afterSqOnly, afterMixed, afterTlOnly }));
+""")
+    assert got["afterSqOnly"] == "S&Q"
+    assert got["afterMixed"] == "S&Q", "mixed memory banks leave view.menu unchanged"
+    assert got["afterTlOnly"] == "S&Q", "Time-lapse memory slots map to the S&Q / Time-lapse camera menu"
+
+
+
 
 
 

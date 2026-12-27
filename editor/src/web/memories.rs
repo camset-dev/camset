@@ -14,9 +14,16 @@ pub(super) struct WebMemoriesQuery<'a> {
 }
 
 impl App {
-    /// The settings the memory sets keep (including `area == "set"` settings stored per slot), for a search `q`.
+    /// The settings the default dial memory bank keeps (including `area == "set"` settings stored per slot), for a search `q`.
+    #[cfg(test)]
     pub(super) fn web_memory_rows(&self, q: &str) -> Vec<(String, String, Vec<Setting>)> {
-        self.memory_page_rows_shared(q.trim()).iter().filter(|r| r.2[0].in_sets).cloned().collect()
+        let dial = self.dial_sets();
+        let default_mode = dial.first().copied().and_then(|s| self.schema.camera.memory_mode(s));
+        self.web_memory_rows_for_mode(q, default_mode)
+    }
+
+    pub(super) fn web_memory_rows_for_mode(&self, q: &str, mode_hint: Option<&str>) -> Vec<(String, String, Vec<Setting>)> {
+        self.memory_page_rows_for_mode(q.trim(), mode_hint).iter().filter(|r| r.2[0].in_sets).cloned().collect()
     }
 
     /// The Memories page as the window's (`memories_view`): mode-dial memories, other shooting-mode memory banks,
@@ -61,10 +68,11 @@ impl App {
         let bank_choices: Vec<Value> = banks_list.iter().map(|(m, secs, is_dial)| {
             let id = if *is_dial { "dial".to_string() } else { format!("mode:{m}") };
             let lbl = self.schema.camera.bank_range_label(m, secs);
-            json!({ "id": id, "mode": m, "label": lbl, "active": active_bank == id, "is_dial": is_dial, "sections": secs })
+            let menu_name = self.schema.camera.menu_of_mode(m).map(|md| md.name.as_str());
+            json!({ "id": id, "mode": m, "menu": menu_name, "label": lbl, "active": active_bank == id, "is_dial": is_dial, "sections": secs })
         }).collect();
 
-        let kept = self.web_memory_rows(q);
+        let kept = self.web_memory_rows_for_mode(q, (!all_flag).then_some(mode_hint).flatten());
         let mut tabs: Vec<(String, usize)> = Vec::new();
         for (tab, _, _) in &kept {
             match tabs.iter_mut().find(|(t, _)| t == tab) {
@@ -254,7 +262,7 @@ impl App {
             return WebReply::error(400, "A value goes between the live settings and one memory.");
         }
         let key = body["key"].as_str().unwrap_or("");
-        let Some((_, _, linked)) = self.web_memory_rows("").into_iter().find(|r| r.2.iter().any(|s| s.key == key)) else {
+        let Some((_, _, linked)) = self.web_memory_rows_for_mode("", None).into_iter().find(|r| r.2.iter().any(|s| s.key == key)) else {
             return WebReply::error(404, "No such setting in the memories.");
         };
         if !self.editable() {

@@ -568,9 +568,30 @@ function cmpResolveSavedPreset(j, preset) {
   return out;
 }
 
+function cmpColEffectiveMenu(col) {
+  const t = cmpColTuple(col);
+  if (t[2]) return t[2];
+  const sec = t[1];
+  if (sec > 0 && state && Array.isArray(state.memory_modes) && Array.isArray(state.menus)) {
+    const hit = state.memory_modes.find(([, secs]) => Array.isArray(secs) && secs.includes(sec));
+    const memMode = hit ? hit[0] : null;
+    if (memMode) {
+      const menuObj = state.menus.find((m) => Array.isArray(m.modes) && m.modes.includes(memMode));
+      if (menuObj && menuObj.name) return menuObj.name;
+    }
+  }
+  return null;
+}
+
 function cmpApplyCols(next) {
   cmp.cols = next;
   cmp.cursor = null;
+  if (next.length > 0 && !next.some((c) => !!cmpColTuple(c)[2])) {
+    const eff = next.map(cmpColEffectiveMenu);
+    if (eff.every(Boolean) && eff.every((m) => m === eff[0])) {
+      view.menu = eff[0];
+    }
+  }
   drawSide();
   maybeDraw();
 }

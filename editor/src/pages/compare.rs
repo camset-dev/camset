@@ -830,6 +830,23 @@ impl App {
         c.mode.and_then(|i| self.menus().get(i).map(|m| m.name.as_str()))
     }
 
+    /// Effective camera menu for column `c`: its explicit pinned menu (`col_mode_name`), or for a
+    /// mode-banked memory section (`c.section > 0`) the camera menu covering `memory_mode(c.section)`.
+    pub(crate) fn col_effective_menu(&self, c: Col) -> Option<&str> {
+        if let Some(m) = self.col_mode_name(c) {
+            return Some(m);
+        }
+        if c.section > 0 && !self.menus().is_empty() {
+            return self
+                .schema
+                .camera
+                .memory_mode(c.section)
+                .and_then(|mode| self.schema.camera.menu_of_mode(mode))
+                .map(|m| m.name.as_str());
+        }
+        None
+    }
+
     /// Resolve the concrete definition record displayed/edited by column `c` for logical row setting `s`.
     /// When no column in `cols` specifies a mode, rows were already rebound by `compare_rows_in`, so `s` stands.
     pub(crate) fn col_record<'a>(&'a self, cols: &[Col], c: Col, s: &'a Setting) -> &'a Setting {
@@ -857,7 +874,12 @@ impl App {
         if c.section >= self.n_sections_for(c.src) || !kept_in(rec, c.section) {
             return false;
         }
-        if let Some(m) = self.col_mode_name(c) {
+        let menu_scope = self.col_mode_name(c).or_else(|| {
+            (Self::any_mode_col(cols) && !self.expert_hidden_settings() && self.camera_layout())
+                .then(|| self.col_effective_menu(c))
+                .flatten()
+        });
+        if let Some(m) = menu_scope {
             let rm = self.menus_of(rec);
             return rm.is_empty() || rm.iter().any(|x| x == m);
         }
@@ -1705,14 +1727,23 @@ impl App {
             return self.rows_with(menu, entry, q, true, self.memory_column(menu, cols), Some(cols));
         }
         let mut mode_cols: Vec<String> = Vec::new();
+        let mut has_unscoped_col = false;
+        let scope_mem_menus = !self.expert_hidden_settings() && self.camera_layout();
         for c in cols {
-            if let Some(m) = self.col_mode_name(*c) {
+            let col_menu = if scope_mem_menus {
+                self.col_effective_menu(*c)
+            } else {
+                self.col_mode_name(*c)
+            };
+            if let Some(m) = col_menu {
                 if !mode_cols.iter().any(|x| x == m) {
                     mode_cols.push(m.to_string());
                 }
+            } else {
+                has_unscoped_col = true;
             }
         }
-        if cols.iter().any(|c| c.mode.is_none()) || mode_cols.is_empty() {
+        if self.expert_hidden_settings() || has_unscoped_col || mode_cols.is_empty() {
             for m in self.menus() {
                 if !mode_cols.iter().any(|x| x == &m.name) {
                     mode_cols.push(m.name.clone());
@@ -1799,6 +1830,30 @@ impl App {
     pub(crate) fn memory_page_rows_shared(&self, q: &str) -> std::rc::Rc<Vec<Row>> {
         let mem = (self.n_sections() > 1).then_some(1);
         self.rows_with(None, &BarKey::All, q, true, mem, None)
+    }
+
+    /// Rows for a single shooting-mode bank on the Memories page: filters out rows absent from `mode_hint`'s
+    /// camera menu unless `Show hidden` is enabled or Flat list layout is active.
+    pub(crate) fn memory_page_rows_for_mode(&self, q: &str, mode_hint: Option<&str>) -> std::rc::Rc<Vec<Row>> {
+        let all = self.memory_page_rows_shared(q);
+        if self.expert_hidden_settings() || !self.camera_layout() || self.menus().is_empty() {
+            return all;
+        }
+        let Some(menu_name) = mode_hint
+            .and_then(|mode| self.schema.camera.menu_of_mode(mode))
+            .map(|m| m.name.as_str())
+        else {
+            return all;
+        };
+        std::rc::Rc::new(
+            all.iter()
+                .filter(|r| {
+                    let rm = self.menus_of(&r.2[0]);
+                    rm.is_empty() || rm.iter().any(|x| x == menu_name)
+                })
+                .cloned()
+                .collect(),
+        )
     }
 
     /// `compare_rows`, with the records a Main tile shows that the live settings' rows leave out (`tiles`) or without

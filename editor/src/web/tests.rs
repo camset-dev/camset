@@ -3923,6 +3923,7 @@ fn unified_compare_web_api_mode_tuples_and_extra_memory_edits() {
             && app.shape_ok_in(s, 0) && app.shape_ok_in(s, 4)
             && app.col_value(Col::a(4), s).is_some()
             && app.col_value(Col::a(0), s).is_some()
+            && (app.menus_of(s).is_empty() || app.menus_of(s).iter().any(|m| m == "Movie"))
     }).unwrap().clone();
     let orig4 = app.col_value(Col::a(4), &s).unwrap();
     let other = s.offered(false).into_iter().map(|(v, _)| v).find(|&v| v != orig4).unwrap();

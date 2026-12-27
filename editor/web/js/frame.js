@@ -2459,7 +2459,7 @@ function patchMain(a, b) {
   return true;
 }
 
-const CUSTOM_WIDGET_SEL = ".page-drill-wrap, .ck-panel, .ck-matrix, .fn-grid-wrap, .ck-mode-wrap, .hold-matrix-wrap, .iq-wrap, .codec-wrap, .tcub-wrap, .iv-wrap, .rflash-wrap, .zebra-band-wrap, .fileprev-wrap, .af-canvas-wrap, .tpad-wrap, .brk-grid-wrap, .fal-wrap, .pfc-wrap, .bright-wrap";
+const CUSTOM_WIDGET_SEL = ".page-drill-wrap, .ck-panel, .ck-matrix, .fn-grid-wrap, .ck-mode-wrap, .hold-matrix-wrap, .iq-wrap, .codec-wrap, .tcub-wrap, .iv-wrap, .rflash-wrap, .zebra-band-wrap, .fileprev-wrap, .af-canvas-wrap, .tpad-wrap, .brk-grid-wrap, .fal-wrap, .pfc-wrap, .bright-wrap, .mydial-wrap, .dial-wheel-wrap, .pfz-wrap, .star-wrap, .disp-wrap";
 
 /** A tab or a search again with the same groups and rows (as Only edited shows them): each group's head and the rows
  *  and cells that changed drawn in place; a group still folded draws its rows as they are now when it opens. */
