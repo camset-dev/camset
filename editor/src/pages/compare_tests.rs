@@ -1045,10 +1045,34 @@ pub(crate) mod memory_settings_tests {
         assert!(all_of(&app, "Still", &got(&app, "Still", &BarKey::All, &still)), "a Still memory: every one in the Still menu");
         assert!(none_of(&got(&app, "Movie", &BarKey::All, &still)), "not in the Movie menu, which a Still memory is not in");
         assert!(all_of(&app, "Movie", &got(&app, "Movie", &BarKey::All, &movie)), "a Movie memory: every one in the Movie menu");
-        for m in ["Still", "Movie"] {
-            assert!(all_of(&app, m, &got(&app, m, &BarKey::All, &mixed)), "a Still and a Movie memory: in the {m} menu");
+        let mixed_rows = app.compare_rows_in(None, &BarKey::All, "", &mixed);
+        let mixed_keys = keys_in(&mixed_rows);
+        for s in mem.iter().filter(|s| s.copy_of.is_none()) {
+            let rm = app.menus_of(s);
+            let in_still_or_movie = rm.is_empty() || rm.iter().any(|x| x == "Still" || x == "Movie");
+            if in_still_or_movie {
+                assert!(mixed_keys.contains(&s.key), "a Still and a Movie memory: {} ({}) listed in cross-mode compare", s.name, s.key);
+                assert_eq!(
+                    app.col_record(&mixed, Col::a(1), s).key,
+                    app.mode_record_in(Src::A, 1, s, "Still").key,
+                    "Still column resolves Still record for {}",
+                    s.name
+                );
+                assert_eq!(
+                    app.col_record(&mixed, Col::a(4), s).key,
+                    app.mode_record_in(Src::A, 4, s, "Movie").key,
+                    "Movie column resolves Movie record for {}",
+                    s.name
+                );
+            }
         }
-        assert!(none_of(&got(&app, "S&Q", &BarKey::All, &mixed)), "and in no other");
+        assert!(
+            mixed_rows.iter().all(|r| {
+                let rm = app.menus_of(&r.2[0]);
+                rm.is_empty() || rm.iter().any(|x| x == "Still" || x == "Movie")
+            }),
+            "and in no other (no S&Q-only rows in Still+Movie compare)"
+        );
         // under Edit's entries and groups for that memory
         for (m, t) in [("Still", 1), ("Movie", 4)] {
             for tab in ["Shooting", "Focus"] {
@@ -2238,5 +2262,75 @@ pub(crate) mod memory_settings_tests {
         assert_eq!(app.col_value(Col::a(0), &exp_std), Some(exp_new));
 
         done(&dir, &user);
+    }
+
+    #[test]
+    fn cross_mode_memory_only_compare_hides_and_dims_still_only_rows() {
+        for (model, fw) in [("ILCE-1M2", "4.00"), ("ILCE-7M5", "2.00")] {
+            let tag = format!("{model}_fw{fw}");
+            let (mut app, dir, user) = sample_app(&format!("cmp_xmode_{tag}"), None);
+            app.open_sample_by_camera_now(model, fw);
+            app.recovered.clear();
+            let Some(still_sec) = (1..app.n_sections()).find(|&sec| {
+                app.col_effective_menu(Col::a(sec)) == Some("Still")
+            }) else {
+                done(&dir, &user);
+                continue;
+            };
+            let Some(movie_sec) = (1..app.n_sections()).find(|&sec| {
+                app.col_effective_menu(Col::a(sec)) == Some("Movie")
+            }) else {
+                done(&dir, &user);
+                continue;
+            };
+            let mem_cols = vec![Col::a(still_sec), Col::a(movie_sec)];
+            assert!(app.any_mode_col(&mem_cols), "{tag}: Still {still_sec} vs Movie {movie_sec} must activate cross-mode compare");
+
+            // Find Still-only Shooting > JPEG/HEIF Switch row.
+            let jpeg_switch = app.schema.settings.iter().find(|s| {
+                s.name.starts_with("JPEG/HEIF Switch")
+                    && {
+                        let rm = app.menus_of(s);
+                        !rm.is_empty() && rm.iter().any(|x| x == "Still") && !rm.iter().any(|x| x == "Movie")
+                    }
+            }).cloned();
+            let Some(s) = jpeg_switch else {
+                panic!("{tag}: expected Still-only JPEG/HEIF Switch row");
+            };
+
+            // Show hidden OFF: absent in Movie column, zero false diff, no cross-mode copy allowed.
+            app.set_show_hidden_settings(false);
+            assert!(app.col_present(&mem_cols, Col::a(still_sec), &s), "{tag}: JPEG/HEIF Switch must be present in Still {still_sec}");
+            assert!(!app.col_present(&mem_cols, Col::a(movie_sec), &s), "{tag}: JPEG/HEIF Switch must be absent in Movie {movie_sec}");
+            assert!(!app.row_differs(&mem_cols, &s), "{tag}: Still-only JPEG/HEIF Switch must never flag a diff against Movie {movie_sec}");
+            assert!(app.copy_row(std::slice::from_ref(&s), Col::a(still_sec), Col::a(movie_sec)).is_empty(), "{tag}: cross-mode copy must be blocked");
+
+            // Show hidden ON: Movie cell explains "Not used in Movie" (dimmed) and still does not diff.
+            app.set_show_hidden_settings(true);
+            assert_eq!(
+                app.cell_inactive_why(&mem_cols, Col::a(movie_sec), &s, None).as_deref(),
+                Some("Not used in Movie"),
+                "{tag}: Show hidden must explain Not used in Movie"
+            );
+            assert!(!app.row_differs(&mem_cols, &s), "{tag}: Still-only JPEG/HEIF Switch must still not diff when Show hidden is on");
+
+            // Live promoted to Still · Live (as compare_view.rs and compare.js do when paired with Movie 1).
+            let still_mi = app.mode_index("Still");
+            let live_movie_cols = vec![Col::with_mode(Src::A, 0, still_mi), Col::a(movie_sec)];
+            assert!(app.any_mode_col(&live_movie_cols), "{tag}: Still · Live + Movie {movie_sec} must activate cross-mode compare");
+            assert!(!app.row_differs(&live_movie_cols, &s), "{tag}: Still · Live + Movie {movie_sec} must not false-diff Still-only JPEG/HEIF Switch");
+
+            // Web /api/compare reports cross_mode: true for memory-only Still 1 vs Movie 1.
+            let resp = crate::web::tests::answer(
+                &mut app,
+                "compare",
+                serde_json::json!({ "cols": [["a", still_sec], ["a", movie_sec]], "menu": "Still" }),
+            );
+            assert_eq!(resp.status, 200);
+            let wj: serde_json::Value = serde_json::from_slice(&resp.body).unwrap();
+            assert_eq!(wj["cross_mode"], serde_json::json!(true), "{tag}: /api/compare must emit cross_mode=true for Still {still_sec} vs Movie {movie_sec}");
+
+            done(&dir, &user);
+        }
     }
 }

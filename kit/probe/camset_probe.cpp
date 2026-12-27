@@ -105,9 +105,15 @@
 //   connect_failed         the camera object or the Connect call failed at once, or the connection failed with no
 //                          cause above (the last word, printed only when none came first)
 // and, once connected, when the command itself fails:
-//   download_refused       the camera would not save its settings (no card, a menu/playback open, mode dial on 1/2/3, a timeout)
-//   upload_refused         the camera would not take the file
-//   not_a_settings_file    upload: the file is not a settings file (kit/common/settings_file.h); nothing was sent
+//   download_refused                the camera would not save its settings (no card, a menu/playback open, mode dial on 1/2/3 or M1-M4, a timeout)
+//   download_refused_playback       download refused while the camera is in Playback
+//   download_refused_no_card        download refused because no usable memory card is inserted
+//   download_refused_memory_recall  download refused while in Memory Recall (mode dial 1, 2, or 3, or M1-M4)
+//   upload_refused                  the camera would not take the file
+//   upload_refused_playback         upload refused while the camera is in Playback
+//   upload_refused_no_card          upload refused because no usable memory card is inserted
+//   upload_refused_memory_recall    upload refused while in Memory Recall (mode dial 1, 2, or 3, or M1-M4)
+//   not_a_settings_file             upload: the file is not a settings file (kit/common/settings_file.h); nothing was sent
 
 #include <algorithm>
 #include <atomic>
@@ -882,7 +888,7 @@ static int cmdList(const fs::path& out) {
 
 static int cmdDownload(const fs::path& out, const std::string& name) {
     const std::string f = downloadSettings(out, name.empty() ? "settings" : name);
-    if (f.empty()) printCause("download_refused");
+    if (f.empty()) printCause(sdk_session::refusalCause(g_dev, false));
     std::cout << (f.empty() ? "download failed" : "saved " + f) << "\n";
     return f.empty() ? 1 : 0;
 }
@@ -948,7 +954,7 @@ static int cmdDownloadFtp(const fs::path& out, const std::string& name, std::str
     wipeString(password);
     if (!d.error.empty()) {
         for (auto& s : servers) s.wipe();
-        if (d.refused) printCause("download_refused");
+        if (d.refused) printCause(sdk_session::refusalCause(g_dev, false));
         std::cerr << "  " << d.error << "\n";
         std::cout << "downloadftp failed\n";
         return 1;
@@ -1224,8 +1230,8 @@ static int cmdUpload(const std::string& file) {
     SCRSDK::CrDeviceProperty st;
     if (sdk_session::fetch(g_dev, SCRSDK::CrDeviceProperty_CameraSetting_ReadOperationEnableStatus, &st) &&
         st.GetCurrentValue() != SCRSDK::CrCameraSettingReadOperation_Enable) {
-        printCause("upload_refused");
-        std::cerr << "camera does not allow a settings upload now\n";
+        printCause(sdk_session::refusalCause(g_dev, true));
+        std::cerr << "camera does not allow a settings upload now" << sdk_session::refusalHint(g_dev) << "\n";
         return 1;
     }
     ProbeUploadCopy copy;
@@ -1237,10 +1243,10 @@ static int cmdUpload(const std::string& file) {
     const fs::path abs = fs::absolute(f, ec);
     std::cout << "Uploading " << (ec ? f : abs).u8string() << ". The camera will reboot.\n";
     const sdk_session::Upload u = sdk_session::uploadSettings(g_dev, g_wait, copy.path);
-    if (!u.called) { printCause("upload_refused"); std::cerr << u.detail << "\n"; return 1; }
+    if (!u.called) { printCause(sdk_session::refusalCause(g_dev, true)); std::cerr << u.detail << "\n"; return 1; }
     switch (u.ended) {
         case CallbackWait::Ended::ok: std::cout << "Upload accepted.\n"; return 0;
-        case CallbackWait::Ended::failed: printCause("upload_refused"); std::cerr << "upload: " << u.detail << "\n"; return 1;
+        case CallbackWait::Ended::failed: printCause(sdk_session::refusalCause(g_dev, true)); std::cerr << "upload: " << u.detail << "\n"; return 1;
         case CallbackWait::Ended::timedOut:
             printCause("upload_timeout");
             std::cerr << "upload timed out waiting for confirmation; check the camera.\n";
@@ -1278,8 +1284,8 @@ static int cmdUploadFtp(const std::string& file, std::string* password, std::vec
     if (sdk_session::fetch(g_dev, SCRSDK::CrDeviceProperty_FTPTransferSetting_ReadOperationEnableStatus, &st) &&
         st.GetCurrentValue() != SCRSDK::CrFTPTransferSettingReadOperation_Enable) {
         wipeAll();
-        printCause("upload_refused");
-        std::cerr << "camera does not allow an FTP settings upload now\n";
+        printCause(sdk_session::refusalCause(g_dev, true));
+        std::cerr << "camera does not allow an FTP settings upload now" << sdk_session::refusalHint(g_dev) << "\n";
         return 1;
     }
     ProbeUploadCopy copy;
@@ -1295,7 +1301,7 @@ static int cmdUploadFtp(const std::string& file, std::string* password, std::vec
     wipeString(password);
     if (!u.called) {
         wipeAll();
-        printCause("upload_refused");
+        printCause(sdk_session::refusalCause(g_dev, true));
         std::cerr << u.detail << "\n";
         return 1;
     }

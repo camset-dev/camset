@@ -956,7 +956,12 @@ pub(crate) struct NavRailState {
     pub(crate) groups_enter_at: Option<f64>,
     pub(crate) groups_leave_at: Option<f64>,
     pub(crate) tabs_rect: Option<egui::Rect>,
+    pub(crate) tabs_flyout_rect: Option<egui::Rect>,
     pub(crate) groups_rect: Option<egui::Rect>,
+    pub(crate) groups_flyout_rect: Option<egui::Rect>,
+    pub(crate) collapsed_tabs_pill: Option<(egui::Rect, String)>,
+    pub(crate) collapsed_groups_pill: Option<(egui::Rect, String)>,
+    pub(crate) show_collapsed_pill: bool,
     pub(crate) last_viewport_w: Option<f32>,
     pub(crate) menu_bar_focus: bool,
 }
@@ -971,6 +976,9 @@ impl NavRailState {
         self.tabs_leave_at = None;
         self.groups_enter_at = None;
         self.groups_leave_at = None;
+        self.tabs_flyout_rect = None;
+        self.groups_flyout_rect = None;
+        self.show_collapsed_pill = false;
     }
 }
 
@@ -2065,25 +2073,32 @@ impl eframe::App for App {
         let show_left_nav = (self.mode == Mode::Edit && (self.doc.is_some() || self.ftp.ftp_doc.is_some()))
             || (self.mode == Mode::Compare && !self.cmp_mem.compare_records && has_compare_any);
         self.update_nav_rail_state(ctx, show_left_nav);
-        let tabs_collapsed = show_left_nav && self.tabs_rail_collapsed(ctx);
+        let tabs_docked_open = show_left_nav && self.tabs_rail_docked_open(ctx);
         self.nav_rail.tabs_rect = None;
+        self.nav_rail.tabs_flyout_rect = None;
         self.nav_rail.groups_rect = None;
+        self.nav_rail.groups_flyout_rect = None;
+        self.nav_rail.collapsed_tabs_pill = None;
+        self.nav_rail.collapsed_groups_pill = None;
         if show_left_nav {
-            let panel_frame = |lx: i8, rx: i8| egui::Frame::side_top_panel(&ctx.style()).inner_margin(egui::Margin { left: lx, right: rx, top: 8, bottom: 6 });
-            let resp = if tabs_collapsed {
+            let resp = if tabs_docked_open {
+                let open_frame = egui::Frame::side_top_panel(&ctx.style())
+                    .inner_margin(egui::Margin { left: 10, right: 8, top: 8, bottom: 6 });
+                egui::SidePanel::left("tabs").resizable(true).default_width(190.0).frame(open_frame).show(ctx, |ui| match self.mode {
+                    Mode::Edit => self.side_bar(ui),
+                    Mode::Compare => self.compare_side_bar(ui),
+                })
+            } else {
+                let rail_frame = egui::Frame::side_top_panel(&ctx.style())
+                    .inner_margin(egui::Margin { left: 10, right: 10, top: 8, bottom: 6 });
                 egui::SidePanel::left("tabs_rail")
                     .resizable(false)
                     .exact_width(48.0)
-                    .frame(panel_frame(4, 4))
+                    .frame(rail_frame)
                     .show(ctx, |ui| match self.mode {
                         Mode::Edit => self.compact_tabs_rail(ui),
                         Mode::Compare => self.compact_compare_rail(ui),
                     })
-            } else {
-                egui::SidePanel::left("tabs").resizable(true).default_width(190.0).frame(panel_frame(8, 8)).show(ctx, |ui| match self.mode {
-                    Mode::Edit => self.side_bar(ui),
-                    Mode::Compare => self.compare_side_bar(ui),
-                })
             };
             self.nav_rail.tabs_rect = Some(resp.response.rect);
         }
@@ -2182,6 +2197,10 @@ impl eframe::App for App {
         // a change that unticks a switch keeping copies apart waits for the question's answer (`untick_window`)
         let actions = self.hold_untick(actions);
         self.apply(actions);
+        if show_left_nav {
+            self.draw_rail_flyouts(ctx);
+            self.draw_collapsed_rail_pills(ctx);
+        }
         self.journal_tick(ctx);
         let title_key: TitleCacheKey = (
             self.schema_gen,

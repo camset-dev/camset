@@ -112,7 +112,12 @@ impl App {
     ) -> Vec<Col> {
         let open = self.open_compare_sources();
         let has_mode_live = raw.iter().any(|c| c.section == 0 && c.mode.is_some());
-        let unpinned_mi = if has_mode_live { self.unpinned_live_menu_idx() } else { None };
+        let def_umi = self.unpinned_live_menu_idx();
+        let has_cross_mode_mem = def_umi.is_some_and(|umi| {
+            let def_name = self.menus().get(umi).map(|m| m.name.as_str());
+            raw.iter().any(|c| c.section > 0 && self.col_effective_menu(*c).is_some_and(|m| Some(m) != def_name))
+        });
+        let unpinned_mi = if has_mode_live || has_cross_mode_mem { def_umi } else { None };
         let mut cols: Vec<Col> = Vec::new();
         for mut c in raw {
             if !open.contains(&c.src) || c.section >= self.n_sections_for(c.src) {
@@ -217,7 +222,7 @@ impl App {
         self.cols = next;
         self.cmp_mem.diff_cursor = None;
         self.cmp_mem.cmp_head = None;
-        if !Self::any_mode_col(&self.cols) && !self.cols.is_empty() {
+        if !self.any_mode_col(&self.cols) && !self.cols.is_empty() {
             let mut uniq: Option<String> = None;
             let mut all_scoped = true;
             for c in &self.cols {
@@ -258,7 +263,12 @@ impl App {
         multi_file_op: bool,
     ) {
         let has_mode = slots.iter().any(|&(sec, m)| sec == 0 && m.is_some());
-        let unpinned_mi = if has_mode { self.unpinned_live_menu_idx() } else { None };
+        let def_umi = self.unpinned_live_menu_idx();
+        let has_cross_mode_mem = def_umi.is_some_and(|umi| {
+            let def_name = self.menus().get(umi).map(|m| m.name.as_str());
+            slots.iter().any(|&(sec, m)| sec > 0 && self.col_effective_menu(Col::with_mode(sources[0], sec, m)).is_some_and(|em| Some(em) != def_name))
+        });
+        let unpinned_mi = if has_mode || has_cross_mode_mem { def_umi } else { None };
         let matches_slot = |col: Col, sec: usize, mode: Option<usize>| -> bool {
             if col.section == sec && col.mode == mode {
                 return true;
@@ -1735,7 +1745,7 @@ impl App {
             return actions;
         }
         let cols = self.cols.clone();
-        let any_mode = Self::any_mode_col(&cols);
+        let any_mode = self.any_mode_col(&cols);
         let cmp_menu = (!any_mode).then(|| self.compare_menu()).flatten();
         // the rows of the Menu's entry chosen, in the camera's menu shown, each bound to the record for that menu
         let rows = self.compare_rows(cmp_menu.as_deref(), &self.compare_key(), &self.search);

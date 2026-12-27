@@ -624,7 +624,7 @@ static void uploadFileCmd(const std::string& path, const std::string& expected, 
     }
     SCRSDK::CrDeviceProperty st;
     if (sdk_session::fetch(g_dev, enableProp, &st) && st.GetCurrentValue() != enableValue)
-        return replyCause(refusedMsg, "upload_refused");
+        return replyCause(std::string(refusedMsg) + sdk_session::refusalHint(g_dev), "upload_refused");
     UploadCopy copy;
     if (const std::string why = settings_file::writeCopy(file, s.bytes, "_camlink_upload", &copy.path); !why.empty())
         return replyError("not sent: " + why + " (camlink sends a copy it writes beside the file: free space there, or "

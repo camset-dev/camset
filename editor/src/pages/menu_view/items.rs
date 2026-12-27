@@ -1,76 +1,73 @@
 use super::*;
 
 impl App {
-    /// Navigation toolbar for Edit mode: persistent Back / Forward history buttons and clickable breadcrumbs.
-    pub(super) fn edit_nav_bar_ui(&mut self, ui: &mut egui::Ui, tab: &str, group: Option<&str>) {
-        if self.nav_back.is_empty() && self.nav_forward.is_empty() && group.is_none() {
+    /// Compact Back / Forward history buttons rendered inline inside the middle-pane header row.
+    pub(super) fn edit_nav_history_btns(&mut self, ui: &mut egui::Ui) {
+        if self.nav_back.is_empty() && self.nav_forward.is_empty() {
             return;
         }
         let mut go_back = false;
         let mut go_forward = false;
-        let mut jump_to_group = false;
-        let mut jump_to_owner: Option<(String, String)> = None;
-        let cur_sub = self.sub_view.clone();
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            if ui.add_enabled(!self.nav_back.is_empty(), egui::Button::new("◀").small())
-                .on_hover_text("Back (Cmd+[ or Alt+Left)")
-                .clicked()
-            {
-                go_back = true;
-            }
-            if ui.add_enabled(!self.nav_forward.is_empty(), egui::Button::new("▶").small())
-                .on_hover_text("Forward (Cmd+] or Alt+Right)")
-                .clicked()
-            {
-                go_forward = true;
-            }
-            if !tab.is_empty() {
-                ui.add_space(4.0);
-                if ui.selectable_label(false, RichText::new(tab).small().color(tab_ink(ui.visuals(), &self.schema.camera, tab)))
-                    .on_hover_text("Jump to tab")
-                    .clicked()
-                {
-                    jump_to_group = true;
-                }
-                if let Some(g) = group {
-                    ui.label(RichText::new("›").small().color(tone::weak(ui.visuals())));
-                    if cur_sub.is_some() {
-                        if ui.selectable_label(false, RichText::new(g).small())
-                            .on_hover_text(format!("Back to {g}"))
-                            .clicked()
-                        {
-                            jump_to_group = true;
-                        }
-                    } else {
-                        ui.label(RichText::new(g).small().strong());
-                    }
-                }
-                match &cur_sub {
-                    Some(GroupSubView::OptionPage { owner_key, owner_name, option, .. }) => {
-                        ui.label(RichText::new("›").small().color(tone::weak(ui.visuals())));
-                        if ui.selectable_label(false, RichText::new(owner_name).small())
-                            .on_hover_text(format!("Back to {owner_name}"))
-                            .clicked()
-                        {
-                            jump_to_owner = Some((owner_name.clone(), owner_key.clone()));
-                        }
-                        ui.label(RichText::new("›").small().color(tone::weak(ui.visuals())));
-                        ui.label(RichText::new(option).small().strong());
-                    }
-                    Some(GroupSubView::FamilyTable { family_title, .. }) => {
-                        ui.label(RichText::new("›").small().color(tone::weak(ui.visuals())));
-                        ui.label(RichText::new(family_title).small().strong());
-                    }
-                    None => {}
-                }
-            }
-        });
+        ui.spacing_mut().item_spacing.x = 4.0;
+        if ui.add_enabled(!self.nav_back.is_empty(), egui::Button::new("◀").small())
+            .on_hover_text("Back (Cmd+[ or Alt+Left)")
+            .clicked()
+        {
+            go_back = true;
+        }
+        if ui.add_enabled(!self.nav_forward.is_empty(), egui::Button::new("▶").small())
+            .on_hover_text("Forward (Cmd+] or Alt+Right)")
+            .clicked()
+        {
+            go_forward = true;
+        }
         if go_back {
             self.nav_go_back();
         } else if go_forward {
             self.nav_go_forward();
-        } else if let Some((own_name, own_key)) = jump_to_owner {
+        }
+    }
+
+    /// Clickable tab / group breadcrumb segment used inside a merged middle-pane header row.
+    pub(super) fn edit_header_crumb_ui(&mut self, ui: &mut egui::Ui, tab: &str, group: Option<&str>, sub: Option<&str>) {
+        let mut jump_to_group = false;
+        let mut jump_to_owner: Option<(String, String)> = None;
+        let show_tab = !tab.is_empty()
+            && (sub.is_some() || !self.tabs_rail_docked_open(ui.ctx()) || !self.groups_rail_docked_open(ui.ctx()));
+        if show_tab {
+            if ui.selectable_label(false, RichText::new(tab).strong().color(tab_ink(ui.visuals(), &self.schema.camera, tab)))
+                .on_hover_text("Jump to tab subgroups")
+                .clicked()
+            {
+                jump_to_group = true;
+            }
+            ui.label(RichText::new("›").color(tone::weak(ui.visuals())));
+        }
+        if let Some(g) = group {
+            if let Some(owner_cur) = self.sub_view.clone() {
+                if ui.selectable_label(false, RichText::new(g).strong())
+                    .on_hover_text(format!("Back to {g}"))
+                    .clicked()
+                {
+                    jump_to_group = true;
+                }
+                ui.label(RichText::new("›").color(tone::weak(ui.visuals())));
+                if let GroupSubView::OptionPage { owner_key, owner_name, .. } = owner_cur {
+                    if sub.is_some() && !owner_name.is_empty() {
+                        if ui.selectable_label(false, RichText::new(&owner_name).strong())
+                            .on_hover_text(format!("Back to {owner_name}"))
+                            .clicked()
+                        {
+                            jump_to_owner = Some((owner_name, owner_key));
+                        }
+                        ui.label(RichText::new("›").color(tone::weak(ui.visuals())));
+                    }
+                }
+            } else {
+                ui.label(RichText::new(g).strong());
+            }
+        }
+        if let Some((own_name, own_key)) = jump_to_owner {
             self.nav_record_before_change();
             self.sub_view = None;
             self.select(None, group.map(str::to_string), Some((&own_name, &own_key)));
@@ -82,7 +79,7 @@ impl App {
                 self.focus = Focus::Items;
             } else {
                 self.focus = Focus::Groups;
-                if self.groups_rail_base_compact(ui.ctx()) {
+                if self.groups_rail_mode(ui.ctx()) == RailMode::AutoExpand {
                     self.nav_rail.kbd_expand_groups = true;
                 }
             }
@@ -103,15 +100,10 @@ impl App {
             ui.set_clip_rect(ui.clip_rect().intersect(outer_clip));
             Self::with_pane_focus(ui, items_focused, |ui| {
                 self.focus_items_on_click(ui);
-                self.edit_nav_bar_ui(ui, &cur_tab, Some(gname));
                 let mut drew_switch = false;
-                let rail_collapsed = !cur_tab.is_empty() && (self.tabs_rail_collapsed(ui.ctx()) || self.groups_rail_collapsed(ui.ctx()));
                 ui.horizontal(|ui| {
-                    if rail_collapsed {
-                        ui.label(RichText::new(&cur_tab).strong().color(tab_ink(ui.visuals(), &self.schema.camera, &cur_tab)));
-                        ui.label(RichText::new("›").color(tone::weak(ui.visuals())));
-                    }
-                    ui.label(RichText::new(gname).strong());
+                    self.edit_nav_history_btns(ui);
+                    self.edit_header_crumb_ui(ui, &cur_tab, Some(gname), None);
                     let ctx = ui.ctx().clone();
                     let keys = |s: &egui::KeyboardShortcut| format_shortcut(&ctx, s);
                     if ui.small_button("Collapse all").on_hover_text(format!("Fold the table ({})", keys(&KEY_COLLAPSE_ALL))).clicked() { fold_every = Some(true); }
@@ -154,9 +146,10 @@ impl App {
             ui.set_clip_rect(ui.clip_rect().intersect(outer_clip));
             Self::with_pane_focus(ui, items_focused, |ui| {
                 self.focus_items_on_click(ui);
-                self.edit_nav_bar_ui(ui, tab, Some(gname));
                 let mut drew_switch = false;
                 ui.horizontal(|ui| {
+                    self.edit_nav_history_btns(ui);
+                    self.edit_header_crumb_ui(ui, tab, Some(gname), Some(active_title));
                     ui.label(RichText::new(active_title).strong());
                     drew_switch = self.layout_switch_in_header(ui, &mut set_flat);
                 });

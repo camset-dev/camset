@@ -2743,11 +2743,12 @@ def test_one_click_on_a_proved_row_opens_its_confirmation_screen(three_menu_page
 
 @needs_node
 def test_menu_picker_sits_over_the_menu_items(three_menu_page):
-    """The Still/Movie/S&Q menu switcher sits inside #menu directly above the tabs (and mirrored inside #tabstrip
-    for narrow viewports)."""
+    """The Still/Movie/S&Q menu switcher sits in the top header above #cols (and mirrored inside #tabstrip
+    for narrow viewports) so left-rail icons never shift vertically."""
     html_text = three_menu_page.read_text(encoding="utf-8")
-    menu_sec = html_text[html_text.index('<section class="col" id="menu"'):html_text.index("</section>", html_text.index('<section class="col" id="menu"'))]
-    assert menu_sec.index('id="menus"') < menu_sec.index('id="tabs"')
+    top_sec = html_text[html_text.index('<header class="top" id="top">'):html_text.index("</header>", html_text.index('<header class="top" id="top">'))]
+    assert 'id="menus"' in top_sec
+    assert html_text.index('id="menus"') < html_text.index('<div class="cols" id="cols"')
     nav_sec = html_text[html_text.index('<nav class="tabstrip" id="tabstrip"'):html_text.index("</nav>", html_text.index('<nav class="tabstrip" id="tabstrip"'))]
     assert 'class="modes strip-menus"' in nav_sec
     got = page_run(three_menu_page, """

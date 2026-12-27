@@ -238,42 +238,42 @@ select option { background: var(--panel); color: var(--text); }
 .edit-file-pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 4px; background: var(--boxed); border: 1px solid var(--sel-fg); }
 #memnote { padding: 2px 0; }
 #file strong { white-space: nowrap; }
-#side { grid-column: 1; grid-row: 2; position: relative; border-right: 1px solid var(--sep); border-top: 2px solid transparent; overflow: auto; padding: 8px; }
+.top-menus { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.top-menus .menus-label { color: var(--weak); font-weight: 600; }
+.top-menus button .badge { margin-left: 4px; }
+#side { grid-column: 1; grid-row: 2; position: relative; border-right: 1px solid var(--sep); border-top: 2px solid transparent; overflow: auto; padding: 8px 8px 8px 12px; }
 #side.pane-focused { border-top-color: var(--focus); }
 #side:not(.pane-focused) .mi button.on, #side:not(.pane-focused) .mi button.on:hover:not(:disabled) { background: var(--boxed); color: var(--strong); }
 #side-split { grid-column: 1; grid-row: 2; justify-self: end; align-self: stretch; width: 9px; margin-right: -5px; cursor: col-resize; z-index: 3; touch-action: none; user-select: none; }
 #side-split:hover, #side-split.drag, #side-split:focus-visible { background: linear-gradient(var(--sel-fg), var(--sel-fg)) center / 2px 100% no-repeat; outline: 0; }
-#side .menu-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-bottom: 6px; }
-#side .menu-title { margin: 0; }
-#side .menus-label { flex: 1 1 100%; padding-right: 28px; color: var(--weak); }
-#side .rail-mode-btn { display: none; padding: 1px 4px; min-height: 20px; font-size: 0.786rem; }
-#side .rail-pin, #groups .rail-pin { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 22px; padding: 2px 4px; background: transparent; border: 1px solid transparent; color: var(--weak); border-radius: 4px; cursor: pointer; flex: none; }
-#side .rail-pin:hover, #groups .rail-pin:hover { background: var(--h-bg); color: var(--h-fg); border-color: var(--sep); }
-@media (min-width: 761px) {
-  #side .rail-pin { position: absolute; top: 8px; right: 8px; z-index: 2; }
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .rail-pin { position: static; margin: 0 auto; }
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .rail-mode-btn { display: flex; justify-content: center; margin: 2px auto 4px; }
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .menu-head { flex-direction: column; align-items: center; }
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .menus { display: none; }
-}
+#side .menu-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; height: 24px; margin: 0 0 6px; padding-bottom: 6px; border-bottom: 1px solid var(--sep); box-sizing: content-box; }
+#side .menu-title { margin: 0; font-size: 1.071rem; font-weight: 600; color: var(--strong); }
+#side .rail-head-left { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+#side .rail-collapse, #side .rail-pin, #groups .rail-collapse, #groups .rail-pin { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; min-width: 22px; min-height: 22px; padding: 0; background: transparent; border: 1px solid transparent; color: var(--weak); border-radius: 4px; cursor: pointer; flex: none; }
+#side .rail-collapse:hover, #side .rail-pin:hover, #groups .rail-collapse:hover, #groups .rail-pin:hover { background: var(--h-bg); color: var(--h-fg); border-color: var(--sep); }
 .rail-ico { display: block; width: 14px; height: 14px; }
-.rail-pin[data-state="open"] .rail-pane { fill: currentColor; opacity: 0.78; }
-.rail-pin[data-state="temp"] .rail-pane { fill: currentColor; opacity: 0.30; }
-.rail-pin[data-state="closed"] .rail-pane { fill: none; }
-/* 4-pane desktop Miller-column layout (Tabs | Groups | Items | Detail) with independent Sony-style collapsible Tabs (52px) & Groups (42px) rails using pure inline push (no floating overlay). */
-#groups { grid-column: 2; grid-row: 2; border-right: 1px solid var(--sep); border-top: 2px solid transparent; overflow: auto; padding: 8px; min-width: 0; }
+.rail-collapse[data-state="open"] .rail-pane { fill: currentColor; opacity: 0.78; }
+.rail-collapse[data-state="closed"] .rail-pane { fill: none; }
+.rail-pin[data-pinned="true"] { color: var(--focus); }
+.rail-pin[data-pinned="true"] .pin-head { fill: currentColor; }
+.rail-pin[data-pinned="false"] .pin-head { fill: none; }
+.rail-pin[data-pinned="false"] .pin-g { transform: rotate(45deg); transform-origin: 8px 8px; }
+#rail-pill { position: fixed; z-index: 60; pointer-events: none; padding: 3px 8px; border-radius: 4px; background: var(--card); border: 1px solid var(--win-line); box-shadow: 0 3px 10px var(--shadow); color: var(--strong); font-size: 0.857rem; font-weight: 600; white-space: nowrap; }
+/* 4-pane desktop Miller-column layout (Tabs | Groups | Items | Detail) with independent 3-mode Tabs (52px) & Groups (42px) rails using zero-shift overflow flyouts. */
+#groups { grid-column: 2; grid-row: 2; position: relative; border-right: 1px solid var(--sep); border-top: 2px solid transparent; overflow: auto; padding: 8px 8px 8px 5px; min-width: 0; }
 #groups.pane-focused { border-top-color: var(--focus); }
 #groups:focus, #detail:focus { outline: none; }
 #groups:not(.pane-focused) .gi button.on, #groups:not(.pane-focused) .gi button.on:hover:not(:disabled) { background: var(--boxed); color: var(--strong); }
 #groups-split { grid-column: 2; grid-row: 2; justify-self: end; align-self: stretch; width: 9px; margin-right: -5px; cursor: col-resize; z-index: 3; touch-action: none; user-select: none; }
 #groups-split:hover, #groups-split.drag, #groups-split:focus-visible { background: linear-gradient(var(--sel-fg), var(--sel-fg)) center / 2px 100% no-repeat; outline: 0; }
-#groups .grp-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin: 0 0 6px; padding-bottom: 6px; border-bottom: 1px solid var(--sep); }
-#groups .grp-title { margin: 0; font-size: 1.071rem; font-weight: normal; color: var(--strong); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#groups .gi { display: flex; align-items: center; margin: 3px 0; position: relative; }
-#groups .gi button { width: 100%; justify-content: flex-start; gap: 7px; white-space: normal; text-align: left; }
+#groups .grp-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; height: 24px; margin: 0 0 6px; padding-bottom: 6px; border-bottom: 1px solid var(--sep); box-sizing: content-box; }
+#groups .rail-head-left { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+#groups .grp-title { margin: 0; font-size: 1.071rem; font-weight: 600; color: var(--strong); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#groups .gi { display: flex; align-items: center; height: 26px; margin: 3px 0; position: relative; }
+#groups .gi button { width: 100%; height: 26px; min-height: 26px; padding: 0; justify-content: flex-start; gap: 7px; white-space: nowrap; text-align: left; }
 #groups .gi .gnum {
   font-family: "Camset Inter", system-ui, -apple-system, sans-serif; font-size: 0.786rem; font-weight: 600;
-  display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 19px; padding: 0 4px;
+  display: inline-flex; align-items: center; justify-content: center; width: 32px; min-width: 32px; height: 24px; padding: 0;
   border-radius: 3.5px; flex: none;
   background: color-mix(in srgb, var(--tab-c, #626c7c) var(--if-light, 16%) var(--if-dark, 25%), var(--card));
   color: var(--if-light, color-mix(in srgb, var(--tab-ac, #626c7c) 45%, var(--strong))) var(--if-dark, #e8ecf2);
@@ -282,8 +282,8 @@ select option { background: var(--panel); color: var(--text); }
 #groups .gi button.on .gnum {
   background: var(--tab-ac, var(--sel-bg)); color: #ffffff; border-color: rgba(255, 255, 255, 0.42); opacity: 1;
 }
-#groups .gi .glab { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
-#groups .gi .gcnt { color: var(--weak); font-size: 0.857rem; flex: none; }
+#groups .gi .glab { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#groups .gi .gcnt { color: var(--weak); font-size: 0.857rem; flex: none; padding-right: 4px; }
 #groups .gi button.on .gcnt { color: inherit; opacity: 0.8; }
 #detail-split { grid-row: 2; justify-self: start; align-self: stretch; width: 9px; margin-left: -5px; cursor: col-resize; z-index: 3; touch-action: none; user-select: none; }
 #detail-split:hover, #detail-split.drag, #detail-split:focus-visible { background: linear-gradient(var(--sel-fg), var(--sel-fg)) center / 2px 100% no-repeat; outline: 0; }
@@ -313,47 +313,41 @@ select option { background: var(--panel); color: var(--text); }
 #detail .d-help { margin: 6px 0; color: var(--text); line-height: 1.4; white-space: pre-wrap; }
 #detail .d-empty { color: var(--weak); padding: 12px 2px; }
 @media (min-width: 761px) {
+  /* Grid tracks depend ONLY on docked-compact mode (`rail-compact` / `groups-compact`), never on active flyouts (`ΔX = 0`). */
   /* 2-pane (Main, My Menu, Memories, All edits, FTP, Compare) */
-  #app.rail-compact:not(.nofile):not(.has-groups):not(.has-detail):not(.rail-kbd-open):not(.rail-hover-open) { grid-template-columns: 52px minmax(0, 1fr); }
+  #app.rail-compact:not(.nofile):not(.has-groups):not(.has-detail) { grid-template-columns: 52px minmax(0, 1fr); }
   /* 3-pane (All settings, Search: Tabs | Items | Detail) */
   #app.has-detail:not(.has-groups):not(.nofile) { grid-template-columns: var(--side-w, 13.6rem) minmax(0, 1fr) clamp(16rem, var(--detail-w, 27rem), 46vw); }
   #app.has-detail:not(.has-groups):not(.nofile) #central { grid-column: 2; }
   #app.has-detail:not(.has-groups):not(.nofile) #detail-split,
   #app.has-detail:not(.has-groups):not(.nofile) #detail { grid-column: 3; }
-  #app.has-detail:not(.has-groups):not(.nofile).rail-compact:not(.rail-kbd-open):not(.rail-hover-open) { grid-template-columns: 52px minmax(0, 1fr) clamp(16rem, var(--detail-w, 27rem), 46vw); }
+  #app.has-detail:not(.has-groups):not(.nofile).rail-compact { grid-template-columns: 52px minmax(0, 1fr) clamp(16rem, var(--detail-w, 27rem), 46vw); }
   /* 4-pane (Tab view: Tabs | Groups | Items | Detail) */
   #app.has-groups.has-detail:not(.nofile) { grid-template-columns: var(--side-w, 13.6rem) var(--groups-w, 14.5rem) minmax(0, 1fr) clamp(16rem, var(--detail-w, 27rem), 46vw); }
   #app.has-groups.has-detail:not(.nofile) #central { grid-column: 3; }
   #app.has-groups.has-detail:not(.nofile) #detail-split,
   #app.has-groups.has-detail:not(.nofile) #detail { grid-column: 4; }
-  #app.has-groups.has-detail:not(.nofile).rail-compact:not(.rail-kbd-open):not(.rail-hover-open):not(.groups-compact) { grid-template-columns: 52px var(--groups-w, 14.5rem) minmax(0, 1fr) clamp(16rem, var(--detail-w, 27rem), 46vw); }
-  #app.has-groups.has-detail:not(.nofile).rail-compact:not(.rail-kbd-open):not(.rail-hover-open).groups-compact.groups-kbd-open,
-  #app.has-groups.has-detail:not(.nofile).rail-compact:not(.rail-kbd-open):not(.rail-hover-open).groups-compact.groups-hover-open { grid-template-columns: 52px var(--groups-w, 14.5rem) minmax(0, 1fr) clamp(16rem, var(--detail-w, 27rem), 46vw); }
-  #app.has-groups.has-detail:not(.nofile).groups-compact:not(.groups-kbd-open):not(.groups-hover-open):not(.rail-compact) { grid-template-columns: var(--side-w, 13.6rem) 42px minmax(0, 1fr) clamp(16rem, var(--detail-w, 27rem), 46vw); }
-  #app.has-groups.has-detail:not(.nofile).groups-compact:not(.groups-kbd-open):not(.groups-hover-open).rail-compact.rail-kbd-open,
-  #app.has-groups.has-detail:not(.nofile).groups-compact:not(.groups-kbd-open):not(.groups-hover-open).rail-compact.rail-hover-open { grid-template-columns: var(--side-w, 13.6rem) 42px minmax(0, 1fr) clamp(16rem, var(--detail-w, 27rem), 46vw); }
-  #app.has-groups.has-detail:not(.nofile).rail-compact:not(.rail-kbd-open):not(.rail-hover-open).groups-compact:not(.groups-kbd-open):not(.groups-hover-open) { grid-template-columns: 52px 42px minmax(0, 1fr) clamp(16rem, var(--detail-w, 27rem), 46vw); }
-  /* Compact Tabs inner presentation: Sony-style color-tinted square tiles + clean-room SVG vector icons */
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side-split { display: none; }
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side { padding: 8px 4px; overflow-x: hidden; }
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .menus { justify-content: center; border-bottom: 1px solid var(--sep); margin: 0 0 4px; padding-bottom: 4px; }
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .menus-top { justify-content: center; }
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .menus-label,
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .menus > button:not(.rail-pin),
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .menu-title,
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .foot,
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi .mark,
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button .mlab,
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button .badge { display: none; }
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .menu-head { justify-content: center; margin-bottom: 4px; }
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi { justify-content: center; gap: 0; margin: 3px 0; position: relative; }
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button {
+  #app.has-groups.has-detail:not(.nofile).rail-compact:not(.groups-compact) { grid-template-columns: 52px var(--groups-w, 14.5rem) minmax(0, 1fr) clamp(16rem, var(--detail-w, 27rem), 46vw); }
+  #app.has-groups.has-detail:not(.nofile).groups-compact:not(.rail-compact) { grid-template-columns: var(--side-w, 13.6rem) 42px minmax(0, 1fr) clamp(16rem, var(--detail-w, 27rem), 46vw); }
+  #app.has-groups.has-detail:not(.nofile).rail-compact.groups-compact { grid-template-columns: 52px 42px minmax(0, 1fr) clamp(16rem, var(--detail-w, 27rem), 46vw); }
+  /* Compact Tabs inner presentation & zero-shift overflow flyout (`ΔX = 0, ΔY = 0`) */
+  #app.rail-compact #side-split { display: none; }
+  #app.rail-compact:not(.rail-flyout-open) #side { padding: 8px 11px 8px 12px; overflow-x: hidden; }
+  #app.rail-compact:not(.rail-flyout-open) #side .menu-head { justify-content: center; }
+  #app.rail-compact:not(.rail-flyout-open) #side .rail-head-left { justify-content: center; }
+  #app.rail-compact:not(.rail-flyout-open) #side .menu-title,
+  #app.rail-compact:not(.rail-flyout-open) #side .foot,
+  #app.rail-compact:not(.rail-flyout-open) #side .mi .mark,
+  #app.rail-compact:not(.rail-flyout-open) #side .mi button .mlab,
+  #app.rail-compact:not(.rail-flyout-open) #side .mi button .badge { display: none; }
+  #app.rail-compact:not(.rail-flyout-open) #side .mi { justify-content: flex-start; gap: 0; margin: 3px 0; height: 28px; position: relative; }
+  #app.rail-compact:not(.rail-flyout-open) #side .mi button {
     width: 28px; height: 28px; min-width: 28px; min-height: 28px; padding: 0; border-radius: 4px; justify-content: center; align-items: center;
     background: var(--tile-bg);
     color: var(--tile-fg);
     border: 1px solid transparent;
   }
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button:hover:not(:disabled) {
+  #app.rail-compact:not(.rail-flyout-open) #side .mi button:hover:not(:disabled) {
     --tile-bg: var(--tile-hov-bg);
     --tile-fg: var(--tile-hov-fg);
     background: var(--tile-bg);
@@ -361,56 +355,49 @@ select option { background: var(--panel); color: var(--text); }
     border-color: transparent;
     border-radius: 4px;
   }
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button.on,
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side:not(.pane-focused) .mi button.on,
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button.on:hover:not(:disabled),
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side:not(.pane-focused) .mi button.on:hover:not(:disabled) {
+  #app.rail-compact:not(.rail-flyout-open) #side .mi button.on,
+  #app.rail-compact:not(.rail-flyout-open) #side:not(.pane-focused) .mi button.on,
+  #app.rail-compact:not(.rail-flyout-open) #side .mi button.on:hover:not(:disabled),
+  #app.rail-compact:not(.rail-flyout-open) #side:not(.pane-focused) .mi button.on:hover:not(:disabled) {
     --tile-bg: var(--sony-act-bg, var(--tile-ac, var(--sel-bg)));
     --tile-fg: var(--sony-act-fg, #ffffff);
     background: var(--tile-bg);
     color: var(--tile-fg);
     border-color: var(--sony-act-bd, rgba(255, 255, 255, 0.32));
   }
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button .ricon {
+  #app.rail-compact:not(.rail-flyout-open) #side .mi button .ricon {
     display: inline-flex; width: 28px; height: 28px; background: transparent; border: 0; color: inherit;
   }
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button .ricon svg.rail-svg { width: 28px; height: 28px; }
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi.has-edit::after { content: ""; position: absolute; right: 5px; top: 0px; width: 6px; height: 6px; border-radius: 50%; background: var(--edit); box-shadow: 0 0 0 1.5px var(--panel); pointer-events: none; }
-  /* Compact Groups inner presentation (42px tab-tinted numbered badge rail) */
-  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups-split { display: none; }
-  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups { padding: 8px 3px; overflow-x: hidden; }
-  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .grp-head { justify-content: center; }
-  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .grp-title,
-  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi .glab,
-  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi .gcnt,
-  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi .badge { display: none; }
-  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi { justify-content: center; margin: 3px 0; }
-  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi button {
-    width: 32px; height: 24px; min-width: 32px; min-height: 24px; padding: 0; border-radius: 4px; justify-content: center; align-items: center;
-    background: color-mix(in srgb, var(--tab-c, #626c7c) var(--if-light, 16%) var(--if-dark, 25%), var(--card));
-    color: var(--if-light, color-mix(in srgb, var(--tab-ac, #626c7c) 45%, var(--strong))) var(--if-dark, #e8ecf2);
-    border: 1px solid color-mix(in srgb, var(--tab-c, #626c7c) var(--if-light, 28%) var(--if-dark, 36%), var(--panel));
+  #app.rail-compact:not(.rail-flyout-open) #side .mi button .ricon svg.rail-svg { width: 28px; height: 28px; }
+  #app.rail-compact:not(.rail-flyout-open) #side .mi.has-edit::after { content: ""; position: absolute; right: -2px; top: 0; width: 6px; height: 6px; border-radius: 50%; background: var(--edit); box-shadow: 0 0 0 1.5px var(--panel); pointer-events: none; }
+  #app.rail-compact.rail-flyout-open #side {
+    width: var(--side-w, 13.6rem); min-width: var(--side-w, 13.6rem); padding: 8px 8px 8px 12px;
+    z-index: 30; background: var(--panel); border-right: 1px solid var(--win-line); box-shadow: 6px 0 18px var(--shadow);
   }
-  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi button:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--tab-c, #626c7c) var(--if-light, 26%) var(--if-dark, 40%), var(--card));
-    border-color: color-mix(in srgb, var(--tab-c, #626c7c) 56%, var(--panel));
-    border-radius: 4px;
+  /* Compact Groups inner presentation & zero-shift overflow flyout (`ΔX = 0, ΔY = 0`) */
+  #app.groups-compact #groups-split { display: none; }
+  #app.groups-compact:not(.groups-flyout-open) #groups { padding: 8px 4px 8px 5px; overflow-x: hidden; }
+  #app.groups-compact:not(.groups-flyout-open) #groups .grp-head { justify-content: center; }
+  #app.groups-compact:not(.groups-flyout-open) #groups .rail-head-left { justify-content: center; }
+  #app.groups-compact:not(.groups-flyout-open) #groups .grp-title,
+  #app.groups-compact:not(.groups-flyout-open) #groups .gi .glab,
+  #app.groups-compact:not(.groups-flyout-open) #groups .gi .gcnt,
+  #app.groups-compact:not(.groups-flyout-open) #groups .gi .badge { display: none; }
+  #app.groups-compact:not(.groups-flyout-open) #groups .gi { justify-content: flex-start; margin: 3px 0; height: 26px; }
+  #app.groups-compact:not(.groups-flyout-open) #groups .gi button {
+    width: 32px; height: 26px; min-width: 32px; min-height: 26px; padding: 0; border-radius: 4px; justify-content: center; align-items: center;
+    background: transparent; border: 0;
   }
-  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi button.on,
-  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups:not(.pane-focused) .gi button.on,
-  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi button.on:hover:not(:disabled),
-  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups:not(.pane-focused) .gi button.on:hover:not(:disabled) {
-    background: var(--tab-ac, var(--sel-bg)); color: #ffffff; border-color: rgba(255, 255, 255, 0.36);
+  #app.groups-compact:not(.groups-flyout-open) #groups .gi.has-edit::after { content: ""; position: absolute; right: 0; top: 1px; width: 6px; height: 6px; border-radius: 50%; background: var(--edit); box-shadow: 0 0 0 1.5px var(--panel); pointer-events: none; }
+  #app.groups-compact.groups-flyout-open #groups {
+    width: var(--groups-w, 14.5rem); min-width: var(--groups-w, 14.5rem); padding: 8px 8px 8px 5px;
+    z-index: 29; background: var(--panel); border-right: 1px solid var(--win-line); box-shadow: 6px 0 18px var(--shadow);
   }
-  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi .gnum {
-    min-width: 0; height: auto; padding: 0; background: transparent; border: 0; text-align: center; font-weight: 600; font-size: 0.857rem; color: inherit; opacity: 1;
-  }
-  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi.has-edit::after { content: ""; position: absolute; right: 2px; top: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--edit); box-shadow: 0 0 0 1.5px var(--panel); pointer-events: none; }
-  /* Top Tab › Subgroup breadcrumb in Column 3 whenever either left rail is collapsed */
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) .head-tab-crumb,
-  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) .head-tab-crumb { display: inline-flex; }
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) .head-tab-crumb + h1,
-  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) .head-tab-crumb + h1 { color: var(--strong) !important; }
+  /* Top Tab › Subgroup breadcrumb in Column 3 whenever either left rail is not docked open */
+  #app.rail-compact .head-tab-crumb,
+  #app.groups-compact .head-tab-crumb { display: inline-flex; }
+  #app.rail-compact .head-tab-crumb + h1,
+  #app.groups-compact .head-tab-crumb + h1 { color: var(--strong) !important; }
   /* In 3/4-pane desktop mode, #central rows stay crisp Setting | Value while #detail shows rich options, help, AI guide, copy/share, and visual widgets. */
   #app.has-detail #central .grid { grid-template-columns: var(--grid-name-w, minmax(8rem, 1.35fr)) minmax(7rem, 1fr); column-gap: 12px; }
   #app.has-detail #central .grid-head { grid-template-columns: var(--gh-name-w, var(--grid-name-w, minmax(8rem, 1.35fr))) minmax(7rem, 1fr); column-gap: 12px; }
@@ -426,9 +413,10 @@ select option { background: var(--panel); color: var(--text); }
 #side .menus { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--sep); }
 #side .menus-label { flex: 1 1 100%; color: var(--weak); }
 #side .menus button .badge { margin-left: 4px; }
-.mi { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+.mi { display: flex; align-items: center; gap: 6px; height: 28px; margin: 3px 0; }
 .mi .mark { display: none; }
-.mi button { white-space: pre-wrap; gap: 7px; }
+.mi button { height: 28px; min-height: 28px; padding: 0; white-space: nowrap; gap: 7px; }
+#side hr { border: 0; border-top: 1px solid var(--sep); height: 0; margin: 3px 0 4px; }
 /* Sony Soft · Set B exact 8-bit HDMI active/inactive palette per tab icon (falls back to --tile-c for custom tabs) */
 .mi button {
   --sony-act-bg: var(--tile-ac, #555c68); --sony-act-fg: #ffffff; --sony-act-bd: rgba(255, 255, 255, 0.32);
@@ -1276,6 +1264,8 @@ button.brk-cell { min-width: 24px; padding: 1px 6px; justify-content: center; }
     <input id="f-open-b" type="file" accept=".dat,.DAT" hidden>
     <input id="f-open-base" type="file" accept=".dat,.DAT" hidden>
     <div class="bar" id="bar2" hidden>
+      <span id="edit-menus" class="top-menus" hidden></span>
+      <span id="edit-menus-sep" class="vsep" hidden></span>
       <span class="editing-lbl" id="editing-lbl">Editing:</span>
       <span id="targets" role="group" aria-labelledby="editing-lbl"></span>
       <span class="vsep"></span>
@@ -1304,6 +1294,8 @@ button.brk-cell { min-width: 24px; padding: 1px 6px; justify-content: center; }
         <button id="b-save-all-cmp" title="Save / download both edited files A and B (Alt+Cmd/Ctrl+S)" hidden>Save All</button>
         <button id="b-csv-cmp" title="The comparison as shown, as a spreadsheet (export only)">Export CSV…</button>
         <span class="vsep"></span>
+        <span id="cmp-menus" class="top-menus" hidden></span>
+        <span id="cmp-menus-sep" class="vsep" hidden></span>
         <span class="search">
           <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5"/><path d="M10 10l4.5 4.5"/></svg>
           <input id="cmp-q" type="search" placeholder="Search settings or values" aria-label="Search settings or values" autocomplete="off">
@@ -1357,6 +1349,7 @@ button.brk-cell { min-width: 24px; padding: 1px 6px; justify-content: center; }
   <div class="small">Nothing on this page is sent until it answers again. Start the editor, with its web page on, or check the network.</div>
   <button id="b-retry">Retry</button>
 </div>
+<div id="rail-pill" role="tooltip" hidden></div>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <script src="/js/themes.js"></script>
 <script src="/js/state.js"></script>

@@ -362,10 +362,14 @@ impl App {
 
         ui.add_space(4.0);
         let mut defer_file_badge = false;
-        let row2_narrow = ui.available_width() < 900.0;
+        let row2_narrow = ui.available_width() < if !self.menus().is_empty() { 1260.0 } else { 900.0 };
         let mut draw_row2 = |ui: &mut egui::Ui| match self.mode {
             Mode::Edit => {
                 self.back_to_compare_ui(ui);
+                if !self.menus().is_empty() {
+                    self.top_bar_menu_selector(ui, None);
+                    ui.separator();
+                }
                 ui.label("Editing:");
                 let editing = self.editing_sets();
                 let others: Vec<usize> = (1..self.n_sections()).filter(|s| !editing.contains(s)).collect();
@@ -477,6 +481,13 @@ impl App {
                     {
                         self.save_all(&ctx);
                     }
+                    ui.separator();
+                }
+                if !self.any_mode_col(&self.cols) && !self.menus().is_empty() {
+                    let cols = self.cols.clone();
+                    let bar_menu = self.compare_menu();
+                    let (diffs, _) = self.cached_compare_sidebar(&cols, false, bar_menu.as_deref());
+                    self.top_bar_menu_selector(ui, diffs);
                     ui.separator();
                 }
                 // which settings are compared is the Menu's on the left (`compare_side_bar`), as in Edit
@@ -663,6 +674,37 @@ impl App {
                 {
                     self.set_flat_list(true);
                     ui.close_menu();
+                }
+            }
+            if has_any {
+                ui.separator();
+                let ctx = ui.ctx().clone();
+                let tabs_mode = self.tabs_rail_mode(&ctx);
+                ui.label(RichText::new("Menu pane").small().color(tone::weak(ui.visuals())));
+                for (m, lbl, tip) in [
+                    (RailMode::PinnedOpen, "Pinned open", "Keep the Menu pane docked open at full width"),
+                    (RailMode::AutoExpand, "Expandable (flyout)", "Keep compact icon rail and pop open on hover or arrow focus"),
+                    (RailMode::PinnedCollapsed, "Pinned collapsed", "Lock compact Sony-style icon rail without auto-expanding"),
+                ] {
+                    if ui.selectable_label(tabs_mode == m, lbl).on_hover_text(tip).clicked() {
+                        self.set_tabs_rail_mode(&ctx, m);
+                        ui.close_menu();
+                    }
+                }
+                if self.mode == Mode::Edit && matches!(self.view, View::Tab(_)) && has_doc {
+                    ui.add_space(2.0);
+                    let grp_mode = self.groups_rail_mode(&ctx);
+                    ui.label(RichText::new("Subgroups pane").small().color(tone::weak(ui.visuals())));
+                    for (m, lbl, tip) in [
+                        (RailMode::PinnedOpen, "Pinned open", "Keep the Subgroups pane docked open at full width"),
+                        (RailMode::AutoExpand, "Expandable (flyout)", "Keep compact numbered rail and pop open on hover or arrow focus"),
+                        (RailMode::PinnedCollapsed, "Pinned collapsed", "Lock compact numbered rail without auto-expanding"),
+                    ] {
+                        if ui.selectable_label(grp_mode == m, lbl).on_hover_text(tip).clicked() {
+                            self.set_groups_rail_mode(&ctx, m);
+                            ui.close_menu();
+                        }
+                    }
                 }
             }
             ui.separator();

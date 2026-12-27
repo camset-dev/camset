@@ -936,8 +936,16 @@ pub(crate) mod camera_link_tests {
             ("connect_failed", "Expert mode"),
             ("download_refused", "shooting screen"),
             ("download_refused", "mode dial on 1, 2, or 3"),
+            ("download_refused", "M1–M4"),
+            ("download_refused_playback", "Playback"),
+            ("download_refused_no_card", "memory card"),
+            ("download_refused_memory_recall", "M1–M4"),
             ("upload_refused", "nothing was written"),
             ("upload_refused", "mode dial on 1, 2, or 3"),
+            ("upload_refused", "M1–M4"),
+            ("upload_refused_playback", "Playback"),
+            ("upload_refused_no_card", "memory card"),
+            ("upload_refused_memory_recall", "M1–M4"),
             ("not_a_settings_file", "nothing was sent"),
         ] {
             assert!(cause_sentence(token).is_some_and(|s| s.contains(words)), "{token}");

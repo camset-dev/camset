@@ -251,9 +251,10 @@ impl App {
     }
 
     pub(super) fn web_compare(&mut self, cols: &[Col], q: &str, (menu, entry): (Option<&str>, &BarKey), (diff_filter, keep): (DiffFilter, Option<&str>), raw: bool, three_filter: ThreeFilter) -> Value {
-        let any_mode = Self::any_mode_col(cols);
+        let any_mode = self.any_mode_col(cols);
         let menu = (!any_mode).then_some(menu).flatten().filter(|m| self.menu_named(m).is_some());
         let mut out = self.web_compare_frame(cols, menu);
+        out["cross_mode"] = json!(any_mode);
         for (k, v) in [("total", json!(0)), ("shown", json!(0)), ("diffs", json!(0)), ("three", Value::Null), ("counts", json!([])), ("rows", json!([])), ("entries", json!([]))] {
             out[k] = v;
         }

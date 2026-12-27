@@ -297,6 +297,37 @@ struct Download {
     bool refused = false;
 };
 
+// Read-only diagnostics for why the camera refused a settings download or upload.
+inline const char* refusalCause(SCRSDK::CrDeviceHandle dev, bool upload) {
+    SCRSDK::CrDeviceProperty op;
+    if (fetch(dev, SCRSDK::CrDeviceProperty_CameraOperatingMode, &op) &&
+        op.GetCurrentValue() == SCRSDK::CrCameraOperatingMode_Playback) {
+        return upload ? "upload_refused_playback" : "download_refused_playback";
+    }
+    SCRSDK::CrDeviceProperty s1, s2;
+    const bool has1 = fetch(dev, SCRSDK::CrDeviceProperty_MediaSLOT1_Status, &s1);
+    const bool has2 = fetch(dev, SCRSDK::CrDeviceProperty_MediaSLOT2_Status, &s2);
+    const bool ok1 = has1 && s1.GetCurrentValue() == SCRSDK::CrSlotStatus_OK;
+    const bool ok2 = has2 && s2.GetCurrentValue() == SCRSDK::CrSlotStatus_OK;
+    if ((has1 || has2) && !ok1 && !ok2) {
+        return upload ? "upload_refused_no_card" : "download_refused_no_card";
+    }
+    SCRSDK::CrDeviceProperty exp;
+    if (fetch(dev, SCRSDK::CrDeviceProperty_ExposureProgramMode, &exp) &&
+        exp.GetCurrentValue() == SCRSDK::CrExposure_MemoryRecall) {
+        return upload ? "upload_refused_memory_recall" : "download_refused_memory_recall";
+    }
+    return upload ? "upload_refused" : "download_refused";
+}
+
+inline const char* refusalHint(SCRSDK::CrDeviceHandle dev) {
+    const std::string c = refusalCause(dev, false);
+    if (c == "download_refused_playback") return " (camera is in Playback)";
+    if (c == "download_refused_no_card") return " (no usable memory card inserted)";
+    if (c == "download_refused_memory_recall") return " (camera is in Memory Recall: mode dial 1, 2, or 3, or M1-M4)";
+    return "";
+}
+
 // Shared download helper for Setup (CAMSET) and FTPTransferSetting (FTPSET); `password` is nullptr for Setup.
 inline Download downloadSettingFile(SCRSDK::CrDeviceHandle dev, CallbackWait& wait, const fs::path& dir,
                                     const std::string& name, const DownloadRules& rules,
@@ -324,7 +355,7 @@ inline Download downloadSettingFile(SCRSDK::CrDeviceHandle dev, CallbackWait& wa
     }
     if (!allowed && rules.needEnable) {
         r.refused = true;
-        r.error = refusedMsg;
+        r.error = std::string(refusedMsg) + refusalHint(dev);
         return r;
     }
     for (const fs::path& old : startingWith(dir, rules.tmpName)) fs::remove(old, ec);

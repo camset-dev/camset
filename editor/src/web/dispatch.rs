@@ -508,7 +508,7 @@ impl App {
             dedup
         };
         let copy_cols: Vec<Col> = std::iter::once(src).chain(dsts.iter().copied()).collect();
-        let copy_menu = (!Self::any_mode_col(&copy_cols)).then_some(menu).flatten();
+        let copy_menu = (!self.any_mode_col(&copy_cols)).then_some(menu).flatten();
         let (mut actions, mut n, mut name) = (Vec::new(), 0, String::new());
         let mut chosen: Vec<Row> = Vec::new();
         let mut skipped_per_body = 0usize;
@@ -524,7 +524,7 @@ impl App {
         } else if keys.len() == 1 {
             // Fast path for single-row arrow/cell copies: try the active menu/entry once before wider fallbacks.
             let target_key = keys[0];
-            let any_mode = Self::any_mode_col(&copy_cols);
+            let any_mode = self.any_mode_col(&copy_cols);
             let match_row = |list: &[Row]| -> Option<Row> {
                 list.iter().find(|row| {
                     row.2.iter().any(|s| s.key == target_key || (any_mode && s.copies.iter().any(|ck| ck == target_key)))
@@ -547,7 +547,7 @@ impl App {
             let unfiltered = self.compare_all_rows_unfiltered(&copy_cols);
             let mut by_key: std::collections::HashMap<&str, &Row> = std::collections::HashMap::with_capacity(shown.len() + rows.len());
             let mut by_copy: std::collections::HashMap<&str, &Row> = std::collections::HashMap::new();
-            let any_mode = Self::any_mode_col(&copy_cols);
+            let any_mode = self.any_mode_col(&copy_cols);
             for row in shown.iter().chain(rows.iter()).chain(unfiltered.iter()) {
                 for s in &row.2 {
                     by_key.entry(s.key.as_str()).or_insert(row);

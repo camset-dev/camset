@@ -194,6 +194,9 @@ impl App {
 
     /// Arrow keys and `Tab` / `Shift+Tab` pane traversal in Edit mode (`Focus::Tabs` ↔ `Groups` ↔ `Items` ↔ `Detail`).
     pub(crate) fn keyboard_nav(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.pointer.any_pressed()) {
+            self.nav_rail.show_collapsed_pill = false;
+        }
         let nav_key = !typing(ctx) && ctx.input(|i| {
             i.key_pressed(egui::Key::ArrowLeft)
                 || i.key_pressed(egui::Key::ArrowRight)
@@ -206,16 +209,19 @@ impl App {
         if nav_key {
             match self.focus {
                 Focus::Tabs => {
-                    self.nav_rail.kbd_expand_tabs = self.tabs_rail_base_compact(ctx);
+                    self.nav_rail.kbd_expand_tabs = self.tabs_rail_mode(ctx) == RailMode::AutoExpand;
                     self.nav_rail.kbd_expand_groups = false;
+                    self.nav_rail.show_collapsed_pill = self.tabs_rail_mode(ctx) == RailMode::PinnedCollapsed && !self.nav_rail.menu_bar_focus;
                 }
                 Focus::Groups => {
-                    self.nav_rail.kbd_expand_groups = self.groups_rail_base_compact(ctx);
+                    self.nav_rail.kbd_expand_groups = self.groups_rail_mode(ctx) == RailMode::AutoExpand;
                     self.nav_rail.kbd_expand_tabs = false;
+                    self.nav_rail.show_collapsed_pill = self.groups_rail_mode(ctx) == RailMode::PinnedCollapsed;
                 }
                 Focus::Items | Focus::Detail => {
                     self.nav_rail.kbd_expand_tabs = false;
                     self.nav_rail.kbd_expand_groups = false;
+                    self.nav_rail.show_collapsed_pill = false;
                 }
             }
         }
@@ -1107,8 +1113,14 @@ impl App {
                 }
                 self.focus = Focus::Items;
             }
-            else if self.nav_rail.kbd_expand_tabs || self.nav_rail.kbd_expand_groups || self.nav_rail.hover_expand_tabs || self.nav_rail.hover_expand_groups {
+            else if self.nav_rail.kbd_expand_tabs
+                || self.nav_rail.kbd_expand_groups
+                || self.nav_rail.hover_expand_tabs
+                || self.nav_rail.hover_expand_groups
+                || (self.mode == Mode::Edit && matches!(self.focus, Focus::Tabs | Focus::Groups))
+            {
                 self.nav_rail.clear_temp();
+                self.nav_rail.menu_bar_focus = false;
                 self.focus = Focus::Items;
             }
         }

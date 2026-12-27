@@ -39,9 +39,13 @@ test("Batch 4 Web shortcuts, macOS Alt+Cmd+S, FTP save, Escape, and breakpoints"
   assert.match(bootJs, /if \(!\$\("moremenu"\)\.hidden\)/);
   assert.match(bootJs, /xp\.lastSearch = "";\s*clearSearch\(\);/);
 
-  // Pane cycling, collapsed-rail mode switcher, Back/Forward, Back to search, clickable All edits & History.
+  // Pane cycling, top-bar menu switcher, 3-mode rails, Back/Forward, Back to search, clickable All edits & History.
   assert.match(frameJs, /function webPaneTabKey\(e\)/);
-  assert.match(frameJs, /class: "rail-mode-btn small"/);
+  assert.match(indexHtml, /id="edit-menus"/);
+  assert.match(indexHtml, /id="cmp-menus"/);
+  assert.match(frameJs, /function drawTopMenus\(\)/);
+  assert.match(frameJs, /function webSetRailMode\(mode\)/);
+  assert.match(frameJs, /function webSetGroupsMode\(mode\)/);
   assert.match(menuJs, /function webNavButtons\(\)/);
   assert.match(menuJs, /function webBackToSearchBtn\(\)/);
   assert.match(menuJs, /openSetting\(\{ key: c\.key/);
@@ -60,6 +64,9 @@ test("Batch 4 Public Viewer parity, Backslash, cross-tab Search, and layout fixe
   assert.doesNotMatch(pvHtml, /state\.menu && state\.menu !== "all"/);
   assert.match(pvHtml, /const mStacked = \(\) => false;/);
   assert.match(pvHtml, /#strip-rail-pin \{ display: none !important; \}/);
+  assert.match(pvHtml, /function pvSetTabsMode\(mode\)/);
+  assert.match(pvHtml, /function pvSetGroupsMode\(mode\)/);
+  assert.match(pvHtml, /id: "pv-rail-ctx"/);
   assert.match(pvHtml, /id="q-scope-all"/);
   assert.match(pvHtml, /id="q-scope-this"/);
   assert.match(pvHtml, /id="pv-theme"/);

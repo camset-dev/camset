@@ -1382,7 +1382,15 @@ impl App {
 
     #[allow(clippy::type_complexity)]
     fn eval_compare_iq_gates(&self, cols: &[Col]) -> Option<(bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool)> {
-        let valid_cols = self.active_filter_cols(cols);
+        let valid_cols = {
+            let base_cols = self.active_filter_cols(cols);
+            let still_cols: Vec<Col> = base_cols
+                .iter()
+                .copied()
+                .filter(|&c| self.col_effective_menu(c).is_none_or(|m| m == "Still"))
+                .collect();
+            if still_cols.is_empty() { base_cols } else { still_cols }
+        };
         if valid_cols.is_empty() {
             return None;
         }

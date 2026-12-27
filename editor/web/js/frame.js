@@ -93,6 +93,13 @@ function resetPageDisplayDefaults() {
   store.remove("drill_split");
   store.remove("side_w");
   store.remove("grid_cols");
+  webRailModePref = null;
+  webGroupsRailModePref = null;
+  try {
+    localStorage.removeItem(WEB_RAIL_KEY);
+    localStorage.removeItem(WEB_GROUPS_RAIL_KEY);
+  } catch { /* ignore */ }
+  webRailApply();
   const appEl = $("app");
   if (appEl && appEl.style) {
     appEl.style.removeProperty("--side-w");
@@ -234,10 +241,11 @@ function render() {
       ? `${dlTarget.view_only || "This file is view only."} It cannot be saved.`
       : "");
 
-  // the Editing row: the sets, the search, the file and its firmware
+  // the Editing row: the camera menu switcher, the sets, the search, the file and its firmware
   $("bar2").hidden = !f;
   const showHidden = !!expOpt(s.prefs, "expert_hidden_settings");
   if ($("show-hidden")) $("show-hidden").checked = showHidden;
+  drawTopMenus();
   drawTargets();
   drawFile(f);
   drawEditFileBar(s, f);
@@ -561,6 +569,20 @@ function viewMenuItems() {
     items.push(["Layout: Flat list", "Show each group's rows as a single flat list", () => { if (!p.flat_list) { view.sub = null; act("prefs", { name: "flat_list", value: true }); } }, { on: !!p.flat_list }]);
   }
   items.push("-");
+  const tMode = webRailEffectiveMode();
+  items.push("Menu pane:");
+  items.push(["Pinned open", "Keep the Menu pane docked open at full width", () => webSetRailMode("open"), { on: tMode === "open" }]);
+  items.push(["Expandable (flyout)", "Compact icon rail that pops open on hover or arrow focus", () => webSetRailMode("auto"), { on: tMode === "auto" }]);
+  items.push(["Pinned collapsed", "Lock compact Sony-style icon rail without auto-expanding", () => webSetRailMode("collapsed"), { on: tMode === "collapsed" }]);
+  if ($("app")?.classList.contains("has-groups")) {
+    const gMode = webGroupsEffectiveMode();
+    items.push("-");
+    items.push("Subgroups pane:");
+    items.push(["Pinned open", "Keep the Subgroups pane docked open at full width", () => webSetGroupsMode("open"), { on: gMode === "open" }]);
+    items.push(["Expandable (flyout)", "Compact numbered rail that pops open on hover or arrow focus", () => webSetGroupsMode("auto"), { on: gMode === "auto" }]);
+    items.push(["Pinned collapsed", "Lock compact numbered rail without auto-expanding", () => webSetGroupsMode("collapsed"), { on: gMode === "collapsed" }]);
+  }
+  items.push("-");
   const hMode = typeof aiHelpMode === "function" ? aiHelpMode() : "detailed";
   items.push(["Photographer guide: Brief", "Show concise 1-sentence AI summaries (real camera help stays on top)", () => setAiHelpMode("brief"), { on: hMode === "brief" }]);
   items.push(["Photographer guide: Detailed", "Show summary plus extended photographer tips", () => setAiHelpMode("detailed"), { on: hMode === "detailed" }]);
@@ -670,28 +692,72 @@ function webRailSvgHtml() {
   return '<svg class="rail-ico" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect class="rail-pane" x="2" y="2.5" width="4.5" height="11" rx="1"/><rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><line x1="6.5" y1="2.5" x2="6.5" y2="13.5" stroke="currentColor" stroke-width="1.3"/></svg>';
 }
 
-function webRailToggleBtn() {
-  const compact = webRailIsCompact();
-  const app = $("app");
-  const tempOpen = compact && (app?.classList.contains("rail-kbd-open") || app?.classList.contains("rail-hover-open"));
-  const st = compact ? (tempOpen ? "temp" : "closed") : "open";
-  const tip = compact ? "Pin Tabs column open (Cmd/Ctrl+\\)" : "Collapse Tabs to Sony-style icon rail (Cmd/Ctrl+\\)";
-  const btn = el("button", { class: "small rail-pin", type: "button", "data-state": st, title: tip, "aria-label": tip,
-    onclick: (e) => { e.stopPropagation(); webRailToggle(); } });
+function webPinSvgHtml() {
+  return '<svg class="rail-ico" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><g class="pin-g"><polygon class="pin-head" points="5,2.5 11,2.5 10,6.5 12,8.5 4,8.5 6,6.5" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><line x1="8" y1="8.5" x2="8" y2="13.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></g></svg>';
+}
+
+function openRailModeMenu(anchor, isTabs) {
+  const cur = isTabs ? webRailEffectiveMode() : webGroupsEffectiveMode();
+  const apply = (m) => isTabs ? webSetRailMode(m) : webSetGroupsMode(m);
+  if (typeof openCmpTriggerMenu !== "function") return;
+  openCmpTriggerMenu(anchor, [
+    [cur === "open" ? "✓ Pinned open" : "Pinned open", "Keep this column docked open", () => apply("open")],
+    [cur === "auto" ? "✓ Expandable (flyout)" : "Expandable (flyout)", "Compact rail that pops open on hover or arrow focus", () => apply("auto")],
+    [cur === "collapsed" ? "✓ Pinned collapsed" : "Pinned collapsed", "Lock compact icon/number rail without auto-expanding", () => apply("collapsed")],
+  ]);
+}
+
+function webRailCollapseBtn(isTabs) {
+  const mode = isTabs ? webRailEffectiveMode() : webGroupsEffectiveMode();
+  const colName = isTabs ? "Menu" : "Subgroups";
+  const sc = isTabs ? "Cmd/Ctrl+\\" : "Cmd/Ctrl+Shift+\\";
+  const expanded = mode !== "collapsed";
+  const tip = expanded ? `Collapse ${colName} pane to compact rail (${sc})` : `Expand & pin ${colName} pane open (${sc})`;
+  const btn = el("button", { class: "small rail-collapse", type: "button", "data-state": expanded ? "open" : "closed", title: tip, "aria-label": tip,
+    oncontextmenu: (e) => { e.preventDefault(); e.stopPropagation(); openRailModeMenu(btn, isTabs); },
+    onclick: (e) => {
+      e.stopPropagation();
+      const next = (isTabs ? webRailEffectiveMode() : webGroupsEffectiveMode()) === "collapsed" ? "open" : "collapsed";
+      if (isTabs) webSetRailMode(next); else webSetGroupsMode(next);
+    } });
   btn.innerHTML = webRailSvgHtml();
   return btn;
 }
 
-function webGroupsRailToggleBtn() {
-  const compact = webGroupsRailIsCompact();
-  const app = $("app");
-  const tempOpen = compact && (app?.classList.contains("groups-kbd-open") || app?.classList.contains("groups-hover-open"));
-  const st = compact ? (tempOpen ? "temp" : "closed") : "open";
-  const tip = compact ? "Pin Groups column open (Cmd/Ctrl+Shift+\\)" : "Collapse Groups to Sony-style numbered rail (Cmd/Ctrl+Shift+\\)";
-  const btn = el("button", { class: "small rail-pin", type: "button", "data-state": st, title: tip, "aria-label": tip,
-    onclick: (e) => { e.stopPropagation(); webGroupsRailToggle(); } });
-  btn.innerHTML = webRailSvgHtml();
+function webRailPinBtn(isTabs) {
+  const mode = isTabs ? webRailEffectiveMode() : webGroupsEffectiveMode();
+  const colName = isTabs ? "Menu" : "Subgroups";
+  const pinned = mode === "open";
+  const tip = pinned ? `Unpin ${colName} pane (switch to expandable flyout)` : `Pin ${colName} pane open`;
+  const btn = el("button", { class: "small rail-pin", type: "button", "data-pinned": String(pinned), title: tip, "aria-label": tip,
+    oncontextmenu: (e) => { e.preventDefault(); e.stopPropagation(); openRailModeMenu(btn, isTabs); },
+    onclick: (e) => {
+      e.stopPropagation();
+      const cur = isTabs ? webRailEffectiveMode() : webGroupsEffectiveMode();
+      const next = cur === "open" ? "auto" : "open";
+      if (isTabs) webSetRailMode(next); else webSetGroupsMode(next);
+    } });
+  btn.innerHTML = webPinSvgHtml();
   return btn;
+}
+
+function webRailHeaderBtns(isTabs, isFlyout) {
+  const mode = isTabs ? webRailEffectiveMode() : webGroupsEffectiveMode();
+  if (mode === "open" || isFlyout) {
+    return { lead: webRailCollapseBtn(isTabs), pin: webRailPinBtn(isTabs) };
+  }
+  if (mode === "auto") {
+    return { lead: webRailPinBtn(isTabs), pin: null };
+  }
+  return { lead: webRailCollapseBtn(isTabs), pin: null };
+}
+
+function webRailToggleBtn() {
+  return webRailCollapseBtn(true);
+}
+
+function webGroupsRailToggleBtn() {
+  return webRailCollapseBtn(false);
 }
 
 function menuSelector() {
@@ -700,17 +766,36 @@ function menuSelector() {
   const cur = curMenu();
   const counts = view.mode === "compare" && cmp.last && cmp.last.menus ? new Map(cmp.last.menus.map((m) => [m.name, m.differ])) : null;
   const label = s.menus_label || "Camera menu:";
-  return el("div", { class: "menus", role: "group", "aria-label": label.replace(/:\s*$/, ""), title: s.menus_hover || undefined },
+  return el("span", { class: "menus", role: "group", "aria-label": label.replace(/:\s*$/, ""), title: s.menus_hover || undefined },
     el("span", { class: "menus-label", "aria-hidden": "true" }, label),
     ...s.menus.map((m) => {
       const on = m.name === cur;
       const n = counts ? counts.get(m.name) : undefined;
-      // its hover the definition's words for it, else the selector's, and its badge's the window's words (`data-ctl` names
-      // it, so the focus finds it again when the column is drawn anew)
       return el("button", { class: "sel" + (on ? " on" : ""), "aria-pressed": String(on), "data-menu": m.name, "data-ctl": "menu:" + m.name,
         title: m.title || s.menus_hover || undefined, onclick: () => pickMenu(m.name) },
       m.label || m.name, n ? el("span", { class: "badge", title: `rows that differ in the ${m.name} menu` }, String(n)) : null);
     }));
+}
+
+function drawTopMenus() {
+  const s = state;
+  if (!s) return;
+  const compare = view.mode === "compare";
+  const editHost = $("edit-menus"), editSep = $("edit-menus-sep");
+  const cmpHost = $("cmp-menus"), cmpSep = $("cmp-menus-sep");
+  const hasMenus = Array.isArray(s.menus) && s.menus.length >= 2;
+  const showEdit = !compare && !!s.file && hasMenus;
+  const showCmp = compare && !cmpHasMode() && hasMenus;
+  if (editHost) {
+    editHost.hidden = !showEdit;
+    if (editSep) editSep.hidden = !showEdit;
+    refill(editHost, ...(showEdit ? [menuSelector()].filter(Boolean) : []));
+  }
+  if (cmpHost) {
+    cmpHost.hidden = !showCmp;
+    if (cmpSep) cmpSep.hidden = !showCmp;
+    refill(cmpHost, ...(showCmp ? [menuSelector()].filter(Boolean) : []));
+  }
 }
 
 /** Whether Expert mode and individual sub-toggle `name` are active. */
@@ -718,28 +803,20 @@ function expOpt(p, name) {
   return !!(p && p.expert && p[name]);
 }
 
-/** The Menu column: the camera's menus to pick one of, then in Edit Main, the tabs with their colours and counts and the
- *  other pages; in Compare the same entries as the window's Compare bar (`entries`: All settings, Main, My Menu, the
- *  tabs), each saying how many of its rows differ, a click showing its rows. */
 function cmpHasMode() {
-  return (cmp.cols || []).some((c) => c.length > 2 && !!c[2]);
+  return (cmp.cols || []).some((c) => c.length > 2 && !!c[2]) || !!(cmp.last && cmp.last.cross_mode);
 }
 
-const WEB_RAIL_KEY = "camset_web_rail_pinned";
-const WEB_GROUPS_RAIL_KEY = "camset_web_groups_rail_pinned";
+const WEB_RAIL_KEY = "camset_web_rail_mode";
+const WEB_GROUPS_RAIL_KEY = "camset_web_groups_rail_mode";
 const WEB_RAIL_BREAKPOINT = 1440;
 const WEB_GROUPS_RAIL_BREAKPOINT = 1100;
-let webRailPinned = (() => {
-  try {
-    const v = localStorage.getItem(WEB_RAIL_KEY);
-    return v === "1" ? true : v === "0" ? false : null;
-  } catch { return null; }
+const parseWebRailMode = (v) => (v === "open" || v === "auto" || v === "collapsed") ? v : null;
+let webRailModePref = (() => {
+  try { return parseWebRailMode(localStorage.getItem(WEB_RAIL_KEY)); } catch { return null; }
 })();
-let webGroupsRailPinned = (() => {
-  try {
-    const v = localStorage.getItem(WEB_GROUPS_RAIL_KEY);
-    return v === "1" ? true : v === "0" ? false : null;
-  } catch { return null; }
+let webGroupsRailModePref = (() => {
+  try { return parseWebRailMode(localStorage.getItem(WEB_GROUPS_RAIL_KEY)); } catch { return null; }
 })();
 let webRailLastInputKbd = false;
 let webRailHoverIn = 0;
@@ -747,47 +824,107 @@ let webRailHoverOut = 0;
 let webGroupsHoverIn = 0;
 let webGroupsHoverOut = 0;
 
+function webRailEffectiveMode() {
+  if (window.innerWidth <= 760) return "open";
+  return webRailModePref || (window.innerWidth < WEB_RAIL_BREAKPOINT ? "collapsed" : "open");
+}
+
+function webGroupsEffectiveMode() {
+  if (window.innerWidth <= 760) return "open";
+  return webGroupsRailModePref || (window.innerWidth < WEB_GROUPS_RAIL_BREAKPOINT ? "collapsed" : "open");
+}
+
 function webRailIsCompact() {
-  if (window.innerWidth <= 760) return false;
-  return webRailPinned !== null ? !webRailPinned : window.innerWidth < WEB_RAIL_BREAKPOINT;
+  return webRailEffectiveMode() !== "open";
 }
 
 function webGroupsRailIsCompact() {
-  if (window.innerWidth <= 760) return false;
-  return webGroupsRailPinned !== null ? !webGroupsRailPinned : window.innerWidth < WEB_GROUPS_RAIL_BREAKPOINT;
+  return webGroupsEffectiveMode() !== "open";
+}
+
+function webHideRailPill() {
+  const pill = $("rail-pill");
+  if (pill) pill.hidden = true;
+}
+
+function webShowRailPill(btn, text) {
+  const pill = $("rail-pill");
+  if (!pill || !btn || !text) return;
+  const host = btn.closest("#side, #groups");
+  if (!host) return;
+  const hr = host.getBoundingClientRect();
+  const br = btn.getBoundingClientRect();
+  pill.textContent = text;
+  pill.hidden = false;
+  pill.style.left = `${Math.round(hr.right + 6)}px`;
+  pill.style.top = `${Math.round(br.top + br.height / 2 - pill.offsetHeight / 2)}px`;
+}
+
+function webSetRailMode(mode) {
+  webRailModePref = parseWebRailMode(mode);
+  try {
+    if (webRailModePref) localStorage.setItem(WEB_RAIL_KEY, webRailModePref);
+    else localStorage.removeItem(WEB_RAIL_KEY);
+  } catch { /* ignore */ }
+  clearTimeout(webRailHoverIn);
+  clearTimeout(webRailHoverOut);
+  const app = $("app");
+  if (app) {
+    app.classList.remove("rail-kbd-open", "rail-hover-open", "rail-flyout-open");
+  }
+  webHideRailPill();
+  webRailApply();
+}
+
+function webSetGroupsMode(mode) {
+  webGroupsRailModePref = parseWebRailMode(mode);
+  try {
+    if (webGroupsRailModePref) localStorage.setItem(WEB_GROUPS_RAIL_KEY, webGroupsRailModePref);
+    else localStorage.removeItem(WEB_GROUPS_RAIL_KEY);
+  } catch { /* ignore */ }
+  clearTimeout(webGroupsHoverIn);
+  clearTimeout(webGroupsHoverOut);
+  const app = $("app");
+  if (app) {
+    app.classList.remove("groups-kbd-open", "groups-hover-open", "groups-flyout-open");
+  }
+  webHideRailPill();
+  webRailApply();
 }
 
 function webRailSetKbdOpen(on) {
   const app = $("app");
   if (!app) return;
-  const open = Boolean(on && webRailIsCompact());
+  const open = Boolean(on && webRailEffectiveMode() === "auto");
   app.classList.toggle("rail-kbd-open", open);
-  // Parent -> child cascade: opening Tabs cascades Groups open alongside it when Groups is compact.
-  if (open && webGroupsRailIsCompact()) app.classList.add("groups-kbd-open");
+  if (open) app.classList.remove("groups-kbd-open", "groups-hover-open");
   webRailApply();
 }
 
 function webRailSetHoverOpen(on) {
   const app = $("app");
   if (!app) return;
-  const open = Boolean(on && webRailIsCompact());
+  const open = Boolean(on && webRailEffectiveMode() === "auto");
   app.classList.toggle("rail-hover-open", open);
-  if (open && webGroupsRailIsCompact()) app.classList.add("groups-hover-open");
-  else if (!open) app.classList.remove("groups-hover-open");
+  if (open) app.classList.remove("groups-hover-open");
   webRailApply();
 }
 
 function webGroupsSetKbdOpen(on) {
   const app = $("app");
   if (!app) return;
-  app.classList.toggle("groups-kbd-open", Boolean(on && webGroupsRailIsCompact()));
+  const open = Boolean(on && webGroupsEffectiveMode() === "auto");
+  app.classList.toggle("groups-kbd-open", open);
+  if (open) app.classList.remove("rail-kbd-open", "rail-hover-open");
   webRailApply();
 }
 
 function webGroupsSetHoverOpen(on) {
   const app = $("app");
   if (!app) return;
-  app.classList.toggle("groups-hover-open", Boolean(on && webGroupsRailIsCompact()));
+  const open = Boolean(on && webGroupsEffectiveMode() === "auto");
+  app.classList.toggle("groups-hover-open", open);
+  if (open) app.classList.remove("rail-hover-open");
   webRailApply();
 }
 
@@ -796,8 +933,7 @@ function webGroupsClearTemp() {
   clearTimeout(webGroupsHoverOut);
   const app = $("app");
   if (app) {
-    app.classList.remove("groups-kbd-open");
-    app.classList.remove("groups-hover-open");
+    app.classList.remove("groups-kbd-open", "groups-hover-open", "groups-flyout-open");
   }
   webRailApply();
 }
@@ -813,66 +949,47 @@ function webSyncAutoDetailWidth() {
   app.style.setProperty("--detail-w", `${autoW}px`);
 }
 
+function webSyncRailHeaderDom(host, isTabs, isFlyout) {
+  if (!host) return;
+  const head = host.querySelector(isTabs ? ".menu-head" : ".grp-head");
+  if (!head) return;
+  const titleEl = head.querySelector(isTabs ? ".menu-title" : ".grp-title");
+  const { lead, pin } = webRailHeaderBtns(isTabs, isFlyout);
+  const left = el("span", { class: "rail-head-left" }, lead, titleEl || null);
+  head.replaceChildren(...[left, pin].filter(Boolean));
+}
+
 function webRailApply() {
   const app = $("app");
   if (!app) return;
-  const compact = webRailIsCompact();
-  const gCompact = webGroupsRailIsCompact();
+  const tMode = webRailEffectiveMode();
+  const gMode = webGroupsEffectiveMode();
+  const compact = tMode !== "open";
+  const gCompact = gMode !== "open";
   app.classList.toggle("rail-compact", compact);
   app.classList.toggle("groups-compact", gCompact);
-  if (!compact) {
-    app.classList.remove("rail-kbd-open");
-    app.classList.remove("rail-hover-open");
+  if (tMode !== "auto") {
+    app.classList.remove("rail-kbd-open", "rail-hover-open");
   }
-  if (!gCompact) {
-    app.classList.remove("groups-kbd-open");
-    app.classList.remove("groups-hover-open");
+  if (gMode !== "auto") {
+    app.classList.remove("groups-kbd-open", "groups-hover-open");
   }
-  const tempOpen = compact && (app.classList.contains("rail-kbd-open") || app.classList.contains("rail-hover-open"));
-  const btn = $("side")?.querySelector(".rail-pin");
-  if (btn) {
-    const tip = compact ? "Pin Tabs column open (Cmd/Ctrl+\\)" : "Collapse Tabs to Sony-style icon rail (Cmd/Ctrl+\\)";
-    btn.dataset.state = compact ? (tempOpen ? "temp" : "closed") : "open";
-    btn.title = tip;
-    btn.setAttribute("aria-label", tip);
-  }
-  const gTempOpen = gCompact && (app.classList.contains("groups-kbd-open") || app.classList.contains("groups-hover-open"));
-  const gBtn = $("groups")?.querySelector(".rail-pin");
-  if (gBtn) {
-    const gTip = gCompact ? "Pin Groups column open (Cmd/Ctrl+Shift+\\)" : "Collapse Groups to Sony-style numbered rail (Cmd/Ctrl+Shift+\\)";
-    gBtn.dataset.state = gCompact ? (gTempOpen ? "temp" : "closed") : "open";
-    gBtn.title = gTip;
-    gBtn.setAttribute("aria-label", gTip);
-  }
+  const tFlyout = tMode === "auto" && (app.classList.contains("rail-kbd-open") || app.classList.contains("rail-hover-open"));
+  const gFlyout = gMode === "auto" && !tFlyout && (app.classList.contains("groups-kbd-open") || app.classList.contains("groups-hover-open"));
+  app.classList.toggle("rail-flyout-open", tFlyout);
+  app.classList.toggle("groups-flyout-open", gFlyout);
+  if (tFlyout || gFlyout) webHideRailPill();
+  webSyncRailHeaderDom($("side"), true, tFlyout);
+  webSyncRailHeaderDom($("groups"), false, gFlyout);
   webSyncAutoDetailWidth();
 }
 
 function webRailToggle() {
-  const opening = webRailIsCompact();
-  webRailPinned = opening;
-  try { localStorage.setItem(WEB_RAIL_KEY, webRailPinned ? "1" : "0"); } catch { /* ignore */ }
-  clearTimeout(webRailHoverIn);
-  clearTimeout(webRailHoverOut);
-  const app = $("app");
-  if (app) {
-    app.classList.remove("rail-kbd-open");
-    app.classList.remove("rail-hover-open");
-    // Parent -> child cascade on pin open: opening Tabs opens compact Groups temporarily; collapsing Tabs leaves Groups untouched.
-    if (opening && webGroupsRailIsCompact() && app.classList.contains("has-groups")) {
-      app.classList.add("groups-hover-open");
-    }
-  }
-  webRailApply();
+  webSetRailMode(webRailEffectiveMode() === "open" ? "collapsed" : "open");
 }
 
 function webGroupsRailToggle() {
-  webGroupsRailPinned = webGroupsRailIsCompact();
-  try { localStorage.setItem(WEB_GROUPS_RAIL_KEY, webGroupsRailPinned ? "1" : "0"); } catch { /* ignore */ }
-  clearTimeout(webGroupsHoverIn);
-  clearTimeout(webGroupsHoverOut);
-  $("app")?.classList.remove("groups-kbd-open");
-  $("app")?.classList.remove("groups-hover-open");
-  webRailApply();
+  webSetGroupsMode(webGroupsEffectiveMode() === "open" ? "collapsed" : "open");
 }
 
 /** Update `#app` multi-pane classes (`has-groups`, `has-detail`) and pane visibility for the active page. */
@@ -1192,12 +1309,12 @@ function webStepSide(dir) {
   if (webRailIsCompact()) webRailSetKbdOpen(true);
   let i = btns.findIndex((b) => b.classList.contains("on"));
   if (i < 0) i = btns.indexOf(document.activeElement);
-  // ArrowUp from the top sidebar entry moves up into the Camera menu switcher (Stills | Movie | S&Q) when present.
+  // ArrowUp from the top sidebar entry moves up into the top-bar Camera menu switcher when present.
   if (dir < 0 && i === 0) {
-    const menuBtn = side.querySelector(".menus button.on:not(:disabled), .menus button:not(:disabled):not(.rail-pin)");
+    const host = view.mode === "compare" ? $("cmp-menus") : $("edit-menus");
+    const menuBtn = host && !host.hidden && host.querySelector(".menus button.on:not(:disabled), .menus button:not(:disabled)");
     if (menuBtn) {
       menuBtn.focus({ preventScroll: false });
-      if (menuBtn.scrollIntoView) menuBtn.scrollIntoView({ block: "nearest" });
       return true;
     }
   }
@@ -1703,54 +1820,49 @@ function initWebRail() {
   side.addEventListener("pointerdown", () => {
     setWebPaneFocus("side");
   }, true);
-  side.addEventListener("focusin", () => {
+  side.addEventListener("focusin", (e) => {
     setWebPaneFocus("side");
-    if (webRailLastInputKbd && webRailIsCompact()) webRailSetKbdOpen(true);
+    if (webRailLastInputKbd && webRailEffectiveMode() === "auto") webRailSetKbdOpen(true);
+    const btn = e.target && e.target.closest && e.target.closest(".mi button");
+    if (btn && webRailLastInputKbd && webRailEffectiveMode() === "collapsed") {
+      webShowRailPill(btn, btn.getAttribute("title") || btn.textContent || "");
+    }
   });
   if (grp) {
     grp.addEventListener("pointerdown", () => {
       setWebPaneFocus("groups");
     }, true);
-    grp.addEventListener("focusin", () => {
+    grp.addEventListener("focusin", (e) => {
       setWebPaneFocus("groups");
-      if (webRailLastInputKbd && webGroupsRailIsCompact()) webGroupsSetKbdOpen(true);
+      if (webRailLastInputKbd && webGroupsEffectiveMode() === "auto") webGroupsSetKbdOpen(true);
+      const btn = e.target && e.target.closest && e.target.closest(".gi button");
+      if (btn && webRailLastInputKbd && webGroupsEffectiveMode() === "collapsed") {
+        webShowRailPill(btn, btn.getAttribute("title") || btn.textContent || "");
+      }
     });
     grp.addEventListener("mouseenter", () => {
       clearTimeout(webGroupsHoverOut);
-      // Seamless handoff from hovered parent #side into cascaded #groups
-      if ($("app")?.classList.contains("rail-hover-open")) {
-        clearTimeout(webRailHoverOut);
-        if (webGroupsRailIsCompact()) $("app").classList.add("groups-hover-open");
-        webRailApply();
-        return;
-      }
-      if (!webGroupsRailIsCompact() || $("app")?.classList.contains("groups-hover-open")) return;
+      if (webGroupsEffectiveMode() !== "auto" || $("app")?.classList.contains("groups-hover-open")) return;
       clearTimeout(webGroupsHoverIn);
       webGroupsHoverIn = setTimeout(() => webGroupsSetHoverOpen(true), 200);
     });
-    grp.addEventListener("mouseleave", (ev) => {
+    grp.addEventListener("mouseleave", () => {
       clearTimeout(webGroupsHoverIn);
-      const to = ev && ev.relatedTarget;
-      if (to && side.contains(to)) return;
-      if ($("app")?.classList.contains("rail-hover-open")) {
-        clearTimeout(webRailHoverOut);
-        webRailHoverOut = setTimeout(() => webRailSetHoverOpen(false), 250);
-      }
       if (!$("app")?.classList.contains("groups-hover-open")) return;
       clearTimeout(webGroupsHoverOut);
       webGroupsHoverOut = setTimeout(() => webGroupsSetHoverOpen(false), 250);
     });
     grp.addEventListener("focusout", (e) => {
       const to = e && e.relatedTarget;
-      // Ignore relatedTarget === null (fires when DOM rebuilds buttons); collapse only when focus actually leaves.
-      if (to && !grp.contains(to) && !side.contains(to)) {
+      if (to && !grp.contains(to)) {
         webGroupsSetKbdOpen(false);
-        webRailSetKbdOpen(false);
+        webHideRailPill();
       }
     });
     grp.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         e.preventDefault();
+        webHideRailPill();
         webFocusCentralStart();
       }
     });
@@ -1758,6 +1870,7 @@ function initWebRail() {
   if (central) {
     const enterCentral = () => {
       setWebPaneFocus("central");
+      webHideRailPill();
       webRailSetKbdOpen(false);
       webRailSetHoverOpen(false);
       webGroupsSetKbdOpen(false);
@@ -1769,6 +1882,7 @@ function initWebRail() {
   if (det) {
     const enterDetail = () => {
       setWebPaneFocus("detail");
+      webHideRailPill();
       webRailSetKbdOpen(false);
       webRailSetHoverOpen(false);
       webGroupsSetKbdOpen(false);
@@ -1790,33 +1904,54 @@ function initWebRail() {
   }
   side.addEventListener("mouseenter", () => {
     clearTimeout(webRailHoverOut);
-    clearTimeout(webGroupsHoverOut);
-    if (!webRailIsCompact() || $("app").classList.contains("rail-hover-open")) return;
+    if (webRailEffectiveMode() !== "auto" || $("app").classList.contains("rail-hover-open")) return;
     clearTimeout(webRailHoverIn);
     webRailHoverIn = setTimeout(() => webRailSetHoverOpen(true), 200);
   });
-  side.addEventListener("mouseleave", (ev) => {
+  side.addEventListener("mouseleave", () => {
     clearTimeout(webRailHoverIn);
-    const to = ev && ev.relatedTarget;
-    if (to && grp && !grp.hidden && grp.contains(to)) return;
     if (!$("app").classList.contains("rail-hover-open")) return;
     clearTimeout(webRailHoverOut);
     webRailHoverOut = setTimeout(() => webRailSetHoverOpen(false), 250);
   });
   side.addEventListener("focusout", (e) => {
     const to = e && e.relatedTarget;
-    if (to && !side.contains(to) && !(grp && !grp.hidden && grp.contains(to))) {
+    if (to && !side.contains(to)) {
       webRailSetKbdOpen(false);
+      webHideRailPill();
     }
   });
   side.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       if ($("app").classList.contains("rail-kbd-open") || $("app").classList.contains("rail-hover-open")) {
         e.preventDefault();
+        webHideRailPill();
         webFocusCentralStart();
       }
     }
   });
+  for (const id of ["edit-menus", "cmp-menus"]) {
+    const host = $(id);
+    if (!host) continue;
+    host.addEventListener("keydown", (e) => {
+      const mBtns = [...host.querySelectorAll(".menus button:not(:disabled)")];
+      if (!mBtns.length) return;
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        e.preventDefault();
+        let mi = mBtns.indexOf(e.target);
+        if (mi < 0) mi = mBtns.findIndex((b) => b.classList.contains("on"));
+        const nextM = mBtns[Math.max(0, Math.min(mBtns.length - 1, (mi >= 0 ? mi : 0) + (e.key === "ArrowRight" ? 1 : -1)))];
+        if (nextM) {
+          nextM.click();
+          const fresh = host.querySelector(".menus button.on:not(:disabled)") || nextM;
+          fresh.focus({ preventScroll: false });
+        }
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        webFocusSideCurrent(true);
+      }
+    });
+  }
   setWebPaneFocus(webPaneFocus);
   let lastWasDesktop = typeof isDesktop4Pane === "function" ? isDesktop4Pane() : (window.innerWidth || 1280) > 760;
   window.addEventListener("resize", () => {
@@ -1876,35 +2011,9 @@ function drawSide() {
         el("span", { class: "mlab" }, label),
         edited ? el("span", { class: "badge", title: badgeTitle || "settings edited in this tab" }, String(edited)) : null));
   };
-  const compactModeBtn = () => {
-    if (!s.menus || s.menus.length < 2) return null;
-    const cur = curMenu();
-    const curObj = s.menus.find((m) => m.name === cur) || s.menus[0];
-    const low = String((curObj && (curObj.label || curObj.name)) || "").toLowerCase();
-    const curShort = low.includes("s&q") || low.includes("slow") ? "S&Q"
-      : low.includes("mov") ? "Mov"
-        : low.includes("still") ? "Stl"
-          : String((curObj && (curObj.label || curObj.name)) || "Mod").slice(0, 3);
-    const btn = el("button", {
-      type: "button",
-      class: "rail-mode-btn small",
-      "aria-haspopup": "menu",
-      title: `Shooting mode menu: ${(curObj && (curObj.label || curObj.name)) || cur} (click to switch)`,
-      onclick: (ev) => {
-        ev.stopPropagation();
-        openCmpTriggerMenu(btn, s.menus.map((m) => [
-          m.name === cur ? `✓ ${m.label || m.name}` : (m.label || m.name),
-          m.title || s.menus_hover || "",
-          () => pickMenu(m.name),
-        ]));
-      },
-    }, curShort);
-    return btn;
-  };
   const menuHead = () => el("div", { class: "menu-head" },
-    el("h1", { class: "menu-title" }, "Menu"),
-    webRailToggleBtn());
-  const railModeBtn = compactModeBtn();
+    el("span", { class: "rail-head-left" }, webRailCollapseBtn(true), el("h1", { class: "menu-title" }, "Menu")),
+    webRailPinBtn(true));
   const side = $("side"), was = side.dataset.at, left = side.scrollLeft;
   // the column is drawn anew: the keyboard stays on the button it was on (a menu, an entry), as the window keeps it
   const mark = focusMark(side);
@@ -1925,7 +2034,6 @@ function drawSide() {
   const entries = () => ((cmp.last && cmp.last.entries) || []).map((e) => item({ label: `${e.name}  (${e.count})`,
     color: e.color || (e.key === "main" ? "var(--main-mark)" : null), on: cmp.entry === e.key, onclick: pickEntry(e.key),
     edited: e.differ, title: e.title || undefined, badgeTitle: "rows that differ between the columns", ctl: "entry:" + e.key }));
-  const hideMenuSel = compare && cmpHasMode() && (s.menus || []).length >= 2;
   const ftpEntry = (s.file || s.ftp) ? item({
     label: plain("📡 FTP Settings"),
     on: showing("ftp"),
@@ -1935,15 +2043,11 @@ function drawSide() {
     title: "Edit encrypted FTP transfer settings (FTPSET.DAT)",
     ctl: "page:ftp",
   }) : null;
-  const editMenuSel = s.file ? menuSelector() : null;
-  const cmpMenuSel = hideMenuSel ? null : menuSelector();
   const editList = !s.file ? [
     menuHead(),
     ftpEntry,
   ] : [
-    editMenuSel,
     menuHead(),
-    railModeBtn,
     s.all_settings ? item({
       label: `All settings  (${view.only ? s.all_settings.edited : s.all_settings.count})`,
       on: showing("all"),
@@ -1973,7 +2077,8 @@ function drawSide() {
     el("hr"),
     foot,
   ];
-  side.replaceChildren(...(compare ? [cmpMenuSel, menuHead(), railModeBtn, ...entries(), el("hr"), foot] : editList).filter(Boolean));
+  side.replaceChildren(...(compare ? [menuHead(), ...entries(), el("hr"), foot] : editList).filter(Boolean));
+  drawTopMenus();
   initWebRail();
   webRailApply();
   focusAgain(side, mark);

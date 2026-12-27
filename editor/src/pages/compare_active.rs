@@ -111,7 +111,21 @@ impl App {
         if !has_tagged_rec && !has_tagged_rs {
             return (false, allowed);
         }
-        let active_cols = self.active_filter_cols(cols);
+        let active_cols = {
+            let base_cols = self.active_filter_cols(cols);
+            let matching: Vec<Col> = base_cols
+                .iter()
+                .copied()
+                .filter(|&c| match self.col_effective_menu(c) {
+                    None => true,
+                    Some(m) => {
+                        let fm = self.menus_of(ff_s);
+                        fm.is_empty() || fm.iter().any(|x| x == m)
+                    }
+                })
+                .collect();
+            if matching.is_empty() { base_cols } else { matching }
+        };
         for e in &entries {
             if matches!(e.kind, CodecRowKind::IntervalTime | CodecRowKind::Other) {
                 allowed.insert(self.schema.settings[e.row_idx].key.clone());
@@ -271,7 +285,7 @@ impl App {
             return None;
         }
         let c_menu = self.col_effective_menu(c);
-        let any_mode = Self::any_mode_col(cols);
+        let any_mode = self.any_mode_col(cols);
         for p in pps {
             let rec = if any_mode {
                 self.col_record(cols, c, p)
@@ -301,7 +315,7 @@ impl App {
             return None;
         }
         let r0 = def.row.first().map(String::as_str).unwrap_or("");
-        let any_mode = Self::any_mode_col(cols);
+        let any_mode = self.any_mode_col(cols);
         let c_menu = self.col_effective_menu(c);
         let read_lbl = |p: &Setting| -> Option<String> {
             let rec = if any_mode {
@@ -476,6 +490,13 @@ impl App {
         cell_s: &Setting,
         menu: Option<&str>,
     ) -> Option<String> {
+        let eff_menu = menu.or_else(|| self.col_effective_menu(c));
+        if let Some(m) = eff_menu {
+            let rm = self.menus_of(cell_s);
+            if !rm.is_empty() && !rm.iter().any(|x| x == m) {
+                return Some(format!("Not used in {m}"));
+            }
+        }
         if self.col_is_unedited_empty(c) {
             return Some(Self::EMPTY_MEMORY_SLOT_TIP.to_string());
         }
@@ -486,7 +507,6 @@ impl App {
         if let Some(iq_why) = self.iq_inactive_reason_in(c, def) {
             return Some(iq_why);
         }
-        let eff_menu = menu.or_else(|| self.col_effective_menu(c));
         let g = self.grey(cell_s, c.section, eff_menu);
         if g.dim {
             if let Some(in_w) = self.grey_in_words(cell_s) {
@@ -720,7 +740,7 @@ impl App {
 
         let keep_row = |r: &Row| -> bool {
             let def = self.def_of(&r.2[0]);
-            if def.area == "set" || row_edited(&r.2) {
+            if r.2.iter().any(|ls| self.def_of(ls).area == "set") || row_edited(&r.2) {
                 return true;
             }
             let r0 = def.row.first().map(String::as_str).unwrap_or("");

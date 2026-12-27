@@ -2997,7 +2997,7 @@ fn upgraded_memories_opener_and_net_check_api() {
 
     // Pair copy transfers Stills slot 1 -> Movie slot 1 while keeping non-pair 1->2 rejected (400)
     let copyable = app.web_memory_rows("").into_iter().map(|r| r.2[0].clone())
-        .find(|s| s.scalar && s.range.is_none() && s.text.is_none() && s.offered(false).len() >= 2 && app.shape_ok_in(s, 1) && app.shape_ok_in(s, 4) && !app.locked(s, 4))
+        .find(|s| s.scalar && s.range.is_none() && s.text.is_none() && s.offered(false).len() >= 2 && app.shape_ok_in(s, 1) && app.shape_ok_in(s, 4) && !app.locked(s, 4) && app.col_present(&[Col::a(1), Col::a(4)], Col::a(1), s) && app.col_present(&[Col::a(1), Col::a(4)], Col::a(4), s))
         .unwrap();
     let v1 = app.col_value(Col::a(1), &copyable).unwrap();
     let other = copyable.offered(false).into_iter().map(|(v, _)| v).find(|v| *v != v1).unwrap();
@@ -5824,15 +5824,20 @@ fn web_ai_help_mode_and_design_one_fields() {
 fn web_ui_sony_collapsible_nav_rail_contract() {
     let html = include_str!("../../web/index.html");
     let frame_js = include_str!("../../web/js/frame.js");
-    // CSS contract: 4-pane (Tabs | Groups | Items | Detail), 3-pane, and 2-pane compact rails with inline expansion (no floating overlay).
-    assert!(html.contains("#app.rail-compact:not(.nofile):not(.has-groups):not(.has-detail):not(.rail-kbd-open):not(.rail-hover-open) { grid-template-columns: 52px minmax(0, 1fr); }"));
+    // CSS contract: 4-pane (Tabs | Groups | Items | Detail), 3-pane, and 2-pane compact rails with zero-shift overflow flyouts (`ΔX = 0`) and top-bar Camera menu switcher.
+    assert!(html.contains("#app.rail-compact:not(.nofile):not(.has-groups):not(.has-detail) { grid-template-columns: 52px minmax(0, 1fr); }"));
     assert!(html.contains("#app.has-groups.has-detail:not(.nofile) { grid-template-columns: var(--side-w, 13.6rem) var(--groups-w, 14.5rem) minmax(0, 1fr) clamp(16rem, var(--detail-w, 27rem), 46vw); }"));
     assert!(html.contains("id=\"groups\"") && html.contains("id=\"detail\""));
-    assert!(!html.contains("rail-flyout"), "Web rail must push inline rather than float an overlay");
+    assert!(html.contains("id=\"edit-menus\"") && html.contains("id=\"cmp-menus\""));
+    assert!(html.contains("#app.rail-compact.rail-flyout-open #side") && html.contains("#app.groups-compact.groups-flyout-open #groups"));
     assert!(html.contains("svg.rail-svg") && html.contains("--tile-c") && html.contains("--tab-c") && html.contains(".head-tab-crumb"));
-    // JS contract: 1440px Tabs + 1100px Groups breakpoints, clean-room SVG vector icons + color tiles, keyboard + 200ms hover-intent inline expand (250ms exit), Cmd/Ctrl+\ and Cmd/Ctrl+Shift+\ toggles.
+    // JS contract: 1440px Tabs + 1100px Groups breakpoints, 3-mode rails (`open` | `auto` | `collapsed`), top-bar menus, clean-room SVG vector icons + color tiles, keyboard + 200ms hover-intent flyout (250ms exit), Cmd/Ctrl+\ and Cmd/Ctrl+Shift+\ toggles.
     assert!(frame_js.contains("const WEB_RAIL_BREAKPOINT = 1440;"));
     assert!(frame_js.contains("const WEB_GROUPS_RAIL_BREAKPOINT = 1100;"));
+    assert!(frame_js.contains("camset_web_rail_mode") && frame_js.contains("camset_web_groups_rail_mode"));
+    assert!(frame_js.contains("function drawTopMenus()"));
+    assert!(frame_js.contains("function webSetRailMode(") && frame_js.contains("function webSetGroupsMode("));
+    assert!(frame_js.contains("function openRailModeMenu("));
     assert!(frame_js.contains("function webRailIsCompact()"));
     assert!(frame_js.contains("function webRailSetHoverOpen("));
     assert!(frame_js.contains("function webRailToggle()"));

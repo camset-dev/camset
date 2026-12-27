@@ -75,8 +75,9 @@ function cmpRender(s, f) {
   cmpSync(s);
   if (on) view.page = cmp.records ? "compare_records" : "compare";
   else if (view.page === "compare" || view.page === "compare_records") view.page = "main";
-  if (!on) return;
+  if (!on) { if (typeof drawTopMenus === "function") drawTopMenus(); return; }
   drawCompareBar(s, f);
+  if (typeof drawTopMenus === "function") drawTopMenus();
   if (!f && !(s.compare && s.compare.b)) cmpMap(null);
   cmpPlaceMap();
 }
@@ -499,6 +500,16 @@ function cmpCanonicalSlots(j, allSecs, perModeLive = true) {
   return out;
 }
 
+function cmpSectionEffectiveMenu(j, sec) {
+  if (!sec || sec <= 0) return null;
+  const allSecs = (j && (j.all_sections || j.sections)) || [];
+  const { groups } = cmpModeGroups(j, allSecs, true);
+  for (const g of groups) {
+    if (g.liveMenu && g.sections.some(([s]) => s === sec)) return g.liveMenu;
+  }
+  return null;
+}
+
 function cmpOrderCols(j, rawCols, pairBySlot = true, perModeLive = true) {
   const open = new Set(cmpOpenSources(j));
   const allSecs = (j && (j.all_sections || j.sections)) || [];
@@ -506,7 +517,13 @@ function cmpOrderCols(j, rawCols, pairBySlot = true, perModeLive = true) {
     const t = cmpColTuple(c);
     return t[1] === 0 && !!t[2];
   });
-  const unpinnedMenu = hasModeLive ? cmpDefaultLiveMenu(j) : null;
+  const defMenu = cmpDefaultLiveMenu(j);
+  const hasCrossModeMem = !!defMenu && rawCols.some((c) => {
+    const t = cmpColTuple(c);
+    const em = t[1] > 0 ? cmpSectionEffectiveMenu(j, t[1]) : null;
+    return em && em !== defMenu;
+  });
+  const unpinnedMenu = (hasModeLive || hasCrossModeMem) ? defMenu : null;
   const dedup = [];
   const seen = new Set();
   for (const c of rawCols) {
@@ -600,7 +617,12 @@ function cmpApplyCols(next) {
 
 function cmpToggleSlots(j, sources, slots, { solo = false, multiFile = false, perModeLive = true } = {}) {
   const hasMode = slots.some(([sec, m]) => sec === 0 && !!m);
-  const unpinnedMenu = hasMode ? cmpDefaultLiveMenu(j) : null;
+  const defMenu = cmpDefaultLiveMenu(j);
+  const hasCrossModeMem = !!defMenu && slots.some(([sec]) => {
+    const em = sec > 0 ? cmpSectionEffectiveMenu(j, sec) : null;
+    return em && em !== defMenu;
+  });
+  const unpinnedMenu = (hasMode || hasCrossModeMem) ? defMenu : null;
   const matchesSlot = (col, sec, mode) => {
     const t = cmpColTuple(col);
     const cm = t[2] || null;

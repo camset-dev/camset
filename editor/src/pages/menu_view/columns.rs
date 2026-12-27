@@ -260,7 +260,6 @@ impl App {
                 ui.set_clip_rect(ui.clip_rect().intersect(outer_clip));
                 Self::with_pane_focus(ui, items_focused, |ui| {
                 self.focus_items_on_click(ui);
-                self.edit_nav_bar_ui(ui, tab, Some(gname));
                 let has_folds = lines.iter().enumerate().any(|(li, l)| {
                     matches!(l, Line::Heading { .. })
                         || matches!(l, Line::Row { .. } if menu_rows::own_row_fold_id(&lines, active_rows, li).is_some())
@@ -272,7 +271,8 @@ impl App {
                 let mut drew_switch = false;
                 if let Some((own_key, own_name, chosen_opt, drill_opts, dp_idx)) = &active_sub_opt {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(format!("{own_name}  ›")).strong());
+                        self.edit_nav_history_btns(ui);
+                        self.edit_header_crumb_ui(ui, tab, Some(gname), Some(chosen_opt));
                         let mut next_opt = chosen_opt.clone();
                         egui::ComboBox::from_id_salt(("sub_opt_pick", tab, gname, own_key.as_str()))
                             .selected_text(chosen_opt.as_str())
@@ -324,21 +324,9 @@ impl App {
                         }
                     });
                 } else {
-                    let rail_collapsed = self.tabs_rail_collapsed(ui.ctx()) || self.groups_rail_collapsed(ui.ctx());
-                    let tabs_collapsed = self.tabs_rail_collapsed(ui.ctx());
                     ui.horizontal(|ui| {
-                        if tabs_collapsed && !self.menus().is_empty() {
-                            self.compact_mode_menu_btn(ui, false);
-                        }
-                        if !self.search.trim().is_empty() && ui.small_button("← Back to search").on_hover_text("Return to your active search results").clicked() {
-                            self.view = View::Search;
-                            self.focus = Focus::Items;
-                        }
-                        if rail_collapsed {
-                            ui.label(RichText::new(tab).strong().color(tab_ink(ui.visuals(), &self.schema.camera, tab)));
-                            ui.label(RichText::new("›").color(tone::weak(ui.visuals())));
-                        }
-                        ui.label(RichText::new(gname).strong());
+                        self.edit_nav_history_btns(ui);
+                        self.edit_header_crumb_ui(ui, tab, Some(gname), None);
                         if has_folds {
                             let ctx = ui.ctx().clone();
                             let keys = |s: &egui::KeyboardShortcut| format_shortcut(&ctx, s);
@@ -1508,9 +1496,9 @@ impl App {
             ui.set_clip_rect(ui.clip_rect().intersect(outer_clip));
             Self::with_pane_focus(ui, items_focused, |ui| {
                 self.focus_items_on_click(ui);
-                self.edit_nav_bar_ui(ui, "", None);
                 let mut drew_switch = false;
                 ui.horizontal(|ui| {
+                    self.edit_nav_history_btns(ui);
                     ui.label(RichText::new(ALL_SETTINGS).strong());
                     ui.label(RichText::new(format!("{total_rows} settings")).small().color(tone::weak(ui.visuals())));
                     if !groups.is_empty() {

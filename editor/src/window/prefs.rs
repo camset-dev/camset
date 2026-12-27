@@ -111,6 +111,18 @@ pub(crate) struct SavedComparePreset {
 pub(crate) const MAX_COMPARE_PRESETS: usize = 24;
 pub(crate) const MAX_COMPARE_PRESET_NAME_CHARS: usize = 48;
 
+/// Display/behavior mode for each collapsible left navigation rail (`Tabs` and `Groups`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum RailMode {
+    /// Permanently docked open at full width beside the settings list.
+    PinnedOpen,
+    /// Stays as a compact icon/number rail until hovered or keyboard-focused, opening as a zero-shift flyout overlay.
+    AutoExpand,
+    /// Locked as a compact Sony-style icon/number rail; never widens on hover or keyboard arrows.
+    PinnedCollapsed,
+}
+
 /// User preferences and session state, kept in the user's config folder.
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Prefs {
@@ -292,14 +304,12 @@ pub(crate) struct Prefs {
     /// Local camera help from `private/help/` always renders first regardless of this setting.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) ai_help_mode: String,
-    /// Left Tabs rail pin state: `None` = auto-collapse on windows `< 1440 px`,
-    /// `Some(true)` = pinned expanded, `Some(false)` = compact Sony icon rail (`48 px`).
+    /// Left Tabs rail mode: `None` = auto (`PinnedOpen` on windows `>= 1440 px`, else `PinnedCollapsed`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) tabs_rail_pinned: Option<bool>,
-    /// Left Groups rail pin state: `None` = auto-collapse on windows `< 1100 px`,
-    /// `Some(true)` = pinned expanded, `Some(false)` = compact Sony numbered rail (`42 px`).
+    pub(crate) tabs_rail_mode: Option<RailMode>,
+    /// Left Groups rail mode: `None` = auto (`PinnedOpen` on windows `>= 1100 px`, else `PinnedCollapsed`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) groups_rail_pinned: Option<bool>,
+    pub(crate) groups_rail_mode: Option<RailMode>,
 }
 
 impl Default for Prefs {
@@ -367,8 +377,8 @@ impl Default for Prefs {
             web_tls_key: None,
             compare_presets: Vec::new(),
             ai_help_mode: String::new(),
-            tabs_rail_pinned: None,
-            groups_rail_pinned: None,
+            tabs_rail_mode: None,
+            groups_rail_mode: None,
         }
     }
 }
@@ -1261,8 +1271,8 @@ pub(crate) mod prefs_tests {
             expert_menu_open: "expanded".into(),
             expert_camera_menu_open: [("ser:TEST0001".into(), "collapsed".into())].into_iter().collect(),
             ai_help_mode: "brief".into(),
-            tabs_rail_pinned: Some(false),
-            groups_rail_pinned: Some(false),
+            tabs_rail_mode: Some(RailMode::PinnedCollapsed),
+            groups_rail_mode: Some(RailMode::AutoExpand),
             reopen_last: true,
             backup_on_save: false,
             last_a: Some("/tmp/A.DAT".into()),

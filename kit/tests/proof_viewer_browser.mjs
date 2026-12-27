@@ -508,11 +508,15 @@ try {
           missingGlyphs.push(ch + " (U+" + ch.codePointAt(0).toString(16).toUpperCase() + ")");
         }
       }
+      const tCol = document.getElementById("rail-collapse");
+      const gCol = document.getElementById("grp-rail-collapse");
       const tPin = document.getElementById("rail-pin");
       const gPin = document.getElementById("grp-rail-pin");
       const menuEl = document.getElementById("menu");
       const grpEl = document.getElementById("groups");
       const menusEl = document.getElementById("menus");
+      const tcRect = tCol.getBoundingClientRect();
+      const gcRect = gCol.getBoundingClientRect();
       const tRect = tPin.getBoundingClientRect();
       const gRect = gPin.getBoundingClientRect();
       const mRect = menuEl.getBoundingClientRect();
@@ -520,21 +524,26 @@ try {
       const menusRect = menusEl && !menusEl.hidden ? menusEl.getBoundingClientRect() : null;
       return {
         vw, docW, missingGlyphs, checkedCount: seen.size,
-        tState: tPin.dataset.state, gState: gPin.dataset.state,
-        tHasSvg: !!tPin.querySelector("svg.rail-ico"), gHasSvg: !!gPin.querySelector("svg.rail-ico"),
-        tTopRight: tRect.right >= mRect.right - 20 && (!menusRect || tRect.bottom <= menusRect.top + 8),
+        tState: tCol.dataset.state, gState: gCol.dataset.state,
+        tPinned: tPin.dataset.pinned, gPinned: gPin.dataset.pinned,
+        tHasSvg: !!tCol.querySelector("svg.rail-ico"), gHasSvg: !!gCol.querySelector("svg.rail-ico"),
+        menusInTopBar: !menusRect || menusRect.bottom <= mRect.top + 4,
+        tTopRight: tRect.right >= mRect.right - 20,
         gTopRight: gRect.right >= grRect.right - 20,
-        sameBaseline: Math.abs(tRect.top - gRect.top) <= 2,
+        sameBaseline: Math.abs(tcRect.top - gcRect.top) <= 2 && Math.abs(tRect.top - gRect.top) <= 2,
       };
     })()`);
     assert.ok(desktopCheck.docW <= desktopCheck.vw + 2, `Desktop overflow: ${desktopCheck.docW} > ${desktopCheck.vw}`);
     assert.deepEqual(desktopCheck.missingGlyphs, [], `Proof Viewer glyphs rendered blank or .notdef: ${desktopCheck.missingGlyphs.join(", ")}`);
-    assert.equal(desktopCheck.tState, "open", "Wide desktop #rail-pin should have data-state=open");
-    assert.equal(desktopCheck.gState, "open", "Wide desktop #grp-rail-pin should have data-state=open");
-    assert.equal(desktopCheck.tHasSvg && desktopCheck.gHasSvg, true, "Both rail pins must render inline SVG sidebar icons");
-    assert.equal(desktopCheck.tTopRight, true, "#rail-pin must sit in top-right corner of #menu above #menus");
+    assert.equal(desktopCheck.tState, "open", "Wide desktop #rail-collapse should have data-state=open");
+    assert.equal(desktopCheck.gState, "open", "Wide desktop #grp-rail-collapse should have data-state=open");
+    assert.equal(desktopCheck.tPinned, "true", "Wide desktop #rail-pin should have data-pinned=true");
+    assert.equal(desktopCheck.gPinned, "true", "Wide desktop #grp-rail-pin should have data-pinned=true");
+    assert.equal(desktopCheck.tHasSvg && desktopCheck.gHasSvg, true, "Both rail collapse toggles must render inline SVG sidebar icons");
+    assert.equal(desktopCheck.menusInTopBar, true, "#menus must sit in top bar above #menu");
+    assert.equal(desktopCheck.tTopRight, true, "#rail-pin must sit in top-right corner of #menu");
     assert.equal(desktopCheck.gTopRight, true, "#grp-rail-pin must sit in top-right corner of #groups");
-    assert.equal(desktopCheck.sameBaseline, true, "#rail-pin and #grp-rail-pin must align on the same top baseline");
+    assert.equal(desktopCheck.sameBaseline, true, "Menu and Groups header buttons must align on the same top baseline");
 
     // Outer 4-pane splitter real drag (#cols .csplit[data-mcol="1"])
     const outerBefore = await browser.evalJs(`(() => {
@@ -637,9 +646,9 @@ try {
       return {
         tabsCompact: document.body.classList.contains("tabs-compact"),
         groupsCompact: document.body.classList.contains("groups-compact"),
-        tState: document.getElementById("rail-pin")?.dataset.state,
-        gState: document.getElementById("grp-rail-pin")?.dataset.state,
-        sameBaseline: Math.abs(document.getElementById("rail-pin").getBoundingClientRect().top - document.getElementById("grp-rail-pin").getBoundingClientRect().top) <= 2,
+        tState: document.getElementById("rail-collapse")?.dataset.state,
+        gState: document.getElementById("grp-rail-collapse")?.dataset.state,
+        sameBaseline: Math.abs(document.getElementById("rail-collapse").getBoundingClientRect().top - document.getElementById("grp-rail-collapse").getBoundingClientRect().top) <= 2,
         menuW: document.getElementById("menu").getBoundingClientRect().width,
         groupsW: document.getElementById("groups").getBoundingClientRect().width,
         docW: document.documentElement.scrollWidth,
@@ -648,14 +657,15 @@ try {
     })()`);
     assert.equal(laptop.tabsCompact, true, "Expected ONLY Tabs compact at 1280px laptop viewport");
     assert.equal(laptop.groupsCompact, false, "Expected Groups to remain expanded at 1280px so subgroup names stay visible");
-    assert.equal(laptop.tState, "closed", "1280px #rail-pin should have data-state=closed");
-    assert.equal(laptop.gState, "open", "1280px #grp-rail-pin should have data-state=open");
-    assert.equal(laptop.sameBaseline, true, "1280px collapsed #rail-pin and open #grp-rail-pin must align at identical height");
+    assert.equal(laptop.tState, "closed", "1280px #rail-collapse should have data-state=closed");
+    assert.equal(laptop.gState, "open", "1280px #grp-rail-collapse should have data-state=open");
+    assert.equal(laptop.sameBaseline, true, "1280px collapsed #rail-collapse and open #grp-rail-collapse must align at identical height");
     assert.ok(laptop.menuW >= 40 && laptop.menuW <= 56, `Expected compact #menu ~48px at 1280px, got ${laptop.menuW}`);
     assert.ok(laptop.groupsW >= 150, `Expected full #groups >= 150px at 1280px, got ${laptop.groupsW}`);
     assert.ok(laptop.docW <= laptop.vw + 2, `Laptop overflow: ${laptop.docW} > ${laptop.vw}`);
 
-    // Audit 2b: Tablet (1024x800) — BOTH Tabs (48px) and Groups (42px) auto-collapse; independent pins & inline keyboard push (no overlay).
+    // Audit 2b: Tablet (1024x800) — BOTH Tabs (48px) and Groups (42px) default to PinnedCollapsed;
+    // right-click context menu switches to AutoExpand zero-shift flyouts (ΔX == 0 on #items).
     await browser.cdp("Emulation.setDeviceMetricsOverride", {
       width: 1024,
       height: 800,
@@ -671,53 +681,36 @@ try {
       const groupsW = document.getElementById("groups").getBoundingClientRect().width;
       const itemsLeftCompact = document.getElementById("items").getBoundingClientRect().left;
       const docWCompact = document.documentElement.scrollWidth;
-      // Independent Groups pin: expands Groups inline (pushing #items right, no overlay) while Tabs stays 48px compact!
-      document.getElementById("grp-rail-pin")?.click();
+      // Independent Groups pin via #grp-rail-collapse: expands Groups inline (pushing #items right) while Tabs stays 48px compact!
+      document.getElementById("grp-rail-collapse")?.click();
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       const tabsStillCompact = document.body.classList.contains("tabs-compact");
       const groupsPinnedOpen = !document.body.classList.contains("groups-compact");
       const itemsLeftAfterGrpPin = document.getElementById("items").getBoundingClientRect().left;
-      const menuPos = getComputedStyle(document.getElementById("menu")).position;
-      const grpPos = getComputedStyle(document.getElementById("groups")).position;
       const docWGrpPin = document.documentElement.scrollWidth;
-      // Collapse Groups back, then test keyboard ArrowLeft from #ilist expanding Groups inline.
-      document.getElementById("grp-rail-pin")?.click();
+      // Collapse Groups back to PinnedCollapsed.
+      document.getElementById("grp-rail-collapse")?.click();
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      // In PinnedCollapsed, ArrowLeft moves 2px top focus bar across panes WITHOUT opening flyouts.
       const firstItem = document.querySelector("#ilist .item");
       if (firstItem) firstItem.focus();
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      const kbdExpandedGroups = !document.body.classList.contains("groups-compact");
-      const kbdTabsStillCompact = document.body.classList.contains("tabs-compact");
-      const kbdGrpState = document.getElementById("grp-rail-pin")?.dataset.state;
+      const colNoFlyoutGrp = !document.body.classList.contains("groups-flyout-open");
       const isOpaqueTop = (id) => {
         const c = getComputedStyle(document.getElementById(id)).borderTopColor;
         return c !== "rgba(0, 0, 0, 0)" && c !== "transparent";
       };
       const focusBarGroups = document.getElementById("groups").classList.contains("pane-focused") && isOpaqueTop("groups") && !isOpaqueTop("items");
-      // Stepping ArrowDown inside #groups must keep #groups expanded AND keep keyboard focus on the newly selected group!
-      document.getElementById("groups").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
-      await new Promise((r) => requestAnimationFrame(r));
-      const groupsStayOpenOnStep = !document.body.classList.contains("groups-compact")
-        && document.getElementById("groups").contains(document.activeElement);
-      // ArrowLeft from Groups steps into Menu (focus bar moves to #menu); ArrowDown in #menu keeps BOTH #menu and cascaded #groups open!
       document.getElementById("groups").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
       await new Promise((r) => requestAnimationFrame(r));
       const focusBarMenu = document.getElementById("menu").classList.contains("pane-focused") && isOpaqueTop("menu") && !isOpaqueTop("groups");
-      document.getElementById("menu").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
-      await new Promise((r) => requestAnimationFrame(r));
-      const menuStaysOpenOnStep = !document.body.classList.contains("tabs-compact")
-        && !document.body.classList.contains("groups-compact")
-        && document.getElementById("menu").contains(document.activeElement);
-      // Step back up to the original tab before traversing Menu -> Groups -> Items -> Detail.
-      document.getElementById("menu").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }));
-      await new Promise((r) => requestAnimationFrame(r));
+      const colNoFlyoutMenu = !document.body.classList.contains("tabs-flyout-open");
       document.getElementById("menu").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
       await new Promise((r) => requestAnimationFrame(r));
       document.getElementById("groups").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
       await new Promise((r) => requestAnimationFrame(r));
       const focusBarItems = document.getElementById("items").classList.contains("pane-focused") && isOpaqueTop("items");
-      // Step to a non-foldable item or press ArrowRight into #detail
       const leaf = [...document.querySelectorAll("#ilist .item")].find((el) => !el.textContent.trim().startsWith("▸") && !el.textContent.trim().startsWith("▾")) || document.querySelector("#ilist .item");
       if (leaf) { leaf.click(); leaf.focus(); }
       await new Promise((r) => requestAnimationFrame(r));
@@ -727,13 +720,20 @@ try {
       document.getElementById("detail").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
       await new Promise((r) => requestAnimationFrame(r));
       const focusBarBackToItems = document.getElementById("items").classList.contains("pane-focused") && isOpaqueTop("items");
-      // Re-open Groups via ArrowLeft so Escape test below runs cleanly.
-      document.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
-      await new Promise((r) => requestAnimationFrame(r));
-      // Escape collapses Groups back.
-      document.getElementById("groups").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
-      await new Promise((r) => requestAnimationFrame(r));
-      const escRestored = document.body.classList.contains("groups-compact");
+      // Switch both rails to AutoExpand via right-click context menu (#pv-rail-ctx), verifying parity and zero #items shift.
+      const setViaCtx = async (btnId) => {
+        document.getElementById(btnId)?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+        await new Promise((r) => requestAnimationFrame(r));
+        const ctx = document.getElementById("pv-rail-ctx");
+        const autoBtn = [...(ctx?.querySelectorAll("button") || [])].find((b) => b.textContent.includes("Expandable (flyout)"));
+        if (!autoBtn) return false;
+        autoBtn.click();
+        await new Promise((r) => requestAnimationFrame(r));
+        return !document.getElementById("pv-rail-ctx");
+      };
+      const ctxTabsOk = await setViaCtx("rail-collapse");
+      const ctxGroupsOk = await setViaCtx("grp-rail-collapse");
+      const itemsLeftAuto = document.getElementById("items").getBoundingClientRect().left;
       const waitUntil = async (fn, limitMs = 1500) => {
         const deadline = Date.now() + limitMs;
         while (Date.now() < deadline) {
@@ -742,26 +742,35 @@ try {
         }
         return !!fn();
       };
-      // Hovering #groups for 200ms expands ONLY #groups inline; leaving collapses it back after 250ms.
+      // Keyboard ArrowLeft opens groups-flyout-open without shifting #items; Escape closes it.
+      if (firstItem) firstItem.focus();
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
+      await new Promise((r) => requestAnimationFrame(r));
+      const kbdFlyGroups = document.body.classList.contains("groups-flyout-open");
+      const kbdItemsShift = Math.abs(document.getElementById("items").getBoundingClientRect().left - itemsLeftAuto);
+      document.getElementById("groups").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      await new Promise((r) => requestAnimationFrame(r));
+      const escClosedFly = !document.body.classList.contains("groups-flyout-open");
+      // 200ms hover opens groups-flyout-open without shifting #items; 250ms leave closes it.
       document.getElementById("groups").dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
-      const hoverExpandedGroups = await waitUntil(() => !document.body.classList.contains("groups-compact"));
-      const hoverTabsStillCompact = document.body.classList.contains("tabs-compact");
-      const hoverGrpState = document.getElementById("grp-rail-pin")?.dataset.state;
+      const hoverFlyGroups = await waitUntil(() => document.body.classList.contains("groups-flyout-open"));
+      const hoverGrpShift = Math.abs(document.getElementById("items").getBoundingClientRect().left - itemsLeftAuto);
       document.getElementById("groups").dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
-      const hoverCollapsedBack = await waitUntil(() => document.body.classList.contains("groups-compact"));
-      // Hovering parent #menu (Tabs) cascades #groups open alongside #menu for subgroup drill-down!
+      const hoverClosedGroups = await waitUntil(() => !document.body.classList.contains("groups-flyout-open"));
+      // 200ms hover on parent #menu opens tabs-flyout-open only (zero shift); 250ms leave closes it.
       document.getElementById("menu").dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
-      const hoverMenuExpandedBoth = await waitUntil(() => !document.body.classList.contains("tabs-compact") && !document.body.classList.contains("groups-compact"));
+      const hoverFlyMenu = await waitUntil(() => document.body.classList.contains("tabs-flyout-open"));
+      const hoverMenuShift = Math.abs(document.getElementById("items").getBoundingClientRect().left - itemsLeftAuto);
       document.getElementById("menu").dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
-      const hoverMenuCollapsedBoth = await waitUntil(() => document.body.classList.contains("tabs-compact") && document.body.classList.contains("groups-compact"));
+      const hoverClosedMenu = await waitUntil(() => !document.body.classList.contains("tabs-flyout-open"));
       return {
         tabsOn, groupsOn, menuW, groupsW, itemsLeftCompact,
-        tabsStillCompact, groupsPinnedOpen, itemsLeftAfterGrpPin, menuPos, grpPos,
-        kbdExpandedGroups, kbdTabsStillCompact, kbdGrpState, escRestored,
-        groupsStayOpenOnStep, menuStaysOpenOnStep,
+        tabsStillCompact, groupsPinnedOpen, itemsLeftAfterGrpPin,
+        colNoFlyoutGrp, colNoFlyoutMenu,
         focusBarGroups, focusBarMenu, focusBarItems, focusBarDetail, focusBarBackToItems,
-        hoverExpandedGroups, hoverTabsStillCompact, hoverGrpState, hoverCollapsedBack,
-        hoverMenuExpandedBoth, hoverMenuCollapsedBoth,
+        ctxTabsOk, ctxGroupsOk, kbdFlyGroups, kbdItemsShift, escClosedFly,
+        hoverFlyGroups, hoverGrpShift, hoverClosedGroups,
+        hoverFlyMenu, hoverMenuShift, hoverClosedMenu,
         docWCompact, docWGrpPin, vw: window.innerWidth,
       };
     })()`);
@@ -770,27 +779,24 @@ try {
     assert.ok(tablet.menuW >= 40 && tablet.menuW <= 56, `Expected compact #menu ~48px, got ${tablet.menuW}`);
     assert.ok(tablet.groupsW >= 36 && tablet.groupsW <= 50, `Expected compact #groups ~42px, got ${tablet.groupsW}`);
     assert.equal(tablet.tabsStillCompact, true, "Pinning Groups open must leave Tabs independently compact");
-    assert.equal(tablet.groupsPinnedOpen, true, "Clicking #grp-rail-pin must expand Groups");
+    assert.equal(tablet.groupsPinnedOpen, true, "Clicking #grp-rail-collapse must expand Groups");
     assert.ok(tablet.itemsLeftAfterGrpPin > tablet.itemsLeftCompact + 100, `Expanding Groups must push #items inline: ${tablet.itemsLeftCompact} -> ${tablet.itemsLeftAfterGrpPin}`);
-    assert.notEqual(tablet.menuPos, "fixed", "Tabs must push inline, never float as fixed overlay");
-    assert.notEqual(tablet.grpPos, "fixed", "Groups must push inline, never float as fixed overlay");
-    assert.equal(tablet.kbdExpandedGroups, true, "ArrowLeft from top-level #ilist must expand Groups inline");
-    assert.equal(tablet.kbdTabsStillCompact, true, "ArrowLeft into Groups must leave Tabs compact");
-    assert.equal(tablet.kbdGrpState, "temp", "Temporarily keyboard-expanded #grp-rail-pin should have data-state=temp");
+    assert.equal(tablet.colNoFlyoutGrp && tablet.colNoFlyoutMenu, true, "PinnedCollapsed must never open flyout on ArrowLeft");
     assert.equal(tablet.focusBarGroups, true, "ArrowLeft into #groups must light up #groups 2px top focus bar");
-    assert.equal(tablet.groupsStayOpenOnStep, true, "ArrowDown in #groups must keep #groups expanded and focused");
     assert.equal(tablet.focusBarMenu, true, "ArrowLeft into #menu must light up #menu 2px top focus bar");
-    assert.equal(tablet.menuStaysOpenOnStep, true, "ArrowDown in #menu must keep #menu and cascaded #groups open and focused");
     assert.equal(tablet.focusBarItems, true, "ArrowRight into #items must light up #items 2px top focus bar");
     assert.equal(tablet.focusBarDetail, true, "ArrowRight from leaf item must move 2px top focus bar to #detail");
     assert.equal(tablet.focusBarBackToItems, true, "ArrowLeft from #detail must move 2px top focus bar back to #items");
-    assert.equal(tablet.escRestored, true, "Escape must collapse temporary Groups expansion back");
-    assert.equal(tablet.hoverExpandedGroups, true, "200ms hover on #groups must expand Groups inline");
-    assert.equal(tablet.hoverTabsStillCompact, true, "Hovering #groups must leave Tabs compact");
-    assert.equal(tablet.hoverGrpState, "temp", "Hover-expanded #grp-rail-pin should have data-state=temp");
-    assert.equal(tablet.hoverCollapsedBack, true, "Leaving #groups for 250ms must collapse Groups back");
-    assert.equal(tablet.hoverMenuExpandedBoth, true, "200ms hover on parent #menu must cascade #groups open alongside #menu");
-    assert.equal(tablet.hoverMenuCollapsedBoth, true, "Leaving #menu for 250ms must collapse both #menu and cascaded #groups back");
+    assert.equal(tablet.ctxTabsOk && tablet.ctxGroupsOk, true, "Right-click #pv-rail-ctx must switch both rails to Expandable (flyout)");
+    assert.equal(tablet.kbdFlyGroups, true, "AutoExpand ArrowLeft must open groups-flyout-open");
+    assert.ok(tablet.kbdItemsShift <= 1, `AutoExpand keyboard flyout must not shift #items (ΔX=${tablet.kbdItemsShift})`);
+    assert.equal(tablet.escClosedFly, true, "Escape must close Groups flyout");
+    assert.equal(tablet.hoverFlyGroups, true, "200ms hover on #groups must open groups-flyout-open");
+    assert.ok(tablet.hoverGrpShift <= 1, `AutoExpand hover Groups flyout must not shift #items (ΔX=${tablet.hoverGrpShift})`);
+    assert.equal(tablet.hoverClosedGroups, true, "Leaving #groups for 250ms must close Groups flyout");
+    assert.equal(tablet.hoverFlyMenu, true, "200ms hover on #menu must open tabs-flyout-open");
+    assert.ok(tablet.hoverMenuShift <= 1, `AutoExpand hover Menu flyout must not shift #items (ΔX=${tablet.hoverMenuShift})`);
+    assert.equal(tablet.hoverClosedMenu, true, "Leaving #menu for 250ms must close Menu flyout");
     assert.ok(tablet.docWCompact <= tablet.vw + 2, `Tablet compact overflow: ${tablet.docWCompact} > ${tablet.vw}`);
     assert.ok(tablet.docWGrpPin <= tablet.vw + 2, `Tablet Groups-pinned overflow: ${tablet.docWGrpPin} > ${tablet.vw}`);
 

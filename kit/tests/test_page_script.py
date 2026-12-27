@@ -2669,7 +2669,8 @@ fetch = async (url, init) => {
 const sentTo = (name) => bodies.filter(([n]) => n === name).map(([, b]) => b);
 let refreshed = 0;
 refresh = async () => { refreshed += 1; };
-const selector = () => $("side").children[0];
+const menuHost = () => $(view.mode === "compare" ? "cmp-menus" : "edit-menus");
+const selector = () => menuHost().children[0] || $("side").children[0];
 const buttons = () => selector().querySelectorAll("button");
 const pressed = () => buttons().map((b) => [b.textContent, b.getAttribute("aria-pressed"), b.title]);
 """
@@ -2689,7 +2690,7 @@ def test_the_camera_menu_selector_heads_the_menu_column(tmp_path):
   pageDrawSide();
   const g = selector();
   out.group = { tag: g.tagName, role: g.getAttribute("role"), label: g.getAttribute("aria-label"), title: g.title,
-    words: g.children[0].textContent, hidden: g.children[0].getAttribute("aria-hidden"), first: $("side").children[1].textContent };
+    words: g.children[0].textContent, hidden: g.children[0].getAttribute("aria-hidden"), first: $("side").children[0].textContent };
   out.before = pressed();
   buttons()[2].click();
   out.after = { menu: view.menu, cur: curMenu(), refreshed, pressed: pressed().map((p) => p[1]), sent: sent.length };
@@ -2708,13 +2709,13 @@ def test_the_camera_menu_selector_heads_the_menu_column(tmp_path):
   out.target = { target: view.target, menu: view.menu, cur: curMenu() };
   // one menu, or none: no selector
   state.menus = [{ name: "Still", title: "" }]; $("side").dataset.key = ""; pageDrawSide();
-  out.one = selector().getAttribute("role");
+  out.one = menuHost().children[0] ? menuHost().children[0].getAttribute("role") : null;
   delete state.menus; $("side").dataset.key = ""; pageDrawSide();
-  out.none = selector().getAttribute("role");
+  out.none = menuHost().children[0] ? menuHost().children[0].getAttribute("role") : null;
   console.log(JSON.stringify(out));
 })();
 """)
-    assert got["group"] == {"tag": "DIV", "role": "group", "label": "Camera menu", "title": "The camera's menu shows other settings in each shooting mode.",
+    assert got["group"] == {"tag": "SPAN", "role": "group", "label": "Camera menu", "title": "The camera's menu shows other settings in each shooting mode.",
                             "words": "Camera menu:", "hidden": "true", "first": "Menu"}
     assert got["before"] == [["Still", "false", "The camera's menu shows other settings in each shooting mode."],
                              ["Movie", "true", "Movies. This file was saved in Movie mode."], ["S&Q", "false", "Slow"]]
@@ -2752,7 +2753,7 @@ maybeDraw = () => { drawn += 1; };
   pageDrawSide();
   out.menus = pressed().map((p) => [p[0], p[1]]);
   out.entries = entries();
-  out.badges = $("side").querySelectorAll(".badge").map((b) => b.title);
+  out.badges = menuHost().querySelectorAll(".badge").concat($("side").querySelectorAll(".badge")).map((b) => b.title);
   $("side").querySelectorAll(".mi button").find((b) => b.textContent.startsWith("Shooting")).click();
   out.picked = { entry: cmp.entry, drawn, sent: sent.length, on: entries().filter((e) => e[1]).map((e) => e[0]) };
   cmp.filter = "diff"; pageDrawSide();
@@ -2983,7 +2984,7 @@ pageDrawSide();
 viaKeys(); buttons()[2].focus();
 buttons()[2].click();
 const a = document.activeElement;
-out.menu = { on: a.getAttribute("data-menu"), inSide: $("side").contains(a), pressed: a.getAttribute("aria-pressed") };
+out.menu = { on: a.getAttribute("data-menu"), inTop: menuHost().contains(a), pressed: a.getAttribute("aria-pressed") };
 view.mode = "compare";
 cmp.last = { entries: [{ key: "all", name: "All settings", count: 20, differ: 3 }, { key: "tab:Shooting", name: "Shooting", color: "#d64550", count: 12, differ: 2 }],
   menus: [{ name: "Still", differ: 0 }, { name: "Movie", differ: 3 }, { name: "S&Q", differ: 1 }] };
@@ -3003,7 +3004,7 @@ pageDrawSide();
 out.scroll = side.scrollLeft;
 console.log(JSON.stringify(out));
 """)
-    assert got["menu"] == {"on": "S&Q", "inSide": True, "pressed": "true"}
+    assert got["menu"] == {"on": "S&Q", "inTop": True, "pressed": "true"}
     assert got["entry"] == {"on": "Shooting  (12)2", "inSide": True, "chosen": True}
     assert got["scroll"] == 400, "the chosen entry brought into view, not the camera menu's pressed button"
 
@@ -4618,7 +4619,7 @@ def test_sq_timelapse_label_save_all_shortcut_and_cross_mode_matrix(tmp_path):
   view.mode = "edit"; view.page = "tab"; view.tab = "Setup"; view.target = 0; view.only = false;
   drawSide = pageDrawSide;
   pageDrawSide();
-  const sqBtn = $("side").querySelector('button[data-menu="S&Q"]');
+  const sqBtn = $("edit-menus").querySelector('button[data-menu="S&Q"]');
   out.sqText = sqBtn && sqBtn.textContent;
   sqBtn.click();
   out.sqPickedMenu = view.menu;

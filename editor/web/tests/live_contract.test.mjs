@@ -2404,18 +2404,19 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
         await audit(`${vpName} ${tabName}`);
 
         if (!mobile && tabName === "Shooting") {
-          // Verify Sony collapsible left rail in real Chromium: auto-compact (< 1440px), inline keyboard expand,
-          // top-right partially-shaded SVG toggle (data-state open/temp/closed), and Cmd/Ctrl+\ toggle.
+          // Verify Sony 3-mode zero-shift left rail in real Chromium: auto-collapsed (< 1440px) stays compact on focus/hover,
+          // AutoExpand ("auto") opens floating flyout with zero #central shift (ΔX == 0), and PinnedOpen docks wide with aligned header buttons.
           const railCheck = await browser.evalJs(`(async () => {
             const app = document.getElementById("app");
             const side = document.getElementById("side");
-            const pin = side.querySelector(".rail-pin");
+            const central = document.getElementById("central");
+            const colBtn = side.querySelector(".rail-collapse");
             const vw = window.innerWidth;
             const autoCompact = vw < 1440;
             const initCompact = app.classList.contains("rail-compact");
             const initW = side.getBoundingClientRect().width;
-            const initState = pin?.dataset.state || "";
-            const hasSvg = Boolean(pin?.querySelector("svg.rail-ico"));
+            const initState = colBtn?.dataset.state || "";
+            const hasSvg = Boolean(colBtn?.querySelector("svg.rail-ico"));
             const tabBtn = side.querySelector('[data-ctl="tab:Shooting"]');
             const iconKind = tabBtn?.getAttribute("data-icon") || "";
             const svgRect = tabBtn?.querySelector("svg.rail-svg")?.getBoundingClientRect();
@@ -2425,28 +2426,51 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
             const crumbEl = document.querySelector("#central .head-tab-crumb");
             const compactCrumbShown = crumbEl ? getComputedStyle(crumbEl).display !== "none" : false;
             const cleanText = (tabBtn?.textContent || "").trim();
-            // Test temporary inline keyboard + hover expansion when compact (no fixed overlay).
-            let kbdTempState = null, kbdSidePos = null, kbdW = 0, hoverTempState = null, hoverW = 0;
+            let colKbdFlyout = false, colHoverFlyout = false;
+            let autoKbdFlyout = false, autoHoverFlyout = false, autoFlyShift = 999, autoHoverShift = 999, autoIconDx = 999, autoIconDy = 999;
             if (initCompact) {
+              // 1. PinnedCollapsed (default < 1440px): never widens on keyboard focus or hover.
+              const cLeftBefore = central.getBoundingClientRect().left;
+              const colSvgBefore = side.querySelector('[data-ctl="tab:Shooting"] svg.rail-svg')?.getBoundingClientRect();
               webRailSetKbdOpen(true);
               await new Promise((r) => requestAnimationFrame(r));
-              kbdTempState = side.querySelector(".rail-pin")?.dataset.state || "";
-              kbdSidePos = getComputedStyle(side).position;
-              kbdW = side.getBoundingClientRect().width;
+              colKbdFlyout = app.classList.contains("rail-flyout-open");
+              webRailSetKbdOpen(false);
+              side.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
+              await new Promise((r) => setTimeout(r, 240));
+              colHoverFlyout = app.classList.contains("rail-flyout-open");
+              side.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
+              await new Promise((r) => setTimeout(r, 290));
+              // 2. AutoExpand: floating flyout opens on keyboard & >=200ms hover with ΔX == 0 on #central and aligned icon.
+              webSetRailMode("auto");
+              await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+              webRailSetKbdOpen(true);
+              await new Promise((r) => requestAnimationFrame(r));
+              autoKbdFlyout = app.classList.contains("rail-flyout-open");
+              autoFlyShift = Math.abs(central.getBoundingClientRect().left - cLeftBefore);
+              const flySvg = side.querySelector('[data-ctl="tab:Shooting"] svg.rail-svg')?.getBoundingClientRect();
+              if (colSvgBefore && flySvg) {
+                autoIconDx = Math.abs(flySvg.left - colSvgBefore.left);
+                autoIconDy = Math.abs(flySvg.top - colSvgBefore.top);
+              }
               webRailSetKbdOpen(false);
               await new Promise((r) => requestAnimationFrame(r));
               side.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
               await new Promise((r) => setTimeout(r, 240));
-              hoverTempState = side.querySelector(".rail-pin")?.dataset.state || "";
-              hoverW = side.getBoundingClientRect().width;
+              autoHoverFlyout = app.classList.contains("rail-flyout-open");
+              autoHoverShift = Math.abs(central.getBoundingClientRect().left - cLeftBefore);
               side.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
               await new Promise((r) => setTimeout(r, 290));
-              // Click the top-right sidebar square button to pin #side expanded so #side-split drag runs below.
-              side.querySelector(".rail-pin")?.click();
+              // 3. Switch back to PinnedCollapsed and click .rail-collapse to pin #side open for #side-split drag below.
+              webSetRailMode("collapsed");
+              await new Promise((r) => requestAnimationFrame(r));
+              side.querySelector(".rail-collapse")?.click();
               await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
             }
+            const expandedCol = side.querySelector(".rail-collapse");
             const expandedPin = side.querySelector(".rail-pin");
-            const expandedState = expandedPin?.dataset.state || "";
+            const expandedState = expandedCol?.dataset.state || "";
+            const expandedPinned = expandedPin?.dataset.pinned || "";
             const expandedW = side.getBoundingClientRect().width;
             const expTabBtn = side.querySelector('[data-ctl="tab:Shooting"]');
             const expSvgRect = expTabBtn?.querySelector("svg.rail-svg")?.getBoundingClientRect();
@@ -2463,14 +2487,15 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
             const sideRect = side.getBoundingClientRect();
             const pinRect = expandedPin?.getBoundingClientRect();
             const h1Rect = side.querySelector("h1.menu-title")?.getBoundingClientRect();
-            const pinTopRight = Boolean(pinRect && pinRect.right >= sideRect.right - 24 && (!h1Rect || pinRect.top <= h1Rect.top + 4));
+            const pinTopRight = Boolean(pinRect && pinRect.right >= sideRect.right - 24 && (!h1Rect || Math.abs(pinRect.top - h1Rect.top) <= 6));
             return {
               autoCompact, initCompact, initW, initState, hasSvg, iconKind, compactSvgVisible, compactTileTinted,
               compactCrumbShown, expandedCrumbHidden, expandedSvgVisible, expandedIconTinted, expandedGroupBadgeTinted, cleanText,
-              kbdTempState, kbdSidePos, kbdW, hoverTempState, hoverW, expandedState, expandedW, pinTopRight,
+              colKbdFlyout, colHoverFlyout, autoKbdFlyout, autoHoverFlyout, autoFlyShift, autoHoverShift, autoIconDx, autoIconDy,
+              expandedState, expandedPinned, expandedW, pinTopRight,
             };
           })()`);
-          assert.equal(railCheck.hasSvg, true, `${vpName}: .rail-pin must render inline SVG sidebar icon`);
+          assert.equal(railCheck.hasSvg, true, `${vpName}: .rail-collapse must render inline SVG sidebar icon`);
           assert.equal(railCheck.iconKind, "camera-still", `${vpName}: Shooting tab missing data-icon="camera-still"`);
           assert.ok(railCheck.cleanText.startsWith("Shooting"), `${vpName}: tab textContent polluted by icon: ${railCheck.cleanText}`);
           if (railCheck.autoCompact) {
@@ -2480,19 +2505,22 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
             assert.equal(railCheck.compactSvgVisible, true, `${vpName}: collapsed rail tile must display vector <svg class="rail-svg">`);
             assert.equal(railCheck.compactTileTinted, true, `${vpName}: collapsed rail tile must render non-transparent tinted fill`);
             assert.equal(railCheck.compactCrumbShown, true, `${vpName}: collapsed rail must display Tab › Subgroup header breadcrumb`);
-            assert.equal(railCheck.kbdTempState, "temp", `${vpName}: keyboard-expanded icon should have data-state=temp`);
-            assert.notEqual(railCheck.kbdSidePos, "fixed", `${vpName}: keyboard rail must push inline, not float fixed overlay`);
-            assert.ok(railCheck.kbdW >= 140, `${vpName}: keyboard-expanded #side should widen inline, got ${railCheck.kbdW}`);
-            assert.equal(railCheck.hoverTempState, "temp", `${vpName}: hover-expanded icon should have data-state=temp`);
-            assert.ok(railCheck.hoverW >= 140, `${vpName}: 200ms hover on #side should widen inline, got ${railCheck.hoverW}`);
+            assert.equal(railCheck.colKbdFlyout, false, `${vpName}: PinnedCollapsed must never open flyout on keyboard focus`);
+            assert.equal(railCheck.colHoverFlyout, false, `${vpName}: PinnedCollapsed must never open flyout on hover`);
+            assert.equal(railCheck.autoKbdFlyout, true, `${vpName}: AutoExpand must open flyout on keyboard focus`);
+            assert.equal(railCheck.autoHoverFlyout, true, `${vpName}: AutoExpand must open flyout on >=200ms hover`);
+            assert.ok(railCheck.autoFlyShift <= 1, `${vpName}: AutoExpand keyboard flyout must not shift #central (ΔX=${railCheck.autoFlyShift})`);
+            assert.ok(railCheck.autoHoverShift <= 1, `${vpName}: AutoExpand hover flyout must not shift #central (ΔX=${railCheck.autoHoverShift})`);
+            assert.ok(railCheck.autoIconDx <= 1.5 && railCheck.autoIconDy <= 1.5, `${vpName}: AutoExpand flyout icon shifted (ΔX=${railCheck.autoIconDx}, ΔY=${railCheck.autoIconDy})`);
           }
-          assert.equal(railCheck.expandedState, "open", `${vpName}: expanded icon should have data-state=open`);
+          assert.equal(railCheck.expandedState, "open", `${vpName}: expanded .rail-collapse should have data-state=open`);
+          assert.equal(railCheck.expandedPinned, "true", `${vpName}: expanded .rail-pin should have data-pinned=true`);
           assert.equal(railCheck.expandedSvgVisible, true, `${vpName}: expanded Tabs pane must keep vector <svg class="rail-svg"> visible`);
           assert.equal(railCheck.expandedIconTinted, true, `${vpName}: expanded Tabs pane must keep color-tinted .ricon tile`);
           assert.equal(railCheck.expandedGroupBadgeTinted, true, `${vpName}: expanded Groups pane must keep tab-tinted .gnum badge`);
           assert.equal(railCheck.expandedCrumbHidden, true, `${vpName}: Tab › Subgroup header breadcrumb hides when both rails are open`);
           assert.ok(railCheck.expandedW >= 140, `${vpName}: expanded #side width expected >= 140px, got ${railCheck.expandedW}`);
-          assert.equal(railCheck.pinTopRight, true, `${vpName}: .rail-pin must sit in top-right corner of #side`);
+          assert.equal(railCheck.pinTopRight, true, `${vpName}: .rail-pin must sit at top-right of #side header row`);
 
           // Verify ADR 28 4-pane layout (Tabs | Groups | Items | Detail), aligned top-right rail icons,
           // active-pane top focus bar, and full 4-pane keyboard arrow navigation.
