@@ -2448,7 +2448,7 @@ function swapNode(node, fresh) {
 /** Main again with the same tiles and rows: the ones that changed drawn in place. Its rows are the grid's own (a row's
  *  details hold grids of sub-choices too, which are not Main's rows). */
 function patchMain(a, b) {
-  const plan = (j) => JSON.stringify([j.set, j.sets, j.set_ids || null, j.tiles.map((t) => [t.caption, t.col_span || 1, t.page || "", t.edit ? t.edit.key : null]), j.rows.map((r) => [r.key, r.caption])]);
+  const plan = (j) => JSON.stringify([j.set, j.sets, j.set_ids || null, j.tiles.map((t) => [t.caption, t.col_span || 1, t.page || "", t.edit ? t.edit.key : null]), j.rows.map((r) => [r.key, r.caption, r.name])]);
   if (plan(a) !== plan(b)) return false;
   const grid = [...$("content").children].find((c) => c.classList.contains("grid"));
   const tiles = $("content").querySelectorAll(".tiles > .tile"), rows = grid ? [...grid.children] : [];
@@ -2586,6 +2586,8 @@ function setSetting(r, body) {
       };
       const skipFastForward = r.sub_kind || rows.some((x) => x.sub_kind) || touchedCustom();
       if (skipFastForward && drawn && shownPage && (shownPage.name === "tab" || shownPage.name === "all" || shownPage.name === "search")) {
+        redraw();
+      } else if (drawn && shownPage && shownPage.name === "main" && typing()) {
         redraw();
       } else if (!skipFastForward && typeof j.rev === "string" && Array.isArray(j.rows) && drawn && shownPage && (shownPage.name === "tab" || shownPage.name === "all" || shownPage.name === "search") && !view.only) {
         drawn = [j.rev, ...drawn.split("|").slice(1)].join("|");

@@ -8366,4 +8366,215 @@ mod menus_window_tests {
 
         done(&dir, &user);
     }
+
+    #[test]
+    fn main_page_dynamically_binds_active_image_quality_and_codec_records_across_all_16_definitions() {
+        let (mut app, dir, user) = sample_app("main_dynamic_iq_codec_16_defs", None);
+        let samples: Vec<(String, String)> = app
+            .defs
+            .samples()
+            .into_iter()
+            .map(|(i, _)| {
+                let d = &app.defs.list[i];
+                (d.model.clone(), d.firmware().to_string())
+            })
+            .collect();
+        assert_eq!(samples.len(), 16);
+
+        let mut dual_slot_iq_checked = 0usize;
+        let mut codec_sets_checked = 0usize;
+        let mut all_intra_checked = 0usize;
+
+        let set_val = |app: &mut App, s: &Setting, val: i64| {
+            let d = app.doc.as_mut().unwrap();
+            let rec = d.edited.sections[0].get_mut(s.id).expect("record in sample section 0");
+            rec.put(s.index, val).unwrap();
+            d.original = d.edited.clone();
+            d.rev += 1;
+        };
+
+        for (model, fw) in &samples {
+            let tag = format!("{model} fw {fw}");
+            app.open_sample_by_camera_now(model, fw);
+            app.prefs.expert = false;
+            app.prefs.flat_list = false;
+            app.sync_expert_state();
+
+            let main_sets: Vec<(usize, String, Vec<Tile>)> = app
+                .schema
+                .camera
+                .main_tiles
+                .as_ref()
+                .map(|m| m.0.iter().enumerate().map(|(i, s)| (i, s.name.clone(), s.tiles.clone())).collect())
+                .unwrap_or_default();
+
+            // 1. Dual-slot Stills > Main > Image Quality Settings follows Recording Media & File Format (Desktop == Web).
+            if let Some((stills_idx, stills_name, stills_tiles)) = main_sets.iter().find(|(_, n, _)| n == "Stills") {
+                if let Some(iq_tile) = stills_tiles.iter().find(|t| t.caption == "Image Quality Settings") {
+                    if let Some(rm) = app.find_stills_recording_media().cloned() {
+                        if let (Some(slot1_v), Some(sort_v)) = (
+                            rm.values.iter().find_map(|(v, l)| (l == "Slot 1").then_some(*v)),
+                            rm.values.iter().find_map(|(v, l)| (l == "Sort Recording").then_some(*v)),
+                        ) {
+                            let ff_std = app.schema.settings.iter().find(|s| {
+                                !App::expert_only(s)
+                                    && s.row.first().map(String::as_str) == Some("Image Quality Settings")
+                                    && crate::pages::image_quality::parse_iq_name(&s.name, s)
+                                        .is_some_and(|(p, c)| c == crate::pages::image_quality::IqCol::Standard && p.eq_ignore_ascii_case("File Format"))
+                            }).cloned();
+                            if let Some(ff_std) = ff_std {
+                                if let Some(raw_v) = ff_std.values.iter().find_map(|(v, l)| (l == "RAW").then_some(*v)) {
+                                    dual_slot_iq_checked += 1;
+                                    app.set_menu("Still");
+                                    set_val(&mut app, &rm, slot1_v);
+                                    set_val(&mut app, &ff_std, raw_v);
+
+                                    let has_raw_std = app.schema.settings.iter().any(|s| {
+                                        !App::expert_only(s)
+                                            && s.row.first().map(String::as_str) == Some("Image Quality Settings")
+                                            && crate::pages::image_quality::parse_iq_name(&s.name, s)
+                                                .is_some_and(|(p, c)| c == crate::pages::image_quality::IqCol::Standard && p.eq_ignore_ascii_case("RAW File Type"))
+                                    });
+                                    let doc = app.doc.as_ref().unwrap();
+                                    let (res_s1, _) = app.main_tile_resolved(doc, 0, Some(stills_name), iq_tile);
+                                    let lbls_s1: Vec<&str> = res_s1.iter().filter_map(|(_, l)| l.as_deref()).collect();
+                                    assert!(lbls_s1.contains(&"Image Quality Settings – File Format"), "{tag}: Slot 1 missing non-Sort File Format: {lbls_s1:?}");
+                                    if has_raw_std {
+                                        assert!(lbls_s1.contains(&"Image Quality Settings – RAW File Type"), "{tag}: Slot 1 RAW missing RAW File Type: {lbls_s1:?}");
+                                    }
+                                    assert!(!lbls_s1.iter().any(|l| l.contains("(Slot 1)") || l.contains("(Slot 2)")), "{tag}: Slot 1 must not show Sort labels: {lbls_s1:?}");
+                                    assert!(
+                                        !lbls_s1.iter().any(|l| {
+                                            let p = l.strip_prefix("Image Quality Settings – ").unwrap_or(l).to_ascii_lowercase();
+                                            p.contains("quality") || p.contains("image size")
+                                        }),
+                                        "{tag}: RAW-only must hide Quality/Image Size: {lbls_s1:?}"
+                                    );
+
+                                    let w_s1 = crate::web::tests::answer(&mut app, "main", serde_json::json!({ "target": 0, "set": stills_idx, "menu": "Still" }));
+                                    let wj_s1: serde_json::Value = serde_json::from_slice(&w_s1.body).unwrap();
+                                    let w_keys_s1: Vec<&str> = wj_s1["rows"].as_array().unwrap().iter()
+                                        .filter(|r| r["caption"] == "Image Quality Settings")
+                                        .filter_map(|r| r["key"].as_str())
+                                        .collect();
+                                    let d_keys_s1: Vec<&str> = res_s1.iter().map(|(s, _)| s.key.as_str()).collect();
+                                    assert_eq!(w_keys_s1, d_keys_s1, "{tag}: Web /api/main mismatch for Slot 1 IQ");
+
+                                    set_val(&mut app, &rm, sort_v);
+
+                                    let doc2 = app.doc.as_ref().unwrap();
+                                    let (res_sort, sum_sort) = app.main_tile_resolved(doc2, 0, Some(stills_name), iq_tile);
+                                    let lbls_sort: Vec<&str> = res_sort.iter().filter_map(|(_, l)| l.as_deref()).collect();
+                                    assert!(lbls_sort.iter().any(|l| l.contains("(Slot 1)")) && lbls_sort.iter().any(|l| l.contains("(Slot 2)")), "{tag}: Sort Recording must include Slot 1 and Slot 2 rows: {lbls_sort:?}");
+                                    let badge_sort = sum_sort.as_ref().map(|(b, _)| b.as_str()).unwrap_or("");
+                                    assert!(badge_sort.starts_with("1: ") && badge_sort.contains("  ·  2: "), "{tag}: Sort Recording tile badge mismatch: {badge_sort:?}");
+
+                                    let w_sort = crate::web::tests::answer(&mut app, "main", serde_json::json!({ "target": 0, "set": stills_idx, "menu": "Still" }));
+                                    let wj_sort: serde_json::Value = serde_json::from_slice(&w_sort.body).unwrap();
+                                    let w_tile = wj_sort["tiles"].as_array().unwrap().iter().find(|t| t["caption"] == "Image Quality Settings").unwrap();
+                                    assert_eq!(w_tile["text"].as_str(), Some(badge_sort), "{tag}: Web /api/main badge mismatch for Sort Recording");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. Movie / S&Q / Time-lapse Main codec & frame-rate tiles track Movie File Format & Rec Frame Rate live.
+            let ff_opt = app.schema.settings.iter().find(|s| {
+                s.placed()
+                    && !App::expert_only(s)
+                    && s.row.as_slice() == ["File Format"]
+                    && s.values.iter().any(|(_, l)| l.contains("XAVC"))
+            }).cloned();
+            if let Some(ff) = ff_opt {
+                for (set_idx, set_name, set_tiles) in &main_sets {
+                    if !matches!(set_name.as_str(), "Movie" | "S&Q" | "Time-lapse") {
+                        continue;
+                    }
+                    let rfr_tile = set_tiles.iter().find(|t| matches!(t.caption.as_str(), "Rec Frame Rate" | "S&Q Frame Rate Settings" | "Frame Rate Settings"));
+                    let rs_tile = set_tiles.iter().find(|t| matches!(t.caption.as_str(), "Record Setting" | "S&Q Record Setting"));
+                    if rfr_tile.is_none() && rs_tile.is_none() {
+                        continue;
+                    }
+                    let menu_for_set = app.schema.camera.menu_of_mode(set_name).map(|m| m.name.clone()).unwrap_or_else(|| "Movie".into());
+                    app.set_menu(&menu_for_set);
+                    codec_sets_checked += 1;
+
+                    let offered_codecs: Vec<(i64, String)> = ff.offered(false);
+                    for (cv, codec_lbl) in &offered_codecs {
+                        set_val(&mut app, &ff, *cv);
+                        if let Some(t) = rfr_tile {
+                            let d_rfr_match = {
+                                let doc = app.doc.as_ref().unwrap();
+                                let (res_rfr, _) = app.main_tile_resolved(doc, 0, Some(set_name), t);
+                                let d_keys: Vec<String> = res_rfr.iter().map(|(s, _)| s.key.clone()).collect();
+                                let rfr_name = res_rfr
+                                    .iter()
+                                    .find(|(s, _)| s.name.to_ascii_lowercase().starts_with("rec frame rate"))
+                                    .map(|(s, _)| s.name.clone());
+                                (d_keys, rfr_name)
+                            };
+                            if let Some(ref rfr_name) = d_rfr_match.1 {
+                                if rfr_name.contains("XAVC") {
+                                    assert!(
+                                        rfr_name.contains(codec_lbl),
+                                        "{tag} ({set_name}): Rec Frame Rate bound to {rfr_name:?} while File Format = {codec_lbl}"
+                                    );
+                                }
+                                let w_m = crate::web::tests::answer(&mut app, "main", serde_json::json!({ "target": 0, "set": *set_idx, "menu": &menu_for_set }));
+                                let wj_m: serde_json::Value = serde_json::from_slice(&w_m.body).unwrap();
+                                let w_rfr_keys: Vec<String> = wj_m["rows"].as_array().unwrap().iter()
+                                    .filter(|r| r["caption"] == t.caption.as_str())
+                                    .filter_map(|r| r["key"].as_str().map(str::to_string))
+                                    .collect();
+                                assert_eq!(w_rfr_keys, d_rfr_match.0, "{tag} ({set_name} / {codec_lbl}): Web /api/main mismatch for {}", t.caption);
+                            } else {
+                                let w_m = crate::web::tests::answer(&mut app, "main", serde_json::json!({ "target": 0, "set": *set_idx, "menu": &menu_for_set }));
+                                let wj_m: serde_json::Value = serde_json::from_slice(&w_m.body).unwrap();
+                                let w_tile = wj_m["tiles"].as_array().unwrap().iter().find(|x| x["caption"] == t.caption.as_str()).unwrap();
+                                assert_eq!(w_tile["text"].as_str(), Some("—"), "{tag} ({set_name} / {codec_lbl}): unavailable Rec Frame Rate must show '—' on Web");
+                            }
+                        }
+                        if let Some(t) = rs_tile {
+                            let (res_empty, ov_badge, rs_name) = {
+                                let doc = app.doc.as_ref().unwrap();
+                                let (res_rs, ov_rs) = app.main_tile_resolved(doc, 0, Some(set_name), t);
+                                (
+                                    res_rs.is_empty(),
+                                    ov_rs.map(|(b, _)| b),
+                                    res_rs.first().map(|(s, _)| s.name.clone()),
+                                )
+                            };
+                            if res_empty {
+                                all_intra_checked += 1;
+                                assert_eq!(
+                                    ov_badge.as_deref(),
+                                    Some("—"),
+                                    "{tag} ({set_name} / {codec_lbl}): expected '—' badge when no Record Setting applies"
+                                );
+                                let w_m = crate::web::tests::answer(&mut app, "main", serde_json::json!({ "target": 0, "set": *set_idx, "menu": &menu_for_set }));
+                                let wj_m: serde_json::Value = serde_json::from_slice(&w_m.body).unwrap();
+                                let w_tile = wj_m["tiles"].as_array().unwrap().iter().find(|x| x["caption"] == t.caption.as_str()).unwrap();
+                                assert_eq!(w_tile["text"].as_str(), Some("—"), "{tag} ({set_name} / {codec_lbl}): Web tile text mismatch");
+                            } else if let Some(rs_name) = rs_name {
+                                if rs_name.contains("XAVC") {
+                                    assert!(
+                                        rs_name.contains(codec_lbl),
+                                        "{tag} ({set_name}): Record Setting bound to {rs_name:?} while File Format = {codec_lbl}"
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        assert!(dual_slot_iq_checked >= 10, "expected >= 10 dual-slot definitions checked, got {dual_slot_iq_checked}");
+        assert!(codec_sets_checked >= 15, "expected >= 15 Movie/S&Q/Time-lapse Main sets checked, got {codec_sets_checked}");
+        assert!(all_intra_checked >= 1, "expected at least one fixed-bitrate All-Intra codec checked, got {all_intra_checked}");
+
+        done(&dir, &user);
+    }
 }

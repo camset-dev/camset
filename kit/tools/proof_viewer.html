@@ -3498,7 +3498,239 @@ function compactMainTileBadge(caption, raw, f = null, sec = 0) {
   }
   return s;
 }
-function tileText(t, f, sec) {
+function pvIqParseName(r) {
+  const n = String((r && r.n) || "").trim();
+  const low = n.toLowerCase();
+  if (n.endsWith(")")) {
+    const open = n.lastIndexOf("(");
+    if (open >= 0) {
+      const prefix = n.slice(0, open).trim();
+      const tag = n.slice(open + 1, -1).trim().toLowerCase();
+      if (tag.endsWith(", copy")) return null;
+      if (prefix) {
+        if (tag === "one slot" || tag === "stills" || tag === "single / simult.") return [prefix, "std"];
+        if (tag === "slot 1" || tag === "slot 1 stills") return [prefix, "s1"];
+        if (tag === "slot 2" || tag === "slot 2 stills") return [prefix, "s2"];
+      }
+    }
+  }
+  if (low === "file format") {
+    const vals = (r.vals || []).map((p) => String(p[1] || ""));
+    if (vals.some((l) => l.includes("XAVC"))) return null;
+    if (!vals.some((l) => /RAW|JPEG|HEIF/i.test(l))) return null;
+    return ["File Format", "std"];
+  }
+  const plain = {
+    "raw file type": "RAW File Type",
+    "jpeg quality": "JPEG Quality",
+    "heif quality": "HEIF Quality",
+    "jpeg/heif quality": "JPEG/HEIF Quality",
+    "jpeg image size": "JPEG Image Size",
+    "heif image size": "HEIF Image Size",
+    "jpeg/heif image size": "JPEG/HEIF Image Size",
+  };
+  return plain[low] ? [plain[low], "std"] : null;
+}
+function pvIqRank(prefix) {
+  const low = String(prefix || "").trim().toLowerCase();
+  if (low === "file format") return 0;
+  if (low === "raw file type") return 1;
+  if (low === "jpeg quality" || low === "jpeg/heif quality") return 2;
+  if (low === "heif quality") return 3;
+  if (low === "jpeg image size" || low === "jpeg/heif image size") return 4;
+  if (low === "heif image size") return 5;
+  return 6;
+}
+function pvFmtGate(lbl) {
+  const up = String(lbl || "").trim().toUpperCase();
+  if (!up || up === "—") return [true, true];
+  const hasRaw = up.includes("RAW");
+  const hasJh = up.includes("JPEG") || up.includes("HEIF");
+  return (!hasRaw && !hasJh) ? [true, true] : [hasRaw, hasJh];
+}
+function pvRateCandidates(rateLbl) {
+  const low = String(rateLbl || "").split("  [")[0].trim().toLowerCase().replace("24 00p", "24.00p");
+  if (low === "24.00p") return ["24.00p", "24p"];
+  if (low === "60p" || low === "59.94p") return ["60p", null];
+  if (low === "50p") return ["50p", "60p"];
+  if (low === "30p" || low === "29.97p") return ["30p", null];
+  if (low === "25p") return ["25p", "30p"];
+  if (low === "24p" || low === "23.98p") return ["24p", null];
+  if (low === "120p" || low === "119.88p") return ["120p", null];
+  if (low === "100p") return ["100p", "120p"];
+  return [null, null];
+}
+function pvClassifyCodecRow(r, sortedCodecs) {
+  const name = String((r && r.n) || "").trim();
+  const low = name.toLowerCase();
+  const rp = Array.isArray(r.rp) ? r.rp : [];
+  const tail = rp.length ? rp[rp.length - 1] : "";
+  let codec = null;
+  const rates = [];
+  if (name.endsWith(")")) {
+    const open = name.lastIndexOf("(");
+    if (open >= 0) {
+      const paren = name.slice(open + 1, -1).trim();
+      codec = sortedCodecs.find((c) => paren.includes(c)) || null;
+      let rem = codec ? paren.replace(codec, " ") : paren;
+      rem = rem.replace(/Time-lapse|S&Q|Movie/g, " ");
+      for (const part of rem.split(/[, ]+/)) {
+        for (const sub of part.split("/")) {
+          const tok = sub.trim().toLowerCase();
+          if (tok.endsWith("p") && /^\d/.test(tok)) rates.push(tok);
+        }
+      }
+    }
+  }
+  const derived = low.includes("active format") || String(r.note || "").toLowerCase().includes("derived");
+  const kind = (tail === "Rec Frame Rate" || low.startsWith("rec frame rate")) ? "rec"
+    : (tail === "Frame Rate" || low.startsWith("s&q frame rate") || low.startsWith("frame rate")) ? "cap"
+      : (tail === "Interval Time" || low.includes("interval time")) ? "iv"
+        : (tail === "Record Setting" || low.startsWith("record setting")) ? "rs"
+          : "other";
+  return { r, kind, codec, rates, derived };
+}
+function activeMainTileInfo(t, modeName, f, sec) {
+  const staticKs = tileKeys(t, sec).filter((k) => R[k]);
+  if (!f || sec === null || sec === undefined || (typeof showHidden === "boolean" && showHidden) || typeof R !== "object" || !R) {
+    return { keys: staticKs, badgeOverride: null, hoverNote: null };
+  }
+  const kept = (r) => (sec === 0 ? !r.k.startsWith("set:") : !!r.is);
+  const allRecs = Object.values(R);
+  if (t.caption === "Image Quality Settings") {
+    const allIq = [];
+    let hasStd = false, hasS1 = false, hasS2 = false, hasJq = false, hasHq = false;
+    for (const r of allRecs) {
+      if (r.x || !Array.isArray(r.rp) || r.rp[0] !== "Image Quality Settings" || !kept(r)) continue;
+      const p = pvIqParseName(r);
+      if (!p) continue;
+      const [prefix, col] = p;
+      if (col === "std") hasStd = true;
+      else if (col === "s1") hasS1 = true;
+      else if (col === "s2") hasS2 = true;
+      const pl = prefix.toLowerCase();
+      if (pl === "jpeg quality") hasJq = true;
+      if (pl === "heif quality") hasHq = true;
+      allIq.push({ r, prefix, col });
+    }
+    if (hasStd && (hasS1 || hasS2)) {
+      const rmRec = allRecs.find((o) => !o.x && Array.isArray(o.rp) && o.rp.length > 0 && o.t === "Shooting" && (o.vals || []).some((p) => p[1] === "Sort Recording"))
+        || allRecs.find((o) => !o.x && Array.isArray(o.rp) && o.rp[0] === "Rec. Media Settings" && !/movie|#1$/i.test(o.n || "") && (o.vals || []).some((p) => p[1] === "Slot 1") && (o.vals || []).some((p) => p[1] === "Slot 2"));
+      const rmLbl = rmRec ? describeV(rmRec, valueIn(f, rmRec.is ? sec : 0, rmRec.k)) : "";
+      const isSort = rmLbl === "Sort Recording";
+      const sepJh = hasJq && hasHq;
+      const jhSw = allRecs.find((o) => !o.x && Array.isArray(o.rp) && o.rp.length === 1 && o.rp[0] === "JPEG/HEIF Switch" && (o.vals || []).some((p) => /^HEIF/i.test(String(p[1] || ""))));
+      let anyJpeg = true, anyHeif = true;
+      if (jhSw) {
+        const swLbl = describeV(jhSw, valueIn(f, jhSw.is ? sec : 0, jhSw.k));
+        if (/^HEIF/i.test(swLbl)) { anyJpeg = false; anyHeif = true; }
+        else if (swLbl && swLbl !== "—") { anyJpeg = true; anyHeif = false; }
+      }
+      const collectCol = (want) => {
+        const fmt = allIq.find((it) => it.col === want && it.prefix.toLowerCase() === "file format");
+        const [rawOk, jhOk] = fmt ? pvFmtGate(describeV(fmt.r, valueIn(f, fmt.r.is ? sec : 0, fmt.r.k))) : [true, true];
+        return allIq
+          .filter((it) => {
+            if (it.col !== want) return false;
+            const pl = it.prefix.toLowerCase();
+            if (pl.includes("raw") && !rawOk) return false;
+            if ((pl.includes("quality") || pl.includes("image size")) && !jhOk) return false;
+            if (sepJh && pl.startsWith("jpeg ") && !anyJpeg && anyHeif) return false;
+            if (sepJh && pl.startsWith("heif ") && !anyHeif && anyJpeg) return false;
+            return true;
+          })
+          .sort((a, b) => (pvIqRank(a.prefix) - pvIqRank(b.prefix)) || ((a.r.o || 0) - (b.r.o || 0)));
+      };
+      const fmtItem = (it) => {
+        const full = describeV(it.r, valueIn(f, it.r.is ? sec : 0, it.r.k));
+        return it.prefix.toLowerCase().includes("raw") ? compactMainTileBadge("RAW File Type", full, f, sec) : full;
+      };
+      if (!isSort) {
+        const items = collectCol("std");
+        if (items.length) {
+          return { keys: items.map((it) => it.r.k), badgeOverride: items.map(fmtItem).join(" · "), hoverNote: null };
+        }
+      } else {
+        const s1 = collectCol("s1"), s2 = collectCol("s2");
+        if (s1.length || s2.length) {
+          const b1 = s1.length ? s1.map(fmtItem).join(" · ") : "—";
+          const b2 = s2.length ? s2.map(fmtItem).join(" · ") : "—";
+          return { keys: [...s1, ...s2].map((it) => it.r.k), badgeOverride: `1: ${b1}  ·  2: ${b2}`, hoverNote: null };
+        }
+      }
+    }
+  }
+  const codecCaps = new Set(["Rec Frame Rate", "Record Setting", "S&Q Frame Rate Settings", "S&Q Record Setting", "Frame Rate Settings"]);
+  if (staticKs.length && codecCaps.has(t.caption)) {
+    const headingName = modeName === "S&Q" ? "S&Q Settings"
+      : modeName === "Time-lapse" ? "Time-lapse Settings"
+        : modeName === "Movie" ? "Movie Settings"
+          : String(t.caption || "").startsWith("S&Q") ? "S&Q Settings"
+            : t.caption === "Frame Rate Settings" ? "Time-lapse Settings"
+              : (R[staticKs[0]] && Array.isArray(R[staticKs[0]].rp) ? R[staticKs[0]].rp[0] : null);
+    if (headingName === "Movie Settings" || headingName === "S&Q Settings" || headingName === "Time-lapse Settings") {
+      const ff = allRecs.find((o) => !o.x && Array.isArray(o.rp) && o.rp.length === 1 && o.rp[0] === "File Format" && (o.vals || []).some((p) => String(p[1] || "").includes("XAVC")));
+      const activeCodec = ff ? String(describeV(ff, valueIn(f, ff.is ? sec : 0, ff.k)) || "").trim() : "";
+      if (ff && activeCodec && activeCodec !== "—") {
+        const sortedCodecs = [...new Set((ff.vals || []).map((p) => String(p[1] || "").trim()).filter(Boolean))].sort((a, b) => b.length - a.length);
+        const entries = allRecs
+          .filter((o) => !o.x && Array.isArray(o.rp) && o.rp[0] === headingName && kept(o))
+          .map((o) => pvClassifyCodecRow(o, sortedCodecs));
+        if (entries.length) {
+          const taggedRec = new Set(entries.filter((e) => e.kind === "rec" && !e.derived && e.codec).map((e) => e.codec));
+          if (taggedRec.size) {
+            const missing = sortedCodecs.filter((c) => !taggedRec.has(c));
+            const bare = entries.filter((e) => e.kind === "rec" && !e.codec && !e.derived);
+            if (missing.length === 1 && bare.length === 1 && headingName === "Movie Settings") bare[0].codec = missing[0];
+            else if (!missing.length) for (const b of bare) b.derived = true;
+          }
+          const hasTaggedRec = entries.some((e) => e.kind === "rec" && e.codec);
+          const hasTaggedRs = entries.some((e) => e.kind === "rs" && e.codec);
+          const activeRec = hasTaggedRec
+            ? entries.find((e) => e.kind === "rec" && !e.derived && e.codec === activeCodec)
+            : entries.find((e) => e.kind === "rec" && !e.derived);
+          const recLbl = activeRec ? describeV(activeRec.r, valueIn(f, activeRec.r.is ? sec : 0, activeRec.r.k)) : "";
+          const [pri, fb] = recLbl ? pvRateCandidates(recLbl) : [null, null];
+          const matchRs = hasTaggedRs ? entries.filter((e) => e.kind === "rs" && e.codec === activeCodec) : entries.filter((e) => e.kind === "rs");
+          const activeRs = !hasTaggedRs ? matchRs[0]
+            : matchRs.length
+              ? (pri && matchRs.find((e) => e.rates.includes(pri))) || (fb && matchRs.find((e) => e.rates.includes(fb))) || entries.find((e) => e.kind === "rs" && !e.codec)
+              : null;
+          const outKeys = [];
+          let badgeOverride = null, hoverNote = null;
+          for (const k of staticKs) {
+            const orig = R[k];
+            const cls = pvClassifyCodecRow(orig, sortedCodecs);
+            if (cls.kind === "rec") {
+              if (hasTaggedRec && !activeRec) {
+                badgeOverride = "—";
+                hoverNote = `Unavailable for the active File Format (${activeCodec}).`;
+              } else {
+                const target = activeRec ? activeRec.r.k : k;
+                if (!outKeys.includes(target)) outKeys.push(target);
+              }
+            } else if (cls.kind === "rs") {
+              if (hasTaggedRs && !activeRs) {
+                badgeOverride = "—";
+                hoverNote = (headingName !== "Movie Settings" && hasTaggedRec && !activeRec)
+                  ? `Unavailable for the active File Format (${activeCodec}).`
+                  : `Fixed by frame rate in ${activeCodec}; no separate Record Setting applies.`;
+              } else {
+                const target = activeRs ? activeRs.r.k : k;
+                if (!outKeys.includes(target)) outKeys.push(target);
+              }
+            } else if (!outKeys.includes(k)) {
+              outKeys.push(k);
+            }
+          }
+          return { keys: outKeys, badgeOverride, hoverNote };
+        }
+      }
+    }
+  }
+  return { keys: staticKs, badgeOverride: null, hoverNote: null };
+}
+function tileText(t, f, sec, modeName = null) {
   if (!f || sec === null || sec === undefined) return "";
   const live = t.live_text || "on the camera";
   if (t.kind === "fraction") {
@@ -3506,7 +3738,9 @@ function tileText(t, f, sec) {
     const n = valueIn(f, sec, t.numerator_key), d = valueIn(f, sec, t.denominator_key);
     return typeof n !== "number" || typeof d !== "number" ? "—" : d > 1 ? `${n}/${d}` : d === 1 ? `${n}"` : "—";
   }
-  const ks = tileKeys(t, sec).filter((k) => R[k]);
+  const info = activeMainTileInfo(t, modeName, f, sec);
+  if (info.badgeOverride !== null) return info.badgeOverride;
+  const ks = info.keys;
   if (!ks.length) return live;
   const joined = ks.map((k) => describeV(R[k], valueIn(f, sec, k))).join(" · ");
   if ((t.caption === "Shoot Mode" || t.caption === "S&Q Shoot Mode" || t.caption === "Exposure Mode") && typeof shootModeTileBadge === "function") {
@@ -3528,12 +3762,14 @@ function mainLines(mode) {
       out.push({ head: p });
       curPage = p;
     }
-    const ks = [...new Set([...(t.keys || []), ...(t.memory_keys || []), t.numerator_key, t.denominator_key].filter(Boolean))];
-    const rs = ks.map((k) => R[k]).filter(Boolean), proved = rs.filter((r) => r.proved).length, v = tileText(t, L.f, CMP.show);
-    const cv = !cmpOn ? "" : CMP.with === "other" ? tileText(t, L.other, CMP.show) : tileText(t, L.f, partnerOf(CMP.show));
+    const active = activeMainTileInfo(t, mode.name, L.f, CMP.show);
+    const ks = [...new Set([...(active.keys || []), ...(t.keys || []), ...(t.memory_keys || []), t.numerator_key, t.denominator_key].filter(Boolean))];
+    const rs = ks.map((k) => R[k]).filter(Boolean), proved = rs.filter((r) => r.proved).length, v = tileText(t, L.f, CMP.show, mode.name);
+    const cv = !cmpOn ? "" : CMP.with === "other" ? tileText(t, L.other, CMP.show, mode.name) : tileText(t, L.f, partnerOf(CMP.show), mode.name);
     out.push({ id: `main:${mode.name}:${i}`, special: "tile", name: t.caption, value: v, cv, dif: cmpOn && cv !== v, rs, tile: t, mode,
+      activeKeys: active.keys, activeNote: active.hoverNote,
       dot: rs.length ? (proved === rs.length ? "yes" : proved ? "part" : "") : null,
-      title: `${t.caption}: ${tileKeys(t, CMP.show).map((k) => (R[k] ? R[k].n : k)).join(" · ") || `the file holds none here (${t.live_text || "on the camera"})`}`
+      title: `${t.caption}: ${(active.keys || []).map((k) => (R[k] ? R[k].n : k)).join(" · ") || active.hoverNote || `the file holds none here (${t.live_text || "on the camera"})`}`
         + (v.includes("—") ? `. ${DASH}` : "") });
   });
   return out;
@@ -3544,11 +3780,13 @@ function tileDetail(it, crumb) {
   const shot = seq.length ? shotOf(seq, `The camera's own ${title} page in ${m.name} (${m.run})${seq.length > 1 ? `: ${seq.length} frames, one per row of tiles lit` : ""}. It shows what the camera held when it was scanned, not this file.`)
     : DATA.public ? null : el("p", { class: "gnote" }, DATA.pictures === 0 ? "No pictures on this computer." : `No frame of the camera's ${title} page in ${m.name} in these runs.`);
   const list = (ks) => (ks && ks.length ? el("ul", { class: "reclist" }, ks.map((k) => recLink(k, sec))) : null);
+  const actKs = Array.isArray(it.activeKeys) ? it.activeKeys : tileKeys(t, sec);
   const parts = t.kind === "live_or_memory" ? [el("div", { class: "meta" }, "In the live settings:"),
     list(t.keys) || el("p", { class: "note" }, `none: the tile shows “${live}”`), el("div", { class: "meta" }, "In a memory set:"), list(t.memory_keys) || el("p", { class: "note" }, "none")]
     : t.kind === "fraction" ? [el("div", { class: "meta" }, `In a memory set, a fraction: the numerator, then the denominator (n/d, or n" when it is 1). The live settings hold none: the tile shows “${live}” there.`),
       list([t.numerator_key, t.denominator_key].filter(Boolean))]
-    : [el("div", { class: "meta" }, (t.keys || []).length > 1 ? `Built from ${t.keys.length} settings, their values joined by “·”:` : "Built from:"), list(t.keys)];
+    : it.activeNote ? [el("p", { class: "note" }, it.activeNote)]
+    : [el("div", { class: "meta" }, actKs.length > 1 ? `Built from ${actKs.length} settings, their values joined by “·”:` : "Built from:"), list(actKs)];
   return [crumb, el("div", { class: "title" }, t.caption),
     el("div", { class: "meta" }, `In ${setName(sec)}: `, el("span", { class: "tilev" }, it.value || (L.f ? "" : "no settings file here"))),
     it.value && it.value.includes("—") ? el("div", { class: "note" }, DASH) : null,

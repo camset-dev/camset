@@ -5,6 +5,13 @@ on GitHub with the editor's packages attached ([RELEASING](docs/RELEASING.md)).
 
 ## Unreleased
 
+### The editor
+
+- Camera-accurate Main page badges and live bindings: Displays camera-style Shoot Mode badges (`P`, `A`, `S`, `M`, `AUTO`, `Flex`, `MR1`–`MR3` with exposure mode) alongside interactive `MR1`–`MR3` recall pills across all modes and cameras, replaces truncated Drive Mode and sibling Main tile labels with concise untruncated badges (`Cont. Lo`/`Mid`/`Hi`/`Hi+`, `Single`, timers, brackets, spot sizes, and RAW compression), dynamically binds dual-slot `Image Quality Settings` on Main to the active `Recording Media` mode (single shared row set vs `Sort Recording` `Slot 1` and `Slot 2`), and dynamically binds `Rec Frame Rate` and `Record Setting` on Movie, S&Q, and Time-lapse Main pages to the active codec and frame rate (showing `—` where All-Intra bitrate is fixed by frame rate).
+- Color-tinted vector navigation icons and subgroup badges: Replaces text abbreviations in the Tabs rail with camera-colored vector icons across expanded and collapsed panes, keeps tab-colored numbered subgroup badges (`1`, `2`, ...) in Groups, and displays a `Tab › Subgroup` header breadcrumb when left rails are collapsed across Desktop Editor, Web Editor, and Proof Viewer.
+- Camera-matched Image Quality Settings and mode-scoped comparisons: Replaces internal `(one slot)` and `Standard` labels with camera-matched `Slot 1`, `Slot 2`, `Slot 1 & 2`, and `Single / Simult.` labels across Edit, Compare, and Proof Viewer, hides inactive `Image Quality Settings` rows and out-of-mode memory-slot rows (such as Still-only `JPEG/HEIF Switch` in Movie and S&Q Compare and Memories views) unless `Show hidden` is enabled, adds `Empty` badges and tooltips on unregistered memory slots, adds right-pane active-state explanations with one-click activation, and keeps inline `Recording Media` dropdown edits anchored inside `Shooting > Image Quality/Rec`.
+- Menu parity, keyboard navigation, and connection polish: Ensures `Shooting > Shooting Mode > Shoot Mode` is visible and `Drive Mode Limit` / `Focus Area Limit` checklists follow camera order across all 16 shipped definitions, keeps keyboard navigation inside the active branch across `also_rows` menus such as `Subject Recognition`, gives Connect buttons immediate pressed feedback and hit-testing, and adjusts Wi-Fi latency grading thresholds for realistic camera links.
+
 ## 0.7.1 (2026-12-25)
 
 Rebuilt the Main page across Desktop Editor, Web Editor, and Proof Viewer to match Sony's physical 4-column tile

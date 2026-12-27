@@ -14,6 +14,8 @@ pub(crate) const ON_CAMERA: &str = "on the camera";
 
 const ON_CAMERA_HOVER: &str = "The live settings in the file do not hold this value: it is set on the camera. The memories keep the value they were registered with.";
 
+pub(crate) type ResolvedMainTile = (Vec<(Setting, Option<String>)>, Option<(String, String)>);
+
 impl App {
     /// Whether a tile showing setting `s` alone changes it in place in set `target`, the window's tile and the page's
     /// alike (with editing on): a number with its range or two named values or more, held by the file in the shape it
@@ -777,9 +779,14 @@ impl App {
                         let span = tile.span() as f32;
                         let inner_w = UNIT_INNER_W * span + (2.0 * MARGIN_X + GAP) * (span - 1.0);
                         let caption = tile.caption.as_str();
-                        let text = self.tile_text(doc, target, tile);
-                        let on_camera = text == Self::live_text(tile);
-                        let settings = self.tile_settings(tile);
+                        let (resolved, badge_override) = self.main_tile_resolved(doc, target, tile_set_name.as_deref(), tile);
+                        let settings: Vec<Setting> = resolved.into_iter().map(|(s, _)| s).collect();
+                        let text = if let Some((ref badge, _)) = badge_override {
+                            badge.clone()
+                        } else {
+                            self.tile_text_in_set(doc, target, tile_set_name.as_deref(), tile)
+                        };
+                        let on_camera = badge_override.is_none() && text == Self::live_text(tile);
                         let changed = settings.iter().any(|s| self.changed(s));
                         // a tile with one plain setting (a list of values or a number) can be edited in place
                         let single = match settings.as_slice() {
@@ -843,6 +850,10 @@ impl App {
                             let info = self.shoot_mode_tile_info(doc, target, tile_set_name.as_deref(), tile);
                             if !info.hover_details.is_empty() {
                                 why.push(info.hover_details);
+                            }
+                        } else if let Some((_, ref ov_hover)) = badge_override {
+                            if !ov_hover.is_empty() {
+                                why.push(ov_hover.clone());
                             }
                         } else if let Some((_, full_hover)) = self.compact_non_shoot_tile_info(doc, target, tile) {
                             if !full_hover.is_empty() {
@@ -935,14 +946,15 @@ impl App {
         egui::Grid::new(("main_rows", at, target)).striped(true).num_columns(3).spacing([18.0, 4.0]).show(ui, |ui| {
             for tile in tiles.iter() {
                 let caption = tile.caption.as_str();
-                let ss = self.tile_settings(tile);
+                let (resolved, _) = self.main_tile_resolved(doc, target, tile_set_name.as_deref(), tile);
+                let ss: Vec<Setting> = resolved.iter().map(|(s, _)| s.clone()).collect();
                 if !self.expert_tech_details() && !self.prefs.flat_list && tile.kind == TileKind::Fraction && !ss.is_empty() {
                     let edited = ss.iter().any(|s| self.changed(s));
                     let mut name = RichText::new(if edited { format!("{EDIT_MARK} {caption}") } else { caption.to_string() });
                     if edited { name = name.color(tone::edit(ui.visuals())); }
                     if self.main_focus.as_deref() == Some(caption) { name = name.strong().underline(); }
                     ui.label(name).on_hover_text(self.where_kept(&ss[0]));
-                    ui.label(self.tile_text(doc, target, tile));
+                    ui.label(self.tile_text_in_set(doc, target, tile_set_name.as_deref(), tile));
                     if edited && ui.small_button("Revert").clicked() {
                         actions.extend(self.revert_actions(&ss[..1], target));
                     } else {
@@ -951,10 +963,12 @@ impl App {
                     ui.end_row();
                     continue;
                 }
-                let multi = ss.len() > 1;
-                for s in ss {
+                let multi = resolved.len() > 1;
+                for (s, custom_lbl) in resolved {
                     // several settings under one tile: show each one's own name, without repeating the tile's
-                    let label = if multi {
+                    let label = if let Some(lbl) = custom_lbl {
+                        lbl
+                    } else if multi {
                         let n = s.name.trim_start_matches(&format!("{caption}: ")).replace(&format!(" ({caption})"), "");
                         if n.to_lowercase().starts_with(&caption.to_lowercase()) { n } else { format!("{caption} – {n}") }
                     } else {
@@ -1063,13 +1077,30 @@ impl App {
     }
 
     /// Settings a tile shows (the memory-only ones only when a memory set is being edited).
-    fn tile_settings(&self, tile: &Tile) -> Vec<Setting> {
-        self.tile_settings_in(self.target, tile)
-    }
-
     fn tile_settings_in(&self, target: usize, tile: &Tile) -> Vec<Setting> {
         let keys = tile.keys_for(target);
         keys.iter().filter_map(|k| self.index_of_key(k).map(|i| self.schema.settings[i].clone())).collect()
+    }
+
+    /// Resolve a `Main` tile's active settings (plus optional custom row labels and optional `(badge, hover)` override)
+    /// dynamically from the camera's active `Recording Media`, `File Format`, `JPEG/HEIF Switch`, and codec state.
+    pub(crate) fn main_tile_resolved(
+        &self,
+        doc: &Doc,
+        target: usize,
+        tile_set_name: Option<&str>,
+        tile: &Tile,
+    ) -> ResolvedMainTile {
+        if tile.caption == "Image Quality Settings" {
+            if let Some(iq) = self.active_main_iq_settings(doc, target) {
+                let summary = self.main_iq_tile_summary(doc, target);
+                return (iq.into_iter().map(|(s, lbl)| (s, Some(lbl))).collect(), summary);
+            }
+        }
+        if let Some((codec_ss, badge_override)) = self.active_main_codec_tile_settings(doc, target, tile_set_name, tile) {
+            return (codec_ss.into_iter().map(|s| (s, None)).collect(), badge_override);
+        }
+        (self.tile_settings_in(target, tile).into_iter().map(|s| (s, None)).collect(), None)
     }
 
     /// Decode a `Shoot Mode` / exposure-mode record value, falling back to Sony's canonical mode table when a file
@@ -1611,7 +1642,12 @@ impl App {
         if tile.live_text.is_empty() { ON_CAMERA } else { &tile.live_text }
     }
 
+    #[cfg(test)]
     pub(crate) fn tile_text(&self, doc: &Doc, target: usize, tile: &Tile) -> String {
+        self.tile_text_in_set(doc, target, None, tile)
+    }
+
+    pub(crate) fn tile_text_in_set(&self, doc: &Doc, target: usize, tile_set_name: Option<&str>, tile: &Tile) -> String {
         if tile.kind == TileKind::Fraction {
             if target == 0 {
                 return Self::live_text(tile).into();
@@ -1620,15 +1656,24 @@ impl App {
             return Self::format_fraction(f(&tile.numerator_key), f(&tile.denominator_key));
         }
         if is_shoot_mode_tile(tile) {
-            return self.shoot_mode_tile_info(doc, target, None, tile).tile_badge;
+            return self.shoot_mode_tile_info(doc, target, tile_set_name, tile).tile_badge;
         }
         if let Some((short, _)) = self.compact_non_shoot_tile_info(doc, target, tile) {
             return short;
         }
-        let ss = self.tile_settings_in(target, tile);
-        if ss.is_empty() {
+        let (resolved, badge_override) = self.main_tile_resolved(doc, target, tile_set_name, tile);
+        if let Some((badge, _)) = badge_override {
+            return badge;
+        }
+        if resolved.is_empty() {
             return Self::live_text(tile).into();
         }
-        ss.iter().map(|s| self.row_value_in(target, s)).collect::<Vec<_>>().join(" · ")
+        resolved.iter().map(|(s, _)| {
+            let sec = if s.in_sets { target } else { 0 };
+            match s.text {
+                Some(_) => doc.edited.sections.get(sec).and_then(|sc| sc.get(s.id)).and_then(|r| r.text()).unwrap_or_default(),
+                None => Self::describe(s, doc.value(sec, s.slot())),
+            }
+        }).collect::<Vec<_>>().join(" · ")
     }
 }

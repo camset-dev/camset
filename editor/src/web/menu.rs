@@ -37,11 +37,12 @@ impl App {
         let active_set_name = pages.get(active_idx).map(|p| p.name.as_str());
         for tile in pages.get(active_idx).map_or(&[][..], |p| p.tiles.as_slice()) {
             let caption = tile.caption.as_str();
-            let settings: Vec<&Setting> = tile.keys_for(target).into_iter().filter_map(|k| self.schema.settings.iter().find(|s| s.key == k)).collect();
+            let (resolved, badge_override) = self.main_tile_resolved(doc, target, active_set_name, tile);
+            let settings: Vec<&Setting> = resolved.iter().map(|(s, _)| s).collect();
             let changed = settings.iter().any(|s| Self::setting_changed_in(doc, target, s));
             let shoot_info = crate::pages::main_page::is_shoot_mode_tile(tile)
                 .then(|| self.shoot_mode_tile_info(doc, target, active_set_name, tile));
-            let compact_other = if shoot_info.is_none() {
+            let compact_other = if shoot_info.is_none() && badge_override.is_none() {
                 self.compact_non_shoot_tile_info(doc, target, tile)
             } else {
                 None
@@ -53,6 +54,8 @@ impl App {
             });
             let tile_txt = if let Some(info) = &shoot_info {
                 info.tile_badge.clone()
+            } else if let Some((badge, _)) = &badge_override {
+                badge.clone()
             } else if let Some((short, _)) = &compact_other {
                 short.clone()
             } else {
@@ -73,6 +76,10 @@ impl App {
             if let Some(info) = &shoot_info {
                 if !info.hover_details.is_empty() {
                     why.push(info.hover_details.clone());
+                }
+            } else if let Some((_, ov_hover)) = &badge_override {
+                if !ov_hover.is_empty() {
+                    why.push(ov_hover.clone());
                 }
             } else if let Some((_, full_hover)) = &compact_other {
                 if !full_hover.is_empty() {
@@ -113,9 +120,12 @@ impl App {
                 rows.push(row);
                 continue;
             }
-            for s in &settings {
+            let multi = resolved.len() > 1;
+            for (s, custom_lbl) in &resolved {
                 // several settings under one tile: each one's own name, without repeating the tile's
-                let label = if settings.len() > 1 {
+                let label = if let Some(lbl) = custom_lbl {
+                    lbl.clone()
+                } else if multi {
                     let n = s.name.trim_start_matches(&format!("{caption}: ")).replace(&format!(" ({caption})"), "");
                     if n.to_lowercase().starts_with(&caption.to_lowercase()) { n } else { format!("{caption} – {n}") }
                 } else {
@@ -124,7 +134,7 @@ impl App {
                 let mut row = match linked(s) {
                     Some(l) => self.web_row_in(target, menu, &l),
                     None => {
-                        let mut r = self.web_row_in(target, menu, std::slice::from_ref(*s));
+                        let mut r = self.web_row_in(target, menu, std::slice::from_ref(s));
                         r["editable"] = json!(false);
                         r
                     }
