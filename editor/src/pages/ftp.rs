@@ -780,7 +780,7 @@ impl App {
         if self.ftp.ftp_unlock.is_some() {
             let mut open = true;
             let mut unlock_now = false;
-            let mut cancel = false;
+            let mut cancel = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
             let file_label = self
                 .ftp
                 .ftp_unlock
@@ -821,6 +821,9 @@ impl App {
                     });
                 });
             if !open || cancel {
+                if let Some(m) = &mut self.ftp.ftp_unlock {
+                    wipe_string(&mut m.password);
+                }
                 self.ftp.ftp_unlock = None;
             } else if unlock_now {
                 if let Some((path, bytes, mut pw)) = self
@@ -848,7 +851,7 @@ impl App {
         if self.ftp.ftp_save_prompt.is_some() {
             let mut open = true;
             let mut proceed_pw: Option<String> = None;
-            let mut cancel = false;
+            let mut cancel = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
             let unsaved_live_servers = self.ftp.ftp_doc.as_ref().map_or(0, |d| d.changed_live_server_count());
             egui::Window::new("Save Encrypted FTP Settings")
                 .open(&mut open)
@@ -912,6 +915,10 @@ impl App {
                     });
                 });
             if !open || cancel {
+                if let Some(m) = &mut self.ftp.ftp_save_prompt {
+                    wipe_string(&mut m.password);
+                    wipe_string(&mut m.confirm);
+                }
                 self.ftp.ftp_save_prompt = None;
             } else if let Some(pw) = proceed_pw {
                 self.ftp.ftp_save_prompt = None;
@@ -923,7 +930,7 @@ impl App {
         if self.ftp.ftp_write_confirm {
             let mut open = true;
             let mut confirm = false;
-            let mut cancel = false;
+            let mut cancel = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
             let summary = self.ftp.ftp_doc.as_ref().map(|ftp| {
                 if ftp.has_live_servers() {
                     let live = ftp.changed_live_server_count();

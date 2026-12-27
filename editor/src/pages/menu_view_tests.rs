@@ -492,7 +492,7 @@ mod menus_window_tests {
         // (egui tells a screen reader its link as the label it lays out)
         let _ = w.click(&mut app, &said, Role::Label, &tc.name);
         assert_eq!(app.menu_shown(), Some(to));
-        assert!(app.search.is_empty() && matches!(app.view, View::Tab(_)));
+        assert!(!app.search.is_empty() && matches!(app.view, View::Tab(_)));
         done(&dir, &user);
     }
 
@@ -8829,6 +8829,79 @@ mod menus_window_tests {
         unv.unproved_reason = Some(camset_editor::schema::UnprovedReason { kind: "unknown".into(), why: String::new() });
         let (why_unk, _) = app.locked_why(&unv, 0).expect("locked unknown");
         assert!(why_unk.contains("controlled by the camera body"), "{why_unk}");
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn batch4_modal_guards_esc_connect_prompt_revert_all_and_search() {
+        let (mut app, dir, user) = sample_app("mv_batch4_shortcuts", None);
+        app.open_sample_by_camera_now("ILCE-1M2", "4.00");
+        let mut w = Window::new();
+
+        // 1. Blocking modals report blocking_modal_open() == true and modal_open() == true.
+        app.show_draft_unlock = true;
+        assert!(app.blocking_modal_open() && app.modal_open());
+        app.show_draft_unlock = false;
+        app.link_ui.connect_read_ask = true;
+        assert!(app.blocking_modal_open() && app.modal_open());
+
+        // 2. Escape cancels connect_read_window without replacing File A.
+        let orig_name = app.display_name_for(Src::A);
+        let ctx = egui::Context::default();
+        let mut esc_in = egui::RawInput::default();
+        esc_in.events.push(egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        let _ = ctx.run(esc_in, |ctx| { app.connect_read_window(ctx); });
+        assert!(!app.link_ui.connect_read_ask);
+        assert_eq!(app.display_name_for(Src::A), orig_name);
+
+        // 3. Edit mode All edits exposes Revert all edits & clickable links, and Revert all works.
+        if let Some(s) = app.schema.settings.iter().find(|s| s.scalar && s.area == "global" && s.values.len() >= 2 && app.locked_why(s, 0).is_none() && s.copies.is_empty() && s.copy_of.is_none()).cloned() {
+            let cur = app.doc.as_ref().unwrap().value(0, s.slot()).unwrap();
+            let next = s.offered(false).into_iter().map(|(v, _)| v).find(|&v| v != cur).unwrap();
+            app.apply(vec![Action::Set(0, s.slot(), next)]);
+            assert!(app.unsaved() > 0);
+            app.view = View::Changes;
+            let (_, said) = w.settle(&mut app);
+            let _ = w.click(&mut app, &said, Role::Button, "↩ Revert all edits");
+            assert_eq!(app.unsaved(), 0);
+        }
+
+        // 4. KEY_FIND works in File-B-only Compare, and Escape clears search and surrenders focus.
+        let mut b_doc = app.doc.take().unwrap();
+        b_doc.edited = b_doc.original.clone();
+        app.compare = Some(b_doc);
+        app.mode = Mode::Compare;
+        let _ = w.settle(&mut app);
+        let mut find_in = egui::RawInput::default();
+        find_in.events.push(egui::Event::Key {
+            key: egui::Key::F,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::COMMAND,
+        });
+        let _ = w.ctx.run(find_in, |ctx| { app.shortcuts(ctx); });
+        assert!(w.ctx.memory(|m| m.has_focus(egui::Id::new(SEARCH_ID))));
+        app.search = "ISO".into();
+        app.toast = None;
+        let mut esc_search = egui::RawInput::default();
+        esc_search.events.push(egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        let _ = w.ctx.run(esc_search, |ctx| { app.shortcuts(ctx); });
+        assert!(app.search.is_empty());
+        assert!(!w.ctx.memory(|m| m.has_focus(egui::Id::new(SEARCH_ID))));
 
         done(&dir, &user);
     }

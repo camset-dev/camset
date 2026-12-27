@@ -247,7 +247,11 @@ impl App {
     /// At start, edits an earlier session left unsaved (`recovered`, the newest first), one at a time: "The editor
     /// closed with N unsaved edits to CAMSET01.DAT." Open the recovered edits, or Discard.
     pub(crate) fn recovery_window(&mut self, ctx: &egui::Context) {
-        if self.unsaved_ask.is_some() { return; }
+        if self.recovered.is_empty() {
+            self.recovery_dismissed = false;
+            return;
+        }
+        if self.unsaved_ask.is_some() || self.recovery_dismissed { return; }
         let Some(f) = self.recovered.first() else { return };
         let n = f.meta.edits;
         let when = when_words(&f.meta.time);
@@ -257,6 +261,7 @@ impl App {
             format!("Made to {}, read with {def}. Kept in {}.", f.meta.source, recovery::paths(&self.journal.dir, &f.base)[0].display())
         });
         let (mut open, mut discard) = (false, false);
+        let dismiss = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         egui::Window::new("Recovered edits").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
             ui.label(format!("The editor closed with {n} unsaved {} to {}.", if n == 1 { "edit" } else { "edits" }, f.name()));
             ui.label(RichText::new(format!("They were kept {when}. Opening them shows the file with the edits, not saved yet.")).color(tone::weak(ui.visuals())));
@@ -271,6 +276,9 @@ impl App {
         });
         if open || discard {
             self.answer_recovered(open);
+        } else if dismiss {
+            // Dismiss for this session without deleting the recovery files on disk.
+            self.recovery_dismissed = true;
         }
     }
 }

@@ -1210,6 +1210,29 @@ impl App {
         let mut open_edit: Option<(Setting, usize)> = None;
         let mut mem_kept_next: Option<String> = None;
         let mut last_group = String::new();
+        let vis_row_count = rows.iter().filter(|(tab, group, _)| !self.cmp_mem.mem_closed.contains(&format!("{tab} > {group}"))).count();
+        let mem_cursor_id = egui::Id::new(("mem_row_cursor", data_sections.to_vec()));
+        let mut mem_cursor = if vis_row_count > 0 {
+            ui.ctx().data(|d| d.get_temp::<usize>(mem_cursor_id)).unwrap_or(0).min(vis_row_count - 1)
+        } else {
+            0
+        };
+        let mut mem_enter = false;
+        let active_pick_now = self.cmp_mem.cmp_picker_id.get();
+        if vis_row_count > 0 && self.focus == Focus::Items && !typing(ui.ctx()) && !self.modal_open() && active_pick_now.is_none() {
+            let (up, down, enter) = ui.ctx().input(|i| (
+                i.key_pressed(egui::Key::ArrowUp),
+                i.key_pressed(egui::Key::ArrowDown),
+                i.key_pressed(egui::Key::Enter),
+            ));
+            if up && mem_cursor > 0 { mem_cursor -= 1; }
+            if down && mem_cursor + 1 < vis_row_count { mem_cursor += 1; }
+            if enter { mem_enter = true; }
+        }
+        if vis_row_count > 0 {
+            ui.ctx().data_mut(|d| d.insert_temp(mem_cursor_id, mem_cursor));
+        }
+        let mut vis_row_idx = 0usize;
 
         let data_n = table_cols.iter().filter(|c| matches!(c, MemTableCol::Data(_))).count().max(1);
         let gutter_n = table_cols.iter().filter(|c| matches!(c, MemTableCol::Gutter { .. })).count();
@@ -1316,10 +1339,17 @@ impl App {
                         if closed {
                             continue;
                         }
+                        let cur_vis = vis_row_idx;
+                        vis_row_idx += 1;
+                        let is_mem_cur = self.focus == Focus::Items && cur_vis == mem_cursor;
                         let s = &linked[0];
+                        if is_mem_cur && mem_enter {
+                            let into = shown_data_cols.iter().copied().find(|&sec| kept_in(s, sec)).unwrap_or(0);
+                            open_edit = Some((s.clone(), into));
+                        }
                         let top = body.ui_mut().cursor().top();
                         let on_screen = top <= clip.bottom() + row_h * 4.0 && top + row_h >= clip.top() - row_h * 4.0;
-                        let row_has_focus = self.cmp_mem.mem_focus_group.as_deref() == Some(g.as_str());
+                        let row_has_focus = is_mem_cur || self.cmp_mem.mem_focus_group.as_deref() == Some(g.as_str());
                         let row_has_picker = active_pick.is_some_and(|pid| shown_data_cols.iter().any(|&sec| Self::picker_id(s, Col::a(sec)) == pid));
                         if !on_screen && !row_has_focus && !row_has_picker {
                             body.row(row_h, |mut tr| {
@@ -1330,6 +1360,7 @@ impl App {
                             continue;
                         }
                         body.row(row_h, |mut tr| {
+                            tr.set_selected(is_mem_cur);
                             tr.col(|ui| {
                                 ui.scope(|ui| {
                                     ui.set_width(ui.max_rect().width());

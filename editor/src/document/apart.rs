@@ -436,7 +436,7 @@ impl App {
         let (title, words) = (p.ask.title.clone(), p.ask.words.clone());
         let (camera_hover, alone_hover, cancel_hover) = (p.ask.camera_hover.clone(), p.ask.alone_hover.clone(), p.ask.cancel_hover.clone());
         let blocked = p.ask.blocked.clone();
-        let mut answer: Option<Option<bool>> = None;
+        let mut answer: Option<Option<bool>> = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)).then_some(None);
         egui::Window::new(title).collapsible(false).resizable(false).default_width(560.0).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
             ui.add(egui::Label::new(words).wrap());
             ui.add_space(8.0);

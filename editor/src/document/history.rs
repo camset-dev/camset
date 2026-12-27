@@ -144,6 +144,7 @@ impl App {
         if !self.show_history { return; }
         let mut open = true;
         let mut actions = Vec::new();
+        let mut jump_to: Option<(usize, Setting)> = None;
         let any_doc = self.doc.is_some() || self.compare.is_some();
         let resp = Self::prepare_window(
             &self.prefs,
@@ -195,7 +196,27 @@ impl App {
                                         // the texts stay on one line, cut short with an ellipsis when the column is dragged narrow
                                         row.col(|ui| { ui.label((i + 1).to_string()); });
                                         row.col(|ui| { ui.label(RichText::new(entry.src.letter()).strong().color(entry.src.tone(ui.visuals()))); });
-                                        row.col(|ui| { ui.add(egui::Label::new(&line.name).truncate()); });
+                                        let target_setting = (entry.src == Src::A)
+                                            .then(|| {
+                                                line.key.as_deref().and_then(|k| self.index_of_key(k))
+                                                    .or_else(|| self.setting_index_of(line.si > 0, line.id))
+                                            })
+                                            .flatten()
+                                            .map(|si| self.schema.settings[si].clone());
+                                        row.col(|ui| {
+                                            if let Some(s) = &target_setting {
+                                                let tip = format!("{} > {} — click to open in Edit", s.tab, s.group);
+                                                if ui.add(egui::Button::new(RichText::new(&line.name).color(ui.visuals().hyperlink_color)).frame(false).truncate())
+                                                    .on_hover_text(tip)
+                                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                                    .clicked()
+                                                {
+                                                    jump_to = Some((line.si, s.clone()));
+                                                }
+                                            } else {
+                                                ui.add(egui::Label::new(&line.name).truncate());
+                                            }
+                                        });
                                         row.col(|ui| { ui.add(egui::Label::new(&line.before).truncate()); });
                                         row.col(|ui| { ui.add(egui::Label::new(RichText::new(&line.after).color(tone::edit(ui.visuals()))).truncate()); });
                                         row.col(|ui| {
@@ -216,6 +237,11 @@ impl App {
         self.record_sub_window_rect("history", resp.as_ref());
         if !open { self.show_history = false; }
         self.history_revert(actions);
+        if let Some((sec, s)) = jump_to {
+            self.mode = Mode::Edit;
+            self.target = sec;
+            self.go_to(&s);
+        }
     }
 
     /// The History window's Reverts (each a record put back as it was before its edit), made as any edit is; one that

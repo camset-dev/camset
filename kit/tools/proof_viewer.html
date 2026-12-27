@@ -21,20 +21,40 @@
   --top: 0px;
   color-scheme: dark;
 }
-/* the system's light theme (the page has no switch of its own, so no data-theme override either) */
-@media (prefers-color-scheme: light) { :root {
+/* Theme override support (`auto`, `dark`, `light`), text scale (`--pv-scale`), and row density (`body.density-compact`). */
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) {
   --bg: #f4f4f4; --side: #ebebeb; --ink: #2a2a2a; --strong: #000; --muted: #6b6b6b; --rule: #d0d0d0;
   --sel: #90d1ff; --sel-ink: #000; --hover: #e2e2e2; --field: #fff; --ok: #2f7d43; --warn: #9a5f00; --accent: #c84d0a; --link: #0b5cad;
   --hexsel: #0b63c7; --hexsel-ink: #ffffff; --hexrec: rgba(11, 99, 199, .14);
   color-scheme: light } }
+:root[data-theme="light"] {
+  --bg: #f4f4f4; --side: #ebebeb; --ink: #2a2a2a; --strong: #000; --muted: #6b6b6b; --rule: #d0d0d0;
+  --sel: #90d1ff; --sel-ink: #000; --hover: #e2e2e2; --field: #fff; --ok: #2f7d43; --warn: #9a5f00; --accent: #c84d0a; --link: #0b5cad;
+  --hexsel: #0b63c7; --hexsel-ink: #ffffff; --hexrec: rgba(11, 99, 199, .14);
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --bg: #1b1b1b; --side: #202020; --ink: #d2d2d2; --strong: #f0f0f0; --muted: #8c8c8c; --rule: #3a3a3a;
+  --sel: #005c80; --sel-ink: #ffffff; --hover: #2c2c2c; --field: #2a2a2a; --link: #6cb6ff;
+  --hexsel: #19e0ff; --hexsel-ink: #04151c; --hexrec: rgba(25, 224, 255, .15);
+  --ok: #5abe6e; --warn: #eba03c; --accent: #ff8a3d; --shade: rgba(8, 8, 10, .95);
+  color-scheme: dark;
+}
 * { box-sizing: border-box; }
 html, body { margin: 0; }
-body { background: var(--bg); color: var(--ink); font: 15px/1.4 var(--body); }
+body { background: var(--bg); color: var(--ink); font: calc(15px * var(--pv-scale, 1))/1.4 var(--body); }
+body.density-compact .item, body.density-compact .sel { padding-top: 2px; padding-bottom: 2px; min-height: 24px; }
+.pv-prefs { display: inline-flex; align-items: center; gap: 4px; font-size: .8rem; }
+.pv-prefs select { font: inherit; background: var(--field); color: var(--ink); border: 1px solid var(--rule); border-radius: 3px; padding: 1px 4px; }
+.pv-scope { display: inline-flex; gap: 2px; }
+.pv-scope button[aria-pressed="true"] { background: var(--sel); color: var(--sel-ink); border-color: var(--sel); }
+#pv-compact-mode { display: none; margin: 0 auto 4px; font-size: .72rem; padding: 1px 3px; min-height: 20px; background: var(--field); border: 1px solid var(--rule); border-radius: 3px; cursor: pointer; }
+body.tabs-compact #menu #pv-compact-mode:not([hidden]) { display: block; }
 button { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--sel); outline-offset: 1px; }
 
 /* the editor's top bar */
-header.top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 12px; border-bottom: 1px solid var(--rule); }
+header.top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 5px 10px; border-bottom: 1px solid var(--rule); }
 header.top h1 { font-size: 1.15rem; font-weight: 500; margin: 0; color: var(--strong); }
 .file { font-size: .86rem; color: var(--muted); }
 .file b { color: var(--ink); font-weight: 500; }
@@ -747,6 +767,7 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
 }
 /* compact and medium (under 760): one pane at a time */
 @media (max-width: 759px) {
+  #strip-rail-pin { display: none !important; }
   .cols { display: block; height: auto; }
   .cols .csplit { display: none; }
   .col { border: 0; overflow: visible; max-height: none !important; }
@@ -769,13 +790,20 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
   <label class="button" id="openfile" aria-disabled="true" title="Show another camera settings file's values here (read in the browser; nothing is sent anywhere)">Open settings file…<input type="file" id="mainfile" accept=".dat,.DAT" hidden disabled></label>
   <span class="key" id="privacy" hidden></span>
   <span class="file" id="mainmsg" role="status"></span>
-  <span class="cmpbar" title="Which section's values the page shows, and what it compares them with (the menu view's second column, the file layout's magenta)"><label class="key">Show <select id="cmp-show"></select></label><label class="key">compared with <select id="cmp-with"></select></label></span>
+  <span class="cmpbar" title="Which section's values the page shows, and what it compares them with (the menu view's second column, the file layout's magenta)"><label class="key">Show <select id="cmp-show"></select></label><label class="key">compared with <select id="cmp-with"></select></label><label class="button" title="Compare this file with another camera file">Open another file…<input type="file" id="other" accept=".dat,.DAT" hidden></label><span id="othermsg" class="key"></span></span>
   <span class="laytools"><label class="key">Go to <input id="goto" placeholder="0x1a33, or id 0334" size="15" autocomplete="off"></label>
     <label class="key">Find <input id="findq" placeholder="bytes 34 03 cf 02, or a setting's name" size="26" autocomplete="off"></label><span class="key" id="findn"></span>
-    <button class="button" id="findprev" title="Previous match (Shift+Enter)">▲</button><button class="button" id="findnext" title="Next match (Enter)">▼</button>
-    <label class="button" title="Compare this file with another camera file">Open another file…<input type="file" id="other" accept=".dat,.DAT" hidden></label><span id="othermsg" class="key"></span></span>
+    <button class="button" id="findprev" title="Previous match (Shift+Enter)">▲</button><button class="button" id="findnext" title="Next match (Enter)">▼</button></span>
+  <div class="pv-prefs" role="group" aria-label="Appearance">
+    <select id="pv-theme" aria-label="Theme" title="Theme"><option value="auto">Auto</option><option value="dark">Dark</option><option value="light">Light</option></select>
+    <select id="pv-density" aria-label="Row density" title="Row density"><option value="std">Standard</option><option value="compact">Compact</option></select>
+    <button class="button" id="pv-zoom-dec" type="button" title="Smaller text (Cmd/Ctrl -)" aria-label="Smaller text">−</button>
+    <span class="key" id="pv-zoom-pct">100%</span>
+    <button class="button" id="pv-zoom-inc" type="button" title="Larger text (Cmd/Ctrl +)" aria-label="Larger text">+</button>
+  </div>
   <div class="find">
-    <input id="q" type="search" placeholder="🔍 Search every setting, group or value" aria-label="Search" autocomplete="off">
+    <input id="q" type="search" placeholder="Search every setting, group or value" aria-label="Search" autocomplete="off">
+    <span class="pv-scope" role="group" aria-label="Search scope"><button class="button" id="q-scope-all" type="button" aria-pressed="true" title="Search across all tabs">All tabs</button><button class="button" id="q-scope-this" type="button" aria-pressed="false" title="Search within the current tab only">This tab</button></span>
     <div class="chips" id="chips" role="group" aria-label="Show"></div>
   </div>
   <div class="notice" id="notice" role="status" hidden></div>
@@ -785,7 +813,7 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
 </header>
 <nav class="tabstrip" id="tabstrip" aria-label="Tabs"><span class="modes strip-menus" role="group" aria-label="Camera menu" hidden></span><span class="striptabs"></span><button class="rail-pin" id="strip-rail-pin" type="button" data-state="open" aria-label="Collapse Tabs to Sony-style icon rail" title="Collapse Tabs to Sony-style icon rail (Cmd/Ctrl+\)"><svg class="rail-ico" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect class="rail-pane" x="2" y="2.5" width="4.5" height="11" rx="1"/><rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><line x1="6.5" y1="2.5" x2="6.5" y2="13.5" stroke="currentColor" stroke-width="1.3"/></svg></button></nav>
 <div class="cols" id="cols" data-show="items">
-  <section class="col" id="menu" aria-label="Menu"><div class="mhead"><h2 id="mtitle">Menu</h2><button class="rail-pin" id="rail-pin" type="button" data-state="open" aria-label="Collapse or pin Tabs column" title="Collapse or pin Tabs column (Cmd/Ctrl+\)"><svg class="rail-ico" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect class="rail-pane" x="2" y="2.5" width="4.5" height="11" rx="1"/><rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><line x1="6.5" y1="2.5" x2="6.5" y2="13.5" stroke="currentColor" stroke-width="1.3"/></svg></button></div><div class="menus" id="menus" role="group" aria-label="Camera menu" hidden></div><p class="mnote" id="mnote" hidden></p><ul class="list" id="tabs"></ul></section>
+  <section class="col" id="menu" aria-label="Menu"><div class="mhead"><h2 id="mtitle">Menu</h2><button class="rail-pin" id="rail-pin" type="button" data-state="open" aria-label="Collapse or pin Tabs column" title="Collapse or pin Tabs column (Cmd/Ctrl+\)"><svg class="rail-ico" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect class="rail-pane" x="2" y="2.5" width="4.5" height="11" rx="1"/><rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><line x1="6.5" y1="2.5" x2="6.5" y2="13.5" stroke="currentColor" stroke-width="1.3"/></svg></button></div><button id="pv-compact-mode" type="button" hidden title="Switch camera shooting mode">Mode: Stl ▾</button><div class="menus" id="menus" role="group" aria-label="Camera menu" hidden></div><p class="mnote" id="mnote" hidden></p><ul class="list" id="tabs"></ul></section>
   <div class="split csplit" data-mcol="1" role="separator" aria-orientation="vertical" tabindex="0" title="Drag, or ← →, to resize; double-click to reset" aria-label="Resize the menu column"></div>
   <section class="col" id="groups" aria-label="Groups"><div class="ghead"><h2 id="gtitle"></h2><button class="rail-pin" id="grp-rail-pin" type="button" data-state="open" aria-label="Collapse or pin Groups column" title="Collapse or pin Groups column (Cmd/Ctrl+Shift+\)"><svg class="rail-ico" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect class="rail-pane" x="2" y="2.5" width="4.5" height="11" rx="1"/><rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><line x1="6.5" y1="2.5" x2="6.5" y2="13.5" stroke="currentColor" stroke-width="1.3"/></svg></button></div><ul class="list" id="glist"></ul></section>
   <div class="split csplit" data-mcol="2" role="separator" aria-orientation="vertical" tabindex="0" title="Drag, or ← →, to resize; double-click to reset" aria-label="Resize the groups column"></div>
@@ -1128,7 +1156,7 @@ if (MENU_SETS && DATA.menu_expert) {
   SETS[ALL_MENU] = DATA.menu_expert;
   SET_TITLE[ALL_MENU] = "Every setting across all shooting modes in one view";
 }
-let MENU_NAMES = MENU_SETS ? [...MENU_SETS.map((m) => m.name), ...(DATA.menu_expert ? [ALL_MENU] : [])] : [];
+let MENU_NAMES = MENU_SETS ? MENU_SETS.map((m) => m.name) : [];
 let MENU_NOW = MENU_NAMES[0] || "";          // the camera menu shown, the first of them as the editor starts on it
 for (const tabs of Object.values(SETS)) {
   const fill = (rows) => { for (const x of rows) { Object.assign(x, { st: x.st || "", why: x.why || "", opts: x.opts || [], walk: x.walk || [], kids: x.kids || [], recs: x.recs || [], subs: x.subs || [] }); fill(x.kids); } };
@@ -1463,7 +1491,7 @@ $("cmp-show").addEventListener("change", (e) => setCompare(+e.target.value, CMP.
 $("cmp-with").addEventListener("change", (e) => { const v = e.target.value; setCompare(CMP.show, /^\d+$/.test(v) ? +v : v); });
 
 // every visit starts on All: a filter kept from the last visit hid most of the page (2026-11-03)
-const state = { tab: (DATA.menu.find((t) => !t.special) || DATA.menu[0]).tab, group: null, item: null, filter: "all", q: "", open: new Set(),
+const state = { tab: (DATA.menu.find((t) => !t.special) || DATA.menu[0]).tab, group: null, item: null, filter: "all", q: "", searchScope: "all", open: new Set(),
   pane: {} };          // pane: a two-pane screen's row (its node id) -> the label of the rail entry whose pane is shown
 function fileLabel(name, fileObj = null) {
   const vs = fileObj ? videoSystem(fileObj) : "";
@@ -1965,6 +1993,16 @@ function pvRailApply() {
     gBtn.title = gTip;
     gBtn.setAttribute("aria-label", gTip);
   }
+  const cmBtn = $("pv-compact-mode");
+  if (cmBtn) {
+    cmBtn.hidden = MENU_NAMES.length < 2;
+    if (!cmBtn.hidden) {
+      const low = String(MENU_NOW || "").toLowerCase();
+      const short = low.includes("s&q") ? "S&Q" : low.includes("mov") ? "Mov" : low.includes("still") ? "Stl" : String(MENU_NOW || "Mod").slice(0, 3);
+      cmBtn.textContent = `Mode: ${short} ▾`;
+      cmBtn.title = `Active camera mode: ${MENU_NOW} (click to switch between ${MENU_NAMES.join(", ")})`;
+    }
+  }
 }
 
 function pvToggleTabsRail() {
@@ -2228,13 +2266,18 @@ function draw() {
   drawMenuPicker();
   updateHiddenBtn();
   const visTabs = DATA.menu.filter(tabVisible);
-  const tab = visTabs.find((t) => t.tab === state.tab)
+  const allEntryTab = SETS[ALL_MENU] ? { tab: "All settings", kind: "all_settings", groups: SETS[ALL_MENU].flatMap((t) => t.groups || []), others: SETS[ALL_MENU].flatMap((t) => t.others || []), special: [] } : null;
+  const navTabs = allEntryTab ? [allEntryTab, ...visTabs] : visTabs;
+  const qActive = !!state.q.trim() && state.searchScope === "all";
+  if ($("q-scope-all")) $("q-scope-all").setAttribute("aria-pressed", String(state.searchScope === "all"));
+  if ($("q-scope-this")) $("q-scope-this").setAttribute("aria-pressed", String(state.searchScope === "this"));
+  const tab = navTabs.find((t) => t.tab === state.tab)
     || visTabs.find((t) => !t.special || t.kind === "main")
     || visTabs[0] || DATA.menu[0];
   state.tab = tab.tab;
-  const tabCounts = new Map(visTabs.map((t) => [t.tab, tabCount(t)]));
+  const tabCounts = new Map(navTabs.map((t) => [t.tab, tabCount(t)]));
   const tabButton = (t) => {
-    const iconKind = pvRailIconKind(t.tab, MENU_NOW);
+    const iconKind = t.kind === "all_settings" ? "sliders" : pvRailIconKind(t.tab, MENU_NOW);
     const [tc, tac] = pvRailTileColors(t.tab);
     return el("button", { class: "sel", "aria-current": String(t.tab === state.tab), "data-icon": iconKind, style: `--tile-c:${tc};--tile-ac:${tac}`, title: `${t.tab} (${tabCounts.get(t.tab)}) — ${t.tab === "Unmapped records" ? TAB_RECORDS : TAB_COUNT}`,
       onclick: () => {
@@ -2258,10 +2301,19 @@ function draw() {
       el("span", { class: "tlab" }, t.tab),
       el("span", { class: "n" }, `(${tabCounts.get(t.tab)})`));
   };
-  $("tabs").replaceChildren(...visTabs.map((t) => el("li", {}, tabButton(t))));
-  tabstripParts().tabs.replaceChildren(...visTabs.map(tabButton));
+  $("tabs").replaceChildren(...navTabs.map((t) => el("li", {}, tabButton(t))));
+  tabstripParts().tabs.replaceChildren(...navTabs.map(tabButton));
 
-  const groups = groupsOf(tab).filter((g) => g.n > 0 || (!state.q && state.filter === "all" && g.num !== null && g.rows.some(hasVisibleNode)));
+  const searchTabGroups = qActive
+    ? visTabs.flatMap((t) => groupsOf(t).filter((g) => g.n > 0).map((g) => ({ ...g, id: `s:${t.tab}:${g.id}`, name: `${t.tab} › ${g.name}`, _tab: t.tab })))
+    : null;
+  if (!qActive && typeof state.group === "string" && state.group.startsWith("s:")) {
+    const sm = /^s:([^:]+):(.+)$/.exec(state.group);
+    if (sm) state.group = sm[2];
+  }
+  const groups = searchTabGroups
+    ? searchTabGroups
+    : groupsOf(tab).filter((g) => g.n > 0 || (!state.q && state.filter === "all" && g.num !== null && g.rows.some(hasVisibleNode)));
   if (!groups.some((g) => g.id === state.group)) { state.group = groups[0] ? groups[0].id : null; state.item = null; }
   const group = groups.find((g) => g.id === state.group);
   currentTabName = tab.tab;
@@ -2469,8 +2521,8 @@ function detail(it, tab, group) {
     pid = anc.parentId;
   }
   const crumbKids = [];
-  if (DATA.menus && DATA.menus.length > 1 && state.menu && state.menu !== "all") {
-    crumbKids.push(el("span", { class: "mode-pill", title: "Active camera shooting mode" }, state.menu));
+  if (MENU_NAMES && MENU_NAMES.length > 1 && MENU_NOW && MENU_NOW !== ALL_MENU) {
+    crumbKids.push(el("span", { class: "mode-pill", title: "Active camera shooting mode" }, MENU_NOW));
   }
   const crumbParts = [];
   if (tab) crumbParts.push({ text: tab, jump: null });
@@ -2558,7 +2610,7 @@ function detail(it, tab, group) {
         if (!srs.length) continue;
         const sProved = srs.filter((r) => r.proved).length;
         const dotCls = sProved === srs.length ? "yes" : sProved ? "part" : "";
-        const subId = `${node.id}|${sub.name}`;
+        const subId = `${node.id}:${sub.name}`;
         childItems.push(el("li", {}, el("button", { type: "button",
           onclick: () => { if (it.toggle) state.open.add(it.toggle); state.item = subId; draw(); } },
           el("span", { class: "dot " + dotCls }),
@@ -3957,22 +4009,76 @@ function show(which) { $("cols").dataset.show = which; if (window.innerWidth < 7
 $("back-groups").onclick = () => show("groups");
 $("back-items").onclick = () => show("items");
 
-let seqNow = [], at = 0;
-function big(l, i) { seqNow = l; at = i; paint(); $("box").classList.add("open"); $("close").focus(); }
+let seqNow = [], at = 0, boxTrigger = null;
+function big(l, i) { boxTrigger = document.activeElement; seqNow = l; at = i; paint(); $("box").classList.add("open"); $("close").focus(); }
 function paint() { const f = seqNow[at]; $("big").src = f.src; $("big").alt = f.cap; $("cap").textContent = `${at + 1} / ${seqNow.length} · ${f.cap}`; $("file-link").href = f.src; }
 function step(d) { if (!seqNow.length) return; at = (at + d + seqNow.length) % seqNow.length; paint(); }
-function hide() { $("box").classList.remove("open"); $("big").removeAttribute("src"); }
+function hide() { $("box").classList.remove("open"); $("big").removeAttribute("src"); if (boxTrigger && boxTrigger.focus) { boxTrigger.focus(); boxTrigger = null; } }
 $("prev").onclick = () => step(-1); $("next").onclick = () => step(1); $("close").onclick = hide;
 $("box").addEventListener("click", (e) => { if (e.target === $("box")) hide(); });
 document.addEventListener("keydown", (e) => {
   if ($("box").classList.contains("open")) {
-    if (e.key === "Escape") hide(); else if (e.key === "ArrowLeft") step(-1); else if (e.key === "ArrowRight") step(1);
+    if (e.key === "Escape") hide();
+    else if (e.key === "ArrowLeft") step(-1);
+    else if (e.key === "ArrowRight") step(1);
+    else if (e.key === "Tab") {
+      const fcs = [...$("box").querySelectorAll("button:not(:disabled), a[href]")];
+      if (fcs.length) {
+        const fi = fcs.indexOf(document.activeElement);
+        e.preventDefault();
+        fcs[(fi + (e.shiftKey ? -1 : 1) + fcs.length) % fcs.length].focus();
+      }
+    }
     return;
   }
-  if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key === "\\" && !$("cols").hidden) {
+  const isBackslash = e.code === "Backslash" || e.key === "\\" || (e.shiftKey && e.key === "|");
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && isBackslash && !$("cols").hidden) {
     e.preventDefault();
     if (e.shiftKey) pvToggleGroupsRail(); else pvToggleTabsRail();
     return;
+  }
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f") {
+    const inp = $("lay").hidden ? $("q") : $("findq");
+    if (inp) { e.preventDefault(); inp.focus(); if (inp.select) inp.select(); }
+    return;
+  }
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "o") {
+    const mf = $("mainfile");
+    if (mf && !mf.disabled) { e.preventDefault(); mf.click(); }
+    return;
+  }
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && !$("cols").hidden) {
+    if (typeof expandHandler === "function") { e.preventDefault(); expandHandler(); }
+    return;
+  }
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key === "=" || e.key === "+" || e.key === "-" || e.key === "_" || e.key === "0")) {
+    e.preventDefault();
+    if (e.key === "0") pvSetScale(1);
+    else if (e.key === "-" || e.key === "_") pvSetScale(pvGetScale() - 0.1);
+    else pvSetScale(pvGetScale() + 0.1);
+    return;
+  }
+  if (e.key === "Escape" && !e.altKey && !e.ctrlKey && !e.metaKey && state.q) {
+    e.preventDefault();
+    state.q = "";
+    if ($("q")) { $("q").value = ""; $("q").blur(); }
+    draw();
+    return;
+  }
+  if (e.key === "Tab" && !e.altKey && !e.ctrlKey && !e.metaKey && !$("cols").hidden && (window.innerWidth || 1280) >= 760) {
+    const t = e.target;
+    if (t && t.closest && !t.closest("header, .rail, input, select, textarea")) {
+      const panes = ["menu", "groups", "items", "detail"].filter((id) => $(id) && !$(id).hidden);
+      const ci = panes.findIndex((id) => $(id).contains(t));
+      if (ci >= 0) {
+        const nextId = panes[(ci + (e.shiftKey ? -1 : 1) + panes.length) % panes.length];
+        e.preventDefault();
+        setPvPaneFocus(nextId);
+        const nxt = $(nextId).querySelector('button.sel[aria-current="true"], .item[aria-current="true"], button:not(:disabled), [tabindex="0"]') || $(nextId);
+        if (nxt && nxt.focus) nxt.focus();
+        return;
+      }
+    }
   }
   if ($("cols").hidden || e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.target && e.target.closest && e.target.closest("input, select, textarea, .rail, #menu, #groups, #detail")) return;
@@ -4536,29 +4642,29 @@ for (const sp of document.querySelectorAll("#lay .split")) {
 // the menu view's pane widths (and stacked groups height on 760-1099px)
 const MCOLS = "camset-viewer-menu-widths";
 const mVar = (n) => (n === 1 ? "--mw1" : n === 2 ? "--mw2" : n === 3 ? "--mw3" : "--mgh");
-const mStacked = () => (window.innerWidth || 1280) < 1100;
+const mStacked = () => false;
 function menuElOf(n) { return n === 1 ? $("menu") : n === 2 ? $("groups") : $("items"); }
 function setMenuSize(n, px) {
   const cols = $("cols");
   const cw = cols.clientWidth || window.innerWidth || 1280;
-  if (n === 2 && mStacked()) {
-    const ch = cols.clientHeight || window.innerHeight || 720;
-    const h = Math.round(Math.max(100, Math.min(px, Math.max(120, ch - 7 - 160))));
-    cols.style.setProperty("--mgh", `${h}px`);
-    return;
-  }
-  const hasMenu = cw >= 1440, hasGroupsSide = cw >= 1100;
-  const divs = hasMenu ? 21 : hasGroupsSide ? 14 : 7;
+  const cls = typeof document !== "undefined" && document.body && document.body.classList;
+  const tabsCompact = !!(cls && cls.contains("tabs-compact"));
+  const groupsCompact = !!(cls && cls.contains("groups-compact"));
+  const hasMenu = !tabsCompact;
+  const hasGroupsSide = !groupsCompact;
+  const menuW = tabsCompact ? 48 : 200;
+  const groupsW = groupsCompact ? 42 : 270;
+  const divs = (hasMenu ? 7 : 0) + (hasGroupsSide ? 7 : 0) + 7;
   const minD = 200;
   const curW = (k, d) => menuElOf(k).getBoundingClientRect().width || parseFloat(cols.style.getPropertyValue(mVar(k))) || d;
   if (n === 1) {
-    const room = cw - divs - (hasGroupsSide ? Math.max(160, curW(2, 270)) : 0) - 240 - minD;
+    const room = cw - divs - (hasGroupsSide ? Math.max(160, curW(2, groupsW)) : groupsW) - 240 - minD;
     cols.style.setProperty("--mw1", `${Math.round(Math.max(140, Math.min(px, Math.max(140, room))))}px`);
   } else if (n === 2) {
-    const room = cw - divs - (hasMenu ? curW(1, 200) : 0) - 240 - minD;
+    const room = cw - divs - (hasMenu ? curW(1, menuW) : menuW) - 240 - minD;
     cols.style.setProperty("--mw2", `${Math.round(Math.max(160, Math.min(px, Math.max(160, room))))}px`);
   } else {
-    const left = (hasMenu ? curW(1, 200) : 0) + (hasGroupsSide ? curW(2, 270) : 0);
+    const left = (hasMenu ? curW(1, menuW) : menuW) + (hasGroupsSide ? curW(2, groupsW) : groupsW);
     const room = cw - divs - left - minD;
     cols.style.setProperty("--mw3", `${Math.round(Math.max(220, Math.min(px, Math.max(220, room))))}px`);
   }
@@ -5813,6 +5919,44 @@ function fit() { pvRailApply(); document.documentElement.style.setProperty("--to
 window.addEventListener("resize", fit);
 let timer = null;
 $("q").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(() => { state.q = $("q").value; draw(); }, 150); });
+if ($("q-scope-all")) $("q-scope-all").addEventListener("click", () => { state.searchScope = "all"; draw(); });
+if ($("q-scope-this")) $("q-scope-this").addEventListener("click", () => { state.searchScope = "this"; draw(); });
+if ($("pv-compact-mode")) $("pv-compact-mode").addEventListener("click", () => {
+  if (MENU_NAMES.length < 2) return;
+  const idx = Math.max(0, MENU_NAMES.indexOf(MENU_NOW));
+  setMenu(MENU_NAMES[(idx + 1) % MENU_NAMES.length]);
+});
+const PV_THEME_KEY = "camset-viewer-theme", PV_DENSITY_KEY = "camset-viewer-density", PV_SCALE_KEY = "camset-viewer-scale";
+function pvGetScale() {
+  const v = parseFloat(store.get(PV_SCALE_KEY));
+  return Number.isFinite(v) && v >= 0.85 && v <= 1.65 ? v : 1.0;
+}
+function pvSetScale(s) {
+  const v = Math.round(Math.min(1.6, Math.max(0.85, s)) * 20) / 20;
+  store.set(PV_SCALE_KEY, v.toFixed(2));
+  document.documentElement.style.setProperty("--pv-scale", v.toFixed(2));
+  if ($("pv-zoom-pct")) $("pv-zoom-pct").textContent = `${Math.round(v * 100)}%`;
+}
+function pvSetTheme(t) {
+  const v = (t === "dark" || t === "light") ? t : "auto";
+  store.set(PV_THEME_KEY, v);
+  if (v === "auto") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = v;
+  if ($("pv-theme")) $("pv-theme").value = v;
+}
+function pvSetDensity(d) {
+  const v = d === "compact" ? "compact" : "std";
+  store.set(PV_DENSITY_KEY, v);
+  document.body.classList.toggle("density-compact", v === "compact");
+  if ($("pv-density")) $("pv-density").value = v;
+}
+pvSetTheme(store.get(PV_THEME_KEY) || "auto");
+pvSetDensity(store.get(PV_DENSITY_KEY) || "std");
+pvSetScale(pvGetScale());
+if ($("pv-theme")) $("pv-theme").addEventListener("change", (e) => pvSetTheme(e.target.value));
+if ($("pv-density")) $("pv-density").addEventListener("change", (e) => pvSetDensity(e.target.value));
+if ($("pv-zoom-dec")) $("pv-zoom-dec").addEventListener("click", () => pvSetScale(pvGetScale() - 0.1));
+if ($("pv-zoom-inc")) $("pv-zoom-inc").addEventListener("click", () => pvSetScale(pvGetScale() + 0.1));
 function fromHash() {
   try {
     const [t, g, i] = decodeURIComponent(location.hash.slice(1)).split("|");

@@ -892,7 +892,7 @@ pub(crate) mod camera_link_tests {
         }
         // a camera that is not the one trusted: the way on is to forget it, where the window offers Forget
         let changed = cause_lines("cause: camera_changed\ntrusted_before: 00:11:22:33:44:55\n", true);
-        assert!(changed[0].0.contains("Known cameras, Forget") && changed[0].0.contains("were not sent"));
+        assert!(changed[0].0.contains("Known cameras → Forget") && changed[0].0.contains("were not sent"));
     }
 
     /// The causes the helper's header comment lists (kit/probe/camset_probe.cpp, after "`cause: <token>`"), each

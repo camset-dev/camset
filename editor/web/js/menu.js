@@ -258,6 +258,82 @@ function pickWebGroup(groupName, keepKbdOpen = true) {
   if (freshBtn && keepKbdOpen) freshBtn.focus({ preventScroll: true });
 }
 
+const webNavBackStack = [];
+const webNavFwdStack = [];
+function webNavSnapshot() {
+  return { page: view.page, tab: view.tab, group: view.group, sub: view.sub ? { ...view.sub } : null, q: view.q || "", selKey: view.selKey || null, target: view.target };
+}
+function webNavPush() {
+  const snap = webNavSnapshot();
+  const top = webNavBackStack[webNavBackStack.length - 1];
+  if (top && top.page === snap.page && top.tab === snap.tab && top.group === snap.group && top.q === snap.q && top.target === snap.target) return;
+  webNavBackStack.push(snap);
+  if (webNavBackStack.length > 40) webNavBackStack.shift();
+  webNavFwdStack.length = 0;
+}
+function webNavApply(snap) {
+  if (!snap) return;
+  view.page = snap.page;
+  view.tab = snap.tab;
+  view.group = snap.group;
+  view.sub = snap.sub ? { ...snap.sub } : null;
+  view.target = snap.target;
+  view.selKey = snap.selKey;
+  view.q = snap.q || "";
+  if ($("search")) $("search").value = view.q;
+  if ($("b-clear")) $("b-clear").hidden = !view.q;
+  hits = null;
+  drawSide();
+  maybeDraw();
+}
+function webNavStep(dir) {
+  if (dir < 0) {
+    if (!webNavBackStack.length) return false;
+    webNavFwdStack.push(webNavSnapshot());
+    webNavApply(webNavBackStack.pop());
+    return true;
+  }
+  if (!webNavFwdStack.length) return false;
+  webNavBackStack.push(webNavSnapshot());
+  webNavApply(webNavFwdStack.pop());
+  return true;
+}
+function webNavButtons() {
+  if (!webNavBackStack.length && !webNavFwdStack.length) return null;
+  return el("span", { class: "nav-hist" },
+    el("button", { type: "button", class: "small", disabled: !webNavBackStack.length, title: onMac ? "Back (⌘[)" : "Back (Alt+←)", "aria-label": "Back", onclick: () => webNavStep(-1) }, "◀"),
+    el("button", { type: "button", class: "small", disabled: !webNavFwdStack.length, title: onMac ? "Forward (⌘])" : "Forward (Alt+→)", "aria-label": "Forward", onclick: () => webNavStep(1) }, "▶"));
+}
+function webBackToSearchBtn() {
+  if (!xp.lastSearch || view.q) return null;
+  return el("button", {
+    type: "button",
+    class: "small",
+    title: `Return to search results for "${xp.lastSearch}"`,
+    onclick: () => {
+      webNavPush();
+      view.q = xp.lastSearch;
+      if ($("search")) $("search").value = view.q;
+      if ($("b-clear")) $("b-clear").hidden = false;
+      hits = null;
+      drawSide();
+      maybeDraw();
+    },
+  }, "← Back to search");
+}
+async function stepWebEdit(dir) {
+  if (!state || !state.file || typeof api !== "function") return;
+  let j;
+  try { j = await api("changes"); } catch { return; }
+  const list = ((j && j.changes) || []).filter((c) => c && c.key && Number(c.section) === Number(view.target || 0));
+  if (!list.length) { toast("No edits in the active target."); return; }
+  const curIdx = list.findIndex((c) => c.key === view.selKey);
+  const nextIdx = curIdx < 0 ? (dir > 0 ? 0 : list.length - 1) : (curIdx + dir + list.length) % list.length;
+  const pick = list[nextIdx];
+  toast(`Edit ${nextIdx + 1} of ${list.length}: ${pick.name}`);
+  openSetting(pick);
+}
+
 /** Build `#content` for the active group in 4-pane Tab view. */
 function drawActiveGroupContent(g, tabName, tabColor, j = {}) {
   const tabCrumb = tabName ? el("span", { class: "head-tab-crumb" },
@@ -271,6 +347,8 @@ function drawActiveGroupContent(g, tabName, tabColor, j = {}) {
     el("span", { class: "crumb-sep", "aria-hidden": "true" }, "›")) : null;
   const head = el("div", { class: "head" },
     cmpBackButton(),
+    webNavButtons(),
+    webBackToSearchBtn(),
     tabCrumb,
     el("h1", { style: { color: tabColor } }, g.name),
     j.places ? layoutSwitch(j.flat) : null);
@@ -350,7 +428,7 @@ function drawTab(groups, j = {}) {
     drawGroupsColumn(view.tab, t && t.color, groups);
     return drawActiveGroupContent(active, view.tab, t && t.color, j);
   }
-  const head = el("div", { class: "head" }, cmpBackButton(), el("h1", { style: { color: t && t.color } }, view.tab), groups.length ? groupFolds("of this tab") : null, j.places ? layoutSwitch(j.flat) : null);
+  const head = el("div", { class: "head" }, cmpBackButton(), webNavButtons(), webBackToSearchBtn(), el("h1", { style: { color: t && t.color } }, view.tab), groups.length ? groupFolds("of this tab") : null, j.places ? layoutSwitch(j.flat) : null);
   if (!groups.length) return [head, el("p", {}, "No settings match.")];
   return [head, ...drawGroups(groups, view.tab, view.only)];
 }
@@ -1050,6 +1128,8 @@ function menuPlace(tab) {
  *  row). Answers the row (or the sub-choice's box) brought into view, if any. */
 async function openSetting(s) {
   cmpPickClose();
+  if (view.q) xp.lastSearch = view.q;
+  webNavPush();
   const menu = s.open_menu && s.open_menu !== curMenu() ? s.open_menu : null;
   if (menu) view.menu = menu;
   const place = menuPlace(s.open_tab || s.tab);
@@ -1137,7 +1217,17 @@ function drawChanges(list) {
   const t = el("table", { class: "egrid" },
     el("thead", {}, el("tr", {}, el("th", {}, "Where"), el("th", {}, "Setting"), el("th", {}, "Was"), el("th", {}, "Now"), el("th", {}, ""))),
     el("tbody", {}, ...list.map((c) => el("tr", {},
-      el("td", {}, c.where), el("td", {}, c.name), el("td", {}, sameNumber(c.was)), el("td", { class: "now" }, sameNumber(c.now)),
+      el("td", {}, c.where),
+      el("td", {}, c.key ? el("a", {
+        href: "#",
+        title: c.tab && c.group ? `${c.tab} > ${c.group} — click to open in menu` : "Click to open in menu",
+        onclick: (ev) => {
+          ev.preventDefault();
+          if (Number.isInteger(c.section)) view.target = c.section;
+          openSetting({ key: c.key, tab: c.tab, open_tab: c.open_tab || c.tab, group: c.group, open_group: c.open_group || c.group, open_menu: c.open_menu });
+        },
+      }, c.name) : c.name),
+      el("td", {}, sameNumber(c.was)), el("td", { class: "now" }, sameNumber(c.now)),
       el("td", {}, el("button", { class: "small", title: c.revert_words || undefined, onclick: () => (c.key ? act("revert", { target: c.section, key: c.key }) : act("revert_record", { section: c.section, id: c.id })) }, "Revert"))))));
   wireTableGrips(t, "edits", [160, 200, 120, 120, 80]);
   return [head, el("div", { class: "scrollx" }, t)];

@@ -136,6 +136,7 @@ impl App {
     /// styled like Recent files as a clean borderless list of clickable links.
     fn draw_welcome_samples_ui(&self, ui: &mut egui::Ui, pick: &mut Option<(String, String)>) {
         ui.label(RichText::new("Sample cameras").strong());
+        ui.add(egui::Label::new(RichText::new("Verified and partly verified samples edit right away; Draft samples open view-only until unlocked with \"Edit draft anyway…\".").small().color(tone::weak(ui.visuals()))).wrap());
         ui.add_space(4.0);
         let (verified, mixed, draft) = self.sample_groups_by_tier();
         if verified.is_empty() && mixed.is_empty() && draft.is_empty() {

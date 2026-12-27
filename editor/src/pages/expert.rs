@@ -55,6 +55,33 @@ impl App {
             ui.label("No edits yet.");
             return actions;
         }
+        let cursor_id = egui::Id::new("changes_row_cursor");
+        let mut cursor = ui.ctx().data(|d| d.get_temp::<usize>(cursor_id)).unwrap_or(0).min(changes.len() - 1);
+        let mut enter_jump = false;
+        if self.focus == Focus::Items && !typing(ui.ctx()) && !self.modal_open() {
+            let (up, down, enter) = ui.ctx().input(|i| (
+                i.key_pressed(egui::Key::ArrowUp),
+                i.key_pressed(egui::Key::ArrowDown),
+                i.key_pressed(egui::Key::Enter),
+            ));
+            if up && cursor > 0 { cursor -= 1; }
+            if down && cursor + 1 < changes.len() { cursor += 1; }
+            if enter { enter_jump = true; }
+        }
+        ui.ctx().data_mut(|d| d.insert_temp(cursor_id, cursor));
+        let mut revert_all = false;
+        let mut jump_to: Option<(usize, Setting)> = None;
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(format!("{} unsaved {}", changes.len(), if changes.len() == 1 { "edit" } else { "edits" })).strong());
+            if ui.add_enabled(editable, egui::Button::new("↩ Revert all edits").small())
+                .on_hover_text("Put every setting in File A back to what it was when opened or last saved")
+                .on_disabled_hover_text("View only: this file cannot be edited, so nothing is reverted.")
+                .clicked()
+            {
+                revert_all = true;
+            }
+        });
+        ui.add_space(4.0);
         // a table, not a grid: the columns keep the width the person drags them to for the session
         // (`egui_extras` keeps them in ui.data temp storage, as this file keeps `rm_expanded`); the page's own
         // scroll area scrolls it (`vscroll(false)`), as it scrolled the grid
@@ -79,11 +106,35 @@ impl App {
                     h.col(|ui| { ui.label(""); });
                 })
                 .body(|mut body| {
-                    for l in changes.iter() {
+                    for (idx, l) in changes.iter().enumerate() {
+                        let target_setting = l.key.as_deref().and_then(|k| self.index_of_key(k))
+                            .or_else(|| self.setting_index_of(l.si > 0, l.id))
+                            .map(|si| self.schema.settings[si].clone());
+                        let is_cur = self.focus == Focus::Items && idx == cursor;
+                        if is_cur && enter_jump {
+                            if let Some(s) = &target_setting {
+                                jump_to = Some((l.si, s.clone()));
+                            }
+                        }
                         body.row(row_h, |mut row| {
+                            row.set_selected(is_cur);
                             // a cell is as wide as its column: the texts stay on one line, cut short with an ellipsis when it is dragged narrow
                             row.col(|ui| { ui.add(egui::Label::new(self.schema.camera.target_name(l.si)).truncate()); });
-                            row.col(|ui| { ui.add(egui::Label::new(&l.name).truncate()); });
+                            row.col(|ui| {
+                                if let Some(s) = &target_setting {
+                                    let tip = format!("{} > {} — click to open in menu", s.tab, s.group);
+                                    let resp = ui.add(egui::Button::new(RichText::new(&l.name).color(ui.visuals().hyperlink_color)).frame(false).truncate())
+                                        .on_hover_text(tip)
+                                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                                    if resp.clicked() {
+                                        cursor = idx;
+                                        ui.ctx().data_mut(|d| d.insert_temp(cursor_id, cursor));
+                                        jump_to = Some((l.si, s.clone()));
+                                    }
+                                } else {
+                                    ui.add(egui::Label::new(&l.name).truncate());
+                                }
+                            });
                             row.col(|ui| { ui.add(egui::Label::new(&l.before).truncate()); });
                             row.col(|ui| { ui.add(egui::Label::new(RichText::new(&l.after).color(tone::edit(ui.visuals()))).truncate()); });
                             row.col(|ui| {
@@ -100,13 +151,21 @@ impl App {
                     }
                 });
         });
+        if revert_all {
+            self.revert_all_for(Src::A);
+            return Vec::new();
+        }
+        if let Some((sec, s)) = jump_to {
+            self.target = sec;
+            self.go_to(&s);
+        }
         actions
     }
 
     /// The index (into the definition's settings) of the setting a record holds, as `Schema::find` finds it: in a
     /// memory set (`in_set`) one kept in the sets only first, else one the sets keep; in the live settings a live
     /// one. Looked up in a map made once per definition.
-    fn setting_index_of(&self, in_set: bool, id: u16) -> Option<usize> {
+    pub(crate) fn setting_index_of(&self, in_set: bool, id: u16) -> Option<usize> {
         let generation = self.schema_gen;
         let mut cache = self.caches.setting_index.borrow_mut();
         if cache.as_ref().map(|c| c.0) != Some(generation) {

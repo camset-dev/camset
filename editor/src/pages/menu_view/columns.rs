@@ -325,7 +325,15 @@ impl App {
                     });
                 } else {
                     let rail_collapsed = self.tabs_rail_collapsed(ui.ctx()) || self.groups_rail_collapsed(ui.ctx());
+                    let tabs_collapsed = self.tabs_rail_collapsed(ui.ctx());
                     ui.horizontal(|ui| {
+                        if tabs_collapsed && !self.menus().is_empty() {
+                            self.compact_mode_menu_btn(ui, false);
+                        }
+                        if !self.search.trim().is_empty() && ui.small_button("← Back to search").on_hover_text("Return to your active search results").clicked() {
+                            self.view = View::Search;
+                            self.focus = Focus::Items;
+                        }
                         if rail_collapsed {
                             ui.label(RichText::new(tab).strong().color(tab_ink(ui.visuals(), &self.schema.camera, tab)));
                             ui.label(RichText::new("›").color(tone::weak(ui.visuals())));
@@ -1805,7 +1813,7 @@ impl App {
             let this = ui.add_enabled(tab_ctx.is_some(), egui::SelectableLabel::new(!all, "This tab"))
                 .on_hover_text(match &tab_ctx {
                     Some(t) => format!("The search lists the hits of the {t} tab shown before it"),
-                    None => "Show a tab first: the search then lists its hits only".to_string(),
+                    None => "Open a camera tab (such as Shooting or Focus) before searching to filter within that tab".to_string(),
                 });
             if this.clicked() && all && tab_ctx.is_some() {
                 want_all = Some(false);
@@ -1894,9 +1902,9 @@ impl App {
             });
         }
         if let Some(s) = go {
-            // as every jump: the camera's menu that shows it (this one if it does, else the file's, else the first)
+            // as every jump: the camera's menu that shows it (this one if it does, else the file's, else the first);
+            // keep the search query alive so users can step back to the remaining matches with "← Back to search".
             self.go_to(&s);
-            self.search.clear();
         }
         my_actions
     }

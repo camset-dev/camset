@@ -5,16 +5,16 @@
 const BASE_PX = 14;
 function getFontScale() {
   const v = parseFloat(store.get("font_scale"));
-  return Number.isFinite(v) && v >= 0.85 && v <= 1.45 ? v : 1.0;
+  return Number.isFinite(v) && v >= 0.85 && v <= 1.65 ? v : 1.0;
 }
 
 function setFontScale(scale) {
-  const v = Math.round(Math.min(1.4, Math.max(0.9, scale)) * 20) / 20;
+  const v = Math.round(Math.min(1.6, Math.max(0.85, scale)) * 20) / 20;
   store.set("font_scale", v.toFixed(2));
   document.documentElement.style.fontSize = `${BASE_PX * v}px`;
   $("font-scale-pct").textContent = `${Math.round(v * 100)}%`;
-  greyOut($("b-font-dec"), v <= 0.9 ? "The text is at its smallest size (90 %)." : "");
-  greyOut($("b-font-inc"), v >= 1.4 ? "The text is at its largest size (140 %)." : "");
+  greyOut($("b-font-dec"), v <= 0.85 ? "The text is at its smallest size (85 %)." : "");
+  greyOut($("b-font-inc"), v >= 1.6 ? "The text is at its largest size (160 %)." : "");
 }
 
 /** True when `t` is one of the generated concrete theme slugs. */
@@ -1247,10 +1247,6 @@ function webPaneArrowKey(e) {
   if (!isArrow && e.key !== "Enter" && e.key !== " ") return false;
 
   const tag = target && target.tagName;
-  if (typeof textBox === "function" && textBox(target)) return false;
-  if (tag === "SELECT" || tag === "TEXTAREA") return false;
-  if (tag === "INPUT" && (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Enter" || e.key === " ")) return false;
-
   const side = $("side");
   const grp = $("groups");
   const central = $("central");
@@ -1259,6 +1255,21 @@ function webPaneArrowKey(e) {
   const inGroups = !!(target && grp && !grp.hidden && grp.contains(target));
   const inCentral = !!(target && central && central.contains(target));
   const inDetail = !!(target && det && !det.hidden && det.contains(target));
+  // Escape ArrowLeft from controls inside #detail back to the active row in #central (keep ArrowUp/Down native on <select>/<input type="number">).
+  if (e.key === "ArrowLeft" && inDetail && (tag === "SELECT" || (tag === "INPUT" && (target.type !== "text" && target.type !== "search" && target.type !== "password" || target.selectionStart === 0)))) {
+    e.preventDefault();
+    const kbdRow = central && central.querySelector(".row.kbd-focus");
+    const curRow = (kbdRow && (!view.selKey || kbdRow.dataset.key === view.selKey) ? kbdRow : null)
+      || (view.selKey && central && central.querySelector(`.grid > .row[data-key="${CSS.escape(view.selKey)}"]`))
+      || kbdRow;
+    if (curRow) focusWebRow(curRow);
+    else webFocusCentralStart();
+    return true;
+  }
+  if (typeof textBox === "function" && textBox(target)) return false;
+  if (tag === "SELECT" || tag === "TEXTAREA") return false;
+  if (tag === "INPUT" && (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Enter" || e.key === " ")) return false;
+
   const activePane = inSide ? "side" : inGroups ? "groups" : inDetail ? "detail" : inCentral ? "central" : webPaneFocus;
 
   if (activePane === "side") {
@@ -1357,6 +1368,57 @@ function webPaneArrowKey(e) {
 
   // Active pane is #central
   if (view.mode === "compare") {
+    const cmpTable = central && central.querySelector("table.egrid.cmp");
+    const cmpRows = cmpTable ? [...cmpTable.querySelectorAll("tbody tr[data-i]")].filter((tr) => !tr.hidden) : [];
+    if (cmpRows.length && (isArrow || e.key === "Enter" || e.key === " ")) {
+      const curTr = (target && target.closest && target.closest("tbody tr[data-i]")) || cmpRows.find((tr) => tr.classList.contains("cursor")) || cmpRows[0];
+      const rIdx = Math.max(0, cmpRows.indexOf(curTr));
+      const rowCells = (tr) => [...tr.querySelectorAll("td.cmp-name, td.cmp-v[data-c]")];
+      const cells = rowCells(curTr);
+      const curTd = target && target.closest && target.closest("td.cmp-name, td.cmp-v[data-c]");
+      const cIdx = Math.max(0, curTd ? cells.indexOf(curTd) : 0);
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const nextTr = cmpRows[Math.max(0, Math.min(cmpRows.length - 1, rIdx + (e.key === "ArrowDown" ? 1 : -1)))];
+        const nextCells = rowCells(nextTr);
+        const targetCell = nextCells[Math.min(cIdx, Math.max(0, nextCells.length - 1))] || nextTr;
+        if (!targetCell.hasAttribute("tabindex")) targetCell.setAttribute("tabindex", "-1");
+        if (typeof cmp !== "undefined" && nextTr.dataset.i !== undefined) {
+          cmp.cursor = Number(nextTr.dataset.i);
+          if (typeof cmp.last === "object" && cmp.last && typeof cmpSelectCursor === "function") cmpSelectCursor(cmp.last, cmp.cursor);
+        }
+        if (targetCell.dataset && targetCell.dataset.c !== undefined && typeof cmp !== "undefined") cmp.col = Number(targetCell.dataset.c);
+        targetCell.focus({ preventScroll: false });
+        if (targetCell.scrollIntoView) targetCell.scrollIntoView({ block: "nearest" });
+        return true;
+      }
+      if (e.key === "ArrowRight") {
+        e.preventDefault();
+        const nextCell = cells[Math.min(cells.length - 1, cIdx + 1)];
+        if (nextCell) {
+          if (!nextCell.hasAttribute("tabindex")) nextCell.setAttribute("tabindex", "-1");
+          if (nextCell.dataset && nextCell.dataset.c !== undefined && typeof cmp !== "undefined") cmp.col = Number(nextCell.dataset.c);
+          nextCell.focus({ preventScroll: false });
+        }
+        return true;
+      }
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        if (cIdx <= 0) { webFocusSideCurrent(true); return true; }
+        const prevCell = cells[cIdx - 1];
+        if (prevCell) {
+          if (!prevCell.hasAttribute("tabindex")) prevCell.setAttribute("tabindex", "-1");
+          if (prevCell.dataset && prevCell.dataset.c !== undefined && typeof cmp !== "undefined") cmp.col = Number(prevCell.dataset.c);
+          prevCell.focus({ preventScroll: false });
+        }
+        return true;
+      }
+      if ((e.key === "Enter" || e.key === " ") && curTd && target === curTd) {
+        if (curTd.classList.contains("take")) { e.preventDefault(); curTd.click(); return true; }
+        const foldBtn = curTr.querySelector("[data-fold]");
+        if (foldBtn) { e.preventDefault(); foldBtn.click(); return true; }
+      }
+    }
     if (e.key === "ArrowLeft" && (!target || target === central || target === document.body)) {
       e.preventDefault();
       webFocusSideCurrent(true);
@@ -1365,12 +1427,34 @@ function webPaneArrowKey(e) {
     return false;
   }
 
+  // Memories & All edits tables: ArrowUp/ArrowDown + Enter to open the setting link
+  if ((view.page === "memories" || view.page === "edits") && (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Enter")) {
+    const trs = central ? [...central.querySelectorAll("table.egrid tbody tr")].filter(webStopVisible) : [];
+    if (trs.length) {
+      const curTr = (target && target.closest && target.closest("table.egrid tbody tr")) || trs.find((t) => t.classList.contains("kbd-focus")) || null;
+      const ti = curTr ? trs.indexOf(curTr) : -1;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const nextTr = trs[ti < 0 ? 0 : Math.max(0, Math.min(trs.length - 1, ti + (e.key === "ArrowDown" ? 1 : -1)))];
+        for (const t of trs) t.classList.toggle("kbd-focus", t === nextTr);
+        if (!nextTr.hasAttribute("tabindex")) nextTr.setAttribute("tabindex", "-1");
+        nextTr.focus({ preventScroll: false });
+        if (nextTr.scrollIntoView) nextTr.scrollIntoView({ block: "nearest" });
+        return true;
+      }
+      if (e.key === "Enter" && curTr && target === curTr) {
+        const link = curTr.querySelector("a, button:not(:disabled)");
+        if (link) { e.preventDefault(); link.click(); return true; }
+      }
+    }
+  }
+
   // Main page: 4-column tile grid (3 columns on <= 899px, 2 columns on <= 699px) with col_span and Main1/Main2 sub-pages
   if (view.page === "main") {
     const tiles = central ? [...central.querySelectorAll(".tiles .tile")] : [];
     const onTile = !!(target && target.closest && target.closest(".tiles .tile"));
     if (tiles.length && (onTile || !inCentral || target === central)) {
-      const cols = window.innerWidth <= 699 ? 2 : window.innerWidth <= 899 ? 3 : 4;
+      const cols = window.innerWidth <= 760 ? 2 : window.innerWidth <= 899 ? 3 : 4;
       let idx = tiles.findIndex((t) => t.classList.contains("focus"));
       if (idx < 0) idx = 0;
       if (e.key === "Enter" || e.key === " ") {
@@ -1540,15 +1624,60 @@ function webPaneArrowKey(e) {
     return true;
   }
 
-  if (e.key === "Enter" && curStop && curStop.tagName === "TR" && target === curStop) {
-    const link = curStop.querySelector("td.mm-item a");
-    if (link) {
+  if ((e.key === "Enter" || e.key === " ") && curStop && target === curStop) {
+    if (curStop.tagName === "TR" && e.key === "Enter") {
+      const link = curStop.querySelector("td.mm-item a");
+      if (link) {
+        e.preventDefault();
+        link.click();
+        return true;
+      }
+    } else if (curStop.classList.contains("row")) {
       e.preventDefault();
-      link.click();
-      return true;
+      if ((curStop.classList.contains("rowhead") || curStop.classList.contains("rowownfold")) && curStop._setFolded) {
+        curStop._setFolded(!curStop.classList.contains("folded"));
+        return true;
+      }
+      const btn = curStop.querySelector(".caret-btn, .name button:not(:disabled), .name a[href], .ctl button:not(:disabled), .ctl select:not(:disabled), .ctl input:not(:disabled)");
+      if (btn) {
+        if (btn.tagName === "SELECT" || btn.tagName === "INPUT") btn.focus({ preventScroll: false });
+        else btn.click();
+        return true;
+      }
+      if (app.classList.contains("has-detail") && det && !det.hidden) {
+        if (curStop._row && typeof selectWebDetailRow === "function") selectWebDetailRow(curStop, curStop._row);
+        webFocusDetailStart();
+        return true;
+      }
     }
   }
   return false;
+}
+
+/** Cycle Tab / Shift+Tab across visible desktop panes (`#side` <-> `#groups` <-> `#central` <-> `#detail`). */
+function webPaneTabKey(e) {
+  if (!e || e.key !== "Tab" || e.altKey || e.ctrlKey || e.metaKey) return false;
+  const app = $("app");
+  if (!app || app.hidden || app.classList.contains("nofile") || (window.innerWidth || 1280) <= 760) return false;
+  if (typeof dialogs !== "undefined" && dialogs.length > 0) return false;
+  const t = e.target;
+  if (t && t.closest && t.closest("#top, #windows, .screensplit, .func-picker, .fn-grid, th.cmp-head, .cmp-picker")) return false;
+  const tag = t && t.tagName;
+  if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return false;
+  const panes = ["side", "groups", "central", "detail"].filter((id) => {
+    const el = $(id);
+    return el && !el.hidden && (id === "side" || id === "central" || app.classList.contains(id === "groups" ? "has-groups" : "has-detail"));
+  });
+  if (panes.length < 2) return false;
+  const curId = panes.find((id) => $(id)?.contains(t)) || webPaneFocus;
+  const ci = Math.max(0, panes.indexOf(curId));
+  const nextId = panes[(ci + (e.shiftKey ? -1 : 1) + panes.length) % panes.length];
+  e.preventDefault();
+  if (nextId === "side") webFocusSideCurrent(true);
+  else if (nextId === "groups") webFocusGroupsCurrent(true);
+  else if (nextId === "detail") webFocusDetailStart();
+  else webFocusCentralStart();
+  return true;
 }
 
 function initWebRail() {
@@ -1561,7 +1690,8 @@ function initWebRail() {
   document.addEventListener("pointerdown", () => { webRailLastInputKbd = false; }, true);
   document.addEventListener("keydown", (e) => {
     webRailLastInputKbd = true;
-    if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key === "\\") {
+    const isBackslash = e.code === "Backslash" || e.key === "\\" || (e.shiftKey && e.key === "|");
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && isBackslash) {
       const app = $("app");
       if (app && !app.classList.contains("nofile")) {
         e.preventDefault();
@@ -1746,9 +1876,35 @@ function drawSide() {
         el("span", { class: "mlab" }, label),
         edited ? el("span", { class: "badge", title: badgeTitle || "settings edited in this tab" }, String(edited)) : null));
   };
+  const compactModeBtn = () => {
+    if (!s.menus || s.menus.length < 2) return null;
+    const cur = curMenu();
+    const curObj = s.menus.find((m) => m.name === cur) || s.menus[0];
+    const low = String((curObj && (curObj.label || curObj.name)) || "").toLowerCase();
+    const curShort = low.includes("s&q") || low.includes("slow") ? "S&Q"
+      : low.includes("mov") ? "Mov"
+        : low.includes("still") ? "Stl"
+          : String((curObj && (curObj.label || curObj.name)) || "Mod").slice(0, 3);
+    const btn = el("button", {
+      type: "button",
+      class: "rail-mode-btn small",
+      "aria-haspopup": "menu",
+      title: `Shooting mode menu: ${(curObj && (curObj.label || curObj.name)) || cur} (click to switch)`,
+      onclick: (ev) => {
+        ev.stopPropagation();
+        openCmpTriggerMenu(btn, s.menus.map((m) => [
+          m.name === cur ? `✓ ${m.label || m.name}` : (m.label || m.name),
+          m.title || s.menus_hover || "",
+          () => pickMenu(m.name),
+        ]));
+      },
+    }, curShort);
+    return btn;
+  };
   const menuHead = () => el("div", { class: "menu-head" },
     el("h1", { class: "menu-title" }, "Menu"),
     webRailToggleBtn());
+  const railModeBtn = compactModeBtn();
   const side = $("side"), was = side.dataset.at, left = side.scrollLeft;
   // the column is drawn anew: the keyboard stays on the button it was on (a menu, an entry), as the window keeps it
   const mark = focusMark(side);
@@ -1787,6 +1943,7 @@ function drawSide() {
   ] : [
     editMenuSel,
     menuHead(),
+    railModeBtn,
     s.all_settings ? item({
       label: `All settings  (${view.only ? s.all_settings.edited : s.all_settings.count})`,
       on: showing("all"),
@@ -1816,7 +1973,7 @@ function drawSide() {
     el("hr"),
     foot,
   ];
-  side.replaceChildren(...(compare ? [cmpMenuSel, menuHead(), ...entries(), el("hr"), foot] : editList).filter(Boolean));
+  side.replaceChildren(...(compare ? [cmpMenuSel, menuHead(), railModeBtn, ...entries(), el("hr"), foot] : editList).filter(Boolean));
   initWebRail();
   webRailApply();
   focusAgain(side, mark);
@@ -2350,7 +2507,7 @@ function syncGridHead() {
   const head = $("grid-head"), app = $("app");
   if (!head || !app) return;
   syncHelpTabs();
-  const show = !!(typeof view !== "undefined" && view.mode === "edit" && (window.innerWidth || 1280) >= 700 && firstVisibleGridRow());
+  const show = !!(typeof view !== "undefined" && view.mode === "edit" && (window.innerWidth || 1280) > 760 && firstVisibleGridRow());
   head.hidden = !show;
   if (!show) return;
   const row = firstVisibleGridRow();
@@ -2706,7 +2863,9 @@ function welcome() {
         ["Partly verified", mixed, "Partly verified sample — proved settings are editable; unverified settings open view-only until unlocked. Never load a sample file onto a real camera."],
         ["Draft — view-only", draft, "Draft sample — opens view-only by default (use \"Edit draft anyway…\" to try editing). Never load a sample file onto a real camera."],
       ].filter(([, items]) => items.length);
-      return tiers.map(([heading, items, fixedTitle], idx) => el("div", idx ? { style: { "margin-top": "8px" } } : {},
+      return [
+        el("div", { class: "sample-note", style: { "font-size": "0.857rem", color: "var(--weak)", "margin-bottom": "6px" } }, "Verified and partly verified samples edit right away; Draft samples open view-only until unlocked with Edit draft anyway."),
+        ...tiers.map(([heading, items, fixedTitle], idx) => el("div", idx ? { style: { "margin-top": "8px" } } : {},
         el("div", { class: "small weak", style: { "margin-bottom": "2px" } }, heading),
         ...items.map((x) => el("div", { class: "welcome-recent-item" },
           el("a", {
@@ -2726,7 +2885,7 @@ function welcome() {
                 "Open the sample",
               );
             },
-          }, `${x.model_words} (fw ${x.firmware})`)) )));
+          }, `${x.model_words} (fw ${x.firmware})`)) )))];
     };
     const samplesEl = showSamples
       ? el("div", { class: "welcome-samples" },

@@ -1998,8 +1998,12 @@ out.hidden_on = (() => {
     res.internal_badges = $("ilist").querySelectorAll(".rowbadge").map((b) => b.textContent);
     res.internal_detail = $("dbody").textContent;
   }
-  const allBtn = $("menus").querySelector('button[data-menu="All"]');
-  if (allBtn) { allBtn.click(); res.all_mtitle = $("mtitle").textContent; $("menus").querySelector('button[data-menu="Still"]')?.click(); }
+  const allTabBtn = $("tabs").querySelectorAll("button").find((b) => b.textContent.startsWith("All settings"));
+  if (allTabBtn) {
+    allTabBtn.click();
+    const freshAll = $("tabs").querySelectorAll("button").find((b) => b.textContent.startsWith("All settings"));
+    res.all_tab_active = freshAll ? freshAll.getAttribute("aria-current") : "missing";
+  }
   $("expert").click();
   return res;
 })();
@@ -2069,16 +2073,16 @@ def test_the_viewer_starts_on_the_first_camera_with_its_sample_and_the_editors_m
     assert first["open"] == "Open your settings file…" and first["privacy"] == "read in this browser, never sent anywhere"
     golden = json.loads((ROOT / "editor" / "tests" / "data" / f"menu_{A1}.json").read_text(encoding="utf-8"))
     entries = golden["menus"][0]["entries"] if "menus" in golden else golden["entries"]          # the first camera menu's
-    assert first["tabs"][0].startswith("Main") and first["tabs"][1].startswith("My Menu")
-    got_entries = [t.split("(")[0] for t in first["tabs"] if not t.startswith(("Main(", "My Menu(", "Memories "))]
+    assert first["tabs"][0].startswith("All settings") and first["tabs"][1].startswith("Main") and first["tabs"][2].startswith("My Menu")
+    got_entries = [t.split("(")[0] for t in first["tabs"] if not t.startswith(("All settings(", "Main(", "My Menu(", "Memories "))]
     assert got_entries == [e["entry"] for e in entries]
     assert first["expert"] == "false" and first["expert_text"].startswith("Show hidden (+")
-    assert first["menu_btns"] == ["Still", "Movie", "S&Q", "All"] and not first["menus_hidden"]
+    assert first["menu_btns"] == ["Still", "Movie", "S&Q"] and not first["menus_hidden"]
     hon = first["hidden_on"]
     assert hon["pressed"] == "true" and hon["tabs"] != first["tabs"]
-    assert hon["menu_btns"] == ["Still", "Movie", "S&Q", "All"] and not hon["menus_hidden"]
+    assert hon["menu_btns"] == ["Still", "Movie", "S&Q"] and not hon["menus_hidden"]
     assert "Internal" in hon["internal_badges"] and "Internal record (hidden by default)" in hon["internal_detail"]
-    assert hon["all_mtitle"] == "All menus" and hon["mnote"] == ""
+    assert hon["all_tab_active"] == "true" and hon["mnote"] == ""
     menus = [m["menu"] for m in golden.get("menus") or []]
     if menus:
         assert first["mtitle"] == f"{menus[0]} menu" and first["mnote"] == ""

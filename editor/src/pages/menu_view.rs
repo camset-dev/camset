@@ -2586,6 +2586,45 @@ impl App {
         resp.on_hover_text(tip)
     }
 
+    /// Compact shooting-mode popup switcher shown in collapsed rails and Column 3 header when `Stills | Movie | S&Q`
+    /// is otherwise hidden (`< 1440 pt`).
+    pub(crate) fn compact_mode_menu_btn(&mut self, ui: &mut egui::Ui, short: bool) {
+        let menus: Vec<(String, String, String)> = self.menus().iter().map(|m| (m.name.clone(), m.display_label().to_string(), self.menu_hover(&m.name))).collect();
+        if menus.len() < 2 {
+            return;
+        }
+        let now = self.menu_shown();
+        let active_label = menus.iter().find(|(n, _, _)| now.as_deref() == Some(n.as_str())).map(|(_, l, _)| l.clone()).unwrap_or_else(|| menus[0].1.clone());
+        let btn_text = if short {
+            let low = active_label.to_ascii_lowercase();
+            if low.contains("s&q") || low.contains("slow") { "S&Q".to_string() }
+            else if low.contains("mov") { "Mov".to_string() }
+            else if low.contains("still") { "Stl".to_string() }
+            else { active_label.chars().take(3).collect() }
+        } else {
+            format!("{active_label} ▾")
+        };
+        let mut pick: Option<String> = None;
+        let resp = ui.menu_button(RichText::new(btn_text).small().strong(), |ui| {
+            for (name, shown, tip) in &menus {
+                let is_now = now.as_deref() == Some(name.as_str());
+                let r = ui.selectable_label(is_now, shown);
+                let r = if tip.is_empty() { r } else { r.on_hover_text(tip) };
+                if r.clicked() {
+                    pick = Some(name.clone());
+                    ui.close_menu();
+                }
+            }
+        }).response;
+        resp.on_hover_text(format!("Shooting mode menu: {active_label} (click to switch)"));
+        if let Some(m) = pick {
+            self.nav_rail.menu_bar_focus = false;
+            self.set_menu(&m);
+            self.cmp_mem.diff_cursor = None;
+            self.cmp_mem.cmp_head = None;
+        }
+    }
+
     /// Compact Sony-style vertical color-tile icon rail for Edit mode tabs (`48 px`).
     pub(crate) fn compact_tabs_rail(&mut self, ui: &mut egui::Ui) {
         Self::pane_focus_bar(ui, self.focus == Focus::Tabs);
@@ -2594,6 +2633,9 @@ impl App {
         ui.vertical_centered(|ui| {
             if Self::sidebar_toggle_btn(ui, false, false, &expand_tip).clicked() {
                 self.toggle_tabs_rail(ui.ctx());
+            }
+            if self.menus().len() >= 2 {
+                self.compact_mode_menu_btn(ui, true);
             }
             ui.separator();
             egui::ScrollArea::vertical().id_salt("tabs_rail_scroll").auto_shrink([false, false]).show(ui, |ui| {
@@ -2670,6 +2712,9 @@ impl App {
         ui.vertical_centered(|ui| {
             if Self::sidebar_toggle_btn(ui, false, false, &expand_tip).clicked() {
                 self.toggle_tabs_rail(ui.ctx());
+            }
+            if self.menus().len() >= 2 {
+                self.compact_mode_menu_btn(ui, true);
             }
             ui.separator();
             egui::ScrollArea::vertical().id_salt("compare_rail_scroll").auto_shrink([false, false]).show(ui, |ui| {

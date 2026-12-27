@@ -5826,7 +5826,7 @@ fn web_ui_sony_collapsible_nav_rail_contract() {
     let frame_js = include_str!("../../web/js/frame.js");
     // CSS contract: 4-pane (Tabs | Groups | Items | Detail), 3-pane, and 2-pane compact rails with inline expansion (no floating overlay).
     assert!(html.contains("#app.rail-compact:not(.nofile):not(.has-groups):not(.has-detail):not(.rail-kbd-open):not(.rail-hover-open) { grid-template-columns: 52px minmax(0, 1fr); }"));
-    assert!(html.contains("#app.has-groups.has-detail:not(.nofile) { grid-template-columns: var(--side-w, 13.6rem) var(--groups-w, 14.5rem) minmax(0, 1fr) var(--detail-w, 27rem); }"));
+    assert!(html.contains("#app.has-groups.has-detail:not(.nofile) { grid-template-columns: var(--side-w, 13.6rem) var(--groups-w, 14.5rem) minmax(0, 1fr) clamp(16rem, var(--detail-w, 27rem), 46vw); }"));
     assert!(html.contains("id=\"groups\"") && html.contains("id=\"detail\""));
     assert!(!html.contains("rail-flyout"), "Web rail must push inline rather than float an overlay");
     assert!(html.contains("svg.rail-svg") && html.contains("--tile-c") && html.contains("--tab-c") && html.contains(".head-tab-crumb"));

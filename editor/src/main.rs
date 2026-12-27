@@ -891,6 +891,8 @@ struct CameraLinkState {
     login_edit_open: bool,
     connect_manual_open: Option<bool>,
     connect_tips_open: Option<bool>,
+    /// Prompt shown after selecting a camera in Connect while File A is already open (Decision 5).
+    connect_read_ask: bool,
     /// The setup steps ticked off (all set once a search finds a camera).
     connect_checks: Vec<bool>,
     /// The setup steps' card, the same in both windows that show the camera cards: open or folded, and the value of
@@ -1164,6 +1166,8 @@ struct App {
     journal_b: recovery::Journal,
     /// Journals an earlier session left (it stopped with edits not saved), offered one at a time, newest first.
     recovered: Vec<recovery::Found>,
+    /// Dismissed the recovered-edits prompt via Escape for this session without deleting the journal files.
+    recovery_dismissed: bool,
     /// Settings > About > Changes: the changelog's window is open.
     show_changes: bool,
     /// Derived read/layout caches (`Cell`/`RefCell`) invalidated by schema or document generation.
@@ -1329,6 +1333,7 @@ impl App {
             journal: recovery::Journal::new(rec_dir.clone()),
             journal_b: recovery::Journal::new(rec_dir.clone()),
             recovered: recovery::list(&rec_dir, &recovery::running),
+            recovery_dismissed: false,
             show_changes: false,
             caches: Default::default(),
             ftp: Default::default(),
@@ -1386,6 +1391,7 @@ impl App {
                 login_edit_open: false,
                 connect_manual_open: None,
                 connect_tips_open: None,
+                connect_read_ask: false,
                 connect_checks: Vec::new(),
                 steps_shown: steps,
                 steps_rule: steps,
@@ -1814,7 +1820,7 @@ impl eframe::App for App {
         }
         // shortcuts: undo / redo, and arrow keys between the menu columns
         // a text field with the caret keeps them for its own text (`typing`)
-        if !typing(ctx) {
+        if !typing(ctx) && !self.modal_open() {
             let (undo, redo) = ctx.input(|i| (
                 i.modifiers.command && !i.modifiers.shift && i.key_pressed(egui::Key::Z),
                 (i.modifiers.command && i.modifiers.shift && i.key_pressed(egui::Key::Z)) || (i.modifiers.command && i.key_pressed(egui::Key::Y)),
@@ -1829,7 +1835,7 @@ impl eframe::App for App {
         self.keyboard_nav(ctx);
         // compare view: F3 / Shift+F3 (also Alt+Down / Alt+Up) step through the differences;
         // Alt+Left / Alt+Right copy the cursor row's value between columns (Beyond Compare style)
-        if self.mode == Mode::Compare && !typing(ctx) {
+        if self.mode == Mode::Compare && !typing(ctx) && !self.modal_open() {
             let (next, prev, cp_left, cp_right) = ctx.input(|i| (
                 (i.key_pressed(egui::Key::F3) && !i.modifiers.shift) || (i.modifiers.alt && i.key_pressed(egui::Key::ArrowDown)),
                 (i.key_pressed(egui::Key::F3) && i.modifiers.shift) || (i.modifiers.alt && i.key_pressed(egui::Key::ArrowUp)),
@@ -1946,6 +1952,7 @@ impl eframe::App for App {
         self.pending_window(ctx);
         self.camera_report_window(ctx);
         self.connect_window(ctx);
+        self.connect_read_window(ctx);
         self.sdk_setup_window(ctx);
         self.history_window(ctx);
         self.backups_window(ctx);

@@ -362,7 +362,8 @@ impl App {
 
         ui.add_space(4.0);
         let mut defer_file_badge = false;
-        ui.horizontal(|ui| match self.mode {
+        let row2_narrow = ui.available_width() < 900.0;
+        let mut draw_row2 = |ui: &mut egui::Ui| match self.mode {
             Mode::Edit => {
                 self.back_to_compare_ui(ui);
                 ui.label("Editing:");
@@ -414,6 +415,10 @@ impl App {
                 if resp.changed() && !self.search.trim().is_empty() && !matches!(self.view, View::Records | View::Unmapped | View::Memories) {
                     self.view = View::Search;
                 }
+                if self.mode == Mode::Edit && self.doc.is_some() && !self.search.trim().is_empty() && !matches!(self.view, View::Search | View::Memories | View::Records | View::Unmapped) && ui.button("← Back to search").on_hover_text("Return to your active search results").clicked() {
+                    self.view = View::Search;
+                    self.focus = Focus::Items;
+                }
                 if !self.search.is_empty() && named(ui.small_button("✖"), "Clear the search").on_hover_text("Clear the search").clicked() {
                     self.search.clear();
                     if self.view == View::Search {
@@ -429,17 +434,21 @@ impl App {
                     self.set_show_hidden_settings(show_hidden);
                 }
 
-                let badge_min_w = 530.0
-                    + if self.doc.as_ref().is_some_and(|d| self.offers_edit_draft(d) || self.offers_edit_anyway(d)) { 115.0 } else { 0.0 }
-                    + if self.expert_tech_details() { 95.0 } else { 0.0 };
-                if ui.available_width() >= badge_min_w {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if let Some(layout) = self.file_badge(ui) {
-                            self.export_layout(ui.ctx(), layout);
-                        }
-                    });
-                } else {
+                if row2_narrow {
                     defer_file_badge = true;
+                } else {
+                    let badge_min_w = 530.0
+                        + if self.doc.as_ref().is_some_and(|d| self.offers_edit_draft(d) || self.offers_edit_anyway(d)) { 115.0 } else { 0.0 }
+                        + if self.expert_tech_details() { 95.0 } else { 0.0 };
+                    if ui.available_width() >= badge_min_w {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if let Some(layout) = self.file_badge(ui) {
+                                self.export_layout(ui.ctx(), layout);
+                            }
+                        });
+                    } else {
+                        defer_file_badge = true;
+                    }
                 }
             }
             Mode::Compare => {
@@ -510,7 +519,12 @@ impl App {
                         .on_hover_text("Every record in file order, mapped or not, so unmapped records can be compared next to their neighbours");
                 }
             }
-        });
+        };
+        if row2_narrow {
+            ui.horizontal_wrapped(|ui| draw_row2(ui));
+        } else {
+            ui.horizontal(|ui| draw_row2(ui));
+        }
         if defer_file_badge {
             ui.horizontal_wrapped(|ui| {
                 if let Some(layout) = self.file_badge(ui) {
@@ -843,6 +857,14 @@ impl App {
             let hist_label = if n_changes > 0 { format!("🕓 Edit history ({n_changes})…") } else { "🕓 Edit history…".to_string() };
             if ui.add_enabled(has_doc && has_edits, egui::Button::new(hist_label)).on_hover_text("Every edit of this session, with its before and after, each one revertable").clicked() {
                 self.show_history = true;
+                ui.close_menu();
+            }
+            if ui.add_enabled(has_doc && has_edits && self.editable(), egui::Button::new("↩ Revert all edits"))
+                .on_hover_text("Put every setting in File A back to what it was when opened or last saved")
+                .on_disabled_hover_text("No editable unsaved edits to revert")
+                .clicked()
+            {
+                self.revert_all_for(Src::A);
                 ui.close_menu();
             }
             ui.separator();

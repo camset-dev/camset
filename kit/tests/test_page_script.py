@@ -2196,7 +2196,7 @@ def test_greyed_out_toolbar_buttons_stay_reachable_and_say_why(tmp_path):
   cmp.cols = [["a", 0]];
   drawCompareBar(state, state.file);
   out.csv = said($("b-csv-cmp"));
-  setFontScale(1.4);
+  setFontScale(1.6);
   out.font = { said: said($("b-font-inc")), pct: $("font-scale-pct").textContent };
   setFontScale(1.0);
   cmp.cols = [["a", 0], ["b", 0]];
@@ -2248,7 +2248,7 @@ def test_greyed_out_toolbar_buttons_stay_reachable_and_say_why(tmp_path):
     assert got["moveBA"] == {"hidden": False, "aria": "false", "moveLabel": True}
     assert got["swapOn"] == "false" and got["sent"] == ["swap_ab", "merge"], "only what was pressed while on was sent"
     assert got["csv"] == "Pick at least two columns first: the export is the comparison as shown."
-    assert got["font"] == {"said": "The text is at its largest size (140 %).", "pct": "140%"}
+    assert got["font"] == {"said": "The text is at its largest size (160 %).", "pct": "160%"}
     assert got["next"] == {"disabled": False, "aria": "true", "keys": ["Shift+F3 Alt+ArrowUp", "F3 Alt+ArrowDown"],
                            "said": "No row shown differs from the baseline: there is no difference to step to."}
     assert got["picker"] == ["A Live", "A M1", "B Live", "B M1"]

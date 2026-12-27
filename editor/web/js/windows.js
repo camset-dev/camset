@@ -515,7 +515,7 @@ function settingsAppearance() {
       el("div", { class: "set-row" }, "Font:",
         ...PAGE_FONTS.map(([id, label, tip]) => selButton(font === id, label, () => { setPageFont(id); again(); }, tip))),
       el("div", { class: "set-row" }, "Text size:",
-        ...[[0.9, "90%"], [1.0, "100%"], [1.15, "115%"], [1.3, "130%"]].map(([v, label]) =>
+        ...[[0.9, "90%"], [1.0, "100%"], [1.15, "115%"], [1.3, "130%"], [1.5, "150%"]].map(([v, label]) =>
           selButton(Math.abs(scale - v) < 0.02, label, () => { setFontScale(v); again(); })),
         el("button", { title: (typeof onMac !== "undefined" && onMac) ? "Smaller text (⌘ −)" : "Smaller text (Ctrl −)", "aria-label": "Smaller text", onclick: () => { setFontScale(getFontScale() - 0.1); again(); } }, "−"),
         el("button", { title: (typeof onMac !== "undefined" && onMac) ? "Larger text (⌘ +)" : "Larger text (Ctrl +)", "aria-label": "Larger text", onclick: () => { setFontScale(getFontScale() + 0.1); again(); } }, "+")),
@@ -523,8 +523,13 @@ function settingsAppearance() {
         ? "Shortcut: ⌘ + and ⌘ −, or ⌘ 0 for 100%."
         : "Shortcut: Ctrl + and Ctrl −, or Ctrl 0 for 100%."),
       el("div", { class: "set-row" }, "Row spacing:", ...spacing.map((label, i) => selButton(density === i, label, () => { setPageDensity(i); again(); }))),
-      el("div", { class: "small weak" }, `These four are this page's own, kept in this browser (its text goes from 90% to 140%). The editor's window: `
+      el("div", { class: "small weak" }, `These four are this page's own, kept in this browser (its text goes from 85% to 160%). The editor's window: `
         + `${themeLabel(p.theme) || (p.light ? "Light" : "Dark")}, ${fontLabel(p.font)} font, ${Math.round(p.zoom * 100)}% text, ${spacing[p.density] || spacing[1]} rows, set in the desktop app.`)),
+    setCard("Keyboard shortcuts",
+      el("div", { class: "small" },
+        ((typeof onMac !== "undefined" && onMac)
+          ? "⌘F Search · ⌘O Open · ⌘S Save · ⌥⌘S Save All · ⌘Z / ⇧⌘Z Undo/Redo · ⌘, Settings · ⌘\\ Tabs rail · ⇧⌘\\ Groups rail · F3 / ⇧F3 Next/prev edit or diff · ⌘[ / ⌘] Back/Forward · ⇧⌘↑ / ↓ Collapse/Expand all · Esc Clear search / close"
+          : "Ctrl+F Search · Ctrl+O Open · Ctrl+S Save · Ctrl+Alt+S Save All · Ctrl+Z / Ctrl+Shift+Z Undo/Redo · Ctrl+, Settings · Ctrl+\\ Tabs rail · Ctrl+Shift+\\ Groups rail · F3 / Shift+F3 Next/prev edit or diff · Alt+←/→ Back/Forward · Ctrl+Shift+↑ / ↓ Collapse/Expand all · Esc Clear search / close"))),
     setCard("Menu",
       state.places ? el("div", { class: "set-row" }, "Layout:", layoutSwitch(!!p.flat_list)) : null,
       prefBox("show_raw", "Show raw values (number stored beside each value's name)",
@@ -1555,7 +1560,17 @@ function drawHistory() {
         return el("tr", {},
           el("td", {}, String(x.step + 1)),
           el("td", {}, el("strong", { class: "cmp-src-" + src }, x.file || (src === "b" ? "B" : "A"))),
-          el("td", {}, x.name), el("td", {}, x.before), el("td", { class: "hist-after" }, x.after),
+          el("td", {}, x.name && x.key && src === "a"
+            ? el("a", { href: "#", onclick: (ev) => {
+                ev.preventDefault();
+                if (typeof openSetting === "function") {
+                  view.mode = "edit";
+                  if (Number.isInteger(x.section)) view.target = x.section;
+                  closeWindow("history");
+                  openSetting({ key: x.key, tab: x.tab, open_tab: x.open_tab || x.tab, group: x.group, open_group: x.open_group || x.group, open_menu: x.open_menu });
+                }
+              } }, x.name)
+            : x.name), el("td", {}, x.before), el("td", { class: "hist-after" }, x.after),
           el("td", {}, x.revert === false ? null : el("button", { class: "small", title: x.revert_words || "Put this setting back to its value before this edit",
             onclick: () => act("revert_history", { step: x.step, section: x.section, id: x.id, key: x.key }) }, "Revert")));
       })));

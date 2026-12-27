@@ -167,12 +167,23 @@ fn consume_pane_tab(ctx: &egui::Context) -> (bool, bool) {
 }
 
 impl App {
+    pub(crate) fn blocking_modal_open(&self) -> bool {
+        self.pending.is_some()
+            || self.def_replace.is_some()
+            || self.copy_txn.untick_pending.is_some()
+            || self.unsaved_ask.is_some()
+            || (!self.recovered.is_empty() && !self.recovery_dismissed)
+            || self.show_unchecked
+            || self.show_draft_unlock
+            || self.ftp.ftp_unlock.is_some()
+            || self.ftp.ftp_save_prompt.is_some()
+            || self.ftp.ftp_write_confirm
+            || self.link_ui.connect_read_ask
+    }
+
     pub(crate) fn modal_open(&self) -> bool {
         self.show_settings || self.link_ui.show_connect || self.link_ui.show_sdk_setup || self.show_history || self.show_backups || (self.show_samples && !self.on_welcome())
-            || self.show_log || self.show_changes || self.show_unchecked || self.show_draft_unlock
-            || self.pending.is_some() || self.link_ui.camera_report.is_some() || self.def_replace.is_some()
-            || self.copy_txn.untick_pending.is_some() || self.unsaved_ask.is_some()
-            || self.ftp.ftp_unlock.is_some() || self.ftp.ftp_save_prompt.is_some() || self.ftp.ftp_write_confirm
+            || self.show_log || self.show_changes || self.link_ui.camera_report.is_some() || self.blocking_modal_open()
     }
 
     fn active_group_is_family(&self, tab: &str) -> bool {
@@ -982,10 +993,14 @@ impl App {
     /// search, close, read, Settings, the next or previous edit (Edit mode), and Esc, which closes the topmost
     /// window or, with none open, clears the search.
     pub(crate) fn shortcuts(&mut self, ctx: &egui::Context) {
+        if self.blocking_modal_open() {
+            return;
+        }
+        let modal = self.modal_open();
         let pressed = |s: &egui::KeyboardShortcut| ctx.input_mut(|i| i.consume_shortcut(s));
-        if pressed(&KEY_OPEN) { self.ask(ctx, DialogKind::OpenA, None); }
+        if !modal && pressed(&KEY_OPEN) { self.ask(ctx, DialogKind::OpenA, None); }
         let ftp_active = self.mode == Mode::Edit && self.ftp.ftp_doc.is_some() && (self.view == View::Ftp || self.doc.is_none());
-        if pressed(&KEY_SAVE_ALL) {
+        if !modal && pressed(&KEY_SAVE_ALL) {
             if ftp_active {
                 self.open_ftp_save_prompt();
             } else if self.mode == Mode::Compare && (self.can_save_for(Src::A) || self.can_save_for(Src::B)) {
@@ -994,14 +1009,14 @@ impl App {
                 self.save_for(src, ctx);
             }
         }
-        if pressed(&KEY_SAVE_AS) {
+        if !modal && pressed(&KEY_SAVE_AS) {
             if ftp_active {
                 self.open_ftp_save_prompt();
             } else if let Some(src) = self.save_as_target() {
                 self.save_as_for(src, ctx);
             }
         }
-        if pressed(&KEY_SAVE) {
+        if !modal && pressed(&KEY_SAVE) {
             if ftp_active {
                 self.open_ftp_save_prompt();
             } else if self.mode == Mode::Compare
@@ -1015,22 +1030,24 @@ impl App {
                 self.save_for(src, ctx);
             }
         }
-        if pressed(&KEY_FIND) && self.doc.is_some() { ctx.memory_mut(|m| m.request_focus(egui::Id::new(SEARCH_ID))); }
-        if pressed(&KEY_TOGGLE_GROUPS_RAIL) && self.mode == Mode::Edit && matches!(self.view, View::Tab(_)) && self.doc.is_some() {
+        if !modal && pressed(&KEY_FIND) && (self.doc.is_some() || (self.mode == Mode::Compare && self.compare.is_some())) {
+            ctx.memory_mut(|m| m.request_focus(egui::Id::new(SEARCH_ID)));
+        }
+        if !modal && pressed(&KEY_TOGGLE_GROUPS_RAIL) && self.mode == Mode::Edit && matches!(self.view, View::Tab(_)) && self.doc.is_some() {
             self.toggle_groups_rail(ctx);
         }
-        if pressed(&KEY_TOGGLE_RAIL) && (self.doc.is_some() || self.compare.is_some() || self.ftp.ftp_doc.is_some()) {
+        if !modal && pressed(&KEY_TOGGLE_RAIL) && (self.doc.is_some() || self.compare.is_some() || self.ftp.ftp_doc.is_some()) {
             self.toggle_tabs_rail(ctx);
         }
-        if pressed(&KEY_CLOSE) { self.close_file(); }
-        if pressed(&KEY_READ) && self.have_helper() && self.link_ui.camera_job.is_none() {
+        if !modal && pressed(&KEY_CLOSE) { self.close_file(); }
+        if !modal && pressed(&KEY_READ) && self.have_helper() && self.link_ui.camera_job.is_none() {
             if self.prefs.link.is_empty() { self.link_ui.show_connect = true; } else { self.start_camera_job(None); }
         }
         if pressed(&KEY_SETTINGS) { self.show_settings = !self.show_settings; }
-        if self.mode == Mode::Compare && !typing(ctx) && pressed(&KEY_SWAP) && self.compare.is_some() {
+        if !modal && self.mode == Mode::Compare && !typing(ctx) && pressed(&KEY_SWAP) && self.compare.is_some() {
             self.swap_a_b();
         }
-        if self.mode == Mode::Edit && !typing(ctx) {
+        if !modal && self.mode == Mode::Edit && !typing(ctx) {
             let (next, prev) = ctx.input(|i| (i.key_pressed(egui::Key::F3) && !i.modifiers.shift, i.key_pressed(egui::Key::F3) && i.modifiers.shift));
             if next { self.step_edit(1); }
             if prev { self.step_edit(-1); }
@@ -1063,6 +1080,7 @@ impl App {
             else if self.toast.is_some() { self.toast = None; }
             else if !self.search.is_empty() {
                 self.search.clear();
+                ctx.memory_mut(|m| m.surrender_focus(egui::Id::new(SEARCH_ID)));
                 if self.view == View::Search { self.view = View::Main; }
             }
             else if self.mode == Mode::Edit && self.focus == Focus::Detail {

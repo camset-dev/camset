@@ -364,25 +364,75 @@ function textBox(a) {
   return a.tagName === "INPUT" && !["checkbox", "radio", "range", "button", "submit", "reset", "color", "file"].includes(type.toLowerCase());
 }
 
-/** The shortcuts, unless a text field has the keyboard: the text size (Cmd/Ctrl +, − and 0), and Undo and Redo
- *  (Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z, Cmd/Ctrl+Y) only while the page is in use, so a key on the login sends no request
- *  (one without the code counts as a wrong code) and none undoes an edit behind the window that is about it. Until
- *  the editor has answered an Undo or Redo, whatever the answer, the page is drawn again under a list of the settings
- *  that has the keyboard, so the list shows the value put back (`undoKeys`). True when the key was taken. */
+/** The shortcuts, unless a text field has the keyboard (save/find/open/settings still work inside text fields). */
 function shortcut(e) {
   const a = document.activeElement;
-  if (textBox(a)) return false;
+  const inText = textBox(a);
+  if (e.key === "F3" && !e.ctrlKey && !e.metaKey && !e.altKey && !inText && pageInUse() && !dialogs.length && view.mode === "edit" && typeof stepWebEdit === "function") {
+    e.preventDefault();
+    stepWebEdit(e.shiftKey ? -1 : 1);
+    return true;
+  }
   if (!(e.ctrlKey || e.metaKey)) return false;
   const k = e.key.toLowerCase();
+  const isSaveKey = k === "s" || e.code === "KeyS";
   if (e.altKey) {
-    if (k === "s" && !e.shiftKey && pageInUse()) {
-      if (view.mode === "compare") cmpSaveAll();
+    if (isSaveKey && !e.shiftKey && pageInUse()) {
+      const ftpActive = view.mode === "edit" && state.ftp && (view.page === "ftp" || !state.file);
+      if (ftpActive && typeof askFtpDownload === "function") askFtpDownload(state.ftp.name);
+      else if (view.mode === "compare") cmpSaveAll();
       else if (state.file) downloadFile("a");
       else return false;
       e.preventDefault();
       return true;
     }
     return false;
+  }
+  if (k === "f" && !e.shiftKey && pageInUse() && !dialogs.length) {
+    const inp = view.mode === "compare" ? $("cmp-q") : $("search");
+    if (inp && !inp.hidden) { inp.focus(); if (inp.select) inp.select(); e.preventDefault(); return true; }
+  }
+  if (k === "o" && !e.shiftKey && pageInUse() && !dialogs.length) {
+    const opener = $("f-open");
+    if (opener) { opener.click(); e.preventDefault(); return true; }
+  }
+  if (e.key === "," && !e.shiftKey && pageInUse()) {
+    toggleWindow("settings");
+    e.preventDefault();
+    return true;
+  }
+  if (isSaveKey && pageInUse()) {
+    const ftpActive = view.mode === "edit" && state.ftp && (view.page === "ftp" || !state.file);
+    const cmpB = state.compare && state.compare.b;
+    const canA = cmpCanSave(state.file);
+    const canB = cmpCanSave(cmpB);
+    if (ftpActive && typeof askFtpDownload === "function") {
+      askFtpDownload(state.ftp.name);
+    } else if (view.mode === "compare") {
+      if (!e.shiftKey && canA && canB) cmpSaveAll();
+      else if (e.shiftKey) {
+        const focusedSlot = (typeof cmp !== "undefined" && Array.isArray(cmp.cols) && Number.isInteger(cmp.col) && cmp.cols[cmp.col]) ? cmp.cols[cmp.col][0] : null;
+        if (focusedSlot === "a" && cmpCanSaveAs(state.file)) downloadFile("a");
+        else if (focusedSlot === "b" && cmpCanSaveAs(cmpB)) downloadFile("b");
+        else if (cmpCanSaveAs(state.file)) downloadFile("a");
+        else if (cmpCanSaveAs(cmpB)) downloadFile("b");
+        else saysWhy($("b-download"));
+      } else if (canB && cmpCanSaveAs(cmpB)) downloadFile("b");
+      else if (!state.file && cmpCanSaveAs(cmpB)) downloadFile("b");
+      else if (cmpCanSaveAs(state.file)) downloadFile("a");
+      else if (cmpCanSaveAs(cmpB)) downloadFile("b");
+      else saysWhy($("b-download"));
+    } else if (state.file) {
+      if (cmpCanSaveAs(state.file)) downloadFile("a");
+      else saysWhy($("b-download"));
+    } else return false;
+    e.preventDefault();
+    return true;
+  }
+  if (inText) return false;
+  // Edit-mode navigation history: Cmd/Ctrl+[ and Cmd/Ctrl+]
+  if (view.mode === "edit" && !e.shiftKey && (e.key === "[" || e.key === "]") && pageInUse() && !dialogs.length && typeof webNavStep === "function") {
+    if (webNavStep(e.key === "[" ? -1 : 1)) { e.preventDefault(); return true; }
   }
   // Collapse all / Expand all (`foldAll`), as the window takes them: Cmd+Shift on a Mac, Ctrl+Shift elsewhere, never
   // with Alt (refused above); a list with the keyboard keeps its arrows, an open menu or the picker the keys
@@ -399,21 +449,6 @@ function shortcut(e) {
     act(k === "z" && !e.shiftKey ? "undo" : "redo").finally(() => { undoKeys -= 1; });
   } else if (k === "u" && !e.shiftKey && pageInUse() && view.mode === "compare" && state.compare && state.compare.b) {
     act("swap_ab");
-  } else if (k === "s" && pageInUse()) {
-    const cmpB = state.compare && state.compare.b;
-    const canA = cmpCanSave(state.file);
-    const canB = cmpCanSave(cmpB);
-    if (view.mode === "compare") {
-      if (!e.shiftKey && canA && canB) cmpSaveAll();
-      else if (canB && cmpCanSaveAs(cmpB)) downloadFile("b");
-      else if (!state.file && cmpCanSaveAs(cmpB)) downloadFile("b");
-      else if (cmpCanSaveAs(state.file)) downloadFile("a");
-      else if (cmpCanSaveAs(cmpB)) downloadFile("b");
-      else saysWhy($("b-download"));
-    } else if (state.file) {
-      if (cmpCanSaveAs(state.file)) downloadFile("a");
-      else saysWhy($("b-download"));
-    } else return false;
   } else return false;
   e.preventDefault();
   return true;
@@ -516,6 +551,7 @@ $("b-clear").addEventListener("click", () => {
     memView.q = "";
     drawn = null;
   }
+  xp.lastSearch = "";
   clearSearch();
   drawSide();
   maybeDraw();
@@ -568,7 +604,7 @@ $("b-retry").addEventListener("click", () => {
 });
 $("side").addEventListener("scroll", stripEdges, { passive: true });
 $("statusbar").addEventListener("click", () => {
-  if (matchMedia("(max-width: 699px)").matches) $("statusbar").classList.toggle("open");
+  if (matchMedia("(max-width: 760px)").matches) $("statusbar").classList.toggle("open");
 });
 // the status bar's version opens Settings on its About tab, and leaves the status bar as it was
 $("foot-version").addEventListener("click", (e) => {
@@ -603,6 +639,7 @@ document.addEventListener("focusin", () => { focusOrigin.keys = focusOrigin.last
 // window on top; then the shortcuts
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
+    if (!$("moremenu").hidden) { e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); closeMore(true); return; }
     if (!$("mymenu").hidden) { e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); hideMyMenu(true); return; }
     if (typeof activeFuncPicker !== "undefined" && activeFuncPicker) { e.preventDefault(); if (e.stopPropagation) e.stopPropagation(); closeFuncPicker(true); return; }
     const top = dialogs[dialogs.length - 1];
@@ -622,10 +659,25 @@ document.addEventListener("keydown", (e) => {
     } else if (view.mode === "edit" && view.page === "tab" && view.sub && !textBox(document.activeElement)) {
       e.preventDefault();
       exitSubView(view.sub.owner_key || null);
+    } else if (view.mode === "compare" && (cmp.q || document.activeElement === $("cmp-q"))) {
+      e.preventDefault();
+      cmp.q = "";
+      if ($("cmp-q")) { $("cmp-q").value = ""; $("cmp-q").blur(); }
+      maybeDraw();
+    } else if (view.mode === "edit" && (view.q || $("search").value || document.activeElement === $("search"))) {
+      e.preventDefault();
+      xp.lastSearch = "";
+      clearSearch();
+      if ($("search")) $("search").blur();
+      drawSide();
+      maybeDraw();
     } else if (typeof webPaneArrowKey === "function") {
       webPaneArrowKey(e);
     }
-  } else if (e.key === "Tab") keepTabInWindow(e);
+  } else if (e.key === "Tab") {
+    if (dialogs.length > 0) keepTabInWindow(e);
+    else if (typeof webPaneTabKey === "function" && webPaneTabKey(e)) return;
+  }
   else if (!shortcut(e) && typeof webPaneArrowKey === "function") webPaneArrowKey(e);
 });
 

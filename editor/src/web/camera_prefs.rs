@@ -7,10 +7,24 @@ impl App {
     /// the page's Revert names; none for bytes no setting covers, reverted by their record), what it was and is.
     pub(super) fn web_changes(&self) -> Value {
         let Some(doc) = &self.doc else { return json!({ "changes": [] }) };
-        let changes: Vec<Value> = self.edit_lines(&doc.original, &doc.edited).into_iter().map(|l| json!({
-            "section": l.si, "id": l.id, "key": l.key, "where": self.schema.camera.target_name(l.si), "name": l.name, "was": l.before, "now": l.after,
-            "revert_words": self.edit_line_revert_words(&l, false),
-        })).collect();
+        let changes: Vec<Value> = self.edit_lines(&doc.original, &doc.edited).into_iter().map(|l| {
+            let loc = l.key.as_deref().and_then(|k| self.index_of_key(k))
+                .or_else(|| self.setting_index_of(l.si > 0, l.id))
+                .map(|idx| {
+                    let s = &self.schema.settings[idx];
+                    let (menu, entry, group) = self.jump_place(s, l.si, None);
+                    (s.tab.clone(), s.group.clone(), entry, group, menu)
+                });
+            let (tab, group, open_tab, open_group, open_menu) = match loc {
+                Some((t, g, ot, og, om)) => (Some(t), Some(g), Some(ot), Some(og), om),
+                None => (None, None, None, None, None),
+            };
+            json!({
+                "section": l.si, "id": l.id, "key": l.key, "where": self.schema.camera.target_name(l.si), "name": l.name, "was": l.before, "now": l.after,
+                "revert_words": self.edit_line_revert_words(&l, false),
+                "tab": tab, "group": group, "open_tab": open_tab, "open_group": open_group, "open_menu": open_menu,
+            })
+        }).collect();
         json!({ "changes": changes })
     }
 
@@ -677,11 +691,23 @@ impl App {
             let (_, after) = self.history_after(i, &doc.edited);
             // setting by setting, as the window's History lists them (`edit_lines`), a Revert putting back that setting alone
             for l in self.edit_lines(&entry.snapshot, after) {
+                let loc = l.key.as_deref().and_then(|k| self.index_of_key(k))
+                    .or_else(|| self.setting_index_of(l.si > 0, l.id))
+                    .map(|idx| {
+                        let s = &self.schema.settings[idx];
+                        let (menu, tab_entry, group) = self.jump_place(s, l.si, None);
+                        (s.tab.clone(), s.group.clone(), tab_entry, group, menu)
+                    });
+                let (tab, group, open_tab, open_group, open_menu) = match loc {
+                    Some((t, g, ot, og, om)) => (Some(t), Some(g), Some(ot), Some(og), om),
+                    None => (None, None, None, None, None),
+                };
                 steps.push(json!({
                     "step": i, "src": Self::web_src(entry.src), "file": entry.src.letter(),
                     "section": l.si, "id": l.id, "key": l.key, "name": self.placed_name(l.si, &l.name),
                     "before": l.before, "after": l.after,
-                    "revert": self.editable_src(entry.src), "revert_words": self.history_revert_words(i, &l, &doc.edited)
+                    "revert": self.editable_src(entry.src), "revert_words": self.history_revert_words(i, &l, &doc.edited),
+                    "tab": tab, "group": group, "open_tab": open_tab, "open_group": open_group, "open_menu": open_menu,
                 }));
             }
         }

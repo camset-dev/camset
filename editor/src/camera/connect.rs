@@ -1059,18 +1059,92 @@ impl App {
         } else if let Some(i) = reconnect {
             if self.use_known_camera(i) {
                 close_reset(self);
-                self.start_camera_job(None);
+                if self.doc.is_some() {
+                    self.link_ui.connect_read_ask = true;
+                } else {
+                    self.start_camera_job(None);
+                }
             }
         } else if let Some(d) = connect_found {
             self.use_found_camera(&d);
             close_reset(self);
-            self.start_camera_job(None);
+            if self.doc.is_some() {
+                self.link_ui.connect_read_ask = true;
+            } else {
+                self.start_camera_job(None);
+            }
         } else if read {
             close_reset(self);
-            self.start_camera_job(None);
+            if self.doc.is_some() {
+                self.link_ui.connect_read_ask = true;
+            } else {
+                self.start_camera_job(None);
+            }
         } else if !open {
             close_reset(self);
             camset_editor::ftpset::wipe_string(&mut self.link_ui.net_pass);
+        }
+    }
+
+    /// Confirmation shown when choosing a camera in Connect while File A is already open,
+    /// so a clean backup opened for writing is never silently replaced by a camera read.
+    pub(crate) fn connect_read_window(&mut self, ctx: &egui::Context) {
+        if !self.link_ui.connect_read_ask { return; }
+        let Some(name) = self.doc.as_ref().map(|_| self.display_name_for(Src::A)) else {
+            self.link_ui.connect_read_ask = false;
+            return;
+        };
+        let mut choice: Option<u8> = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)).then_some(0);
+        let cam_label = self.prefs.current_camera()
+            .and_then(|i| camera_words(&self.prefs.cameras[i].name, Some(&self.defs.model_words(&self.prefs.cameras[i].model))))
+            .unwrap_or_else(|| "the selected camera".to_string());
+        egui::Window::new("File already open")
+            .collapsible(false)
+            .resizable(false)
+            .default_width(520.0)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui.add(egui::Label::new(format!("{name} is open as File A. What would you like to do with {cam_label}?")).wrap());
+                ui.add_space(8.0);
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button("Select camera only (keep file open)")
+                        .on_hover_text("Keep File A open so you can inspect it or write it to the camera with Write…")
+                        .clicked()
+                    {
+                        choice = Some(1);
+                    }
+                    if ui.button("Compare with camera (open as File B)")
+                        .on_hover_text("Read the camera's live settings into File B beside File A in Compare")
+                        .clicked()
+                    {
+                        choice = Some(2);
+                    }
+                    if ui.button("Read camera (replace File A)")
+                        .on_hover_text("Download the camera's live settings into File A (asks first if File A has unsaved edits)")
+                        .clicked()
+                    {
+                        choice = Some(3);
+                    }
+                    if ui.button("Cancel").clicked() {
+                        choice = Some(0);
+                    }
+                });
+            });
+        if let Some(c) = choice {
+            self.link_ui.connect_read_ask = false;
+            match c {
+                1 => {
+                    self.status = format!("Selected {cam_label}; kept {name} open.");
+                }
+                2 => {
+                    self.read_camera_into_b();
+                    self.mode = Mode::Compare;
+                }
+                3 => {
+                    self.start_camera_job(None);
+                }
+                _ => {}
+            }
         }
     }
 }
