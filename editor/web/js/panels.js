@@ -1368,14 +1368,23 @@ function groupRows(g, where) {
     const showToggle = hasDualSlots || (separateJh && isHeif !== null);
     let rmDetailBox = null;
     let rmLabelNode = null;
+    let rmSelectNode = null;
     if (rmRow) {
       const rmLines = typeof rowDetail === "function" ? rowDetail(rmRow) : [];
       const rmTitle = typeof settingHoverHelp === "function" ? settingHoverHelp(rmRow) : rmRow.name;
+      const pickRmDetail = () => {
+        if (typeof isWebDetailActive === "function" && isWebDetailActive() && typeof selectWebDetailRow === "function") {
+          selectWebDetailRow(null, rmRow);
+          return true;
+        }
+        return false;
+      };
       if (rmLines.length) {
         rmDetailBox = el("div", { class: "detail", hidden: !xp.detail.has(rmRow.key) }, ...rmLines);
         rmLabelNode = el("span", { class: "name dt small" + (xp.detail.has(rmRow.key) ? " open" : ""), title: rmTitle || "Click for details about Recording Media options" }, "Recording Media:");
         rmLabelNode.setAttribute("aria-expanded", String(xp.detail.has(rmRow.key)));
         pressable(rmLabelNode, () => {
+          if (pickRmDetail()) return;
           const on = !xp.detail.has(rmRow.key);
           if (on) xp.detail.add(rmRow.key); else xp.detail.delete(rmRow.key);
           rmDetailBox.hidden = !on;
@@ -1385,9 +1394,15 @@ function groupRows(g, where) {
       } else {
         rmLabelNode = el("span", { class: "small weak", title: rmTitle || undefined }, "Recording Media:");
       }
+      rmSelectNode = compactSelect(rmRow, false);
+      const selEl = rmSelectNode.querySelector && rmSelectNode.querySelector("select");
+      if (selEl) {
+        selEl.addEventListener("focus", () => { pickRmDetail(); });
+        selEl.addEventListener("click", () => { pickRmDetail(); });
+      }
     }
     const topBarKids = [
-      rmRow ? el("span", { class: "iq-rm" }, rmLabelNode, compactSelect(rmRow, false)) : null,
+      rmRow ? el("span", { class: "iq-rm" }, rmLabelNode, rmSelectNode) : null,
       isHeif !== null ? el("span", { class: "mode-badge" }, isHeif ? "Format: HEIF" : "Format: JPEG") : null,
       showToggle ? el("label", { class: "check small" },
         el("input", { type: "checkbox", checked: showAll, onchange: (e) => { if (e.target.checked) xp.iqAll.add(fk); else xp.iqAll.delete(fk); redraw(); } }),

@@ -1664,7 +1664,7 @@ impl App {
             "Image Quality Settings" => Some((
                 "RAW & JPEG/HEIF",
                 "Sets still-image file format (RAW, JPEG, HEIF), compression, quality, and pixel dimensions—either shared across cards or split per slot.",
-                "Use Standard when recording to a single card or mirroring backups with Simult. Recording, or switch Recording Media to Sort Recording to unlock separate Slot 1 and Slot 2 columns (for example lossless RAW on Slot 1 and lightweight JPEG/HEIF on Slot 2 for instant transfer).",
+                "Use Slot 1, Slot 2, or Simult. Recording when shooting to a single card or mirroring backups, or switch Recording Media to Sort Recording to unlock separate Slot 1 and Slot 2 columns (for example lossless RAW on Slot 1 and lightweight JPEG/HEIF on Slot 2 for instant transfer).",
             )),
             "Movie Settings" => Some((
                 "Movie",

@@ -937,6 +937,7 @@ function createDomSandbox(html, baseUrl, fetchImpl) {
       sandbox.scrollY = Number(y) || 0;
     },
     setTimeout(fn, ms, ...args) {
+      if (timersClosed) return 0;
       const id = globalThis.setTimeout(fn, ms, ...args);
       timers.add({ kind: "t", id });
       return id;
@@ -945,6 +946,7 @@ function createDomSandbox(html, baseUrl, fetchImpl) {
       globalThis.clearTimeout(id);
     },
     setInterval(fn, ms, ...args) {
+      if (timersClosed) return 0;
       const id = globalThis.setInterval(fn, ms, ...args);
       timers.add({ kind: "i", id });
       return id;
@@ -1001,7 +1003,9 @@ function createDomSandbox(html, baseUrl, fetchImpl) {
   sandbox.self = sandbox;
   sandbox.globalThis = sandbox;
 
+  let timersClosed = false;
   function cleanupTimers() {
+    timersClosed = true;
     for (const t of timers) {
       if (t.kind === "t") globalThis.clearTimeout(t.id);
       else globalThis.clearInterval(t.id);
@@ -1523,6 +1527,59 @@ test("headless binary serves web assets, enforces auth/CSRF, completes API contr
       assert.match(String(emptyChip.getAttribute("title") || ""), /Camera Set\. Memory/);
       const cmpNames = [...vmEnv.doc.getElementById("content").querySelectorAll("td.cmp-name")].map((n) => n.textContent || "");
       assert.ok(!cmpNames.some((n) => n.includes("(one slot)")), "Compare rows must never show confusing '(one slot)' suffix");
+
+      // Switch back to 4-pane Edit > Shooting > Image Quality/Rec and verify clicking & changing the inline
+      // Recording Media dropdown stays in Shooting > Image Quality/Rec and live-updates the Image Quality Settings table.
+      vmEnv.doc.getElementById("b-edit").click();
+      await vm.runInContext(
+        `view.mode = "edit"; view.page = "tab"; view.tab = "Shooting"; view.group = "Image Quality/Rec"; xp.foldMode = "all-open"; drawSide(); drawContent(contentKey(), true);`,
+        vmEnv.context,
+      );
+      const iqDeadline = Date.now() + 5_000;
+      while (Date.now() < iqDeadline) {
+        if (vmEnv.doc.getElementById("content").querySelector(".iq-rm select")) break;
+        await sleep(50);
+      }
+      const iqRmSel = vmEnv.doc.getElementById("content").querySelector(".iq-rm select");
+      assert.ok(Boolean(iqRmSel), "Shooting > Image Quality/Rec renders inline .iq-rm select");
+      iqRmSel.click();
+      iqRmSel.focus();
+      assert.equal(
+        vm.runInContext("view.group", vmEnv.context),
+        "Image Quality/Rec",
+        "Clicking Recording Media dropdown must keep active group on Image Quality/Rec",
+      );
+      const sortOpt = [...iqRmSel.querySelectorAll("option")].find((o) => (o.textContent || "").includes("Sort Recording"));
+      assert.ok(Boolean(sortOpt), "Recording Media dropdown offers Sort Recording");
+      const slot1Opt = [...iqRmSel.querySelectorAll("option")].find((o) => (o.textContent || "").trim() === "Slot 1");
+      assert.ok(Boolean(slot1Opt), "Recording Media dropdown offers Slot 1");
+      // First switch to Slot 1 if already on Sort Recording, then switch to Sort Recording.
+      if (iqRmSel.value === sortOpt.value) {
+        iqRmSel.value = slot1Opt.value;
+        iqRmSel.dispatchEvent({ type: "change" });
+        const slot1Deadline = Date.now() + 5_000;
+        while (Date.now() < slot1Deadline) {
+          const hdrs = [...vmEnv.doc.getElementById("content").querySelectorAll(".iq-tbl thead th")].map((th) => (th.textContent || "").trim());
+          if (hdrs.length === 2 && hdrs[1] === "Slot 1") break;
+          await sleep(50);
+        }
+      }
+      const iqRmSel2 = vmEnv.doc.getElementById("content").querySelector(".iq-rm select");
+      iqRmSel2.value = sortOpt.value;
+      iqRmSel2.dispatchEvent({ type: "change" });
+      const sortHdrDeadline = Date.now() + 5_000;
+      while (Date.now() < sortHdrDeadline) {
+        const hdrs = [...vmEnv.doc.getElementById("content").querySelectorAll(".iq-tbl thead th")].map((th) => (th.textContent || "").trim());
+        if (hdrs.includes("Slot 1") && hdrs.includes("Slot 2")) break;
+        await sleep(50);
+      }
+      assert.equal(
+        vm.runInContext("view.group", vmEnv.context),
+        "Image Quality/Rec",
+        "Changing Recording Media dropdown must stay in Shooting > Image Quality/Rec",
+      );
+      const iqHdrs = [...vmEnv.doc.getElementById("content").querySelectorAll(".iq-tbl thead th")].map((th) => (th.textContent || "").trim());
+      assert.deepEqual(iqHdrs, ["Parameter", "Slot 1", "Slot 2"]);
     } finally {
       vmEnv.cleanupTimers();
     }

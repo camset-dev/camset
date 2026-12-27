@@ -8111,4 +8111,138 @@ mod menus_window_tests {
 
         done(&dir, &user);
     }
+
+    #[test]
+    fn clicking_recording_media_dropdown_in_image_quality_rec_stays_in_place_across_all_dual_slot_cameras() {
+        let (mut app, dir, user) = sample_app("iq_rm_stays_in_group", None);
+        app.set_menu("Still");
+        let rm = app.cached_rec_media_iq().expect("dual-slot sample has Recording Media");
+        let slot1_v = rm.values.iter().find_map(|(v, l)| (l == "Slot 1").then_some(*v)).unwrap();
+        app.apply(vec![Action::Set(0, rm.slot(), slot1_v)]);
+        app.select(Some(View::Tab("Shooting".into())), Some("Image Quality/Rec".into()), None);
+        app.fold_all(false);
+        let mut w = Window::new();
+        w.ctx.enable_accesskit();
+
+        let step = |w: &mut Window, app: &mut App, events: Vec<egui::Event>| -> Vec<(String, Role, egui::Rect)> {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1480.0, 900.0))),
+                events,
+                ..Default::default()
+            };
+            let out = w.ctx.run(input, |ctx| app.update(ctx, &mut w.frame));
+            out.platform_output
+                .accesskit_update
+                .map(|t| {
+                    t.nodes
+                        .iter()
+                        .filter_map(|(_, n)| {
+                            let lbl = n.label().or(n.value())?.to_string();
+                            let b = n.bounds()?;
+                            let rc = egui::Rect::from_min_max(
+                                egui::pos2(b.x0 as f32, b.y0 as f32),
+                                egui::pos2(b.x1 as f32, b.y1 as f32),
+                            );
+                            Some((lbl, n.role(), rc))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let click_at = |w: &mut Window, app: &mut App, pos: egui::Pos2| -> Vec<(String, Role, egui::Rect)> {
+            let _ = step(w, app, vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE },
+            ]);
+            let _ = step(w, app, vec![
+                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE },
+            ]);
+            // Run an extra idle frame so `follow_selection` runs on the settled selection.
+            step(w, app, vec![])
+        };
+
+        let _ = step(&mut w, &mut app, vec![]);
+        let nodes = step(&mut w, &mut app, vec![]);
+        let (_, _, rm_lbl_rc) = nodes
+            .iter()
+            .find(|(l, _, _)| l == "Recording Media:")
+            .cloned()
+            .expect("Recording Media: label in Shooting > Image Quality/Rec");
+        let (_, _, rm_cb_rc) = nodes
+            .iter()
+            .find(|(_, r, rc)| {
+                *r == Role::ComboBox
+                    && (rc.center().y - rm_lbl_rc.center().y).abs() <= 16.0
+                    && rc.left() >= rm_lbl_rc.right() - 4.0
+                    && rc.left() <= rm_lbl_rc.right() + 24.0
+            })
+            .cloned()
+            .unwrap_or_else(|| panic!("Recording Media ComboBox beside {rm_lbl_rc:?}: {nodes:?}"));
+
+        // 1. Clicking the Recording Media dropdown must open the popup in place and keep `Shooting > Image Quality/Rec`.
+        let open_nodes = click_at(&mut w, &mut app, rm_cb_rc.center());
+        assert_eq!(app.view, View::Tab("Shooting".into()));
+        assert_eq!(
+            app.group.as_deref(),
+            Some("Image Quality/Rec"),
+            "clicking Recording Media dropdown must never jump to Shooting > Media"
+        );
+        assert_eq!(app.item_key.as_deref(), Some(rm.key.as_str()));
+
+        let (_, _, sort_opt_rc) = open_nodes
+            .iter()
+            .find(|(l, r, rc)| l == "Sort Recording" && *r != Role::ComboBox && rc.top() >= rm_cb_rc.bottom() - 4.0)
+            .cloned()
+            .unwrap_or_else(|| panic!("expected open Recording Media popup with Sort Recording option: {open_nodes:?}"));
+
+        // 2. Picking "Sort Recording" from the open dropdown updates Recording Media in place and stays in Image Quality/Rec.
+        let after_pick = click_at(&mut w, &mut app, sort_opt_rc.center());
+        assert_eq!(app.view, View::Tab("Shooting".into()));
+        assert_eq!(
+            app.group.as_deref(),
+            Some("Image Quality/Rec"),
+            "choosing an option from Recording Media dropdown must stay in Shooting > Image Quality/Rec"
+        );
+        let new_rm_lbl = App::describe(&rm, app.doc.as_ref().and_then(|d| d.value(0, rm.slot())));
+        assert_eq!(new_rm_lbl, "Sort Recording");
+        assert!(
+            after_pick.iter().any(|(l, _, _)| l == "Slot 1") && after_pick.iter().any(|(l, _, _)| l == "Slot 2"),
+            "Image Quality Settings grid must switch live to Slot 1 & Slot 2 columns in place"
+        );
+
+        // 3. Sweep all 16 shipped definitions: every dual-slot body stays in Image Quality/Rec when Recording Media is picked.
+        let samples: Vec<(String, String)> = app
+            .defs
+            .samples()
+            .into_iter()
+            .map(|(i, _)| {
+                let d = &app.defs.list[i];
+                (d.model.clone(), d.firmware().to_string())
+            })
+            .collect();
+        let mut dual_slot_checked = 0usize;
+        for (model, fw) in samples {
+            let tag = format!("{model} fw {fw}");
+            app.open_sample_by_camera_now(&model, &fw);
+            app.set_menu("Still");
+            let Some(rm_cam) = app.cached_rec_media_iq() else { continue };
+            let iq_grp = app
+                .tab_groups("Shooting")
+                .into_iter()
+                .map(|(g, _, _)| g)
+                .find(|g| g.contains("Image Quality"));
+            let Some(iq_grp) = iq_grp else { continue };
+            dual_slot_checked += 1;
+            app.select(Some(View::Tab("Shooting".into())), Some(iq_grp.clone()), Some((&rm_cam.name, &rm_cam.key)));
+            app.follow_selection();
+            assert_eq!(
+                app.group.as_deref(),
+                Some(iq_grp.as_str()),
+                "{tag}: inline Recording Media selection redirected away from {iq_grp}"
+            );
+        }
+        assert!(dual_slot_checked >= 10, "expected >= 10 dual-slot definitions checked, got {dual_slot_checked}");
+
+        done(&dir, &user);
+    }
 }

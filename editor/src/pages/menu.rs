@@ -1971,6 +1971,26 @@ impl App {
         if menu == now && self.item.as_ref() == Some(&shown.name) && self.item_key.as_ref() == Some(&shown.key) {
             return;
         }
+        // Keep an inline `Recording Media` pick anchored inside the group hosting `Image Quality Settings`
+        // rather than jumping out to `Media` when `follow_selection` normalizes its display title.
+        if menu == now
+            && self.item_key.as_ref() == Some(&shown.key)
+            && self.camera_layout()
+            && self.cached_rec_media_iq().is_some_and(|rm| rm.key == shown.key)
+        {
+            if let (View::Tab(cur_tab), Some(cur_grp)) = (&self.view, self.group.as_deref()) {
+                let cur_embeds_iq = self.schema.settings.iter().any(|x| {
+                    menu_rows::camera_tab(x) == cur_tab
+                        && menu_rows::camera_group(x) == cur_grp
+                        && x.row.first().map(String::as_str) == Some("Image Quality Settings")
+                });
+                if cur_embeds_iq {
+                    let cur_grp_owned = cur_grp.to_string();
+                    self.select(None, Some(cur_grp_owned), Some((&shown.name, &shown.key)));
+                    return;
+                }
+            }
+        }
         let s_owned = self.schema.settings[idx].clone();
         let shown_owned = shown.clone();
         self.switch_menu_for(&s_owned);

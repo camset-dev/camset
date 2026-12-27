@@ -975,11 +975,25 @@ impl App {
                 });
             });
                 });
+            let normalize_in_group_pick = |app: &App, name: String, key: String| -> (String, String) {
+                if active_rows.iter().any(|r| r[0].key == key && r[0].name == name) {
+                    return (name, key);
+                }
+                if let Some(m) = app.menu_shown() {
+                    if let Some(i) = app.index_of_key(&key) {
+                        let shown = app.listed_record(&app.schema.settings[i], app.target, &m);
+                        return (shown.name, shown.key);
+                    }
+                }
+                (name, key)
+            };
             if let Some((name, key)) = pick_item {
-                self.select(None, self.group.clone(), Some((&name, &key)));
+                let (rname, rkey) = normalize_in_group_pick(self, name, key);
+                self.select(None, self.group.clone(), Some((&rname, &rkey)));
                 self.item_line = pick_line;
             } else if let Some((name, key)) = detail_card_pick {
-                self.select(None, self.group.clone(), Some((&name, &key)));
+                let (rname, rkey) = normalize_in_group_pick(self, name, key);
+                self.select(None, self.group.clone(), Some((&rname, &rkey)));
             }
             if let Some(norec) = pick_norec {
                 self.select(None, self.group.clone(), None);

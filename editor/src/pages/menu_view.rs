@@ -1014,14 +1014,23 @@ impl App {
             if c_sig == sig {
                 let idx = opt_idx?;
                 if let Some(s) = self.schema.settings.get(idx).filter(|s| is_rec_media_sort(s) || is_rec_media_still_fallback(s)) {
-                    return Some(s.clone());
+                    return Some(match self.menu_shown() {
+                        Some(m) => self.listed_record(s, self.target, &m),
+                        None => s.clone(),
+                    });
                 }
             }
         }
         let found = self.schema.settings.iter().position(is_rec_media_sort)
             .or_else(|| self.schema.settings.iter().position(is_rec_media_still_fallback));
         *self.caches.rec_media_iq_cache.borrow_mut() = Some((sig, found));
-        found.map(|i| self.schema.settings[i].clone())
+        found.map(|i| {
+            let s = &self.schema.settings[i];
+            match self.menu_shown() {
+                Some(m) => self.listed_record(s, self.target, &m),
+                None => s.clone(),
+            }
+        })
     }
 
     pub(crate) fn side_bar(&mut self, ui: &mut egui::Ui) {

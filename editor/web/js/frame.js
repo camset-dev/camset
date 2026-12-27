@@ -2459,6 +2459,8 @@ function patchMain(a, b) {
   return true;
 }
 
+const CUSTOM_WIDGET_SEL = ".page-drill-wrap, .ck-panel, .ck-matrix, .fn-grid-wrap, .ck-mode-wrap, .hold-matrix-wrap, .iq-wrap, .codec-wrap, .tcub-wrap, .iv-wrap, .rflash-wrap, .zebra-band-wrap, .fileprev-wrap, .af-canvas-wrap, .tpad-wrap, .brk-grid-wrap, .fal-wrap, .pfc-wrap, .bright-wrap";
+
 /** A tab or a search again with the same groups and rows (as Only edited shows them): each group's head and the rows
  *  and cells that changed drawn in place; a group still folded draws its rows as they are now when it opens. */
 function patchGroups(a, b) {
@@ -2481,7 +2483,7 @@ function patchGroups(a, b) {
     const i = db.findIndex((g) => g.name === gName);
     if (i < 0) return false;
     const g = db[i], was = da[i];
-    if (!same(was, g) && singleGrid.querySelector(".fn-grid-wrap, .ck-panel, .ck-matrix, .ck-mode-wrap, .hold-matrix-wrap, .page-drill-wrap")) return false;
+    if (!same(was, g) && singleGrid.querySelector(CUSTOM_WIDGET_SEL)) return false;
     singleGrid._group = g;
     if (typeof webTabState !== "undefined" && webTabState) {
       webTabState.groups = db;
@@ -2504,7 +2506,7 @@ function patchGroups(a, b) {
   const boxes = $("content").querySelectorAll("details.grp[data-group]");
   if (boxes.length !== db.length) return false;
   for (let i = 0; i < db.length; i++) {
-    if (!same(da[i], db[i]) && boxes[i].querySelector(".fn-grid-wrap, .ck-panel, .ck-matrix, .ck-mode-wrap, .hold-matrix-wrap, .page-drill-wrap")) return false;
+    if (!same(da[i], db[i]) && boxes[i].querySelector(CUSTOM_WIDGET_SEL)) return false;
   }
   db.forEach((g, i) => {
     const d = boxes[i], was = da[i];
@@ -2572,19 +2574,20 @@ function setSetting(r, body) {
       // the editor names every row the change touched (`rows`, those it greys out or brings back included) and the
       // new `rev`, so a tab or a search is left as it is now drawn: it is not fetched again for this change (each
       // group's head is drawn again for its count of edits)
-      const CUSTOM_WIDGET_SEL = ".page-drill-wrap, .ck-panel, .ck-matrix, .fn-grid-wrap, .ck-mode-wrap, .hold-matrix-wrap, .iq-wrap, .codec-wrap, .tcub-wrap, .iv-wrap, .rflash-wrap, .zebra-band-wrap, .fileprev-wrap, .af-canvas-wrap, .tpad-wrap, .brk-grid-wrap";
       const touchedCustom = () => {
         const keys = new Set([r.key, ...rows.map((x) => x.key)]);
         for (const k of keys) {
           for (const node of document.querySelectorAll(`#content [data-key="${CSS.escape(k)}"]`)) {
-            const grp = node.closest ? node.closest("details.grp") : null;
+            const grp = node.closest ? node.closest("details.grp, .grid[data-group]") : null;
             if (grp && grp.querySelector(CUSTOM_WIDGET_SEL)) return true;
           }
         }
         return false;
       };
       const skipFastForward = r.sub_kind || rows.some((x) => x.sub_kind) || touchedCustom();
-      if (!skipFastForward && typeof j.rev === "string" && Array.isArray(j.rows) && drawn && shownPage && (shownPage.name === "tab" || shownPage.name === "all" || shownPage.name === "search") && !view.only) {
+      if (skipFastForward && drawn && shownPage && (shownPage.name === "tab" || shownPage.name === "all" || shownPage.name === "search")) {
+        redraw();
+      } else if (!skipFastForward && typeof j.rev === "string" && Array.isArray(j.rows) && drawn && shownPage && (shownPage.name === "tab" || shownPage.name === "all" || shownPage.name === "search") && !view.only) {
         drawn = [j.rev, ...drawn.split("|").slice(1)].join("|");
         for (const d of $("content").querySelectorAll("details.grp[data-group]")) if (d._group) d.querySelector(":scope > summary").replaceChildren(...groupHead(d._group));
         for (const tabEl of $("content").querySelectorAll("details.all-tab[data-tab]")) {

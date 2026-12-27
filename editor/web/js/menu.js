@@ -306,6 +306,14 @@ function syncWebDetailAfterDraw() {
   if (view.selKey) {
     targetRow = content.querySelector(`.grid > .row[data-key="${CSS.escape(view.selKey)}"]`);
     if (targetRow && targetRow.hidden) targetRow = null;
+    if (!targetRow && webTabState && Array.isArray(webTabState.groups)) {
+      const ag = webTabState.groups.find((x) => x && x.name === view.group);
+      if (ag && ag.recording_media && ag.recording_media.key === view.selKey && content.querySelector(`.iq-rm [data-key="${CSS.escape(view.selKey)}"]`)) {
+        if (typeof clearWebRowFocus === "function") clearWebRowFocus();
+        if (typeof drawDetailPane === "function") drawDetailPane(ag.recording_media);
+        return;
+      }
+    }
   }
   if (!targetRow) {
     for (const n of content.querySelectorAll(".grid > .row")) {
