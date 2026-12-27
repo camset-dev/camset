@@ -327,7 +327,9 @@
           "caption": "Recording Media",
           "page": "Main2",
           "kind": "keys",
-          "keys": [],
+          "keys": [
+            "global:0x0291"
+          ],
           "live_text": "on the camera"
         },
         {
@@ -531,7 +533,9 @@
           "caption": "Recording Media",
           "page": "Main2",
           "kind": "keys",
-          "keys": [],
+          "keys": [
+            "global:0x0291"
+          ],
           "live_text": "on the camera"
         },
         {

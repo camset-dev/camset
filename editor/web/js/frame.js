@@ -945,91 +945,92 @@ function webRailIconNode(kind) {
     for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
     return n;
   };
-  const svg = s("svg", { class: "rail-svg", viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", "stroke-width": "1.55", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" });
+  const svg = s("svg", { class: "rail-svg", viewBox: "0 0 20 20", fill: "currentColor", stroke: "none", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" });
+  const cut = "var(--tile-bg, #262930)";
   if (kind === "star") {
-    svg.append(s("polygon", { points: "10,3.2 11.9,7.6 16.6,8.0 13.0,11.1 14.1,15.8 10,13.3 5.9,15.8 7.0,11.1 3.4,8.0 8.1,7.6" }));
+    svg.append(s("polygon", { points: "10.0,3.35 11.91,7.72 16.66,8.19 13.09,11.35 14.11,16.01 10.0,13.60 5.89,16.01 6.91,11.35 3.34,8.19 8.09,7.72", stroke: "currentColor", "stroke-width": "0.9" }));
   } else if (kind === "home") {
     svg.append(
-      s("polyline", { points: "3.3,9.7 10,3.8 16.7,9.7" }),
-      s("polyline", { points: "5.3,8.8 5.3,15.8 14.7,15.8 14.7,8.8" }),
-      s("polyline", { points: "8.5,15.8 8.5,12.0 11.5,12.0 11.5,15.8", "stroke-width": "1.35" }),
+      s("path", { d: "M10 3.0 L2.8 9.6 H4.8 V16.0 A0.9 0.9 0 0 0 5.7 16.9 H14.3 A0.9 0.9 0 0 0 15.2 16.0 V9.6 H17.2 Z", stroke: "currentColor", "stroke-width": "0.8" }),
+      s("rect", { x: "8.3", y: "11.8", width: "3.4", height: "5.2", rx: "0.5", fill: cut }),
     );
   } else if (kind === "camera-still") {
     svg.append(
-      s("rect", { x: "3.3", y: "6.6", width: "13.4", height: "9.0", rx: "1.7" }),
-      s("polyline", { points: "7.1,6.6 8.2,4.4 11.8,4.4 12.9,6.6" }),
-      s("circle", { cx: "10", cy: "11.2", r: "2.5" }),
+      s("path", { d: "M3.2 8.0 A1.8 1.8 0 0 1 5.0 6.2 H6.7 L7.9 4.1 H12.1 L13.3 6.2 H15.0 A1.8 1.8 0 0 1 16.8 8.0 V14.0 A1.8 1.8 0 0 1 15.0 15.8 H5.0 A1.8 1.8 0 0 1 3.2 14.0 Z" }),
+      s("circle", { cx: "10", cy: "11.0", r: "3.15", fill: cut }),
+      s("circle", { cx: "10", cy: "11.0", r: "1.55" }),
+      s("circle", { cx: "14.8", cy: "8.2", r: "0.8", fill: cut }),
     );
   } else if (kind === "camera-movie") {
     svg.append(
-      s("rect", { x: "3.2", y: "6.0", width: "9.2", height: "8.2", rx: "1.5" }),
-      s("polygon", { points: "12.4,8.6 16.8,6.4 16.8,13.8 12.4,11.6" }),
-      s("circle", { cx: "6.1", cy: "8.6", r: "1.1", fill: "currentColor", stroke: "none" }),
+      s("rect", { x: "2.9", y: "5.7", width: "9.3", height: "8.6", rx: "1.85" }),
+      s("polygon", { points: "12.4,8.6 17.1,5.9 17.1,14.1 12.4,11.4", stroke: "currentColor", "stroke-width": "0.8" }),
+      s("circle", { cx: "6.0", cy: "8.7", r: "1.4", fill: cut }),
+      s("line", { x1: "12.25", y1: "6.6", x2: "12.25", y2: "13.4", stroke: cut, "stroke-width": "0.95" }),
     );
   } else if (kind === "exposure") {
+    // Eased ~60% fill so optical weight matches curved icons beside it
     svg.append(
-      s("rect", { x: "3.7", y: "3.7", width: "12.6", height: "12.6", rx: "1.7" }),
-      s("line", { x1: "5.0", y1: "15.0", x2: "15.0", y2: "5.0", "stroke-width": "1.35" }),
-      s("line", { x1: "5.9", y1: "7.3", x2: "8.9", y2: "7.3", "stroke-width": "1.35" }),
-      s("line", { x1: "7.4", y1: "5.8", x2: "7.4", y2: "8.8", "stroke-width": "1.35" }),
-      s("line", { x1: "11.1", y1: "12.9", x2: "14.1", y2: "12.9", "stroke-width": "1.35" }),
+      s("rect", { x: "4.3", y: "4.3", width: "11.4", height: "11.4", rx: "1.8", fill: cut, stroke: "currentColor", "stroke-width": "1.35" }),
+      s("path", { d: "M4.3 15.5 L15.5 4.3 H6.1 A1.8 1.8 0 0 0 4.3 6.1 Z" }),
+      s("line", { x1: "5.9", y1: "7.6", x2: "9.2", y2: "7.6", stroke: cut, "stroke-width": "1.35" }),
+      s("line", { x1: "7.55", y1: "5.95", x2: "7.55", y2: "9.25", stroke: cut, "stroke-width": "1.35" }),
+      s("line", { x1: "10.8", y1: "12.7", x2: "14.1", y2: "12.7", stroke: "currentColor", "stroke-width": "1.35" }),
     );
   } else if (kind === "focus") {
     svg.append(
-      s("path", { d: "M3.2 7.3 V4.7 H5.8 M14.2 4.7 H16.8 V7.3 M3.2 12.7 V15.3 H5.8 M14.2 15.3 H16.8 V12.7", "stroke-width": "1.35" }),
-      s("path", { d: "M6.3 12.5 L7.95 7.5 L9.6 12.5 M6.85 10.9 H9.05 M11.0 12.5 V7.5 H13.8 M11.0 9.9 H13.2", "stroke-width": "1.35" }),
+      s("path", { d: "M3.4 7.7 V4.6 H6.5 M13.5 4.6 H16.6 V7.7 M3.4 12.3 V15.4 H6.5 M13.5 15.4 H16.6 V12.3", fill: "none", stroke: "currentColor", "stroke-width": "1.75" }),
+      s("circle", { cx: "10", cy: "10", r: "2.55" }),
     );
   } else if (kind === "playback") {
     svg.append(
-      s("rect", { x: "3.3", y: "5.2", width: "13.4", height: "9.6", rx: "1.6" }),
-      s("polygon", { points: "8.2,7.5 12.9,10 8.2,12.5", fill: "currentColor", stroke: "none" }),
+      s("polygon", { points: "7.2,5.0 15.5,10.0 7.2,15.0", stroke: "currentColor", "stroke-width": "1.4" }),
     );
   } else if (kind === "network") {
     svg.append(
-      s("circle", { cx: "10", cy: "10", r: "6.3" }),
-      s("line", { x1: "3.9", y1: "10", x2: "16.1", y2: "10", "stroke-width": "1.3" }),
-      s("ellipse", { cx: "10", cy: "10", rx: "2.8", ry: "6.2", "stroke-width": "1.3" }),
+      s("path", { d: "M3.7 8.2 A8.7 8.7 0 0 1 16.3 8.2 M6.1 10.7 A5.3 5.3 0 0 1 13.9 10.7", fill: "none", stroke: "currentColor", "stroke-width": "1.65" }),
+      s("circle", { cx: "10", cy: "14.2", r: "1.75" }),
     );
   } else if (kind === "setup") {
     svg.append(
-      s("rect", { x: "3.3", y: "7.0", width: "13.4", height: "8.5", rx: "1.5" }),
-      s("path", { d: "M7.5 7.0 V4.7 H12.5 V7.0" }),
-      s("line", { x1: "3.8", y1: "10.8", x2: "16.2", y2: "10.8", "stroke-width": "1.3" }),
-      s("rect", { x: "8.85", y: "9.65", width: "2.3", height: "2.3", rx: "0.5", fill: "currentColor", stroke: "none" }),
+      s("path", { d: "M7.5 7.1 V5.3 A1.0 1.0 0 0 1 8.5 4.3 H11.5 A1.0 1.0 0 0 1 12.5 5.3 V7.1", fill: "none", stroke: "currentColor", "stroke-width": "1.55" }),
+      s("rect", { x: "3.2", y: "6.9", width: "13.6", height: "8.9", rx: "1.75" }),
+      s("line", { x1: "3.1", y1: "10.9", x2: "16.9", y2: "10.9", stroke: cut, "stroke-width": "1.2" }),
+      s("rect", { x: "8.65", y: "9.45", width: "2.7", height: "2.9", rx: "0.55", fill: cut }),
     );
   } else if (kind === "sliders") {
     svg.append(
-      s("line", { x1: "4", y1: "6", x2: "6.2", y2: "6", "stroke-width": "1.4" }),
-      s("line", { x1: "9.6", y1: "6", x2: "16", y2: "6", "stroke-width": "1.4" }),
-      s("circle", { cx: "7.9", cy: "6", r: "1.65", "stroke-width": "1.4" }),
-      s("line", { x1: "4", y1: "10", x2: "10.7", y2: "10", "stroke-width": "1.4" }),
-      s("line", { x1: "14.1", y1: "10", x2: "16", y2: "10", "stroke-width": "1.4" }),
-      s("circle", { cx: "12.4", cy: "10", r: "1.65", "stroke-width": "1.4" }),
-      s("line", { x1: "4", y1: "14", x2: "7.6", y2: "14", "stroke-width": "1.4" }),
-      s("line", { x1: "11.0", y1: "14", x2: "16", y2: "14", "stroke-width": "1.4" }),
-      s("circle", { cx: "9.3", cy: "14", r: "1.65", "stroke-width": "1.4" }),
+      s("line", { x1: "3.6", y1: "7.0", x2: "16.4", y2: "7.0", stroke: "currentColor", "stroke-width": "1.75" }),
+      s("line", { x1: "3.6", y1: "13.0", x2: "16.4", y2: "13.0", stroke: "currentColor", "stroke-width": "1.75" }),
+      s("circle", { cx: "7.4", cy: "7.0", r: "2.75", fill: cut }),
+      s("circle", { cx: "7.4", cy: "7.0", r: "1.85" }),
+      s("circle", { cx: "12.6", cy: "13.0", r: "2.75", fill: cut }),
+      s("circle", { cx: "12.6", cy: "13.0", r: "1.85" }),
     );
   } else if (kind === "memories") {
     svg.append(
-      s("polygon", { points: "5.2,4.0 12.2,4.0 14.8,6.6 14.8,16.0 5.2,16.0" }),
-      s("line", { x1: "7.8", y1: "5.8", x2: "7.8", y2: "8.3", "stroke-width": "1.35" }),
-      s("line", { x1: "9.6", y1: "5.8", x2: "9.6", y2: "8.3", "stroke-width": "1.35" }),
-      s("line", { x1: "11.4", y1: "5.8", x2: "11.4", y2: "8.3", "stroke-width": "1.35" }),
+      s("polygon", { points: "4.9,3.6 12.0,3.6 15.1,6.7 15.1,16.3 4.9,16.3", stroke: "currentColor", "stroke-width": "0.8" }),
+      s("rect", { x: "6.8", y: "5.5", width: "1.35", height: "3.1", rx: "0.35", fill: cut }),
+      s("rect", { x: "9.1", y: "5.5", width: "1.35", height: "3.1", rx: "0.35", fill: cut }),
+      s("rect", { x: "11.4", y: "6.4", width: "1.35", height: "2.2", rx: "0.35", fill: cut }),
     );
   } else if (kind === "edits") {
     svg.append(
-      s("polygon", { points: "12.4,4.5 15.2,7.3 8.0,14.5 4.6,15.4 5.5,12.0" }),
-      s("line", { x1: "9.5", y1: "15.4", x2: "15.4", y2: "15.4", "stroke-width": "1.35" }),
+      s("polygon", { points: "12.6,3.7 16.3,7.4 8.7,15.0 5.0,11.3", stroke: "currentColor", "stroke-width": "0.7" }),
+      s("line", { x1: "11.1", y1: "5.2", x2: "14.8", y2: "8.9", stroke: cut, "stroke-width": "1.05" }),
+      s("polygon", { points: "4.5,11.9 8.1,15.5 3.7,16.3" }),
+      s("line", { x1: "10.5", y1: "16.0", x2: "16.2", y2: "16.0", stroke: "currentColor", "stroke-width": "1.45" }),
     );
   } else if (kind === "ftp") {
     svg.append(
-      s("polyline", { points: "4.3,11.8 4.3,15.4 15.7,15.4 15.7,11.8" }),
-      s("line", { x1: "10", y1: "12.8", x2: "10", y2: "4.8" }),
-      s("polyline", { points: "7.1,7.7 10,4.8 12.9,7.7" }),
+      s("rect", { x: "4.0", y: "13.9", width: "12.0", height: "2.2", rx: "1.05" }),
+      s("path", { d: "M10.0 3.8 L14.6 8.8 H11.6 V12.6 H8.4 V8.8 H5.4 Z", stroke: "currentColor", "stroke-width": "0.7" }),
     );
   } else {
-    for (const [x, y] of [[4.8, 4.8], [10.8, 4.8], [4.8, 10.8], [10.8, 10.8]]) {
-      svg.append(s("rect", { x, y, width: "4.4", height: "4.4", rx: "1", "stroke-width": "1.35" }));
+    // Tightened width (x=4.4..15.6) to balance visual weight across the rail
+    for (const [y, nx] of [[4.4, 7.3], [8.6, 11.9], [12.8, 9.2]]) {
+      svg.append(s("rect", { x: "4.4", y, width: "11.2", height: "2.85", rx: "0.85" }));
+      svg.append(s("rect", { x: nx, y, width: "1.15", height: "2.85", fill: cut }));
     }
   }
   return el("span", { class: "ricon", "data-icon": kind, "aria-hidden": "true" }, svg);

@@ -3438,6 +3438,36 @@
       "guide": "Turn On only when shooting group photos, quiet long exposures, or tripod self-portraits with an older infrared trigger. Keep it Off otherwise so stray IR emitters cannot fire the shutter unexpectedly and standby battery drain stays lower.",
       "affects": "Controls & Dials"
     },
+    "IS Valid Copy Target Image Rating 1": {
+      "help": "Configures which media assets (★) are selected when copying between cards.",
+      "guide": "Tick one-star ratings when copying only quick rough selects onto a second card for fast client handoff or backup. Leave all rating filters unchecked when cloning an entire card so unrated keepers never get skipped by mistake.",
+      "affects": "Playback"
+    },
+    "IS Valid Copy Target Image Rating 2": {
+      "help": "Configures which media assets (★★) are selected when copying between cards.",
+      "guide": "Ticking specific star tiers lets you build a quick backup or hand-off card of pre-culled keepers without duplicating rejects. Pair this with in-camera playback ratings right after a shoot to copy only approved 2-star selects to Slot 2.",
+      "affects": "Playback"
+    },
+    "IS Valid Copy Target Image Rating 3": {
+      "help": "Configures which media assets (★★★) are selected when copying between cards.",
+      "guide": "Select three-star filtering to back up or hand off your top selects immediately to a second card for an editor or client. Combine it carefully with lower-star ticks so unrated or lower-rated frames do not slip into the copy.",
+      "affects": "Playback"
+    },
+    "IS Valid Copy Target Image Rating 4": {
+      "help": "Configures which media assets (★★★★) are selected when copying between cards.",
+      "guide": "Great for sports or events where you tag four-star hero frames in camera and copy only top picks to a delivery card. Double-check the active filter before running Copy so lower-rated backups stay intact on the source card.",
+      "affects": "Playback"
+    },
+    "IS Valid Copy Target Image Rating 5": {
+      "help": "Configures which media assets (★★★★★) are selected when copying between cards.",
+      "guide": "Tick ★★★★★ by itself when making a fast card copy of only your absolute hero shots for immediate client delivery. Combining it with lower star ticks lets you stage broader edits without moving every raw burst frame.",
+      "affects": "Playback"
+    },
+    "IS Valid Copy Target Image Rating OFF": {
+      "help": "Configures which media assets (★OFF) are selected when copying between cards.",
+      "guide": "Leave ★OFF ticked only when duplicating a complete backup across cards, unrated rejects included. Untick it alongside ticked star levels to copy just your curated selects quickly before handing a lighter card to an editor.",
+      "affects": "Playback"
+    },
     "ISO": {
       "help": "Controls sensor signal amplification (sensitivity), or selects Auto ISO.",
       "guide": "Use the lowest native base ISO for maximum dynamic range and cleanest shadows. Raise ISO (or use Auto ISO) to freeze motion or hold steady shutter speeds in dim light — a sharp high-ISO photo always beats a blurry low-ISO one. Avoid extended low ISO (L50/L64) in bright scenes when you care about clipping highlights.",
@@ -7671,14 +7701,14 @@
       "guide": "Auto works nicely walking between indoors and bright sun. For critical exposure judgment across changing rooms, Manual avoids misleading brightness shifts — always verify exposure with the histogram or zebras rather than your eyes.",
       "affects": "Viewfinder only"
     },
-    "Viewfinder Brightness Setup": {
-      "help": "Chooses whether electronic viewfinder brightness adjusts automatically or uses a manual level.",
-      "guide": "Auto adapts cleanly when stepping between dim interiors and glaring noon sun without menu diving. Switch to Manual while critically judging exposure so automatic brightness shifts never fool your eye into over- or underexposing.",
-      "affects": "Viewfinder only"
-    },
     "Viewfinder Brightness Manual Value": {
       "help": "Sets the electronic viewfinder backlight level (-2 to +2) when Viewfinder Brightness is set to Manual.",
       "guide": "Start near 0 so EVF tones stay predictable and always confirm exposure with zebras or the live histogram. Lower it during night photography to preserve dark adaptation, or raise it outdoors when strong glare hits the eyecup.",
+      "affects": "Viewfinder only"
+    },
+    "Viewfinder Brightness Setup": {
+      "help": "Chooses whether electronic viewfinder brightness adjusts automatically or uses a manual level.",
+      "guide": "Auto adapts cleanly when stepping between dim interiors and glaring noon sun without menu diving. Switch to Manual while critically judging exposure so automatic brightness shifts never fool your eye into over- or underexposing.",
       "affects": "Viewfinder only"
     },
     "Viewfinder Magnifi.": {

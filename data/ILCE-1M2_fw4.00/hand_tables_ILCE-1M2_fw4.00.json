@@ -1372,6 +1372,24 @@
     "global:0x129e": {
       "group": "Edit",
       "name": "Copy: Target Img (Rating) ★OFF"
+    },
+    "global:0x048c": {
+      "name": "4ch Audio Monitoring"
+    },
+    "global:0x16bd": {
+      "name": "Playback Filter Condition: Rating ★ (copy)"
+    },
+    "global:0x16be": {
+      "name": "Playback Filter Condition: Rating ★★ (copy)"
+    },
+    "global:0x16bf": {
+      "name": "Playback Filter Condition: Rating ★★★ (copy)"
+    },
+    "global:0x16c0": {
+      "name": "Playback Filter Condition: Rating ★★★★ (copy)"
+    },
+    "global:0x16c1": {
+      "name": "Playback Filter Condition: Rating ★★★★★ (copy)"
     }
   },
   "GREY_RULES": {

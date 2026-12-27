@@ -572,7 +572,7 @@ impl App {
             });
     }
 
-    pub(super) fn draw_panel_choice_cell(
+    pub(crate) fn draw_panel_choice_cell(
         &mut self,
         ui: &mut egui::Ui,
         id_tag: (&str, usize, usize),
@@ -628,7 +628,17 @@ impl App {
         let cur = self.doc.as_ref().and_then(|d| d.value(self.target, s.slot()));
         let lock = self.locked_why(s, self.target);
         let can_edit = editable && !disabled && s.scalar && self.shape_ok(s) && lock.is_none();
-        let lock_tip = lock.as_ref().map(|(w, h)| if h.is_empty() { w.as_str() } else { h.as_str() });
+        let panel_reason = if disabled && lock.is_none() {
+            match id_tag.0 {
+                "rf_ss_min" | "rf_ss_max" => Some("Enable Shutter Speed Range first."),
+                "rf_iso" => Some("Enable ISO first."),
+                "rf_iso_min" | "rf_iso_max" => Some("Enable ISO and set Flash ISO to AUTO to edit AUTO Min/Max."),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        let lock_tip = lock.as_ref().map(|(w, h)| if h.is_empty() { w.as_str() } else { h.as_str() }).or(panel_reason);
         let edited = row.iter().any(|l| self.changed(l));
         if let (Some((lo, hi)), Some(cur_v)) = (self.edit_range_in(self.target, s), cur) {
             let step = s.step.unwrap_or(1).max(1);

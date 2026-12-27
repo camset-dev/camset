@@ -340,7 +340,11 @@ impl App {
 
     pub(super) fn items_enter_detail(&mut self, stops: &[ItemsNavStop], from_pos: usize, active_rows: &[Vec<Setting>]) {
         let cur = Self::pick_row(active_rows, self.item.as_ref(), self.item_key.as_ref());
-        let cur_visible = cur.is_some_and(|c| {
+        let cur_ext = cur.is_none()
+            && self.item_key.as_deref().is_some_and(|k| {
+                stops.iter().any(|st| matches!(st, ItemsNavStop::ExternalSetting { key, .. } if key == k))
+            });
+        let cur_visible = cur_ext || cur.is_some_and(|c| {
             stops.iter().any(|st| match st {
                 ItemsNavStop::Row { row_idx: i, .. } => *i == c,
                 ItemsNavStop::FnTile { slots } | ItemsNavStop::CrossRow { row_indices: slots } => slots.contains(&Some(c)),
@@ -559,6 +563,7 @@ impl App {
                                     for it in &fal.items {
                                         stops.push(ItemsNavStop::Row { row_idx: it.row_idx, line_idx: None });
                                     }
+                                    self.items_extra_stops(lines, &fal.extra_lines, tab, gname, &mut stops);
                                 }
                                 pos += 1;
                                 while let Some(Item::Line(next_li)) = items.get(pos) {
@@ -568,6 +573,9 @@ impl App {
                             } else if let Some((end_li, iq)) = crate::pages::image_quality::image_quality_block(lines, active_rows, def_names, rec_media_iq.clone(), *li) {
                                 stops.push(ItemsNavStop::Heading(fold_id.clone()));
                                 if !closed {
+                                    if let Some(ref rm) = iq.rec_media {
+                                        stops.push(ItemsNavStop::ExternalSetting { name: rm.name.clone(), key: rm.key.clone() });
+                                    }
                                     let all_id = egui::Id::new(("iq_show_all", tab, gname, &fold_id, self.target));
                                     let show_all = ui.ctx().data(|d| d.get_temp::<bool>(all_id)).unwrap_or(false);
                                     let (is_sort, _, vis_rows) = self.image_quality_visible_rows(&iq, active_rows, show_all);
@@ -797,6 +805,10 @@ impl App {
             stops.iter().position(|st| matches!(st, ItemsNavStop::Heading(id) if id == head))
         } else if let Some((ref nl, nd, na)) = self.item_no_record {
             stops.iter().position(|st| matches!(st, ItemsNavStop::NoRecord { label, depth, at } if label == nl && *depth == nd && *at == na))
+        } else if let Some(ext_pos) = cur.is_none().then_some(self.item_key.as_deref()).flatten().and_then(|k| {
+            stops.iter().position(|st| matches!(st, ItemsNavStop::ExternalSetting { key, .. } if key == k))
+        }) {
+            Some(ext_pos)
         } else {
             cur.and_then(|c| find_cur_stop(c, self.item_line))
         };
@@ -949,6 +961,11 @@ impl App {
                         self.select(None, self.group.clone(), Some((&active_rows[*ri][0].name, &active_rows[*ri][0].key)));
                         self.item_line = *line_idx;
                     }
+                    Some(ItemsNavStop::ExternalSetting { name, key }) => {
+                        self.item_head = None;
+                        self.item_strip = None;
+                        self.select(None, self.group.clone(), Some((name.as_str(), key.as_str())));
+                    }
                     Some(ItemsNavStop::NoRecord { label, depth, at }) => {
                         self.item_strip = None;
                         self.select(None, self.group.clone(), None);
@@ -1035,6 +1052,10 @@ impl App {
                     self.item_strip = None;
                     self.select(None, self.group.clone(), Some((&active_rows[*ri][0].name, &active_rows[*ri][0].key)));
                     self.item_line = *line_idx;
+                }
+                ItemsNavStop::ExternalSetting { name, key } => {
+                    self.item_strip = None;
+                    self.select(None, self.group.clone(), Some((name.as_str(), key.as_str())));
                 }
                 ItemsNavStop::NoRecord { label, depth, at } => {
                     self.item_strip = None;
@@ -1168,11 +1189,14 @@ impl App {
                         let cur_reg = self.doc.as_ref().and_then(|d| d.value(self.target, reg_slot));
                         let mut checked = cur_reg == Some(reg_v);
                         let reg_ok = editable && self.shape_ok(reg) && self.locked_why(reg, self.target).is_none();
+                        let reg_lock_tip = self.inline_lock_hover(reg, editable);
                         ui.horizontal(|ui| {
-                            if ui.add_enabled(reg_ok, egui::Checkbox::without_text(&mut checked))
-                                .on_hover_text("Include this setting when recalling this Custom Hold")
-                                .changed()
-                            {
+                            let mut cb = ui.add_enabled(reg_ok, egui::Checkbox::without_text(&mut checked))
+                                .on_hover_text("Include this setting when recalling this Custom Hold");
+                            if let Some(tip) = reg_lock_tip.as_deref() {
+                                cb = cb.on_disabled_hover_text(tip);
+                            }
+                            if cb.changed() {
                                 let next = if checked { reg_v } else { unreg_v };
                                 actions.push(Action::Set(self.target, reg_slot, next));
                                 *pick_item = Some((reg.name.clone(), reg.key.clone()));
@@ -1346,7 +1370,7 @@ impl App {
                 end_li
             }
             CustomBlock::FocusAreaLimit(end_li, fal) => {
-                self.menu_focus_area_limit_ui(ui, heading, &fal, ctx);
+                self.menu_focus_area_limit_ui(ui, heading, &fal, lines, ctx);
                 end_li
             }
             CustomBlock::Keys(end_li, panel) => {
@@ -1429,37 +1453,42 @@ impl App {
             return;
         }
         let MenuPanelCtx { tab, gname, active_rows, current, moved: _, pick_item, .. } = &mut *ctx;
+        let (tab, gname) = (*tab, *gname);
         let current = *current;
         let pick_item: &mut Option<(String, String)> = pick_item;
         let fold_id = menu_rows::fold_id(path, at);
         let indent = ROW_INDENT * (depth + 1) as f32;
         let primary = &active_rows[primary_idx][0];
         let selected = current == Some(primary_idx);
+        let pfz_sel_id = egui::Id::new(("pfz_slot_focus", tab, gname, &fold_id, self.target));
+        let active_slot = ui.ctx().data(|d| d.get_temp::<usize>(pfz_sel_id)).unwrap_or(0);
         egui::Frame::new()
             .outer_margin(egui::Margin { left: indent.round().clamp(0.0, 127.0) as i8, right: 0, top: 0, bottom: 0 })
             .show(ui, |ui| {
-                ui.label(RichText::new("Lens focus/zoom presets stored on the camera body (read-only in settings files; click a slot to inspect serial & notes).").small().color(tone::weak(ui.visuals())));
+                ui.label(RichText::new("Lens focus/zoom presets stored on the camera body (read-only in settings files; click a slot to inspect details).").small().color(tone::weak(ui.visuals())));
                 ui.add_space(4.0);
                 egui::Grid::new(("menu_pfz_grid", tab, gname, &fold_id, self.target))
-                    .num_columns(5)
+                    .num_columns(6)
                     .striped(true)
                     .spacing([12.0, 4.0])
                     .show(ui, |ui| {
-                        for h in ["Slot", "Status", "Lens", "Focal length", "Focus / Zoom"] {
+                        for h in ["Slot", "Status", "Lens", "Serial", "Focal length", "Focus / Zoom"] {
                             ui.label(RichText::new(h).strong());
                         }
                         ui.end_row();
                         for sl in &slots {
-                            let r = ui.selectable_label(selected && sl.slot == 0, format!("Preset {}", sl.slot + 1));
+                            let r = ui.selectable_label(selected && sl.slot == active_slot, format!("Preset {}", sl.slot + 1));
                             if r.clicked() {
+                                ui.ctx().data_mut(|d| d.insert_temp(pfz_sel_id, sl.slot));
                                 *pick_item = Some((primary.name.clone(), primary.key.clone()));
                                 self.focus = Focus::Items;
                             }
                             if r.hovered() {
-                                r.on_hover_text("Click to open full Preset Focus/Zoom details including lens serial number.");
+                                r.on_hover_text("Click to open full Preset Focus/Zoom details.");
                             }
                             ui.label(if sl.registered { RichText::new(&sl.status).strong() } else { RichText::new(&sl.status).color(tone::weak(ui.visuals())) });
                             ui.label(&sl.lens);
+                            ui.label(&sl.serial);
                             ui.label(&sl.focal_length);
                             let fz = match (sl.focus_pos.as_str(), sl.zoom_pos.as_str()) {
                                 ("—", "—") => "—".to_string(),
@@ -1480,6 +1509,7 @@ impl App {
         ui: &mut egui::Ui,
         heading: HeadingSpec<'_>,
         fal: &FocusAreaLimitBlock,
+        lines: &[Line],
         ctx: &mut MenuPanelCtx<'_>,
     ) {
         let HeadingSpec { depth, path, at, .. } = heading;
@@ -1492,8 +1522,7 @@ impl App {
         if !self.menu_collapsible_heading_with_summary_ui(ui, heading, Some((&summary, false)), ctx) {
             return;
         }
-        let MenuPanelCtx { tab, gname, active_rows, current, moved, editable, foreign, actions, pick_item, .. } = ctx;
-        let (current, moved, editable, foreign) = (*current, *moved, *editable, *foreign);
+        let (current, moved, editable, foreign) = (ctx.current, ctx.moved, ctx.editable, ctx.foreign);
         let fold_id = menu_rows::fold_id(path, at);
         let indent = ROW_INDENT * (depth + 1) as f32;
         let std_items: Vec<&FocusAreaLimitItem> = fal.items.iter().filter(|i| !i.is_tracking).collect();
@@ -1504,58 +1533,85 @@ impl App {
         egui::Frame::new()
             .outer_margin(egui::Margin { left: indent.round().clamp(0.0, 127.0) as i8, right: 0, top: 0, bottom: 0 })
             .show(ui, |ui| {
-                egui::Grid::new(("menu_fal_grid", tab, gname, &fold_id, self.target))
-                    .num_columns(if has_tracking { 2 } else { 1 })
-                    .striped(true)
-                    .spacing([24.0, 4.0])
-                    .show(ui, |ui| {
-                        ui.label(RichText::new("Standard AF Areas").strong());
-                        if has_tracking {
-                            ui.label(RichText::new("Tracking AF Areas").strong());
-                        }
-                        ui.end_row();
-                        let mut draw_item = |app: &mut Self, ui: &mut egui::Ui, item: Option<&&FocusAreaLimitItem>, pick_item: &mut Option<(String, String)>| {
-                            let Some(it) = item else {
-                                ui.label("");
-                                return;
-                            };
-                            let row = &active_rows[it.row_idx];
-                            let s = &row[0];
-                            let cur = app.doc.as_ref().and_then(|d| d.value(app.target, s.slot()));
-                            let mut checked = cur == Some(it.allow_val);
-                            let can_edit = editable && app.shape_ok(s) && app.locked_why(s, app.target).is_none();
-                            let edited = row.iter().any(|l| app.changed(l));
-                            let selected = current == Some(it.row_idx);
-                            ui.horizontal(|ui| {
-                                if ui.add_enabled(can_edit, egui::Checkbox::without_text(&mut checked)).changed() {
-                                    actions.push(Action::Set(app.target, s.slot(), if checked { it.allow_val } else { it.block_val }));
-                                    *pick_item = Some((s.name.clone(), s.key.clone()));
-                                }
-                                let lbl = if edited { format!("{EDIT_MARK} {}", it.label) } else { it.label.clone() };
-                                let mut rt = RichText::new(lbl);
-                                if edited {
-                                    rt = rt.color(tone::edit(&v)).strong();
-                                } else if (!checked || foreign) && !selected {
-                                    rt = rt.weak();
-                                }
-                                let r = ui.selectable_label(selected, rt).on_hover_text(&s.name);
-                                if r.clicked() {
-                                    *pick_item = Some((s.name.clone(), s.key.clone()));
-                                    app.focus = Focus::Items;
-                                }
-                                if selected && moved {
-                                    r.scroll_to_me(None);
-                                }
-                            });
-                        };
-                        for ri in 0..nrows {
-                            draw_item(self, ui, std_items.get(ri), pick_item);
+                {
+                    let MenuPanelCtx { tab, gname, active_rows, actions, pick_item, .. } = &mut *ctx;
+                    let (tab, gname) = (*tab, *gname);
+                    egui::Grid::new(("menu_fal_grid", tab, gname, &fold_id, self.target))
+                        .num_columns(if has_tracking { 2 } else { 1 })
+                        .striped(true)
+                        .spacing([24.0, 4.0])
+                        .show(ui, |ui| {
+                            ui.label(RichText::new("Standard AF Areas").strong());
                             if has_tracking {
-                                draw_item(self, ui, trk_items.get(ri), pick_item);
+                                ui.label(RichText::new("Tracking AF Areas").strong());
                             }
                             ui.end_row();
+                            let mut draw_item = |app: &mut Self, ui: &mut egui::Ui, item: Option<&&FocusAreaLimitItem>, pick_item: &mut Option<(String, String)>| {
+                                let Some(it) = item else {
+                                    ui.label("");
+                                    return;
+                                };
+                                let row = &active_rows[it.row_idx];
+                                let s = &row[0];
+                                let cur = app.doc.as_ref().and_then(|d| d.value(app.target, s.slot()));
+                                let mut checked = cur == Some(it.allow_val);
+                                let can_edit = editable && app.shape_ok(s) && app.locked_why(s, app.target).is_none();
+                                let lock_tip = app.inline_lock_hover(s, editable);
+                                let edited = row.iter().any(|l| app.changed(l));
+                                let selected = current == Some(it.row_idx);
+                                ui.horizontal(|ui| {
+                                    let mut cb = ui.add_enabled(can_edit, egui::Checkbox::without_text(&mut checked));
+                                    if let Some(tip) = lock_tip.as_deref() {
+                                        cb = cb.on_disabled_hover_text(tip);
+                                    }
+                                    if cb.changed() {
+                                        actions.push(Action::Set(app.target, s.slot(), if checked { it.allow_val } else { it.block_val }));
+                                        *pick_item = Some((s.name.clone(), s.key.clone()));
+                                    }
+                                    let lbl = if edited { format!("{EDIT_MARK} {}", it.label) } else { it.label.clone() };
+                                    let mut rt = RichText::new(lbl);
+                                    if edited {
+                                        rt = rt.color(tone::edit(&v)).strong();
+                                    } else if (!checked || foreign) && !selected {
+                                        rt = rt.weak();
+                                    }
+                                    let r = ui.selectable_label(selected, rt).on_hover_text(&s.name);
+                                    if r.clicked() {
+                                        *pick_item = Some((s.name.clone(), s.key.clone()));
+                                        app.focus = Focus::Items;
+                                    }
+                                    if selected && moved {
+                                        r.scroll_to_me(None);
+                                    }
+                                });
+                            };
+                            for ri in 0..nrows {
+                                draw_item(self, ui, std_items.get(ri), pick_item);
+                                if has_tracking {
+                                    draw_item(self, ui, trk_items.get(ri), pick_item);
+                                }
+                                ui.end_row();
+                            }
+                        });
+                }
+                for &li in &fal.extra_lines {
+                    if let Line::Row { index, .. } = lines[li] {
+                        let (s_expert, s_name, s_key) = {
+                            let s = &ctx.active_rows[index][0];
+                            (App::expert_only(s), s.name.clone(), s.key.clone())
+                        };
+                        if s_expert && !self.expert_hidden_settings() {
+                            continue;
                         }
-                    });
+                        ui.horizontal(|ui| {
+                            if ui.selectable_label(current == Some(index), &s_name).clicked() {
+                                *ctx.pick_item = Some((s_name.clone(), s_key.clone()));
+                                self.focus = Focus::Items;
+                            }
+                            self.draw_panel_choice_cell(ui, ("fal_ext", index, 0), index, foreign, ctx);
+                        });
+                    }
+                }
             });
         ui.add_space(4.0);
     }

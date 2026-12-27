@@ -1669,10 +1669,12 @@ impl App {
             return Self::live_text(tile).into();
         }
         resolved.iter().map(|(s, _)| {
-            let sec = if s.in_sets { target } else { 0 };
+            if !kept_in(s, target) {
+                return "—".into();
+            }
             match s.text {
-                Some(_) => doc.edited.sections.get(sec).and_then(|sc| sc.get(s.id)).and_then(|r| r.text()).unwrap_or_default(),
-                None => Self::describe(s, doc.value(sec, s.slot())),
+                Some(_) => doc.edited.sections.get(target).and_then(|sc| sc.get(s.id)).and_then(|r| r.text()).unwrap_or_default(),
+                None => Self::describe(s, doc.value(target, s.slot())),
             }
         }).collect::<Vec<_>>().join(" · ")
     }

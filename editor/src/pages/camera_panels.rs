@@ -271,6 +271,7 @@ impl App {
                         let edited = active_rows[ri].iter().any(|l| self.changed(l));
                         let sel = current == Some(ri);
                         let can = editable && !foreign && cur.is_some() && self.shape_ok(s) && self.locked_why(s, self.target).is_none();
+                        let lock_tip = self.inline_lock_hover(s, editable && !foreign);
                         let range = if can { self.edit_range(s) } else { None };
 
                         egui::Frame::new()
@@ -360,7 +361,10 @@ impl App {
                                         } else {
                                             format!("{:02}", val)
                                         };
-                                        ui.label(RichText::new(disp).monospace().strong().color(tone::weak(&v)));
+                                        let r = ui.label(RichText::new(disp).monospace().strong().color(tone::weak(&v)));
+                                        if let Some(tip) = lock_tip.as_deref() {
+                                            r.on_hover_text(tip);
+                                        }
                                     }
                                 });
                             });
@@ -586,6 +590,7 @@ impl App {
                             let grey = self.grey(s, self.target, menu_shown_now.as_deref());
                             let row_dim = foreign || grey.dim;
                             let can_edit = editable && !foreign && self.shape_ok(s) && self.locked_why(s, self.target).is_none();
+                            let lock_tip = self.inline_lock_hover(s, editable && !foreign);
 
                             let base_lbl = if edited { format!("{EDIT_MARK} {short}") } else { short.to_string() };
                             let mut rt = RichText::new(base_lbl).small();
@@ -623,11 +628,19 @@ impl App {
                                                     let max_m = if hi > 60 { hi / 60 } else { 0 };
                                                     let mut secs = if max_m > 0 { cur_val % 60 } else { cur_val };
                                                     if max_m > 0 {
-                                                        ui.add(egui::DragValue::new(&mut mins).range(0..=max_m).speed(0.2).suffix(" m"));
+                                                        let mut dm = ui.add(egui::DragValue::new(&mut mins).range(0..=max_m).speed(0.2).suffix(" m"));
+                                                        if let Some(tip) = lock_tip.as_deref() {
+                                                            dm = dm.on_disabled_hover_text(tip);
+                                                        }
+                                                        let _ = dm;
                                                         ui.label(RichText::new(":").monospace().weak());
                                                     }
                                                     let sec_max = if max_m == 0 { hi } else { 59 };
-                                                    ui.add(egui::DragValue::new(&mut secs).range(0..=sec_max).speed(0.25).suffix(" s"));
+                                                    let mut ds = ui.add(egui::DragValue::new(&mut secs).range(0..=sec_max).speed(0.25).suffix(" s"));
+                                                    if let Some(tip) = lock_tip.as_deref() {
+                                                        ds = ds.on_disabled_hover_text(tip);
+                                                    }
+                                                    let _ = ds;
                                                     let next_raw = if max_m > 0 {
                                                         mins.saturating_mul(60).saturating_add(secs)
                                                     } else {
@@ -657,7 +670,11 @@ impl App {
                                                 let mut v_edit = cur_val;
                                                 ui.horizontal(|ui| {
                                                     ui.spacing_mut().item_spacing.x = 4.0;
-                                                    ui.add(egui::DragValue::new(&mut v_edit).range(lo..=hi).speed(0.5));
+                                                    let mut ds = ui.add(egui::DragValue::new(&mut v_edit).range(lo..=hi).speed(0.5));
+                                                    if let Some(tip) = lock_tip.as_deref() {
+                                                        ds = ds.on_disabled_hover_text(tip);
+                                                    }
+                                                    let _ = ds;
                                                     ui.label(RichText::new("shots").small().color(tone::weak(&v)));
                                                 });
                                                 let next_v = snap_to_step(v_edit, lo, hi, s.step.unwrap_or(1));
@@ -889,7 +906,7 @@ impl App {
                                         *ctx.pick_item = Some((min_s.name.clone(), min_s.key.clone()));
                                         self.focus = Focus::Items;
                                     }
-                                    self.draw_panel_choice_cell_styled(ui, ("rf_ss_min", min_ri, 0), min_ri, foreign, foreign || ss_off, ctx);
+                                    self.draw_panel_choice_cell_styled(ui, ("rf_ss_min", min_ri, 0), min_ri, foreign || ss_off, foreign || ss_off, ctx);
                                 }
                                 if let Some(max_ri) = block.ss_max {
                                     let max_s = &active_rows[max_ri][0];
@@ -900,7 +917,7 @@ impl App {
                                         *ctx.pick_item = Some((max_s.name.clone(), max_s.key.clone()));
                                         self.focus = Focus::Items;
                                     }
-                                    self.draw_panel_choice_cell_styled(ui, ("rf_ss_max", max_ri, 1), max_ri, foreign, foreign || ss_off, ctx);
+                                    self.draw_panel_choice_cell_styled(ui, ("rf_ss_max", max_ri, 1), max_ri, foreign || ss_off, foreign || ss_off, ctx);
                                 }
                             });
                         }
@@ -925,7 +942,7 @@ impl App {
                                         *ctx.pick_item = Some((fs.name.clone(), fs.key.clone()));
                                         self.focus = Focus::Items;
                                     }
-                                    self.draw_panel_choice_cell_styled(ui, ("rf_iso", f_ri, 0), f_ri, foreign, foreign || iso_off, ctx);
+                                    self.draw_panel_choice_cell_styled(ui, ("rf_iso", f_ri, 0), f_ri, foreign || iso_off, foreign || iso_off, ctx);
                                 }
                                 if let Some(min_ri) = block.iso_min {
                                     let min_s = &active_rows[min_ri][0];
@@ -936,7 +953,7 @@ impl App {
                                         *ctx.pick_item = Some((min_s.name.clone(), min_s.key.clone()));
                                         self.focus = Focus::Items;
                                     }
-                                    self.draw_panel_choice_cell_styled(ui, ("rf_iso_min", min_ri, 1), min_ri, foreign || !iso_is_auto, foreign || iso_off || !iso_is_auto, ctx);
+                                    self.draw_panel_choice_cell_styled(ui, ("rf_iso_min", min_ri, 1), min_ri, foreign || iso_off || !iso_is_auto, foreign || iso_off || !iso_is_auto, ctx);
                                 }
                                 if let Some(max_ri) = block.iso_max {
                                     let max_s = &active_rows[max_ri][0];
@@ -947,7 +964,7 @@ impl App {
                                         *ctx.pick_item = Some((max_s.name.clone(), max_s.key.clone()));
                                         self.focus = Focus::Items;
                                     }
-                                    self.draw_panel_choice_cell_styled(ui, ("rf_iso_max", max_ri, 2), max_ri, foreign || !iso_is_auto, foreign || iso_off || !iso_is_auto, ctx);
+                                    self.draw_panel_choice_cell_styled(ui, ("rf_iso_max", max_ri, 2), max_ri, foreign || iso_off || !iso_is_auto, foreign || iso_off || !iso_is_auto, ctx);
                                 }
                             });
                         }
@@ -1007,6 +1024,7 @@ impl App {
         let edited = active_rows[ri].iter().any(|l| self.changed(l));
         let sel = current == Some(ri);
         let can = editable && !foreign && self.shape_ok(s) && self.locked_why(s, self.target).is_none();
+        let lock_tip = self.inline_lock_hover(s, editable && !foreign);
         if let Some((on_v, off_v)) = toggle_on_off_pair(s) {
             let mut chk = cur == Some(on_v);
             let lbl = if edited { format!("{EDIT_MARK} {title}") } else { title.to_string() };
@@ -1014,7 +1032,10 @@ impl App {
             if edited {
                 rt = rt.color(tone::edit(&v));
             }
-            let resp = ui.add_enabled(can, egui::Checkbox::new(&mut chk, rt)).on_hover_text(&s.name);
+            let mut resp = ui.add_enabled(can, egui::Checkbox::new(&mut chk, rt)).on_hover_text(&s.name);
+            if let Some(tip) = lock_tip.as_deref() {
+                resp = resp.on_disabled_hover_text(tip);
+            }
             if resp.changed() {
                 actions.push(Action::Set(self.target, s.slot(), if chk { on_v } else { off_v }));
                 *pick_item = Some((s.name.clone(), s.key.clone()));

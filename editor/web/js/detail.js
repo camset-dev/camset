@@ -591,6 +591,46 @@ function makeAfFrameCanvas(r) {
     canvas);
 }
 
+/** Shared multi-item controls for `r.kind === "slots"` rows (used by both `drawRow` and 4-pane `drawDetailPane`). */
+function makeSlotControls(r, set) {
+  const nodes = [];
+  const slots = r.slots || [];
+  const showAll = xp.slotsAll.has(r.key);
+  const visSlots = slots.length > 12 && !showAll ? slots.slice(0, 12) : slots;
+  const grid = el("div", { class: "slot-list" });
+  for (const sl of visSlots) {
+    grid.append(el("span", { class: sl.changed ? "edit strong" : "weak" }, sl.label));
+    if (Array.isArray(r.options) && r.options.length >= 2) {
+      const sel = el("select", { disabled: !r.editable, "aria-label": `${r.name} ${sl.label}`, onchange: () => set({ index: sl.index, value: Number(sel.value) }) },
+        ...optionList(r, r.options));
+      sel.value = String(sl.value);
+      grid.append(el("span", { class: "combo" + (r.editable ? "" : " off") }, sel));
+    } else if (typeof r.lo === "number" && typeof r.hi === "number") {
+      const num = numberInput({ ...r, value: sl.value }, `${r.name} ${sl.label}`, (v) => set({ index: sl.index, value: v }));
+      grid.append(el("div", { class: "drag" }, num));
+    } else {
+      grid.append(el("span", { class: "shown" }, sl.value_label || "—"));
+    }
+    grid.append(sl.changed && r.editable && sl.original !== null && sl.original !== undefined
+      ? el("span", { class: "small" },
+          el("span", { class: "weak" }, `was ${sl.original_label} `),
+          el("button", { class: "small", type: "button", title: `Revert ${sl.label} to ${sl.original_label}`, onclick: () => set({ index: sl.index, value: sl.original }) }, "↺"))
+      : el("span", {}));
+  }
+  nodes.push(grid);
+  if (slots.length > 12) {
+    nodes.push(el("div", {}, el("button", {
+      class: "small",
+      type: "button",
+      onclick: () => {
+        if (xp.slotsAll.has(r.key)) xp.slotsAll.delete(r.key); else xp.slotsAll.add(r.key);
+        redraw();
+      },
+    }, showAll ? "Show first 12 slots" : `Show all ${slots.length} slots`)));
+  }
+  return nodes;
+}
+
 /** One setting: its name (the record id beside it when Settings asks; a click unfolds the window's detail panel), its
  *  control, what it was, the proof line, the raw value, its notes, and why it is greyed out on the camera. */
 function drawRow(r) {
@@ -616,40 +656,7 @@ function drawRow(r) {
     }
   } else if (r.kind === "slots") {
     ctl.append(el("span", { class: "shown" }, r.label || `${(r.slots || []).length} slots`));
-    const slots = r.slots || [];
-    const showAll = xp.slotsAll.has(r.key);
-    const visSlots = slots.length > 12 && !showAll ? slots.slice(0, 12) : slots;
-    const grid = el("div", { class: "slot-list" });
-    for (const sl of visSlots) {
-      grid.append(el("span", { class: sl.changed ? "edit strong" : "weak" }, sl.label));
-      if (Array.isArray(r.options) && r.options.length >= 2) {
-        const sel = el("select", { disabled: !r.editable, "aria-label": `${r.name} ${sl.label}`, onchange: () => set({ index: sl.index, value: Number(sel.value) }) },
-          ...optionList(r, r.options));
-        sel.value = String(sl.value);
-        grid.append(el("span", { class: "combo" + (r.editable ? "" : " off") }, sel));
-      } else if (typeof r.lo === "number" && typeof r.hi === "number") {
-        const num = numberInput({ ...r, value: sl.value }, `${r.name} ${sl.label}`, (v) => set({ index: sl.index, value: v }));
-        grid.append(el("div", { class: "drag" }, num));
-      } else {
-        grid.append(el("span", { class: "shown" }, sl.value_label || "—"));
-      }
-      grid.append(sl.changed && r.editable && sl.original !== null && sl.original !== undefined
-        ? el("span", { class: "small" },
-            el("span", { class: "weak" }, `was ${sl.original_label} `),
-            el("button", { class: "small", type: "button", title: `Revert ${sl.label} to ${sl.original_label}`, onclick: () => set({ index: sl.index, value: sl.original }) }, "↺"))
-        : el("span", {}));
-    }
-    slotNodes.push(grid);
-    if (slots.length > 12) {
-      slotNodes.push(el("div", {}, el("button", {
-        class: "small",
-        type: "button",
-        onclick: () => {
-          if (xp.slotsAll.has(r.key)) xp.slotsAll.delete(r.key); else xp.slotsAll.add(r.key);
-          redraw();
-        },
-      }, showAll ? "Show first 12 slots" : `Show all ${slots.length} slots`)));
-    }
+    slotNodes.push(...makeSlotControls(r, set));
   } else if (r.kind === "range") {
     const setVal = (v) => set({ value: v });
     const input = numberInput(r, r.name, setVal);
@@ -975,7 +982,7 @@ function pageLinks(r) {
       loadedKey = key;
       paramsBox.replaceChildren(
         ...groupRows({ name: j.group || group, rows: j.rows, layout: j.layout }, `inline:${tab}:${group}:${opt}`),
-        ...(j.pp_actions ? [renderPpActionsBar(j.pp_actions, () => { xp.inlineCache.clear(); loadOpt(opt, true); })] : []),
+        ...(j.pp_actions ? [renderPpActionsBar(j.pp_actions, () => { xp.inlineCache.clear(); loadInline(opt, true); })] : []),
       );
       foldRows(paramsBox);
     };
@@ -1739,6 +1746,11 @@ function drawDetailPane(r) {
     kids.push(el("div", { class: "d-sec" },
       el("div", { class: "d-sec-head" }, el("span", {}, "Text value")),
       el("div", { class: "textset" }, input, el("button", { class: "small", type: "button", disabled: !r.editable, onclick: apply }, "Apply"))));
+  } else if (r.kind === "slots") {
+    const slots = r.slots || [];
+    kids.push(el("div", { class: "d-sec" },
+      el("div", { class: "d-sec-head" }, el("span", {}, `Items (${slots.length})`)),
+      ...makeSlotControls(r, set)));
   }
 
   // Drill-in action button (e.g. Picture Profile / Creative Look parameter page)

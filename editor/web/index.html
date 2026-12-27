@@ -345,28 +345,34 @@ select option { background: var(--panel); color: var(--text); }
   #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .menu-head { justify-content: center; margin-bottom: 4px; }
   #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi { justify-content: center; gap: 0; margin: 3px 0; position: relative; }
   #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button {
-    width: 42px; height: 34px; min-width: 42px; min-height: 34px; padding: 0; border-radius: 4px; justify-content: center; align-items: center;
-    background: color-mix(in srgb, var(--tile-c, #626c7c) var(--if-light, 16%) var(--if-dark, 27%), var(--card));
-    color: var(--if-light, color-mix(in srgb, var(--tile-ac, #626c7c) 45%, var(--strong))) var(--if-dark, #e8ecf2);
-    border: 1px solid color-mix(in srgb, var(--tile-c, #626c7c) var(--if-light, 30%) var(--if-dark, 38%), var(--panel));
+    width: 28px; height: 28px; min-width: 28px; min-height: 28px; padding: 0; border-radius: 4px; justify-content: center; align-items: center;
+    background: var(--tile-bg);
+    color: var(--tile-fg);
+    border: 1px solid transparent;
   }
   #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--tile-c, #626c7c) var(--if-light, 26%) var(--if-dark, 42%), var(--card));
-    color: var(--if-light, var(--strong)) var(--if-dark, #ffffff);
-    border-color: color-mix(in srgb, var(--tile-c, #626c7c) 58%, var(--panel));
+    --tile-bg: var(--tile-hov-bg);
+    --tile-fg: var(--tile-hov-fg);
+    background: var(--tile-bg);
+    color: var(--tile-fg);
+    border-color: transparent;
     border-radius: 4px;
   }
   #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button.on,
   #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side:not(.pane-focused) .mi button.on,
   #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button.on:hover:not(:disabled),
   #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side:not(.pane-focused) .mi button.on:hover:not(:disabled) {
-    background: var(--tile-ac, var(--sel-bg)); color: #ffffff; border-color: rgba(255, 255, 255, 0.36);
+    --tile-bg: var(--sony-act-bg, var(--tile-ac, var(--sel-bg)));
+    --tile-fg: var(--sony-act-fg, #ffffff);
+    background: var(--tile-bg);
+    color: var(--tile-fg);
+    border-color: var(--sony-act-bd, rgba(255, 255, 255, 0.32));
   }
   #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button .ricon {
-    display: inline-flex; width: 18px; height: 18px; background: transparent; border: 0; color: inherit;
+    display: inline-flex; width: 28px; height: 28px; background: transparent; border: 0; color: inherit;
   }
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button .ricon svg.rail-svg { width: 18px; height: 18px; }
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi.has-edit::after { content: ""; position: absolute; right: 3px; top: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--edit); box-shadow: 0 0 0 1.5px var(--panel); pointer-events: none; }
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button .ricon svg.rail-svg { width: 28px; height: 28px; }
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi.has-edit::after { content: ""; position: absolute; right: 5px; top: 0px; width: 6px; height: 6px; border-radius: 50%; background: var(--edit); box-shadow: 0 0 0 1.5px var(--panel); pointer-events: none; }
   /* Compact Groups inner presentation (42px tab-tinted numbered badge rail) */
   #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups-split { display: none; }
   #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups { padding: 8px 3px; overflow-x: hidden; }
@@ -419,16 +425,69 @@ select option { background: var(--panel); color: var(--text); }
 .mi { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
 .mi .mark { display: none; }
 .mi button { white-space: pre-wrap; gap: 7px; }
+/* Sony Soft · Set B exact 8-bit HDMI active/inactive palette per tab icon (falls back to --tile-c for custom tabs) */
+.mi button {
+  --sony-act-bg: var(--tile-ac, #555c68); --sony-act-fg: #ffffff; --sony-act-bd: rgba(255, 255, 255, 0.32);
+  --sony-dbg: color-mix(in srgb, var(--tile-c, #626c7c) 22%, #25282e); --sony-dfg: #a8b0bc;
+  --sony-dhov: color-mix(in srgb, var(--tile-c, #626c7c) 36%, #25282e); --sony-dhfg: #e8ecf2;
+  --sony-lbg: color-mix(in srgb, var(--tile-c, #626c7c) 14%, #ffffff); --sony-lfg: #474d59;
+  --sony-lhov: color-mix(in srgb, var(--tile-c, #626c7c) 24%, #ffffff);
+  --tile-bg: var(--if-light, var(--sony-lbg)) var(--if-dark, var(--sony-dbg));
+  --tile-fg: var(--if-light, var(--sony-lfg)) var(--if-dark, var(--sony-dfg));
+  --tile-hov-bg: var(--if-light, var(--sony-lhov)) var(--if-dark, var(--sony-dhov));
+  --tile-hov-fg: var(--if-light, var(--sony-lfg)) var(--if-dark, var(--sony-dhfg));
+}
+.mi button[data-icon="home"] {
+  --sony-act-bg: #f0eeef; --sony-act-fg: #000000; --sony-act-bd: var(--if-light, rgba(15, 23, 42, 0.25)) var(--if-dark, rgba(255, 255, 255, 0.32));
+  --sony-dbg: #535353; --sony-dfg: #000000; --sony-dhov: #666666; --sony-dhfg: #000000;
+  --sony-lbg: #d4d6da; --sony-lfg: #111317; --sony-lhov: #c5c8ce;
+}
+.mi button[data-icon="star"] {
+  --sony-act-bg: #757575; --sony-dbg: #232323; --sony-dfg: #9a9a9a; --sony-dhov: #363636;
+  --sony-lbg: #e4e4e6; --sony-lfg: #4a4a4e; --sony-lhov: #d6d6da;
+}
+.mi button[data-icon="camera-still"], .mi button[data-icon="camera-movie"] {
+  --sony-act-bg: #ca0c35; --sony-dbg: #440b12; --sony-dfg: #c4adb2; --sony-dhov: #63111c; --sony-dhfg: #f5e6e9;
+  --sony-lbg: #f8dce2; --sony-lfg: #9e0929; --sony-lhov: #f2c6d0;
+}
+.mi button[data-icon="exposure"] {
+  --sony-act-bg: #d12c97; --sony-dbg: #440835; --sony-dfg: #c4acbf; --sony-dhov: #64104e; --sony-dhfg: #f5e6f1;
+  --sony-lbg: #f8ddef; --sony-lfg: #a31e74; --sony-lhov: #f0c4e2;
+}
+.mi button[data-icon="focus"] {
+  --sony-act-bg: #901bd8; --sony-dbg: #350948; --sony-dfg: #bdaed0; --sony-dhov: #4f106a; --sony-dhfg: #efe8f6;
+  --sony-lbg: #eedcfb; --sony-lfg: #7014aa; --sony-lhov: #e2c3f7;
+}
+.mi button[data-icon="playback"] {
+  --sony-act-bg: #0871ea; --sony-dbg: #022548; --sony-dfg: #a2b9cc; --sony-dhov: #063b6e; --sony-dhfg: #e6f0f8;
+  --sony-lbg: #dbeafe; --sony-lfg: #0656b5; --sony-lhov: #c3dcfb;
+}
+.mi button[data-icon="network"] {
+  --sony-act-bg: #1aa837; --sony-dbg: #143d12; --sony-dfg: #a2c1a6; --sony-dhov: #1f591c; --sony-dhfg: #e6f5e8;
+  --sony-lbg: #dcfce7; --sony-lfg: #127d28; --sony-lhov: #c2f4d3;
+}
+.mi button[data-icon="setup"] {
+  --sony-act-bg: #947a02; --sony-dbg: #352400; --sony-dfg: #bfb196; --sony-dhov: #523804; --sony-dhfg: #f5eee0;
+  --sony-lbg: #fef3c7; --sony-lfg: #786202; --sony-lhov: #fae6a0;
+}
 .mi button .ricon {
-  display: inline-flex; align-items: center; justify-content: center; width: 25px; height: 21px; border-radius: 3.5px; flex: none; pointer-events: none;
-  background: color-mix(in srgb, var(--tile-c, #626c7c) var(--if-light, 16%) var(--if-dark, 27%), var(--card));
-  color: var(--if-light, color-mix(in srgb, var(--tile-ac, #626c7c) 45%, var(--strong))) var(--if-dark, #e8ecf2);
-  border: 1px solid color-mix(in srgb, var(--tile-c, #626c7c) var(--if-light, 30%) var(--if-dark, 38%), var(--panel));
+  display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 4px; flex: none; pointer-events: none;
+  background: var(--tile-bg);
+  color: var(--tile-fg);
+  border: 1px solid transparent;
+}
+.mi button:hover:not(:disabled) .ricon {
+  --tile-bg: var(--tile-hov-bg);
+  --tile-fg: var(--tile-hov-fg);
 }
 .mi button.on .ricon {
-  background: var(--tile-ac, var(--sel-bg)); color: #ffffff; border-color: rgba(255, 255, 255, 0.42);
+  --tile-bg: var(--sony-act-bg, var(--tile-ac, var(--sel-bg)));
+  --tile-fg: var(--sony-act-fg, #ffffff);
+  background: var(--tile-bg);
+  color: var(--tile-fg);
+  border-color: var(--sony-act-bd, rgba(255, 255, 255, 0.36));
 }
-.mi button .ricon svg.rail-svg { width: 15px; height: 15px; display: block; overflow: visible; }
+.mi button .ricon svg.rail-svg { width: 28px; height: 28px; display: block; overflow: visible; }
 .mi button .badge { margin-left: 6px; }
 .head-tab-crumb { display: none; align-items: center; gap: 6px; font-size: 1.357rem; }
 .head-tab-crumb .crumb-tab-btn { background: transparent; border: 0; padding: 0 2px; min-height: 0; font: inherit; cursor: pointer; }

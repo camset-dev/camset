@@ -92,16 +92,65 @@ button:active:not(:disabled), .button:active:not(:disabled):not([aria-disabled="
 #menu .mnote { color: var(--muted); font-size: .85rem; margin: -4px 4px 8px; }
 .bar { display: none; }
 #menu .sel, .tabstrip .sel { font-size: 1rem; padding: 4px 6px; align-items: center; gap: 8px; }
+/* Sony Soft · Set B exact 8-bit HDMI active/inactive palette per tab icon (falls back to --tile-c for custom tabs) */
+#menu .sel, .tabstrip .sel {
+  --sony-act-bg: var(--tile-ac, #555c68); --sony-act-fg: #ffffff; --sony-act-bd: rgba(255, 255, 255, 0.32);
+  --sony-dbg: color-mix(in srgb, var(--tile-c, #626c7c) 22%, #25282e); --sony-dfg: #a8b0bc;
+  --sony-dhov: color-mix(in srgb, var(--tile-c, #626c7c) 36%, #25282e); --sony-dhfg: #e8ecf2;
+  --sony-lbg: color-mix(in srgb, var(--tile-c, #626c7c) 14%, #ffffff); --sony-lfg: #474d59;
+  --sony-lhov: color-mix(in srgb, var(--tile-c, #626c7c) 24%, #ffffff);
+  --tile-bg: var(--sony-dbg); --tile-fg: var(--sony-dfg);
+  --tile-hov-bg: var(--sony-dhov); --tile-hov-fg: var(--sony-dhfg);
+}
+#menu .sel[data-icon="home"], .tabstrip .sel[data-icon="home"] {
+  --sony-act-bg: #f0eeef; --sony-act-fg: #000000; --sony-act-bd: rgba(255, 255, 255, 0.32);
+  --sony-dbg: #535353; --sony-dfg: #000000; --sony-dhov: #666666; --sony-dhfg: #000000;
+  --sony-lbg: #d4d6da; --sony-lfg: #111317; --sony-lhov: #c5c8ce;
+}
+#menu .sel[data-icon="star"], .tabstrip .sel[data-icon="star"] {
+  --sony-act-bg: #757575; --sony-dbg: #232323; --sony-dfg: #9a9a9a; --sony-dhov: #363636;
+  --sony-lbg: #e4e4e6; --sony-lfg: #4a4a4e; --sony-lhov: #d6d6da;
+}
+#menu .sel[data-icon="camera-still"], .tabstrip .sel[data-icon="camera-still"],
+#menu .sel[data-icon="camera-movie"], .tabstrip .sel[data-icon="camera-movie"] {
+  --sony-act-bg: #ca0c35; --sony-dbg: #440b12; --sony-dfg: #c4adb2; --sony-dhov: #63111c; --sony-dhfg: #f5e6e9;
+  --sony-lbg: #f8dce2; --sony-lfg: #9e0929; --sony-lhov: #f2c6d0;
+}
+#menu .sel[data-icon="exposure"], .tabstrip .sel[data-icon="exposure"] {
+  --sony-act-bg: #d12c97; --sony-dbg: #440835; --sony-dfg: #c4acbf; --sony-dhov: #64104e; --sony-dhfg: #f5e6f1;
+  --sony-lbg: #f8ddef; --sony-lfg: #a31e74; --sony-lhov: #f0c4e2;
+}
+#menu .sel[data-icon="focus"], .tabstrip .sel[data-icon="focus"] {
+  --sony-act-bg: #901bd8; --sony-dbg: #350948; --sony-dfg: #bdaed0; --sony-dhov: #4f106a; --sony-dhfg: #efe8f6;
+  --sony-lbg: #eedcfb; --sony-lfg: #7014aa; --sony-lhov: #e2c3f7;
+}
+#menu .sel[data-icon="playback"], .tabstrip .sel[data-icon="playback"] {
+  --sony-act-bg: #0871ea; --sony-dbg: #022548; --sony-dfg: #a2b9cc; --sony-dhov: #063b6e; --sony-dhfg: #e6f0f8;
+  --sony-lbg: #dbeafe; --sony-lfg: #0656b5; --sony-lhov: #c3dcfb;
+}
+#menu .sel[data-icon="network"], .tabstrip .sel[data-icon="network"] {
+  --sony-act-bg: #1aa837; --sony-dbg: #143d12; --sony-dfg: #a2c1a6; --sony-dhov: #1f591c; --sony-dhfg: #e6f5e8;
+  --sony-lbg: #dcfce7; --sony-lfg: #127d28; --sony-lhov: #c2f4d3;
+}
+#menu .sel[data-icon="setup"], .tabstrip .sel[data-icon="setup"] {
+  --sony-act-bg: #947a02; --sony-dbg: #352400; --sony-dfg: #bfb196; --sony-dhov: #523804; --sony-dhfg: #f5eee0;
+  --sony-lbg: #fef3c7; --sony-lfg: #786202; --sony-lhov: #fae6a0;
+}
 #menu .sel .ricon, .tabstrip .sel .ricon {
-  display: inline-flex; width: 25px; height: 21px; border-radius: 3.5px; align-items: center; justify-content: center; flex: 0 0 auto; pointer-events: none;
-  background: color-mix(in srgb, var(--tile-c, #626c7c) 26%, var(--side));
-  color: #e8ecf2;
-  border: 1px solid color-mix(in srgb, var(--tile-c, #626c7c) 38%, var(--bg));
+  display: inline-flex; width: 28px; height: 28px; border-radius: 4px; align-items: center; justify-content: center; flex: 0 0 auto; pointer-events: none;
+  background: var(--tile-bg);
+  color: var(--tile-fg);
+  border: 1px solid transparent;
+}
+#menu .sel:not([aria-current="true"]):hover .ricon, .tabstrip .sel:not([aria-current="true"]):hover .ricon {
+  --tile-bg: var(--tile-hov-bg); --tile-fg: var(--tile-hov-fg);
 }
 #menu .sel[aria-current="true"] .ricon, .tabstrip .sel[aria-current="true"] .ricon {
-  background: var(--tile-ac, var(--sel)); color: #ffffff; border-color: rgba(255, 255, 255, 0.42);
+  --tile-bg: var(--sony-act-bg, var(--tile-ac, var(--sel)));
+  --tile-fg: var(--sony-act-fg, #ffffff);
+  background: var(--tile-bg); color: var(--tile-fg); border-color: var(--sony-act-bd, rgba(255, 255, 255, 0.36));
 }
-#menu .sel .ricon svg.rail-svg, .tabstrip .sel .ricon svg.rail-svg { width: 15px; height: 15px; display: block; overflow: visible; }
+#menu .sel .ricon svg.rail-svg, .tabstrip .sel .ricon svg.rail-svg { width: 28px; height: 28px; display: block; overflow: visible; }
 .ititle-crumb { display: none; align-items: baseline; gap: 6px; }
 .ititle-crumb .ititle-tab { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; cursor: pointer; }
 .ititle-crumb .ititle-tab:hover { text-decoration: underline; }
@@ -121,10 +170,12 @@ button:active:not(:disabled), .button:active:not(:disabled):not([aria-disabled="
   background: var(--tab-ac, var(--sel)); color: #ffffff; border-color: rgba(255, 255, 255, 0.42);
 }
 @media (prefers-color-scheme: light) {
-  #menu .sel .ricon, .tabstrip .sel .ricon {
-    background: color-mix(in srgb, var(--tile-c, #626c7c) 16%, var(--side));
-    color: color-mix(in srgb, var(--tile-ac, #626c7c) 45%, var(--strong));
-    border-color: color-mix(in srgb, var(--tile-c, #626c7c) 30%, var(--bg));
+  #menu .sel, .tabstrip .sel {
+    --tile-bg: var(--sony-lbg); --tile-fg: var(--sony-lfg);
+    --tile-hov-bg: var(--sony-lhov); --tile-hov-fg: var(--sony-lfg);
+  }
+  #menu .sel[data-icon="home"], .tabstrip .sel[data-icon="home"] {
+    --sony-act-bd: rgba(15, 23, 42, 0.25);
   }
   #groups .num {
     background: color-mix(in srgb, var(--tab-c, #626c7c) 16%, var(--side));
@@ -619,25 +670,28 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
   body.tabs-compact #menu .mhead .rail-pin { margin-left: 0; }
   body.tabs-compact #menu #tabs > li { display: flex; justify-content: center; margin: 3px 0; }
   body.tabs-compact #menu .sel {
-    width: 40px; height: 33px; min-height: 33px; justify-content: center; align-items: center; padding: 0; border-radius: 4px;
-    background: color-mix(in srgb, var(--tile-c, #626c7c) 26%, var(--side));
-    color: #e8ecf2;
-    border: 1px solid color-mix(in srgb, var(--tile-c, #626c7c) 38%, var(--bg));
+    width: 28px; height: 28px; min-height: 28px; justify-content: center; align-items: center; padding: 0; border-radius: 4px;
+    background: var(--tile-bg);
+    color: var(--tile-fg);
+    border: 1px solid transparent;
   }
-  body.tabs-compact #menu .sel:hover {
-    background: color-mix(in srgb, var(--tile-c, #626c7c) 42%, var(--side));
-    color: #ffffff;
-    border-color: color-mix(in srgb, var(--tile-c, #626c7c) 58%, var(--bg));
+  body.tabs-compact #menu .sel:not([aria-current="true"]):hover {
+    --tile-bg: var(--tile-hov-bg); --tile-fg: var(--tile-hov-fg);
+    background: var(--tile-bg);
+    color: var(--tile-fg);
+    border-color: transparent;
   }
   body.tabs-compact #menu .sel[aria-current="true"],
   body.tabs-compact .cols .col:not(.pane-focused)#menu .sel[aria-current="true"],
   body.tabs-compact #menu .sel[aria-current="true"]:hover {
-    background: var(--tile-ac, var(--sel)); color: #ffffff; border-color: rgba(255, 255, 255, 0.36);
+    --tile-bg: var(--sony-act-bg, var(--tile-ac, var(--sel)));
+    --tile-fg: var(--sony-act-fg, #ffffff);
+    background: var(--tile-bg); color: var(--tile-fg); border-color: var(--sony-act-bd, rgba(255, 255, 255, 0.32));
   }
   body.tabs-compact #menu .sel .ricon {
-    display: inline-flex; width: 18px; height: 18px; background: transparent; border: 0; color: inherit;
+    display: inline-flex; width: 28px; height: 28px; background: transparent; border: 0; color: inherit;
   }
-  body.tabs-compact #menu .sel .ricon svg.rail-svg { display: block; width: 18px; height: 18px; }
+  body.tabs-compact #menu .sel .ricon svg.rail-svg { display: block; width: 28px; height: 28px; }
 
   /* Compact Groups inner presentation (42px tab-tinted numbered badge rail) */
   body.groups-compact #groups #gtitle,
@@ -1800,68 +1854,71 @@ function pvRailIconNode(kind) {
     for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
     return n;
   };
-  const svg = s("svg", { class: "rail-svg", viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", "stroke-width": "1.55", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" });
+  const svg = s("svg", { class: "rail-svg", viewBox: "0 0 20 20", fill: "currentColor", stroke: "none", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" });
+  const cut = "var(--tile-bg, #262930)";
   if (kind === "star") {
-    svg.append(s("polygon", { points: "10,3.2 11.9,7.6 16.6,8.0 13.0,11.1 14.1,15.8 10,13.3 5.9,15.8 7.0,11.1 3.4,8.0 8.1,7.6" }));
+    svg.append(s("polygon", { points: "10.0,3.35 11.91,7.72 16.66,8.19 13.09,11.35 14.11,16.01 10.0,13.60 5.89,16.01 6.91,11.35 3.34,8.19 8.09,7.72", stroke: "currentColor", "stroke-width": "0.9" }));
   } else if (kind === "home") {
     svg.append(
-      s("polyline", { points: "3.3,9.7 10,3.8 16.7,9.7" }),
-      s("polyline", { points: "5.3,8.8 5.3,15.8 14.7,15.8 14.7,8.8" }),
-      s("polyline", { points: "8.5,15.8 8.5,12.0 11.5,12.0 11.5,15.8", "stroke-width": "1.35" }),
+      s("path", { d: "M10 3.0 L2.8 9.6 H4.8 V16.0 A0.9 0.9 0 0 0 5.7 16.9 H14.3 A0.9 0.9 0 0 0 15.2 16.0 V9.6 H17.2 Z", stroke: "currentColor", "stroke-width": "0.8" }),
+      s("rect", { x: "8.3", y: "11.8", width: "3.4", height: "5.2", rx: "0.5", fill: cut }),
     );
   } else if (kind === "camera-still") {
     svg.append(
-      s("rect", { x: "3.3", y: "6.6", width: "13.4", height: "9.0", rx: "1.7" }),
-      s("polyline", { points: "7.1,6.6 8.2,4.4 11.8,4.4 12.9,6.6" }),
-      s("circle", { cx: "10", cy: "11.2", r: "2.5" }),
+      s("path", { d: "M3.2 8.0 A1.8 1.8 0 0 1 5.0 6.2 H6.7 L7.9 4.1 H12.1 L13.3 6.2 H15.0 A1.8 1.8 0 0 1 16.8 8.0 V14.0 A1.8 1.8 0 0 1 15.0 15.8 H5.0 A1.8 1.8 0 0 1 3.2 14.0 Z" }),
+      s("circle", { cx: "10", cy: "11.0", r: "3.15", fill: cut }),
+      s("circle", { cx: "10", cy: "11.0", r: "1.55" }),
+      s("circle", { cx: "14.8", cy: "8.2", r: "0.8", fill: cut }),
     );
   } else if (kind === "camera-movie") {
     svg.append(
-      s("rect", { x: "3.2", y: "6.0", width: "9.2", height: "8.2", rx: "1.5" }),
-      s("polygon", { points: "12.4,8.6 16.8,6.4 16.8,13.8 12.4,11.6" }),
-      s("circle", { cx: "6.1", cy: "8.6", r: "1.1", fill: "currentColor", stroke: "none" }),
+      s("rect", { x: "2.9", y: "5.7", width: "9.3", height: "8.6", rx: "1.85" }),
+      s("polygon", { points: "12.4,8.6 17.1,5.9 17.1,14.1 12.4,11.4", stroke: "currentColor", "stroke-width": "0.8" }),
+      s("circle", { cx: "6.0", cy: "8.7", r: "1.4", fill: cut }),
+      s("line", { x1: "12.25", y1: "6.6", x2: "12.25", y2: "13.4", stroke: cut, "stroke-width": "0.95" }),
     );
   } else if (kind === "exposure") {
+    // Eased ~60% fill so optical weight matches curved icons beside it
     svg.append(
-      s("rect", { x: "3.7", y: "3.7", width: "12.6", height: "12.6", rx: "1.7" }),
-      s("line", { x1: "5.0", y1: "15.0", x2: "15.0", y2: "5.0", "stroke-width": "1.35" }),
-      s("line", { x1: "5.9", y1: "7.3", x2: "8.9", y2: "7.3", "stroke-width": "1.35" }),
-      s("line", { x1: "7.4", y1: "5.8", x2: "7.4", y2: "8.8", "stroke-width": "1.35" }),
-      s("line", { x1: "11.1", y1: "12.9", x2: "14.1", y2: "12.9", "stroke-width": "1.35" }),
+      s("rect", { x: "4.3", y: "4.3", width: "11.4", height: "11.4", rx: "1.8", fill: cut, stroke: "currentColor", "stroke-width": "1.35" }),
+      s("path", { d: "M4.3 15.5 L15.5 4.3 H6.1 A1.8 1.8 0 0 0 4.3 6.1 Z" }),
+      s("line", { x1: "5.9", y1: "7.6", x2: "9.2", y2: "7.6", stroke: cut, "stroke-width": "1.35" }),
+      s("line", { x1: "7.55", y1: "5.95", x2: "7.55", y2: "9.25", stroke: cut, "stroke-width": "1.35" }),
+      s("line", { x1: "10.8", y1: "12.7", x2: "14.1", y2: "12.7", stroke: "currentColor", "stroke-width": "1.35" }),
     );
   } else if (kind === "focus") {
     svg.append(
-      s("path", { d: "M3.2 7.3 V4.7 H5.8 M14.2 4.7 H16.8 V7.3 M3.2 12.7 V15.3 H5.8 M14.2 15.3 H16.8 V12.7", "stroke-width": "1.35" }),
-      s("path", { d: "M6.3 12.5 L7.95 7.5 L9.6 12.5 M6.85 10.9 H9.05 M11.0 12.5 V7.5 H13.8 M11.0 9.9 H13.2", "stroke-width": "1.35" }),
+      s("path", { d: "M3.4 7.7 V4.6 H6.5 M13.5 4.6 H16.6 V7.7 M3.4 12.3 V15.4 H6.5 M13.5 15.4 H16.6 V12.3", fill: "none", stroke: "currentColor", "stroke-width": "1.75" }),
+      s("circle", { cx: "10", cy: "10", r: "2.55" }),
     );
   } else if (kind === "playback") {
     svg.append(
-      s("rect", { x: "3.3", y: "5.2", width: "13.4", height: "9.6", rx: "1.6" }),
-      s("polygon", { points: "8.2,7.5 12.9,10 8.2,12.5", fill: "currentColor", stroke: "none" }),
+      s("polygon", { points: "7.2,5.0 15.5,10.0 7.2,15.0", stroke: "currentColor", "stroke-width": "1.4" }),
     );
   } else if (kind === "network") {
     svg.append(
-      s("circle", { cx: "10", cy: "10", r: "6.3" }),
-      s("line", { x1: "3.9", y1: "10", x2: "16.1", y2: "10", "stroke-width": "1.3" }),
-      s("ellipse", { cx: "10", cy: "10", rx: "2.8", ry: "6.2", "stroke-width": "1.3" }),
+      s("path", { d: "M3.7 8.2 A8.7 8.7 0 0 1 16.3 8.2 M6.1 10.7 A5.3 5.3 0 0 1 13.9 10.7", fill: "none", stroke: "currentColor", "stroke-width": "1.65" }),
+      s("circle", { cx: "10", cy: "14.2", r: "1.75" }),
     );
   } else if (kind === "setup") {
     svg.append(
-      s("rect", { x: "3.3", y: "7.0", width: "13.4", height: "8.5", rx: "1.5" }),
-      s("path", { d: "M7.5 7.0 V4.7 H12.5 V7.0" }),
-      s("line", { x1: "3.8", y1: "10.8", x2: "16.2", y2: "10.8", "stroke-width": "1.3" }),
-      s("rect", { x: "8.85", y: "9.65", width: "2.3", height: "2.3", rx: "0.5", fill: "currentColor", stroke: "none" }),
+      s("path", { d: "M7.5 7.1 V5.3 A1.0 1.0 0 0 1 8.5 4.3 H11.5 A1.0 1.0 0 0 1 12.5 5.3 V7.1", fill: "none", stroke: "currentColor", "stroke-width": "1.55" }),
+      s("rect", { x: "3.2", y: "6.9", width: "13.6", height: "8.9", rx: "1.75" }),
+      s("line", { x1: "3.1", y1: "10.9", x2: "16.9", y2: "10.9", stroke: cut, "stroke-width": "1.2" }),
+      s("rect", { x: "8.65", y: "9.45", width: "2.7", height: "2.9", rx: "0.55", fill: cut }),
     );
   } else if (kind === "memories") {
     svg.append(
-      s("polygon", { points: "5.2,4.0 12.2,4.0 14.8,6.6 14.8,16.0 5.2,16.0" }),
-      s("line", { x1: "7.8", y1: "5.8", x2: "7.8", y2: "8.3", "stroke-width": "1.35" }),
-      s("line", { x1: "9.6", y1: "5.8", x2: "9.6", y2: "8.3", "stroke-width": "1.35" }),
-      s("line", { x1: "11.4", y1: "5.8", x2: "11.4", y2: "8.3", "stroke-width": "1.35" }),
+      s("polygon", { points: "4.9,3.6 12.0,3.6 15.1,6.7 15.1,16.3 4.9,16.3", stroke: "currentColor", "stroke-width": "0.8" }),
+      s("rect", { x: "6.8", y: "5.5", width: "1.35", height: "3.1", rx: "0.35", fill: cut }),
+      s("rect", { x: "9.1", y: "5.5", width: "1.35", height: "3.1", rx: "0.35", fill: cut }),
+      s("rect", { x: "11.4", y: "6.4", width: "1.35", height: "2.2", rx: "0.35", fill: cut }),
     );
   } else {
-    for (const [x, y] of [[4.8, 4.8], [10.8, 4.8], [4.8, 10.8], [10.8, 10.8]]) {
-      svg.append(s("rect", { x, y, width: "4.4", height: "4.4", rx: "1", "stroke-width": "1.35" }));
+    // Tightened width (x=4.4..15.6) to balance visual weight across the rail
+    for (const [y, nx] of [[4.4, 7.3], [8.6, 11.9], [12.8, 9.2]]) {
+      svg.append(s("rect", { x: "4.4", y, width: "11.2", height: "2.85", rx: "0.85" }));
+      svg.append(s("rect", { x: nx, y, width: "1.15", height: "2.85", fill: cut }));
     }
   }
   return el("span", { class: "ricon", "data-icon": kind, "aria-hidden": "true" }, svg);

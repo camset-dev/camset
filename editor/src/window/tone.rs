@@ -1753,7 +1753,11 @@ mod tests {
                     name.as_str(),
                     "c" | "depth" | "if-light" | "if-dark" | "side-w" | "groups-w" | "detail-w"
                         | "grid-name-w" | "grid-ctl-w" | "gh-name-w" | "gh-ctl-w" | "gh-pad"
-                        | "tile-c" | "tile-ac" | "tab-c" | "tab-ac"
+                        | "tile-c" | "tile-ac" | "tile-bg" | "tile-fg" | "tile-hov-bg" | "tile-hov-fg"
+                        | "sony-act-bd" | "sony-act-bg" | "sony-act-fg"
+                        | "sony-dbg" | "sony-dfg" | "sony-dhfg" | "sony-dhov"
+                        | "sony-lbg" | "sony-lfg" | "sony-lhov"
+                        | "tab-c" | "tab-ac"
                 ) {
                     refs.insert(name);
                 }

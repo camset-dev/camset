@@ -2760,13 +2760,8 @@
    "affects": "Exposure"
   },
   "global:0x04b9": {
-   "help": "Selects Single Shooting, Continuous bursts (Lo/Mid/Hi/Hi+), Self-timer, or Exposure/Focus Bracketing.",
-   "guide": "Hi/Hi+ unlock peak frame rates for sports and wildlife but fill buffers rapidly and can show live-view stutter depending on shutter type. Cont. Bracket fires an entire HDR bracket sequence with one press; Single Bracket advances one frame per press. For tripod landscapes, Self-timer 2 s or 5 s removes shutter-press shake.",
-   "affects": "Exposure"
-  },
-  "global:0x04bb": {
-   "help": "Selects Single Shooting, Continuous bursts (Lo/Mid/Hi/Hi+), Self-timer, or Exposure/Focus Bracketing.",
-   "guide": "Hi/Hi+ unlock peak frame rates for sports and wildlife but fill buffers rapidly and can show live-view stutter depending on shutter type. Cont. Bracket fires an entire HDR bracket sequence with one press; Single Bracket advances one frame per press. For tripod landscapes, Self-timer 2 s or 5 s removes shutter-press shake.",
+   "help": "Limits continuous shooting options shown when cycling Drive Mode.",
+   "guide": "Trim extra continuous rates so cycling Drive Mode jumps strictly between the burst speeds you truly need under pressure. Handy for sports and event shooters who want instant alternation between Single, one steady Lo speed, and peak Hi.",
    "affects": "Exposure"
   },
   "global:0x04bd": {
@@ -8628,8 +8623,8 @@
    "affects": "JPEG/HEIF & Movie"
   },
   "global:0x0dc0[8]": {
-   "help": "Selects the camera's base color, contrast, and sharpening look (ST, PT, NT, VV, FL, BW, etc.).",
-   "guide": "Shapes JPEG/HEIF stills, live viewfinder previews, and movies when Picture Profile is Off. RAW still data is not baked with Creative Look, so RAW shooters mainly notice it in camera previews and histograms. Use FL for filmic contrast, PT for softer skin tones, NT for flat editing headroom, and IN/SH for stylized straight-out-of-camera looks.",
+   "help": "Makes colours stronger (plus) or weaker (minus).",
+   "guide": "In Creative Look BW, color saturation is unused since output is monochrome, though other color looks apply it directly to JPEG/HEIF and video. RAW stills ignore this adjustment completely, leaving full color depth intact for later editing.",
    "affects": "JPEG/HEIF & Movie"
   },
   "global:0x0dc0[9]": {
@@ -10320,9 +10315,8 @@
    "affects": "Exposure"
   },
   "global:0x13a3": {
-   "help": "The exposure mode (P, A, S or M) this Recall Custom hold switches to while its key is held.",
-   "guide": "Separating Stills, Movie, S&Q, and Time-lapse workflows prevents codec, frame-rate, and shutter choices from colliding as you switch tasks. Confirm the active family before adjusting fine exposure or audio settings.",
-   "affects": "RAW & JPEG/HEIF"
+   "help": "Stores the shooting mode dial position associated with this camera state or memory.",
+   "affects": "Presets & Memories"
   },
   "global:0x13bc": {
    "help": "Sets the slowest shutter speed allowed when shooting with flash.",

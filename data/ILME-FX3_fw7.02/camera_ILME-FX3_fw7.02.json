@@ -128,7 +128,7 @@
           "caption": "Shoot Mode",
           "kind": "live_or_memory",
           "keys": [
-            "global:0x13a3"
+            "global:0x029d"
           ],
           "memory_keys": [
             "set:0x0bca"

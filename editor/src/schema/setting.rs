@@ -1030,11 +1030,28 @@ impl Setting {
         }
     }
 
+    /// Display scaling for numeric settings: uses `shown_as` when declared, or derives `divide: 1000, decimals: 2`
+    /// for camera-proved White Balance fine-tune axes whose proof readout is directional (`B3.5`, `G1.25`) rather than numeric.
+    pub fn effective_shown_as(&self) -> Option<ShownAs> {
+        if let Some(a) = self.shown_as.filter(|a| a.divide > 0) {
+            return Some(a);
+        }
+        let is_wb = (self.name.starts_with("WB fine-tune ") || self.name.contains("White Balance Adjustment "))
+            && (self.name.contains("A-B") || self.name.contains("G-M"));
+        if is_wb
+            && self.range.is_some_and(|(lo, hi)| lo <= -1000 && hi >= 1000)
+            && matches!(self.step, Some(250 | 500))
+        {
+            return Some(ShownAs { divide: 1000, decimals: 2 });
+        }
+        None
+    }
+
     /// A stored number as shown (`shown_as`): 7500 divided by 100 with no decimals is "75", 3 by 10 with one "0.3";
     /// with more decimals when `decimals` would round it (9250 by 100 is "92.5", a step of 250 "2.5"), so no number
     /// shown stands for two stored ones. The number itself when the definition says nothing.
     pub fn shown_number(&self, v: i64) -> String {
-        match self.shown_as.filter(|a| a.divide > 0) {
+        match self.effective_shown_as() {
             Some(a) => {
                 let mut d = a.decimals.min(9);
                 while d < 9 && (v as i128 * 10i128.pow(d)) % a.divide as i128 != 0 {
@@ -1057,7 +1074,7 @@ impl Setting {
         let t = shown.trim();
         let t = t.strip_suffix(self.unit.as_str()).filter(|_| !self.unit.is_empty()).unwrap_or(t).trim().replace(',', ".");
         let x: f64 = t.parse().ok().filter(|x: &f64| x.is_finite())?;
-        let d = self.shown_as.filter(|a| a.divide > 0).map_or(1, |a| a.divide);
+        let d = self.effective_shown_as().map_or(1, |a| a.divide);
         Some((x * d as f64).round() as i64)
     }
 

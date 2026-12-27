@@ -716,7 +716,7 @@ pub(crate) fn playback_filter_block(lines: &[Line], rows: &[Vec<Setting>], start
 
     let mut internal_flags = Vec::new();
     let mut extra_rows = Vec::new();
-    let mut custom_key_stars = Vec::new();
+    let custom_key_stars = Vec::new();
     let mut enables: std::collections::HashMap<FilterKind, (usize, i64, i64)> = Default::default();
     let mut val_rows: std::collections::HashMap<FilterKind, Vec<usize>> = Default::default();
     let mut card_arrays: std::collections::HashMap<FilterKind, usize> = Default::default();
@@ -732,10 +732,8 @@ pub(crate) fn playback_filter_block(lines: &[Line], rows: &[Vec<Setting>], start
             continue;
         }
         if low.starts_with("rating set(custom key)") || (low.contains("is valid rating") && low.contains("selecting")) {
-            if let (Some(tag), Some((on_val, off_val))) = (rating_star_tag(s), checkbox_pair(s)) {
-                custom_key_stars.push(StarRatingItem { row_idx: *index, tag, on_val, off_val });
-                continue;
-            }
+            internal_flags.push(*index);
+            continue;
         }
         let Some(kind) = classify_filter_kind(s) else {
             extra_rows.push(*index);
@@ -878,6 +876,7 @@ impl App {
         let cur = self.doc.as_ref().and_then(|d| d.value(self.target, s.slot()));
         let mut checked = cur == Some(on_val);
         let locked = !editable || !self.shape_ok(s) || self.locked_why(s, self.target).is_some();
+        let lock_tip = self.inline_lock_hover(s, editable);
         let can_edit = !locked && !(checked && force_disabled_title.is_some());
         let edited = row.iter().any(|l| self.changed(l));
         let selected = current == Some(row_idx) && match (line_idx, active_line) {
@@ -888,6 +887,8 @@ impl App {
         ui.horizontal(|ui| {
             let mut cb = ui.add_enabled(can_edit, egui::Checkbox::without_text(&mut checked));
             if let Some(tip) = force_disabled_title.filter(|_| cur == Some(on_val)) {
+                cb = cb.on_disabled_hover_text(tip);
+            } else if let Some(tip) = lock_tip.as_deref() {
                 cb = cb.on_disabled_hover_text(tip);
             }
             if cb.changed() {
@@ -929,6 +930,7 @@ impl App {
         let s = &active_rows[row_idx][0];
         let cur = self.doc.as_ref().and_then(|d| d.value(self.target, s.slot()));
         let can_edit = editable && self.shape_ok(s) && self.locked_why(s, self.target).is_none();
+        let lock_tip = self.inline_lock_hover(s, editable);
         let edited = active_rows[row_idx].iter().any(|l| self.changed(l));
         let v = ui.visuals().clone();
         let cur_lbl = Self::describe(s, cur);
@@ -947,7 +949,7 @@ impl App {
                 ui.set_min_height(row_h);
                 ui.push_id((id_tag.0, id_tag.1, &s.key), |ui| {
                     ui.add_enabled_ui(can_edit, |ui| {
-                        egui::ComboBox::from_id_salt((id_tag.0, id_tag.1, &s.key, self.target))
+                        let cb = egui::ComboBox::from_id_salt((id_tag.0, id_tag.1, &s.key, self.target))
                             .selected_text(rt)
                             .show_ui(ui, |ui| {
                                 full_width_combo_menu(ui, |ui| {
@@ -957,6 +959,9 @@ impl App {
                                     }
                                 });
                             });
+                        if let Some(tip) = lock_tip.as_deref() {
+                            cb.response.on_disabled_hover_text(tip);
+                        }
                     });
                 });
             });
@@ -999,6 +1004,7 @@ impl App {
                 let active = cur == Some(it.on_val);
                 let edited = row.iter().any(|l| self.changed(l));
                 let can_edit = editable && self.shape_ok(s) && self.locked_why(s, self.target).is_none();
+                let lock_tip = self.inline_lock_hover(s, editable);
                 let mut text = if active { format!("✔ {}", it.tag) } else { it.tag.to_string() };
                 if edited {
                     text = format!("{EDIT_MARK} {text}");
@@ -1015,7 +1021,10 @@ impl App {
                 if active && !dimmed {
                     btn = btn.fill(v.selection.bg_fill);
                 }
-                let resp = ui.add_enabled(can_edit, btn).on_hover_text(&s.name);
+                let mut resp = ui.add_enabled(can_edit, btn).on_hover_text(&s.name);
+                if let Some(tip) = lock_tip.as_deref() {
+                    resp = resp.on_disabled_hover_text(tip);
+                }
                 if resp.clicked() {
                     actions.push(Action::Set(self.target, s.slot(), if active { it.off_val } else { it.on_val }));
                     *pick_item = Some((s.name.clone(), s.key.clone()));

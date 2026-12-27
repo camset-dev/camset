@@ -1978,9 +1978,12 @@ impl App {
             && self.camera_layout()
             && self.cached_rec_media_iq().is_some_and(|rm| rm.key == shown.key)
         {
-            if let (View::Tab(cur_tab), Some(cur_grp)) = (&self.view, self.group.as_deref()) {
+            if let Some(cur_grp) = match &self.view {
+                View::Tab(_) | View::All => self.group.as_deref(),
+                _ => None,
+            } {
                 let cur_embeds_iq = self.schema.settings.iter().any(|x| {
-                    menu_rows::camera_tab(x) == cur_tab
+                    (matches!(&self.view, View::All) || matches!(&self.view, View::Tab(cur_tab) if menu_rows::camera_tab(x) == cur_tab))
                         && menu_rows::camera_group(x) == cur_grp
                         && x.row.first().map(String::as_str) == Some("Image Quality Settings")
                 });
@@ -2309,6 +2312,7 @@ impl App {
                 // the copy's record at the setting's place, in its tab and group, under its name
                 let mut b = rec.place_in(menu);
                 (b.name, b.tab, b.group, b.row, b.row_at, b.row_icons, b.row_tab, b.row_group, b.under_option) = (p.name, p.tab, p.group, p.row, p.row_at, p.row_icons, p.row_tab, p.row_group, p.under_option);
+                b.expert = p.expert;
                 b.screen |= p.screen;
                 if b.pane.is_none() { b.pane = p.pane; }
                 if b.option_tree.is_empty() { b.option_tree = p.option_tree; }

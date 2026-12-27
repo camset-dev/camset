@@ -936,7 +936,7 @@ impl App {
                 row["step"] = json!(s.step.unwrap_or(1).max(1));
                 row["unit"] = json!(s.unit);
                 // shown other than as stored (`shown_as`): the page shows and takes value / divide, as the window
-                if let Some(a) = s.shown_as.filter(|a| a.divide > 0) {
+                if let Some(a) = s.effective_shown_as() {
                     row["shown_as"] = json!({ "divide": a.divide, "decimals": a.decimals });
                 }
             } else if s.scalar && s.values.len() >= 2 {
@@ -1072,7 +1072,7 @@ impl App {
                         row["hi"] = json!(hi);
                         row["step"] = json!(s.step.unwrap_or(1).max(1));
                         row["unit"] = json!(s.unit);
-                        if let Some(a) = s.shown_as.filter(|a| a.divide > 0) {
+                        if let Some(a) = s.effective_shown_as() {
                             row["shown_as"] = json!({ "divide": a.divide, "decimals": a.decimals });
                         }
                     }
@@ -1753,7 +1753,7 @@ impl App {
     pub(crate) fn web_family(&self, target: usize, menu: Option<&str>, title: &str, pp: &[Setting]) -> Value {
         let show_noc = self.expert_hidden_settings();
         let visible_pp: Vec<&Setting> = pp.iter()
-            .filter(|s| show_noc || !s.not_on_camera())
+            .filter(|s| show_noc || (!s.not_on_camera() && !Self::hidden_creative_look_cell(s)))
             .collect();
         let mut params: Vec<&str> = Vec::new();
         for s in &visible_pp {

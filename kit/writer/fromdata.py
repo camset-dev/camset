@@ -61,13 +61,15 @@ def expert_why(s: dict, slots: frozenset = frozenset(), mirror: dict = None, han
     """Why expert() shows the setting in Expert mode only, in words a refusal can give, or None where it does not."""
     if s.get("area") == "global" and s.get("id") in slots:
         return "one of My Menu's places, which the editor's My Menu page edits place by place"
-    if re.search(r"\bcopy\)$", s["name"]):
+    if re.search(r"\bcopy(?:\s+\d+)?\)$", s["name"]):
         return "a copy by its name, which the camera writes with its main setting"
     if mirror_place(s["key"], mirror or {})[0] is not None:
         return "a field of the memories' live copy, which each memory set holds on its own"
     unproved = (s.get("proved") or {}).get("unproved_reason")
     if isinstance(unproved, dict) and unproved.get("kind") == "state":
         return "an internal camera state record rather than a menu option"
+    if isinstance(unproved, dict) and unproved.get("kind") == "not_on_camera" and "row" not in s:
+        return "a firmware record for an option or parameter this camera's menu does not offer"
     name = s["name"]
     if name == "Remote-control exposure mode":
         return "a remote-control protocol exposure mode mirror, not a camera menu row"
@@ -96,8 +98,35 @@ def expert_why(s: dict, slots: frozenset = frozenset(), mirror: dict = None, han
         return "a duplicate focus-box size record in thousandths"
     if lower_name.endswith((" never set", " not set")):
         return "an internal playback-filter never-set flag"
-    if name.startswith(("IS Valid Copy Target Image Rating ", "Extern Timecode ")) or ("holds a " in lower_name and " flag)" in lower_name):
+    if name.startswith("Extern Timecode ") or ("holds a " in lower_name and " flag)" in lower_name):
         return "an internal firmware validity, external-timecode mirror, or composite flag record"
+    if s.get("key") not in tile_keys:
+        if "Recall Custom hold 4" in (s.get("row") or ()) or (
+            (s.get("row") or [""])[0] == "Reg. Custom Shoot Set"
+            and s.get("count") == 4
+            and s.get("index") == 3
+        ):
+            return "an internal 4th Recall Custom hold working-copy slot not offered on the 3-slot camera menu"
+        if "is valid rating" in lower_name and "selecting" in lower_name:
+            return "an internal playback-filter validity mirror record"
+        if re.search(r"\bver5\d\d\b", lower_name) and not lower_name.startswith("shooting touch function "):
+            return "an internal firmware-version migration copy record"
+        if lower_name.startswith("autofocus area contrast detect af") and not s.get("copy_of"):
+            return "a contrast-detect AF working-area companion record"
+        if lower_name == "drive mode cont. shooting limited":
+            return "an internal continuous-shooting limit state flag"
+        if name in ("Shoot Mode Switch Position", "Shoot Mode (Option)"):
+            return "an internal switch-position or duplicate Shoot Mode companion record"
+        if name == "Shoot Mode Dial Position" and "row" not in s:
+            return "an unused mode-dial position record on a camera without a physical mode dial"
+        if (
+            name in ("Shoot Mode", "Shoot Mode (Menu)")
+            and len(s.get("values") or ()) == 25
+            and (s.get("proved") or {}).get("evidence_tier") == "unverified"
+            and "Movie" not in (s.get("row_menus") or ())
+            and "S&Q" not in (s.get("row_menus") or ())
+        ):
+            return "a 25-code combined multi-mode Shoot Mode mirror superseded by per-mode Shoot Mode rows"
     if s.get("key") not in tile_keys and re.search(r"\(0x[0-9a-f]{4}\)$", lower_name):
         return "a duplicate companion record disambiguated by its raw hex record address"
     if "row" not in s and "row_places" not in s and s.get("key") not in tile_keys:
@@ -123,6 +152,8 @@ def expert_why(s: dict, slots: frozenset = frozenset(), mirror: dict = None, han
     if ("row" not in s and s.get("key") not in tile_keys and bool(s.get("expert"))
             and (s.get("proved") or {}).get("evidence_tier") == "unverified"):
         return "marked Expert-only by an unverified draft definition with no camera row"
+    if name.startswith("IS Valid Copy Target Image Rating "):
+        return None
     derived = s["source"] == "Derived" if "source" in s else bool(s.get("expert"))
     stripped = re.sub(r"^copy:\s*", "", lower_name)
     if derived and any(w in stripped for w in EXPERT_WORDS):
@@ -722,7 +753,19 @@ def camera_order(doc: dict) -> None:
         "focus bracket": 12,
         "wb bracket": 13, "white balance bracket": 13,
         "dro bracket": 14, "dro adv bracket": 14,
-        "drive mode cont. shooting limited": 90,
+    }
+    _pp_order = {
+        "black level": 0, "gamma": 1, "black gamma range": 2, "black gamma level": 3,
+        "knee mode": 4, "knee auto set max point": 5, "knee auto set sensitivity": 6,
+        "knee manual set point": 7, "knee manual set slope": 8,
+        "color mode": 9, "saturation": 10, "color phase": 11,
+        "color depth red": 12, "color depth green": 13, "color depth blue": 14,
+        "color depth cyan": 15, "color depth magenta": 16, "color depth yellow": 17,
+        "detail level": 18, "detail adjust mode": 19,
+        "detail adjust vh balance": 20, "detail adjust v/h balance": 20,
+        "detail adjust bw balance": 21, "detail adjust b/w balance": 21,
+        "detail adjust limit": 22, "detail adjust crispening": 23,
+        "detail adjust hi light detail": 24, "detail adjust hi-light detail": 24,
     }
     _recog_sel_order = {
         "auto": 0, "human": 1, "animal/bird": 2, "animal": 3, "bird": 4, "insect": 5, "car/train": 6, "airplane": 7,
@@ -736,6 +779,11 @@ def camera_order(doc: dict) -> None:
     def _order_key(item):
         idx, s = item
         row = s.get("row") or []
+        if (s.get("group") or "").startswith("Picture Profile "):
+            raw_nm = (s.get("name") or "").strip().lower()
+            base_nm = re.sub(r"\s*\((?:stills|movie)\)$", "", raw_nm)
+            copy_r = 1 if "(stills)" in raw_nm else (2 if "(movie)" in raw_nm else 0)
+            return (s["order"], (s.get("index") if s.get("index") is not None else 99, _pp_order.get(base_nm, 99), copy_r), idx)
         if (s.get("group") or "").startswith("Creative Look "):
             raw_nm = (s.get("name") or "").strip().lower()
             base_nm = re.sub(r"\s*\((?:stills|movie)\)$", "", raw_nm)
@@ -1445,25 +1493,56 @@ def _normalize_seed_menu_and_groups(doc: dict, settings: list[dict], doc_tier: s
 
     if doc_tier in ("unverified", "mixed"):
         cam_menu_names = [m["name"] for m in ((doc.get("camera") or {}).get("menus") or ()) if m.get("name")]
+        has_mode_dial = bool(((doc.get("camera") or {}).get("memory_sets") or {}).get("dial")) and (doc.get("camera") or {}).get("model") != "ILME-FX2"
+        sm_tile_menus: dict[str, list[str]] = {}
+        page_to_menu = {
+            "Stills": "Still",
+            "Movie": "Movie",
+            "S&Q": "S&Q",
+            "Time-lapse": "S&Q" if "S&Q" in cam_menu_names else "Movie",
+        }
+        for pg in (doc.get("camera") or {}).get("main_tiles") or ():
+            want_m = page_to_menu.get(pg.get("name") or "")
+            if not want_m or want_m not in cam_menu_names:
+                continue
+            for tile in pg.get("tiles") or ():
+                if tile.get("caption") in ("Shoot Mode", "S&Q Shoot Mode"):
+                    for tk in tile.get("keys") or ():
+                        lst = sm_tile_menus.setdefault(tk, [])
+                        if want_m not in lst:
+                            lst.append(want_m)
 
-        # Place live_mode and Shoot Mode Dial Position on Shoot Mode row (matching ILCE-1M2 and ILCE-7M5),
-        # and ensure the primary Shoot Mode record covers any camera menu lacking its own Shoot Mode record.
+        if not has_mode_dial:
+            for s in settings:
+                if s.get("name") == "Shoot Mode Dial Position":
+                    for pf in ("row", "row_at", "row_menus", "row_places", "row_tab", "row_group"):
+                        s.pop(pf, None)
+
+        # Place live_mode, physical-dial Shoot Mode Dial Position, and unplaced Main-tile Shoot Mode records
+        # on Shoot Mode row, and ensure the primary Shoot Mode record covers any camera menu lacking its own.
         lm_key = ((doc.get("camera") or {}).get("live_mode") or {}).get("key")
         sm_host = next((s for s in settings if s.get("row") == ["Shoot Mode"] and s.get("row_at")), None)
         if sm_host is not None:
             for s in settings:
-                if "row" not in s and (s.get("key") == lm_key or s.get("name") == "Shoot Mode Dial Position"):
+                is_dial = has_mode_dial and s.get("name") == "Shoot Mode Dial Position"
+                is_tile_sm = s.get("key") in sm_tile_menus
+                if "row" not in s and (s.get("key") == lm_key or is_dial or is_tile_sm):
                     s["tab"] = sm_host.get("row_tab") or sm_host.get("tab") or "Shooting"
                     s["group"] = sm_host.get("row_group") or sm_host.get("group") or "Shooting Mode"
                     _set_place_field(s, "row", ["Shoot Mode"])
                     _set_place_field(s, "row_at", [sm_host["row_at"][0]])
-                    if s.get("name") == "Shoot Mode Dial Position":
+                    if is_dial:
                         if "Still" in cam_menu_names:
                             _set_place_field(s, "row_menus", ["Still"])
                         elif cam_menu_names:
                             _set_place_field(s, "row_menus", list(cam_menu_names))
                         elif sm_host.get("row_menus"):
                             _set_place_field(s, "row_menus", list(sm_host["row_menus"]))
+                    elif is_tile_sm:
+                        target_menus = sm_tile_menus[s["key"]]
+                        _set_place_field(s, "row_menus", list(target_menus))
+                        if target_menus == ["Movie"] and s.get("name") == "Shoot Mode":
+                            s["name"] = "Shoot Mode (Movie)"
                     elif cam_menu_names:
                         _set_place_field(s, "row_menus", list(cam_menu_names))
                     elif sm_host.get("row_menus"):
@@ -2421,6 +2500,7 @@ _REG_ZONE_RX = re.compile(r"^Registration Autofocus Area Zone (0 Degrees|90 Degr
 _REG_POS_SPOT_RX = re.compile(r"^Registration Autofocus Area Spot Position (X|Y) (0 Degrees|90 Degrees|270 Degrees)$")
 _REG_POS_CUST_N_RX = re.compile(r"^Registration Autofocus Area Custom ([123]) Position (X|Y) (0 Degrees|90 Degrees|270 Degrees)$")
 _REG_OSD_RX = re.compile(r"^Registration Autofocus Area Custom ([123]) (FOR Restore )?OSD (Height|Width)$")
+_AF_ZONE_RX = re.compile(r"^Autofocus Area Zone(?: (0 Degrees|90 Degrees|270 Degrees))?(?: \((stills|movie)\))?$")
 _AF_XY_AXIS_RX = re.compile(r"(?:Position|position)[: ]+(X|Y)\b|:\s*(X|Y)\s*\(")
 
 
@@ -2496,6 +2576,23 @@ def _normalize_af_and_reg(settings: list[dict], doc_tier: str | None) -> None:
                 f"Custom {m.group(1)} box: {dim} x 1000 (AF Area Reg., 3:2 copy)"
                 if m.group(2) else f"Custom {m.group(1)} box (AF Area Reg.): {dim}"
             )
+        elif (m := _AF_ZONE_RX.match(nm)):
+            deg, mode = m.group(1), m.group(2)
+            if deg:
+                orient = _DEGREE_TO_ORIENT[deg]
+                if not mode:
+                    new_nm = f"Zone position memory ({orient})"
+                elif s.get("copy_of"):
+                    new_nm = f"Zone position memory ({orient}, {mode})"
+                else:
+                    new_nm = f"Zone position memory ({orient}, {mode} copy)"
+            else:
+                if not mode:
+                    new_nm = "Zone position (current)"
+                elif s.get("copy_of"):
+                    new_nm = f"Zone position ({mode})"
+                else:
+                    new_nm = f"Zone position ({mode} copy)"
         if new_nm is not None:
             s["name"] = new_nm
 
@@ -2602,8 +2699,8 @@ def _normalize_iso_and_enlarge(settings: list[dict], menus_rebuilt: bool = True,
     has_movie_shoot_mode = any(
         s.get("row") in (["Exposure Mode"], ["Shoot Mode"])
         and (
-            s.get("name") in ("Shoot Mode (Movie)", "Exposure mode (Movie)", "Exposure Ctrl Type")
-            or (s.get("row") == ["Exposure Mode"] and "Movie" in (s.get("row_menus") or ()))
+            s.get("name") in ("Shoot Mode (Movie)", "Shoot Mode / Movie", "Exposure mode (Movie)", "Exposure Ctrl Type")
+            or (s.get("row") in (["Exposure Mode"], ["Shoot Mode"]) and (s.get("row_menus") or ()) == ["Movie"])
         )
         for s in settings
     )
@@ -2619,16 +2716,17 @@ def _normalize_iso_and_enlarge(settings: list[dict], menus_rebuilt: bool = True,
             want_menu = None
             if nm in ("Exposure mode (P/A/S/M)", "Shoot Mode / Stills"):
                 want_menu = "Still"
-            elif nm == "Exposure mode (Movie)":
+            elif nm in ("Exposure mode (Movie)", "Shoot Mode / Movie", "Shoot Mode (Movie)"):
                 want_menu = "Movie"
             elif nm in (
                 "S&Q Shoot Mode: Motion or Time-lapse",
                 "Exposure mode (S&Q Motion)",
                 "Exposure mode (time-lapse)",
+                "Shoot Mode / S&Q Motion",
                 "Shoot Mode / Time-lapse",
             ):
-                want_menu = "S&Q"
-            elif is_unv_or_mixed and has_movie_shoot_mode and (
+                want_menu = "S&Q" if "S&Q" in rm else "Movie"
+            elif is_unv_or_mixed and has_movie_shoot_mode and len(s.get("values") or ()) != 25 and (
                 nm in ("Shoot Mode (Stills)", "Shoot Mode (Menu)")
                 or any(str(pair[1]) in ("Superior Auto", "Auto Mode", "Scene Selection")
                        for pair in (s.get("values") or ()) if isinstance(pair, list) and len(pair) > 1)
@@ -3003,6 +3101,303 @@ def _normalize_iso_and_enlarge(settings: list[dict], menus_rebuilt: bool = True,
             reel_cand.pop("expert", None)
 
 
+def _normalize_cross_body_fidelity(
+    doc: dict,
+    settings: list[dict],
+    doc_tier: str | None,
+    tile_keys: frozenset = frozenset(),
+) -> None:
+    """Apply cross-camera fidelity hygiene before Expert marking: unplace internal/non-camera unverified rows,
+    strip bogus Aperture ranges, link Drive Mode companions via under_option, hide unverified Creative Look preset
+    non-camera records, disambiguate duplicate Draft labels, and mark unverified '-' sentinels in not_offered."""
+    model = (doc.get("camera") or {}).get("model") or ""
+    cam_menu_names = [m["name"] for m in ((doc.get("camera") or {}).get("menus") or ()) if m.get("name")]
+    lm_key = ((doc.get("camera") or {}).get("live_mode") or {}).get("key")
+
+    def _is_unverified(s: dict) -> bool:
+        p = s.get("proved") or {}
+        return p.get("evidence_tier") == "unverified"
+
+    dedicated_sm_menus = {
+        m
+        for s2 in settings
+        if s2.get("row") == ["Shoot Mode"]
+        and not (
+            s2.get("name") in ("Shoot Mode", "Shoot Mode (Menu)")
+            and len(s2.get("values") or ()) == 25
+            and _is_unverified(s2)
+        )
+        and s2.get("name") not in ("Shoot Mode Switch Position", "Shoot Mode (Option)")
+        and not (s2.get("key") == lm_key and s2.get("name") not in ("Shoot Mode", "Shoot Mode (Menu)"))
+        for m in (s2.get("row_menus") or ())
+    }
+
+    def _unplace(s: dict) -> None:
+        for pf in ("row", "row_at", "row_menus", "row_places", "row_tab", "row_group", "under_option"):
+            s.pop(pf, None)
+
+    def _mark_not_on_camera(s: dict, why: str) -> None:
+        s.setdefault("proved", {})["unproved_reason"] = {"kind": "not_on_camera", "why": why}
+
+    # Check whether this body's primary Focus Area list lacks Spot: XS.
+    fa_lists = [s for s in settings if s.get("values") and s.get("name") == "Focus Area memory (horizontal)"]
+    if not fa_lists:
+        fa_lists = [
+            s for s in settings
+            if s.get("values")
+            and s.get("row") == ["Focus Area"]
+            and not s.get("expert")
+            and "contrast detect" not in (s.get("name") or "").lower()
+            and len(s.get("values") or ()) >= 15
+        ]
+    fa_labels = {
+        str(v[1])
+        for s in fa_lists
+        for v in (s.get("values") or ())
+        if isinstance(v, list) and len(v) > 1
+    }
+    has_spot_family = any("Spot: S" in lab or "Flexible Spot S" in lab for lab in fa_labels)
+    lacks_spot_xs = has_spot_family and not any("XS" in lab for lab in fa_labels)
+
+    has_proved_recog_airplane = any(
+        s.get("row") == ["Recog Trgt Select Set"]
+        and (s.get("name") or "").endswith(": Airplane")
+        and not _is_unverified(s)
+        for s in settings
+    )
+
+    dm_primary = next(
+        (s for s in settings if s.get("row") == ["Drive Mode"] and s.get("name") == "Drive Mode" and s.get("values")),
+        None,
+    )
+    dm_opts = [
+        str(v[1])
+        for v in (dm_primary.get("values") or ())
+        if isinstance(v, list) and len(v) > 1
+    ] if dm_primary is not None else []
+    dm_opt_low = {opt.strip().lower(): opt for opt in dm_opts}
+
+    dm_companion_map = {
+        "Drive Mode Cont. Shooting": (("continuous shooting", "cont. shooting"), False),
+        "Drive Mode Single Burst Shooting": (("single burst shooting", "single burst"), True),
+        "Drive Mode Self Timer": (("self-timer(single)", "self-timer", "self timer"), False),
+        "Drive Mode Self Portrait": (("self-portrait", "self portrait"), True),
+        "Drive Mode Cont. Self Timer": (("self-timer(cont.)", "self-timer(cont)", "cont. self timer"), False),
+        "Drive Mode Cont. Bracket": (("cont. bracket",), False),
+        "Drive Mode Bracket Single": (("single bracket", "bracket single"), False),
+        "Drive Mode White Balance Bracket": (("white balance bracket", "wb bracket"), False),
+        "Drive Mode DRO ADV Bracket": (("dro bracket", "dro adv bracket"), False),
+    }
+
+    ck_code_fixes = {
+        222: ("Fixed Speed", "Custom Key Zoom: Fixed Speed STBY"),
+        223: ("Fixed Speed", "Custom Key Zoom: Fixed Speed REC"),
+        227: ("Fixed Speed", "Remote Zoom: Fixed Speed STBY"),
+        228: ("Fixed Speed", "Remote Zoom: Fixed Speed REC"),
+        767: ("Record Setting", "S&Q Record Setting"),
+        779: ("Add Rating", "Add Rating (1 star)"),
+        780: ("Add Rating", "Add Rating (2 stars)"),
+        781: ("Add Rating", "Add Rating (3 stars)"),
+        782: ("Add Rating", "Add Rating (4 stars)"),
+        783: ("Add Rating", "Add Rating (5 stars)"),
+        840: ("Move AF Frame : Std", "Move AF Frame ↔: Std"),
+        841: ("Move AF Frame : L", "Move AF Frame ↔: L"),
+        842: ("Move AF Frame : Std", "Move AF Frame ↕: Std"),
+        843: ("Move AF Frame : L", "Move AF Frame ↕: L"),
+        1174: ("Record Setting", "Time-lapse Record Setting"),
+    }
+
+    for s in settings:
+        nm = s.get("name") or ""
+        unv = _is_unverified(s)
+        vals = s.get("values") or []
+
+        # Strip bogus [0, 32767] range + step on Aperture (F-number) dropdowns.
+        if nm == "Aperture (F-number)" and len(vals) >= 15 and s.get("range"):
+            s.pop("range", None)
+            s.pop("step", None)
+
+        # Unplace internal Drive Mode limit / switch / option duplicates when unverified and not a tile key.
+        if unv and s.get("key") not in tile_keys and nm in (
+            "Drive Mode Cont. Shooting Limited",
+            "Shoot Mode Switch Position",
+            "Shoot Mode (Option)",
+        ):
+            _unplace(s)
+
+        # Keep 25-value unverified Shoot Mode covering only menus lacking a dedicated Shoot Mode row
+        # (all menus when it is itself a tile key, e.g. FX3/FX3A/FX30; Movie/S&Q on ILCE-1/7SM3; Still elsewhere -> expert).
+        if unv and s.get("row") == ["Shoot Mode"] and nm in ("Shoot Mode", "Shoot Mode (Menu)") and len(vals) == 25 and cam_menu_names:
+            if s.get("key") in tile_keys:
+                want_rm = list(cam_menu_names)
+            else:
+                uncovered = [m for m in cam_menu_names if m not in dedicated_sm_menus]
+                want_rm = uncovered if uncovered else (["Still"] if "Still" in cam_menu_names else [cam_menu_names[0]])
+            if s.get("row_menus") != want_rm:
+                s["row_menus"] = want_rm
+                if isinstance(s.get("row_places"), dict):
+                    s["row_places"] = {k: v for k, v in s["row_places"].items() if k in want_rm}
+                    if not s["row_places"]:
+                        s.pop("row_places", None)
+
+        # Hide Spot XS Focus Area Limit rows on bodies whose Focus Area lacks Spot: XS (e.g. ILCE-7RM5).
+        if unv and lacks_spot_xs and s.get("row") == ["Focus Area Limit"] and nm.endswith("Spot XS"):
+            _unplace(s)
+            _mark_not_on_camera(s, "This camera body has no Spot: XS focus area.")
+
+        # Hide unverified duplicate Recog Trgt Select: Airplane when a proved record already owns it.
+        if unv and has_proved_recog_airplane and s.get("row") == ["Recog Trgt Select Set"] and nm == "Recog Trgt Select: Airplane":
+            _unplace(s)
+            _mark_not_on_camera(s, "Duplicate unverified Airplane recognition record.")
+
+        # Attach Drive Mode companions via under_option (and hide absent Single Burst / Self-portrait rows).
+        if doc_tier in ("unverified", "mixed") and unv and s.get("row") == ["Drive Mode"] and not s.get("under_option") and nm in dm_companion_map:
+            cands, hide_if_missing = dm_companion_map[nm]
+            matched_opt = next((dm_opt_low[c] for c in cands if c in dm_opt_low), None)
+            if matched_opt is not None:
+                _set_place_field(s, "under_option", matched_opt)
+                if isinstance(s.get("row_places"), dict):
+                    for rp in s["row_places"].values():
+                        if isinstance(rp, dict) and rp.get("row") == ["Drive Mode"]:
+                            rp["under_option"] = matched_opt
+            elif hide_if_missing and dm_opts:
+                _unplace(s)
+                _mark_not_on_camera(s, f"This camera body's Drive Mode does not offer {nm.removeprefix('Drive Mode ')}.")
+
+        # Hide unverified Creative Look BW Saturation and built-in preset Base Look / Look rows.
+        grp = s.get("group") or ""
+        if unv and grp.startswith("Creative Look "):
+            if nm == "Saturation" and (grp == "Creative Look BW" or s.get("index") == 8):
+                _unplace(s)
+                _mark_not_on_camera(s, "Creative Look BW has no Saturation adjustment on the camera.")
+            elif nm in ("Base Look", "Look") and (s.get("index") in range(10) or grp in ("Creative Look FL2", "Creative Look FL3")):
+                _unplace(s)
+                _mark_not_on_camera(s, "Built-in Creative Look presets have no Base Look selector on the camera.")
+
+        if not unv:
+            continue
+
+        # Vlog top-plate Product Showcase key lost its icon in OCR and read as bare "Button".
+        if model in ("ZV-E1", "ZV-E10M2") and nm in ("Custom Key (Still): Button", "Custom Key (Movie): Button"):
+            nm = nm.replace(": Button", ": Product Showcase Button")
+            s["name"] = nm
+
+        if not vals:
+            continue
+
+        # Universal single-value string cleanups on unverified settings.
+        for pair in vals:
+            if not (isinstance(pair, list) and len(pair) == 2):
+                continue
+            code, lbl = pair[0], pair[1]
+            if code == 2090 and lbl == "Function 2090":
+                pair[1] = "Play Set of Multi. Media"
+            elif lbl == "/Full Frame":
+                pair[1] = "APS-C S35/Full Frame"
+            elif lbl == "Follow Custom ( / )":
+                pair[1] = "Follow Custom (Still/Movie)"
+            elif code == 2499 and lbl == "Tracking On +":
+                pair[1] = "Tracking On + AF On"
+
+        # Disambiguate contiguous [code, "Tracking:"] runs in Focus Area lists.
+        if "Focus Area" in nm:
+            by_code = {p[0]: str(p[1]) for p in vals if isinstance(p, list) and len(p) == 2}
+            trk_idxs = [i for i, p in enumerate(vals) if isinstance(p, list) and len(p) == 2 and p[1] == "Tracking:"]
+            if trk_idxs:
+                runs: list[list[int]] = []
+                for idx in trk_idxs:
+                    if runs and vals[idx][0] == vals[runs[-1][-1]][0] + 1:
+                        runs[-1].append(idx)
+                    else:
+                        runs.append([idx])
+                for run in runs:
+                    k = len(run)
+                    for idx in run:
+                        base = by_code.get(vals[idx][0] - k)
+                        if base and not base.startswith("Tracking") and base != "Regist Focus Area":
+                            vals[idx][1] = f"Tracking: {base.replace('Spot: ', 'Spot ')}"
+
+        # Disambiguate Custom Key / Fn Menu / Button / My Menu duplicate labels.
+        if any(w in nm for w in ("Custom Key", "Fn Menu", "Button", "My Menu")):
+            codes_present = {p[0]: str(p[1]) for p in vals if isinstance(p, list) and len(p) == 2}
+            for pair in vals:
+                if not (isinstance(pair, list) and len(pair) == 2):
+                    continue
+                c, lab = pair[0], pair[1]
+                fix = ck_code_fixes.get(c)
+                if fix and lab == fix[0]:
+                    pair[1] = fix[1]
+                elif c == 765 and lab == "Record Setting" and (codes_present.get(767) or codes_present.get(1174)):
+                    pair[1] = "Movie Record Setting"
+                elif c == 810 and lab == "AEL hold" and 808 in codes_present:
+                    pair[1] = "Spot AEL hold"
+                elif c == 811 and lab == "AEL toggle" and 809 in codes_present:
+                    pair[1] = "Spot AEL toggle"
+                elif c == 1171 and lab == "Frame Rate Settings" and 1172 in codes_present:
+                    pair[1] = "S&Q Frame Rate Settings"
+                elif c == 1172 and lab == "Frame Rate Settings" and 1171 in codes_present:
+                    pair[1] = "Time-lapse Frame Rate Settings"
+                elif c == 2577 and lab == "FTP Trans. (This Img.)" and 881 in codes_present:
+                    pair[1] = "FTP (protect) Trans. (This Img.)"
+
+        # Disambiguate Playback Dial Rating Only (handles both 13..18 and 14..19 offsets).
+        if (s.get("row") or [""])[0] == "Image Jump Setting":
+            ro_idxs = [i for i, p in enumerate(vals) if isinstance(p, list) and len(p) == 2 and p[1] == "Rating Only"]
+            if len(ro_idxs) == 6:
+                for st, idx in enumerate(ro_idxs[1:], start=1):
+                    vals[idx][1] = f"Rating Only ({'★' * st})"
+
+        # Disambiguate Top Image Rating codes regardless of whether Divider Frame is 1 or 6.
+        if "Top Image" in nm:
+            rt_idxs = [i for i, p in enumerate(vals) if isinstance(p, list) and len(p) == 2 and p[1] == "Rating"]
+            if len(rt_idxs) == 5:
+                for st, idx in enumerate(rt_idxs, start=1):
+                    vals[idx][1] = f"Rating ({'★' * st})"
+
+        # Disambiguate Dial Setup duplicate Tv Av / Av Tv labels.
+        if nm == "Dial Setup" and vals == [[0, "Tv Av"], [1, "Av Tv"], [2, "Tv Av"], [3, "Av Tv"]]:
+            vals[2][1] = "Tv Av (2)"
+            vals[3][1] = "Av Tv (2)"
+
+        # Disambiguate 25-value Shoot Mode Movie / S&Q duplicate labels.
+        if len(vals) == 25 and [p[0] for p in vals[:9] if isinstance(p, list) and len(p) == 2] == list(range(9)) and vals[8][1] == "Movie":
+            for i in range(9, 14):
+                lab = str(vals[i][1])
+                if not lab.startswith("Movie: "):
+                    vals[i][1] = f"Movie: {lab}"
+            if vals[14][1] == "S&Q Motion" and vals[16][1] == "S&Q Motion":
+                vals[16][1] = "S&Q Time-lapse"
+            for i in range(19, 24):
+                lab = str(vals[i][1])
+                if not lab.startswith("S&Q: "):
+                    vals[i][1] = f"S&Q: {lab}"
+
+        # Mark unverified [code, "-"] sentinel entries in not_offered.
+        dash_codes = [int(p[0]) for p in vals if isinstance(p, list) and len(p) == 2 and p[1] == "-"]
+        if dash_codes:
+            existing_no = list(s.get("not_offered") or [])
+            seen_no = {int(e["value"]) for e in existing_no if isinstance(e, dict) and "value" in e}
+            added = False
+            for dc in dash_codes:
+                if dc not in seen_no:
+                    existing_no.append({"value": dc, "label": "-", "why": "Unused firmware placeholder code."})
+                    seen_no.add(dc)
+                    added = True
+            if added:
+                if "not_offered" in s:
+                    s["not_offered"] = existing_no
+                else:
+                    rebuilt = {}
+                    for k, v in s.items():
+                        if k in ("help", "guide", "affects", "option_help") and "not_offered" not in rebuilt:
+                            rebuilt["not_offered"] = existing_no
+                        rebuilt[k] = v
+                    if "not_offered" not in rebuilt:
+                        rebuilt["not_offered"] = existing_no
+                    s.clear()
+                    s.update(rebuilt)
+
+
 def _from_data(doc: dict, rebuild: bool | str = None) -> dict:
     """The parts of a definition the kit takes from data/ alone, whatever the runs hold: the format and the camera
     section, the memory copies named from it, the project's own help, the menu list (with_menu) and each setting's
@@ -3092,6 +3487,7 @@ def _from_data(doc: dict, rebuild: bool | str = None) -> dict:
         _normalize_af_and_reg(pre_expert, doc_tier)
     _normalize_canonical_submenus(pre_expert, doc_tier)
     _normalize_setting_metadata(pre_expert, doc.get("menu") or [], (doc.get("camera") or {}).get("menus"))
+    _normalize_cross_body_fidelity(doc, pre_expert, doc_tier, tile_keys)
     doc["settings"] = [with_scalar(with_expert(s, slots, mirror, by_hand, tile_keys))
                        for s in pre_expert]
     sp_override = _SCREEN_PANES_OVERRIDE.get()

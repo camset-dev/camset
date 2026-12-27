@@ -378,7 +378,7 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         auto_monitor_off = 1161
         power_save_by_monitor = 1162
         auto_power_off_temp = 1163
-        r_14ch_audio_monitoring = 1164
+        r_4ch_audio_monitoring = 1164
         audio_signal = 1165
         usb_connection_mode = 1166
         usb_lun_setting = 1167
@@ -1126,11 +1126,11 @@ class SonyCamsetIdsIlce1m2Fw400(KaitaiStruct):
         user_bit_time_rec_16ac = 5804
         movie_file_format_is_hd = 5806
         af_track_for_speed_change = 5810
-        rating_set_custom_key_16bd = 5821
-        rating_set_custom_key_16be = 5822
-        rating_set_custom_key_16bf = 5823
-        rating_set_custom_key_16c0 = 5824
-        rating_set_custom_key_16c1 = 5825
+        playback_filter_condition_rating_16bd = 5821
+        playback_filter_condition_rating_16be = 5822
+        playback_filter_condition_rating_16bf = 5823
+        playback_filter_condition_rating_16c0 = 5824
+        playback_filter_condition_rating_16c1 = 5825
         playback_filter_condition_rating_off_16c2 = 5826
         preset_focus_zoom_slot_flag_b = 5875
         disp_set_of_multi_media = 5904

@@ -3787,29 +3787,29 @@ enums:
       doc: 'AF Trk for Spd Chng [Focus > AF/MF]: 0 Stable, 1 Standard, 2 Responsive. live settings; 1 of 1 settings
         on it proved on the camera.'
     0x1826:
-      id: rating_set_custom_key_1826
-      doc: 'Rating Set(Custom Key): ★ [Playback > Playback Target]: 0 Not ticked, 1 ★. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      id: playback_filter_condition_rating
+      doc: 'Playback Filter Condition: Rating ★ (copy) [Playback > Playback Target]: 0 Not ticked, 1 ★. live settings;
+        1 of 1 settings on it proved on the camera.'
     0x1827:
-      id: rating_set_custom_key_1827
-      doc: 'Rating Set(Custom Key): ★★ [Playback > Playback Target]: 0 Not ticked, 1 ★★. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      id: playback_filter_condition_rating_1827
+      doc: 'Playback Filter Condition: Rating ★★ (copy) [Playback > Playback Target]: 0 Not ticked, 1 ★★. live settings;
+        1 of 1 settings on it proved on the camera.'
     0x1828:
-      id: rating_set_custom_key_1828
-      doc: 'Rating Set(Custom Key): ★★★ [Playback > Playback Target]: 0 Not ticked, 1 ★★★. live settings; 1 of 1
-        settings on it proved on the camera.'
+      id: playback_filter_condition_rating_1828
+      doc: 'Playback Filter Condition: Rating ★★★ (copy) [Playback > Playback Target]: 0 Not ticked, 1 ★★★. live
+        settings; 1 of 1 settings on it proved on the camera.'
     0x1829:
-      id: rating_set_custom_key_1829
-      doc: 'Rating Set(Custom Key): ★★★★ [Playback > Playback Target]: 0 Not ticked, 1 ★★★★. live settings; 1 of
-        1 settings on it proved on the camera.'
+      id: playback_filter_condition_rating_1829
+      doc: 'Playback Filter Condition: Rating ★★★★ (copy) [Playback > Playback Target]: 0 Not ticked, 1 ★★★★. live
+        settings; 1 of 1 settings on it proved on the camera.'
     0x182a:
-      id: rating_set_custom_key_182a
-      doc: 'Rating Set(Custom Key): ★★★★★ [Playback > Playback Target]: 0 Not ticked, 1 ★★★★★. live settings; 1
-        of 1 settings on it proved on the camera.'
+      id: playback_filter_condition_rating_182a
+      doc: 'Playback Filter Condition: Rating ★★★★★ (copy) [Playback > Playback Target]: 0 Not ticked, 1 ★★★★★.
+        live settings; 1 of 1 settings on it proved on the camera.'
     0x182b:
-      id: rating_182b
-      doc: 'Rating [Playback > Playback Target]: 0 ★★★★★, 1 ★OFF. live settings; 1 of 1 settings on it proved on
-        the camera.'
+      id: playback_filter_condition_rating_off
+      doc: 'Playback Filter Condition: Rating ★OFF (copy) [Playback > Playback Target]: 0 ★★★★★, 1 ★OFF. live settings;
+        1 of 1 settings on it proved on the camera.'
     0x187d:
       id: disp_set_of_multi_media
       doc: 'Disp Set of Multi Media [Playback > Playback Target]: 0 All Slots, 1 Follow PB Settings. live settings;
@@ -4117,20 +4117,20 @@ enums:
         3 Stills: Aperture Priority, 4 Stills: Shutter Priority, 5 Stills: Manual Exposure. live settings; 1 of
         1 settings on it proved on the camera.'
     0x1c3c:
-      id: exposure_ctrl_type_1c3c
-      doc: 'Exposure Ctrl Type [Shooting > Shooting Mode]: 0 Movie: Intelligent Auto, 2 Movie: Program Auto, 3 Movie:
-        Aperture Priority, 4 Movie: Shutter Priority, 14 Flexible Exp. Mode. live settings; 1 of 1 settings on it
-        proved on the camera.'
-    0x1c3d:
-      id: exposure_ctrl_type_1c3d
-      doc: 'Exposure Ctrl Type [Shooting > Shooting Mode]: 0 S&Q Motion: Intelligent Auto, 2 S&Q Motion: Program
-        Auto, 3 S&Q Motion: Aperture Priority, 4 S&Q Motion: Shutter Priority, 14 Flexible Exp. Mode. live settings;
+      id: shoot_mode_movie
+      doc: 'Shoot Mode / Movie [Shooting > Shooting Mode]: 0 Movie: Intelligent Auto, 2 Movie: Program Auto, 3 Movie:
+        Aperture Priority, 4 Movie: Shutter Priority, 5 Movie: Manual Exposure, 14 Flexible Exp. Mode. live settings;
         1 of 1 settings on it proved on the camera.'
+    0x1c3d:
+      id: shoot_mode_s_q_motion
+      doc: 'Shoot Mode / S&Q Motion [Shooting > Shooting Mode]: 0 S&Q Motion: Intelligent Auto, 2 S&Q Motion: Program
+        Auto, 3 S&Q Motion: Aperture Priority, 4 S&Q Motion: Shutter Priority, 5 S&Q Motion: Manual Exposure, 14
+        Flexible Exp. Mode. live settings; 1 of 1 settings on it proved on the camera.'
     0x1c3e:
       id: shoot_mode_time_lapse
-      doc: 'Shoot Mode / Time-lapse [Shooting > Shooting Mode]: 2 Time-lapse: Program Auto, 3 Time-lapse: Aperture
-        Priority, 4 Time-lapse: Shutter Priority, 5 Time-lapse: Manual Exposure. live settings; 1 of 1 settings
-        on it proved on the camera.'
+      doc: 'Shoot Mode / Time-lapse [Shooting > Shooting Mode]: 0 Time-lapse: Intelligent Auto, 2 Time-lapse: Program
+        Auto, 3 Time-lapse: Aperture Priority, 4 Time-lapse: Shutter Priority, 5 Time-lapse: Manual Exposure. live
+        settings; 1 of 1 settings on it proved on the camera.'
 -retired-ids:
   different_set_for_still_mv_focus_mode_automatic_af_aperture: 0x017e
   different_set_for_still_mv_focus_mode_automatic_af_shutter_s: 0x017f
@@ -4306,6 +4306,12 @@ enums:
   focus_area_1455: 0x1455
   focus_area_1457: 0x1457
   file_format_1816: 0x1816
+  rating_set_custom_key_1826: 0x1826
+  rating_set_custom_key_1827: 0x1827
+  rating_set_custom_key_1828: 0x1828
+  rating_set_custom_key_1829: 0x1829
+  rating_set_custom_key_182a: 0x182a
+  rating_182b: 0x182b
   file_format_1a52: 0x1a52
   monitor_display_all_info: 0x1b63
   monitor_display_all_info_exposure_display: 0x1b80
@@ -4313,3 +4319,5 @@ enums:
   finder_no_disp_info_exposure_display: 0x1b83
   finder_histogram_exposure_display: 0x1b84
   finder_level_exposure_display: 0x1b85
+  exposure_ctrl_type_1c3c: 0x1c3c
+  exposure_ctrl_type_1c3d: 0x1c3d

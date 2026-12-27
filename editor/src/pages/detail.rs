@@ -225,7 +225,7 @@ pub(crate) fn paint_range_gauge(
 pub(crate) fn number_box<'a>(s: &'a Setting, v: &'a mut i64, lo: i64, hi: i64, step: i64) -> egui::DragValue<'a> {
     let d = egui::DragValue::new(v).range(lo..=hi).speed(0.2 * step as f64)
         .suffix(if s.unit.is_empty() { String::new() } else { format!(" {}", s.unit) });
-    if s.shown_as.is_none() {
+    if s.effective_shown_as().is_none() {
         return d;
     }
     d.custom_formatter(move |n, _| s.shown_number(n.round() as i64)).custom_parser(move |t| s.stored_number(t).map(|x| x as f64))
@@ -236,7 +236,7 @@ pub(crate) fn number_box<'a>(s: &'a Setting, v: &'a mut i64, lo: i64, hi: i64, s
 pub(crate) fn range_words(s: &Setting, lo: i64, hi: i64, step: i64) -> String {
     let (a, b) = (s.shown_number(lo), s.shown_number(hi));
     let unit_part = if s.unit.is_empty() { String::new() } else { format!(" {}", s.unit) };
-    if step > 1 || s.shown_as.is_some() {
+    if step > 1 || s.effective_shown_as().is_some() {
         format!("{a} – {b}{unit_part}, in steps of {}", s.shown_number(step))
     } else {
         format!("{a} – {b}{unit_part}")
@@ -489,7 +489,7 @@ impl App {
             return Some(format_wb_offset(v, neg_ch, pos_ch, hi));
         }
         if s.range.is_some()
-            && s.shown_as.is_none()
+            && s.effective_shown_as().is_none()
             && matches!(s.unit.as_str(), "" | "sec" | "s")
             && matches!(s.row.first().map(String::as_str), Some("Interval Shoot Func." | "BULB Timer Settings"))
         {
@@ -770,11 +770,21 @@ impl App {
         self.family_of(pp).map(|f| f.note.trim()).filter(|n| !n.is_empty()).map(|n| format!("{n} ")).unwrap_or_default()
     }
 
+    /// Whether a Creative Look cell is absent on the camera UI outside Show hidden (preset Base Look / Look and BW Saturation).
+    pub(crate) fn hidden_creative_look_cell(s: &Setting) -> bool {
+        if !s.group.starts_with("Creative Look ") {
+            return false;
+        }
+        (s.name == "Saturation" && (s.group == "Creative Look BW" || s.index == Some(8)))
+            || (matches!(s.name.as_str(), "Base Look" | "Look")
+                && (s.index.is_some_and(|i| i <= 9) || matches!(s.group.as_str(), "Creative Look FL2" | "Creative Look FL3")))
+    }
+
     pub(crate) fn pp_table(&self, ui: &mut egui::Ui, title: &str, pp: &[Setting], editable: bool, actions: &mut Vec<Action>) {
         let Some(doc) = &self.doc else { return };
         let show_noc = self.expert_hidden_settings();
         let visible_pp: Vec<&Setting> = pp.iter()
-            .filter(|s| show_noc || !s.not_on_camera())
+            .filter(|s| show_noc || (!s.not_on_camera() && !Self::hidden_creative_look_cell(s)))
             .collect();
         let mut params: Vec<String> = Vec::new();
         for s in &visible_pp {

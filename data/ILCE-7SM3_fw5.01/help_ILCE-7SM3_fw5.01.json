@@ -2783,17 +2783,7 @@
    "guide": "Trim extra continuous rates so cycling Drive Mode jumps strictly between the burst speeds you truly need under pressure. Handy for sports and event shooters who want instant alternation between Single, one steady Lo speed, and peak Hi.",
    "affects": "Exposure"
   },
-  "global:0x04c0": {
-   "help": "Selects Single Shooting, Continuous bursts (Lo/Mid/Hi/Hi+), Self-timer, or Exposure/Focus Bracketing.",
-   "guide": "Hi/Hi+ unlock peak frame rates for sports and wildlife but fill buffers rapidly and can show live-view stutter depending on shutter type. Cont. Bracket fires an entire HDR bracket sequence with one press; Single Bracket advances one frame per press. For tripod landscapes, Self-timer 2 s or 5 s removes shutter-press shake.",
-   "affects": "Exposure"
-  },
   "global:0x04c2": {
-   "help": "Selects Single Shooting, Continuous bursts (Lo/Mid/Hi/Hi+), Self-timer, or Exposure/Focus Bracketing.",
-   "guide": "Hi/Hi+ unlock peak frame rates for sports and wildlife but fill buffers rapidly and can show live-view stutter depending on shutter type. Cont. Bracket fires an entire HDR bracket sequence with one press; Single Bracket advances one frame per press. For tripod landscapes, Self-timer 2 s or 5 s removes shutter-press shake.",
-   "affects": "Exposure"
-  },
-  "global:0x04c4": {
    "help": "Selects Single Shooting, Continuous bursts (Lo/Mid/Hi/Hi+), Self-timer, or Exposure/Focus Bracketing.",
    "guide": "Hi/Hi+ unlock peak frame rates for sports and wildlife but fill buffers rapidly and can show live-view stutter depending on shutter type. Cont. Bracket fires an entire HDR bracket sequence with one press; Single Bracket advances one frame per press. For tripod landscapes, Self-timer 2 s or 5 s removes shutter-press shake.",
    "affects": "Exposure"
@@ -8712,8 +8702,8 @@
    "affects": "JPEG/HEIF & Movie"
   },
   "global:0x0d60[8]": {
-   "help": "Selects the camera's base color, contrast, and sharpening look (ST, PT, NT, VV, FL, BW, etc.).",
-   "guide": "Shapes JPEG/HEIF stills, live viewfinder previews, and movies when Picture Profile is Off. RAW still data is not baked with Creative Look, so RAW shooters mainly notice it in camera previews and histograms. Use FL for filmic contrast, PT for softer skin tones, NT for flat editing headroom, and IN/SH for stylized straight-out-of-camera looks.",
+   "help": "Makes colours stronger (plus) or weaker (minus).",
+   "guide": "In Creative Look BW, color saturation is unused since output is monochrome, though other color looks apply it directly to JPEG/HEIF and video. RAW stills ignore this adjustment completely, leaving full color depth intact for later editing.",
    "affects": "JPEG/HEIF & Movie"
   },
   "global:0x0d60[9]": {
@@ -10967,6 +10957,36 @@
   "global:0x129c": {
    "help": "Controls the Voice Memo filter criteria used when filtering images in Playback.",
    "guide": "Enable Voice Memo filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "affects": "Playback"
+  },
+  "global:0x129d": {
+   "help": "Configures which media assets (★) are selected when copying between cards.",
+   "guide": "Tick one-star ratings when copying only quick rough selects onto a second card for fast client handoff or backup. Leave all rating filters unchecked when cloning an entire card so unrated keepers never get skipped by mistake.",
+   "affects": "Playback"
+  },
+  "global:0x129e": {
+   "help": "Configures which media assets (★★) are selected when copying between cards.",
+   "guide": "Ticking specific star tiers lets you build a quick backup or hand-off card of pre-culled keepers without duplicating rejects. Pair this with in-camera playback ratings right after a shoot to copy only approved 2-star selects to Slot 2.",
+   "affects": "Playback"
+  },
+  "global:0x129f": {
+   "help": "Configures which media assets (★★★) are selected when copying between cards.",
+   "guide": "Select three-star filtering to back up or hand off your top selects immediately to a second card for an editor or client. Combine it carefully with lower-star ticks so unrated or lower-rated frames do not slip into the copy.",
+   "affects": "Playback"
+  },
+  "global:0x12a0": {
+   "help": "Configures which media assets (★★★★) are selected when copying between cards.",
+   "guide": "Great for sports or events where you tag four-star hero frames in camera and copy only top picks to a delivery card. Double-check the active filter before running Copy so lower-rated backups stay intact on the source card.",
+   "affects": "Playback"
+  },
+  "global:0x12a1": {
+   "help": "Configures which media assets (★★★★★) are selected when copying between cards.",
+   "guide": "Tick ★★★★★ by itself when making a fast card copy of only your absolute hero shots for immediate client delivery. Combining it with lower star ticks lets you stage broader edits without moving every raw burst frame.",
+   "affects": "Playback"
+  },
+  "global:0x12a2": {
+   "help": "Configures which media assets (★OFF) are selected when copying between cards.",
+   "guide": "Leave ★OFF ticked only when duplicating a complete backup across cards, unrated rejects included. Untick it alongside ticked star levels to copy just your curated selects quickly before handing a lighter card to an editor.",
    "affects": "Playback"
   },
   "global:0x12b0": {

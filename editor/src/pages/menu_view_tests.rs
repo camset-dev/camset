@@ -8576,4 +8576,173 @@ mod menus_window_tests {
 
         done(&dir, &user);
     }
+
+    #[test]
+    fn batch2_camera_exact_edit_and_16_definition_invariants() {
+        let (mut app, dir, user) = sample_app("batch2_invariants_16_defs", None);
+        let samples: Vec<(String, String)> = app
+            .defs
+            .samples()
+            .into_iter()
+            .map(|(i, _)| {
+                let d = &app.defs.list[i];
+                (d.model.clone(), d.firmware().to_string())
+            })
+            .collect();
+        assert_eq!(samples.len(), 16);
+
+        // 1. tile_text_in_set returns "—" (never Live's section 0) for !s.in_sets tiles in memory targets >= 1.
+        app.open_sample_by_camera_now("ILCE-1M2", "4.00");
+        app.prefs.expert = false;
+        app.prefs.flat_list = false;
+        app.sync_expert_state();
+        let movie_set = app.schema.camera.main_tiles.as_ref().unwrap().0.iter()
+            .find(|p| p.name == "Movie").expect("ILCE-1M2 Movie page").clone();
+        let gda_tile = movie_set.tiles.iter()
+            .find(|t| t.caption == "Gamma Display Assist").expect("Gamma Display Assist tile");
+        {
+            let doc = app.doc.as_ref().unwrap();
+            let mem_txt = app.tile_text_in_set(doc, 1, Some("Movie"), gda_tile);
+            assert_eq!(mem_txt, "—", "non-memory Main tile must show '—' in memory slots, not Live's value");
+        }
+
+        // 2. Setting::effective_shown_as() scales WB fine-tune A-B / G-M when JSON shown_as is absent.
+        let mut wb_ab = app.schema.settings.iter().find(|s| s.range == Some((-7000, 7000))).cloned().expect("WB fine-tune range setting");
+        wb_ab.name = "WB fine-tune A-B (AWB, stills)".into();
+        wb_ab.shown_as = None;
+        wb_ab.step = Some(500);
+        let eff_ab = wb_ab.effective_shown_as().expect("WB fine-tune A-B effective_shown_as");
+        assert_eq!((eff_ab.divide, eff_ab.decimals), (1000, 2));
+        let mut wb_gm = wb_ab.clone();
+        wb_gm.name = "WB fine-tune G-M (AWB, stills)".into();
+        wb_gm.step = Some(250);
+        let eff_gm = wb_gm.effective_shown_as().expect("WB fine-tune G-M effective_shown_as");
+        assert_eq!((eff_gm.divide, eff_gm.decimals), (1000, 2));
+
+        // 3. hidden_creative_look_cell hides BW Saturation and ST-SE Base Look outside Show hidden.
+        let mut cl_bw_sat = wb_ab.clone();
+        cl_bw_sat.group = "Creative Look BW".into();
+        cl_bw_sat.name = "Saturation".into();
+        cl_bw_sat.index = Some(8);
+        assert!(App::hidden_creative_look_cell(&cl_bw_sat));
+        let mut cl_st_base = cl_bw_sat.clone();
+        cl_st_base.group = "Creative Look ST".into();
+        cl_st_base.name = "Base Look".into();
+        cl_st_base.index = Some(0);
+        assert!(App::hidden_creative_look_cell(&cl_st_base));
+        let mut cl_c1_base = cl_st_base.clone();
+        cl_c1_base.group = "Creative Look C1".into();
+        cl_c1_base.index = Some(10);
+        assert!(!App::hidden_creative_look_cell(&cl_c1_base));
+        let mut cl_st_sat = cl_st_base.clone();
+        cl_st_sat.name = "Saturation".into();
+        assert!(!App::hidden_creative_look_cell(&cl_st_sat));
+
+        // 4. ILCE-1M2 Picture Profile PP1 camera order + global:0x048c name fix.
+        let pp1_names: Vec<&str> = app.schema.settings.iter()
+            .filter(|s| s.group == "Picture Profile PP1" && s.copy_of.is_none())
+            .take(5)
+            .map(|s| s.name.as_str())
+            .collect();
+        assert_eq!(pp1_names, vec!["Black Level", "Gamma", "Black Gamma Range", "Black Gamma Level", "Knee Mode"]);
+        let ch4 = app.schema.settings.iter().find(|s| s.key == "global:0x048c").expect("ILCE-1M2 0x048c");
+        assert_eq!(ch4.name, "4ch Audio Monitoring");
+
+        // 5. ILCE-7M5 Shoot Mode 5/0 values and Aperture 41-stop list.
+        app.open_sample_by_camera_now("ILCE-7M5", "2.00");
+        app.prefs.expert = false;
+        app.prefs.flat_list = false;
+        app.sync_expert_state();
+        for k in ["global:0x1c3c", "global:0x1c3d"] {
+            let s = app.schema.settings.iter().find(|x| x.key == k).expect(k);
+            assert!(s.values.iter().any(|(v, l)| *v == 5 && l.ends_with("Manual Exposure")), "{k} missing 5=Manual Exposure: {:?}", s.values);
+            assert_eq!(s.row_menus, vec!["Movie".to_string()], "{k} should be scoped to Movie");
+        }
+        let tl_sm = app.schema.settings.iter().find(|x| x.key == "global:0x1c3e").expect("0x1c3e");
+        assert!(tl_sm.values.iter().any(|(v, l)| *v == 0 && l.ends_with("Intelligent Auto")), "0x1c3e missing 0=Intelligent Auto: {:?}", tl_sm.values);
+        let ap7 = app.schema.settings.iter().find(|x| x.key == "set:0x017c@288").expect("7M5 Aperture");
+        assert_eq!(ap7.values.len(), 41);
+        assert!(ap7.values.contains(&(0, "—".to_string())));
+
+        // 6. ILCE-7RM5 Aperture dropdown (range stripped) and Movie/S&Q Recording Media tiles.
+        app.open_sample_by_camera_now("ILCE-7RM5", "4.00");
+        app.prefs.expert = false;
+        app.prefs.flat_list = false;
+        app.sync_expert_state();
+        let ap7r = app.schema.settings.iter().find(|x| x.key == "set:0x0142@288").expect("7RM5 Aperture");
+        assert_eq!(ap7r.range, None);
+        assert_eq!(ap7r.values.len(), 41);
+        for pg_name in ["Movie", "S&Q"] {
+            let pg = app.schema.camera.main_tiles.as_ref().unwrap().0.iter()
+                .find(|p| p.name == pg_name).expect(pg_name);
+            let rm_tile = pg.tiles.iter().find(|t| t.caption == "Recording Media").expect("Recording Media tile");
+            assert_eq!(rm_tile.keys, vec!["global:0x0291".to_string()], "7RM5 {pg_name} Recording Media tile");
+        }
+
+        // 7. View::All Recording Media anchor stays in Shooting > Image Quality/Rec.
+        app.set_menu("Still");
+        let rm_iq = app.cached_rec_media_iq().expect("7RM5 dual-slot Recording Media");
+        app.select(Some(View::All), Some("Image Quality/Rec".into()), Some((&rm_iq.name, &rm_iq.key)));
+        app.follow_selection();
+        assert_eq!(app.view, View::All);
+        assert_eq!(app.group.as_deref(), Some("Image Quality/Rec"));
+        assert_eq!(app.item_key.as_deref(), Some(rm_iq.key.as_str()));
+
+        // 8. 16-definition sweep.
+        let copy_models = ["ILCE-7RM5", "ILCE-1", "ILCE-7M4", "ILCE-7SM3", "ILCE-9M3", "ILME-FX2"];
+        let mut copy_checked = 0usize;
+        for (model, fw) in &samples {
+            let tag = format!("{model} fw {fw}");
+            app.open_sample_by_camera_now(model, fw);
+            app.prefs.expert = false;
+            app.prefs.flat_list = false;
+            app.sync_expert_state();
+
+            // Every non-empty Main tile key has a row placement.
+            let by_key: std::collections::HashMap<&str, &Setting> = app.schema.settings.iter().map(|s| (s.key.as_str(), s)).collect();
+            if let Some(mt) = app.schema.camera.main_tiles.as_ref() {
+                for pg in &mt.0 {
+                    for t in &pg.tiles {
+                        for k in t.keys.iter().chain(t.memory_keys.iter()) {
+                            if let Some(s) = by_key.get(k.as_str()) {
+                                assert!(s.placed(), "{tag}: Main tile '{}' key {k} ({}) has no row placement", t.caption, s.name);
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Reg. Custom Shoot Set has <= 3 hold columns outside Expert mode.
+            let holds: std::collections::BTreeSet<&str> = app.schema.settings.iter()
+                .filter(|s| !App::expert_only(s) && s.row.first().map(String::as_str) == Some("Reg. Custom Shoot Set"))
+                .filter_map(|s| s.row.get(1).map(String::as_str))
+                .filter(|h| matches!(*h, "Recall Custom hold 1" | "Recall Custom hold 2" | "Recall Custom hold 3" | "Recall Custom hold 4"))
+                .collect();
+            assert!(holds.len() <= 3, "{tag}: expected <= 3 Recall Custom hold columns outside Expert mode, got {holds:?}");
+
+            // Zero non-expert "Rating Set(Custom Key)" rows inside Playback Filter Condition.
+            let bad_pfc: Vec<&str> = app.schema.settings.iter()
+                .filter(|s| !App::expert_only(s)
+                    && s.row.first().map(String::as_str) == Some("Playback Filter Condition")
+                    && s.name.to_ascii_lowercase().starts_with("rating set(custom key)"))
+                .map(|s| s.key.as_str())
+                .collect();
+            assert!(bad_pfc.is_empty(), "{tag}: unexpected Rating Set(Custom Key) inside Playback Filter Condition: {bad_pfc:?}");
+
+            // Playback > Edit > Copy builds CopyFormBlock on the 6 listed bodies.
+            if copy_models.contains(&model.as_str()) {
+                let edit_groups = app.tab_groups("Playback");
+                let found_copy = edit_groups.iter().find_map(|(g, _, rows)| {
+                    let lines = app.cached_view_lines("Playback", g, rows);
+                    let copy_li = lines.iter().position(|l| matches!(l, Line::Heading { label, .. } if label == "Copy"))?;
+                    crate::pages::checklists::copy_form_block(&lines, rows, copy_li)
+                });
+                assert!(found_copy.is_some(), "{tag}: Playback > Edit > Copy failed to build CopyFormBlock");
+                copy_checked += 1;
+            }
+        }
+        assert_eq!(copy_checked, copy_models.len());
+
+        done(&dir, &user);
+    }
 }

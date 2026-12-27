@@ -56,7 +56,41 @@
     "O RAVHQ Compressed (HQ)": "Compressed(HQ)",
     "RAW Compressed": "Compressed",
     "Lossless Comp RAW": "Lossless Comp",
-    "- 1.5": "-1.5"
+    "- 1.5": "-1.5",
+    "Fixed Speed STBY": "Custom Key Zoom: Fixed Speed STBY",
+    "Fixed Speed REC": "Custom Key Zoom: Fixed Speed REC",
+    "Fixed Speed STBY (2)": "Remote Zoom: Fixed Speed STBY",
+    "Fixed Speed REC (2)": "Remote Zoom: Fixed Speed REC",
+    "BISO": "ISO",
+    "I50": "ISO",
+    "RISO": "ISO",
+    "QEnlarge Image": "Enlarge Image",
+    "S30 Record Setting": "S&Q Record Setting",
+    "Add Rating ( ★ )": "Add Rating (1 star)",
+    "Add Rating ( * )": "Add Rating (2 stars)",
+    "Add Rating ( * * )": "Add Rating (3 stars)",
+    "Add Rating ( ** ) (2)": "Add Rating (4 stars)",
+    "Add Rating ( ** ) (3)": "Add Rating (5 stars)",
+    "AEL hold (2)": "Spot AEL hold",
+    "AEL toggle (2)": "Spot AEL toggle",
+    "Register AF Area tgle": "Register AF Area tggle",
+    "Move AF Frame <-> : Std": "Move AF Frame ↔: Std",
+    "Move AF Frame <-> : L": "Move AF Frame ↔: L",
+    "Move AF Frame up down : Std": "Move AF Frame ↕: Std",
+    "Move AF Frame ↕ : Std": "Move AF Frame ↕: Std",
+    "Move AF Frame ↕ : L": "Move AF Frame ↕: L",
+    "&Sbj Recog Frm Disp.": "Sbj Recog Frm Disp.",
+    "aSbj Recog Frm Disp.": "Sbj Recog Frm Disp.",
+    "Sso Frame Rate Settings": "S&Q Frame Rate Settings",
+    "Frame Rate Settings (2)": "Time-lapse Frame Rate Settings",
+    "Record Setting (2)": "Time-lapse Record Setting",
+    "*Send": "Send",
+    "JSend": "Send",
+    "]Send": "Send",
+    "Tracking On E + AEw": "Tracking On + AF On",
+    "Tracking On E] + Afw": "Tracking On + AF On",
+    "GAspect Marker": "Aspect Marker",
+    "FTP Trans. (This Img.) (2)": "FTP (protect) Trans. (This Img.)"
   },
   "COPY_MODES": [
     [
@@ -9085,6 +9119,30 @@
     "global:0x0464[2]": {
       "name": "My Dial Settings / Control Wheel / 3",
       "group": "Dial Customize"
+    },
+    "global:0x1c3c": {
+      "name": "Shoot Mode / Movie"
+    },
+    "global:0x1c3d": {
+      "name": "Shoot Mode / S&Q Motion"
+    },
+    "global:0x1826": {
+      "name": "Playback Filter Condition: Rating ★ (copy)"
+    },
+    "global:0x1827": {
+      "name": "Playback Filter Condition: Rating ★★ (copy)"
+    },
+    "global:0x1828": {
+      "name": "Playback Filter Condition: Rating ★★★ (copy)"
+    },
+    "global:0x1829": {
+      "name": "Playback Filter Condition: Rating ★★★★ (copy)"
+    },
+    "global:0x182a": {
+      "name": "Playback Filter Condition: Rating ★★★★★ (copy)"
+    },
+    "global:0x182b": {
+      "name": "Playback Filter Condition: Rating ★OFF (copy)"
     }
   },
   "GREY_RULES": {
@@ -17488,6 +17546,66 @@
     "set:0x017c@288": {
       "values": [
         [
+          0,
+          "—"
+        ],
+        [
+          95,
+          "F0.95"
+        ],
+        [
+          100,
+          "F1"
+        ],
+        [
+          110,
+          "F1.1"
+        ],
+        [
+          120,
+          "F1.2"
+        ],
+        [
+          130,
+          "F1.3"
+        ],
+        [
+          140,
+          "F1.4"
+        ],
+        [
+          160,
+          "F1.6"
+        ],
+        [
+          180,
+          "F1.8"
+        ],
+        [
+          200,
+          "F2"
+        ],
+        [
+          220,
+          "F2.2"
+        ],
+        [
+          250,
+          "F2.5"
+        ],
+        [
+          280,
+          "F2.8"
+        ],
+        [
+          320,
+          "F3.2"
+        ],
+        [
+          350,
+          "F3.5"
+        ],
+        [
           400,
           "F4"
         ],
@@ -17550,6 +17668,46 @@
         [
           2200,
           "F22"
+        ],
+        [
+          2500,
+          "F25"
+        ],
+        [
+          2900,
+          "F29"
+        ],
+        [
+          3200,
+          "F32"
+        ],
+        [
+          3600,
+          "F36"
+        ],
+        [
+          4000,
+          "F40"
+        ],
+        [
+          4500,
+          "F45"
+        ],
+        [
+          5100,
+          "F51"
+        ],
+        [
+          5700,
+          "F57"
+        ],
+        [
+          6400,
+          "F64"
+        ],
+        [
+          7200,
+          "F72"
         ]
       ],
       "note": "F-number x 100. Written when the memory is registered."
@@ -19032,6 +19190,89 @@
         ]
       ],
       "note": "4 under NTSC and 3 under PAL: follows NTSC/PAL Selector (live global record only; set:0x0238 is Memory slot filled)."
+    },
+    "global:0x1c3c": {
+      "values": [
+        [
+          0,
+          "Movie: Intelligent Auto"
+        ],
+        [
+          2,
+          "Movie: Program Auto"
+        ],
+        [
+          3,
+          "Movie: Aperture Priority"
+        ],
+        [
+          4,
+          "Movie: Shutter Priority"
+        ],
+        [
+          5,
+          "Movie: Manual Exposure"
+        ],
+        [
+          14,
+          "Flexible Exp. Mode"
+        ]
+      ],
+      "note": "Movie shoot mode."
+    },
+    "global:0x1c3d": {
+      "values": [
+        [
+          0,
+          "S&Q Motion: Intelligent Auto"
+        ],
+        [
+          2,
+          "S&Q Motion: Program Auto"
+        ],
+        [
+          3,
+          "S&Q Motion: Aperture Priority"
+        ],
+        [
+          4,
+          "S&Q Motion: Shutter Priority"
+        ],
+        [
+          5,
+          "S&Q Motion: Manual Exposure"
+        ],
+        [
+          14,
+          "Flexible Exp. Mode"
+        ]
+      ],
+      "note": "S&Q Motion shoot mode."
+    },
+    "global:0x1c3e": {
+      "values": [
+        [
+          0,
+          "Time-lapse: Intelligent Auto"
+        ],
+        [
+          2,
+          "Time-lapse: Program Auto"
+        ],
+        [
+          3,
+          "Time-lapse: Aperture Priority"
+        ],
+        [
+          4,
+          "Time-lapse: Shutter Priority"
+        ],
+        [
+          5,
+          "Time-lapse: Manual Exposure"
+        ]
+      ],
+      "note": "Time-lapse shoot mode."
     }
   },
   "VALUE_FIXES": [
@@ -19094,6 +19335,2956 @@
       "global:0x1816",
       8,
       "4K format"
+    ],
+    [
+      "global:0x0418",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0418",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0418",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0418",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0418",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x0418",
+      779,
+      "Add Rating (1 star)"
+    ],
+    [
+      "global:0x0418",
+      780,
+      "Add Rating (2 stars)"
+    ],
+    [
+      "global:0x0418",
+      781,
+      "Add Rating (3 stars)"
+    ],
+    [
+      "global:0x0418",
+      782,
+      "Add Rating (4 stars)"
+    ],
+    [
+      "global:0x0418",
+      783,
+      "Add Rating (5 stars)"
+    ],
+    [
+      "global:0x0418",
+      810,
+      "Spot AEL hold"
+    ],
+    [
+      "global:0x0418",
+      811,
+      "Spot AEL toggle"
+    ],
+    [
+      "global:0x0418",
+      831,
+      "Register AF Area tggle"
+    ],
+    [
+      "global:0x0418",
+      1144,
+      "Sbj Recog Frm Disp."
+    ],
+    [
+      "global:0x0418",
+      1204,
+      "Send"
+    ],
+    [
+      "global:0x0418",
+      2499,
+      "Tracking On + AF On"
+    ],
+    [
+      "global:0x0419",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0419",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0419",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0419",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0419",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x0419",
+      779,
+      "Add Rating (1 star)"
+    ],
+    [
+      "global:0x0419",
+      780,
+      "Add Rating (2 stars)"
+    ],
+    [
+      "global:0x0419",
+      781,
+      "Add Rating (3 stars)"
+    ],
+    [
+      "global:0x0419",
+      782,
+      "Add Rating (4 stars)"
+    ],
+    [
+      "global:0x0419",
+      783,
+      "Add Rating (5 stars)"
+    ],
+    [
+      "global:0x0419",
+      810,
+      "Spot AEL hold"
+    ],
+    [
+      "global:0x0419",
+      811,
+      "Spot AEL toggle"
+    ],
+    [
+      "global:0x0419",
+      831,
+      "Register AF Area tggle"
+    ],
+    [
+      "global:0x0419",
+      1144,
+      "Sbj Recog Frm Disp."
+    ],
+    [
+      "global:0x0419",
+      1204,
+      "Send"
+    ],
+    [
+      "global:0x0419",
+      2499,
+      "Tracking On + AF On"
+    ],
+    [
+      "global:0x040b",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x040b",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x040b",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x040b",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x040b",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x040b",
+      779,
+      "Add Rating (1 star)"
+    ],
+    [
+      "global:0x040b",
+      780,
+      "Add Rating (2 stars)"
+    ],
+    [
+      "global:0x040b",
+      781,
+      "Add Rating (3 stars)"
+    ],
+    [
+      "global:0x040b",
+      782,
+      "Add Rating (4 stars)"
+    ],
+    [
+      "global:0x040b",
+      783,
+      "Add Rating (5 stars)"
+    ],
+    [
+      "global:0x040b",
+      810,
+      "Spot AEL hold"
+    ],
+    [
+      "global:0x040b",
+      811,
+      "Spot AEL toggle"
+    ],
+    [
+      "global:0x040b",
+      831,
+      "Register AF Area tggle"
+    ],
+    [
+      "global:0x040b",
+      1144,
+      "Sbj Recog Frm Disp."
+    ],
+    [
+      "global:0x040b",
+      1204,
+      "Send"
+    ],
+    [
+      "global:0x040b",
+      2499,
+      "Tracking On + AF On"
+    ],
+    [
+      "global:0x040d",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x040d",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x040d",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x040d",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x040d",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x040d",
+      779,
+      "Add Rating (1 star)"
+    ],
+    [
+      "global:0x040d",
+      780,
+      "Add Rating (2 stars)"
+    ],
+    [
+      "global:0x040d",
+      781,
+      "Add Rating (3 stars)"
+    ],
+    [
+      "global:0x040d",
+      782,
+      "Add Rating (4 stars)"
+    ],
+    [
+      "global:0x040d",
+      783,
+      "Add Rating (5 stars)"
+    ],
+    [
+      "global:0x040d",
+      810,
+      "Spot AEL hold"
+    ],
+    [
+      "global:0x040d",
+      811,
+      "Spot AEL toggle"
+    ],
+    [
+      "global:0x040d",
+      831,
+      "Register AF Area tggle"
+    ],
+    [
+      "global:0x040d",
+      1144,
+      "Sbj Recog Frm Disp."
+    ],
+    [
+      "global:0x040d",
+      1204,
+      "Send"
+    ],
+    [
+      "global:0x040d",
+      2499,
+      "Tracking On + AF On"
+    ],
+    [
+      "global:0x040e",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x040e",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x040e",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x040e",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x040e",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x040e",
+      779,
+      "Add Rating (1 star)"
+    ],
+    [
+      "global:0x040e",
+      780,
+      "Add Rating (2 stars)"
+    ],
+    [
+      "global:0x040e",
+      781,
+      "Add Rating (3 stars)"
+    ],
+    [
+      "global:0x040e",
+      782,
+      "Add Rating (4 stars)"
+    ],
+    [
+      "global:0x040e",
+      783,
+      "Add Rating (5 stars)"
+    ],
+    [
+      "global:0x040e",
+      810,
+      "Spot AEL hold"
+    ],
+    [
+      "global:0x040e",
+      811,
+      "Spot AEL toggle"
+    ],
+    [
+      "global:0x040e",
+      831,
+      "Register AF Area tggle"
+    ],
+    [
+      "global:0x040e",
+      1144,
+      "Sbj Recog Frm Disp."
+    ],
+    [
+      "global:0x040e",
+      1204,
+      "Send"
+    ],
+    [
+      "global:0x040e",
+      2499,
+      "Tracking On + AF On"
+    ],
+    [
+      "global:0x0413",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0413",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0413",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0413",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0413",
+      779,
+      "Add Rating (1 star)"
+    ],
+    [
+      "global:0x0413",
+      780,
+      "Add Rating (2 stars)"
+    ],
+    [
+      "global:0x0413",
+      781,
+      "Add Rating (3 stars)"
+    ],
+    [
+      "global:0x0413",
+      782,
+      "Add Rating (4 stars)"
+    ],
+    [
+      "global:0x0413",
+      783,
+      "Add Rating (5 stars)"
+    ],
+    [
+      "global:0x0413",
+      810,
+      "Spot AEL hold"
+    ],
+    [
+      "global:0x0413",
+      811,
+      "Spot AEL toggle"
+    ],
+    [
+      "global:0x0413",
+      831,
+      "Register AF Area tggle"
+    ],
+    [
+      "global:0x0413",
+      1144,
+      "Sbj Recog Frm Disp."
+    ],
+    [
+      "global:0x0413",
+      2499,
+      "Tracking On + AF On"
+    ],
+    [
+      "global:0x0414",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0414",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0414",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0414",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0414",
+      779,
+      "Add Rating (1 star)"
+    ],
+    [
+      "global:0x0414",
+      780,
+      "Add Rating (2 stars)"
+    ],
+    [
+      "global:0x0414",
+      781,
+      "Add Rating (3 stars)"
+    ],
+    [
+      "global:0x0414",
+      782,
+      "Add Rating (4 stars)"
+    ],
+    [
+      "global:0x0414",
+      783,
+      "Add Rating (5 stars)"
+    ],
+    [
+      "global:0x0414",
+      810,
+      "Spot AEL hold"
+    ],
+    [
+      "global:0x0414",
+      811,
+      "Spot AEL toggle"
+    ],
+    [
+      "global:0x0414",
+      831,
+      "Register AF Area tggle"
+    ],
+    [
+      "global:0x0414",
+      1144,
+      "Sbj Recog Frm Disp."
+    ],
+    [
+      "global:0x0414",
+      2499,
+      "Tracking On + AF On"
+    ],
+    [
+      "global:0x0415",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0415",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0415",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0415",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0415",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x0415",
+      779,
+      "Add Rating (1 star)"
+    ],
+    [
+      "global:0x0415",
+      780,
+      "Add Rating (2 stars)"
+    ],
+    [
+      "global:0x0415",
+      781,
+      "Add Rating (3 stars)"
+    ],
+    [
+      "global:0x0415",
+      782,
+      "Add Rating (4 stars)"
+    ],
+    [
+      "global:0x0415",
+      783,
+      "Add Rating (5 stars)"
+    ],
+    [
+      "global:0x0415",
+      811,
+      "Spot AEL toggle"
+    ],
+    [
+      "global:0x0415",
+      1204,
+      "Send"
+    ],
+    [
+      "global:0x0416",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0416",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0416",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0416",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0416",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x0416",
+      779,
+      "Add Rating (1 star)"
+    ],
+    [
+      "global:0x0416",
+      780,
+      "Add Rating (2 stars)"
+    ],
+    [
+      "global:0x0416",
+      781,
+      "Add Rating (3 stars)"
+    ],
+    [
+      "global:0x0416",
+      782,
+      "Add Rating (4 stars)"
+    ],
+    [
+      "global:0x0416",
+      783,
+      "Add Rating (5 stars)"
+    ],
+    [
+      "global:0x0416",
+      811,
+      "Spot AEL toggle"
+    ],
+    [
+      "global:0x0416",
+      1204,
+      "Send"
+    ],
+    [
+      "global:0x0417",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0417",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0417",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0417",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0417",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x0417",
+      779,
+      "Add Rating (1 star)"
+    ],
+    [
+      "global:0x0417",
+      780,
+      "Add Rating (2 stars)"
+    ],
+    [
+      "global:0x0417",
+      781,
+      "Add Rating (3 stars)"
+    ],
+    [
+      "global:0x0417",
+      782,
+      "Add Rating (4 stars)"
+    ],
+    [
+      "global:0x0417",
+      783,
+      "Add Rating (5 stars)"
+    ],
+    [
+      "global:0x0417",
+      811,
+      "Spot AEL toggle"
+    ],
+    [
+      "global:0x0417",
+      1204,
+      "Send"
+    ],
+    [
+      "global:0x041a",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x041a",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x041a",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x041a",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x041a",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x041a",
+      779,
+      "Add Rating (1 star)"
+    ],
+    [
+      "global:0x041a",
+      780,
+      "Add Rating (2 stars)"
+    ],
+    [
+      "global:0x041a",
+      781,
+      "Add Rating (3 stars)"
+    ],
+    [
+      "global:0x041a",
+      782,
+      "Add Rating (4 stars)"
+    ],
+    [
+      "global:0x041a",
+      783,
+      "Add Rating (5 stars)"
+    ],
+    [
+      "global:0x041a",
+      810,
+      "Spot AEL hold"
+    ],
+    [
+      "global:0x041a",
+      811,
+      "Spot AEL toggle"
+    ],
+    [
+      "global:0x041a",
+      831,
+      "Register AF Area tggle"
+    ],
+    [
+      "global:0x041a",
+      1144,
+      "Sbj Recog Frm Disp."
+    ],
+    [
+      "global:0x041a",
+      1204,
+      "Send"
+    ],
+    [
+      "global:0x041a",
+      2499,
+      "Tracking On + AF On"
+    ],
+    [
+      "global:0x040c",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x040c",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x040c",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x040c",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x040c",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x040c",
+      779,
+      "Add Rating (1 star)"
+    ],
+    [
+      "global:0x040c",
+      780,
+      "Add Rating (2 stars)"
+    ],
+    [
+      "global:0x040c",
+      781,
+      "Add Rating (3 stars)"
+    ],
+    [
+      "global:0x040c",
+      782,
+      "Add Rating (4 stars)"
+    ],
+    [
+      "global:0x040c",
+      783,
+      "Add Rating (5 stars)"
+    ],
+    [
+      "global:0x040c",
+      810,
+      "Spot AEL hold"
+    ],
+    [
+      "global:0x040c",
+      811,
+      "Spot AEL toggle"
+    ],
+    [
+      "global:0x040c",
+      831,
+      "Register AF Area tggle"
+    ],
+    [
+      "global:0x040c",
+      1144,
+      "Sbj Recog Frm Disp."
+    ],
+    [
+      "global:0x040c",
+      1204,
+      "Send"
+    ],
+    [
+      "global:0x040c",
+      2499,
+      "Tracking On + AF On"
+    ],
+    [
+      "global:0x041b",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x041b",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x041b",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x041b",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x041b",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x041b",
+      779,
+      "Add Rating (1 star)"
+    ],
+    [
+      "global:0x041b",
+      780,
+      "Add Rating (2 stars)"
+    ],
+    [
+      "global:0x041b",
+      781,
+      "Add Rating (3 stars)"
+    ],
+    [
+      "global:0x041b",
+      782,
+      "Add Rating (4 stars)"
+    ],
+    [
+      "global:0x041b",
+      783,
+      "Add Rating (5 stars)"
+    ],
+    [
+      "global:0x041b",
+      810,
+      "Spot AEL hold"
+    ],
+    [
+      "global:0x041b",
+      811,
+      "Spot AEL toggle"
+    ],
+    [
+      "global:0x041b",
+      831,
+      "Register AF Area tggle"
+    ],
+    [
+      "global:0x041b",
+      1144,
+      "Sbj Recog Frm Disp."
+    ],
+    [
+      "global:0x041b",
+      1204,
+      "Send"
+    ],
+    [
+      "global:0x041b",
+      2499,
+      "Tracking On + AF On"
+    ],
+    [
+      "global:0x0432",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0432",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0432",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0432",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0432",
+      765,
+      "Movie Record Setting"
+    ],
+    [
+      "global:0x0432",
+      810,
+      "Spot AEL hold"
+    ],
+    [
+      "global:0x0432",
+      811,
+      "Spot AEL toggle"
+    ],
+    [
+      "global:0x0432",
+      1171,
+      "S&Q Frame Rate Settings"
+    ],
+    [
+      "global:0x0432",
+      1172,
+      "Time-lapse Frame Rate Settings"
+    ],
+    [
+      "global:0x0432",
+      1174,
+      "Time-lapse Record Setting"
+    ],
+    [
+      "global:0x0432",
+      1204,
+      "Send"
+    ],
+    [
+      "global:0x0433",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0433",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0433",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0433",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0433",
+      765,
+      "Movie Record Setting"
+    ],
+    [
+      "global:0x0433",
+      810,
+      "Spot AEL hold"
+    ],
+    [
+      "global:0x0433",
+      811,
+      "Spot AEL toggle"
+    ],
+    [
+      "global:0x0433",
+      1171,
+      "S&Q Frame Rate Settings"
+    ],
+    [
+      "global:0x0433",
+      1172,
+      "Time-lapse Frame Rate Settings"
+    ],
+    [
+      "global:0x0433",
+      1174,
+      "Time-lapse Record Setting"
+    ],
+    [
+      "global:0x0433",
+      1204,
+      "Send"
+    ],
+    [
+      "global:0x0425",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0425",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0425",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0425",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0425",
+      765,
+      "Movie Record Setting"
+    ],
+    [
+      "global:0x0425",
+      810,
+      "Spot AEL hold"
+    ],
+    [
+      "global:0x0425",
+      811,
+      "Spot AEL toggle"
+    ],
+    [
+      "global:0x0425",
+      1171,
+      "S&Q Frame Rate Settings"
+    ],
+    [
+      "global:0x0425",
+      1172,
+      "Time-lapse Frame Rate Settings"
+    ],
+    [
+      "global:0x0425",
+      1174,
+      "Time-lapse Record Setting"
+    ],
+    [
+      "global:0x0425",
+      1204,
+      "Send"
+    ],
+    [
+      "global:0x0427",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0427",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0427",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0427",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0427",
+      765,
+      "Movie Record Setting"
+    ],
+    [
+      "global:0x0427",
+      810,
+      "Spot AEL hold"
+    ],
+    [
+      "global:0x0427",
+      811,
+      "Spot AEL toggle"
+    ],
+    [
+      "global:0x0427",
+      1171,
+      "S&Q Frame Rate Settings"
+    ],
+    [
+      "global:0x0427",
+      1172,
+      "Time-lapse Frame Rate Settings"
+    ],
+    [
+      "global:0x0427",
+      1174,
+      "Time-lapse Record Setting"
+    ],
+    [
+      "global:0x0427",
+      1204,
+      "Send"
+    ],
+    [
+      "global:0x0428",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0428",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0428",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0428",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0428",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x0428",
+      765,
+      "Movie Record Setting"
+    ],
+    [
+      "global:0x0428",
+      810,
+      "Spot AEL hold"
+    ],
+    [
+      "global:0x0428",
+      811,
+      "Spot AEL toggle"
+    ],
+    [
+      "global:0x0428",
+      1171,
+      "S&Q Frame Rate Settings"
+    ],
+    [
+      "global:0x0428",
+      1172,
+      "Time-lapse Frame Rate Settings"
+    ],
+    [
+      "global:0x0428",
+      1174,
+      "Time-lapse Record Setting"
+    ],
+    [
+      "global:0x042d",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x042d",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x042d",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x042d",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x042d",
+      765,
+      "Movie Record Setting"
+    ],
+    [
+      "global:0x042d",
+      810,
+      "Spot AEL hold"
+    ],
+    [
+      "global:0x042d",
+      811,
+      "Spot AEL toggle"
+    ],
+    [
+      "global:0x042d",
+      1171,
+      "S&Q Frame Rate Settings"
+    ],
+    [
+      "global:0x042d",
+      1172,
+      "Time-lapse Frame Rate Settings"
+    ],
+    [
+      "global:0x042d",
+      1174,
+      "Time-lapse Record Setting"
+    ],
+    [
+      "global:0x042e",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x042e",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x042e",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x042e",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x042e",
+      765,
+      "Movie Record Setting"
+    ],
+    [
+      "global:0x042e",
+      810,
+      "Spot AEL hold"
+    ],
+    [
+      "global:0x042e",
+      811,
+      "Spot AEL toggle"
+    ],
+    [
+      "global:0x042e",
+      1171,
+      "S&Q Frame Rate Settings"
+    ],
+    [
+      "global:0x042e",
+      1172,
+      "Time-lapse Frame Rate Settings"
+    ],
+    [
+      "global:0x042e",
+      1174,
+      "Time-lapse Record Setting"
+    ],
+    [
+      "global:0x042f",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x042f",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x042f",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x042f",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x042f",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x042f",
+      765,
+      "Movie Record Setting"
+    ],
+    [
+      "global:0x042f",
+      767,
+      "S&Q Record Setting"
+    ],
+    [
+      "global:0x042f",
+      811,
+      "Spot AEL toggle"
+    ],
+    [
+      "global:0x042f",
+      1171,
+      "S&Q Frame Rate Settings"
+    ],
+    [
+      "global:0x042f",
+      1172,
+      "Time-lapse Frame Rate Settings"
+    ],
+    [
+      "global:0x042f",
+      1174,
+      "Time-lapse Record Setting"
+    ],
+    [
+      "global:0x0430",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0430",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0430",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0430",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0430",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x0430",
+      765,
+      "Movie Record Setting"
+    ],
+    [
+      "global:0x0430",
+      767,
+      "S&Q Record Setting"
+    ],
+    [
+      "global:0x0430",
+      811,
+      "Spot AEL toggle"
+    ],
+    [
+      "global:0x0430",
+      1171,
+      "S&Q Frame Rate Settings"
+    ],
+    [
+      "global:0x0430",
+      1172,
+      "Time-lapse Frame Rate Settings"
+    ],
+    [
+      "global:0x0430",
+      1174,
+      "Time-lapse Record Setting"
+    ],
+    [
+      "global:0x0431",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0431",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0431",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0431",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0431",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x0431",
+      765,
+      "Movie Record Setting"
+    ],
+    [
+      "global:0x0431",
+      767,
+      "S&Q Record Setting"
+    ],
+    [
+      "global:0x0431",
+      811,
+      "Spot AEL toggle"
+    ],
+    [
+      "global:0x0431",
+      1171,
+      "S&Q Frame Rate Settings"
+    ],
+    [
+      "global:0x0431",
+      1172,
+      "Time-lapse Frame Rate Settings"
+    ],
+    [
+      "global:0x0431",
+      1174,
+      "Time-lapse Record Setting"
+    ],
+    [
+      "global:0x0434",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0434",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0434",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0434",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0434",
+      765,
+      "Movie Record Setting"
+    ],
+    [
+      "global:0x0434",
+      810,
+      "Spot AEL hold"
+    ],
+    [
+      "global:0x0434",
+      811,
+      "Spot AEL toggle"
+    ],
+    [
+      "global:0x0434",
+      1171,
+      "S&Q Frame Rate Settings"
+    ],
+    [
+      "global:0x0434",
+      1172,
+      "Time-lapse Frame Rate Settings"
+    ],
+    [
+      "global:0x0434",
+      1174,
+      "Time-lapse Record Setting"
+    ],
+    [
+      "global:0x0434",
+      1204,
+      "Send"
+    ],
+    [
+      "global:0x0426",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0426",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0426",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0426",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0426",
+      765,
+      "Movie Record Setting"
+    ],
+    [
+      "global:0x0426",
+      810,
+      "Spot AEL hold"
+    ],
+    [
+      "global:0x0426",
+      811,
+      "Spot AEL toggle"
+    ],
+    [
+      "global:0x0426",
+      1171,
+      "S&Q Frame Rate Settings"
+    ],
+    [
+      "global:0x0426",
+      1172,
+      "Time-lapse Frame Rate Settings"
+    ],
+    [
+      "global:0x0426",
+      1174,
+      "Time-lapse Record Setting"
+    ],
+    [
+      "global:0x0426",
+      1204,
+      "Send"
+    ],
+    [
+      "global:0x0435",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0435",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0435",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0435",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0435",
+      765,
+      "Movie Record Setting"
+    ],
+    [
+      "global:0x0435",
+      810,
+      "Spot AEL hold"
+    ],
+    [
+      "global:0x0435",
+      811,
+      "Spot AEL toggle"
+    ],
+    [
+      "global:0x0435",
+      1171,
+      "S&Q Frame Rate Settings"
+    ],
+    [
+      "global:0x0435",
+      1172,
+      "Time-lapse Frame Rate Settings"
+    ],
+    [
+      "global:0x0435",
+      1174,
+      "Time-lapse Record Setting"
+    ],
+    [
+      "global:0x0435",
+      1204,
+      "Send"
+    ],
+    [
+      "global:0x043d",
+      2577,
+      "FTP (protect) Trans. (This Img.)"
+    ],
+    [
+      "global:0x1304",
+      2577,
+      "FTP (protect) Trans. (This Img.)"
+    ],
+    [
+      "global:0x0436",
+      2577,
+      "FTP (protect) Trans. (This Img.)"
+    ],
+    [
+      "global:0x0438",
+      2577,
+      "FTP (protect) Trans. (This Img.)"
+    ],
+    [
+      "global:0x0440",
+      1204,
+      "Send"
+    ],
+    [
+      "global:0x0440",
+      2577,
+      "FTP (protect) Trans. (This Img.)"
+    ],
+    [
+      "global:0x0439",
+      2577,
+      "FTP (protect) Trans. (This Img.)"
+    ],
+    [
+      "global:0x043e",
+      2577,
+      "FTP (protect) Trans. (This Img.)"
+    ],
+    [
+      "global:0x0437",
+      2577,
+      "FTP (protect) Trans. (This Img.)"
+    ],
+    [
+      "global:0x0441[0]",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0441[0]",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0441[0]",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0441[0]",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0441[0]",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x0441[0]",
+      2505,
+      "Aspect Marker"
+    ],
+    [
+      "global:0x0441[6]",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0441[6]",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0441[6]",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0441[6]",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0441[6]",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x0441[6]",
+      2505,
+      "Aspect Marker"
+    ],
+    [
+      "global:0x044d[0]",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x044d[0]",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x044d[0]",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x044d[0]",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x044d[0]",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x044d[0]",
+      765,
+      "Movie Record Setting"
+    ],
+    [
+      "global:0x044d[0]",
+      1171,
+      "S&Q Frame Rate Settings"
+    ],
+    [
+      "global:0x044d[0]",
+      1172,
+      "Time-lapse Frame Rate Settings"
+    ],
+    [
+      "global:0x044d[0]",
+      1174,
+      "Time-lapse Record Setting"
+    ],
+    [
+      "global:0x044d[6]",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x044d[6]",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x044d[6]",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x044d[6]",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x044d[6]",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x044d[6]",
+      765,
+      "Movie Record Setting"
+    ],
+    [
+      "global:0x044d[6]",
+      1171,
+      "S&Q Frame Rate Settings"
+    ],
+    [
+      "global:0x044d[6]",
+      1172,
+      "Time-lapse Frame Rate Settings"
+    ],
+    [
+      "global:0x044d[6]",
+      1174,
+      "Time-lapse Record Setting"
+    ],
+    [
+      "global:0x0441[1]",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0441[1]",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0441[1]",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0441[1]",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0441[1]",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x0441[1]",
+      2505,
+      "Aspect Marker"
+    ],
+    [
+      "global:0x0441[7]",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0441[7]",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0441[7]",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0441[7]",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0441[7]",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x0441[7]",
+      2505,
+      "Aspect Marker"
+    ],
+    [
+      "global:0x044d[1]",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x044d[1]",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x044d[1]",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x044d[1]",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x044d[1]",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x044d[1]",
+      765,
+      "Movie Record Setting"
+    ],
+    [
+      "global:0x044d[1]",
+      1171,
+      "S&Q Frame Rate Settings"
+    ],
+    [
+      "global:0x044d[1]",
+      1172,
+      "Time-lapse Frame Rate Settings"
+    ],
+    [
+      "global:0x044d[1]",
+      1174,
+      "Time-lapse Record Setting"
+    ],
+    [
+      "global:0x044d[7]",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x044d[7]",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x044d[7]",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x044d[7]",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x044d[7]",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x044d[7]",
+      765,
+      "Movie Record Setting"
+    ],
+    [
+      "global:0x044d[7]",
+      1171,
+      "S&Q Frame Rate Settings"
+    ],
+    [
+      "global:0x044d[7]",
+      1172,
+      "Time-lapse Frame Rate Settings"
+    ],
+    [
+      "global:0x044d[7]",
+      1174,
+      "Time-lapse Record Setting"
+    ],
+    [
+      "global:0x0441[2]",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0441[2]",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0441[2]",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0441[2]",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0441[2]",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x0441[2]",
+      2505,
+      "Aspect Marker"
+    ],
+    [
+      "global:0x0441[8]",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0441[8]",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0441[8]",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0441[8]",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0441[8]",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x0441[8]",
+      2505,
+      "Aspect Marker"
+    ],
+    [
+      "global:0x044d[2]",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x044d[2]",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x044d[2]",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x044d[2]",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x044d[2]",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x044d[2]",
+      765,
+      "Movie Record Setting"
+    ],
+    [
+      "global:0x044d[2]",
+      1171,
+      "S&Q Frame Rate Settings"
+    ],
+    [
+      "global:0x044d[2]",
+      1172,
+      "Time-lapse Frame Rate Settings"
+    ],
+    [
+      "global:0x044d[2]",
+      1174,
+      "Time-lapse Record Setting"
+    ],
+    [
+      "global:0x044d[8]",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x044d[8]",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x044d[8]",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x044d[8]",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x044d[8]",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x044d[8]",
+      765,
+      "Movie Record Setting"
+    ],
+    [
+      "global:0x044d[8]",
+      1171,
+      "S&Q Frame Rate Settings"
+    ],
+    [
+      "global:0x044d[8]",
+      1172,
+      "Time-lapse Frame Rate Settings"
+    ],
+    [
+      "global:0x044d[8]",
+      1174,
+      "Time-lapse Record Setting"
+    ],
+    [
+      "global:0x0441[3]",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0441[3]",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0441[3]",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0441[3]",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0441[3]",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x0441[3]",
+      2505,
+      "Aspect Marker"
+    ],
+    [
+      "global:0x0441[9]",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0441[9]",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0441[9]",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0441[9]",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0441[9]",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x0441[9]",
+      2505,
+      "Aspect Marker"
+    ],
+    [
+      "global:0x044d[3]",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x044d[3]",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x044d[3]",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x044d[3]",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x044d[3]",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x044d[3]",
+      765,
+      "Movie Record Setting"
+    ],
+    [
+      "global:0x044d[3]",
+      1171,
+      "S&Q Frame Rate Settings"
+    ],
+    [
+      "global:0x044d[3]",
+      1172,
+      "Time-lapse Frame Rate Settings"
+    ],
+    [
+      "global:0x044d[3]",
+      1174,
+      "Time-lapse Record Setting"
+    ],
+    [
+      "global:0x044d[9]",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x044d[9]",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x044d[9]",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x044d[9]",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x044d[9]",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x044d[9]",
+      765,
+      "Movie Record Setting"
+    ],
+    [
+      "global:0x044d[9]",
+      1171,
+      "S&Q Frame Rate Settings"
+    ],
+    [
+      "global:0x044d[9]",
+      1172,
+      "Time-lapse Frame Rate Settings"
+    ],
+    [
+      "global:0x044d[9]",
+      1174,
+      "Time-lapse Record Setting"
+    ],
+    [
+      "global:0x0441[4]",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0441[4]",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0441[4]",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0441[4]",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0441[4]",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x0441[4]",
+      2505,
+      "Aspect Marker"
+    ],
+    [
+      "global:0x0441[10]",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0441[10]",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0441[10]",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0441[10]",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0441[10]",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x0441[10]",
+      2505,
+      "Aspect Marker"
+    ],
+    [
+      "global:0x044d[4]",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x044d[4]",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x044d[4]",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x044d[4]",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x044d[4]",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x044d[4]",
+      765,
+      "Movie Record Setting"
+    ],
+    [
+      "global:0x044d[4]",
+      1171,
+      "S&Q Frame Rate Settings"
+    ],
+    [
+      "global:0x044d[4]",
+      1172,
+      "Time-lapse Frame Rate Settings"
+    ],
+    [
+      "global:0x044d[4]",
+      1174,
+      "Time-lapse Record Setting"
+    ],
+    [
+      "global:0x044d[10]",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x044d[10]",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x044d[10]",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x044d[10]",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x044d[10]",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x044d[10]",
+      765,
+      "Movie Record Setting"
+    ],
+    [
+      "global:0x044d[10]",
+      1171,
+      "S&Q Frame Rate Settings"
+    ],
+    [
+      "global:0x044d[10]",
+      1172,
+      "Time-lapse Frame Rate Settings"
+    ],
+    [
+      "global:0x044d[10]",
+      1174,
+      "Time-lapse Record Setting"
+    ],
+    [
+      "global:0x0441[5]",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0441[5]",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0441[5]",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0441[5]",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0441[5]",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x0441[5]",
+      2505,
+      "Aspect Marker"
+    ],
+    [
+      "global:0x0441[11]",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0441[11]",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0441[11]",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x0441[11]",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x0441[11]",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x0441[11]",
+      2505,
+      "Aspect Marker"
+    ],
+    [
+      "global:0x044d[5]",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x044d[5]",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x044d[5]",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x044d[5]",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x044d[5]",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x044d[5]",
+      765,
+      "Movie Record Setting"
+    ],
+    [
+      "global:0x044d[5]",
+      1171,
+      "S&Q Frame Rate Settings"
+    ],
+    [
+      "global:0x044d[5]",
+      1172,
+      "Time-lapse Frame Rate Settings"
+    ],
+    [
+      "global:0x044d[5]",
+      1174,
+      "Time-lapse Record Setting"
+    ],
+    [
+      "global:0x044d[11]",
+      222,
+      "Custom Key Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x044d[11]",
+      223,
+      "Custom Key Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x044d[11]",
+      227,
+      "Remote Zoom: Fixed Speed STBY"
+    ],
+    [
+      "global:0x044d[11]",
+      228,
+      "Remote Zoom: Fixed Speed REC"
+    ],
+    [
+      "global:0x044d[11]",
+      247,
+      "ISO"
+    ],
+    [
+      "global:0x044d[11]",
+      765,
+      "Movie Record Setting"
+    ],
+    [
+      "global:0x044d[11]",
+      1171,
+      "S&Q Frame Rate Settings"
+    ],
+    [
+      "global:0x044d[11]",
+      1172,
+      "Time-lapse Frame Rate Settings"
+    ],
+    [
+      "global:0x044d[11]",
+      1174,
+      "Time-lapse Record Setting"
+    ],
+    [
+      "global:0x13a7[0]",
+      333,
+      "Enlarge Image"
+    ],
+    [
+      "global:0x13a7[0]",
+      1204,
+      "Send"
+    ],
+    [
+      "global:0x13a7[0]",
+      2577,
+      "FTP (protect) Trans. (This Img.)"
+    ],
+    [
+      "global:0x13a7[6]",
+      333,
+      "Enlarge Image"
+    ],
+    [
+      "global:0x13a7[6]",
+      1204,
+      "Send"
+    ],
+    [
+      "global:0x13a7[6]",
+      2577,
+      "FTP (protect) Trans. (This Img.)"
+    ],
+    [
+      "global:0x13a7[1]",
+      333,
+      "Enlarge Image"
+    ],
+    [
+      "global:0x13a7[1]",
+      1204,
+      "Send"
+    ],
+    [
+      "global:0x13a7[1]",
+      2577,
+      "FTP (protect) Trans. (This Img.)"
+    ],
+    [
+      "global:0x13a7[7]",
+      333,
+      "Enlarge Image"
+    ],
+    [
+      "global:0x13a7[7]",
+      1204,
+      "Send"
+    ],
+    [
+      "global:0x13a7[7]",
+      2577,
+      "FTP (protect) Trans. (This Img.)"
+    ],
+    [
+      "global:0x13a7[2]",
+      333,
+      "Enlarge Image"
+    ],
+    [
+      "global:0x13a7[2]",
+      1204,
+      "Send"
+    ],
+    [
+      "global:0x13a7[2]",
+      2577,
+      "FTP (protect) Trans. (This Img.)"
+    ],
+    [
+      "global:0x13a7[8]",
+      333,
+      "Enlarge Image"
+    ],
+    [
+      "global:0x13a7[8]",
+      1204,
+      "Send"
+    ],
+    [
+      "global:0x13a7[8]",
+      2577,
+      "FTP (protect) Trans. (This Img.)"
+    ],
+    [
+      "global:0x13a7[3]",
+      333,
+      "Enlarge Image"
+    ],
+    [
+      "global:0x13a7[3]",
+      1204,
+      "Send"
+    ],
+    [
+      "global:0x13a7[3]",
+      2577,
+      "FTP (protect) Trans. (This Img.)"
+    ],
+    [
+      "global:0x13a7[9]",
+      333,
+      "Enlarge Image"
+    ],
+    [
+      "global:0x13a7[9]",
+      1204,
+      "Send"
+    ],
+    [
+      "global:0x13a7[9]",
+      2577,
+      "FTP (protect) Trans. (This Img.)"
+    ],
+    [
+      "global:0x13a7[4]",
+      333,
+      "Enlarge Image"
+    ],
+    [
+      "global:0x13a7[4]",
+      1204,
+      "Send"
+    ],
+    [
+      "global:0x13a7[4]",
+      2577,
+      "FTP (protect) Trans. (This Img.)"
+    ],
+    [
+      "global:0x13a7[10]",
+      333,
+      "Enlarge Image"
+    ],
+    [
+      "global:0x13a7[10]",
+      1204,
+      "Send"
+    ],
+    [
+      "global:0x13a7[10]",
+      2577,
+      "FTP (protect) Trans. (This Img.)"
+    ],
+    [
+      "global:0x13a7[5]",
+      333,
+      "Enlarge Image"
+    ],
+    [
+      "global:0x13a7[5]",
+      1204,
+      "Send"
+    ],
+    [
+      "global:0x13a7[5]",
+      2577,
+      "FTP (protect) Trans. (This Img.)"
+    ],
+    [
+      "global:0x13a7[11]",
+      333,
+      "Enlarge Image"
+    ],
+    [
+      "global:0x13a7[11]",
+      1204,
+      "Send"
+    ],
+    [
+      "global:0x13a7[11]",
+      2577,
+      "FTP (protect) Trans. (This Img.)"
+    ],
+    [
+      "global:0x0403",
+      840,
+      "Move AF Frame ↔: Std"
+    ],
+    [
+      "global:0x0403",
+      841,
+      "Move AF Frame ↔: L"
+    ],
+    [
+      "global:0x0403",
+      842,
+      "Move AF Frame ↕: Std"
+    ],
+    [
+      "global:0x0403",
+      843,
+      "Move AF Frame ↕: L"
+    ],
+    [
+      "global:0x0405",
+      840,
+      "Move AF Frame ↔: Std"
+    ],
+    [
+      "global:0x0405",
+      841,
+      "Move AF Frame ↔: L"
+    ],
+    [
+      "global:0x0405",
+      842,
+      "Move AF Frame ↕: Std"
+    ],
+    [
+      "global:0x0405",
+      843,
+      "Move AF Frame ↕: L"
+    ],
+    [
+      "global:0x0407",
+      840,
+      "Move AF Frame ↔: Std"
+    ],
+    [
+      "global:0x0407",
+      841,
+      "Move AF Frame ↔: L"
+    ],
+    [
+      "global:0x0407",
+      842,
+      "Move AF Frame ↕: Std"
+    ],
+    [
+      "global:0x0407",
+      843,
+      "Move AF Frame ↕: L"
+    ],
+    [
+      "global:0x0409",
+      840,
+      "Move AF Frame ↔: Std"
+    ],
+    [
+      "global:0x0409",
+      841,
+      "Move AF Frame ↔: L"
+    ],
+    [
+      "global:0x0409",
+      842,
+      "Move AF Frame ↕: Std"
+    ],
+    [
+      "global:0x0409",
+      843,
+      "Move AF Frame ↕: L"
+    ],
+    [
+      "global:0x041d",
+      840,
+      "Move AF Frame ↔: Std"
+    ],
+    [
+      "global:0x041d",
+      841,
+      "Move AF Frame ↔: L"
+    ],
+    [
+      "global:0x041d",
+      842,
+      "Move AF Frame ↕: Std"
+    ],
+    [
+      "global:0x041d",
+      843,
+      "Move AF Frame ↕: L"
+    ],
+    [
+      "global:0x041f",
+      840,
+      "Move AF Frame ↔: Std"
+    ],
+    [
+      "global:0x041f",
+      841,
+      "Move AF Frame ↔: L"
+    ],
+    [
+      "global:0x041f",
+      842,
+      "Move AF Frame ↕: Std"
+    ],
+    [
+      "global:0x041f",
+      843,
+      "Move AF Frame ↕: L"
+    ],
+    [
+      "global:0x0421",
+      840,
+      "Move AF Frame ↔: Std"
+    ],
+    [
+      "global:0x0421",
+      841,
+      "Move AF Frame ↔: L"
+    ],
+    [
+      "global:0x0421",
+      842,
+      "Move AF Frame ↕: Std"
+    ],
+    [
+      "global:0x0421",
+      843,
+      "Move AF Frame ↕: L"
+    ],
+    [
+      "global:0x0423",
+      840,
+      "Move AF Frame ↔: Std"
+    ],
+    [
+      "global:0x0423",
+      841,
+      "Move AF Frame ↔: L"
+    ],
+    [
+      "global:0x0423",
+      842,
+      "Move AF Frame ↕: Std"
+    ],
+    [
+      "global:0x0423",
+      843,
+      "Move AF Frame ↕: L"
     ]
   ],
   "HAND_PLACES": {
@@ -19745,7 +22936,7 @@
     "Setup > Operation Customize > Custom Key/Dial Set.#1": "Movie",
     "Setup > Dial Customize > Custom Key/Dial Set.#2": "Still",
     "Setup > Dial Customize > Custom Key/Dial Set.#3": "Movie",
-    "Setup > Operation Customize > Fn Menu Settings": "Still",
+    "Setup > Operation Customize > Fn Menu Settings": "Still&Movie",
     "Setup > Operation Customize > Fn Menu Settings#1": "Playback",
     "Setup > Operation Customize > DISP (Screen Display)": "Still",
     "Setup > Operation Customize > DISP (Screen Display)#1": "Movie"

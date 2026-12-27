@@ -1433,8 +1433,8 @@ enums:
       doc: 'Auto Power OFF Temp. [Setup > Power Setting Option]: 0 Standard, 1 High. live settings; 1 of 1 settings
         on it proved on the camera.'
     0x048c:
-      id: r_14ch_audio_monitoring
-      doc: '14ch Audio Monitoring [Setup > Sound Option]: 0 CH1/CH2, 1 CH3/CH4, 2 CH1+3/CH2+4, 3 CH1/CH1, 4 CH2/CH2.
+      id: r_4ch_audio_monitoring
+      doc: '4ch Audio Monitoring [Setup > Sound Option]: 0 CH1/CH2, 1 CH3/CH4, 2 CH1+3/CH2+4, 3 CH1/CH1, 4 CH2/CH2.
         live settings; 1 of 1 settings on it proved on the camera.'
     0x048d:
       id: audio_signal
@@ -4379,25 +4379,25 @@ enums:
       doc: 'AF Track For Speed Change [Focus > AF/MF]: 0 Stable, 1 Standard, 2 Responsive. live settings; 1 of 1
         settings on it proved on the camera.'
     0x16bd:
-      id: rating_set_custom_key_16bd
-      doc: 'Rating Set(Custom Key): ★ [Playback > Rating Set(Custom Key)]: 0 Not ticked, 1 Ticked. live settings;
-        1 of 1 settings on it proved on the camera.'
+      id: playback_filter_condition_rating_16bd
+      doc: 'Playback Filter Condition: Rating ★ (copy) [Playback > Rating Set(Custom Key)]: 0 Not ticked, 1 Ticked.
+        live settings; 1 of 1 settings on it proved on the camera.'
     0x16be:
-      id: rating_set_custom_key_16be
-      doc: 'Rating Set(Custom Key): ★★ [Playback > Rating Set(Custom Key)]: 0 Not ticked, 1 Ticked. live settings;
-        1 of 1 settings on it proved on the camera.'
+      id: playback_filter_condition_rating_16be
+      doc: 'Playback Filter Condition: Rating ★★ (copy) [Playback > Rating Set(Custom Key)]: 0 Not ticked, 1 Ticked.
+        live settings; 1 of 1 settings on it proved on the camera.'
     0x16bf:
-      id: rating_set_custom_key_16bf
-      doc: 'Rating Set(Custom Key): ★★★ [Playback > Rating Set(Custom Key)]: 0 Not ticked, 1 Ticked. live settings;
-        1 of 1 settings on it proved on the camera.'
+      id: playback_filter_condition_rating_16bf
+      doc: 'Playback Filter Condition: Rating ★★★ (copy) [Playback > Rating Set(Custom Key)]: 0 Not ticked, 1 Ticked.
+        live settings; 1 of 1 settings on it proved on the camera.'
     0x16c0:
-      id: rating_set_custom_key_16c0
-      doc: 'Rating Set(Custom Key): ★★★★ [Playback > Rating Set(Custom Key)]: 0 Not ticked, 1 Ticked. live settings;
-        1 of 1 settings on it proved on the camera.'
+      id: playback_filter_condition_rating_16c0
+      doc: 'Playback Filter Condition: Rating ★★★★ (copy) [Playback > Rating Set(Custom Key)]: 0 Not ticked, 1 Ticked.
+        live settings; 1 of 1 settings on it proved on the camera.'
     0x16c1:
-      id: rating_set_custom_key_16c1
-      doc: 'Rating Set(Custom Key): ★★★★★ [Playback > Rating Set(Custom Key)]: 0 Not ticked, 1 Ticked. live settings;
-        1 of 1 settings on it proved on the camera.'
+      id: playback_filter_condition_rating_16c1
+      doc: 'Playback Filter Condition: Rating ★★★★★ (copy) [Playback > Rating Set(Custom Key)]: 0 Not ticked, 1
+        Ticked. live settings; 1 of 1 settings on it proved on the camera.'
     0x16c2:
       id: playback_filter_condition_rating_off_16c2
       doc: 'Playback Filter Condition: Rating ★OFF (copy) [Playback > Rating Set(Custom Key)]: 0 Not ticked, 1 Ticked.
@@ -4496,6 +4496,7 @@ enums:
   fixed_speed_sby: 0x0312
   unknown_0392: 0x0392
   operation_in_vertical_orientatir: 0x0473
+  r_14ch_audio_monitoring: 0x048c
   audio_signals: 0x048d
   movie_hdmi_output_raw: 0x0495
   monitoring_output_display_hdmi: 0x049c
@@ -4525,6 +4526,11 @@ enums:
   preset_focus_zoom_focus_position: 0x1682
   preset_focus_zoom_zoom_position: 0x1688
   preset_focus_zoom_lens_data_c: 0x168e
+  rating_set_custom_key_16bd: 0x16bd
+  rating_set_custom_key_16be: 0x16be
+  rating_set_custom_key_16bf: 0x16bf
+  rating_set_custom_key_16c0: 0x16c0
+  rating_set_custom_key_16c1: 0x16c1
   s_after_still_img_crt: 0x171e
   sos_after_still_img_crt: 0x1720
   preset_focus_zoom_lens_data_d: 0x172c

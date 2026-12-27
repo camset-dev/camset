@@ -1437,13 +1437,19 @@ impl App {
                         let mut card_pick = None;
                         self.detail_panel_with_context(ui, crate::pages::detail::DetailTarget { tab: &g.tab, group: &g.group, linked: row, group_rows: Some(&g.group_rows), editable }, &mut actions, Some(&mut card_pick));
                         if let Some((pname, pkey)) = card_pick {
-                            let (ptab, pgrp) = self
-                                .schema
-                                .settings
-                                .iter()
-                                .find(|s| s.key == pkey)
-                                .map(|s| (s.tab.clone(), s.group.clone()))
-                                .unwrap_or_else(|| (g.tab.clone(), g.group.clone()));
+                            let is_iq_rm = g.rows.iter().any(|r| {
+                                r[0].row.first().map(String::as_str) == Some("Image Quality Settings")
+                            }) && self.cached_rec_media_iq().is_some_and(|rm| rm.key == pkey);
+                            let (ptab, pgrp) = if is_iq_rm {
+                                (g.tab.clone(), g.group.clone())
+                            } else {
+                                self.schema
+                                    .settings
+                                    .iter()
+                                    .find(|s| s.key == pkey)
+                                    .map(|s| (s.tab.clone(), s.group.clone()))
+                                    .unwrap_or_else(|| (g.tab.clone(), g.group.clone()))
+                            };
                             detail_pick = Some((ptab, pgrp, pname, pkey));
                         }
                     }

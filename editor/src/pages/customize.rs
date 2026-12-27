@@ -61,6 +61,8 @@ impl Surface {
             || low.contains(" c2")
             || low.starts_with("c1")
             || low.starts_with("c2")
+            || low.contains("product showcase")
+            || low.contains("background defocus")
             || low.contains("movie")
             || low.contains("rec ")
             || low.contains("shutter")

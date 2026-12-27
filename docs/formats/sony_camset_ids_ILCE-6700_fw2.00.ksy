@@ -436,8 +436,9 @@ enums:
       doc: Save Load Settings Infra MR Data [Setup > System / Power / Save-Load Infra]. live settings; 1 draft setting(s)
         (not yet proved on the camera).
     0x0198:
-      id: autofocus_area_zone
-      doc: Autofocus Area Zone [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved on the camera).
+      id: zone_position
+      doc: Zone position (current) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved on the
+        camera).
     0x019a:
       id: af_point_position_x
       doc: AF point position X (current) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved on
@@ -986,9 +987,9 @@ enums:
         camera).
     0x02aa:
       id: shoot_mode_02aa
-      doc: 'Shoot Mode [Shooting > Shooting Mode]: 0 Intelligent Auto, 1 Program Auto, 2 Aperture Priority, 3 Shutter
-        Priority, 4 Manual Exposure, 5 Flexible Exp. Mode, 6 Memory recall, 7 -. live settings; 1 draft setting(s)
-        (not yet proved on the camera).'
+      doc: 'Shoot Mode (Movie) [Shooting > Shooting Mode]: 0 Intelligent Auto, 1 Program Auto, 2 Aperture Priority,
+        3 Shutter Priority, 4 Manual Exposure, 5 Flexible Exp. Mode, 6 Memory recall, 7 -. live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x02ab:
       id: exposure_mode_02ab
       doc: 'Exposure Mode (S&Q) [Shooting > Shooting Mode]: 0 Intelligent Auto, 1 Program Auto, 2 Aperture Priority,
@@ -2024,8 +2025,8 @@ enums:
         on the camera).'
     0x0469:
       id: dial_setup
-      doc: 'Dial Setup [Setup > Dial Customize]: 0 Tv Av, 1 Av Tv, 2 Tv Av, 3 Av Tv. live settings; 1 draft setting(s)
-        (not yet proved on the camera).'
+      doc: 'Dial Setup [Setup > Dial Customize]: 0 Tv Av, 1 Av Tv, 2 Tv Av (2), 3 Av Tv (2). live settings; 1 draft
+        setting(s) (not yet proved on the camera).'
     0x046a:
       id: av_tv_rotate
       doc: 'Av/Tv Rotate [Setup > Dial Customize]: 0 Normal, 1 Reverse. live settings; 1 draft setting(s) (not yet
@@ -2036,8 +2037,8 @@ enums:
         (not yet proved on the camera).'
     0x046c:
       id: function_ring
-      doc: 'Function Ring(Lens) [Setup > Dial Customize]: 0 Power Focus, 1 /Full Frame, 2 -. live settings; 1 draft
-        setting(s) (not yet proved on the camera).'
+      doc: 'Function Ring(Lens) [Setup > Dial Customize]: 0 Power Focus, 1 APS-C S35/Full Frame, 2 -. live settings;
+        1 draft setting(s) (not yet proved on the camera).'
     0x046d:
       id: dial_wheel_lock
       doc: 'Dial / Wheel Lock [Setup > Dial Customize]: 0 Off, 1 Multi-Selector Only, 2 Dial + Wheel, 3 All. live
@@ -3615,13 +3616,13 @@ enums:
       doc: White Balance Adjustment G-M Custom 3 (movie) [Exposure/Color > White Balance]. memory sets; 1 draft
         setting(s) (not yet proved on the camera).
     0x0f05:
-      id: autofocus_area_zone_0f05
-      doc: Autofocus Area Zone (stills) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved on
+      id: zone_position_0f05
+      doc: Zone position (stills copy) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved on
         the camera).
     0x0f07:
-      id: autofocus_area_zone_0f07
-      doc: Autofocus Area Zone (movie) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved on
-        the camera).
+      id: zone_position_0f07
+      doc: Zone position (movie copy) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved on the
+        camera).
     0x0f0a:
       id: recall_camera_setting
       doc: 'Recall Camera Setting [Shooting > Shooting Mode]: 0 Cam.Set1, 1 Cam.Set2, 2 Cam.Set3, 3 Cam.Set M1,
@@ -3668,41 +3669,41 @@ enums:
       doc: Focus Magnification Area Center Y ON Position [Setup > Autofocus / Subject Detection]. live settings;
         1 draft setting(s) (not yet proved on the camera).
     0x0f26:
-      id: autofocus_area_zone_0_degrees
-      doc: Autofocus Area Zone 0 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved on
-        the camera).
+      id: zone_position_memory
+      doc: Zone position memory (horizontal) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
+        on the camera).
     0x0f28:
-      id: autofocus_area_zone_0_degrees_0f28
-      doc: Autofocus Area Zone 0 Degrees (stills) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet
-        proved on the camera).
+      id: zone_position_memory_0f28
+      doc: Zone position memory (horizontal, stills copy) [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0f2a:
-      id: autofocus_area_zone_0_degrees_0f2a
-      doc: Autofocus Area Zone 0 Degrees (movie) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet
-        proved on the camera).
+      id: zone_position_memory_0f2a
+      doc: Zone position memory (horizontal, movie copy) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0f2c:
-      id: autofocus_area_zone_90_degrees
-      doc: Autofocus Area Zone 90 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
-        on the camera).
+      id: zone_position_memory_0f2c
+      doc: Zone position memory (vertical, grip down) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0f2e:
-      id: autofocus_area_zone_90_degrees_0f2e
-      doc: Autofocus Area Zone 90 Degrees (stills) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet
-        proved on the camera).
+      id: zone_position_memory_0f2e
+      doc: Zone position memory (vertical, grip down, stills copy) [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0f30:
-      id: autofocus_area_zone_90_degrees_0f30
-      doc: Autofocus Area Zone 90 Degrees (movie) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet
-        proved on the camera).
+      id: zone_position_memory_0f30
+      doc: Zone position memory (vertical, grip down, movie copy) [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0f32:
-      id: autofocus_area_zone_270_degrees
-      doc: Autofocus Area Zone 270 Degrees [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
-        on the camera).
+      id: zone_position_memory_0f32
+      doc: Zone position memory (vertical, grip up) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet
+        proved on the camera).
     0x0f34:
-      id: autofocus_area_zone_270_degrees_0f34
-      doc: Autofocus Area Zone 270 Degrees (stills) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet
-        proved on the camera).
+      id: zone_position_memory_0f34
+      doc: Zone position memory (vertical, grip up, stills copy) [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0f36:
-      id: autofocus_area_zone_270_degrees_0f36
-      doc: Autofocus Area Zone 270 Degrees (movie) [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet
-        proved on the camera).
+      id: zone_position_memory_0f36
+      doc: Zone position memory (vertical, grip up, movie copy) [Focus > Focus Area]. memory sets; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0f38:
       id: registered_af_area_zone_position
       doc: 'Registered AF area: Zone position (horizontal) [Focus > Focus Area]. memory sets; 1 draft setting(s)
@@ -5048,6 +5049,7 @@ enums:
       doc: White Balance Color Temperature Color Temp Color Filter Fine (movie) [Exposure/Color > White Balance].
         live settings; 1 draft setting(s) (not yet proved on the camera).
 -retired-ids:
+  autofocus_area_zone: 0x0198
   autofocus_area_spot_position_x: 0x019a
   autofocus_area_spot_position_y: 0x019c
   autofocus_area_spot_position_x_0_degrees: 0x01bc
@@ -5081,6 +5083,17 @@ enums:
   registration_autofocus_area_contrast_detect_af_0_degrees: 0x0e74
   registration_autofocus_area_contrast_detect_af_90_degrees: 0x0e76
   registration_autofocus_area_contrast_detect_af_270_degrees: 0x0e78
+  autofocus_area_zone_0f05: 0x0f05
+  autofocus_area_zone_0f07: 0x0f07
+  autofocus_area_zone_0_degrees: 0x0f26
+  autofocus_area_zone_0_degrees_0f28: 0x0f28
+  autofocus_area_zone_0_degrees_0f2a: 0x0f2a
+  autofocus_area_zone_90_degrees: 0x0f2c
+  autofocus_area_zone_90_degrees_0f2e: 0x0f2e
+  autofocus_area_zone_90_degrees_0f30: 0x0f30
+  autofocus_area_zone_270_degrees: 0x0f32
+  autofocus_area_zone_270_degrees_0f34: 0x0f34
+  autofocus_area_zone_270_degrees_0f36: 0x0f36
   registration_autofocus_area_zone_0_degrees: 0x0f38
   registration_autofocus_area_zone_90_degrees: 0x0f3a
   registration_autofocus_area_zone_270_degrees: 0x0f3c

@@ -11686,28 +11686,28 @@
    "affects": "Autofocus"
   },
   "global:0x16bd": {
-   "help": "Whether 1 star is among the ratings a Rating custom key steps through.",
-   "guide": "Trim out star levels you never assign (many pros keep only 1★ for selects and 5★ for finals, skipping ★ if unused). Fewer enabled levels mean faster single-thumb tagging during tight turnarounds, and ratings travel into Lightroom/Capture One.",
+   "help": "Controls the Condition: Rating ★ (copy) filter criteria used when filtering images in Playback.",
+   "guide": "Enable Condition: Rating ★ (copy) filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x16be": {
-   "help": "Whether 2 stars is among the ratings a Rating custom key steps through.",
-   "guide": "Trim out star levels you never assign (many pros keep only 1★ for selects and 5★ for finals, skipping ★★ if unused). Fewer enabled levels mean faster single-thumb tagging during tight turnarounds, and ratings travel into Lightroom/Capture One.",
+   "help": "Controls the Condition: Rating ★★ (copy) filter criteria used when filtering images in Playback.",
+   "guide": "Enable Condition: Rating ★★ (copy) filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x16bf": {
-   "help": "Whether 3 stars is among the ratings a Rating custom key steps through.",
-   "guide": "Trim out star levels you never assign (many pros keep only 1★ for selects and 5★ for finals, skipping ★★★ if unused). Fewer enabled levels mean faster single-thumb tagging during tight turnarounds, and ratings travel into Lightroom/Capture One.",
+   "help": "Controls the Condition: Rating ★★★ (copy) filter criteria used when filtering images in Playback.",
+   "guide": "Enable Condition: Rating ★★★ (copy) filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x16c0": {
-   "help": "Whether 4 stars is among the ratings a Rating custom key steps through.",
-   "guide": "Trim out star levels you never assign (many pros keep only 1★ for selects and 5★ for finals, skipping ★★★★ if unused). Fewer enabled levels mean faster single-thumb tagging during tight turnarounds, and ratings travel into Lightroom/Capture One.",
+   "help": "Controls the Condition: Rating ★★★★ (copy) filter criteria used when filtering images in Playback.",
+   "guide": "Enable Condition: Rating ★★★★ (copy) filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x16c1": {
-   "help": "Whether 5 stars is among the ratings a Rating custom key steps through.",
-   "guide": "Trim out star levels you never assign (many pros keep only 1★ for selects and 5★ for finals, skipping ★★★★★ if unused). Fewer enabled levels mean faster single-thumb tagging during tight turnarounds, and ratings travel into Lightroom/Capture One.",
+   "help": "Controls the Condition: Rating ★★★★★ (copy) filter criteria used when filtering images in Playback.",
+   "guide": "Enable Condition: Rating ★★★★★ (copy) filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x16c2": {

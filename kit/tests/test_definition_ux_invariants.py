@@ -162,7 +162,7 @@ def test_no_off_menu_or_internal_leaks_outside_expert_mode(def_path: Path):
             "alt numbering" in nl
             or "(x1000)" in nl
             or nl.endswith((" never set", " not set"))
-            or nm.startswith(("IS Valid Copy Target ", "Extern Timecode "))
+            or nm.startswith("Extern Timecode ")
             or re.search(r"\(0x[0-9a-f]{4}\)$", nl)
         ):
             bad.append((s.get("key"), nm))

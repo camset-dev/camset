@@ -228,7 +228,7 @@ fn preset_focus_zoom_block(lines: &[Line], rows: &[Vec<Setting>], start_li: usiz
     Some((end_li, primary.or(fallback)?))
 }
 
-struct FocusAreaLimitItem {
+pub(crate) struct FocusAreaLimitItem {
     row_idx: usize,
     label: String,
     is_tracking: bool,
@@ -238,6 +238,7 @@ struct FocusAreaLimitItem {
 
 pub(crate) struct FocusAreaLimitBlock {
     items: Vec<FocusAreaLimitItem>,
+    extra_lines: Vec<usize>,
 }
 
 fn focus_area_limit_block(lines: &[Line], rows: &[Vec<Setting>], start_li: usize) -> Option<(usize, FocusAreaLimitBlock)> {
@@ -249,15 +250,22 @@ fn focus_area_limit_block(lines: &[Line], rows: &[Vec<Setting>], start_li: usize
     }
     let end_li = heading_span(lines, start_li)?;
     let mut items = Vec::new();
-    for l in &lines[(start_li + 1)..end_li] {
+    let mut extra_lines = Vec::new();
+    for (li, l) in lines.iter().enumerate().take(end_li).skip(start_li + 1) {
         let Line::Row { index, .. } = l else {
+            if !matches!(l, Line::Heading { .. }) {
+                extra_lines.push(li);
+            }
             continue;
         };
-        let s = rows.get(*index)?.first()?;
+        let Some(s) = rows.get(*index).and_then(|r| r.first()) else {
+            continue;
+        };
         if App::expert_only(s) {
             continue;
         }
         let Some((allow_val, block_val)) = crate::pages::checklists::checkbox_pair(s) else {
+            extra_lines.push(li);
             continue;
         };
         let raw_name = s.name.trim();
@@ -292,21 +300,23 @@ fn focus_area_limit_block(lines: &[Line], rows: &[Vec<Setting>], start_li: usize
             "wide" => 0,
             "zone" => 1,
             "center" | "center fix" => 2,
-            "spot: xs" | "flexible spot xs" => 3,
+            "spot: xs" | "flexible spot xs" | "spot xs" => 3,
             "spot: s" | "flexible spot s" | "spot s" => 4,
             "spot: m" | "flexible spot m" | "spot m" => 5,
             "spot: l" | "flexible spot l" | "spot l" => 6,
             "spot: xl" | "flexible spot xl" | "spot xl" => 7,
-            "expand spot" | "expand flexible spot" => 8,
+            "flexible spot" => 7,
+            "expand spot" | "expand flexible spot" | "expanded flexible spot" => 8,
             "custom 1" => 9,
             "custom 2" => 10,
             "custom 3" => 11,
+            "custom" => 12,
             _ => 99,
         };
         (r, low)
     };
     items.sort_by(|a, b| a.is_tracking.cmp(&b.is_tracking).then_with(|| rank_of(&a.label).cmp(&rank_of(&b.label))));
-    Some((end_li, FocusAreaLimitBlock { items }))
+    Some((end_li, FocusAreaLimitBlock { items, extra_lines }))
 }
 
 /// Short column titles for hold columns by stripping the longest shared leading space-delimited word prefix
@@ -719,11 +729,26 @@ enum ItemsNavStop {
     FnTile { slots: Vec<Option<usize>> },
     CustomKeySurface { fold_id: Vec<String>, count: usize },
     Row { row_idx: usize, line_idx: Option<usize> },
+    ExternalSetting { name: String, key: String },
     NoRecord { label: String, depth: usize, at: i64 },
     Heading(Vec<String>),
 }
 
 impl App {
+    /// Plain hover explanation for a disabled inline panel control (empty when unlocked).
+    pub(crate) fn inline_lock_hover(&self, s: &Setting, editable: bool) -> Option<String> {
+        if let Some((short, detail)) = self.locked_why(s, self.target) {
+            return Some(if detail.is_empty() { short } else { format!("{short}\n{detail}") });
+        }
+        if !self.shape_ok(s) {
+            return Some("This setting's format in this file does not match the camera definition.".to_string());
+        }
+        if !editable {
+            return Some("View-only file.".to_string());
+        }
+        None
+    }
+
     /// True when `s` is the camera's live-family switch indicator (`camera.live_mode.key`) and not the row's
     /// own `"Shoot Mode"` setting (for example a separate Still/Movie/S&Q switch-position record).
     pub(crate) fn is_live_family_mirror(&self, s: &Setting) -> bool {
@@ -2095,6 +2120,101 @@ fn rail_surface_colors(
     (fill, fg, stroke)
 }
 
+/// Sony Soft · Set B exact 8-bit HDMI active/inactive surface palette for a left-menu icon tile.
+/// Returns `(tile_fill, icon_fg, border_stroke)`. Falls back to `rail_surface_colors` if a non-Sony custom color is needed.
+fn sony_rail_surface_colors(
+    v: &egui::Visuals,
+    icon: RailIcon,
+    _base_col: egui::Color32,
+    selected: bool,
+    hovered: bool,
+) -> (egui::Color32, egui::Color32, egui::Stroke) {
+    let rgb = egui::Color32::from_rgb;
+    // (active_bg, active_fg, dark_in_bg, dark_in_fg, dark_hov_bg, dark_hov_fg, light_in_bg, light_in_fg, light_hov_bg)
+    let (act_bg, act_fg, d_bg, d_fg, d_hov, d_hfg, l_bg, l_fg, l_hov) = match icon {
+        RailIcon::Home => (
+            rgb(0xf0, 0xee, 0xef), rgb(0x00, 0x00, 0x00),
+            rgb(0x53, 0x53, 0x53), rgb(0x00, 0x00, 0x00),
+            rgb(0x66, 0x66, 0x66), rgb(0x00, 0x00, 0x00),
+            rgb(0xd4, 0xd6, 0xda), rgb(0x11, 0x13, 0x17),
+            rgb(0xc5, 0xc8, 0xce),
+        ),
+        RailIcon::Star => (
+            rgb(0x75, 0x75, 0x75), egui::Color32::WHITE,
+            rgb(0x23, 0x23, 0x23), rgb(0x9a, 0x9a, 0x9a),
+            rgb(0x36, 0x36, 0x36), rgb(0xe8, 0xec, 0xf2),
+            rgb(0xe4, 0xe4, 0xe6), rgb(0x4a, 0x4a, 0x4e),
+            rgb(0xd6, 0xd6, 0xda),
+        ),
+        RailIcon::CameraStill | RailIcon::CameraMovie => (
+            rgb(0xca, 0x0c, 0x35), egui::Color32::WHITE,
+            rgb(0x44, 0x0b, 0x12), rgb(0xc4, 0xad, 0xb2),
+            rgb(0x63, 0x11, 0x1c), rgb(0xf5, 0xe6, 0xe9),
+            rgb(0xf8, 0xdc, 0xe2), rgb(0x9e, 0x09, 0x29),
+            rgb(0xf2, 0xc6, 0xd0),
+        ),
+        RailIcon::Exposure => (
+            rgb(0xd1, 0x2c, 0x97), egui::Color32::WHITE,
+            rgb(0x44, 0x08, 0x35), rgb(0xc4, 0xac, 0xbf),
+            rgb(0x64, 0x10, 0x4e), rgb(0xf5, 0xe6, 0xf1),
+            rgb(0xf8, 0xdd, 0xef), rgb(0xa3, 0x1e, 0x74),
+            rgb(0xf0, 0xc4, 0xe2),
+        ),
+        RailIcon::Focus => (
+            rgb(0x90, 0x1b, 0xd8), egui::Color32::WHITE,
+            rgb(0x35, 0x09, 0x48), rgb(0xbd, 0xae, 0xd0),
+            rgb(0x4f, 0x10, 0x6a), rgb(0xef, 0xe8, 0xf6),
+            rgb(0xee, 0xdc, 0xfb), rgb(0x70, 0x14, 0xaa),
+            rgb(0xe2, 0xc3, 0xf7),
+        ),
+        RailIcon::Playback => (
+            rgb(0x08, 0x71, 0xea), egui::Color32::WHITE,
+            rgb(0x02, 0x25, 0x48), rgb(0xa2, 0xb9, 0xcc),
+            rgb(0x06, 0x3b, 0x6e), rgb(0xe6, 0xf0, 0xf8),
+            rgb(0xdb, 0xea, 0xfe), rgb(0x06, 0x56, 0xb5),
+            rgb(0xc3, 0xdc, 0xfb),
+        ),
+        RailIcon::Network => (
+            rgb(0x1a, 0xa8, 0x37), egui::Color32::WHITE,
+            rgb(0x14, 0x3d, 0x12), rgb(0xa2, 0xc1, 0xa6),
+            rgb(0x1f, 0x59, 0x1c), rgb(0xe6, 0xf5, 0xe8),
+            rgb(0xdc, 0xfc, 0xe7), rgb(0x12, 0x7d, 0x28),
+            rgb(0xc2, 0xf4, 0xd3),
+        ),
+        RailIcon::Setup => (
+            rgb(0x94, 0x7a, 0x02), egui::Color32::WHITE,
+            rgb(0x35, 0x24, 0x00), rgb(0xbf, 0xb1, 0x96),
+            rgb(0x52, 0x38, 0x04), rgb(0xf5, 0xee, 0xe0),
+            rgb(0xfe, 0xf3, 0xc7), rgb(0x78, 0x62, 0x02),
+            rgb(0xfa, 0xe6, 0xa0),
+        ),
+        RailIcon::Sliders | RailIcon::Memories | RailIcon::Edits | RailIcon::Ftp | RailIcon::Records => (
+            rgb(0x55, 0x5c, 0x68), egui::Color32::WHITE,
+            rgb(0x26, 0x29, 0x30), rgb(0xa8, 0xb0, 0xbc),
+            rgb(0x35, 0x39, 0x44), rgb(0xe8, 0xec, 0xf2),
+            rgb(0xe6, 0xe8, 0xec), rgb(0x47, 0x4d, 0x59),
+            rgb(0xd7, 0xdc, 0xe3),
+        ),
+    };
+    if selected {
+        let border_col = if icon == RailIcon::Home && !v.dark_mode {
+            egui::Color32::from_rgba_unmultiplied(15, 23, 42, 64)
+        } else {
+            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 82)
+        };
+        return (act_bg, act_fg, egui::Stroke::new(1.0_f32, border_col));
+    }
+    if v.dark_mode {
+        let (fill, fg) = if hovered { (d_hov, d_hfg) } else { (d_bg, d_fg) };
+        (fill, fg, egui::Stroke::NONE)
+    } else {
+        let fill = if hovered { l_hov } else { l_bg };
+        (fill, l_fg, egui::Stroke::NONE)
+    }
+}
+
+/// Paints a Set B solid/knockout vector glyph on a 20×20 coordinate grid centered at `c`
+/// (coordinates offset by -10 from SVG space so Desktop, Web, and Proof Viewer match pixel-for-pixel).
 fn paint_rail_icon_scaled(
     painter: &egui::Painter,
     c: egui::Pos2,
@@ -2105,132 +2225,149 @@ fn paint_rail_icon_scaled(
 ) {
     use std::f32::consts::PI;
     let s = scale;
-    let pt = |dx: f32, dy: f32| egui::pos2(c.x + dx * s, c.y + dy * s);
-    let stroke = egui::Stroke::new((1.5_f32 * s).max(1.15_f32), fg);
-    let thin = egui::Stroke::new((1.3_f32 * s).max(1.05_f32), fg);
-    let poly = |pts: Vec<egui::Pos2>, closed: bool, st: egui::Stroke| {
-        if closed {
-            painter.add(egui::epaint::PathShape::closed_line(pts, st));
-        } else {
-            painter.add(egui::epaint::PathShape::line(pts, st));
-        }
+    let pt = |x: f32, y: f32| egui::pos2(c.x + (x - 10.0) * s, c.y + (y - 10.0) * s);
+    let r = |x0: f32, y0: f32, x1: f32, y1: f32| egui::Rect::from_min_max(pt(x0, y0), pt(x1, y1));
+    let arc_pts = |cx: f32, cy: f32, rad: f32, a0_deg: f32, a1_deg: f32, steps: usize| -> Vec<egui::Pos2> {
+        (0..=steps)
+            .map(|k| {
+                let t = (a0_deg + (a1_deg - a0_deg) * (k as f32 / steps as f32)).to_radians();
+                pt(cx + rad * t.cos(), cy + rad * t.sin())
+            })
+            .collect()
+    };
+    let fill_poly = |pts: Vec<egui::Pos2>, col: egui::Color32| {
+        painter.add(egui::Shape::convex_polygon(pts, col, egui::Stroke::NONE));
     };
     match icon {
-        RailIcon::Star => {
-            let pts: Vec<egui::Pos2> = (0..10)
-                .map(|k| {
-                    let a = -PI / 2.0 + (k as f32) * (PI / 5.0);
-                    let r = if k % 2 == 0 { 6.5 } else { 2.75 };
-                    pt(r * a.cos(), r * a.sin())
-                })
-                .collect();
-            poly(pts, true, stroke);
+        RailIcon::Sliders => {
+            for (y, kx) in [(7.0_f32, 7.4_f32), (13.0_f32, 12.6_f32)] {
+                painter.rect_filled(r(3.6, y - 0.85, 16.4, y + 0.85), (0.85_f32 * s).max(0.7), fg);
+                let kp = pt(kx, y);
+                painter.circle_filled(kp, 2.75_f32 * s, bg);
+                painter.circle_filled(kp, (1.85_f32 * s).max(1.4), fg);
+            }
         }
         RailIcon::Home => {
-            poly(vec![pt(-6.5, -0.3), pt(0.0, -6.0), pt(6.5, -0.3)], false, stroke);
-            poly(vec![pt(-4.6, -1.2), pt(-4.6, 5.6), pt(4.6, 5.6), pt(4.6, -1.2)], false, stroke);
-            poly(vec![pt(-1.5, 5.6), pt(-1.5, 1.9), pt(1.5, 1.9), pt(1.5, 5.6)], false, thin);
+            // Solid house silhouette (roof triangle + walls rectangle) with knockout doorway
+            fill_poly(vec![pt(10.0, 3.0), pt(17.2, 9.6), pt(2.8, 9.6)], fg);
+            painter.rect_filled(r(4.8, 8.9, 15.2, 16.8), (0.9_f32 * s).max(0.6), fg);
+            painter.rect_filled(r(8.3, 11.8, 11.7, 17.0), (0.5_f32 * s).max(0.4), bg);
+        }
+        RailIcon::Star => {
+            // Solid 5-point star (decomposed into center pentagon + 5 outer triangles for convexity)
+            let cy = 10.35_f32;
+            let outer: Vec<egui::Pos2> = (0..5)
+                .map(|k| {
+                    let a = -PI / 2.0 + (k as f32) * (2.0 * PI / 5.0);
+                    pt(10.0 + 7.0 * a.cos(), cy + 7.0 * a.sin())
+                })
+                .collect();
+            let inner: Vec<egui::Pos2> = (0..5)
+                .map(|k| {
+                    let a = -PI / 2.0 + (k as f32) * (2.0 * PI / 5.0) + PI / 5.0;
+                    pt(10.0 + 3.25 * a.cos(), cy + 3.25 * a.sin())
+                })
+                .collect();
+            fill_poly(inner.clone(), fg);
+            for k in 0..5 {
+                let prev = inner[(k + 4) % 5];
+                let next = inner[k];
+                fill_poly(vec![prev, outer[k], next], fg);
+            }
         }
         RailIcon::CameraStill => {
-            let body = egui::Rect::from_min_max(pt(-6.5, -3.2), pt(6.5, 5.5));
-            painter.rect_stroke(body, 1.6_f32 * s, stroke, egui::StrokeKind::Inside);
-            poly(vec![pt(-2.8, -3.2), pt(-1.8, -5.4), pt(1.8, -5.4), pt(2.8, -3.2)], false, stroke);
-            painter.circle_stroke(pt(0.0, 1.2), 2.45_f32 * s, stroke);
+            painter.rect_filled(r(3.2, 6.2, 16.8, 15.8), (1.8_f32 * s).max(1.2), fg);
+            fill_poly(vec![pt(6.7, 6.4), pt(7.9, 4.1), pt(12.1, 4.1), pt(13.3, 6.4)], fg);
+            let lens = pt(10.0, 11.0);
+            painter.circle_filled(lens, 3.15_f32 * s, bg);
+            painter.circle_filled(lens, 1.55_f32 * s, fg);
+            painter.circle_filled(pt(14.8, 8.2), 0.8_f32 * s, bg);
         }
         RailIcon::CameraMovie => {
-            let body = egui::Rect::from_min_max(pt(-6.6, -3.8), pt(2.3, 4.2));
-            painter.rect_stroke(body, 1.5_f32 * s, stroke, egui::StrokeKind::Inside);
-            poly(vec![pt(2.3, -1.3), pt(6.6, -3.5), pt(6.6, 3.7), pt(2.3, 1.5)], true, stroke);
-            painter.circle_filled(pt(-3.8, -1.3), 1.15_f32 * s, fg);
+            painter.rect_filled(r(2.9, 5.7, 12.2, 14.3), (1.85_f32 * s).max(1.2), fg);
+            fill_poly(vec![pt(12.4, 8.6), pt(17.1, 5.9), pt(17.1, 14.1), pt(12.4, 11.4)], fg);
+            painter.circle_filled(pt(6.0, 8.7), 1.4_f32 * s, bg);
+            painter.line_segment([pt(12.25, 6.6), pt(12.25, 13.4)], egui::Stroke::new((0.95_f32 * s).max(0.8), bg));
         }
         RailIcon::Exposure => {
-            let box_r = egui::Rect::from_center_size(c, egui::vec2(12.2 * s, 12.2 * s));
-            painter.rect_stroke(box_r, 1.6_f32 * s, stroke, egui::StrokeKind::Inside);
-            painter.line_segment(
-                [
-                    egui::pos2(box_r.left() + 1.3 * s, box_r.bottom() - 1.3 * s),
-                    egui::pos2(box_r.right() - 1.3 * s, box_r.top() + 1.3 * s),
-                ],
-                thin,
-            );
-            painter.line_segment([pt(-4.0, -2.6), pt(-1.0, -2.6)], thin);
-            painter.line_segment([pt(-2.5, -4.1), pt(-2.5, -1.1)], thin);
-            painter.line_segment([pt(1.0, 2.8), pt(4.0, 2.8)], thin);
+            // Slightly eased ~60% fill so optical weight matches curved icons beside it
+            let box_r = r(4.3, 4.3, 15.7, 15.7);
+            let st = egui::Stroke::new((1.35_f32 * s).max(1.1), fg);
+            painter.rect_filled(box_r, (1.8_f32 * s).max(1.2), bg);
+            // Top-left solid triangle
+            fill_poly(vec![pt(4.5, 4.5), pt(15.5, 4.5), pt(4.5, 15.5)], fg);
+            painter.rect_stroke(box_r, (1.8_f32 * s).max(1.2), st, egui::StrokeKind::Inside);
+            let plus_sw = egui::Stroke::new((1.35_f32 * s).max(1.05), bg);
+            let minus_sw = egui::Stroke::new((1.35_f32 * s).max(1.05), fg);
+            painter.line_segment([pt(5.9, 7.6), pt(9.2, 7.6)], plus_sw);
+            painter.line_segment([pt(7.55, 5.95), pt(7.55, 9.25)], plus_sw);
+            painter.line_segment([pt(10.8, 12.7), pt(14.1, 12.7)], minus_sw);
         }
         RailIcon::Focus => {
-            let (x0, x1, y0, y1, arm) = (-6.8, 6.8, -5.2, 5.2, 2.5);
-            poly(vec![pt(x0, y0 + arm), pt(x0, y0), pt(x0 + arm, y0)], false, thin);
-            poly(vec![pt(x1 - arm, y0), pt(x1, y0), pt(x1, y0 + arm)], false, thin);
-            poly(vec![pt(x0, y1 - arm), pt(x0, y1), pt(x0 + arm, y1)], false, thin);
-            poly(vec![pt(x1 - arm, y1), pt(x1, y1), pt(x1, y1 - arm)], false, thin);
-            poly(vec![pt(-3.7, 2.5), pt(-2.05, -2.5), pt(-0.4, 2.5)], false, thin);
-            painter.line_segment([pt(-3.15, 0.9), pt(-0.95, 0.9)], thin);
-            poly(vec![pt(1.0, 2.5), pt(1.0, -2.5), pt(3.8, -2.5)], false, thin);
-            painter.line_segment([pt(1.0, -0.1), pt(3.2, -0.1)], thin);
+            let st = egui::Stroke::new((1.75_f32 * s).max(1.3), fg);
+            let (x0, x1, y0, y1, arm) = (3.4_f32, 16.6_f32, 4.6_f32, 15.4_f32, 3.1_f32);
+            for pts in [
+                vec![pt(x0, y0 + arm), pt(x0, y0), pt(x0 + arm, y0)],
+                vec![pt(x1 - arm, y0), pt(x1, y0), pt(x1, y0 + arm)],
+                vec![pt(x0, y1 - arm), pt(x0, y1), pt(x0 + arm, y1)],
+                vec![pt(x1 - arm, y1), pt(x1, y1), pt(x1, y1 - arm)],
+            ] {
+                painter.add(egui::epaint::PathShape::line(pts, st));
+            }
+            painter.circle_filled(pt(10.0, 10.0), 2.55_f32 * s, fg);
         }
         RailIcon::Playback => {
-            let scr = egui::Rect::from_min_max(pt(-6.5, -4.6), pt(6.5, 4.6));
-            painter.rect_stroke(scr, 1.5_f32 * s, stroke, egui::StrokeKind::Inside);
-            painter.add(egui::Shape::convex_polygon(
-                vec![pt(-1.8, -2.5), pt(2.7, 0.0), pt(-1.8, 2.5)],
-                fg,
-                egui::Stroke::NONE,
-            ));
+            let pts = vec![pt(7.2, 5.0), pt(15.5, 10.0), pt(7.2, 15.0)];
+            painter.add(egui::Shape::convex_polygon(pts, fg, egui::Stroke::new((1.0_f32 * s).max(0.8), fg)));
         }
         RailIcon::Network => {
-            painter.circle_stroke(c, 6.1_f32 * s, stroke);
-            painter.line_segment([pt(-5.9, 0.0), pt(5.9, 0.0)], thin);
-            for sign in [-1.0_f32, 1.0_f32] {
-                let arc: Vec<egui::Pos2> = (0..=8)
-                    .map(|k| {
-                        let t = -PI / 2.0 + (k as f32) * (PI / 8.0);
-                        pt(sign * 2.75 * t.cos(), 6.0 * t.sin())
-                    })
-                    .collect();
-                poly(arc, false, thin);
-            }
+            // Crisp 2-arc Wi-Fi broadcast fan + solid center dot
+            let st = egui::Stroke::new((1.65_f32 * s).max(1.25), fg);
+            painter.add(egui::epaint::PathShape::line(arc_pts(10.0, 14.3, 8.7, 224.0, 316.0, 14), st));
+            painter.add(egui::epaint::PathShape::line(arc_pts(10.0, 14.3, 5.3, 222.0, 318.0, 12), st));
+            painter.circle_filled(pt(10.0, 14.2), 1.75_f32 * s, fg);
         }
         RailIcon::Setup => {
-            let box_r = egui::Rect::from_min_max(pt(-6.5, -2.9), pt(6.5, 5.4));
-            painter.rect_stroke(box_r, 1.5_f32 * s, stroke, egui::StrokeKind::Inside);
-            poly(vec![pt(-2.4, -2.9), pt(-2.4, -5.2), pt(2.4, -5.2), pt(2.4, -2.9)], false, stroke);
-            painter.line_segment([pt(-6.0, 0.8), pt(6.0, 0.8)], thin);
-            painter.rect_filled(egui::Rect::from_center_size(pt(0.0, 0.8), egui::vec2(2.3 * s, 2.3 * s)), 0.5_f32 * s, fg);
-        }
-        RailIcon::Sliders => {
-            for (dy, dx) in [(-4.0_f32, -2.1_f32), (0.0, 2.3), (4.0, -0.7)] {
-                painter.line_segment([pt(-5.8, dy), pt(5.8, dy)], thin);
-                let kp = pt(dx, dy);
-                painter.circle_filled(kp, 1.65_f32 * s, bg);
-                painter.circle_stroke(kp, 1.65_f32 * s, thin);
-            }
+            let handle_st = egui::Stroke::new((1.55_f32 * s).max(1.2), fg);
+            painter.add(egui::epaint::PathShape::line(
+                vec![pt(7.5, 7.1), pt(7.5, 4.3), pt(12.5, 4.3), pt(12.5, 7.1)],
+                handle_st,
+            ));
+            painter.rect_filled(r(3.2, 6.9, 16.8, 15.8), (1.75_f32 * s).max(1.2), fg);
+            painter.line_segment([pt(3.1, 10.9), pt(16.9, 10.9)], egui::Stroke::new((1.2_f32 * s).max(0.95), bg));
+            painter.rect_filled(r(8.65, 9.45, 11.35, 12.35), (0.55_f32 * s).max(0.4), bg);
         }
         RailIcon::Memories => {
-            poly(vec![pt(-4.7, -5.8), pt(2.1, -5.8), pt(4.7, -3.2), pt(4.7, 5.8), pt(-4.7, 5.8)], true, stroke);
-            for dx in [-2.2_f32, -0.4, 1.4] {
-                painter.line_segment([pt(dx, -4.1), pt(dx, -1.7)], thin);
-            }
+            // Solid SD card silhouette with 3 knockout contact pin slots
+            fill_poly(vec![pt(4.9, 3.6), pt(12.0, 3.6), pt(15.1, 6.7), pt(15.1, 16.3), pt(4.9, 16.3)], fg);
+            painter.rect_filled(r(6.8, 5.5, 8.15, 8.6), (0.35_f32 * s).max(0.3), bg);
+            painter.rect_filled(r(9.1, 5.5, 10.45, 8.6), (0.35_f32 * s).max(0.3), bg);
+            painter.rect_filled(r(11.4, 6.4, 12.75, 8.6), (0.35_f32 * s).max(0.3), bg);
         }
         RailIcon::Edits => {
-            poly(vec![pt(2.4, -5.4), pt(5.1, -2.7), pt(-2.0, 4.4), pt(-5.3, 5.3), pt(-4.4, 2.0)], true, stroke);
-            painter.line_segment([pt(-0.5, 5.3), pt(5.3, 5.3)], thin);
+            fill_poly(vec![pt(12.6, 3.7), pt(16.3, 7.4), pt(8.7, 15.0), pt(5.0, 11.3)], fg);
+            painter.line_segment([pt(11.1, 5.2), pt(14.8, 8.9)], egui::Stroke::new((1.05_f32 * s).max(0.85), bg));
+            fill_poly(vec![pt(4.5, 11.9), pt(8.1, 15.5), pt(3.7, 16.3)], fg);
+            painter.line_segment([pt(10.5, 16.0), pt(16.2, 16.0)], egui::Stroke::new((1.45_f32 * s).max(1.15), fg));
         }
         RailIcon::Ftp => {
-            poly(vec![pt(-5.6, 1.8), pt(-5.6, 5.3), pt(5.6, 5.3), pt(5.6, 1.8)], false, stroke);
-            painter.line_segment([pt(0.0, 2.8), pt(0.0, -5.0)], stroke);
-            poly(vec![pt(-2.8, -2.1), pt(0.0, -5.0), pt(2.8, -2.1)], false, stroke);
+            painter.rect_filled(r(4.0, 13.9, 16.0, 16.1), (1.05_f32 * s).max(0.8), fg);
+            painter.rect_filled(r(8.4, 8.5, 11.6, 12.6), 0.0, fg);
+            fill_poly(vec![pt(10.0, 3.8), pt(14.6, 8.8), pt(5.4, 8.8)], fg);
         }
         RailIcon::Records => {
-            for (dx, dy) in [(-2.8_f32, -2.8_f32), (2.8, -2.8), (-2.8, 2.8), (2.8, 2.8)] {
-                let r = egui::Rect::from_center_size(pt(dx, dy), egui::vec2(4.2 * s, 4.2 * s));
-                painter.rect_stroke(r, 1.0_f32 * s, thin, egui::StrokeKind::Inside);
+            // Tightened width (x=4.4..15.6) to balance visual weight with surrounding icons
+            for (y, nx) in [(4.4_f32, 7.3_f32), (8.6_f32, 11.9_f32), (12.8_f32, 9.2_f32)] {
+                painter.rect_filled(r(4.4, y, 15.6, y + 2.85), (0.85_f32 * s).max(0.6), fg);
+                painter.rect_filled(r(nx, y, nx + 1.15, y + 2.85), 0.0, bg);
             }
         }
     }
 }
 
 fn paint_rail_icon(painter: &egui::Painter, c: egui::Pos2, icon: RailIcon, fg: egui::Color32, bg: egui::Color32) {
-    paint_rail_icon_scaled(painter, c, icon, fg, bg, 1.0);
+    // 28x28 square tile in both collapsed and expanded states -> scale 1.4 (= 28/20), ~68% fill
+    paint_rail_icon_scaled(painter, c, icon, fg, bg, 1.4);
 }
 
 impl App {
@@ -2306,22 +2443,23 @@ impl App {
         resp.on_hover_text(tip)
     }
 
-    /// Inline color-tinted vector icon tile displayed beside each entry in the expanded Tabs sidebar.
+    /// Inline Sony Soft · Set B 1:1 square icon badge (`28×28`, matching the collapsed rail so icons never resize).
     fn inline_rail_icon_tile(
         ui: &mut egui::Ui,
         icon: RailIcon,
         base_color: egui::Color32,
         selected: bool,
     ) -> egui::Response {
-        let h = ui.spacing().interact_size.y.clamp(18.0, 22.0);
-        let w = (h * 1.18).round();
-        let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::click());
+        let side = 28.0_f32;
+        let (rect, resp) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::click());
         if ui.is_rect_visible(rect) {
             let v = ui.visuals();
-            let (fill, fg, border) = rail_surface_colors(v, base_color, selected, resp.hovered());
-            ui.painter().rect_filled(rect, 3.5, fill);
-            ui.painter().rect_stroke(rect, 3.5, border, egui::StrokeKind::Inside);
-            paint_rail_icon_scaled(ui.painter(), rect.center(), icon, fg, fill, (h / 25.5).clamp(0.72, 0.88));
+            let (fill, fg, border) = sony_rail_surface_colors(v, icon, base_color, selected, resp.hovered());
+            ui.painter().rect_filled(rect, 4.0, fill);
+            if border != egui::Stroke::NONE {
+                ui.painter().rect_stroke(rect, 4.0, border, egui::StrokeKind::Inside);
+            }
+            paint_rail_icon(ui.painter(), rect.center(), icon, fg, fill);
         }
         resp
     }
@@ -2360,18 +2498,20 @@ impl App {
         edited: usize,
         tip: &str,
     ) -> egui::Response {
-        let size = egui::vec2(40.0, 33.0);
+        let size = egui::vec2(28.0, 28.0);
         let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
         if ui.is_rect_visible(rect) {
             let v = ui.visuals();
-            let (fill, fg, border) = rail_surface_colors(v, base_color, selected, resp.hovered());
+            let (fill, fg, border) = sony_rail_surface_colors(v, icon, base_color, selected, resp.hovered());
             ui.painter().rect_filled(rect, 4.0, fill);
-            ui.painter().rect_stroke(rect, 4.0, border, egui::StrokeKind::Inside);
+            if border != egui::Stroke::NONE {
+                ui.painter().rect_stroke(rect, 4.0, border, egui::StrokeKind::Inside);
+            }
             paint_rail_icon(ui.painter(), rect.center(), icon, fg, fill);
             if edited > 0 {
-                let dot = egui::pos2(rect.right() - 4.5, rect.top() + 4.5);
-                ui.painter().circle_filled(dot, 3.8, tone::raised(v));
-                ui.painter().circle_filled(dot, 2.8, tone::edit(v));
+                let dot = egui::pos2(rect.right() - 2.5, rect.top() + 2.5);
+                ui.painter().circle_filled(dot, 3.4, tone::raised(v));
+                ui.painter().circle_filled(dot, 2.4, tone::edit(v));
             }
         }
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tip));

@@ -3972,9 +3972,9 @@ sent.length = 0;
     assert got["fnTabBtns"] == ["Still", "Movie"]
     assert "Focus Option 1" in got["movieTileText"]
     assert got["ckDiagrams"] == 0
-    assert got["ckSurfs"] == ["All (6)", "Rear (3)", "D-Pad (2)", "Lens (1)"]
+    assert got["ckSurfs"] == ["All (6)", "Rear (2)", "D-Pad (2)", "Top (1)", "Lens (1)"]
     assert got["ckListBefore"] == 6
-    assert got["ckTags"] == ["Rear", "Rear", "Rear", "D-Pad", "D-Pad", "Lens"]
+    assert got["ckTags"] == ["Top", "Rear", "Rear", "D-Pad", "D-Pad", "Lens"]
     assert got["hasExtraSep"] is True
     assert got["filteredListCount"] == 1
     assert got["pickerCatsCount"] == 4

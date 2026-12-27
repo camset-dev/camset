@@ -1077,6 +1077,7 @@ impl App {
         let s = &row[0];
         let cur = self.doc.as_ref().and_then(|d| d.value(self.target, s.slot()));
         let can_edit = editable && self.shape_ok(s) && self.locked_why(s, self.target).is_none();
+        let lock_tip = self.inline_lock_hover(s, editable);
         let edited = row.iter().any(|l| self.changed(l));
         let v = ui.visuals().clone();
         let cur_lbl = Self::describe(s, cur);
@@ -1105,6 +1106,9 @@ impl App {
                                     }
                                 });
                             });
+                        if let Some(tip) = lock_tip.as_deref() {
+                            cb.response = cb.response.on_disabled_hover_text(tip);
+                        }
                         if dimmed {
                             cb.response = cb.response.on_hover_text(format!("{}\nInactive for current File Format", s.name));
                         }

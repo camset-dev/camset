@@ -377,8 +377,8 @@ function groupRows(g, where) {
       || low.split(/[^a-z0-9]+/).some((w) => ["center", "up", "down", "left", "right"].includes(w))) return "D-Pad";
     if (low.includes("custom button 5") || /\bc5\b/.test(low) || /\bfront\b/.test(low)) return "Front";
     if (low.includes("custom button 1") || low.includes("custom button 2") || low.includes(" c1") || low.includes(" c2")
-      || low.startsWith("c1") || low.startsWith("c2") || low.includes("movie") || low.includes("rec ")
-      || low.includes("shutter") || low.includes("top")) return "Top";
+      || low.startsWith("c1") || low.startsWith("c2") || low.includes("product showcase") || low.includes("background defocus")
+      || low.includes("movie") || low.includes("rec ") || low.includes("shutter") || low.includes("top")) return "Top";
     return "Rear";
   };
   const shortCtrlName = (name) => {
@@ -657,29 +657,28 @@ function groupRows(g, where) {
     return !!(underCkHeading && r.kind === "fixed" && r.sampled);
   };
   const resolvePanelSurfaces = (controls) => {
-    const tailOf = (r) => (String(r.name || "").includes(": ") ? String(r.name).split(": ", 2)[1] : String(r.name || "")).toLowerCase();
-    const hasC6 = controls.some((c) => { const t = tailOf(c.row); return t.includes("custom button 6") || /\bc6\b/.test(t); });
-    let c34 = -1;
-    controls.forEach((c, i) => {
+    const tailOf = (r) => (String(r.name || "").includes(": ") ? String(r.name).split(": ", 2)[1] : String(r.name || "")).trim().toLowerCase();
+    const hasC6 = controls.some((c) => tailOf(c.row).includes("custom button 6"));
+    if (hasC6) {
+      controls.forEach((c) => {
+        const t = tailOf(c.row);
+        if (t.includes("custom button 5") || t.includes("custom button 6") || t.includes("custom button 7")) c.surface = "Top";
+      });
+      return;
+    }
+    const idxAel = controls.findIndex((c) => {
       const t = tailOf(c.row);
-      if (t.includes("custom button 3") || t.includes("custom button 4") || /\bc3\b/.test(t) || /\bc4\b/.test(t)) c34 = i;
+      return t.includes("ael") || t.includes("af-on");
     });
-    if (!hasC6 && c34 >= 0) {
-      const fnIdx = controls.findIndex((c) => { const t = tailOf(c.row); return t.includes("fn button") || t === "fn"; });
-      const topMark = Math.max(c34, fnIdx);
-      const c1At = controls.findIndex((c) => tailOf(c.row).includes("custom button 1"));
-      if (c1At >= 0 && c1At < topMark) {
-        controls.forEach((c, i) => {
-          const t = tailOf(c.row);
-          if (t.includes("movie") || t.includes("custom button 1")) c.surface = i < c34 ? "Rear" : "Top";
-        });
-      } else {
-        controls.forEach((c, i) => {
-          const t = tailOf(c.row);
-          if (t.includes("movie")) c.surface = i < c34 ? "Rear" : "Top";
-          else if (t.includes("custom button 1") || t.includes("custom button 2")) c.surface = "Top";
-        });
-      }
+    const idxC34 = controls.findIndex((c) => {
+      const t = tailOf(c.row);
+      return t.includes("custom button 3") || t.includes("custom button 4") || t.includes("fn ");
+    });
+    if (idxAel >= 0 && idxC34 >= 0 && idxAel < idxC34) {
+      controls.forEach((c, i) => {
+        const t = tailOf(c.row);
+        if (t.includes("movie") || t.includes("custom button 1")) c.surface = i < idxC34 ? "Rear" : "Top";
+      });
     }
   };
   const makePickCell = (r, { followHint = false, dimmed = false } = {}) => {
@@ -945,7 +944,7 @@ function groupRows(g, where) {
         class: "small star-pill" + (active ? " on" : "") + (dimmed ? " dim" : "") + (r.changed ? " changed" : ""),
         disabled: !r.editable,
         "aria-pressed": String(active),
-        title: (typeof settingHoverHelp === "function" ? settingHoverHelp(r) : r.help) || r.name,
+        title: (!r.editable && r.locked) ? r.locked : ((typeof settingHoverHelp === "function" ? settingHoverHelp(r) : r.help) || r.name),
         "data-key": r.key,
         onclick: () => setSetting(r, { value: active ? it.offVal : it.onVal }),
       }, plain((active ? "✔ " : "") + it.tag + (r.changed ? " ✏" : "")));
@@ -998,7 +997,7 @@ function groupRows(g, where) {
     });
     box.checked = checked;
     return el("div", { class: "fal-item" + (r.changed ? " changed" : ""), "data-key": r.key },
-      el("label", { class: "check", title: lockLast ? lockTitle : ((typeof settingHoverHelp === "function" ? settingHoverHelp(r) : r.help) || r.name) }, box, " " + labelTxt + (r.changed ? " ✏" : "")),
+      el("label", { class: "check", title: lockLast ? lockTitle : ((!r.editable && r.locked) ? r.locked : ((typeof settingHoverHelp === "function" ? settingHoverHelp(r) : r.help) || r.name)) }, box, " " + labelTxt + (r.changed ? " ✏" : "")),
       r.changed ? el("button", { class: "small", type: "button", title: "Revert", onclick: () => act("revert", { target: rowTarget(r), key: r.key }) }, "↺") : null);
   };
   const drawChecklistBlock = (startIdx) => {
@@ -1192,8 +1191,8 @@ function groupRows(g, where) {
       const low = String(r.name || "").toLowerCase();
       if (low.endsWith(" never set") || low.endsWith(" not set")) { internalFlags.push(r); continue; }
       if (low.startsWith("rating set(custom key)") || (low.includes("is valid rating") && low.includes("selecting"))) {
-        const tag = ratingStarTag(r), pair = checkboxPair(r);
-        if (tag && pair) { customKeyStars.push({ row: r, tag, onVal: pair[0], offVal: pair[1] }); continue; }
+        internalFlags.push(r);
+        continue;
       }
       const kind = classify(r);
       if (!kind) { extraRows.push(r); continue; }
@@ -2099,7 +2098,7 @@ function groupRows(g, where) {
         });
         box.checked = checked;
         return el("div", { class: "fal-item" + (r.changed ? " changed" : ""), "data-key": r.key },
-          el("label", { class: "check", title: (typeof settingHoverHelp === "function" ? settingHoverHelp(r) : r.help) || r.name }, box, " " + it.short + (r.changed ? " ✏" : "")),
+          el("label", { class: "check", title: (!r.editable && r.locked) ? r.locked : ((typeof settingHoverHelp === "function" ? settingHoverHelp(r) : r.help) || r.name) }, box, " " + it.short + (r.changed ? " ✏" : "")),
           r.changed ? el("button", { class: "small", type: "button", title: "Revert", onclick: () => act("revert", { target: rowTarget(r), key: r.key }) }, "↺") : null);
       }));
     const gridCols = trkItems.length
