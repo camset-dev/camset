@@ -511,9 +511,16 @@ impl App {
         let copy_menu = (!Self::any_mode_col(&copy_cols)).then_some(menu).flatten();
         let (mut actions, mut n, mut name) = (Vec::new(), 0, String::new());
         let mut chosen: Vec<Row> = Vec::new();
+        let mut skipped_per_body = 0usize;
         if copy_all {
-            let all_in_menu = self.compare_rows_in(copy_menu, &BarKey::All, "", &copy_cols);
-            chosen.extend(all_in_menu.iter().cloned());
+            let include_pb = body["include_per_body"].as_bool().unwrap_or(false);
+            self.copy_txn.rows_set.take();
+            for d in &dsts {
+                let (acts, copied_n, sk_pb) = self.copy_all_across_menus(src, *d, include_pb);
+                n += copied_n;
+                skipped_per_body += sk_pb;
+                actions.extend(acts);
+            }
         } else if keys.len() == 1 {
             // Fast path for single-row arrow/cell copies: try the active menu/entry once before wider fallbacks.
             let target_key = keys[0];
@@ -559,21 +566,23 @@ impl App {
                 }
             }
         }
-        self.copy_txn.rows_set.take();
-        if !single {
-            self.copying_over(chosen.iter());
-        }
-        for (_, _, linked) in &chosen {
-            for d in &dsts {
-                let row = self.copy_row(linked, src, *d);
-                n += usize::from(!row.is_empty());
-                actions.extend(row);
+        if !copy_all {
+            self.copy_txn.rows_set.take();
+            if !single {
+                self.copying_over(chosen.iter());
             }
-            name.clone_from(&linked[0].name);
-        }
-        if !single {
-            for d in &dsts {
-                self.pin_families_for((src.src == d.src).then_some(src.section), *d, &mut actions);
+            for (_, _, linked) in &chosen {
+                for d in &dsts {
+                    let row = self.copy_row(linked, src, *d);
+                    n += usize::from(!row.is_empty());
+                    actions.extend(row);
+                }
+                name.clone_from(&linked[0].name);
+            }
+            if !single {
+                for d in &dsts {
+                    self.pin_families_for((src.src == d.src).then_some(src.section), *d, &mut actions);
+                }
             }
         }
         let left = self.copy_txn.copy_skipped.get();
@@ -583,9 +592,24 @@ impl App {
             Err(Err(why)) => return WebReply::error(409, &why),
         }
         let (f, t) = (self.col_name(src), dsts.iter().map(|d| self.col_name(*d)).collect::<Vec<_>>().join(", "));
-        let said = if single { format!("{name} copied from {f} into {t} {from}") } else { format!("{n} row(s) copied from {f} into {t} {from}") };
+        let mut said = if single { format!("{name} copied from {f} into {t} {from}") } else { format!("{n} row(s) copied from {f} into {t} {from}") };
+        if skipped_per_body > 0 {
+            said.push_str(&format!(" ({skipped_per_body} per-body ID/calibration setting(s) preserved)"));
+        }
+        let mut msg = self.left_alone(left);
+        if skipped_per_body > 0 {
+            let note = format!("{skipped_per_body} per-body ID/calibration setting(s) preserved.");
+            msg = if msg.is_empty() { note } else { format!("{msg} {note}") };
+        }
+        for d in &dsts {
+            if let Some(rem) = self.empty_dest_reminder(*d) {
+                msg = if msg.is_empty() { rem.clone() } else { format!("{msg} {rem}") };
+                said.push(' ');
+                said.push_str(&rem);
+            }
+        }
         self.status = self.with_moved(self.with_left(&said, left));
-        WebReply::json(json!({ "ok": true, "n": n, "left": left.total(), "message": self.left_alone(left) }))
+        WebReply::json(json!({ "ok": true, "n": n, "left": left.total(), "message": msg }))
     }
 
     fn web_answer_merge(&mut self, menu: Option<&str>, body: &Value, from: &str) -> WebReply {
@@ -933,7 +957,12 @@ impl App {
             });
             (issues, words, summary, app.link_warnings(), leave_on, review)
         });
-        WebReply::json(json!({ "src": Self::web_src(src), "summary": summary, "warnings": warnings, "issues": issues, "words": words, "rev": rev, "leave_on": leave_on, "review": review }))
+        let unreg_slots: Vec<Value> = self
+            .unregistered_edited_slots_on_camera(src)
+            .into_iter()
+            .map(|(sec, name)| json!({ "section": sec, "name": name }))
+            .collect();
+        WebReply::json(json!({ "src": Self::web_src(src), "summary": summary, "warnings": warnings, "issues": issues, "words": words, "rev": rev, "leave_on": leave_on, "review": review, "unregistered_slots": unreg_slots }))
     }
 
     fn web_answer_send(&mut self, body: &Value) -> WebReply {

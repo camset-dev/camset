@@ -4,6 +4,7 @@
 pub(crate) mod camera_panels;
 pub(crate) mod checklists;
 pub(crate) mod compare;
+pub(crate) mod compare_active;
 pub(crate) mod customize;
 pub(crate) mod detail;
 pub(crate) mod compare_view;

@@ -1514,7 +1514,7 @@ test("headless binary serves web assets, enforces auth/CSRF, completes API contr
       assert.ok(Boolean(vmEnv.doc.getElementById("content").querySelector(".cmp-picks")), "Compare picker rendered in #content");
       const emptyPickBtn = vmEnv.doc.getElementById("content").querySelector('button.sel.cmp-slot-empty[data-col="a:1"]');
       assert.ok(Boolean(emptyPickBtn), "Empty memory slot button carries .cmp-slot-empty in Compare picker");
-      assert.match(String(emptyPickBtn.getAttribute("title") || ""), /Not registered on the camera body yet/);
+      assert.match(String(emptyPickBtn.getAttribute("title") || ""), /Not set up on the camera yet/);
       emptyPickBtn.click();
       const emptyChipDeadline = Date.now() + 5_000;
       while (Date.now() < emptyChipDeadline) {
@@ -1523,7 +1523,7 @@ test("headless binary serves web assets, enforces auth/CSRF, completes API contr
       }
       const emptyChip = vmEnv.doc.getElementById("content").querySelector(".cmp-empty-chip");
       assert.ok(Boolean(emptyChip), "Compare column header renders .cmp-empty-chip for unregistered memory slot");
-      assert.equal(emptyChip.textContent, "Empty");
+      assert.equal(emptyChip.textContent, "Not set up");
       assert.match(String(emptyChip.getAttribute("title") || ""), /Camera Set\. Memory/);
       const cmpNames = [...vmEnv.doc.getElementById("content").querySelectorAll("td.cmp-name")].map((n) => n.textContent || "");
       assert.ok(!cmpNames.some((n) => n.includes("(one slot)")), "Compare rows must never show confusing '(one slot)' suffix");

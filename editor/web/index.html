@@ -717,6 +717,7 @@ th.cmp-gap { font-weight: 600; color: var(--weak); font-size: 0.929rem; }
 .cmp-v.take:hover > span, .cmp-v.take:focus-visible > span { outline: 1px solid var(--win-line); }
 .cmp-picker .row { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
 .cmp-v.diff > span { background: var(--cmp-diff); color: var(--differs-ink); }
+.cmp-v.inactive > span { color: var(--weak); opacity: 0.72; }
 .cmp-v.edited > span { background: var(--cmp-edited); }
 button.cmp-arrow, span.cmp-arrow { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; min-height: 0; padding: 0; border: 1px solid color-mix(in srgb, var(--weak) 30%, transparent); border-radius: 4px; background: transparent; color: var(--weak); font-size: 13px; line-height: 1; vertical-align: middle; }
 span.cmp-arrow.empty { border-color: transparent; }
@@ -812,7 +813,11 @@ table.egrid.mem tbody td:first-child:not([colspan]) { white-space: normal; min-w
 .mem-cell { display: inline-flex; align-items: center; gap: 6px; }
 .mem-v { display: inline-block; padding: 1px 4px; border-radius: 3px; }
 .mem-v.diff { background: var(--cmp-diff); color: var(--differs-ink); }
+.mem-v.inactive { color: var(--weak); opacity: 0.72; }
 .mem-v.edited { color: var(--edit); box-shadow: inset 0 0 0 1px var(--edit); }
+.mem-empty-badge { font-size: 0.75rem; padding: 1px 6px; border: 1px solid var(--sep); border-radius: 3px; background: var(--boxed); color: var(--weak); }
+.mem-empty-note { margin: 2px 0; font-size: 0.786rem; color: var(--weak); }
+.mem-card-val.inactive { color: var(--weak); opacity: 0.72; }
 td.mem-td.take { cursor: pointer; }
 td.mem-td.take:hover .mem-v, td.mem-td.take:focus-visible .mem-v { outline: 1px solid var(--win-line); }
 .copy-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 2px; }

@@ -775,6 +775,9 @@ struct CopyTxnState {
     /// The keys of the rows a copy over rows goes over (`copying_over`), until `apply`: a fraction's part whose other part
     /// is not among them is left (`copy_row`).
     copy_shown: std::cell::RefCell<Option<std::collections::HashSet<String>>>,
+    /// Staged My Menu append placements `(src, page, item, code)` during a batch copy (`copying_over`),
+    /// overlaid by `mymenu_pages_for` until `apply` so consecutive rows append cleanly without collisions.
+    mymenu_staged: std::cell::RefCell<Vec<(Src, usize, usize, i64)>>,
     /// The actions `apply` takes next are a copy of several rows at once (`pin_families`), from another file (`Some(None)`)
     /// or from a set of file A (`Some(Some(set))`: a memory recalled or registered): only then does a Set to the value a
     /// record holds pass the lock guard, and a refusal says what to do about the copy.
@@ -866,6 +869,8 @@ struct CompareAndMemState {
     cmp_solo: bool,
     cmp_preset_save_open: bool,
     cmp_preset_name: String,
+    /// Opt-in toggle for cross-file `Copy ALL settings` to include per-body `Set File Name`, `Title Name`, and `Exposure Std. Adjust`.
+    include_per_body_copy: bool,
 }
 
 struct CameraLinkState {
@@ -1008,6 +1013,7 @@ struct App {
     show_backups: bool,
     show_samples: bool,
     pub(crate) show_write_safety_tip: bool,
+    pub(crate) allow_unreg_write: bool,
     /// The window that turns editing on for a file from a firmware not checked.
     show_unchecked: bool,
     /// The window that turns editing on for settings from an unverified draft definition.
@@ -1228,6 +1234,7 @@ impl App {
             show_backups: false,
             show_samples: false,
             show_write_safety_tip: false,
+            allow_unreg_write: false,
             show_unchecked: false,
             show_draft_unlock: false,
             open_draft_unlock: std::cell::Cell::new(false),
@@ -1364,6 +1371,7 @@ impl App {
                 cmp_solo: false,
                 cmp_preset_save_open: false,
                 cmp_preset_name: String::new(),
+                include_per_body_copy: false,
             },
             link_ui: CameraLinkState {
                 sent_src: Src::A,

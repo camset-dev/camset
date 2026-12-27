@@ -436,6 +436,7 @@ impl App {
         self.review_src = src;
         self.link_ui.before_write = None;
         self.show_write_safety_tip = false;
+        self.allow_unreg_write = false;
         let (issues, rev) = self.with_active_src(src, |app| (app.write_issues(), app.revision()));
         self.review_rev = rev;
         self.pending = Some((Review::Send, issues));
@@ -710,6 +711,45 @@ impl App {
         }
     }
 
+    /// Memory slots edited in `src` that are still marked `Empty` (`Not set up on camera`) on the connected
+    /// camera read by `BeforeWrite` (Sony bodies ignore file-side slot registration markers).
+    pub(crate) fn unregistered_edited_slots_on_camera(&self, src: Src) -> Vec<(usize, String)> {
+        let (Some(bw), Some(doc)) = (self.fresh_before_write(), self.doc_for(src)) else {
+            return Vec::new();
+        };
+        let Some(filled_s) = self.schema.settings.iter().find(|s| {
+            s.in_sets
+                && s.area == "set"
+                && s.values.iter().any(|(_, l)| l == "Empty")
+                && s.values.iter().any(|(_, l)| l.starts_with("Registered"))
+        }) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        let n = doc.edited.sections.len().min(doc.original.sections.len());
+        for si in 1..n {
+            let orig = &doc.original.sections[si];
+            let cur = &doc.edited.sections[si];
+            let edited = orig.records.len() != cur.records.len()
+                || orig.records.iter().any(|orec| cur.get(orec.id).is_none_or(|crec| crec.value != orec.value));
+            if !edited {
+                continue;
+            }
+            let cam_empty = bw
+                .cam
+                .sections
+                .get(si)
+                .and_then(|sec| sec.get(filled_s.id))
+                .and_then(|r| r.get(filled_s.index))
+                .and_then(|v| filled_s.label_for(v))
+                .is_some_and(|lbl| lbl == "Empty");
+            if cam_empty {
+                out.push((si, self.schema.camera.target_name(si)));
+            }
+        }
+        out
+    }
+
     fn pending_window_inner(&mut self, ctx: &egui::Context) -> Option<PendingAction> {
         let (what, issues) = self.pending.clone()?;
         let sending = what == Review::Send;
@@ -717,9 +757,22 @@ impl App {
         let mut actions = Vec::new();
         let mut go = false;
         let mut cancel = false;
+        let mut recheck = false;
         // a write reads the camera first unless skipped in Expert mode; Write to camera waits for that read
         let reading = sending && self.link_ui.camera_job.as_ref().is_some_and(|j| j.kind == JobKind::BeforeWrite);
-        let wait = (sending && !skip_pre && self.link_ui.before_write.is_none()).then_some("The camera is read first, so the window can list what the write changes");
+        let unreg_slots = if sending && !reading {
+            self.unregistered_edited_slots_on_camera(self.review_src)
+        } else {
+            Vec::new()
+        };
+        let blocked_unreg = sending && !reading && !unreg_slots.is_empty() && !self.allow_unreg_write;
+        let wait = if sending && !skip_pre && self.link_ui.before_write.is_none() {
+            Some("The camera is read first, so the window can list what the write changes")
+        } else if blocked_unreg {
+            Some("Save to the listed memory slot(s) once on the camera first, then click Re-check camera")
+        } else {
+            None
+        };
         let title = match (sending, self.undo_src) {
             (true, Src::B) => "Write file B to camera",
             (true, _) => "Write to camera",
@@ -750,6 +803,42 @@ impl App {
                         resp.response.on_hover_text(&chip.tooltip);
                     }
                 });
+                ui.add_space(6.0);
+            }
+            // Zone 1b: inline unregistered memory-slot wait & verification step
+            if blocked_unreg {
+                let v = ui.visuals().clone();
+                let slot_list: String = unreg_slots.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>().join(", ");
+                egui::Frame::new()
+                    .fill(tone::raised(&v))
+                    .stroke(egui::Stroke::new(1.0_f32, tone::caution(&v).gamma_multiply(0.6)))
+                    .corner_radius(5.0)
+                    .inner_margin(10.0)
+                    .show(ui, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.label(RichText::new("Register edited memory slot on the camera first").strong().color(tone::caution(&v)));
+                        ui.label(RichText::new(format!(
+                            "Sony cameras ignore slot-registration flags in settings files, so edits to {slot_list} will not activate until saved once on the camera body."
+                        )).small());
+                        ui.label(RichText::new(format!(
+                            "Save to {slot_list} once on the camera (MENU → Shooting → Shooting Mode → Camera Set. Memory), then click Re-check camera."
+                        )).small().strong());
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            if ui.button("🔄 Re-check camera")
+                                .on_hover_text("Read the camera again to verify the memory slot is now registered")
+                                .clicked()
+                            {
+                                recheck = true;
+                            }
+                            if ui.small_button("Write other changes anyway")
+                                .on_hover_text("Proceed without registering the slot now (the camera will keep that slot inactive until you save to it once)")
+                                .clicked()
+                            {
+                                self.allow_unreg_write = true;
+                            }
+                        });
+                    });
                 ui.add_space(6.0);
             }
             // Zone 2: structured Changes on camera card
@@ -953,11 +1042,21 @@ impl App {
             // the window's own Revert changed the file it checks: that is the file to write now
             self.review_rev = self.revision();
         }
-        if cancel {
+        if recheck {
+            self.allow_unreg_write = false;
+            self.link_ui.before_write = None;
+            self.run_job(JobKind::BeforeWrite, None, None, None);
+            if self.link_ui.camera_job.is_none() {
+                self.close_write_window();
+            } else {
+                self.status = "Re-checking the camera to confirm memory slot registration…".into();
+            }
+        } else if cancel {
             self.pending = None;
             self.review_rev = None;
             self.review_in_place = false;
             self.show_write_safety_tip = false;
+            self.allow_unreg_write = false;
             if !sending {
                 self.save_queue.clear();
                 if self.after_save.take().is_some() { self.status = "Not saved: your edits stay open.".into(); }

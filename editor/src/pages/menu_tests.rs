@@ -1233,6 +1233,7 @@ pub(crate) mod facts_tests {
         let mut w = Win::new();
         let cs = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
         app.view = View::Memories;
+        app.prefs.memories_only_diff = false;
         let groups: std::collections::HashSet<String> = app.matrix_rows_shared("", None).iter().filter(|r| r.2[0].in_sets).map(|(t, g, _)| format!("{t} > {g}")).collect();
         let _ = w.run(&mut app, vec![]);
         assert!(app.cmp_mem.mem_closed.is_empty() && groups.len() > 1, "all open to start with");

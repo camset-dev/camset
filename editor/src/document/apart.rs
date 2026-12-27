@@ -846,7 +846,12 @@ mod apart_tests {
     fn a_page_memory_recall_that_leaves_the_family_behind_asks_first() {
         let (mut app, three, sw, (off, on)) = with_switch_kept(3, 3, 5, true, true);
         let m = app.dial_sets()[0];
-        as_opened(&mut app, |c| c.sections[m].get_mut(sw.id).unwrap().put(sw.index, off).unwrap());
+        let filled = app.schema.settings.iter().find(|s| s.in_sets && s.area == "set" && s.values.iter().any(|(_, l)| l == "Empty") && s.values.iter().any(|(_, l)| l.starts_with("Registered"))).cloned().unwrap();
+        let reg = filled.values.iter().find_map(|(v, l)| l.starts_with("Registered").then_some(*v)).unwrap();
+        as_opened(&mut app, |c| {
+            c.sections[m].get_mut(filled.id).unwrap().put(filled.index, reg).unwrap();
+            c.sections[m].get_mut(sw.id).unwrap().put(sw.index, off).unwrap();
+        });
         let recall = json!({ "memory": m, "shown": true, "q": sw.name });
         let r = answer(&mut app, "recall", recall.clone());
         assert_eq!((r.status, body(&r.body)["ask"]["text"].clone(), switch_now(&app, &sw)), (200, json!(words(&sw, &three, off)), Some(on)));
@@ -929,7 +934,12 @@ mod apart_tests {
     fn a_memory_arrow_asks_on_the_page_as_in_the_window() {
         let (mut app, three, sw, (off, on)) = with_switch_kept(3, 3, 5, true, true);
         let m = app.dial_sets()[0];
-        as_opened(&mut app, |c| c.sections[m].get_mut(sw.id).unwrap().put(sw.index, off).unwrap());
+        let filled = app.schema.settings.iter().find(|s| s.in_sets && s.area == "set" && s.values.iter().any(|(_, l)| l == "Empty") && s.values.iter().any(|(_, l)| l.starts_with("Registered"))).cloned().unwrap();
+        let reg = filled.values.iter().find_map(|(v, l)| l.starts_with("Registered").then_some(*v)).unwrap();
+        as_opened(&mut app, |c| {
+            c.sections[m].get_mut(filled.id).unwrap().put(filled.index, reg).unwrap();
+            c.sections[m].get_mut(sw.id).unwrap().put(sw.index, off).unwrap();
+        });
         let acts = app.copy_row(std::slice::from_ref(&sw), Col::a(m), Col::a(0));
         assert!(app.untick_ask(&acts).is_some(), "the window's arrow asks");
         app.apply(Vec::new());

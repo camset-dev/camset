@@ -91,6 +91,7 @@ impl App {
                 "section": card.section,
                 "name": card.name,
                 "short": card.short,
+                "empty": card.empty,
                 "diff_count": card.diff_count,
                 "edited_count": card.edited_count,
                 "shoot_mode": card.shoot_mode.map(item_json),
@@ -107,6 +108,8 @@ impl App {
         let buttons = self.web_whole_sets(!q.trim().is_empty());
         let live = Col::a(0);
 
+        let bank_pair_cols: Vec<Col> = std::iter::once(0).chain(shown.iter().copied()).map(Col::a).collect();
+        let eff_menu = mode_hint.and_then(|m| self.schema.camera.menu_of_mode(m)).map(|m| m.name.as_str());
         let mut groups: Vec<Value> = Vec::new();
         for (tab, group, linked) in &kept {
             if active_tab.is_some_and(|f| f != tab.as_str()) {
@@ -114,32 +117,56 @@ impl App {
             }
             let s = &linked[0];
             let kept_row = keep == Some(s.key.as_str());
-            if only_diff && !kept_row && !diff_pairs.iter().any(|&(l, r_sec)| self.mem_cols_differ(l, r_sec, s)) {
+            let edited_row = self.mem_col_edited(live, s) || shown.iter().any(|&m| self.mem_col_edited(Col::a(m), s));
+            let cell_inactive: Vec<Option<String>> = shown.iter().map(|&m| {
+                let c = Col::a(m);
+                if self.mem_cell_stored(c, s) && !self.mem_col_edited(c, s) {
+                    self.cell_inactive_why(&bank_pair_cols, c, s, eff_menu)
+                } else {
+                    None
+                }
+            }).collect();
+            let any_diff = diff_pairs.iter().any(|&(l, r_sec)| {
+                let r_inact = shown.iter().position(|&m| m == r_sec).and_then(|i| cell_inactive[i].as_ref()).is_some();
+                !r_inact && self.mem_cols_differ(l, r_sec, s)
+            });
+            if only_diff && !kept_row && !edited_row && !any_diff {
                 continue;
             }
             let lv = self.col_value(live, s);
             let live_edited = self.mem_col_edited(live, s);
             let live_text = if self.mem_cell_stored(live, s) { self.memory_cell_text(live, s) } else { "—".to_string() };
+            let live_stored = self.mem_cell_stored(live, s);
+            let live_inactive = if live_stored && !live_edited {
+                self.cell_inactive_why(&bank_pair_cols, live, s, eff_menu)
+            } else {
+                None
+            };
             let mut live_obj = json!({
                 "section": 0,
                 "text": live_text,
                 "value": lv,
-                "stored": self.mem_cell_stored(live, s),
+                "stored": live_stored,
                 "edited": live_edited,
                 "editable": editable && self.cell_editable(live, linked),
                 "why": self.unnamed_why(s, lv),
                 "copies": self.copy_note(s, 0).map(|(w, _)| w),
             });
+            if let Some(ref iw) = live_inactive {
+                live_obj["inactive"] = json!(true);
+                live_obj["inactive_why"] = json!(iw);
+            }
             if live_edited { live_obj["was"] = json!(self.col_was(live, s)); }
             if live_text.chars().count() > 30 { live_obj["text_full"] = json!(live_text); }
 
-            let cells: Vec<Value> = shown.iter().map(|&m| {
+            let cells: Vec<Value> = shown.iter().enumerate().map(|(idx, &m)| {
                 let c = Col::a(m);
                 let v = self.col_value(c, s);
                 let stored = self.mem_cell_stored(c, s);
                 let is_ed = self.mem_col_edited(c, s);
+                let inactive_why = cell_inactive[idx].as_deref();
                 let txt = if stored { self.memory_cell_text(c, s) } else { "—".to_string() };
-                let differs = self.memory_differs(c, s);
+                let differs = inactive_why.is_none() && self.memory_differs(c, s);
                 let (into_live, from_live) = self.arrows_between(live, c, s);
                 let mut cell = json!({
                     "section": m, "text": txt, "value": v, "stored": stored, "differs": differs, "edited": is_ed,
@@ -150,6 +177,10 @@ impl App {
                     "into_live": Self::arrow_words(&cam.target_name(m), &cam.target_name(0)),
                     "from_live": Self::arrow_words(&cam.target_name(0), &cam.target_name(m)),
                 });
+                if let Some(iw) = inactive_why {
+                    cell["inactive"] = json!(true);
+                    cell["inactive_why"] = json!(iw);
+                }
                 if is_ed { cell["was"] = json!(self.col_was(c, s)); }
                 if txt.chars().count() > 30 { cell["text_full"] = json!(txt); }
                 cell
@@ -157,7 +188,7 @@ impl App {
 
             let row = json!({
                 "key": s.key,
-                "name": self.setting_title(s),
+                "name": self.flat_setting_title(group, s),
                 "in_sets": s.in_sets,
                 "record_id": self.shows_record_ids().then(|| s.record_id_hex()),
                 "live": live_obj,
@@ -201,10 +232,15 @@ impl App {
     /// rows shown, which the hovers say does not narrow the copy.
     pub(super) fn web_whole_sets(&self, narrowed: bool) -> Vec<Value> {
         let every = self.whole_set_note(narrowed);
-        self.dial_sets().into_iter().map(|m| {
+        let max_s = self.n_sections();
+        (1..max_s).map(|m| {
             let (recall, recall_tip, _) = self.recall_words(m, &every, "");
             let (register, register_tip, _) = self.register_words(m, &every, "");
-            json!({ "section": m, "recall": recall, "recall_tip": recall_tip, "register": register, "register_tip": register_tip })
+            let empty = self.col_is_unedited_empty(Col::a(m));
+            json!({
+                "section": m, "recall": recall, "recall_tip": recall_tip,
+                "register": register, "register_tip": register_tip, "empty": empty,
+            })
         }).collect()
     }
 
@@ -222,6 +258,9 @@ impl App {
         let Some(m) = body["memory"].as_u64().map(|m| m as usize).filter(|&m| m >= 1 && m < self.n_sections() && (allow_any || self.dial_sets().contains(&m))) else {
             return WebReply::error(400, "Not one of the camera's memories.");
         };
+        if recall && self.col_is_unedited_empty(Col::a(m)) {
+            return WebReply::error(409, Self::EMPTY_MEMORY_SLOT_TIP);
+        }
         let (live, memory) = (Col::a(0), Col::a(m));
         let (src, dst) = if recall { (memory, live) } else { (live, memory) };
         let q = body["q"].as_str().unwrap_or("").trim();
@@ -247,8 +286,17 @@ impl App {
         }
         let from = format!(" {from}");
         let (_, _, said) = if recall { self.recall_words(m, "", &from) } else { self.register_words(m, "", &from) };
+        let empty_note = (!recall).then(|| self.empty_dest_reminder(Col::a(m))).flatten();
+        let mut msg = self.left_alone(left);
+        if let Some(ref rem) = empty_note {
+            msg = if msg.is_empty() { rem.clone() } else { format!("{msg} {rem}") };
+        }
         self.status = self.with_moved(self.with_left(&said, left));
-        WebReply::json(json!({ "ok": true, "n": n, "left": left.total(), "message": self.left_alone(left) }))
+        if let Some(ref rem) = empty_note {
+            self.status.push(' ');
+            self.status.push_str(rem);
+        }
+        WebReply::json(json!({ "ok": true, "n": n, "left": left.total(), "message": msg }))
     }
 
     /// One row's arrow on the Memories page: a memory's value into the live settings (⬅) or the live

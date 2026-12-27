@@ -466,7 +466,10 @@ pub(crate) mod limits_tests {
         let mut app = with_pairs(3, 10);
         let m = app.dial_sets()[0];
         let (lo, up) = (setting(&app, LOWER[0]), setting(&app, UPPER[0]));
+        let filled = app.schema.settings.iter().find(|s| s.in_sets && s.area == "set" && s.values.iter().any(|(_, l)| l == "Empty") && s.values.iter().any(|(_, l)| l.starts_with("Registered"))).cloned().unwrap();
+        let reg = filled.values.iter().find_map(|(v, l)| l.starts_with("Registered").then_some(*v)).unwrap();
         as_opened(&mut app, |c| {
+            c.sections[m].get_mut(filled.id).unwrap().put(filled.index, reg).unwrap();
             c.sections[m].get_mut(lo.id).unwrap().put(lo.index, lo.values[22].0).unwrap();
             c.sections[m].get_mut(up.id).unwrap().put(up.index, up.values[7].0).unwrap();
         });

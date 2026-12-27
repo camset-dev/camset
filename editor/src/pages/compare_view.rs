@@ -824,7 +824,7 @@ impl App {
                     .corner_radius(3.0)
                     .inner_margin(egui::Margin::symmetric(5, 1))
                     .show(ui, |ui| {
-                        ui.label(RichText::new("Empty").small().color(tone::weak(ui.visuals())));
+                        ui.label(RichText::new("Not set up").small().color(tone::weak(ui.visuals())));
                     })
                     .response
                     .on_hover_text(Self::EMPTY_MEMORY_SLOT_TIP);
@@ -910,10 +910,40 @@ impl App {
                     continue;
                 }
                 if !on {
-                    ui.allocate_exact_size(Self::ARROW, egui::Sense::hover());
+                    let slot_r = ui.allocate_exact_size(Self::ARROW, egui::Sense::hover()).1;
+                    if !self.expert_unlock_edits()
+                        && self.is_mymenu_place(self.def_of(&linked[0]))
+                        && from.section == 0
+                        && to.section == 0
+                        && from.src != to.src
+                    {
+                        if let Err(why) = self.mymenu_copy_item_plan(from, to, &linked[0]) {
+                            slot_r.on_hover_text(why);
+                        }
+                    }
                 } else {
-                    let hover = [Some(Self::arrow_words(&self.col_name(from), &self.col_name(to))), self.fraction_words(&linked[0])]
-                        .into_iter().flatten().collect::<Vec<_>>().join("\n\n");
+                    let mut hover_parts = Vec::new();
+                    if !self.expert_unlock_edits()
+                        && self.is_mymenu_place(self.def_of(&linked[0]))
+                        && from.section == 0
+                        && to.section == 0
+                        && from.src != to.src
+                    {
+                        if let Ok((_, _, _, slot_idx, _)) = self.mymenu_copy_item_plan(from, to, &linked[0]) {
+                            hover_parts.push(format!(
+                                "Append to bottom of {} in {} (item {})",
+                                self.schema.camera.text.my_menu_name(),
+                                self.col_name(to),
+                                slot_idx + 1
+                            ));
+                        }
+                    } else {
+                        hover_parts.push(Self::arrow_words(&self.col_name(from), &self.col_name(to)));
+                    }
+                    if let Some(fw) = self.fraction_words(&linked[0]) {
+                        hover_parts.push(fw);
+                    }
+                    let hover = hover_parts.join("\n\n");
                     let dest_color = to.src.tone(ui.visuals());
                     if Self::transfer_arrow_button(ui, glyph, &hover, dest_color).clicked() {
                         out.extend(self.copy_row(linked, from, to));
@@ -985,7 +1015,18 @@ impl App {
         ui.separator();
     }
 
-    fn col_header_menu(&mut self, ui: &mut egui::Ui, c: Col, i: usize, cols: &[Col]) {
+    #[allow(clippy::too_many_arguments)]
+    fn col_header_menu(
+        &mut self,
+        ui: &mut egui::Ui,
+        c: Col,
+        i: usize,
+        cols: &[Col],
+        editable_cols: &[bool],
+        shown: &[&Row],
+        has_copy_all: bool,
+        actions: &mut Vec<Action>,
+    ) {
         if i > 0 && ui.button("Make baseline").on_hover_text("Compare the other columns with this column").clicked() {
             self.cols.swap(0, i);
             self.cmp_mem.diff_cursor = None;
@@ -1000,6 +1041,33 @@ impl App {
             self.reorder_col(i, 1);
             ui.close_menu();
         }
+        if has_copy_all && cols.len() >= 2 {
+            let targets: Vec<Col> = cols.iter().copied().enumerate().filter(|&(ti, to)| editable_cols[ti] && to != c).map(|(_, to)| to).collect();
+            if !targets.is_empty() {
+                ui.separator();
+                let fnm = self.col_name(c);
+                for to in targets {
+                    let tnm = self.col_name(to);
+                    if ui.button(format!("Copy shown rows to {tnm} ({})", shown.len())).clicked() {
+                        let copied = self.copy_group_rows(shown, c, to, actions);
+                        let mut msg = format!("{copied} row(s) copied from {fnm} into {tnm}");
+                        if let Some(rem) = self.empty_dest_reminder(to) { msg.push(' '); msg.push_str(&rem); }
+                        self.status = msg;
+                        ui.close_menu();
+                    }
+                    if ui.button(format!("Copy ALL settings to {tnm}")).clicked() {
+                        let (acts, copied_n, skipped_pb) = self.copy_all_across_menus(c, to, self.cmp_mem.include_per_body_copy);
+                        actions.extend(acts);
+                        let mut msg = format!("{copied_n} row(s) copied from {fnm} into {tnm} across all menus");
+                        if skipped_pb > 0 { msg.push_str(&format!(" ({skipped_pb} per-body ID/calibration setting(s) kept)")); }
+                        if let Some(rem) = self.empty_dest_reminder(to) { msg.push(' '); msg.push_str(&rem); }
+                        self.status = msg;
+                        ui.close_menu();
+                    }
+                }
+            }
+        }
+        ui.separator();
         if ui.button("Remove column").clicked() {
             self.cols.retain(|x| x != &c);
             self.cmp_mem.diff_cursor = None;
@@ -1541,50 +1609,98 @@ impl App {
         cols: &[Col],
         editable_cols: &[bool],
         shown: &[&Row],
-        is_filtered: bool,
         actions: &mut Vec<Action>,
     ) {
         ui.menu_button("Copy all ▾", |ui| {
-            ui.set_min_width(240.0);
+            ui.set_min_width(260.0);
+            let has_cross_file = cols.iter().any(|a| cols.iter().enumerate().any(|(ti, b)| editable_cols[ti] && a.src != b.src));
             for from in cols {
                 for (ti, to) in cols.iter().enumerate() {
                     if !editable_cols[ti] || from == to {
                         continue;
                     }
                     let (fnm, tnm) = (self.col_name(*from), self.col_name(*to));
-                    let lbl = if is_filtered {
-                        format!("Copy shown rows ({}): {fnm} → {tnm}", shown.len())
-                    } else {
-                        format!("Copy all settings ({}): {fnm} → {tnm}", shown.len())
-                    };
+                    let lbl = format!("Copy shown rows ({}): {fnm} → {tnm}", shown.len());
                     if ui.button(lbl).clicked() {
-                        self.copying_over(shown.iter().copied());
-                        let mut copied_n = 0;
-                        for (_, _, linked) in shown {
-                            let r = self.copy_row(linked, *from, *to);
-                            if !r.is_empty() { copied_n += 1; }
-                            actions.extend(r);
+                        let copied_n = self.copy_group_rows(shown, *from, *to, actions);
+                        let mut msg = format!("{copied_n} row(s) copied from {fnm} into {tnm}");
+                        if let Some(rem) = self.empty_dest_reminder(*to) {
+                            msg.push(' ');
+                            msg.push_str(&rem);
                         }
-                        self.pin_families_for((from.src == to.src).then_some(from.section), *to, actions);
-                        self.status = format!("{copied_n} row(s) copied from {fnm} into {tnm}");
+                        self.status = msg;
                         ui.close_menu();
                     }
-                    if is_filtered && ui.button(format!("Copy ALL settings: {fnm} → {tnm}")).clicked() {
-                        let all_rows = self.compare_rows_in(self.compare_menu().as_deref(), &BarKey::All, "", cols);
-                        self.copying_over(all_rows.iter());
-                        let mut copied_n = 0;
-                        for (_, _, linked) in all_rows.iter() {
-                            let r = self.copy_row(linked, *from, *to);
-                            if !r.is_empty() { copied_n += 1; }
-                            actions.extend(r);
+                    if ui.button(format!("Copy ALL settings: {fnm} → {tnm}")).on_hover_text("Copy every setting across all menus (Stills, Movie, S&Q) and whole My Menu").clicked() {
+                        let (acts, copied_n, skipped_pb) = self.copy_all_across_menus(*from, *to, self.cmp_mem.include_per_body_copy);
+                        actions.extend(acts);
+                        let mut msg = format!("{copied_n} row(s) copied from {fnm} into {tnm} across all menus");
+                        if skipped_pb > 0 {
+                            msg.push_str(&format!(" ({skipped_pb} per-body ID/calibration setting(s) preserved)"));
                         }
-                        self.pin_families_for((from.src == to.src).then_some(from.section), *to, actions);
-                        self.status = format!("{copied_n} row(s) copied from {fnm} into {tnm}");
+                        if let Some(rem) = self.empty_dest_reminder(*to) {
+                            msg.push(' ');
+                            msg.push_str(&rem);
+                        }
+                        self.status = msg;
+                        ui.close_menu();
+                    }
+                    if from.src != to.src && from.section == 0 && to.section == 0 && self.has_mymenu_page()
+                        && ui.button(format!("Copy entire {}: {fnm} → {tnm}", self.schema.camera.text.my_menu_name())).clicked()
+                    {
+                        let mm_acts = self.copy_whole_mymenu(*from, *to);
+                        let n = mm_acts.len();
+                        actions.extend(mm_acts);
+                        self.status = format!("{} updated ({n} place(s) changed from {fnm} into {tnm})", self.schema.camera.text.my_menu_name());
                         ui.close_menu();
                     }
                 }
             }
-        }).response.on_hover_text("Copy shown rows or entire columns between Compare columns");
+            if has_cross_file {
+                ui.separator();
+                ui.checkbox(&mut self.cmp_mem.include_per_body_copy, "Include file name prefix & Exposure Std. Adjust")
+                    .on_hover_text("When off (recommended for B-cam cloning), Copy ALL settings preserves Set File Name, Title Name, and Exposure Std. Adjust on the destination body.");
+            }
+            // Whole-set Recall / Register actions for all memory slots (dial & non-dial banks) in File A.
+            if self.editable_src(Src::A) && self.n_sections_for(Src::A) > 1 {
+                ui.separator();
+                ui.label(RichText::new(if self.letters_in_use() { "Whole memory sets (File A)" } else { "Whole memory sets" }).small().weak());
+                let max_s = self.n_sections_for(Src::A);
+                for sec in 1..max_s {
+                    let (recall_lbl, recall_tip, recall_said) = self.recall_words(sec, "", "");
+                    let (reg_lbl, reg_tip, reg_said) = self.register_words(sec, "", "");
+                    let empty_unedited = self.col_is_unedited_empty(Col::a(sec));
+                    if ui.add_enabled(!empty_unedited, egui::Button::new(recall_lbl))
+                        .on_hover_text(if empty_unedited { Self::EMPTY_MEMORY_SLOT_TIP } else { &recall_tip })
+                        .clicked()
+                    {
+                        let mem_rows = self.memory_rows();
+                        self.copying_over(mem_rows.iter());
+                        for r in &mem_rows {
+                            actions.extend(self.copy_row(&r.2, Col::a(sec), Col::a(0)));
+                        }
+                        self.pin_families(Some(sec), 0, actions);
+                        self.status = recall_said;
+                        ui.close_menu();
+                    }
+                    if ui.button(reg_lbl).on_hover_text(reg_tip).clicked() {
+                        let mem_rows = self.memory_rows();
+                        self.copying_over(mem_rows.iter());
+                        for r in &mem_rows {
+                            actions.extend(self.copy_row(&r.2, Col::a(0), Col::a(sec)));
+                        }
+                        self.pin_families(Some(0), sec, actions);
+                        let mut msg = reg_said;
+                        if let Some(rem) = self.empty_dest_reminder(Col::a(sec)) {
+                            msg.push(' ');
+                            msg.push_str(&rem);
+                        }
+                        self.status = msg;
+                        ui.close_menu();
+                    }
+                }
+            }
+        }).response.on_hover_text("Copy shown rows, all menus, whole My Menu, or memory sets between Compare columns");
     }
 
     pub(crate) fn matrix_view(&mut self, ui: &mut egui::Ui) -> Vec<Action> {
@@ -1613,7 +1729,7 @@ impl App {
         let rows = self.compare_rows(cmp_menu.as_deref(), &self.compare_key(), &self.search);
         let editable_a = self.editable_src(Src::A);
         let editable_b = self.editable_src(Src::B);
-        let three = (!any_mode).then(|| self.three_cols()).flatten();
+        let three = self.three_cols();
         let diff_filter = self.diff_filter();
         let body_font = egui::TextStyle::Body.resolve(ui.style());
         let metrics_key = crate::MatrixMetricsKey {
@@ -1653,7 +1769,8 @@ impl App {
                         rows.iter().enumerate()
                             .filter(|&(k, r)| {
                                 let kept_k = self.cmp_mem.cmp_kept.as_ref().is_some_and(|(t, n)| r.0 == *t && r.2[0].key == *n);
-                                (diff_filter.keeps(info[k].differs) || kept_k)
+                                let edited_k = diff_filter == DiffFilter::Diffs && info[k].edited.iter().any(|&e| e);
+                                (diff_filter.keeps(info[k].differs) || edited_k || kept_k)
                                     && (info[k].class.is_none_or(|c| self.cmp_mem.three_filter.keeps(c)) || kept_k)
                             })
                             .map(|(_, r)| f.layout_no_wrap(self.compare_title(r), body_font.clone(), Color32::WHITE).size().x)
@@ -1670,7 +1787,8 @@ impl App {
                     rows.iter().enumerate()
                         .filter(|&(k, r)| {
                             let kept_k = self.cmp_mem.cmp_kept.as_ref().is_some_and(|(t, n)| r.0 == *t && r.2[0].key == *n);
-                            (diff_filter.keeps(info[k].differs) || kept_k)
+                            let edited_k = diff_filter == DiffFilter::Diffs && info[k].edited.iter().any(|&e| e);
+                            (diff_filter.keeps(info[k].differs) || edited_k || kept_k)
                                 && (info[k].class.is_none_or(|c| self.cmp_mem.three_filter.keeps(c)) || kept_k)
                         })
                         .map(|(_, r)| f.layout_no_wrap(self.compare_title(r), body_font.clone(), Color32::WHITE).size().x)
@@ -1684,7 +1802,10 @@ impl App {
         let row_subs = Self::resolve_rows_sub_sections(&rows);
         let kept = |k: usize| self.cmp_mem.cmp_kept.as_ref().is_some_and(|(t, n)| rows[k].0 == *t && rows[k].2[0].key == *n);
         let picked: Vec<usize> = (0..rows.len())
-            .filter(|&k| diff_filter.keeps(info[k].differs) || kept(k))
+            .filter(|&k| {
+                let edited_k = diff_filter == DiffFilter::Diffs && info[k].edited.iter().any(|&e| e);
+                diff_filter.keeps(info[k].differs) || edited_k || kept(k)
+            })
             .filter(|&k| info[k].class.is_none_or(|c| self.cmp_mem.three_filter.keeps(c)) || kept(k))
             .collect();
         let shown: Vec<&Row> = picked.iter().map(|&k| &rows[k]).collect();
@@ -1706,7 +1827,7 @@ impl App {
         self.step_diff_cursor(shown.len(), &diff_rows);
         self.apply_compare_nav(&shown, &shown_subs, cols.len());
         let editable_cols: Vec<bool> = cols.iter().map(|c| c.editable() && self.editable_src(c.src)).collect();
-        let is_filtered = diff_filter != DiffFilter::All || !self.search.trim().is_empty() || self.cmp_mem.compare_entry != BarKey::All || self.cmp_mem.three_filter != ThreeFilter::All;
+        let _ = diff_filter;
         let has_copy_all = editable_cols.iter().any(|&e| e);
         let bc_cursor = self.cmp_mem.diff_cursor.filter(|&i| i < shown.len());
         let bc_left = bc_cursor.and_then(|ri| self.adjacent_copy_pair(&cols, &shown[ri].2[0], true));
@@ -1734,7 +1855,7 @@ impl App {
             }
             if ui.button("Expand all").on_hover_text(format!("Open every tab and group ({})", keys(&KEY_EXPAND_ALL))).clicked() { self.fold_all(false); }
             if has_copy_all {
-                self.copy_all_menu_ui(ui, &cols, &editable_cols, &shown, is_filtered, &mut actions);
+                self.copy_all_menu_ui(ui, &cols, &editable_cols, &shown, &mut actions);
             }
             let left_tip = bc_left.map_or_else(
                 || "Select a row with an editable left column to copy left (Alt+Left)".to_string(),
@@ -1867,22 +1988,24 @@ impl App {
                                 if drag.drag_started() && cols.len() >= 2 {
                                     drag_start = Some(i);
                                 }
-                                drag.context_menu(|ui| self.col_header_menu(ui, *c, i, &cols));
-                                ui.menu_button("▾", |ui| self.col_header_menu(ui, *c, i, &cols)).response
-                                    .on_hover_text("Column actions: make baseline, move left/right, or remove column");
+                                drag.context_menu(|ui| self.col_header_menu(ui, *c, i, &cols, &editable_cols, &shown, has_copy_all, &mut actions));
+                                ui.menu_button("▾", |ui| self.col_header_menu(ui, *c, i, &cols, &editable_cols, &shown, has_copy_all, &mut actions)).response
+                                    .on_hover_text("Column actions: make baseline, move left/right, copy column, or remove");
                             });
                             ui.label(RichText::new(head).small().color(tone::weak(ui.visuals())));
                         }).response;
-                        r.context_menu(|ui| self.col_header_menu(ui, *c, i, &cols));
+                        r.context_menu(|ui| self.col_header_menu(ui, *c, i, &cols, &editable_cols, &shown, has_copy_all, &mut actions));
                     });
                 }
             })
                 .body(|mut body| {
                     // Pre-group shown rows once in O(N) so each group/sub-section header's Copy action list avoids O(G * N) scans.
+                    let mut by_tab: std::collections::HashMap<&str, Vec<&Row>> = Default::default();
                     let mut by_group: std::collections::HashMap<(&str, &str), Vec<&Row>> = Default::default();
                     let mut by_sub: std::collections::HashMap<(&str, &str, &str), Vec<&Row>> = Default::default();
                     let mut sub_tally: std::collections::HashMap<(&str, &str, &str), (usize, usize)> = Default::default();
                     for ((&r, x), sub_opt) in shown.iter().zip(&shown_info).zip(&shown_subs) {
+                        by_tab.entry(r.0.as_str()).or_default().push(r);
                         by_group.entry((r.0.as_str(), r.1.as_str())).or_default().push(r);
                         if let Some(sub) = sub_opt.as_deref() {
                             by_sub.entry((r.0.as_str(), r.1.as_str(), sub)).or_default().push(r);
@@ -1921,6 +2044,35 @@ impl App {
                                 tr.col(|ui| {
                                     ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), group_h), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                                         ui.label(RichText::new(format!("{n} settings · {d} differ")).small().color(tone::weak(ui.visuals())));
+                                        let tab_rows = by_tab.get(tab.as_str()).map(Vec::as_slice).unwrap_or(&[]);
+                                        if has_copy_all && !tab_rows.is_empty() {
+                                            ui.menu_button("Copy tab ▾", |ui| {
+                                                ui.set_min_width(220.0);
+                                                for from in &cols {
+                                                    for (ti, to) in cols.iter().enumerate() {
+                                                        if !editable_cols[ti] || from == to {
+                                                            continue;
+                                                        }
+                                                        let (fnm, tnm) = (self.col_name(*from), self.col_name(*to));
+                                                        if tab == self.schema.camera.text.my_menu_name()
+                                                            && from.src != to.src && from.section == 0 && to.section == 0 && self.has_mymenu_page()
+                                                        {
+                                                            if ui.button(format!("Copy entire {tab}: {fnm} → {tnm}")).clicked() {
+                                                                let mm_acts = self.copy_whole_mymenu(*from, *to);
+                                                                let cnt = mm_acts.len();
+                                                                actions.extend(mm_acts);
+                                                                self.status = format!("{tab} updated ({cnt} place(s) changed from {fnm} into {tnm})");
+                                                                ui.close_menu();
+                                                            }
+                                                        } else if ui.button(format!("{fnm} → {tnm}")).clicked() {
+                                                            let copied = self.copy_group_rows(tab_rows, *from, *to, &mut actions);
+                                                            self.status = format!("{copied} row(s) in {tab} copied from {fnm} into {tnm}");
+                                                            ui.close_menu();
+                                                        }
+                                                    }
+                                                }
+                                            }).response.on_hover_text(format!("Copy all shown rows in {tab} from one column to another"));
+                                        }
                                     });
                                 });
                                 for _ in 0..ncols.saturating_sub(2 + usize::from(three.is_some())) { tr.col(|_| {}); }
@@ -2148,8 +2300,20 @@ impl App {
                                     };
                                     let frac = self.combined_fraction(s);
                                     let shown_text = self.format_compare_cell(&cols, *c, cell_s, v, stored, frac.as_ref());
-                                    let text = if stored { RichText::new(shown_text) } else { RichText::new("—").weak() };
-                                    let differs_here = x.differs_at(i);
+                                    let inactive_why = if stored && !edited {
+                                        self.cell_inactive_why(&cols, *c, cell_s, cmp_menu.as_deref())
+                                    } else {
+                                        None
+                                    };
+                                    let is_inactive = inactive_why.is_some();
+                                    let text = if !stored {
+                                        RichText::new("—").weak()
+                                    } else if is_inactive {
+                                        RichText::new(shown_text).color(tone::weak(ui.visuals()))
+                                    } else {
+                                        RichText::new(shown_text)
+                                    };
+                                    let differs_here = x.differs_at(i) && !is_inactive;
                                     // one line per cell: long values are cut short, the full text is on hover
                                     let w = ui.max_rect().width();
                                     let r = Self::value_cell_w(ui, text, differs_here, edited, Some(w)).interact(egui::Sense::click());
@@ -2196,6 +2360,9 @@ impl App {
                                         }
                                         if let Some(why) = self.unnamed_why(cell_s, v) {
                                             hover_parts.push(why);
+                                        }
+                                        if let Some(ref why) = inactive_why {
+                                            hover_parts.push(why.clone());
                                         }
                                         if edited {
                                             hover_parts.push(format!("was {}", self.col_was(*c, cell_s)));

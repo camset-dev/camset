@@ -2557,6 +2557,30 @@ impl App {
                                 keys.push(&s.key);
                             }
                         }
+                    } else if !self.expert_hidden_settings() && self.camera_layout() && !self.menus().is_empty() {
+                        let codec_heading = match (set.name.as_str(), tile.caption.as_str()) {
+                            ("S&Q", "Rec Frame Rate" | "S&Q Frame Rate Settings" | "S&Q Record Setting" | "Record Setting") => Some("S&Q Settings"),
+                            ("Time-lapse", "Rec Frame Rate" | "Frame Rate Settings" | "Record Setting") => Some("Time-lapse Settings"),
+                            (_, "Rec Frame Rate" | "Record Setting") => Some("Movie Settings"),
+                            (_, "S&Q Frame Rate Settings" | "S&Q Record Setting") => Some("S&Q Settings"),
+                            (_, "Frame Rate Settings") => Some("Time-lapse Settings"),
+                            _ => None,
+                        };
+                        if let Some(heading) = codec_heading.filter(|h| self.codec_heading_is_tagged(h)) {
+                            let want_rec = tile.caption.contains("Frame Rate");
+                            let want_rs = tile.caption.contains("Record Setting");
+                            for s in &self.schema.settings {
+                                if Self::expert_only(s) || s.row.first().map(String::as_str) != Some(heading) {
+                                    continue;
+                                }
+                                let tail = s.row.last().map(String::as_str).unwrap_or("");
+                                let ok = (want_rec && matches!(tail, "Rec Frame Rate" | "Frame Rate"))
+                                    || (want_rs && tail == "Record Setting");
+                                if ok && !keys.contains(&&s.key) {
+                                    keys.push(&s.key);
+                                }
+                            }
+                        }
                     }
                     // a memory's record only with a memory column (`mem`): the live settings hold none of it
                     let list: Vec<Setting> = keys.iter().filter_map(|k| self.index_of_key(k)).map(|i| &self.schema.settings[i]).filter(|s| mem.is_some() || s.area != "set")

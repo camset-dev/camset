@@ -301,18 +301,23 @@ fn the_page_changes_a_value_of_file_a_in_compare() {
         if let Some(v) = linked[0].twin_value(other, l) { assert_eq!(app.doc.as_ref().unwrap().value(0, l.slot()), Some(v)); }
     }
     assert_eq!(app.col_value(Col::b(0), &s), Some(other), "file B unchanged");
-    // the row no longer differs: kept while the page asks, gone when it does not
+    // the row no longer differs: session-edited rows stay visible in Diffs until undone or reverted
     let kept = ask(&mut app, "compare", json!({ "cols": cols, "diff_filter": "diff", "keep": s.key }));
     let r = row_of(&kept, &s.key).expect("kept shown");
     assert_eq!((&r["cells"][0]["edited"], &r["cells"][0]["was"], &r["mark"]), (&json!(true), &json!(App::describe(&s, was)), &json!("edited")));
-    assert!(row_of(&ask(&mut app, "compare", json!({ "cols": cols, "diff_filter": "diff" })), &s.key).is_none());
-    // undone, redone, then reverted as from Edit
+    let diff_only = ask(&mut app, "compare", json!({ "cols": cols, "diff_filter": "diff" }));
+    let rd = row_of(&diff_only, &s.key).expect("session-edited row remains visible in Diffs");
+    assert_eq!(rd["mark"], json!("edited"));
+    // undone, redone, then reverted as from Edit; once reverted A differs from B again as an unedited diff
     ask(&mut app, "undo", json!({}));
     assert_eq!(app.doc.as_ref().unwrap().value(0, s.slot()), was);
     ask(&mut app, "redo", json!({}));
     assert_eq!(app.doc.as_ref().unwrap().value(0, s.slot()), Some(other));
     ask(&mut app, "revert", json!({ "target": 0, "key": s.key }));
     assert!(linked.iter().all(|l| { let d = app.doc.as_ref().unwrap(); d.value(0, l.slot()) == d.original_value(0, l.slot()) }));
+    let after_rev = ask(&mut app, "compare", json!({ "cols": cols, "diff_filter": "diff" }));
+    let rr = row_of(&after_rev, &s.key).expect("reverted row differs from B again");
+    assert_ne!(rr["mark"], json!("edited"));
     // the script: a cell of A or B that can change opens the picker, and its change carries the cell's column
     assert!(page_script().contains("c.editable ? \" take\"") && page_script().contains("api(\"compare_cell\"") && page_script().contains("col: r.col"));
 }
@@ -373,7 +378,10 @@ fn copy_and_merge() {
     assert_eq!(ask(&mut app, "copy", json!({ "from": ["b", 0], "to": ["a", 0], "key": s.key }))["n"], 1);
     assert_eq!(app.col_value(Col::a(0), &s), Some(other));
     assert_eq!(app.undo.len(), 1);
-    assert!(ask(&mut app, "compare", json!({ "cols": cols, "diff_filter": "diff" }))["rows"].as_array().unwrap().is_empty());
+    let after_copy = ask(&mut app, "compare", json!({ "cols": cols, "diff_filter": "diff" }));
+    let after_rows = after_copy["rows"].as_array().unwrap();
+    assert_eq!(after_rows.len(), 1, "{after_copy}");
+    assert_eq!((after_rows[0]["key"].as_str(), after_rows[0]["mark"].as_str()), (Some(s.key.as_str()), Some("edited")));
     assert_eq!(ask(&mut app, "state", json!({}))["edits"], 1);
     ask(&mut app, "undo", json!({}));
     assert_eq!(app.col_value(Col::a(0), &s), was);
@@ -384,9 +392,10 @@ fn copy_and_merge() {
         assert_eq!((app.col_value(Col::a(0), &s), app.col_value(Col::a(m), &s)), (Some(other), Some(other)));
         assert_eq!(app.undo.len(), 1, "All of A is one edit");
         ask(&mut app, "undo", json!({}));
-        // Mixed copy into both A and B also works when valid
+        // Mixed copy into both A and B also works when valid (one undo step per modified file)
         assert_eq!(answer(&mut app, "copy", json!({ "from": ["b", 0], "to": [["a", 0], ["b", m]], "key": s.key })).status, 200);
-        ask(&mut app, "undo", json!({}));
+        let steps = app.undo.len();
+        for _ in 0..steps { ask(&mut app, "undo", json!({})); }
     }
     // "Copy all shown rows" from B into A: the rows that differ
     let keys: Vec<Value> = ask(&mut app, "compare", json!({ "cols": cols, "diff_filter": "diff" }))["rows"].as_array().unwrap().iter().map(|r| r["key"].clone()).collect();
@@ -2867,6 +2876,7 @@ fn a_copy_of_the_rows_shown_takes_the_rows_of_the_menu_the_page_names() {
     let theirs = of(sorted(slots(&app, &live, &tab)).into_iter().filter(|s| !mine.contains(s)).find(changeable).expect("a record of the other menu's rows alone"));
     let ours = of(sorted(mine.clone()).into_iter().find(changeable).expect("a record of the Movie menu's rows"));
     let mut c = test_parse(crate::test_support::SAMPLE_BYTES).unwrap();
+    crate::test_support::mark_memory_registered(&app, &mut c, dial);
     for x in [&theirs, &ours] {
         let v = c.sections[dial].get(x.id).and_then(|r| r.get(x.index)).unwrap();
         let other = x.values.iter().map(|(o, _)| *o).find(|o| *o != v).unwrap();
@@ -2943,6 +2953,14 @@ fn the_page_counts_a_familys_group_as_the_window_does() {
 fn upgraded_memories_opener_and_net_check_api() {
     let mut app = App::new(vec![], Prefs::default());
     app.open_sample();
+    {
+        let mut c = app.doc.as_ref().unwrap().original.clone();
+        crate::test_support::mark_memory_registered(&app, &mut c, 4);
+        let d = app.doc.as_mut().unwrap();
+        d.original = c.clone();
+        d.edited = c.clone();
+        d.baseline = c;
+    }
 
     // 1. memory_register_menu opens Memories directly from Shooting Mode layout
     let reg_lbl = app.schema.camera.text.memory_register_menu.clone().unwrap();
@@ -3501,6 +3519,14 @@ mod safety_tests {
         crate::test_support::as_before_menus(&mut app);
         app.open_sample();
         let m = app.dial_sets()[0];
+        {
+            let mut c = app.doc.as_ref().unwrap().original.clone();
+            crate::test_support::mark_memory_registered(&app, &mut c, m);
+            let d = app.doc.as_mut().unwrap();
+            d.original = c.clone();
+            d.edited = c.clone();
+            d.baseline = c;
+        }
         let differ = |app: &App| app.memory_rows().iter().flat_map(|r| r.2.clone())
             .filter(|l| app.shape_ok_in(l, 0) && app.shape_ok_in(l, m) && app.locked_why(l, 0).is_none() && app.col_value(Col::a(0), l) != app.col_value(Col::a(m), l)).count();
         assert!(differ(&app) > 0, "Memory 1 differs from the live settings in the sample");
@@ -3521,6 +3547,15 @@ mod safety_tests {
         let mut older = other_firmware();
         for b in older.sections[1].get_mut(0x0cde).unwrap().value.iter_mut() { *b = b.wrapping_add(1); }
         assert_eq!(request(&mut app, "open", json!({}), Some((&older.to_bytes(), false))).status, 200);
+        {
+            let m = app.dial_sets()[0];
+            let mut c = app.doc.as_ref().unwrap().original.clone();
+            crate::test_support::mark_memory_registered(&app, &mut c, m);
+            let d = app.doc.as_mut().unwrap();
+            d.original = c.clone();
+            d.edited = c.clone();
+            d.baseline = c;
+        }
         app.doc.as_mut().unwrap().unchecked_ok = true;   // Edit anyway, in the desktop app (the page may not turn it on)
         // file B: a checked firmware whose live Creative Look differs from A's
         let mut b = test_parse(SAMPLE).unwrap();
@@ -3814,7 +3849,7 @@ fn newly_probed_pal_mirror_set_only_and_holds_work_in_app_and_web() {
     use crate::write::safety_tests::with_video_system;
     let mut app = App::new(vec![], Prefs::default());
     let mut pal = with_video_system(1);
-    for (id, v) in [(0x0202u16, 3), (0x023e, 1), (0x1135, 1), (0x0494, 3)] {
+    for (id, v) in [(0x0200u16, 5), (0x0202u16, 3), (0x023e, 1), (0x1135, 1), (0x0494, 3)] {
         pal.sections[0].get_mut(id).unwrap().put(None, v).unwrap();
     }
     ask_upload(&mut app, "open", &pal.to_bytes(), "pal_new.DAT");

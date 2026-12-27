@@ -343,18 +343,18 @@ mod menus_window_tests {
             let bound = app.compare_record(&iso, m).map_or_else(|| iso.key.clone(), |x| x.key);
             app.compare_rows(Some(m), &BarKey::All, "").iter().find(|r| r.2[0].key == bound).cloned().unwrap()
         };
-        // in every menu both columns are read from file A's saved mode's copy: the files agree there, however they
-        // were saved
-        for m in [&own, &other] {
+        // in each menu both columns read that menu's active mode copy: the files agree there, however they were saved
+        for (m, want) in [(&own, &saved_copy), (&other, &copy)] {
             let r = row_of(&app, m);
-            assert_eq!(r.2[0].key, saved_copy.key, "{m}: the copy of the mode file A was saved in");
+            assert_eq!(r.2[0].key, want.key, "{m}: both columns read the menu's active mode copy");
             assert!(!app.row_differs(&cols, &r.2[0]), "{m}: the columns agree on {}", r.2[0].name);
         }
         // neither the setting itself nor the other menu's mode's copy is a row there: file B's live record, other
         // than file A's, is not what the columns read
-        assert!(!app.compare_rows(Some(&other), &BarKey::All, "").iter().any(|r| r.2[0].key == iso.key || r.2[0].key == copy.key), "the setting itself and the other mode's copy are no rows there");
-        // the copy the columns read changed in file B: they differ now, in every menu
+        assert!(!app.compare_rows(Some(&other), &BarKey::All, "").iter().any(|r| r.2[0].key == iso.key || r.2[0].key == saved_copy.key), "the setting itself and the other mode's copy are no rows there");
+        // the copy the columns read changed in file B: they differ now, in each menu
         other_value(&app, &mut b, &saved_copy);
+        other_value(&app, &mut b, &copy);
         app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
         for m in [&own, &other] {
             assert!(app.row_differs(&cols, &row_of(&app, m).2[0]), "{m}: the columns differ on it now");
@@ -364,7 +364,7 @@ mod menus_window_tests {
         app.set_menu(&other);
         let mut w = Window::new();
         let _ = w.settle(&mut app);
-        assert!(app.matrix_rows().iter().any(|r| r.2[0].key == saved_copy.key));
+        assert!(app.matrix_rows().iter().any(|r| r.2[0].key == copy.key));
         done(&dir, &user);
     }
 
@@ -462,13 +462,12 @@ mod menus_window_tests {
         let (iso, _, other, copy) = iso_and_its_copy(&app);
         (app.mode, app.cols, app.cmp_mem.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::a(1)], false);
         app.set_menu(&other);
-        // the Compare row is bound to the copy of the mode the sample was saved in
-        // (Stills), whichever menu is shown - whereas the `other` menu's Edit row shows its own mode's copy
+        // when the file's saved mode is known, Compare binds the active viewed menu's own copy (matching Edit)
         let row = app.compare_rows(Some(&other), &BarKey::All, "").iter()
             .find(|r| r.2.iter().any(|s| s.key == iso.key || s.copy_of.as_deref() == Some(iso.key.as_str())))
             .cloned().unwrap();
         let bound = row.2[0].clone();
-        assert_ne!(bound.key, copy.key, "the file's saved mode's copy, not the menu's own");
+        assert_eq!(bound.key, copy.key, "the active menu's own copy");
         app.open_in_edit_from_compare(&bound, 0);
         assert!(app.mode == Mode::Edit);
         assert_eq!((app.menu_shown().as_deref(), app.item_key.as_deref()), (Some(other.as_str()), Some(copy.key.as_str())));
@@ -2115,7 +2114,7 @@ mod menus_window_tests {
         app.sync_expert_state();
         assert_eq!(app.section_tooltip(4), "Movie Memory 1 (section 4)");
         assert!(
-            app.col_hover(Col::a(10)).starts_with("Time-lapse Memory 1 (section 10) (Empty)\n"),
+            app.col_hover(Col::a(10)).starts_with("Time-lapse Memory 1 (section 10) (Not set up)\n"),
             "unexpected empty-slot col_hover: {}",
             app.col_hover(Col::a(10))
         );

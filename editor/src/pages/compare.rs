@@ -193,7 +193,7 @@ pub(crate) type RowsKey = (
     bool,
     Option<String>,
     Option<(Vec<String>, bool, bool)>,
-    u16,
+    u64,
 );
 
 /// How many lists of compare rows are kept: every entry of the Menu in the menu shown, each menu's whole list for its
@@ -774,6 +774,7 @@ impl App {
 
     pub(crate) fn three_way(&self, cols: (Col, Col, Col), s: &Setting) -> Three {
         let (base, a, b) = cols;
+        let col_slice = [base, a, b];
         let classify = |same_a: bool, same_b: bool, same_ab: bool| match (same_a, same_b, same_ab) {
             (true, true, _) => Three::Same,
             (false, true, _) => Three::AOnly,
@@ -781,6 +782,39 @@ impl App {
             (false, false, true) => Three::Both,
             (false, false, false) => Three::Conflict,
         };
+        if Self::any_mode_col(&col_slice) {
+            if let Some((n, d, _)) = self.combined_fraction(s) {
+                let val = |c: Col| {
+                    if !self.col_present(&col_slice, c, s) {
+                        None
+                    } else {
+                        let nr = self.col_record(&col_slice, c, &n);
+                        let dr = self.col_record(&col_slice, c, &d);
+                        Some((self.col_value(c, nr), self.col_value(c, dr)))
+                    }
+                };
+                let (vb, va, vbb) = (val(base), val(a), val(b));
+                return classify(va == vb, vbb == vb, va == vbb);
+            }
+            let eq = |x: Col, y: Col| {
+                let px = self.col_present(&col_slice, x, s);
+                let py = self.col_present(&col_slice, y, s);
+                if px != py {
+                    return false;
+                }
+                if !px {
+                    return true;
+                }
+                let rx = self.col_record(&col_slice, x, s);
+                let ry = self.col_record(&col_slice, y, s);
+                if rx.text.is_some() || ry.text.is_some() {
+                    self.col_text(x, rx) == self.col_text(y, ry)
+                } else {
+                    self.col_value(x, rx) == self.col_value(y, ry)
+                }
+            };
+            return classify(eq(a, base), eq(b, base), eq(a, b));
+        }
         if let Some((n, d, _)) = self.combined_fraction(s) {
             let val = |c: Col| (self.col_value(c, &n), self.col_value(c, &d));
             let (vb, va, vbb) = (val(base), val(a), val(b));
@@ -789,10 +823,20 @@ impl App {
         classify(self.col_eq(a, base, s), self.col_eq(b, base, s), self.col_eq(a, b, s))
     }
 
-    /// The columns Compare starts with for the open file, as the definition and the preferences say.
+    /// The columns Compare starts with for the open file, as the definition and the preferences say,
+    /// omitting unedited unregistered memory slots whenever at least one memory slot is registered or edited.
     pub(crate) fn start_cols(&self) -> Vec<Col> {
         let n = self.doc.as_ref().map_or(usize::MAX, |d| d.edited.sections.len());
-        let v: Vec<Col> = self.schema.camera.start_columns(self.prefs.all_memory_cols).into_iter().filter(|&s| s < n).map(Col::a).collect();
+        let raw: Vec<usize> = self.schema.camera.start_columns(self.prefs.all_memory_cols).into_iter().filter(|&s| s < n).collect();
+        let mems: Vec<usize> = raw.iter().copied().filter(|&s| s > 0).collect();
+        let skip_empty = !self.expert_hidden_settings()
+            && !self.menus().is_empty()
+            && mems.iter().any(|&s| !self.col_is_unedited_empty(Col::a(s)));
+        let v: Vec<Col> = raw
+            .into_iter()
+            .filter(|&s| !skip_empty || s == 0 || !self.col_is_unedited_empty(Col::a(s)))
+            .map(Col::a)
+            .collect();
         if v.is_empty() { vec![Col::a(0)] } else { v }
     }
 
@@ -976,7 +1020,7 @@ impl App {
     }
 
     pub(crate) const EMPTY_MEMORY_SLOT_TIP: &'static str =
-        "Not registered on the camera body yet (\"No settings registered.\"). The settings file stores values in this slot, but the camera keeps this memory slot inactive until you save to it once on the camera via MENU → Shooting → Shooting Mode → Camera Set. Memory.";
+        "Not set up on the camera yet (\"No settings registered.\"). The settings file stores placeholder values in this slot, but the camera ignores it until you save to it once via MENU → Shooting → Shooting Mode → Camera Set. Memory.";
 
     /// Whether memory section `section` (`>= 1`) in `src` carries the camera's `Empty` marker (`Memory slot filled`).
     pub(crate) fn section_memory_empty(&self, src: Src, section: usize) -> bool {
@@ -1004,7 +1048,7 @@ impl App {
             None => sec,
         };
         if self.section_memory_empty(c.src, c.section) {
-            format!("{base} (Empty)\n{}", Self::EMPTY_MEMORY_SLOT_TIP)
+            format!("{base} (Not set up)\n{}", Self::EMPTY_MEMORY_SLOT_TIP)
         } else {
             base
         }
@@ -1018,6 +1062,14 @@ impl App {
     }
 
     pub(crate) fn arrows_between_cols(&self, cols: &[Col], left: Col, right: Col, s: &Setting) -> (bool, bool) {
+        if !self.expert_unlock_edits() && self.is_mymenu_place(self.def_of(s)) {
+            if left.section == 0 && right.section == 0 && left.src != right.src {
+                let to_left = left.editable() && self.editable_src(left.src) && self.mymenu_copy_item_plan(right, left, s).is_ok();
+                let to_right = right.editable() && self.editable_src(right.src) && self.mymenu_copy_item_plan(left, right, s).is_ok();
+                return (to_left, to_right);
+            }
+            return (false, false);
+        }
         if !Self::any_mode_col(cols) {
             let place = self.compare_why(s).is_some();
             let half = self.fraction_of(s).is_some_and(|(n, d, _)| [n, d].iter().any(|p| self.col_value(left, p).is_none() || self.col_value(right, p).is_none()));
@@ -1233,6 +1285,14 @@ impl App {
     /// that allow editing, store the setting, and hold it, never the cell it comes from, nor a set where the setting
     /// is view only outside Expert mode (`locked_why`).
     pub(crate) fn copy_targets(&self, from: Col, s: &Setting) -> Vec<Col> {
+        if !self.expert_unlock_edits() && self.is_mymenu_place(self.def_of(s)) {
+            if from.section != 0 {
+                return Vec::new();
+            }
+            return self.cols.iter().copied()
+                .filter(|c| c.editable() && c.section == 0 && c.src != from.src && self.editable_src(c.src) && self.mymenu_copy_item_plan(from, *c, s).is_ok())
+                .collect();
+        }
         if !Self::any_mode_col(&self.cols) {
             if self.compare_why(s).is_some() {
                 return Vec::new();
@@ -1311,6 +1371,7 @@ impl App {
     /// part is not among them is left, and counted (`copy_row`). Kept until the step is applied (`apply`).
     pub(crate) fn copying_over<'a>(&self, rows: impl IntoIterator<Item = &'a Row>) {
         *self.copy_txn.copy_shown.borrow_mut() = Some(rows.into_iter().flat_map(|r| r.2.iter().map(|s| self.def_of(s).key.clone())).collect());
+        self.copy_txn.mymenu_staged.take();
     }
 
     #[cfg(test)]
@@ -1465,6 +1526,26 @@ impl App {
     pub(crate) fn copy_row(&self, linked: &[Setting], from: Col, to: Col) -> Vec<Action> {
         if !to.editable() || linked.is_empty() {
             return Vec::new();
+        }
+        if !self.expert_unlock_edits() && from.section == 0 && to.section == 0 && from.src != to.src && linked.len() == 1 && self.is_mymenu_place(self.def_of(&linked[0])) {
+            if self.col_value(from, &linked[0]) == self.col_value(to, &linked[0]) {
+                return Vec::new();
+            }
+            let wrap = |a: Action| if to.src == Src::B { Action::For(Src::B, Box::new(a)) } else { a };
+            return match self.mymenu_copy_item_plan(from, to, &linked[0]) {
+                Ok((p, i, rec_id, slot_idx, code)) => {
+                    if self.copy_txn.copy_shown.borrow().is_some() {
+                        self.copy_txn.mymenu_staged.borrow_mut().push((to.src, p, i, code));
+                    }
+                    vec![wrap(Action::Set(0, (rec_id, Some(slot_idx)), code))]
+                }
+                Err(_) => {
+                    let mut left = self.copy_txn.copy_skipped.get();
+                    left.places += 1;
+                    self.copy_txn.copy_skipped.set(left);
+                    Vec::new()
+                }
+            };
         }
         if from.mode.is_none() && to.mode.is_none() {
             let wrap = |a: Action| if to.src == Src::B { Action::For(Src::B, Box::new(a)) } else { a };
@@ -1752,7 +1833,7 @@ impl App {
         }
         let all_mem = !cols.is_empty() && cols.iter().all(|c| c.section > 0);
         let has_mem = cols.iter().any(|c| c.section > 0);
-        let iq_key = self.compare_iq_cache_key(Some(cols));
+        let iq_key = self.compare_active_cache_key(Some(cols));
         let key: RowsKey = (
             self.schema_gen,
             Self::query(q),
@@ -1772,6 +1853,9 @@ impl App {
         }
         let mut built = self.unified_mode_union_rows(entry, q, &mode_cols, all_mem, has_mem);
         if let Some(filtered) = self.filter_compare_iq_rows(&built, cols) {
+            built = filtered;
+        }
+        if let Some(filtered) = self.filter_compare_active_rows(&built, cols) {
             built = filtered;
         }
         let rows = std::rc::Rc::new(built);
@@ -1827,15 +1911,23 @@ impl App {
     }
 
     /// Rows for the Memories page (`area == "set"` included alongside shared live/memory settings, with combined fractions).
+    #[cfg(test)]
     pub(crate) fn memory_page_rows_shared(&self, q: &str) -> std::rc::Rc<Vec<Row>> {
         let mem = (self.n_sections() > 1).then_some(1);
         self.rows_with(None, &BarKey::All, q, true, mem, None)
     }
 
     /// Rows for a single shooting-mode bank on the Memories page: filters out rows absent from `mode_hint`'s
-    /// camera menu unless `Show hidden` is enabled or Flat list layout is active.
+    /// camera menu and dormant rows (unless `Show hidden` is enabled or Flat list layout is active).
     pub(crate) fn memory_page_rows_for_mode(&self, q: &str, mode_hint: Option<&str>) -> std::rc::Rc<Vec<Row>> {
-        let all = self.memory_page_rows_shared(q);
+        let mem = (self.n_sections() > 1).then_some(1);
+        let mut bank_cols = vec![Col::a(0)];
+        for sec in 1..self.n_sections() {
+            if mode_hint.is_none_or(|m| self.schema.camera.memory_mode(sec) == Some(m)) {
+                bank_cols.push(Col::a(sec));
+            }
+        }
+        let all = self.rows_with(None, &BarKey::All, q, true, mem, Some(&bank_cols));
         if self.expert_hidden_settings() || !self.camera_layout() || self.menus().is_empty() {
             return all;
         }
@@ -1860,7 +1952,7 @@ impl App {
     /// them (`matrix_rows_for`: the Memories page and a recall compare the sets' own rows).
     fn rows_with(&self, menu: Option<&str>, entry: &BarKey, q: &str, tiles: bool, mem: Option<usize>, iq_cols: Option<&[Col]>) -> std::rc::Rc<Vec<Row>> {
         let menu = menu.filter(|m| self.menu_named(m).is_some());
-        let iq_key = self.compare_iq_cache_key(iq_cols);
+        let iq_key = self.compare_active_cache_key(iq_cols);
         let key: RowsKey = (
             self.schema_gen,
             Self::query(q),
@@ -1905,6 +1997,9 @@ impl App {
             if let Some(filtered) = self.filter_compare_iq_rows(&rows, cols) {
                 rows = filtered;
             }
+            if let Some(filtered) = self.filter_compare_active_rows(&rows, cols) {
+                rows = filtered;
+            }
         }
         let rows = std::rc::Rc::new(rows);
         let mut cache = self.caches.rows_cache.borrow_mut();
@@ -1920,16 +2015,6 @@ impl App {
         self.set_mode(0).or_else(|| (self.doc.is_none()).then(|| self.set_mode_in(Src::B, 0)).flatten())
     }
 
-    /// The copy of setting `s` for the shooting mode `mode`: its one copy whose `copy_for` names it; None when none
-    /// does, or more than one (as `copy_for_menu`, by the mode itself rather than by a menu's modes).
-    fn copy_for_mode(&self, s: &Setting, mode: &str) -> Option<&Setting> {
-        let s = self.def_of(s);
-        let mut hits = s.copies.iter().filter_map(|k| self.index_of_key(k)).map(|i| &self.schema.settings[i])
-            .filter(|c| c.copy_for.iter().any(|m| m == mode));
-        let first = hits.next()?;
-        hits.next().is_none().then_some(first)
-    }
-
     /// The record a Compare row shows in place of `s` (a row's placed record or a definition's setting): for a setting
     /// the camera keeps copies of, the copy of the file's saved mode (`compare_saved_mode`) - or the setting itself,
     /// the live record, where the mode is not known or no copy names it - in whatever menu is viewed, never the menu's
@@ -1940,7 +2025,11 @@ impl App {
         if d.copies.is_empty() {
             return None;
         }
-        let target = self.compare_saved_mode().as_deref().and_then(|m| self.copy_for_mode(d, m)).unwrap_or(d);
+        let target = if self.compare_saved_mode().is_some() {
+            self.copy_for_menu(d, menu).unwrap_or(d)
+        } else {
+            d
+        };
         if target.key == s.key {
             return None;
         }
@@ -1949,8 +2038,9 @@ impl App {
         Some(b)
     }
 
-    /// Rebinds `entry_rows_in` rows using `compare_record`: every row shows the file's saved mode's record, whichever
-    /// menu is viewed. Expert mode lists each record as a row of its own and binds nothing, so its rows stay untouched.
+    /// Rebinds `entry_rows_in` rows using `compare_record`: when a file's saved mode is known, each menu shows
+    /// its own mode's copy (`Still` -> Stills, `Movie`/`S&Q` -> Movie); otherwise it falls back to the live record.
+    /// Expert mode lists each record as a row of its own and binds nothing, so its rows stay untouched.
     fn rebind_rows(&self, rows: Vec<Row>, menu: &str) -> Vec<Row> {
         if self.expert_mode_copies() {
             return rows;
@@ -1959,21 +2049,23 @@ impl App {
     }
 
     /// The label of the copy a Compare row of `s` shows in menu `menu`, the page's row
-    /// field `"mode"`: the mode the open file was saved in, where the row shows that mode's copy, else "Live" - the
-    /// live record the row falls back to where the mode is not known or no copy names it. None for a setting the
-    /// camera keeps no copies of (its record is the same in every mode: no choice of copy to label), without a
-    /// camera's menu, and in Expert mode, where the rows bind no copy at all.
+    /// field `"mode"`: the bound copy's primary mode (`Still` -> `"Stills"`, `Movie`/`S&Q` -> `"Movie"`), else `"Live"`
+    /// when falling back to the live record.
     pub(crate) fn compare_mode_label(&self, s: &Setting, menu: Option<&str>) -> Option<String> {
-        if menu.is_none() || self.expert_mode_copies() {
+        let m = menu?;
+        if self.expert_mode_copies() {
             return None;
         }
         let d = self.main_of(s).unwrap_or_else(|| self.def_of(s));
         if d.copies.is_empty() {
             return None;
         }
-        Some(match self.compare_saved_mode() {
-            Some(m) if self.copy_for_mode(d, &m).is_some() => m,
-            _ => "Live".to_string(),
+        Some(if self.compare_saved_mode().is_some() {
+            self.copy_for_menu(d, m)
+                .and_then(|c| c.copy_for.first().cloned())
+                .unwrap_or_else(|| "Live".to_string())
+        } else {
+            "Live".to_string()
         })
     }
 
@@ -2147,22 +2239,24 @@ impl App {
     /// Whether a row differs between the columns `cols` (the first the baseline): a later column that keeps the setting
     /// holds another value (`RowInfo::differs`).
     pub(crate) fn row_differs(&self, cols: &[Col], s: &Setting) -> bool {
+        let exclude_empty = self.compare_active_filter_enabled() && cols.iter().any(|c| !self.col_is_unedited_empty(*c));
+        let active_col = |c: &Col| !exclude_empty || !self.col_is_unedited_empty(*c);
         if !Self::any_mode_col(cols) {
-            // the row's baseline is the first column that keeps the setting (`RowInfo::base`)
-            let Some(at) = cols.iter().position(|c| kept_in(s, c.section)) else { return false };
+            // the row's baseline is the first active column that keeps the setting (`RowInfo::base`)
+            let Some(at) = cols.iter().position(|c| active_col(c) && kept_in(s, c.section)) else { return false };
             if let Some((n, d, _)) = self.combined_fraction(s) {
                 let b = (self.col_value(cols[at], &n), self.col_value(cols[at], &d));
-                return cols[at + 1..].iter().any(|c| kept_in(s, c.section) && (self.col_value(*c, &n), self.col_value(*c, &d)) != b);
+                return cols[at + 1..].iter().any(|c| active_col(c) && kept_in(s, c.section) && (self.col_value(*c, &n), self.col_value(*c, &d)) != b);
             }
-            return cols[at + 1..].iter().any(|c| kept_in(s, c.section) && !self.col_eq(*c, cols[at], s));
+            return cols[at + 1..].iter().any(|c| active_col(c) && kept_in(s, c.section) && !self.col_eq(*c, cols[at], s));
         }
-        let Some(at) = cols.iter().position(|c| self.col_present(cols, *c, s)) else { return false };
+        let Some(at) = cols.iter().position(|c| active_col(c) && self.col_present(cols, *c, s)) else { return false };
         if let Some((n, d, _)) = self.combined_fraction(s) {
             let bn = self.col_record(cols, cols[at], &n);
             let bd = self.col_record(cols, cols[at], &d);
             let b = (self.col_value(cols[at], bn), self.col_value(cols[at], bd));
             return cols[at + 1..].iter().any(|c| {
-                self.col_present(cols, *c, s) && {
+                active_col(c) && self.col_present(cols, *c, s) && {
                     let cn = self.col_record(cols, *c, &n);
                     let cd = self.col_record(cols, *c, &d);
                     (self.col_value(*c, cn), self.col_value(*c, cd)) != b
@@ -2171,7 +2265,7 @@ impl App {
         }
         let br = self.col_record(cols, cols[at], s);
         cols[at + 1..].iter().any(|c| {
-            self.col_present(cols, *c, s) && {
+            active_col(c) && self.col_present(cols, *c, s) && {
                 let cr = self.col_record(cols, *c, s);
                 if cr.text.is_some() || br.text.is_some() {
                     self.col_text(*c, cr) != self.col_text(cols[at], br)
@@ -2335,10 +2429,12 @@ impl App {
     /// One compare row's values in each column, worked out once a frame: whether each column stores the setting,
     /// which hold your edits, whether it differs from the first column, its three-way standing and its change-map mark.
     pub(crate) fn row_info(&self, cols: &[Col], three: Option<(Col, Col, Col)>, s: &Setting) -> RowInfo {
+        let exclude_empty = self.compare_active_filter_enabled() && cols.iter().any(|c| !self.col_is_unedited_empty(*c));
+        let col_active: Vec<bool> = cols.iter().map(|c| !exclude_empty || !self.col_is_unedited_empty(*c)).collect();
         if !Self::any_mode_col(cols) {
             let vals: Vec<Option<i64>> = cols.iter().map(|c| self.col_value(*c, s)).collect();
             let stored: Vec<bool> = cols.iter().map(|c| kept_in(s, c.section)).collect();
-            let base = stored.iter().position(|s| *s);
+            let base = stored.iter().zip(&col_active).position(|(st, ac)| *st && *ac);
             let (edited, col_differs) = if let Some((n, d, _)) = self.combined_fraction(s) {
                 let pvals: Vec<Option<(Option<i64>, Option<i64>)>> = cols.iter().zip(&stored)
                     .map(|(c, st)| st.then(|| (self.col_value(*c, &n), self.col_value(*c, &d))))
@@ -2350,7 +2446,7 @@ impl App {
                     }))
                     .collect();
                 let col_differs: Vec<bool> = (0..cols.len())
-                    .map(|i| base.is_some_and(|b| b != i && stored[i] && pvals[i] != pvals[b]))
+                    .map(|i| col_active[i] && base.is_some_and(|b| b != i && stored[i] && pvals[i] != pvals[b]))
                     .collect();
                 (edited, col_differs)
             } else {
@@ -2358,11 +2454,11 @@ impl App {
                     .map(|(c, st)| *st && c.editable() && self.doc_for(c.src).is_some_and(|d| Self::setting_changed_in(d, c.section, s)))
                     .collect();
                 let col_differs: Vec<bool> = (0..cols.len())
-                    .map(|i| base.is_some_and(|b| b != i && stored[i] && !self.col_eq(cols[i], cols[b], s)))
+                    .map(|i| col_active[i] && base.is_some_and(|b| b != i && stored[i] && !self.col_eq(cols[i], cols[b], s)))
                     .collect();
                 (edited, col_differs)
             };
-            // the first column that keeps the setting is the row's baseline: the live settings hold none of a memory's own
+            // the first active column that keeps the setting is the row's baseline
             let differs = base.is_some_and(|b| (b + 1..cols.len()).any(|i| col_differs[i]));
             let class = three.map(|tc| self.three_way(tc, s));
             let mark = if edited.iter().any(|e| *e) { RowMark::Edited }
@@ -2376,7 +2472,7 @@ impl App {
         let vals: Vec<Option<i64>> = cols.iter().zip(&recs).zip(&stored)
             .map(|((c, r), st)| st.then(|| self.col_value(*c, r)).flatten())
             .collect();
-        let base = stored.iter().position(|st| *st);
+        let base = stored.iter().zip(&col_active).position(|(st, ac)| *st && *ac);
         let (edited, col_differs) = if let Some((n, d, _)) = self.combined_fraction(s) {
             let pvals: Vec<Option<(Option<i64>, Option<i64>)>> = cols.iter().zip(&stored)
                 .map(|(c, st)| st.then(|| {
@@ -2394,7 +2490,7 @@ impl App {
                 }))
                 .collect();
             let col_differs: Vec<bool> = (0..cols.len())
-                .map(|i| base.is_some_and(|b| b != i && stored[i] && pvals[i] != pvals[b]))
+                .map(|i| col_active[i] && base.is_some_and(|b| b != i && stored[i] && pvals[i] != pvals[b]))
                 .collect();
             (edited, col_differs)
         } else {
@@ -2402,7 +2498,7 @@ impl App {
                 .map(|((c, r), st)| *st && c.editable() && self.doc_for(c.src).is_some_and(|d| Self::setting_changed_in(d, c.section, r)))
                 .collect();
             let col_differs: Vec<bool> = (0..cols.len())
-                .map(|i| base.is_some_and(|b| b != i && stored[i] && {
+                .map(|i| col_active[i] && base.is_some_and(|b| b != i && stored[i] && {
                     if recs[i].text.is_some() || recs[b].text.is_some() {
                         self.col_text(cols[i], recs[i]) != self.col_text(cols[b], recs[b])
                     } else {
@@ -2413,8 +2509,9 @@ impl App {
             (edited, col_differs)
         };
         let differs = base.is_some_and(|b| (b + 1..cols.len()).any(|i| col_differs[i]));
-        let class = None;
+        let class = three.map(|tc| self.three_way(tc, s));
         let mark = if edited.iter().any(|e| *e) { RowMark::Edited }
+            else if class == Some(Three::Conflict) { RowMark::Conflict }
             else if differs { RowMark::Differs }
             else { RowMark::Same };
         RowInfo { vals, stored, edited, col_differs, base, differs, class, mark }
@@ -2457,6 +2554,28 @@ impl App {
                     for s in &self.schema.settings {
                         if !Self::expert_only(s) && s.row.first().map(String::as_str) == Some("Image Quality Settings") {
                             out.insert(self.main_of(s).unwrap_or(s).key.clone());
+                        }
+                    }
+                } else if !self.expert_hidden_settings() && self.camera_layout() && !self.menus().is_empty() {
+                    let codec_heading = match (set.name.as_str(), tile.caption.as_str()) {
+                        ("S&Q", "Rec Frame Rate" | "S&Q Frame Rate Settings" | "S&Q Record Setting" | "Record Setting") => Some("S&Q Settings"),
+                        ("Time-lapse", "Rec Frame Rate" | "Frame Rate Settings" | "Record Setting") => Some("Time-lapse Settings"),
+                        (_, "Rec Frame Rate" | "Record Setting") => Some("Movie Settings"),
+                        (_, "S&Q Frame Rate Settings" | "S&Q Record Setting") => Some("S&Q Settings"),
+                        (_, "Frame Rate Settings") => Some("Time-lapse Settings"),
+                        _ => None,
+                    };
+                    if let Some(heading) = codec_heading.filter(|h| self.codec_heading_is_tagged(h)) {
+                        let want_rec = tile.caption.contains("Frame Rate");
+                        let want_rs = tile.caption.contains("Record Setting");
+                        for s in &self.schema.settings {
+                            if Self::expert_only(s) || s.row.first().map(String::as_str) != Some(heading) {
+                                continue;
+                            }
+                            let tail = s.row.last().map(String::as_str).unwrap_or("");
+                            if (want_rec && matches!(tail, "Rec Frame Rate" | "Frame Rate")) || (want_rs && tail == "Record Setting") {
+                                out.insert(self.main_of(s).unwrap_or(s).key.clone());
+                            }
                         }
                     }
                 }

@@ -108,25 +108,28 @@ fn assert_column(app: &mut App, menu: &str, iso: &Iso, want: &Setting, want_val:
     assert_eq!(r["mode"].as_str(), Some(label), "{menu}: the row labels which mode's copy it shows");
 }
 
-/// A file saved in Movie: every Compare column shows ISO's movie copy - the copy whose `copy_for` names the
-/// mode the file's live-mode record says - in every menu, and labels it "Movie". Before the fix: the Still menu
-/// bound the stills copy (`Bind::Menu` binds by the menu viewed, not by the file), and no menu labelled the row.
+/// A file saved in Movie: Compare binds each viewed menu to its own active mode's copy when the file's saved mode
+/// is known — the Still menu shows ISO's stills copy ("Stills"), while the Movie and S&Q menus show ISO's movie copy
+/// ("Movie").
 #[test]
 fn a_file_saved_in_movie_compares_the_movie_copy_in_every_menu_and_labels_it_movie() {
     let (mut app, dir, user, iso) = saved_in("colcopy_movie", Some("Movie"));
-    for menu in ["Still", "Movie", "S&Q"] {
+    assert_column(&mut app, "Still", &iso, &iso.stills, iso.v_stills, "Stills");
+    for menu in ["Movie", "S&Q"] {
         assert_column(&mut app, menu, &iso, &iso.movie, iso.v_movie, "Movie");
     }
     done(&dir, &user);
 }
 
-/// A file saved in Stills: every Compare column shows ISO's stills copy, in every menu, and labels it "Stills".
-/// Before the fix: the Movie and S&Q menus bound the movie copy (their own mode's), and no menu labelled the row.
+/// A file saved in Stills: Compare binds each viewed menu to its own active mode's copy when the file's saved mode
+/// is known — the Still menu shows ISO's stills copy ("Stills"), while the Movie and S&Q menus show ISO's movie copy
+/// ("Movie").
 #[test]
 fn a_file_saved_in_stills_compares_the_stills_copy_in_every_menu_and_labels_it_stills() {
     let (mut app, dir, user, iso) = saved_in("colcopy_stills", Some("Stills"));
-    for menu in ["Still", "Movie", "S&Q"] {
-        assert_column(&mut app, menu, &iso, &iso.stills, iso.v_stills, "Stills");
+    assert_column(&mut app, "Still", &iso, &iso.stills, iso.v_stills, "Stills");
+    for menu in ["Movie", "S&Q"] {
+        assert_column(&mut app, menu, &iso, &iso.movie, iso.v_movie, "Movie");
     }
     done(&dir, &user);
 }

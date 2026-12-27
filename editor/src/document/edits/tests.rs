@@ -481,7 +481,12 @@ pub(crate) mod copies_tests {
         app.undo();
         // a memory of the first mode holding (3, 3, 0) recalled into the live settings, in the window and on the page
         let m = app.dial_sets()[0];
-        as_opened(&mut app, |c| put(c, m, [3, 3, 0]));
+        let filled = app.schema.settings.iter().find(|s| s.in_sets && s.area == "set" && s.values.iter().any(|(_, l)| l == "Empty") && s.values.iter().any(|(_, l)| l.starts_with("Registered"))).cloned().unwrap();
+        let reg = filled.values.iter().find_map(|(v, l)| l.starts_with("Registered").then_some(*v)).unwrap();
+        as_opened(&mut app, |c| {
+            c.sections[m].get_mut(filled.id).unwrap().put(filled.index, reg).unwrap();
+            put(c, m, [3, 3, 0]);
+        });
         let mut acts: Vec<Action> = app.memory_rows().iter().flat_map(|r| app.copy_row(&r.2, Col::a(m), Col::a(0))).collect();
         app.pin_families(Some(m), 0, &mut acts);
         assert!(app.apply(acts).is_none());
@@ -555,8 +560,13 @@ pub(crate) mod copies_tests {
         let m = app.dial_sets()[0];
         assert_eq!(app.schema.camera.memory_mode(m), Some(first.as_str()));
         let name = app.schema.camera.target_name(m);
+        let filled = app.schema.settings.iter().find(|s| s.in_sets && s.area == "set" && s.values.iter().any(|(_, l)| l == "Empty") && s.values.iter().any(|(_, l)| l.starts_with("Registered"))).cloned().unwrap();
+        let reg = filled.values.iter().find_map(|(v, l)| l.starts_with("Registered").then_some(*v)).unwrap();
         // recalled: the first mode's memory into a file saved in the second
-        as_opened(&mut app, |c| put(c, m, [3, 3, 0]));
+        as_opened(&mut app, |c| {
+            c.sections[m].get_mut(filled.id).unwrap().put(filled.index, reg).unwrap();
+            put(c, m, [3, 3, 0]);
+        });
         let mut acts: Vec<Action> = app.memory_rows().iter().flat_map(|r| app.copy_row(&r.2, Col::a(m), Col::a(0))).collect();
         app.pin_families(Some(m), 0, &mut acts);
         let why = app.apply(acts).expect("refused");
@@ -1000,7 +1010,13 @@ pub(crate) mod copies_tests {
         assert!(said.iter().filter(|(l, r, _)| *l == s.name && *r == Role::ComboBox).all(|(_, _, d)| *d), "the Main page's row box is off");
         // the Memories page: no arrow into the live settings or a memory, in the window and on the page
         let m1 = app.dial_sets()[0];
-        as_opened(&mut app, |c| { let other = s.values.iter().map(|(v, _)| *v).find(|v| c.sections[0].get(s.id).and_then(|r| r.get(s.index)) != Some(*v)).unwrap(); c.sections[m1].get_mut(s.id).unwrap().put(s.index, other).unwrap(); });
+        let filled = app.schema.settings.iter().find(|s| s.in_sets && s.area == "set" && s.values.iter().any(|(_, l)| l == "Empty") && s.values.iter().any(|(_, l)| l.starts_with("Registered"))).cloned().unwrap();
+        let reg = filled.values.iter().find_map(|(v, l)| l.starts_with("Registered").then_some(*v)).unwrap();
+        as_opened(&mut app, |c| {
+            c.sections[m1].get_mut(filled.id).unwrap().put(filled.index, reg).unwrap();
+            let other = s.values.iter().map(|(v, _)| *v).find(|v| c.sections[0].get(s.id).and_then(|r| r.get(s.index)) != Some(*v)).unwrap();
+            c.sections[m1].get_mut(s.id).unwrap().put(s.index, other).unwrap();
+        });
         let page = body!(answer(&mut app, "memories", json!({ "q": s.name, "only_diff": true })));
         let cell = page["groups"].as_array().unwrap().iter().flat_map(|g| g["rows"].as_array().unwrap().clone()).find(|r| r["key"] == json!(s.key)).expect("the row")["cells"][0].clone();
         assert_eq!(cell["takes"], json!([false, false]), "{cell}");

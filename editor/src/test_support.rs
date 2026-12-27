@@ -194,3 +194,16 @@ pub(crate) fn texts(shapes: &[egui::epaint::ClippedShape]) -> Vec<String> {
     shapes.iter().for_each(|c| walk(&c.shape, &mut out));
     out
 }
+
+/// Mark memory slot `sec` as `Registered` in `c` using the definition's `Memory slot filled` setting
+/// (so tests built on the factory sample exercise registered slots instead of hitting the Empty-slot guard).
+pub(crate) fn mark_memory_registered(app: &App, c: &mut CamSet, sec: usize) {
+    let filled = app.schema.settings.iter().find(|s| {
+        s.in_sets
+            && s.area == "set"
+            && s.values.iter().any(|(_, l)| l == "Empty")
+            && s.values.iter().any(|(_, l)| l.starts_with("Registered"))
+    }).expect("Memory slot filled setting");
+    let reg = filled.values.iter().find_map(|(v, l)| l.starts_with("Registered").then_some(*v)).expect("Registered value");
+    c.sections[sec].get_mut(filled.id).unwrap().put(filled.index, reg).unwrap();
+}

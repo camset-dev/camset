@@ -281,7 +281,7 @@ impl App {
         let rows = self.compare_rows_in(menu, &entry, q, cols);
         let infos: std::collections::HashMap<&str, RowInfo> = rows.iter().map(|r| (r.2[0].key.as_str(), self.row_info(cols, None, &r.2[0]))).collect();
         let counts: Vec<usize> = (0..cols.len()).map(|i| rows.iter().filter(|r| infos[r.2[0].key.as_str()].differs_at(i)).count()).collect();
-        let three = if any_mode { None } else { self.web_three_cols(cols) };
+        let three = self.web_three_cols(cols);
         let word = |t: Three| match t {
             Three::Same => "same",
             Three::AOnly => "a",
@@ -299,7 +299,7 @@ impl App {
             let (tb, ta, tbb) = tc;
             out["three"] = json!({
                 "a": count(Three::AOnly), "b": count(Three::BOnly), "both": count(Three::Both), "conflict": count(Three::Conflict),
-                "cols": [[Self::web_src(tb.src), tb.section], [Self::web_src(ta.src), ta.section], [Self::web_src(tbb.src), tbb.section]],
+                "cols": [self.col_to_json(tb), self.col_to_json(ta), self.col_to_json(tbb)],
                 "against": format!("{} against {} and {}", self.col_name(tb), self.col_name(ta), self.col_name(tbb)),
                 "tags": tags, "filters": filters,
             });
@@ -307,7 +307,11 @@ impl App {
         let row_subs = Self::resolve_rows_sub_sections(&rows);
         let kept = |s: &Setting| keep == Some(s.key.as_str());
         let shown: Vec<(&Row, Option<&str>)> = rows.iter().enumerate()
-            .filter(|(_, r)| diff_filter.keeps(differs(&r.2[0])) || kept(&r.2[0]))
+            .filter(|(_, r)| {
+                let s = &r.2[0];
+                let edited_here = diff_filter == DiffFilter::Diffs && infos[s.key.as_str()].edited.iter().any(|&e| e);
+                diff_filter.keeps(differs(s)) || edited_here || kept(s)
+            })
             .filter(|(_, r)| three.is_none_or(|tc| three_filter.keeps(self.three_way(tc, &r.2[0]))) || kept(&r.2[0]))
             .map(|(k, r)| (r, row_subs[k].as_deref()))
             .collect();
@@ -347,7 +351,13 @@ impl App {
                     text = format!("{}  [{v}]", Self::describe(cell_s, Some(v)));
                 }
                 let edited = info.edited[i];
-                let differs_here = info.differs_at(i);
+                let inactive_why = if st && !edited {
+                    self.cell_inactive_why(cols, *c, cell_s, menu)
+                } else {
+                    None
+                };
+                let is_inactive = inactive_why.is_some();
+                let differs_here = info.differs_at(i) && !is_inactive;
                 if edited {
                     mark = "edited";
                 } else if differs_here && mark == "same" {
@@ -358,6 +368,10 @@ impl App {
                     "section": c.section, "key": cell_s.key,
                     "differs": differs_here, "edited": edited,
                 });
+                if let Some(ref iw) = inactive_why {
+                    cell["inactive"] = json!(true);
+                    cell["inactive_why"] = json!(iw);
+                }
                 if any_mode && st {
                     let shared: Vec<String> = cols.iter().enumerate()
                         .filter(|&(j, oc)| j != i && info.stored[j] && self.same_storage(cols, *c, *oc, s))

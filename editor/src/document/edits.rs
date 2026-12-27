@@ -885,6 +885,10 @@ impl App {
                         }
                         None
                     }).or_else(|| p.value(&d.edited, to))
+                } else if dst.mode.is_some()
+                    && r.for_mode(target_mode.as_deref(), to).is_some_and(|c| c.slot == p.slot)
+                {
+                    set_vals.get(&r.main.slot).copied().or_else(|| p.value(&d.edited, to))
                 } else {
                     p.value(&d.edited, to)
                 };
@@ -1368,6 +1372,7 @@ impl App {
         }
         let skipped = self.copy_txn.copy_skipped.replace(Left::default());
         let shown = self.copy_txn.copy_shown.take();
+        self.copy_txn.mymenu_staged.take();
         let copied = self.copy_txn.rows_copied.replace(None);
         let rows_set = self.copy_txn.rows_set.take();
         let (mut a, mut b) = (Vec::new(), Vec::new());

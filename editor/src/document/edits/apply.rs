@@ -82,6 +82,7 @@ impl App {
         // rows a copy left alone (`copy_row`): said once, after what the copy itself said
         let skipped = self.copy_txn.copy_skipped.replace(Left::default());
         self.copy_txn.copy_shown.take();
+        self.copy_txn.mymenu_staged.take();
         // a copy of several rows at once (`pin_families`): a refusal says what to do about the copy
         let copied = self.copy_txn.rows_copied.replace(None);
         self.copy_txn.rows_set.take();

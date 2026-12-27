@@ -414,7 +414,7 @@ pub(crate) mod copy_tests {
 
     /// My Menu's places, as its page shows them: page by page, place by place (the definition's settings of the records
     /// `camera.my_menu` names).
-    fn place_keys(app: &App) -> Vec<String> {
+    pub(super) fn place_keys(app: &App) -> Vec<String> {
         let mm = app.schema.camera.my_menu.clone().unwrap();
         let mut places: Vec<&Setting> = app.schema.settings.iter().filter(|s| app.is_mymenu_place(s)).collect();
         places.sort_by_key(|s| (mm.records.iter().position(|&r| r == s.id), s.index));
@@ -629,8 +629,18 @@ pub(crate) mod copy_tests {
                 // every record each tile shows, as that menu's row shows it (bound by the mode the file was saved in,
                 // `compare_record`, whichever menu is viewed: the sample was saved in Stills)
                 for t in tiles {
-                    if t.caption == "Image Quality Settings" && !app.menus().is_empty() && !app.expert_hidden_settings() {
-                        assert!(main.iter().any(|r| r.1 == t.caption), "{at}: active Image Quality Settings rows shown");
+                    if matches!(
+                        t.caption.as_str(),
+                        "Image Quality Settings"
+                            | "Rec Frame Rate"
+                            | "Record Setting"
+                            | "S&Q Frame Rate Settings"
+                            | "S&Q Record Setting"
+                            | "Frame Rate Settings"
+                    ) && !app.menus().is_empty()
+                        && !app.expert_hidden_settings()
+                    {
+                        assert!(main.iter().any(|r| r.1 == t.caption), "{at}: active {} rows shown", t.caption);
                         continue;
                     }
                     for k in t.keys.iter().chain(&t.memory_keys).chain(&t.numerator_key).chain(&t.denominator_key) {
@@ -931,7 +941,9 @@ pub(crate) mod copy_tests {
         use crate::test_support::{done, sample_app, strip_menus};
         let (mut app, dir, user) = sample_app("cmp_mymenu_ro", Some(strip_menus));
         fill_mymenu(&mut app, 2);
-        let place = app.schema.settings.iter().find(|s| s.key == place_keys(&app)[0]).cloned().unwrap();
+        let keys = place_keys(&app);
+        let place = app.schema.settings.iter().find(|s| s.key == keys[0]).cloned().unwrap();
+        let append_place = app.schema.settings.iter().find(|s| s.key == keys[2]).cloned().unwrap();
         let code = app.col_value(Col::a(0), &place).unwrap();
         let other = place.values.iter().map(|(v, _)| *v).find(|v| *v != code && app.mymenu_find(*v).is_none() && *v != app.schema.camera.my_menu.as_ref().unwrap().empty).unwrap();
         let mut b = app.doc.as_ref().unwrap().edited.clone();
@@ -939,26 +951,34 @@ pub(crate) mod copy_tests {
         app.base = Some((PathBuf::from("base.DAT"), app.doc.as_ref().unwrap().edited.clone()));
         app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
         (app.mode, app.cols, app.cmp_mem.matrix_only_diff) = (Mode::Compare, vec![Col::a(0), Col::b(0)], false);
-        let why = app.place_why(&place).expect("outside Expert mode, a reason");
-        assert!(why.contains("My Menu page"), "{why}");
-        assert_eq!(app.arrows_between(Col::b(0), Col::a(0), &place), (false, false), "no arrow into A");
-        assert!(!app.cell_editable(Col::a(0), std::slice::from_ref(&place)), "no picker");
-        assert!(app.copy_targets(Col::b(0), &place).is_empty(), "no copy target");
-        app.copy_txn.copy_skipped.set(Default::default());
-        assert!(app.copy_row(std::slice::from_ref(&place), Col::b(0), Col::a(0)).is_empty(), "a copy leaves it");
-        assert_eq!(app.copy_txn.copy_skipped.get().places, 1);
-        app.apply(Vec::new());
-        assert!(app.status.contains("1 of My Menu's places left as it was") && app.status.contains("My Menu page"), "{}", app.status);
-        // the page: the cell's reason, its set refused, and each copy over rows leaving it, saying so
         let ask = |app: &mut App, name: &str, body: serde_json::Value| -> (u16, serde_json::Value) {
             let a = crate::web::tests::answer(app, name, body);
             (a.status, serde_json::from_slice(&a.body).unwrap_or(serde_json::Value::Null))
         };
-        let (_, j) = ask(&mut app, "compare", serde_json::json!({ "cols": [["a", 0], ["b", 0]], "entry": "mymenu", "diff_filter": "all" }));
-        let row = j["rows"].as_array().unwrap().iter().find(|r| r["key"] == place.key.as_str()).cloned().expect("the place's row");
-        assert!(row["cells"][0]["why"].as_str().is_some_and(|w| w.contains("My Menu page")) && row["cells"][0].get("editable").is_none() && row["arrows"][0] == serde_json::json!([false, false]), "{row}");
+        // Direct in-cell editing stays blocked outside Expert mode.
+        let why = app.place_why(&place).expect("outside Expert mode, a reason");
+        assert!(why.contains("My Menu page"), "{why}");
+        assert!(!app.cell_editable(Col::a(0), std::slice::from_ref(&place)), "no picker");
         let (status, _) = ask(&mut app, "set", serde_json::json!({ "target": 0, "key": place.key, "value": other, "col": ["a", 0] }));
         assert!(status >= 400 && app.col_value(Col::a(0), &place) == Some(code), "the page's set refuses it: {status}");
+        // Cross-file Live -> Live single-item copy appends to the bottom of destination My Menu without overwriting slot 0.
+        assert!(app.arrows_between(Col::b(0), Col::a(0), &place).1, "B -> A append arrow enabled");
+        assert_eq!(app.copy_targets(Col::b(0), &place), vec![Col::a(0)]);
+        let (status, _) = ask(&mut app, "copy", serde_json::json!({ "from": ["b", 0], "to": ["a", 0], "key": place.key }));
+        assert_eq!(status, 200);
+        assert_eq!(app.col_value(Col::a(0), &place), Some(code), "slot 0 untouched");
+        assert_eq!(app.col_value(Col::a(0), &append_place), Some(other), "appended to bottom (page 1, item 3)");
+        // Once the item is already present in A's My Menu, arrows and copies skip it with a clear message.
+        assert!(!app.arrows_between(Col::b(0), Col::a(0), &place).1, "no B -> A arrow once already in A");
+        assert!(app.copy_targets(Col::b(0), &place).is_empty(), "no copy target once already in A");
+        app.copy_txn.copy_skipped.set(Default::default());
+        assert!(app.copy_row(std::slice::from_ref(&place), Col::b(0), Col::a(0)).is_empty(), "a duplicate copy leaves it");
+        assert_eq!(app.copy_txn.copy_skipped.get().places, 1);
+        app.apply(Vec::new());
+        assert!(app.status.contains("1 of My Menu's places left as it was") && app.status.contains("My Menu page"), "{}", app.status);
+        let (_, j) = ask(&mut app, "compare", serde_json::json!({ "cols": [["a", 0], ["b", 0]], "entry": "mymenu", "diff_filter": "all" }));
+        let row = j["rows"].as_array().unwrap().iter().find(|r| r["key"] == place.key.as_str()).cloned().expect("the place's row");
+        assert!(row["cells"][0]["why"].as_str().is_some_and(|w| w.contains("My Menu page")) && row["cells"][0].get("editable").is_none() && row["arrows"][0][0] == serde_json::json!(false), "{row}");
         for (name, body) in [
             ("copy", serde_json::json!({ "from": ["b", 0], "to": ["a", 0], "key": place.key })),
             ("copy_rows", serde_json::json!({ "from": ["b", 0], "to": ["a", 0], "keys": [place.key] })),
@@ -978,7 +998,7 @@ pub(crate) mod copy_tests {
         app.open_in_edit_from_compare(&place, 0);
         assert!(app.mode == Mode::Edit && app.view == View::MyMenu, "{:?}", app.view);
         assert_eq!(app.item_key.as_deref(), Some(place.key.as_str()));
-        // Expert mode: as before
+        // Expert mode: overwrites in place as before
         (app.mode, app.prefs.expert) = (Mode::Compare, true);
         assert!(app.place_why(&place).is_none() && app.cell_editable(Col::a(0), std::slice::from_ref(&place)) && app.arrows_between(Col::b(0), Col::a(0), &place) == (true, true));
         let acts = app.copy_row(std::slice::from_ref(&place), Col::b(0), Col::a(0));
@@ -1098,6 +1118,15 @@ pub(crate) mod memory_settings_tests {
         let x = mem.iter().find(|s| s.key == "set:0x019c").cloned().unwrap();
         let y = mem.iter().find(|s| s.key == "set:0x019e").cloned().unwrap();
         let cols = [Col::a(0), Col::a(1), Col::a(2)];
+        // Mark slot 1 as registered so both memory columns are active (factory sample leaves all slots Empty).
+        {
+            let d = app.doc.as_mut().unwrap();
+            let filled = app.schema.settings.iter().find(|s| s.in_sets && s.area == "set" && s.values.iter().any(|(_, l)| l == "Empty") && s.values.iter().any(|(_, l)| l.starts_with("Registered"))).cloned().unwrap();
+            let reg = filled.values.iter().find_map(|(v, l)| l.starts_with("Registered").then_some(*v)).unwrap();
+            d.original.sections[1].get_mut(filled.id).unwrap().put(filled.index, reg).unwrap();
+            d.edited = d.original.clone();
+            d.baseline = d.original.clone();
+        }
         let v = app.col_value(Col::a(1), &x).unwrap();
         app.prefs.expert = true;
         assert!(app.apply(vec![Action::Set(2, x.slot(), v + 10)]).is_none());
@@ -1962,6 +1991,251 @@ pub(crate) mod memory_settings_tests {
 
         assert!(mode_banks_checked >= 20, "expected >= 20 mode-banked memory groups checked, got {mode_banks_checked}");
         assert!(dual_slot_iq_checked >= 10, "expected >= 10 dual-slot definitions checked, got {dual_slot_iq_checked}");
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn dormant_rows_hide_and_dim_inactive_cells_in_compare_and_memories() {
+        let (mut app, dir, user) = sample_app("batch1_dormant_dim", None);
+        let pp = app.schema.settings.iter().find(|s| s.key == "global:0x0053").cloned().unwrap();
+        let pp_st = app.schema.settings.iter().find(|s| s.key == "global:0x0e12").cloned().unwrap();
+        let pp_mv = pp.copies.iter().filter_map(|k| app.schema.settings.iter().find(|s| &s.key == k && s.copy_for.iter().any(|m| m == "Movie"))).next().cloned();
+        let ff = app.schema.settings.iter().find(|s| s.key == "global:0x0200").cloned().unwrap();
+        let mut a = app.doc.as_ref().unwrap().original.clone();
+        for s in std::iter::once(&pp).chain(std::iter::once(&pp_st)).chain(pp_mv.as_ref()) {
+            a.sections[0].get_mut(s.id).unwrap().put(s.index, 0).unwrap();
+            a.sections[1].get_mut(s.id).unwrap().put(s.index, 0).unwrap();
+        }
+        // XAVC S 4K (7) so XAVC HS 8K row (global:0x0202) is dormant.
+        a.sections[0].get_mut(ff.id).unwrap().put(ff.index, 7).unwrap();
+        a.sections[1].get_mut(ff.id).unwrap().put(ff.index, 7).unwrap();
+        let b = a.clone();
+        {
+            let d = app.doc.as_mut().unwrap();
+            d.original = a.clone();
+            d.edited = a.clone();
+            d.baseline = a;
+        }
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
+        app.prefs.expert = false;
+        app.prefs.expert_hidden_settings = false;
+        app.sync_expert_state();
+
+        let cols = [Col::a(0), Col::b(0)];
+        let rows_off = app.compare_rows_in(Some("Movie"), &BarKey::All, "", &cols);
+        assert!(!rows_off.iter().any(|r| r.2.iter().any(|s| matches!(s.key.as_str(), "global:0x04e9[0]" | "global:0x0515[0]" | "global:0x04e9[1]" | "global:0x0515[1]"))), "PP1/PP2 hidden when Off");
+        assert!(!rows_off.iter().any(|r| r.2.iter().any(|s| s.key == "global:0x0202")), "XAVC HS 8K row hidden on XAVC S 4K");
+        let wmem = crate::web::tests::answer(&mut app, "memories", serde_json::json!({ "bank": "mode:Movie", "only_diff": false }));
+        let wmj: serde_json::Value = serde_json::from_slice(&wmem.body).unwrap();
+        let wm_keys: Vec<&str> = wmj["groups"].as_array().unwrap().iter().flat_map(|g| g["rows"].as_array().unwrap()).filter_map(|r| r["key"].as_str()).collect();
+        assert!(!wm_keys.iter().any(|k| matches!(*k, "global:0x04e9[0]" | "global:0x0515[0]" | "global:0x04e9[1]" | "global:0x0515[1]")), "Memories hides dormant PP sub-rows");
+
+        // Show hidden ON restores dormant PP and codec rows.
+        app.prefs.expert = true;
+        app.prefs.expert_hidden_settings = true;
+        app.sync_expert_state();
+        let rows_on = app.compare_rows_in(Some("Movie"), &BarKey::All, "", &cols);
+        assert!(rows_on.iter().any(|r| r.2.iter().any(|s| matches!(s.key.as_str(), "global:0x04e9[0]" | "global:0x0515[0]"))), "PP1 visible with Show hidden");
+        assert!(rows_on.iter().any(|r| r.2.iter().any(|s| s.key == "global:0x0202")), "XAVC HS 8K visible with Show hidden");
+
+        // Mixed PP1 (A) vs Off (B) shows PP1 with B cell dimmed and explained, while PP2 stays hidden.
+        app.prefs.expert = false;
+        app.prefs.expert_hidden_settings = false;
+        app.sync_expert_state();
+        app.doc.as_mut().unwrap().edited.sections[0].get_mut(pp.id).unwrap().put(pp.index, 1).unwrap();
+        if let Some(ref mv) = pp_mv {
+            app.doc.as_mut().unwrap().edited.sections[0].get_mut(mv.id).unwrap().put(mv.index, 1).unwrap();
+        }
+        app.schema_gen += 1;
+        let cmp = crate::web::tests::answer(&mut app, "compare", serde_json::json!({ "cols": [["a", 0], ["b", 0]], "menu": "Movie", "diff_filter": "all" }));
+        let cj: serde_json::Value = serde_json::from_slice(&cmp.body).unwrap();
+        let crows = cj["rows"].as_array().unwrap();
+        let pp1 = crows.iter().find(|r| matches!(r["key"].as_str(), Some("global:0x04e9[0]" | "global:0x0515[0]"))).expect("PP1 shown when active in A");
+        assert_eq!(pp1["cells"][1]["inactive"], serde_json::json!(true), "{pp1}");
+        assert!(pp1["cells"][1]["inactive_why"].as_str().is_some_and(|w| !w.is_empty()), "{pp1}");
+        assert!(!crows.iter().any(|r| matches!(r["key"].as_str(), Some("global:0x04e9[1]" | "global:0x0515[1]"))), "PP2 stays hidden");
+
+        // Single-slot IQ check on ILCE-6700: RAW File Type hides when File Format = JPEG.
+        app.open_sample_by_camera_now("ILCE-6700", "2.00");
+        app.prefs.expert = false;
+        app.prefs.expert_hidden_settings = false;
+        app.sync_expert_state();
+        let ff67 = app.schema.settings.iter().find(|s| s.key == "global:0x01d8").cloned().unwrap();
+        let mut c67 = app.doc.as_ref().unwrap().original.clone();
+        c67.sections[0].get_mut(ff67.id).unwrap().put(ff67.index, 3).unwrap(); // JPEG
+        {
+            let d = app.doc.as_mut().unwrap();
+            d.original = c67.clone();
+            d.edited = c67.clone();
+            d.baseline = c67.clone();
+        }
+        app.schema_gen += 1;
+        let sq_cols = [Col::a(0)];
+        let jpeg_rows = app.compare_rows_in(Some("Still"), &BarKey::All, "", &sq_cols);
+        assert!(!jpeg_rows.iter().any(|r| r.2.iter().any(|s| s.key == "global:0x01da")), "RAW File Type hidden when File Format = JPEG");
+        c67.sections[0].get_mut(ff67.id).unwrap().put(ff67.index, 0).unwrap(); // RAW
+        {
+            let d = app.doc.as_mut().unwrap();
+            d.original = c67.clone();
+            d.edited = c67.clone();
+            d.baseline = c67;
+        }
+        app.schema_gen += 1;
+        let raw_rows = app.compare_rows_in(Some("Still"), &BarKey::All, "", &sq_cols);
+        assert!(raw_rows.iter().any(|r| r.2.iter().any(|s| s.key == "global:0x01da")), "RAW File Type shown when File Format = RAW");
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn unregistered_empty_slots_and_write_precheck() {
+        let (mut app, dir, user) = sample_app("batch1_empty_precheck", None);
+        // Factory sample has all 12 slots Empty.
+        let mem = crate::web::tests::answer(&mut app, "memories", serde_json::json!({ "bank": "dial", "only_diff": false }));
+        let mj: serde_json::Value = serde_json::from_slice(&mem.body).unwrap();
+        assert_eq!(mj["summary"][0]["empty"], serde_json::json!(true));
+        assert_eq!(mj["summary"][0]["diff_count"], serde_json::json!(0));
+
+        let rec = crate::web::tests::answer(&mut app, "recall", serde_json::json!({ "memory": 1 }));
+        assert_eq!(rec.status, 409);
+        assert!(String::from_utf8_lossy(&rec.body).contains("Not set up on the camera yet"));
+
+        let reg = crate::web::tests::answer(&mut app, "register", serde_json::json!({ "memory": 1 }));
+        assert_eq!(reg.status, 200);
+        let rj: serde_json::Value = serde_json::from_slice(&reg.body).unwrap();
+        assert!(rj["message"].as_str().is_some_and(|m| m.contains("Camera Set. Memory")) || app.status.contains("Camera Set. Memory"), "{rj} / {}", app.status);
+
+        // Write pre-check detects edited slots still marked Empty on the connected camera.
+        let (mut app2, dir2, user2) = sample_app("batch1_empty_bw", None);
+        let cam_empty = app2.doc.as_ref().unwrap().original.clone();
+        let mut cam_reg = cam_empty.clone();
+        crate::test_support::mark_memory_registered(&app2, &mut cam_reg, 1);
+        app2.link_ui.before_write = Some(crate::job::BeforeWrite {
+            came: std::time::Instant::now(),
+            path: dir2.join("cam.DAT"),
+            cam: cam_empty,
+            target: app2.current_write_target(),
+        });
+        assert!(app2.unregistered_edited_slots_on_camera(Src::A).is_empty(), "no edited slot yet");
+        let s = app2.schema.settings.iter().find(|s| s.in_sets && s.area == "global" && s.scalar && s.values.len() >= 2 && s.text.is_none() && s.range.is_none() && !app2.locked(s, 1)).cloned().unwrap();
+        let v = app2.col_value(Col::a(1), &s).unwrap();
+        let nv = s.values.iter().map(|(x, _)| *x).find(|x| *x != v).unwrap();
+        app2.doc.as_mut().unwrap().edited.sections[1].get_mut(s.id).unwrap().put(s.index, nv).unwrap();
+        assert_eq!(app2.unregistered_edited_slots_on_camera(Src::A), vec![(1, app2.schema.camera.target_name(1))]);
+        app2.link_ui.before_write.as_mut().unwrap().cam = cam_reg;
+        assert!(app2.unregistered_edited_slots_on_camera(Src::A).is_empty(), "clears once slot is registered on camera");
+
+        done(&dir, &user);
+        done(&dir2, &user2);
+    }
+
+    #[test]
+    fn mode_pinned_three_way_compare_and_merge() {
+        let (mut app, dir, user) = sample_app("batch1_mode_3way", None);
+        let base_c = app.doc.as_ref().unwrap().original.clone();
+        // SAMPLE_BYTES is saved in Stills, so keep ISO (global:0x0334) and ISO (stills) (global:0x0df2) in step in B.
+        let iso = app.schema.settings.iter().find(|s| s.key == "global:0x0334").cloned().unwrap();
+        let iso_st = app.schema.settings.iter().find(|s| s.key == "global:0x0df2").cloned().unwrap();
+        let old_v = base_c.sections[0].get(iso.id).unwrap().get(iso.index).unwrap();
+        let new_v = iso.values.iter().map(|(v, _)| *v).find(|v| *v != old_v).unwrap();
+        let mut b_c = base_c.clone();
+        b_c.sections[0].get_mut(iso.id).unwrap().put(iso.index, new_v).unwrap();
+        b_c.sections[0].get_mut(iso_st.id).unwrap().put(iso_st.index, new_v).unwrap();
+        app.base = Some((PathBuf::from("base.DAT"), base_c));
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b_c));
+        let still_mi = app.mode_index("Still").expect("Still menu");
+        let cols = vec![
+            Col::with_mode(Src::Base, 0, Some(still_mi)),
+            Col::with_mode(Src::A, 0, Some(still_mi)),
+            Col::with_mode(Src::B, 0, Some(still_mi)),
+        ];
+        app.cols = cols.clone();
+        assert_eq!(app.three_cols(), Some((cols[0], cols[1], cols[2])));
+        assert_eq!(app.three_way((cols[0], cols[1], cols[2]), &iso), Three::BOnly);
+
+        let cmp = crate::web::tests::answer(
+            &mut app,
+            "compare",
+            serde_json::json!({ "cols": [["base", 0, "Still"], ["a", 0, "Still"], ["b", 0, "Still"]], "menu": "Still", "diff_filter": "all" }),
+        );
+        assert_eq!(cmp.status, 200);
+        let cj: serde_json::Value = serde_json::from_slice(&cmp.body).unwrap();
+        assert!(cj["three"]["b"].as_u64().unwrap() >= 1, "{cj}");
+
+        let mrg = crate::web::tests::answer(
+            &mut app,
+            "merge",
+            serde_json::json!({ "base": ["base", 0, "Still"], "a": ["a", 0, "Still"], "b": ["b", 0, "Still"], "kind": "b_into_a", "menu": "Still" }),
+        );
+        assert_eq!(mrg.status, 200, "{}", String::from_utf8_lossy(&mrg.body));
+        assert_eq!(app.col_value(Col::a(0), &iso), Some(new_v));
+        assert_eq!(app.col_value(Col::a(0), &iso_st), Some(new_v));
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn copy_all_across_menus_and_whole_mymenu_respects_per_body() {
+        let (mut app, dir, user) = sample_app("batch1_copy_all_menus", None);
+        let orig = app.doc.as_ref().unwrap().original.clone();
+        let mut b = orig.clone();
+
+        let iso_live = app.schema.settings.iter().find(|s| s.key == "global:0x0334").cloned().unwrap();
+        let iso_st = app.schema.settings.iter().find(|s| s.key == "global:0x0df2").cloned().unwrap();
+        let iso_mv = app.schema.settings.iter().find(|s| s.key == "global:0x0df4").cloned().unwrap();
+        let fn_pre = app.schema.settings.iter().find(|s| s.key == "global:0x0b5b").cloned().unwrap();
+        let title = app.schema.settings.iter().find(|s| s.key == "global:0x0b5c").cloned().unwrap();
+        let exp_std = app.schema.settings.iter().find(|s| s.key == "global:0x0346").cloned().unwrap();
+        let mm_key = copy_tests::place_keys(&app)[0].clone();
+        let mm_s = app.schema.settings.iter().find(|s| s.key == mm_key).cloned().unwrap();
+
+        let pick_diff = |s: &Setting, cur: i64| s.values.iter().map(|(v, _)| *v).find(|v| *v != cur).unwrap();
+        let st_old = orig.sections[0].get(iso_st.id).unwrap().get(iso_st.index).unwrap();
+        let st_new = pick_diff(&iso_st, st_old);
+        let mv_old = orig.sections[0].get(iso_mv.id).unwrap().get(iso_mv.index).unwrap();
+        let mv_new = pick_diff(&iso_mv, mv_old);
+        let exp_old = orig.sections[0].get(exp_std.id).unwrap().get(exp_std.index).unwrap();
+        let exp_new = pick_diff(&exp_std, exp_old);
+        let mm_empty = app.schema.camera.my_menu.as_ref().unwrap().empty;
+        let mm_old = orig.sections[0].get(mm_s.id).unwrap().get(mm_s.index).unwrap();
+        let mm_new = mm_s.values.iter().map(|(v, _)| *v).find(|v| *v != mm_old && *v != mm_empty).unwrap();
+        let fn_old = orig.sections[0].get(fn_pre.id).unwrap().text().unwrap();
+        let title_old = orig.sections[0].get(title.id).unwrap().text().unwrap();
+
+        b.sections[0].get_mut(iso_live.id).unwrap().put(iso_live.index, st_new).unwrap();
+        b.sections[0].get_mut(iso_st.id).unwrap().put(iso_st.index, st_new).unwrap();
+        b.sections[0].get_mut(iso_mv.id).unwrap().put(iso_mv.index, mv_new).unwrap();
+        b.sections[0].get_mut(exp_std.id).unwrap().put(exp_std.index, exp_new).unwrap();
+        b.sections[0].get_mut(mm_s.id).unwrap().put(mm_s.index, mm_new).unwrap();
+        b.sections[0].get_mut(fn_pre.id).unwrap().set_text("ZZZ").unwrap();
+        b.sections[0].get_mut(title.id).unwrap().set_text("BODY_B").unwrap();
+        app.compare = Some(Doc::for_compare(PathBuf::from("B.DAT"), b));
+
+        // Default cross-file Copy ALL skips per-body settings while copying Stills, Movie, and whole My Menu.
+        let r = crate::web::tests::answer(
+            &mut app,
+            "copy_rows",
+            serde_json::json!({ "from": ["b", 0], "to": ["a", 0], "menu": "Still", "all": true }),
+        );
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        assert_eq!(app.col_value(Col::a(0), &iso_st), Some(st_new), "Stills copy copied");
+        assert_eq!(app.col_value(Col::a(0), &iso_mv), Some(mv_new), "Movie copy copied");
+        assert_eq!(app.col_value(Col::a(0), &mm_s), Some(mm_new), "My Menu copied");
+        assert_eq!(app.col_text(Col::a(0), &fn_pre).as_deref(), Some(fn_old.as_str()), "File Name (prefix) preserved");
+        assert_eq!(app.col_text(Col::a(0), &title).as_deref(), Some(title_old.as_str()), "Title Name preserved");
+        assert_eq!(app.col_value(Col::a(0), &exp_std), Some(exp_old), "Exposure Std. Adjust preserved");
+
+        // Opt-in include_per_body copies those too.
+        let r2 = crate::web::tests::answer(
+            &mut app,
+            "copy_rows",
+            serde_json::json!({ "from": ["b", 0], "to": ["a", 0], "menu": "Still", "all": true, "include_per_body": true }),
+        );
+        assert_eq!(r2.status, 200);
+        assert_eq!(app.col_text(Col::a(0), &fn_pre).as_deref(), Some("ZZZ"));
+        assert_eq!(app.col_text(Col::a(0), &title).as_deref(), Some("BODY_B"));
+        assert_eq!(app.col_value(Col::a(0), &exp_std), Some(exp_new));
 
         done(&dir, &user);
     }

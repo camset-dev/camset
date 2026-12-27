@@ -37,7 +37,7 @@ async function checkSend(src = "a") {
       api("send_cancel").catch(() => {});
     };
     box.classList.remove("alarm");
-    showWindow(box, title, close,
+  showWindow(box, title, close,
       el("div", { class: "set-row" }, el("span", { class: "spinner" }), el("strong", {}, "Reading the camera, to list what this write changes…")),
       el("p", { class: "small weak" }, `${state && state.read_time ? `Usually about ${state.read_time}. ` : ""}Nothing is written until you press Write to camera.`),
       el("div", { class: "buttons" },
@@ -103,10 +103,12 @@ function drawSend(j) {
   // what only the camera's copy shows (`camera_only`) is no flagged value, though it keeps the all-clear away
   const flagged = j.issues.filter((i) => !i.camera_only).length;
   const theirs = j.issues.length - flagged;
+  const unregSlots = Array.isArray(j.unregistered_slots) ? j.unregistered_slots : [];
+  const blockedUnreg = unregSlots.length > 0 && !j._allowUnreg;
   // the file the check was made for (`rev`): the editor writes nothing if the file changed meanwhile
   const label = flagged ? `Write anyway, with ${flagged} flagged` : risky || theirs ? "Write anyway" : "Write to camera";
-  const go = el("button", { disabled: risky, onclick: async () => { close(); await act("send", j.rev ? { rev: j.rev, src } : { src }); } }, label);
-  const sure = risky ? el("input", { type: "checkbox", onchange: (e) => { go.disabled = !e.target.checked; } }) : null;
+  const go = el("button", { disabled: risky || blockedUnreg, onclick: async () => { close(); await act("send", j.rev ? { rev: j.rev, src } : { src }); } }, label);
+  const sure = risky ? el("input", { type: "checkbox", onchange: (e) => { go.disabled = blockedUnreg || !e.target.checked; } }) : null;
   const again = async () => {
     await act("revert_flagged", { src });
     if ($("send").hidden || $("app").hidden || round !== xp.sendRound) return;
@@ -187,6 +189,16 @@ function drawSend(j) {
     topNodes.push(el("p", { class: "small weak" }, "The whole file is written and the camera restarts; memories, custom keys and everything else in the file are replaced by what the file holds."));
     if (j.leave_on) topNodes.push(el("p", {}, plain(j.leave_on)));
   }
+  if (blockedUnreg) {
+    const slotList = unregSlots.map((s) => s.name).join(", ");
+    topNodes.unshift(el("div", { class: "send-warn" },
+      el("p", { class: "strong warn" }, "Register edited memory slot on the camera first"),
+      el("p", { class: "small" }, `Sony cameras ignore slot-registration flags in settings files, so edits to ${slotList} will not activate until saved once on the camera body.`),
+      el("p", { class: "small strong" }, `Save to ${slotList} once on the camera (MENU → Shooting → Shooting Mode → Camera Set. Memory), then click Re-check camera.`),
+      el("div", { class: "buttons" },
+        el("button", { class: "small", onclick: () => checkSend(src) }, "🔄 Re-check camera"),
+        el("button", { class: "small", onclick: () => { j._allowUnreg = true; drawSend(j); } }, "Write other changes anyway"))));
+  }
   showWindow(box, title, close,
     ...topNodes,
     j.warnings.length
@@ -246,7 +258,7 @@ function openUnlockModal(src, fileInfo) {
   const close = () => closeUnlockModal(dismissKey);
   if (u.kind === "unchecked") {
     const title = isB ? "Edit file B from another firmware" : "Edit a file from another firmware";
-    showWindow(box, title, close,
+  showWindow(box, title, close,
       el("p", {}, `This file comes from firmware ${u.firmware}; the editor was checked on firmware ${u.checked_firmwares}. A firmware update can move settings, so the file opened view-only.`),
       el("p", { class: "strong" }, "Editing it anyway:"),
       el("ul", {},
@@ -269,7 +281,7 @@ function openUnlockModal(src, fileInfo) {
       ? `${u.held} of ${u.total} live unverified settings fit the records in this file and will unlock alongside camera-proved settings. Disputed, unproved, or missing settings stay locked.`
       : `${u.held} of ${u.total} live draft settings fit the records in this file and can be changed. Settings marked disputed, unproved, or missing stay locked.`;
     const cancelLabel = mixed ? "Keep unverified locked" : "Keep view-only";
-    showWindow(box, title, close,
+  showWindow(box, title, close,
       el("p", {}, lead),
       el("p", { class: "strong" }, "Editing draft settings anyway:"),
       el("ul", {},

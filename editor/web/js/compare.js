@@ -5,7 +5,9 @@
 // value into file A, the three-way tags and merge, a difference cursor and the change map. The
 // columns, filters, folds and cursor are the page's own; every copy is an edit of the open file.
 
-const EMPTY_SLOT_TIP = 'Not registered on the camera body yet ("No settings registered."). The settings file stores values in this slot, but the camera keeps this memory slot inactive until you save to it once on the camera via MENU → Shooting → Shooting Mode → Camera Set. Memory.';
+const EMPTY_SLOT_TIP = 'Not set up on the camera yet ("No settings registered."). The settings file stores placeholder values in this slot, but the camera ignores it until you save to it once via MENU → Shooting → Shooting Mode → Camera Set. Memory.';
+
+let cmpIncludePerBody = false;
 
 let cmpWatcher = null;      // what watches which rows are on screen, for the change map's frame
 const cmpSeen = new Set();  // the rows on screen, by index
@@ -838,26 +840,39 @@ function cmpCopyAllItems(j) {
             `Copy the ${j.rows.length} shown setting(s) from ${from.name} into ${to.name}`,
             () => act("copy_rows", cmpWhere({ from: fromT, to: toT, keys: j.rows.map((r) => r.key) }))]);
           items.push([`Copy ALL settings: ${from.name} → ${to.name}`,
-            `Copy every setting from ${from.name} into ${to.name}`,
-            () => act("copy_rows", cmpWhere({ from: fromT, to: toT, all: true }))]);
+            "Copy every setting across all menus (Stills, Movie, S&Q) and whole My Menu",
+            () => act("copy_rows", cmpWhere({ from: fromT, to: toT, all: true, include_per_body: cmpIncludePerBody }))]);
         } else {
-          items.push([`Copy all settings (${j.rows.length}): ${from.name} → ${to.name}`,
-            `Copy all ${j.rows.length} setting(s) from ${from.name} into ${to.name}`,
+          items.push([`Copy shown rows (${j.rows.length}): ${from.name} → ${to.name}`,
+            `Copy all ${j.rows.length} shown setting(s) from ${from.name} into ${to.name}`,
             () => act("copy_rows", cmpWhere({ from: fromT, to: toT, keys: j.rows.map((r) => r.key) }))]);
+          items.push([`Copy ALL settings: ${from.name} → ${to.name}`,
+            "Copy every setting across all menus (Stills, Movie, S&Q) and whole My Menu",
+            () => act("copy_rows", cmpWhere({ from: fromT, to: toT, all: true, include_per_body: cmpIncludePerBody }))]);
         }
       }
     }
+    const hasCross = j.cols.some((a) => editableTargets.some((b) => a.src !== b.src));
+    if (hasCross) {
+      items.push("-");
+      items.push([`${cmpIncludePerBody ? "✓ " : ""}Include file name prefix & Exposure Std. Adjust`,
+        "When off (recommended for B-cam cloning), Copy ALL settings preserves Set File Name, Title Name, and Exposure Std. Adjust on the destination body.",
+        () => { cmpIncludePerBody = !cmpIncludePerBody; redrawCompare(); }]);
+    }
   }
-  const canWholeSets = (j.editable_a ?? j.editable) && j.dial && j.dial.length && j.whole_sets && j.whole_sets.length;
+  const canWholeSets = (j.editable_a ?? j.editable) && j.whole_sets && j.whole_sets.length;
   if (canWholeSets) {
     if (items.length) items.push("-");
     const c = state && state.compare;
     const hasMulti = !!(c && (c.b || c.base));
-    items.push(hasMulti ? "Dial Memories (File A)" : "Dial Memories");
+    items.push(hasMulti ? "Whole memory sets (File A)" : "Whole memory sets");
     const filter = cmp.q || cmp.entry !== "all" ? { q: cmp.q, entry: cmp.entry } : null;
     for (const b of j.whole_sets) {
-      items.push([b.recall, b.recall_tip, () => copySet("recall", b.section, b.recall, filter)]);
-      items.push([b.register, b.register_tip, () => copySet("register", b.section, b.register, filter)]);
+      const isDial = j.dial && j.dial.some(([s]) => s === b.section);
+      if (!b.empty) {
+        items.push([b.recall, b.recall_tip, () => copySet("recall", b.section, b.recall, filter, !isDial)]);
+      }
+      items.push([b.register, b.register_tip, () => copySet("register", b.section, b.register, filter, !isDial)]);
     }
     if (filter) {
       items.push([`${wholeSets.onlyShown ? "✓ " : ""}Only the rows shown (Recall / Register)`,
@@ -1288,6 +1303,7 @@ function buildCmpTable({ j, cols, gripKey, threeCol, headCell, renderRow, headMe
         } : null,
       }, headCell(c, i))]));
   const tally = new Map();
+  const tabRows = new Map();
   const groupRows = new Map();
   const subRows = new Map();
   const add = (k, d) => { const t = tally.get(k) || [0, 0]; t[0] += 1; t[1] += d; tally.set(k, t); };
@@ -1295,6 +1311,9 @@ function buildCmpTable({ j, cols, gripKey, threeCol, headCell, renderRow, headMe
     const [tk, gk] = foldKeys(r);
     add(tk, r.differs ? 1 : 0);
     add(gk, r.differs ? 1 : 0);
+    const tlist = tabRows.get(tk) || [];
+    tlist.push(r);
+    tabRows.set(tk, tlist);
     const list = groupRows.get(gk) || [];
     list.push(r);
     groupRows.set(gk, list);
@@ -1318,7 +1337,19 @@ function buildCmpTable({ j, cols, gripKey, threeCol, headCell, renderRow, headMe
     const [tk, gk] = foldKeys(r);
     if (r.tab !== lastTab) {
       const [n, d] = tally.get(tk);
-      body.push(heading("cmp-tabhead", tk, r.tab, `${n} settings · ${d} differ`, r.color, "tab"));
+      const tabBtn = canGroupCopy ? el("button", {
+        class: "small cmp-group-copy",
+        type: "button",
+        "aria-haspopup": "menu",
+        "aria-expanded": "false",
+        title: `Copy all shown rows in ${r.tab} from one column to another`,
+        onclick: (e) => {
+          e.stopPropagation();
+          const items = cmpGroupCopyItems(j, tabRows.get(tk) || [], r.tab);
+          if (items.length) openCmpTriggerMenu(e.currentTarget, items);
+        },
+      }, "Copy tab ▾") : null;
+      body.push(heading("cmp-tabhead", tk, r.tab, `${n} settings · ${d} differ`, r.color, "tab", tabBtn));
       lastTab = r.tab;
       lastGroup = "";
       lastSub = "";
@@ -1477,10 +1508,10 @@ function cmpRow(j, r, i) {
     const missingNote = !stored && colMeta.mode ? `Not kept in ${colMeta.mode}` : null;
     const title = !stored
       ? missingNote
-      : [c.text_full, otherSysNote, c.why, c.was !== undefined ? `was ${c.was || "(empty)"}` : null, sharedNote, c.editable ? "Click to change this value; right-click for more" : null].filter(Boolean).join("\n\n") || null;
-    const span = el("span", { class: stored ? null : "weak", title }, c.text);
+      : [c.text_full, otherSysNote, c.inactive_why, c.why, c.was !== undefined ? `was ${c.was || "(empty)"}` : null, sharedNote, c.editable ? "Click to change this value; right-click for more" : null].filter(Boolean).join("\n\n") || null;
+    const span = el("span", { class: !stored || c.inactive ? "weak" : null, title }, c.text);
     if (c.text_full) span.dataset.full = c.text_full;
-    const td = el("td", { class: "cmp-v" + (c.edited ? " edited" : c.differs ? " diff" : "") + (c.editable ? " take" : ""), "data-c": String(ci), "data-ctl": "c" + ci, "data-cell-key": r.key, "data-col": cmpColId(colMeta) },
+    const td = el("td", { class: "cmp-v" + (c.edited ? " edited" : c.inactive ? " inactive" : c.differs ? " diff" : "") + (c.editable ? " take" : ""), "data-c": String(ci), "data-ctl": "c" + ci, "data-cell-key": r.key, "data-col": cmpColId(colMeta) },
       span, c.other_system ? el("span", { class: "cmp-sys-chip warn", title: otherSysNote }, c.other_system) : null);
     if (c.editable) {
       td.setAttribute("role", "button");
@@ -1776,8 +1807,8 @@ function cmpHeadMenu(j, i) {
   const filtered = j.shown < j.total || cmpFilter() !== "all" || !!cmp.q || cmp.entry !== "all";
   for (const t of j.cols.filter((col) => col.editable && !cmpColEq(col, c))) {
     items.push([`Copy all shown rows to ${t.name}`, null, () => act("copy_rows", cmpWhere({ from: cmpColTuple(c), to: cmpColTuple(t), keys: j.rows.map((r) => r.key) }))]);
-    if (filtered) {
-      items.push([`Copy ALL settings to ${t.name}`, null, () => act("copy_rows", cmpWhere({ from: cmpColTuple(c), to: cmpColTuple(t), all: true }))]);
+    if (filtered || j.cols.length >= 2) {
+      items.push([`Copy ALL settings to ${t.name}`, "Copy every setting across all menus (Stills, Movie, S&Q) and whole My Menu", () => act("copy_rows", cmpWhere({ from: cmpColTuple(c), to: cmpColTuple(t), all: true, include_per_body: cmpIncludePerBody }))]);
     }
   }
   return items;
@@ -1861,14 +1892,14 @@ function cmpHead(j, c, i, on) {
   const secInfo = (j.all_sections || j.sections || []).find(([sec]) => sec === c.section);
   const secLong = secInfo ? secInfo[2] : c.name;
   let baseTip = c.mode ? `${c.mode} · ${cmpSecTip(c.section, secLong)}` : cmpSecTip(c.section, secLong);
-  if (c.empty) baseTip += ` (Empty)\n${EMPTY_SLOT_TIP}`;
+  if (c.empty) baseTip += ` (Not set up)\n${EMPTY_SLOT_TIP}`;
   const canDrag = (j.cols || []).length >= 2;
   const headTip = canDrag ? `${baseTip}\nDrag header to reorder` : baseTip;
-  const emptyWord = c.empty ? " (Empty)" : "";
+  const emptyWord = c.empty ? " (Not set up)" : "";
   const b = el("button", { class: "cmp-head", title: headTip, draggable: canDrag ? "true" : null, tabindex: on ? "0" : "-1", "data-ctl": on ? "head" : null, "data-col": cmpColId(c),
     "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": `${c.name}${emptyWord}${c.editable ? "" : ro}: ${count}` },
   el("span", { class: "cmp-src-" + c.src }, c.name),
-  c.empty ? el("span", { class: "cmp-empty-chip", title: EMPTY_SLOT_TIP }, "Empty") : null,
+  c.empty ? el("span", { class: "cmp-empty-chip", title: EMPTY_SLOT_TIP }, "Not set up") : null,
   (j.mixed_systems && c.system) ? el("span", { class: "cmp-sys-chip", title: "Video system this file was saved under" }, c.system) : null, cmpLock(c), el("span", { class: "cmp-head-chev", "aria-hidden": "true" }, " ▾"), el("span", { class: "small weak cmp-count" }, count));
   b.addEventListener("click", () => cmpHeadOpen(j, i, b));
   b.addEventListener("keydown", (e) => cmpHeadKey(e, b));

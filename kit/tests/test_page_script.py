@@ -2137,7 +2137,9 @@ const plain = api;
     assert got["help"]
     assert got["moves"] == [["ArrowRight", "b:0", "-1 0 -1"], ["ArrowRight", "a:3", "-1 -1 0"], ["ArrowRight", "a:3", "-1 -1 0"],
                             ["Home", "a:0", "0 -1 -1"], ["ArrowLeft", "a:0", "0 -1 -1"], ["End", "a:3", "-1 -1 0"]]
-    assert got["menu"] == {"items": ["Make baseline", "Move left", "Move right", "Remove column", "Copy all shown rows to A · Live", "Copy all shown rows to A · Memory 1"],
+    assert got["menu"] == {"items": ["Make baseline", "Move left", "Move right", "Remove column",
+                                     "Copy all shown rows to A · Live", "Copy ALL settings to A · Live",
+                                     "Copy all shown rows to A · Memory 1", "Copy ALL settings to A · Memory 1"],
                            "inMenu": True, "expanded": "true"}
     assert got["held"] == {"open": True, "asked": 0}, "Enter held down on the header must not choose the menu's first item"
     # Make baseline: B's live settings first, the keyboard on its header, drawn anew

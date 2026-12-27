@@ -17,10 +17,10 @@ function memOpen() {
 const wholeSets = { onlyShown: false };
 
 /** Recall a memory into the live settings, or register them into it; then say what was copied, with Undo. */
-async function copySet(what, memory, label, filter) {
+async function copySet(what, memory, label, filter, slotAny = false) {
   const only = wholeSets.onlyShown && !!filter;
   // `shown` narrows the copy to the search and tab given
-  const j = await act(what, { memory, ...(only ? { ...filter, shown: true } : {}) });
+  const j = await act(what, { memory, ...(slotAny && !only ? { slot_any: true } : {}), ...(only ? { ...filter, shown: true } : {}) });
   if (!j) return;
   const n = typeof j.n === "number" ? `${j.n} value(s) copied` : "copied";
   // and the settings a file here holds in another shape, which the copy left alone (the editor's `message`)
@@ -93,6 +93,14 @@ async function slotWholeAction(sec, name, isRecall, dialList) {
   toast(`${label}: ${n}, the whole set.${j.message ? " " + j.message : ""}`, true);
 }
 
+/** Copy a list of Memories rows between two sections on File A (`Live` or slot). */
+async function memCopyRows(keys, fromSec, toSec, label) {
+  const j = await act("copy_rows", { from: ["a", fromSec], to: ["a", toSec], keys });
+  if (!j) return;
+  const n = typeof j.n === "number" ? `${j.n} row(s) copied` : "copied";
+  toast(`${label}: ${n}.${j.message ? " " + j.message : ""}`, true);
+}
+
 /** The Memories page: mode banks, selectable preset slot cards (`Live (Reference)` + per-slot actions),
  *  focused 2-column `Live` vs. selected slot inspector with unambiguous `⇄` gutter, and `Compare ↗` handoff. */
 function drawMemories(j) {
@@ -141,12 +149,13 @@ function drawMemories(j) {
   // 2. Top Preset Slot Cards Strip (`Live (Reference)` + selectable bank slot cards; empty overview omitted)
   const renderCardBody = (card) => {
     const out = [];
+    const dimEmpty = !!(card.empty && !card.edited_count);
     if (card.shoot_mode || (card.exposure && card.exposure.length)) {
       const hero = el("div", { class: "mem-hud-hero" });
       if (card.shoot_mode) {
         const sm = card.shoot_mode;
         hero.append(el("span", {
-          class: "mem-mode-box" + (sm.edited ? " edited" : sm.differs ? " diff" : ""),
+          class: "mem-mode-box" + (sm.edited ? " edited" : (!dimEmpty && sm.differs) ? " diff" : ""),
           title: `Shoot Mode: ${sm.text}`,
         }, sm.caption));
       }
@@ -154,7 +163,7 @@ function drawMemories(j) {
         const expStrip = el("div", { class: "mem-exp-strip" });
         for (const it of card.exposure) {
           expStrip.append(el("span", {
-            class: "mem-exp-cell" + (it.edited ? " edited" : it.differs ? " diff" : "") + (it.text === "—" ? " weak" : ""),
+            class: "mem-exp-cell" + (it.edited ? " edited" : (!dimEmpty && it.differs) ? " diff" : "") + (dimEmpty || it.text === "—" ? " weak" : ""),
             title: `${it.caption}: ${it.text}`,
           }, it.edited ? plain("✏ " + it.text) : it.text));
         }
@@ -167,7 +176,7 @@ function drawMemories(j) {
       for (const it of card.hud) {
         grid.append(el("div", { class: "mem-hud-cell", title: `${it.caption}: ${it.text}` },
           el("span", { class: "mem-card-cap" }, it.caption),
-          el("span", { class: "mem-card-val" + (it.edited ? " edited" : it.differs ? " diff" : "") }, it.edited ? plain("✏ " + it.text) : it.text)));
+          el("span", { class: "mem-card-val" + (it.edited ? " edited" : dimEmpty ? " inactive" : it.differs ? " diff" : "") }, it.edited ? plain("✏ " + it.text) : it.text)));
       }
       out.push(grid);
     }
@@ -195,19 +204,20 @@ function drawMemories(j) {
         memView.kept = null;
         redraw();
       };
-      const diffTxt = card.diff_count > 0 ? `${card.diff_count} differ` : (card.diff_count === 0 ? "Same" : "");
+      const emptyUnedited = !!(card.empty && !card.edited_count);
+      const diffTxt = emptyUnedited ? "" : (card.diff_count > 0 ? `${card.diff_count} differ` : (card.diff_count === 0 ? "Same" : ""));
       const bodyRows = renderCardBody(card);
       const recallBtn = el("button", {
         class: "small",
-        disabled: !j.editable,
-        title: `Recall all settings stored in ${card.name} into Live settings`,
-        onclick: (e) => { e.stopPropagation(); slotWholeAction(card.section, card.name, true, j.dial, filter); },
+        disabled: !j.editable || emptyUnedited,
+        title: emptyUnedited ? EMPTY_SLOT_TIP : `Recall all settings stored in ${card.name} into Live settings`,
+        onclick: (e) => { e.stopPropagation(); slotWholeAction(card.section, card.name, true, j.dial); },
       }, "Recall → Live");
       const saveBtn = el("button", {
         class: "small",
         disabled: !j.editable,
         title: `Store current Live settings into ${card.name}`,
-        onclick: (e) => { e.stopPropagation(); slotWholeAction(card.section, card.name, false, j.dial, filter); },
+        onclick: (e) => { e.stopPropagation(); slotWholeAction(card.section, card.name, false, j.dial); },
       }, "Save Live Here");
       const cardEl = el("div", {
         class: "mem-card slot" + (isSel ? " selected" : "") + (card.edited_count ? " edited" : ""),
@@ -225,9 +235,11 @@ function drawMemories(j) {
           el("span", {}, card.name),
           el("span", { class: "mem-card-badges" },
             isSel ? el("span", { class: "mem-card-sel" }, "● Selected") : null,
+            card.empty ? el("span", { class: "mem-empty-badge", title: EMPTY_SLOT_TIP }, "Not set up on camera") : null,
             diffTxt ? el("span", { class: "mem-card-diff" }, diffTxt) : null,
             card.edited_count ? el("span", { class: "mem-card-ed" }, plain(`✏ ${card.edited_count}`)) : null)),
         ...bodyRows,
+        emptyUnedited ? el("p", { class: "mem-empty-note" }, "Save to this slot once on the camera (MENU → Shooting → Shooting Mode → Camera Set. Memory) to turn it on.") : null,
         !isCompare ? el("div", { class: "mem-card-actions", onclick: (e) => e.stopPropagation() }, recallBtn, saveBtn) : null);
       cardEls.push(cardEl);
     }
@@ -247,8 +259,8 @@ function drawMemories(j) {
     if (selCol) {
       const [sSec, sName] = selCol;
       slotBar.append(el("span", { class: "vsep" }),
-        el("button", { class: "small", disabled: !j.editable, onclick: () => slotWholeAction(sSec, sName, true, j.dial, filter) }, "Recall → Live"),
-        el("button", { class: "small", disabled: !j.editable, onclick: () => slotWholeAction(sSec, sName, false, j.dial, filter) }, "Save Live Here"));
+        el("button", { class: "small", disabled: !j.editable, onclick: () => slotWholeAction(sSec, sName, true, j.dial) }, "Recall → Live"),
+        el("button", { class: "small", disabled: !j.editable, onclick: () => slotWholeAction(sSec, sName, false, j.dial) }, "Save Live Here"));
     }
     kids.push(slotBar);
   }
@@ -288,7 +300,7 @@ function drawMemories(j) {
   const focusCol = !isCompare ? (allCols.find(([s]) => s === selectedSec) || allCols[0] || null) : null;
   const visibleCols = !isCompare ? (focusCol ? [focusCol] : []) : allCols;
   const names = new Map(visibleCols);
-  const cellTitle = (c) => [c.text_full, c.why, c.was !== undefined ? `was ${c.was || "(empty)"}` : null, c.editable ? "Click to change this value; right-click for more" : null].filter(Boolean).join("\n\n") || null;
+  const cellTitle = (c) => [c.text_full, c.inactive_why, c.why, c.was !== undefined ? `was ${c.was || "(empty)"}` : null, c.editable ? "Click to change this value; right-click for more" : null].filter(Boolean).join("\n\n") || null;
   const makeCellTd = (r, c, sec, colName, differs, tab, group) => {
     const td = el("td", {
       class: "mem-td" + (c.editable ? " take" : ""),
@@ -347,11 +359,44 @@ function drawMemories(j) {
     totalSpan = 1 + headCols.length;
   }
 
+  const allShownKeys = j.groups.flatMap((g) => g.rows.map((r) => r.key));
+  if (j.editable && focusCol && allShownKeys.length) {
+    const [slotSec, slotName] = focusCol;
+    const copyShownBtn = el("button", {
+      class: "small",
+      type: "button",
+      "aria-haspopup": "menu",
+      title: `Copy only the ${allShownKeys.length} shown rows between Live and ${slotName}`,
+      onclick: (e) => {
+        e.stopPropagation();
+        openCmpTriggerMenu(e.currentTarget, [
+          [`Live settings → ${slotName}`, `Copy the ${allShownKeys.length} shown rows into ${slotName}`, () => memCopyRows(allShownKeys, 0, slotSec, `Live → ${slotName}`)],
+          [`${slotName} → Live settings`, `Copy the ${allShownKeys.length} shown rows into Live`, () => memCopyRows(allShownKeys, slotSec, 0, `${slotName} → Live`)],
+        ]);
+      },
+    }, `Copy shown rows (${allShownKeys.length}) ▾`);
+    kids.push(el("div", { class: "mem-actions" }, copyShownBtn));
+  }
   const body = el("tbody");
   for (const g of j.groups) {
     const key = `${g.tab} > ${g.group}`;
     const name = el("span", { class: "mem-fold", title: "Click to fold or show this group's settings" }, "");
-    const head = el("tr", { class: "mem-head", "data-fold": key }, el("td", { colspan: totalSpan, class: "strong", style: { color: g.color } }, name));
+    const grpKeys = g.rows.map((r) => r.key);
+    const grpCopyBtn = (j.editable && focusCol && grpKeys.length) ? el("button", {
+      class: "small cmp-group-copy",
+      type: "button",
+      "aria-haspopup": "menu",
+      title: `Copy shown rows in ${g.group} between Live and ${focusCol[1]}`,
+      onclick: (e) => {
+        e.stopPropagation();
+        const [slotSec, slotName] = focusCol;
+        openCmpTriggerMenu(e.currentTarget, [
+          [`Live settings → ${slotName}`, null, () => memCopyRows(grpKeys, 0, slotSec, `${g.group}: Live → ${slotName}`)],
+          [`${slotName} → Live settings`, null, () => memCopyRows(grpKeys, slotSec, 0, `${g.group}: ${slotName} → Live`)],
+        ]);
+      },
+    }, "Copy group ▾") : null;
+    const head = el("tr", { class: "mem-head", "data-fold": key }, el("td", { colspan: totalSpan, class: "strong", style: { color: g.color } }, name, grpCopyBtn ? "   " : null, grpCopyBtn));
     const rows = [];
     head._show = () => {
       const closed = memView.closed.has(key);
@@ -432,8 +477,9 @@ function withNote(words, note) {
 /** One value on the Memories page, as the window draws it: a pale fill where it differs from the live settings,
  *  orange with a pencil and an orange outline where it is an edit. */
 function memValue(c, differs) {
-  // a number with no name yet says why on hover
-  return el("span", { class: "mem-v" + (differs ? " diff" : "") + (c.edited ? " edited" : ""), title: c.why || null }, c.edited ? plain("✏ " + c.text) : c.text);
+  // a number with no name yet says why on hover; inactive cells are muted without diff tint
+  const cls = "mem-v" + (c.edited ? " edited" : c.inactive ? " inactive" : differs ? " diff" : "");
+  return el("span", { class: cls, title: c.inactive_why || c.why || null }, c.edited ? plain("✏ " + c.text) : c.text);
 }
 
 // --- My Menu ---
