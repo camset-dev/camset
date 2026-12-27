@@ -21,12 +21,14 @@ pub(crate) struct MenuPanelCtx<'a> {
     pub(crate) gname: &'a str,
     pub(crate) active_rows: &'a [Vec<Setting>],
     pub(crate) current: Option<usize>,
+    pub(crate) active_line: Option<usize>,
     pub(crate) moved: bool,
     pub(crate) editable: bool,
     pub(crate) foreign: bool,
     pub(crate) actions: &'a mut Vec<Action>,
     pub(crate) fold: &'a mut Option<Vec<String>>,
     pub(crate) pick_item: &'a mut Option<(String, String)>,
+    pub(crate) pick_line: &'a mut Option<usize>,
     pub(crate) pick_norec: &'a mut Option<(String, usize, i64)>,
 }
 
@@ -716,12 +718,20 @@ enum ItemsNavStop {
     FnMode { fold_id: Vec<String>, count: usize },
     FnTile { slots: Vec<Option<usize>> },
     CustomKeySurface { fold_id: Vec<String>, count: usize },
-    Row(usize),
+    Row { row_idx: usize, line_idx: Option<usize> },
     NoRecord { label: String, depth: usize, at: i64 },
     Heading(Vec<String>),
 }
 
 impl App {
+    /// True when `s` is the camera's live-family switch indicator (`camera.live_mode.key`) and not the row's
+    /// own `"Shoot Mode"` setting (for example a separate Still/Movie/S&Q switch-position record).
+    pub(crate) fn is_live_family_mirror(&self, s: &Setting) -> bool {
+        let d = self.def_of(s);
+        self.schema.camera.live_mode.as_ref().is_some_and(|lm| lm.key == d.key)
+            && !menu_rows::is_own(d)
+    }
+
     /// Identify redundant internal mode/memory-bookkeeping rows purely from definition metadata
     /// (`camera.live_mode` and `camera.text.memory_register_menu`).
     pub(crate) fn is_internal_mode_row(&self, s: &Setting, target: usize) -> bool {
@@ -731,12 +741,8 @@ impl App {
         if s.row.len() != 1 {
             return false;
         }
-        let live_row = self.schema.camera.live_mode.as_ref()
-            .and_then(|lm| self.index_of_key(&lm.key))
-            .and_then(|i| self.schema.settings[i].row.first())
-            .map(String::as_str);
         let mem_reg_row = self.schema.camera.text.memory_register_menu.as_deref().filter(|t| !t.is_empty());
-        (live_row.is_some_and(|r| s.row[0] == r) && (s.in_sets || !s.scalar))
+        self.is_live_family_mirror(s)
             || (mem_reg_row.is_some_and(|r| s.row[0] == r) && !s.in_sets && target == 0)
     }
 
@@ -859,26 +865,19 @@ impl App {
         Self::with_muted_selection(ui, focused, body)
     }
 
-    /// One entry of the Menu (`BarEntry`), Edit's or Compare's: its colour mark (Main's in the strong text colour, none
-    /// for All settings), its words `text`, chosen or not, its hover, and its badge (Compare's `diff`: the rows that
-    /// differ; Edit's: the settings edited, `badge_hover`). True when clicked.
-    fn bar_entry_ui(ui: &mut egui::Ui, e: &BarEntry, text: String, selected: bool, diff: bool, badge_hover: &str) -> bool {
+    /// One entry of the Menu (`BarEntry`), Edit's or Compare's: its color-tinted clean-room vector icon tile, its words
+    /// `text`, chosen or not, its hover, and its badge (Compare's `diff`: the rows that differ; Edit's: the settings
+    /// edited, `badge_hover`). True when clicked.
+    fn bar_entry_ui(&self, ui: &mut egui::Ui, e: &BarEntry, text: String, selected: bool, diff: bool, badge_hover: &str) -> bool {
+        let (icon, tile_col) = self.tab_rail_icon_and_color(&e.key, &e.label, e.color);
         ui.horizontal(|ui| {
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(6.0, 20.0), egui::Sense::hover());
-            let mark = match (&e.key, e.color) {
-                (BarKey::All, _) => None,
-                (_, Some(c)) => Some(c),
-                (_, None) => Some(ui.visuals().strong_text_color()),
-            };
-            if let Some(c) = mark {
-                ui.painter().rect_filled(rect, 2.0, c);
-            }
+            let icon_resp = Self::inline_rail_icon_tile(ui, icon, tile_col, selected);
             let r = ui.selectable_label(selected, RichText::new(text));
             let r = match &e.hover { Some(h) => r.on_hover_text(h), None => r };
             if e.badge > 0 {
                 if diff { Self::diff_badge(ui, e.badge.to_string(), badge_hover) } else { Self::badge(ui, e.badge.to_string(), badge_hover) }
             }
-            r.clicked()
+            icon_resp.clicked() || r.clicked()
         }).inner
     }
 
@@ -993,24 +992,45 @@ impl App {
 
     pub(crate) fn cached_rec_media_iq(&self) -> Option<Setting> {
         let sig = (self.schema_gen, self.schema.settings.len(), self.target, self.expert_hidden_settings());
-        let is_rec_media_iq = |o: &Setting| {
+        let is_rec_media_sort = |o: &Setting| {
             o.placed()
                 && o.tab == "Shooting"
                 && (self.expert_hidden_settings() || !Self::expert_only(o))
                 && (self.target == 0 || o.in_sets)
                 && o.values.iter().any(|(_, l)| l == "Sort Recording")
         };
+        let is_rec_media_still_fallback = |o: &Setting| {
+            o.placed()
+                && o.tab == "Shooting"
+                && (self.expert_hidden_settings() || !Self::expert_only(o))
+                && (self.target == 0 || o.in_sets)
+                && o.row.first().map(String::as_str) == Some("Rec. Media Settings")
+                && !o.name.contains("Movie")
+                && !o.name.ends_with("#1")
+                && o.values.iter().any(|(_, l)| l == "Slot 1")
+                && o.values.iter().any(|(_, l)| l == "Slot 2")
+        };
         if let Some((c_sig, opt_idx)) = *self.caches.rec_media_iq_cache.borrow() {
             if c_sig == sig {
                 let idx = opt_idx?;
-                if let Some(s) = self.schema.settings.get(idx).filter(|s| is_rec_media_iq(s)) {
-                    return Some(s.clone());
+                if let Some(s) = self.schema.settings.get(idx).filter(|s| is_rec_media_sort(s) || is_rec_media_still_fallback(s)) {
+                    return Some(match self.menu_shown() {
+                        Some(m) => self.listed_record(s, self.target, &m),
+                        None => s.clone(),
+                    });
                 }
             }
         }
-        let found = self.schema.settings.iter().position(is_rec_media_iq);
+        let found = self.schema.settings.iter().position(is_rec_media_sort)
+            .or_else(|| self.schema.settings.iter().position(is_rec_media_still_fallback));
         *self.caches.rec_media_iq_cache.borrow_mut() = Some((sig, found));
-        found.map(|i| self.schema.settings[i].clone())
+        found.map(|i| {
+            let s = &self.schema.settings[i];
+            match self.menu_shown() {
+                Some(m) => self.listed_record(s, self.target, &m),
+                None => s.clone(),
+            }
+        })
     }
 
     pub(crate) fn side_bar(&mut self, ui: &mut egui::Ui) {
@@ -1084,7 +1104,7 @@ impl App {
                                 BarKey::All => "edited settings across all tabs".to_string(),
                                 _ => "settings edited in this tab".to_string(),
                             };
-                            let clicked = Self::bar_entry_ui(ui, e, text, selected, false, &hover);
+                            let clicked = self.bar_entry_ui(ui, e, text, selected, false, &hover);
                             if selected && scroll_tabs_focus {
                                 ui.scroll_to_cursor(None);
                             }
@@ -1146,6 +1166,7 @@ impl App {
                     let has_mem = self.has_memories();
                     let mem_title = if has_mem { self.memories_title() } else { String::new() };
                     let rec_pages = self.expert_record_pages();
+                    let util_col = egui::Color32::from_rgb(98, 108, 124);
                     let mut special_go: Option<View> = None;
                     Self::with_muted_selection(ui, list_focused, |ui| {
                         if has_search {
@@ -1154,21 +1175,33 @@ impl App {
                             if r.clicked() { special_go = Some(View::Search); }
                         }
                         if has_mem {
-                            let r = ui.selectable_label(self.view == View::Memories, mem_title).on_hover_text(mem_hover);
-                            if self.view == View::Memories && scroll_tabs_focus { r.scroll_to_me(None); }
-                            if r.clicked() { special_go = Some(View::Memories); }
+                            ui.horizontal(|ui| {
+                                let ico = Self::inline_rail_icon_tile(ui, RailIcon::Memories, util_col, self.view == View::Memories);
+                                let r = ui.selectable_label(self.view == View::Memories, &mem_title).on_hover_text(mem_hover);
+                                if self.view == View::Memories && scroll_tabs_focus { r.scroll_to_me(None); }
+                                if ico.clicked() || r.clicked() { special_go = Some(View::Memories); }
+                            });
                         }
-                        let r = ui.selectable_label(self.view == View::Changes, format!("All edits ({n_changes})"));
-                        if self.view == View::Changes && scroll_tabs_focus { r.scroll_to_me(None); }
-                        if r.clicked() { special_go = Some(View::Changes); }
+                        ui.horizontal(|ui| {
+                            let ico = Self::inline_rail_icon_tile(ui, RailIcon::Edits, util_col, self.view == View::Changes);
+                            let r = ui.selectable_label(self.view == View::Changes, format!("All edits ({n_changes})"));
+                            if self.view == View::Changes && scroll_tabs_focus { r.scroll_to_me(None); }
+                            if ico.clicked() || r.clicked() { special_go = Some(View::Changes); }
+                        });
                         if rec_pages {
-                            let r = ui.selectable_label(self.view == View::Unmapped, "Unmapped records");
-                            if self.view == View::Unmapped && scroll_tabs_focus { r.scroll_to_me(None); }
-                            if r.clicked() { special_go = Some(View::Unmapped); }
-                            let r = ui.selectable_label(self.view == View::Records, "Record map")
-                                .on_hover_text("Every record of the set in file order, mapped or not, so an unmapped record can be read next to its neighbours");
-                            if self.view == View::Records && scroll_tabs_focus { r.scroll_to_me(None); }
-                            if r.clicked() { special_go = Some(View::Records); }
+                            ui.horizontal(|ui| {
+                                let ico = Self::inline_rail_icon_tile(ui, RailIcon::Records, util_col, self.view == View::Unmapped);
+                                let r = ui.selectable_label(self.view == View::Unmapped, "Unmapped records");
+                                if self.view == View::Unmapped && scroll_tabs_focus { r.scroll_to_me(None); }
+                                if ico.clicked() || r.clicked() { special_go = Some(View::Unmapped); }
+                            });
+                            ui.horizontal(|ui| {
+                                let ico = Self::inline_rail_icon_tile(ui, RailIcon::Records, util_col, self.view == View::Records);
+                                let r = ui.selectable_label(self.view == View::Records, "Record map")
+                                    .on_hover_text("Every record of the set in file order, mapped or not, so an unmapped record can be read next to its neighbours");
+                                if self.view == View::Records && scroll_tabs_focus { r.scroll_to_me(None); }
+                                if ico.clicked() || r.clicked() { special_go = Some(View::Records); }
+                            });
                         }
                     });
                     if let Some(v) = special_go {
@@ -1188,16 +1221,20 @@ impl App {
                     }
                     let edits = self.ftp.ftp_doc.as_ref().map_or(0, |f| f.changed_count());
                     let lbl = if edits > 0 {
-                        format!("📡 FTP Settings ({edits})")
+                        format!("FTP Settings ({edits})")
                     } else {
-                        "📡 FTP Settings".to_string()
+                        "FTP Settings".to_string()
                     };
+                    let util_col = egui::Color32::from_rgb(98, 108, 124);
                     let mut ftp_clicked = false;
                     Self::with_muted_selection(ui, list_focused, |ui| {
-                        let r = ui.selectable_label(self.view == View::Ftp, lbl)
-                            .on_hover_text("Open or edit encrypted Sony FTP transfer settings (FTPSET.DAT)");
-                        if self.view == View::Ftp && scroll_tabs_focus { r.scroll_to_me(None); }
-                        if r.clicked() { ftp_clicked = true; }
+                        ui.horizontal(|ui| {
+                            let ico = Self::inline_rail_icon_tile(ui, RailIcon::Ftp, util_col, self.view == View::Ftp);
+                            let r = ui.selectable_label(self.view == View::Ftp, lbl)
+                                .on_hover_text("Open or edit encrypted Sony FTP transfer settings (FTPSET.DAT)");
+                            if self.view == View::Ftp && scroll_tabs_focus { r.scroll_to_me(None); }
+                            if ico.clicked() || r.clicked() { ftp_clicked = true; }
+                        });
                     });
                     if ftp_clicked {
                         self.nav_rail.menu_bar_focus = false;
@@ -1267,7 +1304,7 @@ impl App {
                     for e in &entries {
                         let selected = e.key == self.compare_key();
                         let text = format!("{}  ({})", e.label, e.count.unwrap_or_default());
-                        if Self::bar_entry_ui(ui, e, text, selected, true, "rows that differ between the columns") {
+                        if self.bar_entry_ui(ui, e, text, selected, true, "rows that differ between the columns") {
                             go = Some(e.key.clone());
                         }
                     }
@@ -1477,7 +1514,7 @@ impl App {
         }
     }
 
-    /// Humanize internal remembered-orientation phrasing for flattened display contexts.
+    /// Humanize internal remembered-orientation and non-Sort phrasing for flattened display contexts.
     pub(crate) fn humanize_flat_name(name: &str) -> String {
         if let Some(rest) = name.strip_prefix("Focus Area remembered (") {
             let mut chs = rest.chars();
@@ -1490,6 +1527,12 @@ impl App {
             if let Some(first) = chs.next() {
                 return format!("Registered AF Area ({}{}", first.to_uppercase(), chs.as_str());
             }
+        }
+        if let Some(prefix) = name.strip_suffix(" (one slot)") {
+            return format!("{prefix} (Single / Simult.)");
+        }
+        if let Some(prefix) = name.strip_suffix(" (one slot, copy)") {
+            return format!("{prefix} (Single / Simult., copy)");
         }
         name.to_string()
     }
@@ -1579,10 +1622,11 @@ impl App {
 
     /// Setting name, optionally badged with its record ID (e.g. "0x01d8" or "0x05db[0]") when show_record_ids is on.
     pub(crate) fn setting_title(&self, s: &Setting) -> String {
+        let base = Self::humanize_flat_name(&s.name);
         if self.shows_record_ids() {
-            format!("{}  {}", s.name, s.record_id_hex())
+            format!("{base}  {}", s.record_id_hex())
         } else {
-            s.name.clone()
+            base
         }
     }
 
@@ -1977,25 +2021,255 @@ impl App {
             self.nav_rail.tabs_leave_at = None;
         }
     }
+}
 
-    fn tab_rail_glyph(key: &BarKey, label: &str) -> &'static str {
+/// Clean-room geometric vector icon categories for the compact Sony-style Tabs rail.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RailIcon {
+    Sliders,
+    Home,
+    Star,
+    CameraStill,
+    CameraMovie,
+    Exposure,
+    Focus,
+    Playback,
+    Network,
+    Setup,
+    Memories,
+    Edits,
+    Ftp,
+    Records,
+}
+
+fn mix_rgb(a: egui::Color32, b: egui::Color32, t: f32) -> egui::Color32 {
+    let t = t.clamp(0.0, 1.0);
+    let lerp = |x: u8, y: u8| ((x as f32) * (1.0 - t) + (y as f32) * t).round().clamp(0.0, 255.0) as u8;
+    egui::Color32::from_rgb(lerp(a.r(), b.r()), lerp(a.g(), b.g()), lerp(a.b(), b.b()))
+}
+
+/// Ensure vivid active tile/badge fills maintain strong white-icon / white-digit contrast (e.g. Setup gold).
+fn active_rail_fill(c: egui::Color32) -> egui::Color32 {
+    let lum = 0.299 * (c.r() as f32) + 0.587 * (c.g() as f32) + 0.114 * (c.b() as f32);
+    if lum > 124.0 {
+        let k = 124.0 / lum;
+        egui::Color32::from_rgb(
+            ((c.r() as f32) * k).round() as u8,
+            ((c.g() as f32) * k).round() as u8,
+            ((c.b() as f32) * k).round() as u8,
+        )
+    } else {
+        c
+    }
+}
+
+fn rail_surface_colors(
+    v: &egui::Visuals,
+    base_col: egui::Color32,
+    selected: bool,
+    hovered: bool,
+) -> (egui::Color32, egui::Color32, egui::Stroke) {
+    let vivid = active_rail_fill(base_col);
+    if selected {
+        return (
+            vivid,
+            egui::Color32::WHITE,
+            egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 92)),
+        );
+    }
+    let panel = tone::raised(v);
+    let (fill_t, line_t) = if v.dark_mode {
+        if hovered { (0.42, 0.60) } else { (0.27, 0.38) }
+    } else if hovered {
+        (0.26, 0.48)
+    } else {
+        (0.16, 0.30)
+    };
+    let fill = mix_rgb(panel, base_col, fill_t);
+    let fg = if v.dark_mode {
+        if hovered { egui::Color32::WHITE } else { egui::Color32::from_rgb(232, 236, 242) }
+    } else {
+        mix_rgb(v.strong_text_color(), vivid, 0.42)
+    };
+    let stroke = egui::Stroke::new(1.0_f32, mix_rgb(panel, base_col, line_t));
+    (fill, fg, stroke)
+}
+
+fn paint_rail_icon_scaled(
+    painter: &egui::Painter,
+    c: egui::Pos2,
+    icon: RailIcon,
+    fg: egui::Color32,
+    bg: egui::Color32,
+    scale: f32,
+) {
+    use std::f32::consts::PI;
+    let s = scale;
+    let pt = |dx: f32, dy: f32| egui::pos2(c.x + dx * s, c.y + dy * s);
+    let stroke = egui::Stroke::new((1.5_f32 * s).max(1.15_f32), fg);
+    let thin = egui::Stroke::new((1.3_f32 * s).max(1.05_f32), fg);
+    let poly = |pts: Vec<egui::Pos2>, closed: bool, st: egui::Stroke| {
+        if closed {
+            painter.add(egui::epaint::PathShape::closed_line(pts, st));
+        } else {
+            painter.add(egui::epaint::PathShape::line(pts, st));
+        }
+    };
+    match icon {
+        RailIcon::Star => {
+            let pts: Vec<egui::Pos2> = (0..10)
+                .map(|k| {
+                    let a = -PI / 2.0 + (k as f32) * (PI / 5.0);
+                    let r = if k % 2 == 0 { 6.5 } else { 2.75 };
+                    pt(r * a.cos(), r * a.sin())
+                })
+                .collect();
+            poly(pts, true, stroke);
+        }
+        RailIcon::Home => {
+            poly(vec![pt(-6.5, -0.3), pt(0.0, -6.0), pt(6.5, -0.3)], false, stroke);
+            poly(vec![pt(-4.6, -1.2), pt(-4.6, 5.6), pt(4.6, 5.6), pt(4.6, -1.2)], false, stroke);
+            poly(vec![pt(-1.5, 5.6), pt(-1.5, 1.9), pt(1.5, 1.9), pt(1.5, 5.6)], false, thin);
+        }
+        RailIcon::CameraStill => {
+            let body = egui::Rect::from_min_max(pt(-6.5, -3.2), pt(6.5, 5.5));
+            painter.rect_stroke(body, 1.6_f32 * s, stroke, egui::StrokeKind::Inside);
+            poly(vec![pt(-2.8, -3.2), pt(-1.8, -5.4), pt(1.8, -5.4), pt(2.8, -3.2)], false, stroke);
+            painter.circle_stroke(pt(0.0, 1.2), 2.45_f32 * s, stroke);
+        }
+        RailIcon::CameraMovie => {
+            let body = egui::Rect::from_min_max(pt(-6.6, -3.8), pt(2.3, 4.2));
+            painter.rect_stroke(body, 1.5_f32 * s, stroke, egui::StrokeKind::Inside);
+            poly(vec![pt(2.3, -1.3), pt(6.6, -3.5), pt(6.6, 3.7), pt(2.3, 1.5)], true, stroke);
+            painter.circle_filled(pt(-3.8, -1.3), 1.15_f32 * s, fg);
+        }
+        RailIcon::Exposure => {
+            let box_r = egui::Rect::from_center_size(c, egui::vec2(12.2 * s, 12.2 * s));
+            painter.rect_stroke(box_r, 1.6_f32 * s, stroke, egui::StrokeKind::Inside);
+            painter.line_segment(
+                [
+                    egui::pos2(box_r.left() + 1.3 * s, box_r.bottom() - 1.3 * s),
+                    egui::pos2(box_r.right() - 1.3 * s, box_r.top() + 1.3 * s),
+                ],
+                thin,
+            );
+            painter.line_segment([pt(-4.0, -2.6), pt(-1.0, -2.6)], thin);
+            painter.line_segment([pt(-2.5, -4.1), pt(-2.5, -1.1)], thin);
+            painter.line_segment([pt(1.0, 2.8), pt(4.0, 2.8)], thin);
+        }
+        RailIcon::Focus => {
+            let (x0, x1, y0, y1, arm) = (-6.8, 6.8, -5.2, 5.2, 2.5);
+            poly(vec![pt(x0, y0 + arm), pt(x0, y0), pt(x0 + arm, y0)], false, thin);
+            poly(vec![pt(x1 - arm, y0), pt(x1, y0), pt(x1, y0 + arm)], false, thin);
+            poly(vec![pt(x0, y1 - arm), pt(x0, y1), pt(x0 + arm, y1)], false, thin);
+            poly(vec![pt(x1 - arm, y1), pt(x1, y1), pt(x1, y1 - arm)], false, thin);
+            poly(vec![pt(-3.7, 2.5), pt(-2.05, -2.5), pt(-0.4, 2.5)], false, thin);
+            painter.line_segment([pt(-3.15, 0.9), pt(-0.95, 0.9)], thin);
+            poly(vec![pt(1.0, 2.5), pt(1.0, -2.5), pt(3.8, -2.5)], false, thin);
+            painter.line_segment([pt(1.0, -0.1), pt(3.2, -0.1)], thin);
+        }
+        RailIcon::Playback => {
+            let scr = egui::Rect::from_min_max(pt(-6.5, -4.6), pt(6.5, 4.6));
+            painter.rect_stroke(scr, 1.5_f32 * s, stroke, egui::StrokeKind::Inside);
+            painter.add(egui::Shape::convex_polygon(
+                vec![pt(-1.8, -2.5), pt(2.7, 0.0), pt(-1.8, 2.5)],
+                fg,
+                egui::Stroke::NONE,
+            ));
+        }
+        RailIcon::Network => {
+            painter.circle_stroke(c, 6.1_f32 * s, stroke);
+            painter.line_segment([pt(-5.9, 0.0), pt(5.9, 0.0)], thin);
+            for sign in [-1.0_f32, 1.0_f32] {
+                let arc: Vec<egui::Pos2> = (0..=8)
+                    .map(|k| {
+                        let t = -PI / 2.0 + (k as f32) * (PI / 8.0);
+                        pt(sign * 2.75 * t.cos(), 6.0 * t.sin())
+                    })
+                    .collect();
+                poly(arc, false, thin);
+            }
+        }
+        RailIcon::Setup => {
+            let box_r = egui::Rect::from_min_max(pt(-6.5, -2.9), pt(6.5, 5.4));
+            painter.rect_stroke(box_r, 1.5_f32 * s, stroke, egui::StrokeKind::Inside);
+            poly(vec![pt(-2.4, -2.9), pt(-2.4, -5.2), pt(2.4, -5.2), pt(2.4, -2.9)], false, stroke);
+            painter.line_segment([pt(-6.0, 0.8), pt(6.0, 0.8)], thin);
+            painter.rect_filled(egui::Rect::from_center_size(pt(0.0, 0.8), egui::vec2(2.3 * s, 2.3 * s)), 0.5_f32 * s, fg);
+        }
+        RailIcon::Sliders => {
+            for (dy, dx) in [(-4.0_f32, -2.1_f32), (0.0, 2.3), (4.0, -0.7)] {
+                painter.line_segment([pt(-5.8, dy), pt(5.8, dy)], thin);
+                let kp = pt(dx, dy);
+                painter.circle_filled(kp, 1.65_f32 * s, bg);
+                painter.circle_stroke(kp, 1.65_f32 * s, thin);
+            }
+        }
+        RailIcon::Memories => {
+            poly(vec![pt(-4.7, -5.8), pt(2.1, -5.8), pt(4.7, -3.2), pt(4.7, 5.8), pt(-4.7, 5.8)], true, stroke);
+            for dx in [-2.2_f32, -0.4, 1.4] {
+                painter.line_segment([pt(dx, -4.1), pt(dx, -1.7)], thin);
+            }
+        }
+        RailIcon::Edits => {
+            poly(vec![pt(2.4, -5.4), pt(5.1, -2.7), pt(-2.0, 4.4), pt(-5.3, 5.3), pt(-4.4, 2.0)], true, stroke);
+            painter.line_segment([pt(-0.5, 5.3), pt(5.3, 5.3)], thin);
+        }
+        RailIcon::Ftp => {
+            poly(vec![pt(-5.6, 1.8), pt(-5.6, 5.3), pt(5.6, 5.3), pt(5.6, 1.8)], false, stroke);
+            painter.line_segment([pt(0.0, 2.8), pt(0.0, -5.0)], stroke);
+            poly(vec![pt(-2.8, -2.1), pt(0.0, -5.0), pt(2.8, -2.1)], false, stroke);
+        }
+        RailIcon::Records => {
+            for (dx, dy) in [(-2.8_f32, -2.8_f32), (2.8, -2.8), (-2.8, 2.8), (2.8, 2.8)] {
+                let r = egui::Rect::from_center_size(pt(dx, dy), egui::vec2(4.2 * s, 4.2 * s));
+                painter.rect_stroke(r, 1.0_f32 * s, thin, egui::StrokeKind::Inside);
+            }
+        }
+    }
+}
+
+fn paint_rail_icon(painter: &egui::Painter, c: egui::Pos2, icon: RailIcon, fg: egui::Color32, bg: egui::Color32) {
+    paint_rail_icon_scaled(painter, c, icon, fg, bg, 1.0);
+}
+
+impl App {
+    pub(crate) fn tab_rail_icon_and_color(&self, key: &BarKey, label: &str, entry_color: Option<egui::Color32>) -> (RailIcon, egui::Color32) {
+        let slate_main = egui::Color32::from_rgb(112, 120, 134);
+        let slate_util = egui::Color32::from_rgb(98, 108, 124);
+        let is_movie_menu = self
+            .menu_shown()
+            .is_some_and(|m| m.eq_ignore_ascii_case("Movie") || m.eq_ignore_ascii_case("S&Q"));
         match key {
-            BarKey::All => "≡",
-            BarKey::Main => "M",
-            BarKey::MyMenu => "★",
+            BarKey::All => (RailIcon::Sliders, slate_util),
+            BarKey::Main => (RailIcon::Home, entry_color.unwrap_or(slate_main)),
+            BarKey::MyMenu => (RailIcon::Star, entry_color.unwrap_or(egui::Color32::from_rgb(104, 108, 118))),
             BarKey::Tab(t) => {
                 let low = t.to_ascii_lowercase();
-                if low.contains("shoot") || low.contains("camera") { "SH" }
-                else if low.contains("exposure") || low.contains("color") { "±" }
-                else if low.contains("focus") || low.contains("af") { "AF" }
-                else if low.contains("play") { "PB" }
-                else if low.contains("net") { "NW" }
-                else if low.contains("setup") { "⚙" }
-                else if low.contains("memor") { "MR" }
-                else if low.contains("not in") { "…" }
-                else if low.contains("unmap") { "UN" }
-                else if label.starts_with("My") { "★" }
-                else { "•" }
+                let icon = if low.contains("shoot") || low.contains("camera") {
+                    if is_movie_menu { RailIcon::CameraMovie } else { RailIcon::CameraStill }
+                } else if low.contains("exposure") || low.contains("color") {
+                    RailIcon::Exposure
+                } else if low.contains("focus") || low.contains("af") {
+                    RailIcon::Focus
+                } else if low.contains("play") {
+                    RailIcon::Playback
+                } else if low.contains("net") {
+                    RailIcon::Network
+                } else if low.contains("setup") {
+                    RailIcon::Setup
+                } else if low.contains("memor") {
+                    RailIcon::Memories
+                } else if label.starts_with("My") {
+                    RailIcon::Star
+                } else {
+                    RailIcon::Records
+                };
+                let col = entry_color.unwrap_or_else(|| {
+                    let tc = tab_color(&self.schema.camera, t);
+                    if tc == egui::Color32::GRAY { slate_util } else { tc }
+                });
+                (icon, col)
             }
         }
     }
@@ -2032,67 +2306,134 @@ impl App {
         resp.on_hover_text(tip)
     }
 
-    fn rail_icon_btn(ui: &mut egui::Ui, glyph: &str, color: Option<egui::Color32>, selected: bool, edited: usize, tip: &str) -> egui::Response {
-        let size = egui::vec2(38.0, 28.0);
+    /// Inline color-tinted vector icon tile displayed beside each entry in the expanded Tabs sidebar.
+    fn inline_rail_icon_tile(
+        ui: &mut egui::Ui,
+        icon: RailIcon,
+        base_color: egui::Color32,
+        selected: bool,
+    ) -> egui::Response {
+        let h = ui.spacing().interact_size.y.clamp(18.0, 22.0);
+        let w = (h * 1.18).round();
+        let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::click());
+        if ui.is_rect_visible(rect) {
+            let v = ui.visuals();
+            let (fill, fg, border) = rail_surface_colors(v, base_color, selected, resp.hovered());
+            ui.painter().rect_filled(rect, 3.5, fill);
+            ui.painter().rect_stroke(rect, 3.5, border, egui::StrokeKind::Inside);
+            paint_rail_icon_scaled(ui.painter(), rect.center(), icon, fg, fill, (h / 25.5).clamp(0.72, 0.88));
+        }
+        resp
+    }
+
+    /// Inline tab-tinted numbered badge (`1`..`N`) displayed beside each subgroup name in the expanded Groups column.
+    fn inline_group_num_badge(
+        ui: &mut egui::Ui,
+        num: &str,
+        tab_base_color: egui::Color32,
+        selected: bool,
+    ) -> egui::Response {
+        let h = ui.spacing().interact_size.y.clamp(17.0, 20.0);
+        let w = (h * 1.16).round().max(21.0);
+        let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::click());
+        if ui.is_rect_visible(rect) {
+            let v = ui.visuals();
+            let (fill, fg, border) = rail_surface_colors(v, tab_base_color, selected, resp.hovered());
+            ui.painter().rect_filled(rect, 3.5, fill);
+            ui.painter().rect_stroke(rect, 3.5, border, egui::StrokeKind::Inside);
+            ui.painter().text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                num,
+                egui::FontId::proportional((h * 0.60).clamp(10.5, 11.8)),
+                fg,
+            );
+        }
+        resp
+    }
+
+    fn rail_tile_btn(
+        ui: &mut egui::Ui,
+        icon: RailIcon,
+        base_color: egui::Color32,
+        selected: bool,
+        edited: usize,
+        tip: &str,
+    ) -> egui::Response {
+        let size = egui::vec2(40.0, 33.0);
         let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
         if ui.is_rect_visible(rect) {
             let v = ui.visuals();
-            let fill = if selected {
-                v.selection.bg_fill
-            } else if resp.hovered() {
-                v.widgets.hovered.bg_fill
-            } else {
-                egui::Color32::TRANSPARENT
-            };
+            let (fill, fg, border) = rail_surface_colors(v, base_color, selected, resp.hovered());
             ui.painter().rect_filled(rect, 4.0, fill);
-            if let Some(c) = color {
-                let bar = egui::Rect::from_min_max(
-                    egui::pos2(rect.left() + 1.0, rect.top() + 4.0),
-                    egui::pos2(rect.left() + 5.0, rect.bottom() - 4.0),
-                );
-                ui.painter().rect_filled(bar, 2.0, c);
-            }
-            let text_col = if selected { v.selection.stroke.color } else { v.text_color() };
-            ui.painter().text(
-                egui::pos2(rect.center().x + 2.0, rect.center().y),
-                egui::Align2::CENTER_CENTER,
-                glyph,
-                egui::FontId::proportional(12.5),
-                text_col,
-            );
+            ui.painter().rect_stroke(rect, 4.0, border, egui::StrokeKind::Inside);
+            paint_rail_icon(ui.painter(), rect.center(), icon, fg, fill);
             if edited > 0 {
-                ui.painter().circle_filled(
-                    egui::pos2(rect.right() - 5.0, rect.top() + 5.0),
-                    3.0,
-                    tone::edit(v),
-                );
+                let dot = egui::pos2(rect.right() - 4.5, rect.top() + 4.5);
+                ui.painter().circle_filled(dot, 3.8, tone::raised(v));
+                ui.painter().circle_filled(dot, 2.8, tone::edit(v));
             }
         }
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tip));
         resp.on_hover_text(tip)
     }
 
-    /// Compact Sony-style vertical icon rail for Edit mode tabs (`48 px`).
+    fn rail_group_num_btn(
+        ui: &mut egui::Ui,
+        num: &str,
+        tab_base_color: egui::Color32,
+        selected: bool,
+        edited: usize,
+        tip: &str,
+    ) -> egui::Response {
+        let size = egui::vec2(34.0, 26.0);
+        let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+        if ui.is_rect_visible(rect) {
+            let v = ui.visuals();
+            let badge_rect = egui::Rect::from_center_size(rect.center(), egui::vec2(28.0, 22.0));
+            let (fill, fg, border) = rail_surface_colors(v, tab_base_color, selected, resp.hovered());
+            ui.painter().rect_filled(badge_rect, 3.5, fill);
+            ui.painter().rect_stroke(badge_rect, 3.5, border, egui::StrokeKind::Inside);
+            ui.painter().text(
+                badge_rect.center(),
+                egui::Align2::CENTER_CENTER,
+                num,
+                egui::FontId::proportional(12.5),
+                fg,
+            );
+            if edited > 0 {
+                let dot = egui::pos2(badge_rect.right() - 2.0, badge_rect.top() + 2.0);
+                ui.painter().circle_filled(dot, 3.6, tone::raised(v));
+                ui.painter().circle_filled(dot, 2.6, tone::edit(v));
+            }
+        }
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tip));
+        resp.on_hover_text(tip)
+    }
+
+    /// Compact Sony-style vertical color-tile icon rail for Edit mode tabs (`48 px`).
     pub(crate) fn compact_tabs_rail(&mut self, ui: &mut egui::Ui) {
         Self::pane_focus_bar(ui, self.focus == Focus::Tabs);
         let expand_tip = format!("Expand & pin Tabs column ({})", format_shortcut(ui.ctx(), &KEY_TOGGLE_RAIL));
+        let util_col = egui::Color32::from_rgb(98, 108, 124);
         ui.vertical_centered(|ui| {
             if Self::sidebar_toggle_btn(ui, false, false, &expand_tip).clicked() {
                 self.toggle_tabs_rail(ui.ctx());
             }
             ui.separator();
             egui::ScrollArea::vertical().id_salt("tabs_rail_scroll").auto_shrink([false, false]).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 3.0;
                 if self.doc.is_some() {
                     let entries = self.cached_edit_entries();
                     let mut go = None;
                     for e in &entries {
                         let selected = self.shows_entry(&e.key);
-                        let glyph = Self::tab_rail_glyph(&e.key, &e.label);
+                        let (icon, tile_col) = self.tab_rail_icon_and_color(&e.key, &e.label, e.color);
                         let tip = match (&e.key, e.count) {
                             (BarKey::All | BarKey::Tab(_), Some(n)) => format!("{}  ({n})", e.label),
                             _ => e.label.clone(),
                         };
-                        if Self::rail_icon_btn(ui, glyph, e.color, selected, e.badge, &tip).clicked() {
+                        if Self::rail_tile_btn(ui, icon, tile_col, selected, e.badge, &tip).clicked() {
                             go = Some(e.key.clone());
                         }
                     }
@@ -2112,19 +2453,29 @@ impl App {
                         None => {}
                     }
                     ui.separator();
-                    if self.has_memories() && Self::rail_icon_btn(ui, "MR", None, self.view == View::Memories, 0, &self.memories_title()).clicked() {
+                    if self.has_memories() && Self::rail_tile_btn(ui, RailIcon::Memories, util_col, self.view == View::Memories, 0, &self.memories_title()).clicked() {
                         self.view = View::Memories;
                         self.focus = Focus::Items;
                     }
                     let n_changes = self.doc.as_ref().map_or(0, |d| self.doc_edit_lines(d).len());
-                    if Self::rail_icon_btn(ui, "Ed", None, self.view == View::Changes, n_changes, &format!("All edits ({n_changes})")).clicked() {
+                    if Self::rail_tile_btn(ui, RailIcon::Edits, util_col, self.view == View::Changes, n_changes, &format!("All edits ({n_changes})")).clicked() {
                         self.view = View::Changes;
                         self.focus = Focus::Items;
+                    }
+                    if self.expert_record_pages() {
+                        if Self::rail_tile_btn(ui, RailIcon::Records, util_col, self.view == View::Unmapped, 0, "Unmapped records").clicked() {
+                            self.view = View::Unmapped;
+                            self.focus = Focus::Items;
+                        }
+                        if Self::rail_tile_btn(ui, RailIcon::Records, util_col, self.view == View::Records, 0, "Record map").clicked() {
+                            self.view = View::Records;
+                            self.focus = Focus::Items;
+                        }
                     }
                 }
                 if self.doc.is_some() || self.ftp.ftp_doc.is_some() {
                     let edits = self.ftp.ftp_doc.as_ref().map_or(0, |f| f.changed_count());
-                    if Self::rail_icon_btn(ui, "FTP", None, self.view == View::Ftp, edits, "FTP Settings").clicked() {
+                    if Self::rail_tile_btn(ui, RailIcon::Ftp, util_col, self.view == View::Ftp, edits, "FTP Settings").clicked() {
                         self.view = View::Ftp;
                         self.focus = Focus::Items;
                     }
@@ -2133,7 +2484,7 @@ impl App {
         });
     }
 
-    /// Compact vertical icon rail for Compare mode tabs (`48 px`).
+    /// Compact vertical color-tile icon rail for Compare mode tabs (`48 px`).
     pub(crate) fn compact_compare_rail(&mut self, ui: &mut egui::Ui) {
         Self::pane_focus_bar(ui, self.focus == Focus::Tabs);
         let expand_tip = format!("Expand & pin Tabs column ({})", format_shortcut(ui.ctx(), &KEY_TOGGLE_RAIL));
@@ -2147,12 +2498,13 @@ impl App {
             }
             ui.separator();
             egui::ScrollArea::vertical().id_salt("compare_rail_scroll").auto_shrink([false, false]).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 3.0;
                 let mut go = None;
                 for e in &entries {
                     let selected = e.key == self.compare_key();
-                    let glyph = Self::tab_rail_glyph(&e.key, &e.label);
+                    let (icon, tile_col) = self.tab_rail_icon_and_color(&e.key, &e.label, e.color);
                     let tip = format!("{} ({})", e.label, e.count.unwrap_or_default());
-                    if Self::rail_icon_btn(ui, glyph, e.color, selected, e.badge, &tip).clicked() {
+                    if Self::rail_tile_btn(ui, icon, tile_col, selected, e.badge, &tip).clicked() {
                         go = Some(e.key.clone());
                     }
                 }
@@ -2165,7 +2517,7 @@ impl App {
         });
     }
 
-    /// Compact Sony-style numbered group badge strip (`42 px`) with independent pin/expand button.
+    /// Compact Sony-style tab-tinted numbered group badge strip (`42 px`) with independent pin/expand button.
     fn compact_groups_rail(
         &self,
         ui: &mut egui::Ui,
@@ -2175,7 +2527,10 @@ impl App {
         focus_groups: &mut bool,
         toggle_groups: &mut bool,
     ) {
-        let tab_col = tab_ink(ui.visuals(), &self.schema.camera, tab);
+        let raw_tab_col = {
+            let tc = tab_color(&self.schema.camera, tab);
+            if tc == egui::Color32::GRAY { egui::Color32::from_rgb(98, 108, 124) } else { tc }
+        };
         let expand_tip = format!("Expand & pin Groups column ({})", format_shortcut(ui.ctx(), &KEY_TOGGLE_GROUPS_RAIL));
         Self::pane_focus_bar(ui, self.focus == Focus::Groups);
         ui.vertical_centered(|ui| {
@@ -2184,13 +2539,14 @@ impl App {
             }
             ui.separator();
             egui::ScrollArea::vertical().id_salt("groups_rail_scroll").auto_shrink([false, false]).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 3.0;
                 for (idx, (name, family, rows)) in groups.iter().enumerate() {
                     let all: Vec<&Setting> = if *family { rows[0].iter().collect() } else { rows.iter().flatten().collect() };
                     let edited = if *family { all.iter().filter(|s| self.changed(s)).count() } else { rows.iter().filter(|r| r.iter().any(|s| self.changed(s))).count() };
                     let selected = Some(name) == self.group.as_ref();
                     let num = (idx + 1).to_string();
                     let tip = format!("{}. {name}", idx + 1);
-                    let resp = Self::rail_icon_btn(ui, &num, selected.then_some(tab_col), selected, edited, &tip);
+                    let resp = Self::rail_group_num_btn(ui, &num, raw_tab_col, selected, edited, &tip);
                     if resp.clicked() {
                         *pick_group = Some(name.clone());
                         *focus_groups = false;
@@ -2233,8 +2589,12 @@ impl App {
                 });
             });
             ui.separator();
+            let raw_tab_col = {
+                let tc = tab_color(&self.schema.camera, tab);
+                if tc == egui::Color32::GRAY { egui::Color32::from_rgb(98, 108, 124) } else { tc }
+            };
             egui::ScrollArea::vertical().id_salt("groups_scroll").auto_shrink([false, false]).show(ui, |ui| {
-                for (name, family, rows) in groups {
+                for (idx, (name, family, rows)) in groups.iter().enumerate() {
                     let all: Vec<&Setting> = if *family { rows[0].iter().collect() } else { rows.iter().flatten().collect() };
                     let n = if *family {
                         rows[0].len()
@@ -2248,13 +2608,15 @@ impl App {
                     let page = !*family && self.camera_layout() && all.iter().any(|s| s.on_page())
                         && !all.iter().any(|s| s.placed() && !s.on_page());
                     let text = RichText::new(if page { format!("› {name}  ({n})") } else { format!("{name}  ({n})") });
+                    let num = (idx + 1).to_string();
                     ui.horizontal(|ui| {
                         if page {
                             ui.add_space(12.0);
                         }
+                        let num_resp = Self::inline_group_num_badge(ui, &num, raw_tab_col, selected);
                         let resp = ui.selectable_label(selected, text);
                         let resp = if page { resp.on_hover_text("A page of settings an option opens on the camera (Right on it)") } else { resp };
-                        if resp.clicked() {
+                        if num_resp.clicked() || resp.clicked() {
                             *pick_group = Some(name.clone());
                         }
                         if edited > 0 {

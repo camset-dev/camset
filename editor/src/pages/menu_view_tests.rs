@@ -2110,10 +2110,18 @@ mod menus_window_tests {
             assert!(drawn_mem.iter().any(|t| t == bank), "missing bank range label {bank:?}: {drawn_mem:?}");
         }
 
-        // Turning Expert technical details on appends `(section N)` in section tooltips.
+        // Turning Expert technical details on appends `(section N)` in section tooltips, plus `(Empty)` on unregistered slots.
         app.prefs.expert = true;
         app.sync_expert_state();
         assert_eq!(app.section_tooltip(4), "Movie Memory 1 (section 4)");
+        assert!(
+            app.col_hover(Col::a(10)).starts_with("Time-lapse Memory 1 (section 10) (Empty)\n"),
+            "unexpected empty-slot col_hover: {}",
+            app.col_hover(Col::a(10))
+        );
+        let filled_s = app.schema.settings.iter().find(|s| s.in_sets && s.area == "set" && s.name == "Memory slot filled").unwrap().clone();
+        let reg_v = filled_s.values.iter().find_map(|(v, l)| l.starts_with("Registered").then_some(*v)).unwrap();
+        app.apply(vec![Action::Set(10, filled_s.slot(), reg_v)]);
         assert_eq!(app.col_hover(Col::a(10)), "Time-lapse Memory 1 (section 10)");
 
         done(&dir, &user);
@@ -3183,7 +3191,8 @@ mod menus_window_tests {
 
         app.apply(vec![Action::Set(0, rm_s.slot(), slot1_v)]);
         let std_txt = tall_settle(&mut w, &mut app);
-        assert!(std_txt.iter().any(|x| x == "Standard"), "Standard column missing for Slot 1: {std_txt:?}");
+        assert!(std_txt.iter().any(|x| x == "Slot 1"), "Slot 1 column header missing for Recording Media = Slot 1: {std_txt:?}");
+        assert!(!std_txt.iter().any(|x| x == "Slot 2"), "Slot 2 column should stay hidden for Recording Media = Slot 1: {std_txt:?}");
 
         app.apply(vec![Action::Set(0, rm_s.slot(), sort_v)]);
         let sort_txt = tall_settle(&mut w, &mut app);
@@ -7504,6 +7513,1068 @@ mod menus_window_tests {
         assert_eq!(at, 2);
         let (_, said) = w.settle(&mut app);
         assert!(!buttons(&said, "S&Q").is_empty() && !buttons(&said, "Time-lapse").is_empty());
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn shoot_mode_visible_and_drive_mode_limit_camera_ordered_across_all_definitions() {
+        use crate::pages::menu_view::{detect_custom_entry, CustomBlock};
+        let (mut app, dir, user) = sample_app("shoot_mode_and_dml_corpus", None);
+        let dml_rank = |lbl: &str| -> usize {
+            let low = lbl.trim().to_ascii_lowercase();
+            if low.contains("single shooting") || low.contains("1 image shooting") { 0 }
+            else if low.contains("hi+") || low.contains("hi plus") { 1 }
+            else if low.ends_with(": hi") || low.ends_with(" hi") { 2 }
+            else if low.ends_with(": mid") || low.ends_with(" mid") { 3 }
+            else if low.ends_with(": lo") || low.ends_with(" lo") { 4 }
+            else if low == "continuous shooting" || low == "cont. shooting" { 5 }
+            else if low.contains("speed priority") || low.contains("spd priority") { 6 }
+            else if (low.contains("self-timer") && low.contains("cont")) || low.contains("cont. self timer") { 9 }
+            else if low.contains("self-timer") || low.contains("self timer") { 8 }
+            else if low.contains("cont. bracket") { 10 }
+            else if low.contains("single bracket") || low.contains("bracket single") { 11 }
+            else if low.contains("focus bracket") { 12 }
+            else if low.contains("wb bracket") || low.contains("white balance bracket") { 13 }
+            else if low.contains("dro") && low.contains("bracket") { 14 }
+            else { 99 }
+        };
+
+        // 1. Desktop UI renders "Shoot Mode" in Shooting > Shooting Mode across Still, Movie, and S&Q on ILCE-1M2.
+        app.select(Some(View::Tab("Shooting".into())), Some("Shooting Mode".into()), None);
+        let mut w = Window::new();
+        for menu_name in ["Still", "Movie", "S&Q"] {
+            app.set_menu(menu_name);
+            let (drawn, _) = w.settle(&mut app);
+            assert!(
+                drawn.iter().any(|t| t == "Shoot Mode" || t.ends_with(" Shoot Mode")),
+                "ILCE-1M2 {menu_name}: expected Shoot Mode visible in Shooting > Shooting Mode, got: {drawn:?}"
+            );
+        }
+
+        // 2. Corpus sweep across all 16 shipped definitions: Shoot Mode is present & non-internal in every camera menu,
+        //    and Drive Mode Limit checklist items match the camera's exact top-to-bottom sequence.
+        let samples: Vec<(String, String)> = app.defs.samples().into_iter().map(|(i, _)| {
+            let d = &app.defs.list[i];
+            (d.model.clone(), d.firmware().to_string())
+        }).collect();
+        assert_eq!(samples.len(), 16);
+        for (model, fw) in samples {
+            let tag = format!("{model} fw {fw}");
+            app.open_sample_by_camera_now(&model, &fw);
+            let menu_names: Vec<String> = app.menus().iter().map(|m| m.name.clone()).collect();
+            for m in &menu_names {
+                app.set_menu(m);
+                let groups = app.tab_groups("Shooting");
+                let (_, _, sm_rows) = groups
+                    .iter()
+                    .find(|(n, _, _)| n == "Shooting Mode")
+                    .unwrap_or_else(|| panic!("{tag} ({m}): missing Shooting Mode group"));
+                let has_visible_shoot_mode = sm_rows
+                    .iter()
+                    .any(|r| r[0].row == ["Shoot Mode"] && !app.is_internal_mode_row(&r[0], 0));
+                assert!(has_visible_shoot_mode, "{tag} ({m}): Shoot Mode missing or marked internal in Shooting > Shooting Mode");
+            }
+
+            app.set_menu("Still");
+            let groups = app.tab_groups("Shooting");
+            if let Some((_, _, dm_rows)) = groups.iter().find(|(n, _, _)| n == "Drive Mode") {
+                let lines = app.view_lines("Shooting", "Drive Mode", dm_rows);
+                let def_names: Vec<String> = dm_rows.iter().map(|r| app.def_of(&r[0]).name.clone()).collect();
+                for li in 0..lines.len() {
+                    if let Some(entry) = detect_custom_entry(&lines, dm_rows, &def_names, None, li) {
+                        if entry.label == "Drive Mode Limit" {
+                            if let CustomBlock::Checklist(_, chk) = entry.block {
+                                let labels: Vec<String> = chk.items.iter().map(|it| it.label.clone()).collect();
+                                let ranks: Vec<usize> = labels.iter().map(|l| dml_rank(l)).collect();
+                                assert!(
+                                    ranks.iter().all(|&r| r < 99),
+                                    "{tag}: unrecognized Drive Mode Limit item in {labels:?}"
+                                );
+                                for pair in ranks.windows(2) {
+                                    assert!(
+                                        pair[0] <= pair[1],
+                                        "{tag}: Drive Mode Limit out of camera order: {labels:?} (ranks={ranks:?})"
+                                    );
+                                }
+                                if model == "ILCE-1M2" || model == "ILCE-7M5" {
+                                    assert_eq!(ranks, vec![0, 1, 2, 3, 4, 8, 9, 10, 11, 12, 13, 14], "{tag}: {labels:?}");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn subject_recognition_expanded_arrow_down_continues_through_animal_without_wrapping_up() {
+        let (mut app, dir, user) = sample_app("mv_subj_recog_also_rows", None);
+        app.set_menu("Still");
+        app.select(Some(View::Tab("Focus".into())), Some("Subject Recognition".into()), None);
+        app.fold_all(false);
+
+        let groups = app.tab_groups("Focus");
+        let (_, _, rows) = groups
+            .iter()
+            .find(|(n, _, _)| n == "Subject Recognition")
+            .expect("Subject Recognition group");
+        let lines = app.view_lines("Focus", "Subject Recognition", rows);
+
+        let (animal_li, animal_fold_id) = lines
+            .iter()
+            .enumerate()
+            .find_map(|(li, l)| match l {
+                Line::Heading { path, at, .. } if path == &["Recognition Target", "Animal"] => {
+                    Some((li, menu_rows::fold_id(path, at)))
+                }
+                _ => None,
+            })
+            .expect("Recognition Target > Animal heading");
+        let (bird_li, bird_fold_id) = lines
+            .iter()
+            .enumerate()
+            .find_map(|(li, l)| match l {
+                Line::Heading { path, at, .. } if path == &["Recognition Target", "Bird"] => {
+                    Some((li, menu_rows::fold_id(path, at)))
+                }
+                _ => None,
+            })
+            .expect("Recognition Target > Bird heading");
+        assert!(bird_li > animal_li);
+
+        // Start focused on the `Recognition Target > Animal` heading with all branches expanded.
+        app.item = None;
+        app.item_key = None;
+        app.item_line = None;
+        app.item_head = Some(animal_fold_id);
+        app.focus = crate::window::keys::Focus::Items;
+
+        let mut w = Window::new();
+        let _ = w.settle(&mut app);
+
+        // First ArrowDown enters `Animal > Tracking Shift Range` (line index strictly inside Animal..Bird, not Auto or Animal/Bird).
+        w.key(&mut app, egui::Key::ArrowDown, false);
+        let (_, said_tsr) = w.settle(&mut app);
+        let tsr_li = app.item_line.expect("item_line tracked on Animal > Tracking Shift Range");
+        assert_eq!(app.item.as_deref(), Some("Tracking Shift Range"));
+        assert!(
+            tsr_li > animal_li && tsr_li < bird_li,
+            "expected Tracking Shift Range under Animal ({animal_li}..{bird_li}), got line {tsr_li}"
+        );
+        // Only the active branch's Tracking Shift Range row is marked selected/toggled in the UI.
+        let toggled_tsr = said_tsr
+            .iter()
+            .filter(|(_, r, l, tog)| *r == Role::Button && l == "Tracking Shift Range" && *tog == Some(Toggled::True))
+            .count();
+        assert_eq!(toggled_tsr, 1, "only one Tracking Shift Range copy should be highlighted as selected");
+
+        // Keep pressing ArrowDown all the way through Animal's items and sub-checklist until we reach `Bird`.
+        let mut prev_pos = tsr_li;
+        let mut reached_bird = false;
+        for step in 0..16 {
+            w.key(&mut app, egui::Key::ArrowDown, false);
+            let _ = w.settle(&mut app);
+            if app.item_head.as_ref() == Some(&bird_fold_id) {
+                reached_bird = true;
+                break;
+            }
+            if let Some(li) = app.item_line {
+                assert!(
+                    li > animal_li && li < bird_li && li > prev_pos,
+                    "step {step}: ArrowDown wrapped or jumped out of Animal ({animal_li}..{bird_li}); prev={prev_pos}, now={li}, item={:?}",
+                    app.item
+                );
+                prev_pos = li;
+            } else if let Some(ref hid) = app.item_head {
+                let h_li = lines
+                    .iter()
+                    .position(|l| matches!(l, Line::Heading { path, at, .. } if menu_rows::fold_id(path, at) == *hid))
+                    .expect("heading line index");
+                assert!(
+                    h_li > animal_li && h_li < bird_li && h_li > prev_pos,
+                    "step {step}: heading wrapped out of Animal ({animal_li}..{bird_li}); prev={prev_pos}, now={h_li}, head={hid:?}"
+                );
+                prev_pos = h_li;
+            } else {
+                panic!("step {step}: lost both item_line and item_head");
+            }
+        }
+        assert!(reached_bird, "ArrowDown through Animal must continue directly onto Bird heading");
+
+        // Pressing ArrowUp from Bird steps back onto the last item under Animal (not Auto > Animal or Animal/Bird).
+        w.key(&mut app, egui::Key::ArrowUp, false);
+        let _ = w.settle(&mut app);
+        let back_li = app.item_line.expect("ArrowUp from Bird lands on Animal's last item");
+        assert!(
+            back_li > animal_li && back_li < bird_li,
+            "ArrowUp from Bird must land inside Animal ({animal_li}..{bird_li}), got {back_li}"
+        );
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn main_shoot_mode_renders_camera_badges_and_mr_recall_across_all_16_cameras() {
+        let (mut app, dir, user) = sample_app("mv_main_shoot_mode_mr", None);
+        app.view = View::Main;
+        app.set_menu("Still");
+
+        // 1. ILCE-1M2 Live Stills (`global:0x10b6 = 4`, `scalar = false, count = 1`) renders `"M"` (never raw `"4"`),
+        //    and switching to Still Memory 1 (`target = 1`) renders `"MR1 P"`, plus interactive MR1–MR3 pills on Main.
+        let stills_tiles = app.main_active_tiles();
+        let sm_tile = stills_tiles.iter().find(|t| t.caption == "Shoot Mode").expect("Stills Shoot Mode tile");
+        assert_eq!(app.tile_text(app.doc.as_ref().unwrap(), 0, sm_tile), "M");
+        assert_eq!(app.tile_text(app.doc.as_ref().unwrap(), 1, sm_tile), "MR1 P");
+
+        let mut w = Window::new();
+        let (drawn_live, said_live) = w.settle(&mut app);
+        assert!(drawn_live.iter().any(|t| t == "M"), "Main Stills Live must draw M badge: {drawn_live:?}");
+        assert!(
+            drawn_live.iter().any(|t| t.contains("MR1–MR3")),
+            "All Main settings must render MR1–MR3 recall row: {drawn_live:?}"
+        );
+        // Click the MR1 pill on Main -> switches `app.target` to Still Memory 1 (`1`), updating tile to `MR1 P`.
+        let mr1_label = said_live
+            .iter()
+            .find_map(|(_, r, l, _)| (*r == Role::Button && l.starts_with("MR1 ")).then(|| l.clone()))
+            .expect("MR1 pill button on Main");
+        let (drawn_mr1, _) = w.click(&mut app, &said_live, Role::Button, &mr1_label);
+        assert_eq!(app.target, 1, "clicking MR1 pill on Main switches Editing target to section 1");
+        assert!(drawn_mr1.iter().any(|t| t == "MR1 P"), "Main Stills Memory 1 must draw MR1 P: {drawn_mr1:?}");
+        app.target = 0;
+
+        // 2. Dial-MR body (e.g. ILCE-1_fw4.00): when Live dial position is `5` (`MR1`) and Memory 1 holds `2` (`A`),
+        //    Live Main `Shoot Mode` renders `"MR1 A"`.
+        app.open_sample_by_camera_now("ILCE-1", "4.00");
+        app.set_menu("Still");
+        let dial_s = app.schema.settings.iter().find(|s| s.key == "global:0x10b7").unwrap().clone();
+        let mem_s = app.schema.settings.iter().find(|s| s.key == "set:0x0b8f").unwrap().clone();
+        app.doc.as_mut().unwrap().edited.sections[0].get_mut(dial_s.id).unwrap().put(dial_s.index, 5).unwrap();
+        app.doc.as_mut().unwrap().edited.sections[1].get_mut(mem_s.id).unwrap().put(mem_s.index, 2).unwrap();
+        let a1_tiles = app.main_active_tiles();
+        let a1_sm = a1_tiles.iter().find(|t| t.caption == "Shoot Mode").unwrap();
+        assert_eq!(app.tile_text(app.doc.as_ref().unwrap(), 0, a1_sm), "MR1 A");
+
+        // 3. Corpus sweep across all 16 camera definitions, all Main tile sets (Stills, Movie, S&Q, Time-lapse),
+        //    and all sections (Live + every Memory slot): Shoot Mode never renders a raw integer or wrong-mode label.
+        let allowed_badges = [
+            "P", "A", "S", "M", "AUTO", "Flex", "SCN",
+            "MR1", "MR2", "MR3", "MR M1", "MR M2", "MR M3", "MR M4",
+        ];
+        let samples: Vec<(String, String)> = app.defs.samples().into_iter().map(|(i, _)| {
+            let d = &app.defs.list[i];
+            (d.model.clone(), d.firmware().to_string())
+        }).collect();
+        for (model, fw) in samples {
+            let tag = format!("{model} fw {fw}");
+            app.open_sample_by_camera_now(&model, &fw);
+            let n_secs = app.n_sections();
+            let sets = app.schema.camera.main_tiles.clone().map(|m| m.0).unwrap_or_default();
+            for ts in &sets {
+                for tile in &ts.tiles {
+                    if !crate::pages::main_page::is_shoot_mode_tile(tile) {
+                        continue;
+                    }
+                    for sec in 0..n_secs {
+                        let info = app.shoot_mode_tile_info(app.doc.as_ref().unwrap(), sec, Some(&ts.name), tile);
+                        let badge = info.tile_badge.as_str();
+                        assert!(
+                            !badge.chars().all(|c| c.is_ascii_digit()),
+                            "{tag} [{}] sec={sec}: Shoot Mode rendered raw number {badge:?}",
+                            ts.name
+                        );
+                        let core = badge.strip_prefix("S&Q ").unwrap_or(badge);
+                        let valid = allowed_badges.contains(&core)
+                            || (core.starts_with("MR") && core.split_whitespace().nth(1).is_some_and(|m| allowed_badges.contains(&m)));
+                        assert!(
+                            valid,
+                            "{tag} [{}] sec={sec}: unexpected Shoot Mode badge {badge:?} (full={:?})",
+                            ts.name,
+                            info.full_mode
+                        );
+                        if ts.name != "Stills" && sec == 0 {
+                            assert_ne!(
+                                core, "SCN",
+                                "{tag} [{}] Live: Movie/S&Q/Time-lapse Shoot Mode must read its own mode record, not Stills SCN",
+                                ts.name
+                            );
+                        }
+                    }
+                }
+            }
+        }
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn main_drive_mode_and_compact_tiles_keep_discriminating_suffixes_across_all_16_cameras() {
+        let (mut app, dir, user) = sample_app("mv_main_drive_mode_compact", None);
+        app.view = View::Main;
+        app.set_menu("Still");
+
+        // 1. ILCE-1M2_fw4.00 Stills `Drive Mode` (`global:0x1486`): all 12 modes render concise camera badges
+        //    so Lo / Mid / Hi / Hi+, timers, and brackets are never chopped off at "Continuous Sho…".
+        let dm_tile = app
+            .main_active_tiles()
+            .into_iter()
+            .find(|t| t.caption == "Drive Mode")
+            .expect("ILCE-1M2 Stills Drive Mode tile");
+        let dm_s = app.schema.settings.iter().find(|s| s.key == "global:0x1486").unwrap().clone();
+        let expected_a1m2 = [
+            (0, "Single"),
+            (1, "Cont. Hi+"),
+            (2, "Cont. Hi"),
+            (3, "Cont. Mid"),
+            (4, "Cont. Lo"),
+            (9, "Focus BRK"),
+        ];
+        for (code, want) in expected_a1m2 {
+            app.doc.as_mut().unwrap().edited.sections[0]
+                .get_mut(dm_s.id)
+                .unwrap()
+                .put(dm_s.index, code)
+                .unwrap();
+            let got = app.tile_text(app.doc.as_ref().unwrap(), 0, &dm_tile);
+            assert_eq!(got, want, "ILCE-1M2 Drive Mode code {code}");
+        }
+        for (code, prefix) in [(5, "Timer "), (6, "Timer "), (7, "BRK C"), (8, "BRK S"), (10, "WB BRK"), (11, "DRO BRK")] {
+            app.doc.as_mut().unwrap().edited.sections[0]
+                .get_mut(dm_s.id)
+                .unwrap()
+                .put(dm_s.index, code)
+                .unwrap();
+            let got = app.tile_text(app.doc.as_ref().unwrap(), 0, &dm_tile);
+            assert!(got.starts_with(prefix), "ILCE-1M2 Drive Mode code {code}: expected {prefix:?}, got {got:?}");
+            assert!(got.chars().count() <= 16, "ILCE-1M2 Drive Mode code {code} badge too long: {got:?}");
+        }
+
+        // Verify Desktop Window actually draws `"Cont. Hi+"` on the tile while keeping full label in `All Main settings`.
+        app.doc.as_mut().unwrap().edited.sections[0]
+            .get_mut(dm_s.id)
+            .unwrap()
+            .put(dm_s.index, 1)
+            .unwrap();
+        let (_, hover_hi_plus) = app
+            .compact_non_shoot_tile_info(app.doc.as_ref().unwrap(), 0, &dm_tile)
+            .expect("Drive Mode compact info");
+        assert!(
+            hover_hi_plus.contains("Continuous Shooting: Hi+"),
+            "Drive Mode hover must explain full Continuous Shooting speed: {hover_hi_plus:?}"
+        );
+        let mut w = Window::new();
+        let (drawn, _) = w.settle(&mut app);
+        assert!(drawn.iter().any(|t| t == "Cont. Hi+"), "Main tile must draw Cont. Hi+: {drawn:?}");
+        assert!(
+            drawn.iter().any(|t| t.contains("Continuous Shooting Hi+")),
+            "All Main settings row must retain full option name: {drawn:?}"
+        );
+
+        // 2. ILCE-7M5_fw2.00 Stills `Drive Mode` uses `global:0x15ce` so Hi+, Hi, Mid, Lo are all distinct.
+        app.open_sample_by_camera_now("ILCE-7M5", "2.00");
+        app.set_menu("Still");
+        let m5_dm = app
+            .main_active_tiles()
+            .into_iter()
+            .find(|t| t.caption == "Drive Mode")
+            .expect("ILCE-7M5 Stills Drive Mode tile");
+        assert_eq!(m5_dm.keys, vec!["global:0x15ce".to_string()]);
+        let m5_s = app.schema.settings.iter().find(|s| s.key == "global:0x15ce").unwrap().clone();
+        for (code, want) in [(0, "Single"), (1, "Cont. Hi+"), (2, "Cont. Hi"), (3, "Cont. Mid"), (4, "Cont. Lo")] {
+            app.doc.as_mut().unwrap().edited.sections[0]
+                .get_mut(m5_s.id)
+                .unwrap()
+                .put(m5_s.index, code)
+                .unwrap();
+            assert_eq!(app.tile_text(app.doc.as_ref().unwrap(), 0, &m5_dm), want, "ILCE-7M5 code {code}");
+        }
+
+        // 3. ILME-FX3_fw7.02 resolves `Cont. Shooting` speed from companion `global:0x04b7` (`Drive Mode Cont. Shooting`)
+        //    and Movie `Exposure Mode` renders camera badge (`P`, `A`, `S`, `M`, `AUTO`).
+        app.open_sample_by_camera_now("ILME-FX3", "7.02");
+        app.set_menu("Still");
+        let fx3_dm = app
+            .main_active_tiles()
+            .into_iter()
+            .find(|t| t.caption == "Drive Mode")
+            .expect("FX3 Stills Drive Mode tile");
+        let fx3_primary = app.schema.settings.iter().find(|s| s.key == "global:0x02ae").unwrap().clone();
+        let fx3_speed = app.schema.settings.iter().find(|s| s.key == "global:0x04b7").unwrap().clone();
+        app.doc.as_mut().unwrap().edited.sections[0]
+            .get_mut(fx3_primary.id)
+            .unwrap()
+            .put(fx3_primary.index, 1)
+            .unwrap();
+        for (spd_code, want) in [(0, "Cont. Hi+"), (1, "Cont. Hi"), (2, "Cont. Mid"), (3, "Cont. Lo")] {
+            app.doc.as_mut().unwrap().edited.sections[0]
+                .get_mut(fx3_speed.id)
+                .unwrap()
+                .put(fx3_speed.index, spd_code)
+                .unwrap();
+            assert_eq!(app.tile_text(app.doc.as_ref().unwrap(), 0, &fx3_dm), want, "FX3 speed {spd_code}");
+        }
+        app.set_menu("Movie");
+        let fx3_em = app
+            .main_active_tiles()
+            .into_iter()
+            .find(|t| t.caption == "Exposure Mode")
+            .expect("FX3 Movie Exposure Mode tile");
+        let em_txt = app.tile_text(app.doc.as_ref().unwrap(), 0, &fx3_em);
+        assert!(["P", "A", "S", "M", "AUTO", "Flex"].contains(&em_txt.as_str()), "FX3 Movie Exposure Mode badge: {em_txt:?}");
+
+        // 4. Sibling compact badges unit checks (`Focus Area`, `RAW File Type`, `White Balance`).
+        assert_eq!(crate::pages::main_page::compact_focus_area_badge("Tracking: Spot XS"), "Trk Spot XS");
+        assert_eq!(crate::pages::main_page::compact_focus_area_badge("Tracking AF Expanded Flexible Spot"), "Trk Expand");
+        assert_eq!(crate::pages::main_page::compact_raw_file_type_badge("Lossless Comp (S)"), "Lossless S");
+        assert_eq!(crate::pages::main_page::compact_white_balance_badge("Fluor.: Warm White"), "Fluor. Warm");
+
+        // 5. Full 16-camera corpus sweep: every 1-column `Drive Mode`, `Focus Area`, `RAW File Type`, and `White Balance`
+        //    tile fits cleanly without truncating discriminating suffixes, and all 4 continuous speeds are distinct.
+        let samples: Vec<(String, String)> = app
+            .defs
+            .samples()
+            .into_iter()
+            .map(|(i, _)| {
+                let d = &app.defs.list[i];
+                (d.model.clone(), d.firmware().to_string())
+            })
+            .collect();
+        for (model, fw) in samples {
+            let tag = format!("{model} fw {fw}");
+            app.open_sample_by_camera_now(&model, &fw);
+            let sets = app.schema.camera.main_tiles.clone().map(|m| m.0).unwrap_or_default();
+            for ts in &sets {
+                for tile in &ts.tiles {
+                    if tile.span() != 1 {
+                        continue;
+                    }
+                    if !matches!(tile.caption.as_str(), "Drive Mode" | "Focus Area" | "RAW File Type" | "White Balance") {
+                        continue;
+                    }
+                    let keys = tile.keys_for(0);
+                    if keys.len() != 1 {
+                        continue;
+                    }
+                    let Some(idx) = app.index_of_key(keys[0]) else { continue };
+                    let s = app.schema.settings[idx].clone();
+                    if s.values.is_empty() {
+                        continue;
+                    }
+                    let has_rec = app.doc.as_ref().unwrap().edited.sections[0].get(s.id).is_some();
+                    if !has_rec {
+                        continue;
+                    }
+                    let mut cont_seen = std::collections::BTreeSet::new();
+                    for &(code, _) in &s.values {
+                        let _ = app.doc.as_mut().unwrap().edited.sections[0]
+                            .get_mut(s.id)
+                            .unwrap()
+                            .put(s.index, code);
+                        let badge = app.tile_text(app.doc.as_ref().unwrap(), 0, tile);
+                        assert!(
+                            badge.chars().count() <= 17,
+                            "{tag} [{}] {}: option {code} rendered overly long 1-col badge {badge:?}",
+                            ts.name,
+                            tile.caption
+                        );
+                        if tile.caption == "Drive Mode" && badge.starts_with("Cont. ") && badge != "Cont. BRK" && badge != "Cont. Timer" {
+                            cont_seen.insert(badge);
+                        }
+                    }
+                    if tile.caption == "Drive Mode" && s.values.iter().any(|(_, l)| l.contains("Hi+")) {
+                        let want: std::collections::BTreeSet<String> =
+                            ["Cont. Lo", "Cont. Mid", "Cont. Hi", "Cont. Hi+"].into_iter().map(String::from).collect();
+                        assert_eq!(cont_seen, want, "{tag} [{}] Drive Mode continuous speed badges must all be distinct", ts.name);
+                    }
+                }
+            }
+        }
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn compact_rail_renders_color_tinted_vector_icons_tab_badges_and_breadcrumb() {
+        use crate::pages::menu_view::RailIcon;
+        let (mut app, dir, user) = sample_app("mv_compact_vector_rail", None);
+
+        // 1. Verify clean-room vector icon mapping + mode-aware Shooting camera icon (Still vs Movie/S&Q) + 6 distinct tab colors.
+        app.set_menu("Still");
+        assert_eq!(app.tab_rail_icon_and_color(&BarKey::All, "All settings", None).0, RailIcon::Sliders);
+        assert_eq!(app.tab_rail_icon_and_color(&BarKey::Main, "Main", None).0, RailIcon::Home);
+        assert_eq!(app.tab_rail_icon_and_color(&BarKey::MyMenu, "My Menu", None).0, RailIcon::Star);
+        assert_eq!(app.tab_rail_icon_and_color(&BarKey::Tab("Shooting".into()), "Shooting", None).0, RailIcon::CameraStill);
+        assert_eq!(app.tab_rail_icon_and_color(&BarKey::Tab("Exposure/Color".into()), "Exposure/Color", None).0, RailIcon::Exposure);
+        assert_eq!(app.tab_rail_icon_and_color(&BarKey::Tab("Focus".into()), "Focus", None).0, RailIcon::Focus);
+        assert_eq!(app.tab_rail_icon_and_color(&BarKey::Tab("Playback".into()), "Playback", None).0, RailIcon::Playback);
+        assert_eq!(app.tab_rail_icon_and_color(&BarKey::Tab("Network".into()), "Network", None).0, RailIcon::Network);
+        assert_eq!(app.tab_rail_icon_and_color(&BarKey::Tab("Setup".into()), "Setup", None).0, RailIcon::Setup);
+
+        let distinct_cols: std::collections::HashSet<[u8; 3]> = [
+            "Shooting", "Exposure/Color", "Focus", "Playback", "Network", "Setup",
+        ]
+        .into_iter()
+        .map(|t| {
+            let c = app.tab_rail_icon_and_color(&BarKey::Tab(t.into()), t, None).1;
+            [c.r(), c.g(), c.b()]
+        })
+        .collect();
+        assert_eq!(distinct_cols.len(), 6, "all 6 camera tabs must keep distinct color-tile tints");
+
+        app.set_menu("Movie");
+        assert_eq!(
+            app.tab_rail_icon_and_color(&BarKey::Tab("Shooting".into()), "Shooting", None).0,
+            RailIcon::CameraMovie,
+            "Movie menu swaps Shooting rail tile to movie camera icon"
+        );
+        app.set_menu("Still");
+
+        // 2. Render at 1024px (both Tabs and Groups collapsed) on Focus > Focus Area:
+        //    - No legacy 2-letter text abbreviations ("SH", "PB", "NW") drawn
+        //    - Accessible icon buttons & numbered subgroup buttons exposed
+        //    - Prominent `Focus` › `Focus Area` header breadcrumb rendered in Column 3.
+        app.select(Some(View::Tab("Focus".into())), Some("Focus Area".into()), None);
+        app.focus = crate::window::keys::Focus::Items;
+        let mut w = Window::new();
+        let run_1024 = |w: &mut Window, app: &mut App| -> (Vec<String>, Said) {
+            let frame = &mut w.frame;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1024.0, 800.0))),
+                ..Default::default()
+            };
+            let out = w.ctx.run(input, |ctx| app.update(ctx, frame));
+            let drawn = crate::test_support::texts(&out.shapes);
+            let said = out
+                .platform_output
+                .accesskit_update
+                .map(|t| {
+                    t.nodes
+                        .iter()
+                        .filter_map(|(id, n)| n.label().or(n.value()).map(|l| (*id, n.role(), l.to_string(), n.toggled())))
+                        .collect()
+                })
+                .unwrap_or_default();
+            (drawn, said)
+        };
+        let _ = run_1024(&mut w, &mut app);
+        let (drawn, said) = run_1024(&mut w, &mut app);
+        assert!(app.tabs_rail_collapsed(&w.ctx) && app.groups_rail_collapsed(&w.ctx));
+        for legacy in ["SH", "PB", "NW"] {
+            assert!(!drawn.iter().any(|t| t == legacy), "legacy text glyph {legacy:?} should be replaced by vector icon");
+        }
+        assert!(
+            said.iter().any(|(_, r, l, _)| *r == Role::Button && l.starts_with("Focus  (")),
+            "Focus vector tile button must carry full accessible label: {said:?}"
+        );
+        assert!(
+            said.iter().any(|(_, r, l, _)| *r == Role::Button && l == "2. Focus Area"),
+            "Compact Groups rail must expose numbered Focus Area badge button: {said:?}"
+        );
+        let focus_count = drawn.iter().filter(|t| t.as_str() == "Focus").count();
+        assert!(focus_count >= 2, "expected Focus in both nav bar and prominent collapsed header breadcrumb: {drawn:?}");
+
+        // 3. Render at 1480px (both Tabs and Groups expanded): expanded panes keep their vector icon tiles and
+        //    numbered subgroup badges ("1", "2", ...) beside the full labels.
+        let run_1480 = |w: &mut Window, app: &mut App| -> (Vec<String>, Said) {
+            let frame = &mut w.frame;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1480.0, 900.0))),
+                ..Default::default()
+            };
+            let out = w.ctx.run(input, |ctx| app.update(ctx, frame));
+            let drawn = crate::test_support::texts(&out.shapes);
+            let said = out
+                .platform_output
+                .accesskit_update
+                .map(|t| {
+                    t.nodes
+                        .iter()
+                        .filter_map(|(id, n)| n.label().or(n.value()).map(|l| (*id, n.role(), l.to_string(), n.toggled())))
+                        .collect()
+                })
+                .unwrap_or_default();
+            (drawn, said)
+        };
+        let _ = run_1480(&mut w, &mut app);
+        let (drawn_exp, said_exp) = run_1480(&mut w, &mut app);
+        assert!(!app.tabs_rail_collapsed(&w.ctx) && !app.groups_rail_collapsed(&w.ctx));
+        assert!(
+            drawn_exp.iter().any(|t| t == "1") && drawn_exp.iter().any(|t| t == "2"),
+            "expanded Groups pane must render numbered subgroup badges 1, 2 beside labels: {drawn_exp:?}"
+        );
+        assert!(
+            said_exp.iter().any(|(_, r, l, _)| *r == Role::Button && l.starts_with("Focus Area  (")),
+            "expanded Groups pane keeps full selectable subgroup label: {said_exp:?}"
+        );
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn clicking_recording_media_dropdown_in_image_quality_rec_stays_in_place_across_all_dual_slot_cameras() {
+        let (mut app, dir, user) = sample_app("iq_rm_stays_in_group", None);
+        app.set_menu("Still");
+        let rm = app.cached_rec_media_iq().expect("dual-slot sample has Recording Media");
+        let slot1_v = rm.values.iter().find_map(|(v, l)| (l == "Slot 1").then_some(*v)).unwrap();
+        app.apply(vec![Action::Set(0, rm.slot(), slot1_v)]);
+        app.select(Some(View::Tab("Shooting".into())), Some("Image Quality/Rec".into()), None);
+        app.fold_all(false);
+        let mut w = Window::new();
+        w.ctx.enable_accesskit();
+
+        let step = |w: &mut Window, app: &mut App, events: Vec<egui::Event>| -> Vec<(String, Role, egui::Rect)> {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1480.0, 900.0))),
+                events,
+                ..Default::default()
+            };
+            let out = w.ctx.run(input, |ctx| app.update(ctx, &mut w.frame));
+            out.platform_output
+                .accesskit_update
+                .map(|t| {
+                    t.nodes
+                        .iter()
+                        .filter_map(|(_, n)| {
+                            let lbl = n.label().or(n.value())?.to_string();
+                            let b = n.bounds()?;
+                            let rc = egui::Rect::from_min_max(
+                                egui::pos2(b.x0 as f32, b.y0 as f32),
+                                egui::pos2(b.x1 as f32, b.y1 as f32),
+                            );
+                            Some((lbl, n.role(), rc))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let click_at = |w: &mut Window, app: &mut App, pos: egui::Pos2| -> Vec<(String, Role, egui::Rect)> {
+            let _ = step(w, app, vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE },
+            ]);
+            let _ = step(w, app, vec![
+                egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE },
+            ]);
+            // Run an extra idle frame so `follow_selection` runs on the settled selection.
+            step(w, app, vec![])
+        };
+
+        let _ = step(&mut w, &mut app, vec![]);
+        let nodes = step(&mut w, &mut app, vec![]);
+        let (_, _, rm_lbl_rc) = nodes
+            .iter()
+            .find(|(l, _, _)| l == "Recording Media:")
+            .cloned()
+            .expect("Recording Media: label in Shooting > Image Quality/Rec");
+        let (_, _, rm_cb_rc) = nodes
+            .iter()
+            .find(|(_, r, rc)| {
+                *r == Role::ComboBox
+                    && (rc.center().y - rm_lbl_rc.center().y).abs() <= 16.0
+                    && rc.left() >= rm_lbl_rc.right() - 4.0
+                    && rc.left() <= rm_lbl_rc.right() + 24.0
+            })
+            .cloned()
+            .unwrap_or_else(|| panic!("Recording Media ComboBox beside {rm_lbl_rc:?}: {nodes:?}"));
+
+        // 1. Clicking the Recording Media dropdown must open the popup in place and keep `Shooting > Image Quality/Rec`.
+        let open_nodes = click_at(&mut w, &mut app, rm_cb_rc.center());
+        assert_eq!(app.view, View::Tab("Shooting".into()));
+        assert_eq!(
+            app.group.as_deref(),
+            Some("Image Quality/Rec"),
+            "clicking Recording Media dropdown must never jump to Shooting > Media"
+        );
+        assert_eq!(app.item_key.as_deref(), Some(rm.key.as_str()));
+
+        let (_, _, sort_opt_rc) = open_nodes
+            .iter()
+            .find(|(l, r, rc)| l == "Sort Recording" && *r != Role::ComboBox && rc.top() >= rm_cb_rc.bottom() - 4.0)
+            .cloned()
+            .unwrap_or_else(|| panic!("expected open Recording Media popup with Sort Recording option: {open_nodes:?}"));
+
+        // 2. Picking "Sort Recording" from the open dropdown updates Recording Media in place and stays in Image Quality/Rec.
+        let after_pick = click_at(&mut w, &mut app, sort_opt_rc.center());
+        assert_eq!(app.view, View::Tab("Shooting".into()));
+        assert_eq!(
+            app.group.as_deref(),
+            Some("Image Quality/Rec"),
+            "choosing an option from Recording Media dropdown must stay in Shooting > Image Quality/Rec"
+        );
+        let new_rm_lbl = App::describe(&rm, app.doc.as_ref().and_then(|d| d.value(0, rm.slot())));
+        assert_eq!(new_rm_lbl, "Sort Recording");
+        assert!(
+            after_pick.iter().any(|(l, _, _)| l == "Slot 1") && after_pick.iter().any(|(l, _, _)| l == "Slot 2"),
+            "Image Quality Settings grid must switch live to Slot 1 & Slot 2 columns in place"
+        );
+
+        // 3. Sweep all 16 shipped definitions: every dual-slot body stays in Image Quality/Rec when Recording Media is picked.
+        let samples: Vec<(String, String)> = app
+            .defs
+            .samples()
+            .into_iter()
+            .map(|(i, _)| {
+                let d = &app.defs.list[i];
+                (d.model.clone(), d.firmware().to_string())
+            })
+            .collect();
+        let mut dual_slot_checked = 0usize;
+        for (model, fw) in samples {
+            let tag = format!("{model} fw {fw}");
+            app.open_sample_by_camera_now(&model, &fw);
+            app.set_menu("Still");
+            let Some(rm_cam) = app.cached_rec_media_iq() else { continue };
+            let iq_grp = app
+                .tab_groups("Shooting")
+                .into_iter()
+                .map(|(g, _, _)| g)
+                .find(|g| g.contains("Image Quality"));
+            let Some(iq_grp) = iq_grp else { continue };
+            dual_slot_checked += 1;
+            app.select(Some(View::Tab("Shooting".into())), Some(iq_grp.clone()), Some((&rm_cam.name, &rm_cam.key)));
+            app.follow_selection();
+            assert_eq!(
+                app.group.as_deref(),
+                Some(iq_grp.as_str()),
+                "{tag}: inline Recording Media selection redirected away from {iq_grp}"
+            );
+        }
+        assert!(dual_slot_checked >= 10, "expected >= 10 dual-slot definitions checked, got {dual_slot_checked}");
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn custom_panel_inline_controls_stay_in_group_across_all_16_definitions() {
+        use crate::pages::menu_view::{detect_custom_entry, CustomBlock};
+        let (mut app, dir, user) = sample_app("custom_panel_group_anchor_guard", None);
+        let samples: Vec<(String, String)> = app
+            .defs
+            .samples()
+            .into_iter()
+            .map(|(i, _)| {
+                let d = &app.defs.list[i];
+                (d.model.clone(), d.firmware().to_string())
+            })
+            .collect();
+        assert_eq!(samples.len(), 16);
+
+        let mut total_panels = 0usize;
+        let mut total_picks = 0usize;
+
+        for (model, fw) in &samples {
+            let tag = format!("{model} fw {fw}");
+            app.open_sample_by_camera_now(model, fw);
+            app.prefs.expert = false;
+            app.prefs.flat_list = false;
+            app.sync_expert_state();
+
+            let menus: Vec<String> = app.menus().iter().map(|m| m.name.clone()).collect();
+            let menu_iter: Vec<Option<String>> = if menus.is_empty() {
+                vec![None]
+            } else {
+                menus.into_iter().map(Some).collect()
+            };
+
+            for m_opt in menu_iter {
+                if let Some(ref m) = m_opt {
+                    app.set_menu(m);
+                }
+                let tabs = app.menu_tabs();
+                for tab in tabs {
+                    let groups = app.tab_groups(&tab);
+                    for (grp, family, rows) in groups {
+                        if family {
+                            continue;
+                        }
+                        let lines = app.cached_view_lines(&tab, &grp, &rows);
+                        let def_names: Vec<String> = rows.iter().map(|r| app.def_of(&r[0]).name.clone()).collect();
+                        let rec_media_iq = app.cached_rec_media_iq();
+
+                        let mut candidate_picks: Vec<(String, String, &'static str)> = Vec::new();
+                        let mut li = 0usize;
+                        while li < lines.len() {
+                            if let Some(entry) = detect_custom_entry(&lines, &rows, &def_names, rec_media_iq.as_ref(), li) {
+                                total_panels += 1;
+                                let end_li = entry.block.end_li().max(li + 1);
+                                for sub_li in li..end_li {
+                                    if let Some(Line::Row { index, .. }) = lines.get(sub_li) {
+                                        let s = &rows[*index][0];
+                                        candidate_picks.push((s.name.clone(), s.key.clone(), "block_row"));
+                                    }
+                                }
+                                if let CustomBlock::ImageQuality(_, ref iq) = entry.block {
+                                    if let Some(ref rm) = iq.rec_media {
+                                        candidate_picks.push((rm.name.clone(), rm.key.clone(), "iq_rec_media"));
+                                    }
+                                    if let Some(jh_idx) = iq.jh_switch_idx {
+                                        let s = &rows[jh_idx][0];
+                                        candidate_picks.push((s.name.clone(), s.key.clone(), "iq_jpeg_heif"));
+                                    }
+                                }
+                                li = end_li;
+                            } else {
+                                if let Line::Screen { index, .. } = &lines[li] {
+                                    if let Some(row_lbl) = rows[*index][0].row.first().map(String::as_str) {
+                                        let orient_keys: Vec<(String, String)> = app
+                                            .collect_orientation_rows(row_lbl, 0, false)
+                                            .into_iter()
+                                            .flat_map(|(_, cols)| cols.into_iter().flatten().map(|x| (x.name.clone(), x.key.clone())).collect::<Vec<_>>())
+                                            .collect();
+                                        for (oname, okey) in orient_keys {
+                                            candidate_picks.push((oname, okey, "orientation_cell"));
+                                        }
+                                    }
+                                }
+                                li += 1;
+                            }
+                        }
+
+                        for (raw_name, raw_key, kind) in candidate_picks {
+                            let (rname, rkey) = if rows.iter().any(|r| r[0].key == raw_key && r[0].name == raw_name) {
+                                (raw_name, raw_key)
+                            } else if let (Some(cur_m), Some(idx)) = (app.menu_shown(), app.index_of_key(&raw_key)) {
+                                let shown = app.listed_record(&app.schema.settings[idx], app.target, &cur_m);
+                                (shown.name, shown.key)
+                            } else {
+                                (raw_name, raw_key)
+                            };
+                            app.select(Some(View::Tab(tab.clone())), Some(grp.clone()), Some((&rname, &rkey)));
+                            app.follow_selection();
+                            total_picks += 1;
+                            assert_eq!(
+                                app.view,
+                                View::Tab(tab.clone()),
+                                "{tag} ({m_opt:?}) {tab} > {grp}: {kind} ({rname} / {rkey}) jumped tab to {:?}",
+                                app.view
+                            );
+                            assert_eq!(
+                                app.group.as_deref(),
+                                Some(grp.as_str()),
+                                "{tag} ({m_opt:?}) {tab} > {grp}: {kind} ({rname} / {rkey}) jumped group to {:?}",
+                                app.group
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        assert!(total_panels >= 150, "expected >= 150 custom panels swept across corpus, got {total_panels}");
+        assert!(total_picks >= 1000, "expected >= 1000 custom-panel control picks verified, got {total_picks}");
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn main_page_dynamically_binds_active_image_quality_and_codec_records_across_all_16_definitions() {
+        let (mut app, dir, user) = sample_app("main_dynamic_iq_codec_16_defs", None);
+        let samples: Vec<(String, String)> = app
+            .defs
+            .samples()
+            .into_iter()
+            .map(|(i, _)| {
+                let d = &app.defs.list[i];
+                (d.model.clone(), d.firmware().to_string())
+            })
+            .collect();
+        assert_eq!(samples.len(), 16);
+
+        let mut dual_slot_iq_checked = 0usize;
+        let mut codec_sets_checked = 0usize;
+        let mut all_intra_checked = 0usize;
+
+        let set_val = |app: &mut App, s: &Setting, val: i64| {
+            let d = app.doc.as_mut().unwrap();
+            let rec = d.edited.sections[0].get_mut(s.id).expect("record in sample section 0");
+            rec.put(s.index, val).unwrap();
+            d.original = d.edited.clone();
+            d.rev += 1;
+        };
+
+        for (model, fw) in &samples {
+            let tag = format!("{model} fw {fw}");
+            app.open_sample_by_camera_now(model, fw);
+            app.prefs.expert = false;
+            app.prefs.flat_list = false;
+            app.sync_expert_state();
+
+            let main_sets: Vec<(usize, String, Vec<Tile>)> = app
+                .schema
+                .camera
+                .main_tiles
+                .as_ref()
+                .map(|m| m.0.iter().enumerate().map(|(i, s)| (i, s.name.clone(), s.tiles.clone())).collect())
+                .unwrap_or_default();
+
+            // 1. Dual-slot Stills > Main > Image Quality Settings follows Recording Media & File Format (Desktop == Web).
+            if let Some((stills_idx, stills_name, stills_tiles)) = main_sets.iter().find(|(_, n, _)| n == "Stills") {
+                if let Some(iq_tile) = stills_tiles.iter().find(|t| t.caption == "Image Quality Settings") {
+                    if let Some(rm) = app.find_stills_recording_media().cloned() {
+                        if let (Some(slot1_v), Some(sort_v)) = (
+                            rm.values.iter().find_map(|(v, l)| (l == "Slot 1").then_some(*v)),
+                            rm.values.iter().find_map(|(v, l)| (l == "Sort Recording").then_some(*v)),
+                        ) {
+                            let ff_std = app.schema.settings.iter().find(|s| {
+                                !App::expert_only(s)
+                                    && s.row.first().map(String::as_str) == Some("Image Quality Settings")
+                                    && crate::pages::image_quality::parse_iq_name(&s.name, s)
+                                        .is_some_and(|(p, c)| c == crate::pages::image_quality::IqCol::Standard && p.eq_ignore_ascii_case("File Format"))
+                            }).cloned();
+                            if let Some(ff_std) = ff_std {
+                                if let Some(raw_v) = ff_std.values.iter().find_map(|(v, l)| (l == "RAW").then_some(*v)) {
+                                    dual_slot_iq_checked += 1;
+                                    app.set_menu("Still");
+                                    set_val(&mut app, &rm, slot1_v);
+                                    set_val(&mut app, &ff_std, raw_v);
+
+                                    let has_raw_std = app.schema.settings.iter().any(|s| {
+                                        !App::expert_only(s)
+                                            && s.row.first().map(String::as_str) == Some("Image Quality Settings")
+                                            && crate::pages::image_quality::parse_iq_name(&s.name, s)
+                                                .is_some_and(|(p, c)| c == crate::pages::image_quality::IqCol::Standard && p.eq_ignore_ascii_case("RAW File Type"))
+                                    });
+                                    let doc = app.doc.as_ref().unwrap();
+                                    let (res_s1, _) = app.main_tile_resolved(doc, 0, Some(stills_name), iq_tile);
+                                    let lbls_s1: Vec<&str> = res_s1.iter().filter_map(|(_, l)| l.as_deref()).collect();
+                                    assert!(lbls_s1.contains(&"Image Quality Settings – File Format"), "{tag}: Slot 1 missing non-Sort File Format: {lbls_s1:?}");
+                                    if has_raw_std {
+                                        assert!(lbls_s1.contains(&"Image Quality Settings – RAW File Type"), "{tag}: Slot 1 RAW missing RAW File Type: {lbls_s1:?}");
+                                    }
+                                    assert!(!lbls_s1.iter().any(|l| l.contains("(Slot 1)") || l.contains("(Slot 2)")), "{tag}: Slot 1 must not show Sort labels: {lbls_s1:?}");
+                                    assert!(
+                                        !lbls_s1.iter().any(|l| {
+                                            let p = l.strip_prefix("Image Quality Settings – ").unwrap_or(l).to_ascii_lowercase();
+                                            p.contains("quality") || p.contains("image size")
+                                        }),
+                                        "{tag}: RAW-only must hide Quality/Image Size: {lbls_s1:?}"
+                                    );
+
+                                    let w_s1 = crate::web::tests::answer(&mut app, "main", serde_json::json!({ "target": 0, "set": stills_idx, "menu": "Still" }));
+                                    let wj_s1: serde_json::Value = serde_json::from_slice(&w_s1.body).unwrap();
+                                    let w_keys_s1: Vec<&str> = wj_s1["rows"].as_array().unwrap().iter()
+                                        .filter(|r| r["caption"] == "Image Quality Settings")
+                                        .filter_map(|r| r["key"].as_str())
+                                        .collect();
+                                    let d_keys_s1: Vec<&str> = res_s1.iter().map(|(s, _)| s.key.as_str()).collect();
+                                    assert_eq!(w_keys_s1, d_keys_s1, "{tag}: Web /api/main mismatch for Slot 1 IQ");
+
+                                    set_val(&mut app, &rm, sort_v);
+
+                                    let doc2 = app.doc.as_ref().unwrap();
+                                    let (res_sort, sum_sort) = app.main_tile_resolved(doc2, 0, Some(stills_name), iq_tile);
+                                    let lbls_sort: Vec<&str> = res_sort.iter().filter_map(|(_, l)| l.as_deref()).collect();
+                                    assert!(lbls_sort.iter().any(|l| l.contains("(Slot 1)")) && lbls_sort.iter().any(|l| l.contains("(Slot 2)")), "{tag}: Sort Recording must include Slot 1 and Slot 2 rows: {lbls_sort:?}");
+                                    let badge_sort = sum_sort.as_ref().map(|(b, _)| b.as_str()).unwrap_or("");
+                                    assert!(badge_sort.starts_with("1: ") && badge_sort.contains("  ·  2: "), "{tag}: Sort Recording tile badge mismatch: {badge_sort:?}");
+
+                                    let w_sort = crate::web::tests::answer(&mut app, "main", serde_json::json!({ "target": 0, "set": stills_idx, "menu": "Still" }));
+                                    let wj_sort: serde_json::Value = serde_json::from_slice(&w_sort.body).unwrap();
+                                    let w_tile = wj_sort["tiles"].as_array().unwrap().iter().find(|t| t["caption"] == "Image Quality Settings").unwrap();
+                                    assert_eq!(w_tile["text"].as_str(), Some(badge_sort), "{tag}: Web /api/main badge mismatch for Sort Recording");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2. Movie / S&Q / Time-lapse Main codec & frame-rate tiles track Movie File Format & Rec Frame Rate live.
+            let ff_opt = app.schema.settings.iter().find(|s| {
+                s.placed()
+                    && !App::expert_only(s)
+                    && s.row.as_slice() == ["File Format"]
+                    && s.values.iter().any(|(_, l)| l.contains("XAVC"))
+            }).cloned();
+            if let Some(ff) = ff_opt {
+                for (set_idx, set_name, set_tiles) in &main_sets {
+                    if !matches!(set_name.as_str(), "Movie" | "S&Q" | "Time-lapse") {
+                        continue;
+                    }
+                    let rfr_tile = set_tiles.iter().find(|t| matches!(t.caption.as_str(), "Rec Frame Rate" | "S&Q Frame Rate Settings" | "Frame Rate Settings"));
+                    let rs_tile = set_tiles.iter().find(|t| matches!(t.caption.as_str(), "Record Setting" | "S&Q Record Setting"));
+                    if rfr_tile.is_none() && rs_tile.is_none() {
+                        continue;
+                    }
+                    let menu_for_set = app.schema.camera.menu_of_mode(set_name).map(|m| m.name.clone()).unwrap_or_else(|| "Movie".into());
+                    app.set_menu(&menu_for_set);
+                    codec_sets_checked += 1;
+
+                    let offered_codecs: Vec<(i64, String)> = ff.offered(false);
+                    for (cv, codec_lbl) in &offered_codecs {
+                        set_val(&mut app, &ff, *cv);
+                        if let Some(t) = rfr_tile {
+                            let d_rfr_match = {
+                                let doc = app.doc.as_ref().unwrap();
+                                let (res_rfr, _) = app.main_tile_resolved(doc, 0, Some(set_name), t);
+                                let d_keys: Vec<String> = res_rfr.iter().map(|(s, _)| s.key.clone()).collect();
+                                let rfr_name = res_rfr
+                                    .iter()
+                                    .find(|(s, _)| s.name.to_ascii_lowercase().starts_with("rec frame rate"))
+                                    .map(|(s, _)| s.name.clone());
+                                (d_keys, rfr_name)
+                            };
+                            if let Some(ref rfr_name) = d_rfr_match.1 {
+                                if rfr_name.contains("XAVC") {
+                                    assert!(
+                                        rfr_name.contains(codec_lbl),
+                                        "{tag} ({set_name}): Rec Frame Rate bound to {rfr_name:?} while File Format = {codec_lbl}"
+                                    );
+                                }
+                                let w_m = crate::web::tests::answer(&mut app, "main", serde_json::json!({ "target": 0, "set": *set_idx, "menu": &menu_for_set }));
+                                let wj_m: serde_json::Value = serde_json::from_slice(&w_m.body).unwrap();
+                                let w_rfr_keys: Vec<String> = wj_m["rows"].as_array().unwrap().iter()
+                                    .filter(|r| r["caption"] == t.caption.as_str())
+                                    .filter_map(|r| r["key"].as_str().map(str::to_string))
+                                    .collect();
+                                assert_eq!(w_rfr_keys, d_rfr_match.0, "{tag} ({set_name} / {codec_lbl}): Web /api/main mismatch for {}", t.caption);
+                            } else {
+                                let w_m = crate::web::tests::answer(&mut app, "main", serde_json::json!({ "target": 0, "set": *set_idx, "menu": &menu_for_set }));
+                                let wj_m: serde_json::Value = serde_json::from_slice(&w_m.body).unwrap();
+                                let w_tile = wj_m["tiles"].as_array().unwrap().iter().find(|x| x["caption"] == t.caption.as_str()).unwrap();
+                                assert_eq!(w_tile["text"].as_str(), Some("—"), "{tag} ({set_name} / {codec_lbl}): unavailable Rec Frame Rate must show '—' on Web");
+                            }
+                        }
+                        if let Some(t) = rs_tile {
+                            let (res_empty, ov_badge, rs_name) = {
+                                let doc = app.doc.as_ref().unwrap();
+                                let (res_rs, ov_rs) = app.main_tile_resolved(doc, 0, Some(set_name), t);
+                                (
+                                    res_rs.is_empty(),
+                                    ov_rs.map(|(b, _)| b),
+                                    res_rs.first().map(|(s, _)| s.name.clone()),
+                                )
+                            };
+                            if res_empty {
+                                all_intra_checked += 1;
+                                assert_eq!(
+                                    ov_badge.as_deref(),
+                                    Some("—"),
+                                    "{tag} ({set_name} / {codec_lbl}): expected '—' badge when no Record Setting applies"
+                                );
+                                let w_m = crate::web::tests::answer(&mut app, "main", serde_json::json!({ "target": 0, "set": *set_idx, "menu": &menu_for_set }));
+                                let wj_m: serde_json::Value = serde_json::from_slice(&w_m.body).unwrap();
+                                let w_tile = wj_m["tiles"].as_array().unwrap().iter().find(|x| x["caption"] == t.caption.as_str()).unwrap();
+                                assert_eq!(w_tile["text"].as_str(), Some("—"), "{tag} ({set_name} / {codec_lbl}): Web tile text mismatch");
+                            } else if let Some(rs_name) = rs_name {
+                                if rs_name.contains("XAVC") {
+                                    assert!(
+                                        rs_name.contains(codec_lbl),
+                                        "{tag} ({set_name}): Record Setting bound to {rs_name:?} while File Format = {codec_lbl}"
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        assert!(dual_slot_iq_checked >= 10, "expected >= 10 dual-slot definitions checked, got {dual_slot_iq_checked}");
+        assert!(codec_sets_checked >= 15, "expected >= 15 Movie/S&Q/Time-lapse Main sets checked, got {codec_sets_checked}");
+        assert!(all_intra_checked >= 1, "expected at least one fixed-bitrate All-Intra codec checked, got {all_intra_checked}");
+
         done(&dir, &user);
     }
 }

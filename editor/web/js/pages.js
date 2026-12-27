@@ -124,11 +124,12 @@ function drawMemories(j) {
       }));
     }
     if (bankSecs.length) {
+      const liveMenu = activeBankObj && activeBankObj.menu ? activeBankObj.menu : null;
       bankBar.append(el("span", { class: "vsep" }));
       bankBar.append(el("button", {
         title: "Open Live and every slot in this bank side by side in Compare",
         onclick: () => {
-          cmp.cols = [["a", 0], ...bankSecs.map((s) => ["a", s])];
+          cmp.cols = [liveMenu ? ["a", 0, liveMenu] : ["a", 0], ...bankSecs.map((s) => ["a", s])];
           cmp.cursor = null;
           cmpSetMode("compare");
         },

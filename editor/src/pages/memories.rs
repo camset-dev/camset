@@ -637,7 +637,7 @@ impl App {
                     }
                 }
             }
-            let (bank_secs, _) = self.active_bank_sections(banks, dial);
+            let (bank_secs, bank_mode) = self.active_bank_sections(banks, dial);
             if !bank_secs.is_empty() {
                 if show_modes {
                     ui.separator();
@@ -646,7 +646,13 @@ impl App {
                     .on_hover_text("Open Live and every slot in this bank side by side in Compare")
                     .clicked()
                 {
-                    self.cols = std::iter::once(Col::a(0)).chain(bank_secs.into_iter().map(Col::a)).collect();
+                    let live_mode_idx = bank_mode
+                        .as_deref()
+                        .and_then(|m| self.schema.camera.menu_of_mode(m))
+                        .and_then(|md| self.mode_index(&md.name));
+                    self.cols = std::iter::once(Col::with_mode(Src::A, 0, live_mode_idx))
+                        .chain(bank_secs.into_iter().map(Col::a))
+                        .collect();
                     self.mode = Mode::Compare;
                     self.cmp_mem.compare_records = false;
                     self.cmp_mem.diff_cursor = None;
@@ -992,10 +998,9 @@ impl App {
             return actions;
         }
 
-        let all = self.memory_page_rows_shared(&self.search);
-        let kept: Vec<&(String, String, Vec<Setting>)> = all.iter().filter(|r| r.2[0].in_sets).collect();
-
         let (bank_secs, mode_hint) = self.active_bank_sections(&banks, &dial);
+        let all = self.memory_page_rows_for_mode(&self.search, mode_hint.as_deref());
+        let kept: Vec<&(String, String, Vec<Setting>)> = all.iter().filter(|r| r.2[0].in_sets).collect();
         let selected_slot = self.selected_bank_slot(&bank_secs);
         self.cmp_mem.mem_selected_slot = selected_slot;
 

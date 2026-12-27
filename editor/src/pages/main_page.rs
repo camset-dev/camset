@@ -14,6 +14,8 @@ pub(crate) const ON_CAMERA: &str = "on the camera";
 
 const ON_CAMERA_HOVER: &str = "The live settings in the file do not hold this value: it is set on the camera. The memories keep the value they were registered with.";
 
+pub(crate) type ResolvedMainTile = (Vec<(Setting, Option<String>)>, Option<(String, String)>);
+
 impl App {
     /// Whether a tile showing setting `s` alone changes it in place in set `target`, the window's tile and the page's
     /// alike (with editing on): a number with its range or two named values or more, held by the file in the shape it
@@ -353,6 +355,194 @@ pub(crate) enum MainNavDir {
     Down,
 }
 
+/// Summary of one body Memory Recall preset (`MR1`, `MR2`, `MR3`) for the active Main mode.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MainMrSlotInfo {
+    pub(crate) section: usize,
+    pub(crate) mr_code: String,
+    pub(crate) slot_name: String,
+    pub(crate) exp_badge: String,
+    pub(crate) registered: Option<bool>,
+    pub(crate) summary: String,
+}
+
+/// Camera-authentic `Main` `Shoot Mode` / `S&Q Shoot Mode` badge and `MR1`–`MR3` / `M1`–`M4` details.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ShootModeMainInfo {
+    pub(crate) tile_badge: String,
+    pub(crate) full_mode: String,
+    pub(crate) hover_details: String,
+    pub(crate) mr_slots: Vec<MainMrSlotInfo>,
+    pub(crate) bank_label: String,
+    pub(crate) has_dedicated_banks: bool,
+}
+
+pub(crate) fn is_shoot_mode_tile(tile: &Tile) -> bool {
+    matches!(tile.caption.as_str(), "Shoot Mode" | "S&Q Shoot Mode" | "Exposure Mode")
+}
+
+/// Parse EV step, shot count, and optional `+`/`-` direction from a Sony bracket label
+/// (e.g. `"0.3 EV 3 Img."`, `"Cont. Bracket: 0.5EV 5 Image"`, `"0.3EV 2 images Plus"`).
+fn parse_bracket_spec(raw: &str) -> Option<String> {
+    let mut ev: Option<String> = None;
+    let mut imgs: Option<String> = None;
+    let mut sign = "";
+    let low = raw.to_ascii_lowercase();
+    if low.contains("plus") || raw.trim_end().ends_with('+') {
+        sign = "+";
+    } else if low.contains("minus") || raw.trim_end().ends_with('-') {
+        sign = "-";
+    }
+    let tokens: Vec<&str> = raw.split(|c: char| c.is_whitespace() || c == ':').filter(|t| !t.is_empty()).collect();
+    for (i, tok) in tokens.iter().enumerate() {
+        let tl = tok.to_ascii_lowercase();
+        if ev.is_none() {
+            if let Some(num) = tl.strip_suffix("ev") {
+                if !num.is_empty() && num.chars().all(|c| c.is_ascii_digit() || c == '.') {
+                    ev = Some(format!("{}EV", num));
+                    continue;
+                }
+            }
+            if tl == "ev" && i > 0 && tokens[i - 1].chars().all(|c| c.is_ascii_digit() || c == '.') {
+                ev = Some(format!("{}EV", tokens[i - 1]));
+                continue;
+            }
+        }
+        if imgs.is_none() && (tl.starts_with("img") || tl.starts_with("image")) && i > 0 && tokens[i - 1].chars().all(|c| c.is_ascii_digit()) {
+            imgs = Some(tokens[i - 1].to_string());
+        }
+    }
+    match (ev, imgs) {
+        (Some(e), Some(n)) => Some(format!("{e} ×{n}{sign}")),
+        (Some(e), None) => Some(e),
+        _ => None,
+    }
+}
+
+/// Parse delay seconds and optional shot count from a Sony self-timer label
+/// (e.g. `"10 sec"`, `"Self-timer(Single): 2 sec"`, `"Self-timer(Cont.): 10 Sec. 3 Img."`).
+fn parse_timer_spec(raw: &str) -> (Option<String>, Option<String>) {
+    let mut secs: Option<String> = None;
+    let mut imgs: Option<String> = None;
+    let tokens: Vec<&str> = raw.split(|c: char| c.is_whitespace() || c == ':').filter(|t| !t.is_empty()).collect();
+    for (i, tok) in tokens.iter().enumerate() {
+        let tl = tok.to_ascii_lowercase();
+        if secs.is_none() && (tl.starts_with("sec") || tl == "s") && i > 0 && tokens[i - 1].chars().all(|c| c.is_ascii_digit()) {
+            secs = Some(tokens[i - 1].to_string());
+        } else if imgs.is_none() && (tl.starts_with("img") || tl.starts_with("image")) && i > 0 && tokens[i - 1].chars().all(|c| c.is_ascii_digit()) {
+            imgs = Some(tokens[i - 1].to_string());
+        }
+    }
+    (secs, imgs)
+}
+
+pub(crate) fn compact_focus_area_badge(raw: &str) -> String {
+    let t = raw.trim();
+    let low = t.to_ascii_lowercase();
+    if let Some(rest) = low.strip_prefix("tracking: ").or_else(|| low.strip_prefix("tracking af ")) {
+        let r = rest.trim();
+        return match r {
+            "wide" => "Trk Wide".into(),
+            "zone" => "Trk Zone".into(),
+            "center" | "center fix" => "Trk Center".into(),
+            "expand spot" | "expanded flexible spot" => "Trk Expand".into(),
+            "spot xs" | "spot: xs" | "flexible spot xs" => "Trk Spot XS".into(),
+            "spot s" | "spot: s" | "flexible spot s" => "Trk Spot S".into(),
+            "spot m" | "spot: m" | "flexible spot m" => "Trk Spot M".into(),
+            "spot l" | "spot: l" | "flexible spot l" => "Trk Spot L".into(),
+            "spot xl" | "spot: xl" | "flexible spot xl" => "Trk Spot XL".into(),
+            "custom 1" => "Trk Custom 1".into(),
+            "custom 2" => "Trk Custom 2".into(),
+            "custom 3" => "Trk Custom 3".into(),
+            _ => t.to_string(),
+        };
+    }
+    match low.as_str() {
+        "expanded flexible spot" => "Expand Spot".into(),
+        "flexible spot xs" | "spot: xs" => "Spot XS".into(),
+        "flexible spot s" | "spot: s" => "Spot S".into(),
+        "flexible spot m" | "spot: m" => "Spot M".into(),
+        "flexible spot l" | "spot: l" => "Spot L".into(),
+        "flexible spot xl" | "spot: xl" => "Spot XL".into(),
+        _ => t.to_string(),
+    }
+}
+
+pub(crate) fn compact_raw_file_type_badge(raw: &str) -> String {
+    match raw.trim() {
+        "Lossless Comp (L)" => "Lossless L".into(),
+        "Lossless Comp (M)" => "Lossless M".into(),
+        "Lossless Comp (S)" => "Lossless S".into(),
+        "Lossless Comp" => "Lossless".into(),
+        "Compressed(HQ)" | "Compressed (HQ)" => "Comp. HQ".into(),
+        "Type Lossless Quality Priority" => "Lossless Qual.".into(),
+        "Type Lossless Cont. Shoot Priority" => "Lossless Cont.".into(),
+        other => other.to_string(),
+    }
+}
+
+pub(crate) fn compact_white_balance_badge(raw: &str) -> String {
+    match raw.trim() {
+        "Fluor.: Warm White" | "Fluorescent Minus 1 Warm White" => "Fluor. Warm".into(),
+        "Fluor.: Cool White" | "Fluorescent 0 White" => "Fluor. Cool".into(),
+        "Fluor.: Day White" | "Fluorescent Plus 1 Day White" => "Fluor. Day W".into(),
+        "Fluor.: Daylight" | "Fluorescent Plus 2 Day Light" => "Fluor. Day".into(),
+        "Color Temp Color Filter" | "C.Temp./Filter" => "C.Temp/Filter".into(),
+        "Custom White Balance Set" => "Custom Set".into(),
+        "Custom White Balance" => "Custom WB".into(),
+        "Underwater Auto" => "Underwater".into(),
+        other => other.to_string(),
+    }
+}
+
+pub(crate) fn shoot_mode_badge(raw_label: &str) -> String {
+    let clean = raw_label
+        .split_once(": ")
+        .map_or(raw_label.trim(), |(_, r)| r.trim());
+    if clean.is_empty() || clean == "—" || clean == "-" {
+        return "—".into();
+    }
+    let low = clean.to_ascii_lowercase();
+    match low.as_str() {
+        "p" | "program auto" | "mode program" => "P".into(),
+        "a" | "aperture priority" | "aperture prio." | "mode iris" => "A".into(),
+        "s" | "shutter priority" | "mode shutter" => "S".into(),
+        "m" | "manual exposure" | "manual exp." | "mode manual" => "M".into(),
+        "flexible exp. mode" | "flexible exp." | "flex" => "Flex".into(),
+        "intelligent auto" | "superior auto" | "auto" | "auto mode" | "ia" | "ia+" => "AUTO".into(),
+        "mr1" | "cam.set1" => "MR1".into(),
+        "mr2" | "cam.set2" => "MR2".into(),
+        "mr3" | "cam.set3" => "MR3".into(),
+        "mr m1" | "cam.set m1" => "MR M1".into(),
+        "mr m2" | "cam.set m2" => "MR M2".into(),
+        "mr m3" | "cam.set m3" => "MR M3".into(),
+        "mr m4" | "cam.set m4" => "MR M4".into(),
+        "memory recall" | "recall camera setting" | "mr" => "MR".into(),
+        _ if low == "scene selection" || low.starts_with("scn") => "SCN".into(),
+        _ => clean.to_string(),
+    }
+}
+
+fn shoot_mode_full_words(badge: &str, raw_label: &str) -> String {
+    match badge {
+        "P" => "Program Auto (P)".into(),
+        "A" => "Aperture Priority (A)".into(),
+        "S" => "Shutter Priority (S)".into(),
+        "M" => "Manual Exposure (M)".into(),
+        "AUTO" => "Intelligent Auto (AUTO)".into(),
+        "Flex" => "Flexible Exp. Mode".into(),
+        "SCN" => {
+            let clean = raw_label.trim();
+            if clean.len() > 3 && clean.to_ascii_lowercase().starts_with("scn ") {
+                format!("Scene Selection — {clean}")
+            } else {
+                "Scene Selection (SCN)".into()
+            }
+        }
+        _ => raw_label.trim().to_string(),
+    }
+}
+
 /// Pack `tiles` into camera-exact 4-column rows grouped by optional `tile.page` (`Main1`, `Main2`, …).
 pub(crate) fn layout_main_tiles(tiles: &[Tile]) -> MainLayout {
     let mut pages: Vec<MainPageGroup> = Vec::new();
@@ -538,6 +728,13 @@ impl App {
         ui.add_space(6.0);
         // a button clicked just now picks the set at once
         let (at, _) = self.main_tile_choices();
+        let tile_set_name: Option<String> = self
+            .schema
+            .camera
+            .main_tiles
+            .as_ref()
+            .and_then(|t| t.0.get(at).or_else(|| t.0.first()))
+            .map(|s| s.name.clone());
         let tiles: Vec<Tile> = match &self.schema.camera.main_tiles {
             Some(t) => t.0.get(at).or_else(|| t.0.first()).map(|s| s.tiles.clone()).unwrap_or_default(),
             None => Vec::new(),
@@ -551,6 +748,8 @@ impl App {
             return actions;
         };
         let target = self.target;
+        let mut pick_target: Option<usize> = None;
+        let mut open_memories_bank: Option<String> = None;
         let foreign = self.foreign_model(&doc.edited).is_some();
         // tiles: grouped into camera sub-pages (Main1 / Main2) with explicit 4-column rows honoring col_span.
         // Outer width of a 1-column tile is 150 (inner) + 20 (horizontal margin) = 170; gap between tiles is 6.
@@ -580,9 +779,14 @@ impl App {
                         let span = tile.span() as f32;
                         let inner_w = UNIT_INNER_W * span + (2.0 * MARGIN_X + GAP) * (span - 1.0);
                         let caption = tile.caption.as_str();
-                        let text = self.tile_text(doc, target, tile);
-                        let on_camera = text == Self::live_text(tile);
-                        let settings = self.tile_settings(tile);
+                        let (resolved, badge_override) = self.main_tile_resolved(doc, target, tile_set_name.as_deref(), tile);
+                        let settings: Vec<Setting> = resolved.into_iter().map(|(s, _)| s).collect();
+                        let text = if let Some((ref badge, _)) = badge_override {
+                            badge.clone()
+                        } else {
+                            self.tile_text_in_set(doc, target, tile_set_name.as_deref(), tile)
+                        };
+                        let on_camera = badge_override.is_none() && text == Self::live_text(tile);
                         let changed = settings.iter().any(|s| self.changed(s));
                         // a tile with one plain setting (a list of values or a number) can be edited in place
                         let single = match settings.as_slice() {
@@ -615,7 +819,16 @@ impl App {
                                         egui::Label::new(RichText::new(caption).small().color(weak))
                                     };
                                     ui.add(cap.truncate());
-                                    let mut t = RichText::new(text).size(18.0).strong().color(if foreign { greyed } else { ink });
+                                    let char_len = text.chars().count();
+                                    let cap_chars = 13 * tile.span();
+                                    let val_size = if char_len > cap_chars + 5 {
+                                        13.5
+                                    } else if char_len > cap_chars {
+                                        15.5
+                                    } else {
+                                        18.0
+                                    };
+                                    let mut t = RichText::new(text).size(val_size).strong().color(if foreign { greyed } else { ink });
                                     if changed && !selected { t = t.color(tone::edit(&v)); }
                                     ui.add(egui::Label::new(t).truncate());
                                 });
@@ -631,9 +844,24 @@ impl App {
                             resp
                         };
                         // a number with no name yet says why on hover, and a value the camera keeps in more than one record what
-                        // changing it changes (`copy_note`)
-                        let why: Vec<String> = settings.iter().filter_map(|s| self.unnamed_why(s, doc.value(target, s.slot())))
-                            .chain(settings.iter().filter_map(|s| self.copy_note(s, target).map(|(w, _)| w))).collect();
+                        // changing it changes (`copy_note`); Shoot Mode & compact Main badges add full camera details on hover
+                        let mut why: Vec<String> = Vec::new();
+                        if is_shoot_mode_tile(tile) {
+                            let info = self.shoot_mode_tile_info(doc, target, tile_set_name.as_deref(), tile);
+                            if !info.hover_details.is_empty() {
+                                why.push(info.hover_details);
+                            }
+                        } else if let Some((_, ref ov_hover)) = badge_override {
+                            if !ov_hover.is_empty() {
+                                why.push(ov_hover.clone());
+                            }
+                        } else if let Some((_, full_hover)) = self.compact_non_shoot_tile_info(doc, target, tile) {
+                            if !full_hover.is_empty() {
+                                why.push(full_hover);
+                            }
+                        }
+                        why.extend(settings.iter().filter_map(|s| self.unnamed_why(s, doc.value(target, s.slot()))));
+                        why.extend(settings.iter().filter_map(|s| self.copy_note(s, target).map(|(w, _)| w)));
                         let resp = if why.is_empty() { resp } else { resp.on_hover_text(why.join("\n\n")) };
                         if resp.clicked() { pick = Some(caption.to_string()); }
                         if selected && ui.data(|d| d.get_temp::<bool>(egui::Id::new("main_scroll_focus"))).unwrap_or(false) {
@@ -718,14 +946,15 @@ impl App {
         egui::Grid::new(("main_rows", at, target)).striped(true).num_columns(3).spacing([18.0, 4.0]).show(ui, |ui| {
             for tile in tiles.iter() {
                 let caption = tile.caption.as_str();
-                let ss = self.tile_settings(tile);
+                let (resolved, _) = self.main_tile_resolved(doc, target, tile_set_name.as_deref(), tile);
+                let ss: Vec<Setting> = resolved.iter().map(|(s, _)| s.clone()).collect();
                 if !self.expert_tech_details() && !self.prefs.flat_list && tile.kind == TileKind::Fraction && !ss.is_empty() {
                     let edited = ss.iter().any(|s| self.changed(s));
                     let mut name = RichText::new(if edited { format!("{EDIT_MARK} {caption}") } else { caption.to_string() });
                     if edited { name = name.color(tone::edit(ui.visuals())); }
                     if self.main_focus.as_deref() == Some(caption) { name = name.strong().underline(); }
                     ui.label(name).on_hover_text(self.where_kept(&ss[0]));
-                    ui.label(self.tile_text(doc, target, tile));
+                    ui.label(self.tile_text_in_set(doc, target, tile_set_name.as_deref(), tile));
                     if edited && ui.small_button("Revert").clicked() {
                         actions.extend(self.revert_actions(&ss[..1], target));
                     } else {
@@ -734,10 +963,12 @@ impl App {
                     ui.end_row();
                     continue;
                 }
-                let multi = ss.len() > 1;
-                for s in ss {
+                let multi = resolved.len() > 1;
+                for (s, custom_lbl) in resolved {
                     // several settings under one tile: show each one's own name, without repeating the tile's
-                    let label = if multi {
+                    let label = if let Some(lbl) = custom_lbl {
+                        lbl
+                    } else if multi {
                         let n = s.name.trim_start_matches(&format!("{caption}: ")).replace(&format!(" ({caption})"), "");
                         if n.to_lowercase().starts_with(&caption.to_lowercase()) { n } else { format!("{caption} – {n}") }
                     } else {
@@ -757,8 +988,84 @@ impl App {
                     }
                     ui.end_row();
                 }
+                if is_shoot_mode_tile(tile) {
+                    let info = self.shoot_mode_tile_info(doc, target, tile_set_name.as_deref(), tile);
+                    if !info.mr_slots.is_empty() {
+                        let mr_title = if info.has_dedicated_banks {
+                            format!("  ↳ {} MR1–MR3", info.bank_label)
+                        } else {
+                            "  ↳ Dial MR1–MR3".to_string()
+                        };
+                        ui.label(RichText::new(mr_title).small().color(tone::weak(ui.visuals())))
+                            .on_hover_text("Camera Memory Recall slots stored in this file (card M1–M4 presets live as separate CAMSET01–04.DAT files on the memory card). Click any slot to view or edit its Main tiles.");
+                        ui.vertical(|ui| {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = egui::vec2(6.0, 4.0);
+                                let live_btn = ui.selectable_label(target == 0, "Live")
+                                    .on_hover_text("View and edit Live camera settings on Main");
+                                if live_btn.clicked() && target != 0 {
+                                    pick_target = Some(0);
+                                }
+                                for sl in &info.mr_slots {
+                                    let pill = match sl.registered {
+                                        Some(false) => format!("{} {} (empty)", sl.mr_code, sl.exp_badge),
+                                        _ if sl.exp_badge == "—" => sl.mr_code.clone(),
+                                        _ => format!("{} {}", sl.mr_code, sl.exp_badge),
+                                    };
+                                    let mut tip = format!("{} ({})", sl.slot_name, sl.mr_code);
+                                    if let Some(reg) = sl.registered {
+                                        tip.push_str(if reg { " — registered on body" } else { " — slot empty on body" });
+                                    }
+                                    if !sl.summary.is_empty() {
+                                        tip.push_str(&format!("\n{}", sl.summary));
+                                    }
+                                    tip.push_str("\nClick to view or edit this memory slot on Main.");
+                                    let btn = ui.selectable_label(target == sl.section, pill).on_hover_text(tip);
+                                    if btn.clicked() && target != sl.section {
+                                        pick_target = Some(sl.section);
+                                    }
+                                }
+                                if self.has_memories()
+                                    && ui.small_button("Memories ›")
+                                        .on_hover_text("Compare and copy Live and MR1–MR3 memory slots side by side")
+                                        .clicked()
+                                {
+                                    open_memories_bank = Some(info.bank_label.clone());
+                                }
+                            });
+                            let sub_line = if let Some(cur_sl) = info.mr_slots.iter().find(|sl| sl.section == target) {
+                                let state_txt = match cur_sl.registered {
+                                    Some(true) => "registered",
+                                    Some(false) => "empty on body",
+                                    None => "saved slot",
+                                };
+                                if cur_sl.summary.is_empty() {
+                                    format!("{} ({state_txt}) · card M1–M4 are stored as separate CAMSET01–04.DAT files", cur_sl.slot_name)
+                                } else {
+                                    format!("{} ({state_txt}): {} · card M1–M4 are separate CAMSET01–04.DAT files", cur_sl.slot_name, cur_sl.summary)
+                                }
+                            } else {
+                                "Click MR1–MR3 to inspect each body preset on Main · card M1–M4 live as separate CAMSET01–04.DAT files".to_string()
+                            };
+                            ui.label(RichText::new(sub_line).small().color(tone::weak(ui.visuals())));
+                        });
+                        ui.label("");
+                        ui.end_row();
+                    }
+                }
             }
         });
+        if let Some(next_target) = pick_target {
+            self.target = next_target;
+        }
+        if let Some(bank) = open_memories_bank {
+            if self.schema.camera.modes().iter().any(|(m, _)| m.eq_ignore_ascii_case(&bank)) {
+                self.cmp_mem.mem_bank = crate::pages::memories::MemBank::Mode(bank);
+            } else {
+                self.cmp_mem.mem_bank = crate::pages::memories::MemBank::Dial;
+            }
+            self.view = View::Memories;
+        }
         actions
     }
 
@@ -770,9 +1077,563 @@ impl App {
     }
 
     /// Settings a tile shows (the memory-only ones only when a memory set is being edited).
-    fn tile_settings(&self, tile: &Tile) -> Vec<Setting> {
-        let keys = tile.keys_for(self.target);
+    fn tile_settings_in(&self, target: usize, tile: &Tile) -> Vec<Setting> {
+        let keys = tile.keys_for(target);
         keys.iter().filter_map(|k| self.index_of_key(k).map(|i| self.schema.settings[i].clone())).collect()
+    }
+
+    /// Resolve a `Main` tile's active settings (plus optional custom row labels and optional `(badge, hover)` override)
+    /// dynamically from the camera's active `Recording Media`, `File Format`, `JPEG/HEIF Switch`, and codec state.
+    pub(crate) fn main_tile_resolved(
+        &self,
+        doc: &Doc,
+        target: usize,
+        tile_set_name: Option<&str>,
+        tile: &Tile,
+    ) -> ResolvedMainTile {
+        if tile.caption == "Image Quality Settings" {
+            if let Some(iq) = self.active_main_iq_settings(doc, target) {
+                let summary = self.main_iq_tile_summary(doc, target);
+                return (iq.into_iter().map(|(s, lbl)| (s, Some(lbl))).collect(), summary);
+            }
+        }
+        if let Some((codec_ss, badge_override)) = self.active_main_codec_tile_settings(doc, target, tile_set_name, tile) {
+            return (codec_ss.into_iter().map(|s| (s, None)).collect(), badge_override);
+        }
+        (self.tile_settings_in(target, tile).into_iter().map(|s| (s, None)).collect(), None)
+    }
+
+    /// Decode a `Shoot Mode` / exposure-mode record value, falling back to Sony's canonical mode table when a file
+    /// holds an unprobed carousel/dial code (`0 = Intelligent Auto`, `2..5 = P/A/S/M`, `6/14 = Flexible Exp. Mode`,
+    /// `5..7` or `8..10 = MR1..MR3`, `11..14 = MR M1..M4`) so `Main` never displays a raw integer.
+    pub(crate) fn describe_shoot_mode_setting(s: &Setting, val: Option<i64>) -> String {
+        let Some(v) = val else { return "—".into() };
+        if let Some(lbl) = s.label_for(v) {
+            return lbl.to_string();
+        }
+        let has_p_at_2 = s.values.iter().any(|(c, l)| *c == 2 && (l == "P" || l.contains("Program")));
+        if has_p_at_2 {
+            return match v {
+                0 | 1 => "Intelligent Auto".into(),
+                2 => "Program Auto".into(),
+                3 => "Aperture Priority".into(),
+                4 => "Shutter Priority".into(),
+                5 => "Manual Exposure".into(),
+                6 | 14 => "Flexible Exp. Mode".into(),
+                7 => "Memory recall".into(),
+                8 => "MR1".into(),
+                9 => "MR2".into(),
+                10 => "MR3".into(),
+                11 => "MR M1".into(),
+                12 => "MR M2".into(),
+                13 => "MR M3".into(),
+                _ => Self::describe(s, Some(v)),
+            };
+        }
+        let has_p_at_1 = s.values.iter().any(|(c, l)| *c == 1 && (l == "P" || l.contains("Program")));
+        if has_p_at_1 {
+            return match v {
+                0 => "Intelligent Auto".into(),
+                1 => "P".into(),
+                2 => "A".into(),
+                3 => "S".into(),
+                4 => "M".into(),
+                5 => "MR1".into(),
+                6 => "MR2".into(),
+                7 => "MR3".into(),
+                8 => "SCN".into(),
+                _ => Self::describe(s, Some(v)),
+            };
+        }
+        Self::describe(s, Some(v))
+    }
+
+    /// Compute the camera-authentic `Main` `Shoot Mode` / `S&Q Shoot Mode` badge (`P`, `A`, `S`, `M`, `AUTO`, `Flex`,
+    /// `MR1 A`, `S&Q M`, `S&Q MR1 M`) and the active mode's `MR1`–`MR3` / `M1`–`M4` memory-recall breakdown.
+    pub(crate) fn shoot_mode_tile_info(
+        &self,
+        doc: &Doc,
+        target: usize,
+        tile_set_name: Option<&str>,
+        tile: &Tile,
+    ) -> ShootModeMainInfo {
+        let active_set_name = tile_set_name.or_else(|| {
+            let (at, _) = self.main_tile_choices();
+            self.schema.camera.main_tiles.as_ref()?.0.get(at).map(|s| s.name.as_str())
+        });
+        let prefix = if tile.caption == "S&Q Shoot Mode" { "S&Q " } else { "" };
+        let modes = self.schema.camera.modes();
+        let has_dedicated_banks = !modes.is_empty();
+        let n_secs = doc.edited.sections.len();
+
+        let (bank_label, bank_secs): (String, Vec<usize>) = if let Some(name) = active_set_name {
+            if let Some((m_name, secs)) = modes.iter().find(|(m, _)| m.eq_ignore_ascii_case(name)) {
+                (m_name.to_string(), secs.iter().copied().filter(|&s| s >= 1 && s < n_secs).collect())
+            } else if !modes.is_empty() {
+                let (m_name, secs) = modes[0];
+                (m_name.to_string(), secs.iter().copied().filter(|&s| s >= 1 && s < n_secs).collect())
+            } else {
+                ("Memories".to_string(), self.dial_sets().into_iter().filter(|&s| s >= 1 && s < n_secs).collect())
+            }
+        } else {
+            ("Memories".to_string(), self.dial_sets().into_iter().filter(|&s| s >= 1 && s < n_secs).collect())
+        };
+
+        let filled_setting = self.schema.settings.iter().find(|s| s.in_sets && s.name == "Memory slot filled");
+        let tile_set_tiles: Option<&[Tile]> = self.schema.camera.main_tiles.as_ref().and_then(|mt| {
+            active_set_name
+                .and_then(|n| mt.0.iter().find(|s| s.name.eq_ignore_ascii_case(n)))
+                .or_else(|| mt.0.first())
+                .map(|s| s.tiles.as_slice())
+        });
+
+        let slot_exp_raw = |sec: usize| -> String {
+            let mem_ss = self.tile_settings_in(sec, tile);
+            if let Some(s) = mem_ss.first() {
+                return Self::describe_shoot_mode_setting(s, doc.value(sec, s.slot()));
+            }
+            if let Some(exp) = &self.schema.camera.exposure {
+                if !exp.memory_mode_key.is_empty() {
+                    if let Some(i) = self.index_of_key(&exp.memory_mode_key) {
+                        let s = &self.schema.settings[i];
+                        return Self::describe_shoot_mode_setting(s, doc.value(sec, s.slot()));
+                    }
+                }
+            }
+            "—".into()
+        };
+
+        let slot_exposure_summary = |sec: usize| -> String {
+            let Some(ts) = tile_set_tiles else { return String::new() };
+            let mut parts = Vec::new();
+            if let Some(ft) = ts.iter().find(|t| t.kind == TileKind::Fraction) {
+                let f = |k: &Option<String>| {
+                    k.as_ref()
+                        .and_then(|k| self.index_of_key(k).map(|i| &self.schema.settings[i]))
+                        .and_then(|s| doc.value(sec, s.slot()))
+                };
+                let sh = Self::format_fraction(f(&ft.numerator_key), f(&ft.denominator_key));
+                if !sh.is_empty() && sh != "—" {
+                    parts.push(sh);
+                }
+            }
+            for cap in ["Aperture", "ISO"] {
+                if let Some(t) = ts.iter().find(|t| t.caption.eq_ignore_ascii_case(cap)) {
+                    let ss = self.tile_settings_in(sec, t);
+                    if let Some(s) = ss.first() {
+                        let v = self.row_value_in(sec, s);
+                        if !v.is_empty() && v != "—" && v != Self::live_text(t) {
+                            parts.push(v);
+                        }
+                    }
+                }
+            }
+            parts.join(" · ")
+        };
+
+        let mr_slots: Vec<MainMrSlotInfo> = bank_secs
+            .iter()
+            .enumerate()
+            .map(|(idx, &sec)| {
+                let mr_code = format!("MR{}", idx + 1);
+                let slot_name = self.schema.camera.target_name(sec);
+                let registered = filled_setting
+                    .and_then(|fs| doc.value(sec, fs.slot()).and_then(|v| fs.label_for(v)))
+                    .map(|lbl| !lbl.eq_ignore_ascii_case("Empty"));
+                let exp_raw = slot_exp_raw(sec);
+                let exp_badge = shoot_mode_badge(&exp_raw);
+                let summary = slot_exposure_summary(sec);
+                MainMrSlotInfo { section: sec, mr_code, slot_name, exp_badge, registered, summary }
+            })
+            .collect();
+
+        let find_mr_code_for_section = |sec: usize| -> String {
+            if let Some(sl) = mr_slots.iter().find(|sl| sl.section == sec) {
+                return sl.mr_code.clone();
+            }
+            for (_, secs) in &modes {
+                if let Some(pos) = secs.iter().position(|&s| s == sec) {
+                    return format!("MR{}", pos + 1);
+                }
+            }
+            if let Some(pos) = self.dial_sets().iter().position(|&s| s == sec) {
+                return format!("MR{}", pos + 1);
+            }
+            format!("MR{sec}")
+        };
+
+        let (tile_badge, full_mode) = if target > 0 {
+            let mr_code = find_mr_code_for_section(target);
+            let exp_raw = slot_exp_raw(target);
+            let exp_badge = shoot_mode_badge(&exp_raw);
+            let core = if exp_badge.is_empty() || exp_badge == "—" || exp_badge.starts_with("MR") {
+                mr_code.clone()
+            } else {
+                format!("{mr_code} {exp_badge}")
+            };
+            let reg_note = filled_setting
+                .and_then(|fs| doc.value(target, fs.slot()).and_then(|v| fs.label_for(v)))
+                .map(|lbl| {
+                    if lbl.eq_ignore_ascii_case("Empty") {
+                        " — slot empty on camera body"
+                    } else {
+                        " — registered on camera body"
+                    }
+                })
+                .unwrap_or("");
+            let full = format!("{mr_code} · {}{reg_note}", shoot_mode_full_words(&exp_badge, &exp_raw));
+            (format!("{prefix}{core}"), full)
+        } else {
+            let live_ss = self.tile_settings_in(0, tile);
+            if live_ss.is_empty() {
+                (Self::live_text(tile).to_string(), Self::live_text(tile).to_string())
+            } else {
+                let raw = Self::describe_shoot_mode_setting(&live_ss[0], doc.value(0, live_ss[0].slot()));
+                let mut b = shoot_mode_badge(&raw);
+                if b == "MR" {
+                    let want_names: &[&str] = match active_set_name.unwrap_or("Stills") {
+                        "Movie" => &["Movie Exposure Mode MR", "Recall Camera Setting", "Shooting Mode MR"],
+                        "S&Q" | "Time-lapse" => &["S Q Exposure Mode MR", "Recall Camera Setting", "Shooting Mode MR"],
+                        _ => &["Recall Camera Setting", "Shooting Mode MR"],
+                    };
+                    if let Some(mr_s) = want_names.iter().find_map(|wn| {
+                        self.schema.settings.iter().find(|s| !s.in_sets && s.name == *wn)
+                    }) {
+                        let mr_lbl = Self::describe_shoot_mode_setting(mr_s, doc.value(0, mr_s.slot()));
+                        let mapped = shoot_mode_badge(&mr_lbl);
+                        if mapped.starts_with("MR") && mapped != "MR" {
+                            b = mapped;
+                        }
+                    }
+                }
+                if let Some(slot_num) = b.strip_prefix("MR").and_then(|n| n.parse::<usize>().ok()) {
+                    if let Some(sl) = mr_slots.get(slot_num.saturating_sub(1)) {
+                        if !sl.exp_badge.is_empty() && sl.exp_badge != "—" && !sl.exp_badge.starts_with("MR") {
+                            let core = format!("{b} {}", sl.exp_badge);
+                            let full = format!("{b} · {}", shoot_mode_full_words(&sl.exp_badge, &sl.exp_badge));
+                            (format!("{prefix}{core}"), full)
+                        } else {
+                            (format!("{prefix}{b}"), format!("{b} (Memory recall)"))
+                        }
+                    } else {
+                        (format!("{prefix}{b}"), format!("{b} (Memory recall)"))
+                    }
+                } else if b.starts_with("MR M") {
+                    (
+                        format!("{prefix}{b}"),
+                        format!("{b} (Card memory preset — stored on memory card)"),
+                    )
+                } else {
+                    (format!("{prefix}{b}"), shoot_mode_full_words(&b, &raw))
+                }
+            }
+        };
+
+        let mut lines = vec![full_mode.clone()];
+        if !mr_slots.is_empty() {
+            let head = if has_dedicated_banks {
+                format!("Camera Memory Recall ({bank_label} MR1–MR3):")
+            } else {
+                "Camera Memory Recall (Dial MR1–MR3):".to_string()
+            };
+            let mut block = vec![head];
+            for sl in &mr_slots {
+                let mut line = format!("  • {} {}", sl.mr_code, sl.exp_badge);
+                if sl.registered == Some(false) {
+                    line.push_str(" (empty on body)");
+                } else if !sl.summary.is_empty() {
+                    line.push_str(&format!(" — {}", sl.summary));
+                }
+                block.push(line);
+            }
+            block.push("  • Card presets M1–M4 live as separate CAMSET01–04.DAT files on the memory card.".into());
+            lines.push(block.join("\n"));
+        }
+
+        ShootModeMainInfo {
+            tile_badge,
+            full_mode,
+            hover_details: lines.join("\n\n"),
+            mr_slots,
+            bank_label,
+            has_dedicated_banks,
+        }
+    }
+
+    /// Camera-concise badge and full hover explanation for 1-column Main tiles whose raw menu option text
+    /// otherwise truncates off the critical suffix (`Drive Mode` `Lo`/`Mid`/`Hi`/`Hi+`/timer/bracket, `Focus Area`
+    /// spot size, `RAW File Type` `L`/`M`/`S`, `White Balance` fluorescent tube).
+    pub(crate) fn compact_non_shoot_tile_info(
+        &self,
+        doc: &Doc,
+        target: usize,
+        tile: &Tile,
+    ) -> Option<(String, String)> {
+        let ss = self.tile_settings_in(target, tile);
+        if ss.len() != 1 {
+            return None;
+        }
+        let s = &ss[0];
+        let raw = self.row_value_in(target, s);
+        if raw.is_empty() || raw == "—" {
+            return None;
+        }
+        match tile.caption.as_str() {
+            "Drive Mode" => Some(self.drive_mode_tile_info(doc, target, &raw)),
+            "Focus Area" => {
+                let short = compact_focus_area_badge(&raw);
+                let hover = if short != raw { raw } else { String::new() };
+                Some((short, hover))
+            }
+            "RAW File Type" => {
+                let short = compact_raw_file_type_badge(&raw);
+                let hover = if short != raw { raw } else { String::new() };
+                Some((short, hover))
+            }
+            "White Balance" => {
+                let short = compact_white_balance_badge(&raw);
+                let hover = if short != raw { raw } else { String::new() };
+                Some((short, hover))
+            }
+            _ => None,
+        }
+    }
+
+    fn drive_mode_tile_info(&self, doc: &Doc, target: usize, raw: &str) -> (String, String) {
+        let find_companion = |names: &[&str]| -> Option<String> {
+            for want in names {
+                if let Some(cs) = self.schema.settings.iter().find(|s| {
+                    s.group == "Drive Mode"
+                        && (target == 0 || s.in_sets)
+                        && s.name.eq_ignore_ascii_case(want)
+                }) {
+                    let use_sec = if cs.in_sets { target } else { 0 };
+                    let v = self.row_value_in(use_sec, cs);
+                    if !v.is_empty() && v != "—" {
+                        return Some(v);
+                    }
+                }
+            }
+            None
+        };
+
+        let extract_cont_speed = |txt: &str| -> Option<&'static str> {
+            let low = txt.to_ascii_lowercase();
+            if low.ends_with("hi+") || low.contains(": hi+") {
+                Some("Hi+")
+            } else if low.ends_with(" hi") || low.contains(": hi") {
+                Some("Hi")
+            } else if low.ends_with(" mid") || low.contains(": mid") {
+                Some("Mid")
+            } else if low.ends_with(" lo") || low.ends_with(" low") || low.contains(": lo") {
+                Some("Lo")
+            } else {
+                None
+            }
+        };
+
+        let eshutter_fps = |spd: &str| -> Option<String> {
+            let cands: &[&str] = match spd {
+                "Hi+" => &["Hi+(E-Shutter)", "Hi+ (E-Shutter)", "Hi+"],
+                "Hi" => &["Hi(E-Shutter)", "Hi (E-Shutter)", "Hi"],
+                "Mid" => &["Mid(E-Shutter)", "Mid (E-Shutter)", "Mid"],
+                "Lo" => &["Lo(E-Shutter)", "Lo (E-Shutter)", "Lo"],
+                _ => &[],
+            };
+            find_companion(cands).filter(|v| v.contains("images/s") || v.contains("fps"))
+        };
+
+        let low = raw.trim().to_ascii_lowercase();
+        let _ = doc;
+
+        // 1. Single Shooting
+        if low == "single shooting" || low == "1 image shooting" {
+            return ("Single".into(), "Single Shooting".into());
+        }
+
+        // 2. Speed Priority Continuous
+        if low.contains("spd priority") || low.contains("speed prior") {
+            return ("Spd Cont.".into(), raw.trim().to_string());
+        }
+
+        // 3. Single Burst Shooting
+        if low.contains("single burst") || low == "drive mode burst shooting" {
+            let sub = extract_cont_speed(raw).or_else(|| {
+                find_companion(&["Drive Mode Single Burst Shooting"])
+                    .and_then(|v| extract_cont_speed(&v))
+            });
+            return match sub {
+                Some(spd) => (format!("Burst {spd}"), format!("Single Burst Shooting: {spd}")),
+                None => ("Single Burst".into(), raw.trim().to_string()),
+            };
+        }
+
+        // 4. Continuous Shooting (Hi+, Hi, Mid, Lo)
+        if low.starts_with("continuous shooting") || low.starts_with("cont. shooting") {
+            let spd = extract_cont_speed(raw).or_else(|| {
+                find_companion(&[
+                    "Drive memory - continuous shooting speed",
+                    "Drive Mode / Continuous Shooting",
+                    "Drive Mode Cont. Shooting",
+                    "Drive Mode Cont. Shooting Limited",
+                ])
+                .and_then(|v| extract_cont_speed(&v))
+            });
+            return match spd {
+                Some(s) => {
+                    let badge = format!("Cont. {s}");
+                    let mut hover = format!("Continuous Shooting: {s}");
+                    if let Some(fps) = eshutter_fps(s) {
+                        hover.push_str(&format!(" ({fps} E-Shutter)"));
+                    }
+                    (badge, hover)
+                }
+                None => ("Cont.".into(), raw.trim().to_string()),
+            };
+        }
+
+        // 5. Self-timer (Continuous)
+        if low.contains("self-timer(cont") || low.contains("cont. self timer") {
+            let (mut secs, mut imgs) = parse_timer_spec(raw);
+            let mut sub_txt = None;
+            if secs.is_none() || imgs.is_none() {
+                if let Some(sub) = find_companion(&[
+                    "Drive memory - continuous self-timer variant",
+                    "Drive Mode / Self-timer(Cont.)",
+                    "Drive Mode Cont. Self Timer",
+                ]) {
+                    let (s2, i2) = parse_timer_spec(&sub);
+                    if secs.is_none() { secs = s2; }
+                    if imgs.is_none() { imgs = i2; }
+                    sub_txt = Some(sub);
+                }
+            }
+            let badge = match (&secs, &imgs) {
+                (Some(s), Some(n)) => format!("Timer {s}s ×{n}"),
+                (Some(s), None) => format!("Cont. {s}s"),
+                _ => "Cont. Timer".into(),
+            };
+            let hover = match sub_txt {
+                Some(st) if !st.to_ascii_lowercase().starts_with("self-timer") => format!("Self-timer (Cont.): {st}"),
+                Some(st) => st,
+                None => raw.trim().to_string(),
+            };
+            return (badge, hover);
+        }
+
+        // 6. Self-timer (Single)
+        if low.contains("self-timer") || low == "self timer" {
+            let (mut secs, _) = parse_timer_spec(raw);
+            let mut sub_txt = None;
+            if secs.is_none() {
+                if let Some(sub) = find_companion(&[
+                    "Drive memory - self-timer delay",
+                    "Drive Mode / Self-timer(Single)",
+                    "Drive Mode Self Timer",
+                ]) {
+                    secs = parse_timer_spec(&sub).0;
+                    sub_txt = Some(sub);
+                }
+            }
+            let badge = match secs {
+                Some(s) => format!("Timer {s}s"),
+                None => "Self-timer".into(),
+            };
+            let hover = match sub_txt {
+                Some(st) if !st.to_ascii_lowercase().starts_with("self-timer") => format!("Self-timer (Single): {st}"),
+                Some(st) => st,
+                None => raw.trim().to_string(),
+            };
+            return (badge, hover);
+        }
+
+        // 7. Continuous Bracket & Single Bracket
+        if low.contains("cont. bracket") {
+            let sub = parse_bracket_spec(raw).or_else(|| {
+                find_companion(&[
+                    "Drive memory - continuous bracket setting",
+                    "Cont. Bracket",
+                    "Drive Mode Cont. Bracket",
+                ])
+                .and_then(|v| parse_bracket_spec(&v))
+            });
+            return match sub {
+                Some(spec) => (format!("BRK C {spec}"), format!("Cont. Bracket ({spec})")),
+                None => ("Cont. BRK".into(), raw.trim().to_string()),
+            };
+        }
+        if low.contains("single bracket") || low.contains("bracket single") {
+            let sub = parse_bracket_spec(raw).or_else(|| {
+                find_companion(&[
+                    "Drive memory - single bracket setting",
+                    "Single Bracket",
+                    "Drive Mode Bracket Single",
+                ])
+                .and_then(|v| parse_bracket_spec(&v))
+            });
+            return match sub {
+                Some(spec) => (format!("BRK S {spec}"), format!("Single Bracket ({spec})")),
+                None => ("Single BRK".into(), raw.trim().to_string()),
+            };
+        }
+
+        // 8. Focus / WB / DRO / LPF Bracket & Remote
+        if low.contains("focus bracket") {
+            return ("Focus BRK".into(), "Focus Bracket".into());
+        }
+        if low.contains("white balance bracket") || low.contains("wb bracket") {
+            let hl = if low.ends_with(": hi") {
+                Some("Hi")
+            } else if low.ends_with(": lo") {
+                Some("Lo")
+            } else {
+                find_companion(&[
+                    "Drive memory - white balance bracket step",
+                    "Drive Mode / White Balance Bracket",
+                    "Drive Mode White Balance Bracket",
+                ])
+                .and_then(|v| {
+                    let vl = v.to_ascii_lowercase();
+                    if vl.ends_with("hi") { Some("Hi") } else if vl.ends_with("lo") { Some("Lo") } else { None }
+                })
+            };
+            return match hl {
+                Some(s) => (format!("WB BRK {s}"), format!("White Balance Bracket: {s}")),
+                None => ("WB BRK".into(), "White Balance Bracket".into()),
+            };
+        }
+        if low.contains("dro bracket") || low.contains("dro adv bracket") {
+            let hl = if low.ends_with(": hi") {
+                Some("Hi")
+            } else if low.ends_with(": lo") {
+                Some("Lo")
+            } else {
+                find_companion(&[
+                    "Drive memory - DRO bracket step",
+                    "Drive Mode / DRO Bracket",
+                    "Drive Mode DRO ADV Bracket",
+                ])
+                .and_then(|v| {
+                    let vl = v.to_ascii_lowercase();
+                    if vl.ends_with("hi") { Some("Hi") } else if vl.ends_with("lo") { Some("Lo") } else { None }
+                })
+            };
+            return match hl {
+                Some(s) => (format!("DRO BRK {s}"), format!("DRO Bracket: {s}")),
+                None => ("DRO BRK".into(), "DRO Bracket".into()),
+            };
+        }
+        if low.contains("lpf bracket") {
+            return ("LPF BRK".into(), "LPF Bracket".into());
+        }
+        if low == "remote commander" {
+            return ("Remote".into(), "Remote Commander".into());
+        }
+        if low == "drive mode motion shot" {
+            return ("Motion Shot".into(), "Motion Shot".into());
+        }
+
+        (raw.trim().to_string(), String::new())
     }
 
     /// What a tile shows where the live settings hold no value for it: the definition's words (`live_text`), else
@@ -781,7 +1642,12 @@ impl App {
         if tile.live_text.is_empty() { ON_CAMERA } else { &tile.live_text }
     }
 
+    #[cfg(test)]
     pub(crate) fn tile_text(&self, doc: &Doc, target: usize, tile: &Tile) -> String {
+        self.tile_text_in_set(doc, target, None, tile)
+    }
+
+    pub(crate) fn tile_text_in_set(&self, doc: &Doc, target: usize, tile_set_name: Option<&str>, tile: &Tile) -> String {
         if tile.kind == TileKind::Fraction {
             if target == 0 {
                 return Self::live_text(tile).into();
@@ -789,10 +1655,25 @@ impl App {
             let f = |k: &Option<String>| k.as_ref().and_then(|k| self.index_of_key(k).map(|i| &self.schema.settings[i])).and_then(|s| doc.value(target, s.slot()));
             return Self::format_fraction(f(&tile.numerator_key), f(&tile.denominator_key));
         }
-        let ss = self.tile_settings(tile);
-        if ss.is_empty() {
+        if is_shoot_mode_tile(tile) {
+            return self.shoot_mode_tile_info(doc, target, tile_set_name, tile).tile_badge;
+        }
+        if let Some((short, _)) = self.compact_non_shoot_tile_info(doc, target, tile) {
+            return short;
+        }
+        let (resolved, badge_override) = self.main_tile_resolved(doc, target, tile_set_name, tile);
+        if let Some((badge, _)) = badge_override {
+            return badge;
+        }
+        if resolved.is_empty() {
             return Self::live_text(tile).into();
         }
-        ss.iter().map(|s| self.row_value(s)).collect::<Vec<_>>().join(" · ")
+        resolved.iter().map(|(s, _)| {
+            let sec = if s.in_sets { target } else { 0 };
+            match s.text {
+                Some(_) => doc.edited.sections.get(sec).and_then(|sc| sc.get(s.id)).and_then(|r| r.text()).unwrap_or_default(),
+                None => Self::describe(s, doc.value(sec, s.slot())),
+            }
+        }).collect::<Vec<_>>().join(" · ")
     }
 }

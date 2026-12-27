@@ -525,7 +525,8 @@ impl App {
             };
             let hit = copy_menu
                 .and_then(|_| match_row(&self.compare_rows_in(copy_menu, &Self::web_entry(body), "", &copy_cols)))
-                .or_else(|| match_row(&self.compare_rows_in(None, &BarKey::All, "", &copy_cols)));
+                .or_else(|| match_row(&self.compare_rows_in(None, &BarKey::All, "", &copy_cols)))
+                .or_else(|| match_row(&self.compare_all_rows_unfiltered(&copy_cols)));
             match hit {
                 Some(row) => chosen.push(row),
                 None => return WebReply::error(404, "No such setting here."),
@@ -536,10 +537,11 @@ impl App {
                 None => std::rc::Rc::new(Vec::new()),
             };
             let rows = self.compare_rows_in(None, &BarKey::All, "", &copy_cols);
+            let unfiltered = self.compare_all_rows_unfiltered(&copy_cols);
             let mut by_key: std::collections::HashMap<&str, &Row> = std::collections::HashMap::with_capacity(shown.len() + rows.len());
             let mut by_copy: std::collections::HashMap<&str, &Row> = std::collections::HashMap::new();
             let any_mode = Self::any_mode_col(&copy_cols);
-            for row in shown.iter().chain(rows.iter()) {
+            for row in shown.iter().chain(rows.iter()).chain(unfiltered.iter()) {
                 for s in &row.2 {
                     by_key.entry(s.key.as_str()).or_insert(row);
                     if any_mode {

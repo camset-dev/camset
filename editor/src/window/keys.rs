@@ -572,9 +572,12 @@ impl App {
                         if let Some((_, false, rows)) = self.tab_groups(tab_name).into_iter().find(|(n, _, _)| n == &g) {
                             let lines = self.view_lines(tab_name, &g, &rows);
                             if let Some(cur) = Self::pick_row(&rows, self.item.as_ref(), self.item_key.as_ref()) {
-                                if let Some((li, line)) = lines.iter().enumerate().find(|(_, l)| {
+                                let found_line = lines.iter().enumerate().find(|(li, l)| {
+                                    matches!(l, Line::Row { index, .. } | Line::Screen { index, .. } if *index == cur && self.item_line == Some(*li))
+                                }).or_else(|| lines.iter().enumerate().find(|(_, l)| {
                                     matches!(l, Line::Row { index, .. } | Line::Screen { index, .. } if *index == cur)
-                                }) {
+                                }));
+                                if let Some((li, line)) = found_line {
                                     match line {
                                         Line::Row { .. } => {
                                             if let Some(fid) = menu_rows::own_row_fold_id(&lines, &rows, li) {

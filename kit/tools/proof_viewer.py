@@ -865,7 +865,7 @@ def _structure_image_quality_node(x: dict, by_key: dict) -> bool:
         return False
     mode = x.get("mode")
     slot_titles = (
-        ("one", "Standard (One slot)"),
+        ("one", "Single / Simult. Recording"),
         ("slot1", "Slot 1 (Sort Recording)"),
         ("slot2", "Slot 2 (Sort Recording)"),
     )

@@ -54,10 +54,12 @@ function drawTile(t) {
   const options = !e ? null : e.kind === "choice" ? e.options.map(([v, label, seen]) => [v, seen === false && v !== e.value ? `${label} (not checked)` : label]) : rangeOptions(e);
   const canRangeInput = !!(e && e.kind === "range" && !options && e.editable);
   const span = Math.max(1, Math.min(4, Number(t.col_span) || 1));
+  const tLen = String(t.text || "").length, capLen = 13 * span;
+  const valCls = "val" + (tLen > capLen + 5 ? " xcompact" : tLen > capLen ? " compact" : "");
   const tile = el("div", { class: "tile" + (span > 1 ? ` span-${span}` : "") + (t.changed ? " changed" : "") + (options || canRangeInput ? " can" : "") + (view.focus === t.caption ? " focus" : ""),
     "data-caption": t.caption, "data-span": String(span), "data-page": t.page || "", "data-key": options || canRangeInput ? e.key : null, title: t.why ? `${t.text}\n\n${t.why}` : t.text, onclick: () => focusTile(t.caption) },
   el("div", { class: "cap" }, t.caption, t.changed ? el("span", { class: "edited" }, "  · edited") : null),
-  el("div", { class: "val" }, t.text));
+  el("div", { class: valCls }, t.text));
   if (options) {
     // the whole tile opens the list, as a click on it opens the window's
     const sel = el("select", { "aria-label": t.caption, "data-ctl": "value", onfocus: () => focusTile(t.caption),
@@ -203,6 +205,11 @@ let webTabState = null; // { tab, color, groups, j }
 function drawGroupsColumn(tabName, tabColor, groups) {
   const host = $("groups");
   if (!host) return;
+  const [grpC, grpAc] = typeof webRailTileColors === "function"
+    ? webRailTileColors("tab:" + (tabName || ""), tabColor)
+    : [tabColor || "#626c7c", tabColor || "#626c7c"];
+  host.style.setProperty("--tab-c", grpC);
+  host.style.setProperty("--tab-ac", grpAc);
   const toggleBtn = typeof webGroupsRailToggleBtn === "function" ? webGroupsRailToggleBtn() : null;
   const head = el("div", { class: "grp-head" },
     el("h2", { class: "grp-title", style: tabColor ? { color: tabColor } : undefined }, tabName || "Groups"),
@@ -253,8 +260,18 @@ function pickWebGroup(groupName, keepKbdOpen = true) {
 
 /** Build `#content` for the active group in 4-pane Tab view. */
 function drawActiveGroupContent(g, tabName, tabColor, j = {}) {
+  const tabCrumb = tabName ? el("span", { class: "head-tab-crumb" },
+    el("button", {
+      type: "button",
+      class: "crumb-tab-btn",
+      style: tabColor ? { color: tabColor } : undefined,
+      title: `Open ${tabName} subgroups`,
+      onclick: () => { if (typeof webFocusGroupsCurrent === "function") webFocusGroupsCurrent(true); },
+    }, tabName),
+    el("span", { class: "crumb-sep", "aria-hidden": "true" }, "›")) : null;
   const head = el("div", { class: "head" },
     cmpBackButton(),
+    tabCrumb,
     el("h1", { style: { color: tabColor } }, g.name),
     j.places ? layoutSwitch(j.flat) : null);
   if (g.family) {
@@ -289,6 +306,14 @@ function syncWebDetailAfterDraw() {
   if (view.selKey) {
     targetRow = content.querySelector(`.grid > .row[data-key="${CSS.escape(view.selKey)}"]`);
     if (targetRow && targetRow.hidden) targetRow = null;
+    if (!targetRow && webTabState && Array.isArray(webTabState.groups)) {
+      const ag = webTabState.groups.find((x) => x && x.name === view.group);
+      if (ag && ag.recording_media && ag.recording_media.key === view.selKey && content.querySelector(`.iq-rm [data-key="${CSS.escape(view.selKey)}"]`)) {
+        if (typeof clearWebRowFocus === "function") clearWebRowFocus();
+        if (typeof drawDetailPane === "function") drawDetailPane(ag.recording_media);
+        return;
+      }
+    }
   }
   if (!targetRow) {
     for (const n of content.querySelectorAll(".grid > .row")) {
@@ -833,7 +858,9 @@ function redrawRow(node, r) {
   const was = node._row || {};
   const fresh = drawRow(was.depth !== undefined ? { ...r, depth: was.depth } : r);
   fresh.hidden = node.hidden;
+  if (node.classList && node.classList.contains("kbd-focus")) fresh.classList.add("kbd-focus");
   swapNode(node, fresh);
+  return fresh;
 }
 
 /** How many settings in a group hold edits (direct rows, sub-choices shown beside owners, and placed drill-down settings). */

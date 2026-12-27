@@ -45,6 +45,9 @@ header.top h1 { font-size: 1.15rem; font-weight: 500; margin: 0; color: var(--st
 /* the definition viewer (proof_viewer.py --public): its one action stands out, and a standing notice says when a file
    is read with another firmware's definition or with none */
 .button.primary { background: var(--sel); color: var(--sel-ink); border-color: var(--sel); font-weight: 500; }
+button:active:not(:disabled), .button:active:not(:disabled):not([aria-disabled="true"]) { transform: translateY(1px); }
+.rtabs button:active, .pv-help-tabs button:active { transform: none; }
+@media (prefers-reduced-motion: reduce) { button:active:not(:disabled), .button:active:not(:disabled):not([aria-disabled="true"]) { transform: none; } }
 .button:disabled, button:disabled, .button[aria-disabled="true"] { opacity: .5; cursor: default; }
 .notice { flex: 1 0 100%; font-size: .86rem; background: var(--side); border-left: 3px solid var(--warn); border-radius: 0 3px 3px 0; padding: 5px 9px; overflow-wrap: anywhere; }
 .notice a, .nodef a { color: var(--link); }
@@ -84,16 +87,51 @@ header.top h1 { font-size: 1.15rem; font-weight: 500; margin: 0; color: var(--st
 .sel[aria-current="true"] .n { color: inherit; opacity: .8; }
 .list { list-style: none; margin: 0; padding: 0; }
 
-/* column 1: the tabs, each with its colour bar as in the editor */
+/* column 1: the tabs, each with its color-tinted vector icon tile in both expanded and compact states */
 #menu h2 { color: var(--muted); font-size: 1.2rem; border: 0; }
 #menu .mnote { color: var(--muted); font-size: .85rem; margin: -4px 4px 8px; }
-.bar { width: 7px; align-self: stretch; border-radius: 2px; flex: 0 0 auto; }
-#menu .sel { font-size: 1rem; padding: 5px 6px; }
+.bar { display: none; }
+#menu .sel, .tabstrip .sel { font-size: 1rem; padding: 4px 6px; align-items: center; gap: 8px; }
+#menu .sel .ricon, .tabstrip .sel .ricon {
+  display: inline-flex; width: 25px; height: 21px; border-radius: 3.5px; align-items: center; justify-content: center; flex: 0 0 auto; pointer-events: none;
+  background: color-mix(in srgb, var(--tile-c, #626c7c) 26%, var(--side));
+  color: #e8ecf2;
+  border: 1px solid color-mix(in srgb, var(--tile-c, #626c7c) 38%, var(--bg));
+}
+#menu .sel[aria-current="true"] .ricon, .tabstrip .sel[aria-current="true"] .ricon {
+  background: var(--tile-ac, var(--sel)); color: #ffffff; border-color: rgba(255, 255, 255, 0.42);
+}
+#menu .sel .ricon svg.rail-svg, .tabstrip .sel .ricon svg.rail-svg { width: 15px; height: 15px; display: block; overflow: visible; }
+.ititle-crumb { display: none; align-items: baseline; gap: 6px; }
+.ititle-crumb .ititle-tab { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; cursor: pointer; }
+.ititle-crumb .ititle-tab:hover { text-decoration: underline; }
+.ititle-crumb .ititle-sep { color: var(--muted); user-select: none; }
 
-/* column 2: groups, numbered as the camera numbers them */
+/* column 2: groups, numbered with tab-tinted badges in both expanded and compact states */
 #groups h2 { border-bottom-color: currentColor; }
-#groups .num { font: .75rem var(--mono); color: var(--muted); min-width: 1.5em; text-align: right; }
-#groups .sel[aria-current="true"] .num { color: inherit; }
+#groups .sel { align-items: center; gap: 8px; }
+#groups .num {
+  font: 600 .76rem var(--body); display: inline-flex; align-items: center; justify-content: center;
+  min-width: 22px; height: 19px; padding: 0 4px; border-radius: 3.5px; flex: 0 0 auto;
+  background: color-mix(in srgb, var(--tab-c, #626c7c) 24%, var(--side));
+  color: #e8ecf2;
+  border: 1px solid color-mix(in srgb, var(--tab-c, #626c7c) 36%, var(--bg));
+}
+#groups .sel[aria-current="true"] .num {
+  background: var(--tab-ac, var(--sel)); color: #ffffff; border-color: rgba(255, 255, 255, 0.42);
+}
+@media (prefers-color-scheme: light) {
+  #menu .sel .ricon, .tabstrip .sel .ricon {
+    background: color-mix(in srgb, var(--tile-c, #626c7c) 16%, var(--side));
+    color: color-mix(in srgb, var(--tile-ac, #626c7c) 45%, var(--strong));
+    border-color: color-mix(in srgb, var(--tile-c, #626c7c) 30%, var(--bg));
+  }
+  #groups .num {
+    background: color-mix(in srgb, var(--tab-c, #626c7c) 16%, var(--side));
+    color: color-mix(in srgb, var(--tab-ac, #626c7c) 45%, var(--strong));
+    border-color: color-mix(in srgb, var(--tab-c, #626c7c) 28%, var(--bg));
+  }
+}
 .sep { margin: 12px 4px 4px; padding-top: 8px; border-top: 1px solid var(--rule); font-size: .78rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 
 /* column 3: every row of the group and its value, the camera's submenus indented */
@@ -532,7 +570,7 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
 @media (min-width: 760px) {
   .tabstrip { display: none !important; }
   /* Both Tabs and Groups expanded inline (wide desktop, pinned open, or keyboard/hover cascaded) */
-  body:not(.tabs-compact):not(.groups-compact) .cols { grid-template-columns: var(--mw1, 188px) 7px var(--mw2, 220px) 7px var(--mw3, minmax(220px, 1fr)) 7px minmax(220px, 1.15fr); grid-template-rows: minmax(0, 1fr); }
+  body:not(.tabs-compact):not(.groups-compact) .cols { grid-template-columns: var(--mw1, 208px) 7px var(--mw2, 220px) 7px var(--mw3, minmax(220px, 1fr)) 7px minmax(220px, 1.15fr); grid-template-rows: minmax(0, 1fr); }
   body:not(.tabs-compact):not(.groups-compact) #menu { display: block; grid-column: 1; grid-row: 1; }
   body:not(.tabs-compact):not(.groups-compact) .csplit[data-mcol="1"] { display: block; grid-column: 2; grid-row: 1; }
   body:not(.tabs-compact):not(.groups-compact) #groups { display: block; grid-column: 3; grid-row: 1; border-bottom: 0; }
@@ -552,7 +590,7 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
   body.tabs-compact:not(.groups-compact) #detail { grid-column: 6; grid-row: 1; }
 
   /* Only Groups compact (42px), Tabs stays full-width */
-  body.groups-compact:not(.tabs-compact) .cols { grid-template-columns: var(--mw1, 196px) 7px 42px var(--mw3, minmax(240px, 1fr)) 7px minmax(240px, 1.15fr); grid-template-rows: minmax(0, 1fr); }
+  body.groups-compact:not(.tabs-compact) .cols { grid-template-columns: var(--mw1, 208px) 7px 42px var(--mw3, minmax(240px, 1fr)) 7px minmax(240px, 1.15fr); grid-template-rows: minmax(0, 1fr); }
   body.groups-compact:not(.tabs-compact) .csplit[data-mcol="1"] { display: block; grid-column: 2; grid-row: 1; }
   body.groups-compact:not(.tabs-compact) .csplit[data-mcol="2"] { display: none !important; }
   body.groups-compact:not(.tabs-compact) #menu { display: block; grid-column: 1; grid-row: 1; }
@@ -570,27 +608,88 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
   body.tabs-compact.groups-compact .csplit[data-mcol="3"] { grid-column: 4; grid-row: 1; }
   body.tabs-compact.groups-compact #detail { grid-column: 5; grid-row: 1; }
 
-  /* Compact Tabs inner presentation */
+  /* Compact Tabs inner presentation: Sony-style color-tinted square tiles + clean-room SVG vector icons */
   body.tabs-compact #menu .menus,
   body.tabs-compact #menu .mnote,
   body.tabs-compact #menu #mtitle,
+  body.tabs-compact #menu .sel .bar,
   body.tabs-compact #menu .sel .tlab,
   body.tabs-compact #menu .sel .n { display: none; }
   body.tabs-compact #menu .mhead { justify-content: center; padding: 0 0 6px; }
   body.tabs-compact #menu .mhead .rail-pin { margin-left: 0; }
-  body.tabs-compact #menu .sel { justify-content: center; padding: 5px 2px; gap: 3px; }
-  body.tabs-compact #menu .sel .bar { width: 3px; height: 18px; }
-  body.tabs-compact #menu .sel::after { content: attr(data-glyph); font-size: .78rem; font-weight: 600; min-width: 24px; text-align: center; }
+  body.tabs-compact #menu #tabs > li { display: flex; justify-content: center; margin: 3px 0; }
+  body.tabs-compact #menu .sel {
+    width: 40px; height: 33px; min-height: 33px; justify-content: center; align-items: center; padding: 0; border-radius: 4px;
+    background: color-mix(in srgb, var(--tile-c, #626c7c) 26%, var(--side));
+    color: #e8ecf2;
+    border: 1px solid color-mix(in srgb, var(--tile-c, #626c7c) 38%, var(--bg));
+  }
+  body.tabs-compact #menu .sel:hover {
+    background: color-mix(in srgb, var(--tile-c, #626c7c) 42%, var(--side));
+    color: #ffffff;
+    border-color: color-mix(in srgb, var(--tile-c, #626c7c) 58%, var(--bg));
+  }
+  body.tabs-compact #menu .sel[aria-current="true"],
+  body.tabs-compact .cols .col:not(.pane-focused)#menu .sel[aria-current="true"],
+  body.tabs-compact #menu .sel[aria-current="true"]:hover {
+    background: var(--tile-ac, var(--sel)); color: #ffffff; border-color: rgba(255, 255, 255, 0.36);
+  }
+  body.tabs-compact #menu .sel .ricon {
+    display: inline-flex; width: 18px; height: 18px; background: transparent; border: 0; color: inherit;
+  }
+  body.tabs-compact #menu .sel .ricon svg.rail-svg { display: block; width: 18px; height: 18px; }
 
-  /* Compact Groups inner presentation */
+  /* Compact Groups inner presentation (42px tab-tinted numbered badge rail) */
   body.groups-compact #groups #gtitle,
   body.groups-compact #groups .sep,
   body.groups-compact #groups .sel .glab,
   body.groups-compact #groups .sel .n { display: none; }
   body.groups-compact #groups .ghead { justify-content: center; padding: 0 0 6px; border-bottom: 1px solid var(--rule); }
   body.groups-compact #groups .ghead .rail-pin { margin-left: 0; }
-  body.groups-compact #groups .sel { justify-content: center; padding: 5px 2px; }
-  body.groups-compact #groups .num { min-width: 1.4em; text-align: center; font-weight: 600; }
+  body.groups-compact #groups #glist > li { display: flex; justify-content: center; margin: 3px 0; }
+  body.groups-compact #groups .sel {
+    width: 32px; height: 24px; min-height: 24px; justify-content: center; align-items: center; padding: 0; border-radius: 4px;
+    background: color-mix(in srgb, var(--tab-c, #626c7c) 24%, var(--side));
+    color: #e8ecf2;
+    border: 1px solid color-mix(in srgb, var(--tab-c, #626c7c) 36%, var(--bg));
+  }
+  body.groups-compact #groups .sel:hover {
+    background: color-mix(in srgb, var(--tab-c, #626c7c) 40%, var(--side));
+    color: #ffffff;
+    border-color: color-mix(in srgb, var(--tab-c, #626c7c) 56%, var(--bg));
+  }
+  body.groups-compact #groups .sel[aria-current="true"],
+  body.groups-compact .cols .col:not(.pane-focused)#groups .sel[aria-current="true"],
+  body.groups-compact #groups .sel[aria-current="true"]:hover {
+    background: var(--tab-ac, var(--sel)); color: #ffffff; border-color: rgba(255, 255, 255, 0.36);
+  }
+  body.groups-compact #groups .num {
+    min-width: 0; height: auto; padding: 0; background: transparent; border: 0; text-align: center; font-weight: 600; font-size: .82rem; color: inherit;
+  }
+
+  /* Top Tab › Subgroup breadcrumb in Column 3 whenever either left rail is collapsed */
+  body.tabs-compact #itabcrumb:not(:empty),
+  body.groups-compact #itabcrumb:not(:empty) { display: inline-flex; }
+  @media (prefers-color-scheme: light) {
+    body.tabs-compact #menu .sel {
+      background: color-mix(in srgb, var(--tile-c, #626c7c) 16%, var(--side));
+      color: color-mix(in srgb, var(--tile-ac, #626c7c) 45%, var(--strong));
+      border-color: color-mix(in srgb, var(--tile-c, #626c7c) 30%, var(--bg));
+    }
+    body.tabs-compact #menu .sel:hover {
+      background: color-mix(in srgb, var(--tile-c, #626c7c) 26%, var(--side));
+      color: var(--strong);
+    }
+    body.groups-compact #groups .sel {
+      background: color-mix(in srgb, var(--tab-c, #626c7c) 16%, var(--side));
+      color: color-mix(in srgb, var(--tab-ac, #626c7c) 45%, var(--strong));
+      border-color: color-mix(in srgb, var(--tab-c, #626c7c) 28%, var(--bg));
+    }
+    body.groups-compact #groups .sel:hover {
+      background: color-mix(in srgb, var(--tab-c, #626c7c) 26%, var(--side));
+      color: var(--strong);
+    }
+  }
 }
 /* compact and medium (under 760): one pane at a time */
 @media (max-width: 759px) {
@@ -636,7 +735,7 @@ details.explain summary { cursor: pointer; color: var(--muted); font-size: .86re
   <div class="split csplit" data-mcol="1" role="separator" aria-orientation="vertical" tabindex="0" title="Drag, or ← →, to resize; double-click to reset" aria-label="Resize the menu column"></div>
   <section class="col" id="groups" aria-label="Groups"><div class="ghead"><h2 id="gtitle"></h2><button class="rail-pin" id="grp-rail-pin" type="button" data-state="open" aria-label="Collapse or pin Groups column" title="Collapse or pin Groups column (Cmd/Ctrl+Shift+\)"><svg class="rail-ico" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect class="rail-pane" x="2" y="2.5" width="4.5" height="11" rx="1"/><rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><line x1="6.5" y1="2.5" x2="6.5" y2="13.5" stroke="currentColor" stroke-width="1.3"/></svg></button></div><ul class="list" id="glist"></ul></section>
   <div class="split csplit" data-mcol="2" role="separator" aria-orientation="vertical" tabindex="0" title="Drag, or ← →, to resize; double-click to reset" aria-label="Resize the groups column"></div>
-  <section class="col" id="items" aria-label="Rows"><h2><button class="back" id="back-groups">← Groups</button><span id="ititle"></span><button class="button foldall" id="expand-all" hidden></button><span class="key" id="icount"></span></h2><div class="items-head" id="ihead" role="presentation" hidden></div><div class="items" id="ilist"></div></section>
+  <section class="col" id="items" aria-label="Rows"><h2><button class="back" id="back-groups">← Groups</button><span class="ititle-crumb" id="itabcrumb"></span><span id="ititle"></span><button class="button foldall" id="expand-all" hidden></button><span class="key" id="icount"></span></h2><div class="items-head" id="ihead" role="presentation" hidden></div><div class="items" id="ilist"></div></section>
   <div class="split csplit" data-mcol="3" role="separator" aria-orientation="vertical" tabindex="0" title="Drag, or ← →, to resize; double-click to reset" aria-label="Resize the rows column"></div>
   <section class="col" id="detail" tabindex="-1" aria-label="The chosen row"><h2><button class="back" id="back-items">← Rows</button><span></span></h2><div id="dbody"></div></section>
 </div>
@@ -1662,20 +1761,110 @@ function pvGroupsBaseCompact() {
   return pvGroupsPinned !== null ? !pvGroupsPinned : vw < GROUPS_RAIL_BREAKPOINT;
 }
 
-function pvRailGlyph(tabName) {
+function pvRailIconKind(tabName, menuName) {
   const low = String(tabName || "").toLowerCase();
-  if (low === "main") return "M";
-  if (low.startsWith("my menu")) return "★";
-  if (low.includes("shoot") || low.includes("camera")) return "SH";
-  if (low.includes("exposure") || low.includes("color")) return "±";
-  if (low.includes("focus") || low.includes("af")) return "AF";
-  if (low.includes("play")) return "PB";
-  if (low.includes("net")) return "NW";
-  if (low.includes("setup")) return "ST";
-  if (low.includes("memor")) return "MR";
-  if (low.includes("not in")) return "…";
-  if (low.includes("unmap")) return "UN";
-  return (String(tabName || "•").replace(/[^A-Za-z0-9]+/g, "").slice(0, 2).toUpperCase()) || "•";
+  const movie = /^(movie|s&q)$/i.test(String(menuName || ""));
+  if (low === "main") return "home";
+  if (low.startsWith("my menu")) return "star";
+  if (low.includes("shoot") || low.includes("camera")) return movie ? "camera-movie" : "camera-still";
+  if (low.includes("exposure") || low.includes("color")) return "exposure";
+  if (low.includes("focus") || low.includes("af")) return "focus";
+  if (low.includes("play")) return "playback";
+  if (low.includes("net")) return "network";
+  if (low.includes("setup")) return "setup";
+  if (low.includes("memor")) return "memories";
+  return "records";
+}
+
+function pvRailTileColors(tabName) {
+  const c = own(DATA.colors, tabName);
+  let [r, g, b] = Array.isArray(c) && c.length === 3 && c.every((n) => Number.isInteger(n) && n >= 0 && n <= 255)
+    ? c
+    : (String(tabName).toLowerCase() === "main" ? [112, 120, 134]
+      : String(tabName).toLowerCase().startsWith("my menu") ? [104, 108, 118]
+      : [98, 108, 124]);
+  const rawHex = `#${[r, g, b].map((x) => x.toString(16).padStart(2, "0")).join("")}`;
+  const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+  if (lum > 124) {
+    const k = 124 / lum;
+    r = Math.round(r * k); g = Math.round(g * k); b = Math.round(b * k);
+  }
+  const activeHex = `#${[r, g, b].map((x) => x.toString(16).padStart(2, "0")).join("")}`;
+  return [rawHex, activeHex];
+}
+
+function pvRailIconNode(kind) {
+  const NS = "http://www.w3.org/2000/svg";
+  const s = (tag, attrs = {}) => {
+    const n = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
+    return n;
+  };
+  const svg = s("svg", { class: "rail-svg", viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", "stroke-width": "1.55", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" });
+  if (kind === "star") {
+    svg.append(s("polygon", { points: "10,3.2 11.9,7.6 16.6,8.0 13.0,11.1 14.1,15.8 10,13.3 5.9,15.8 7.0,11.1 3.4,8.0 8.1,7.6" }));
+  } else if (kind === "home") {
+    svg.append(
+      s("polyline", { points: "3.3,9.7 10,3.8 16.7,9.7" }),
+      s("polyline", { points: "5.3,8.8 5.3,15.8 14.7,15.8 14.7,8.8" }),
+      s("polyline", { points: "8.5,15.8 8.5,12.0 11.5,12.0 11.5,15.8", "stroke-width": "1.35" }),
+    );
+  } else if (kind === "camera-still") {
+    svg.append(
+      s("rect", { x: "3.3", y: "6.6", width: "13.4", height: "9.0", rx: "1.7" }),
+      s("polyline", { points: "7.1,6.6 8.2,4.4 11.8,4.4 12.9,6.6" }),
+      s("circle", { cx: "10", cy: "11.2", r: "2.5" }),
+    );
+  } else if (kind === "camera-movie") {
+    svg.append(
+      s("rect", { x: "3.2", y: "6.0", width: "9.2", height: "8.2", rx: "1.5" }),
+      s("polygon", { points: "12.4,8.6 16.8,6.4 16.8,13.8 12.4,11.6" }),
+      s("circle", { cx: "6.1", cy: "8.6", r: "1.1", fill: "currentColor", stroke: "none" }),
+    );
+  } else if (kind === "exposure") {
+    svg.append(
+      s("rect", { x: "3.7", y: "3.7", width: "12.6", height: "12.6", rx: "1.7" }),
+      s("line", { x1: "5.0", y1: "15.0", x2: "15.0", y2: "5.0", "stroke-width": "1.35" }),
+      s("line", { x1: "5.9", y1: "7.3", x2: "8.9", y2: "7.3", "stroke-width": "1.35" }),
+      s("line", { x1: "7.4", y1: "5.8", x2: "7.4", y2: "8.8", "stroke-width": "1.35" }),
+      s("line", { x1: "11.1", y1: "12.9", x2: "14.1", y2: "12.9", "stroke-width": "1.35" }),
+    );
+  } else if (kind === "focus") {
+    svg.append(
+      s("path", { d: "M3.2 7.3 V4.7 H5.8 M14.2 4.7 H16.8 V7.3 M3.2 12.7 V15.3 H5.8 M14.2 15.3 H16.8 V12.7", "stroke-width": "1.35" }),
+      s("path", { d: "M6.3 12.5 L7.95 7.5 L9.6 12.5 M6.85 10.9 H9.05 M11.0 12.5 V7.5 H13.8 M11.0 9.9 H13.2", "stroke-width": "1.35" }),
+    );
+  } else if (kind === "playback") {
+    svg.append(
+      s("rect", { x: "3.3", y: "5.2", width: "13.4", height: "9.6", rx: "1.6" }),
+      s("polygon", { points: "8.2,7.5 12.9,10 8.2,12.5", fill: "currentColor", stroke: "none" }),
+    );
+  } else if (kind === "network") {
+    svg.append(
+      s("circle", { cx: "10", cy: "10", r: "6.3" }),
+      s("line", { x1: "3.9", y1: "10", x2: "16.1", y2: "10", "stroke-width": "1.3" }),
+      s("ellipse", { cx: "10", cy: "10", rx: "2.8", ry: "6.2", "stroke-width": "1.3" }),
+    );
+  } else if (kind === "setup") {
+    svg.append(
+      s("rect", { x: "3.3", y: "7.0", width: "13.4", height: "8.5", rx: "1.5" }),
+      s("path", { d: "M7.5 7.0 V4.7 H12.5 V7.0" }),
+      s("line", { x1: "3.8", y1: "10.8", x2: "16.2", y2: "10.8", "stroke-width": "1.3" }),
+      s("rect", { x: "8.85", y: "9.65", width: "2.3", height: "2.3", rx: "0.5", fill: "currentColor", stroke: "none" }),
+    );
+  } else if (kind === "memories") {
+    svg.append(
+      s("polygon", { points: "5.2,4.0 12.2,4.0 14.8,6.6 14.8,16.0 5.2,16.0" }),
+      s("line", { x1: "7.8", y1: "5.8", x2: "7.8", y2: "8.3", "stroke-width": "1.35" }),
+      s("line", { x1: "9.6", y1: "5.8", x2: "9.6", y2: "8.3", "stroke-width": "1.35" }),
+      s("line", { x1: "11.4", y1: "5.8", x2: "11.4", y2: "8.3", "stroke-width": "1.35" }),
+    );
+  } else {
+    for (const [x, y] of [[4.8, 4.8], [10.8, 4.8], [4.8, 10.8], [10.8, 10.8]]) {
+      svg.append(s("rect", { x, y, width: "4.4", height: "4.4", rx: "1", "stroke-width": "1.35" }));
+    }
+  }
+  return el("span", { class: "ricon", "data-icon": kind, "aria-hidden": "true" }, svg);
 }
 
 function pvRailClearKbd() {
@@ -1987,26 +2176,31 @@ function draw() {
     || visTabs[0] || DATA.menu[0];
   state.tab = tab.tab;
   const tabCounts = new Map(visTabs.map((t) => [t.tab, tabCount(t)]));
-  const tabButton = (t) => el("button", { class: "sel", "aria-current": String(t.tab === state.tab), "data-glyph": pvRailGlyph(t.tab), title: `${t.tab} (${tabCounts.get(t.tab)}) — ${t.tab === "Unmapped records" ? TAB_RECORDS : TAB_COUNT}`,
-    onclick: () => {
-      state.tab = t.tab;
-      state.group = state.item = null;
-      if (pvLastInputKbd && pvTabsBaseCompact()) pvKbdExpandTabs = true;
-      if (pvGroupsBaseCompact()) {
-        if (pvLastInputKbd) pvKbdExpandGroups = true;
-        else pvHoverExpandGroups = true;
-      }
-      pvRailApply();
-      show("groups");
-      draw();
-      if (pvLastInputKbd) {
-        const fresh = $("tabs").querySelector('button.sel[aria-current="true"]');
-        if (fresh) fresh.focus({ preventScroll: true });
-      }
-    } },
-    el("span", { class: "bar", style: `background:${color(t.tab)}` }),
-    el("span", { class: "tlab" }, t.tab),
-    el("span", { class: "n" }, `(${tabCounts.get(t.tab)})`));
+  const tabButton = (t) => {
+    const iconKind = pvRailIconKind(t.tab, MENU_NOW);
+    const [tc, tac] = pvRailTileColors(t.tab);
+    return el("button", { class: "sel", "aria-current": String(t.tab === state.tab), "data-icon": iconKind, style: `--tile-c:${tc};--tile-ac:${tac}`, title: `${t.tab} (${tabCounts.get(t.tab)}) — ${t.tab === "Unmapped records" ? TAB_RECORDS : TAB_COUNT}`,
+      onclick: () => {
+        state.tab = t.tab;
+        state.group = state.item = null;
+        if (pvLastInputKbd && pvTabsBaseCompact()) pvKbdExpandTabs = true;
+        if (pvGroupsBaseCompact()) {
+          if (pvLastInputKbd) pvKbdExpandGroups = true;
+          else pvHoverExpandGroups = true;
+        }
+        pvRailApply();
+        show("groups");
+        draw();
+        if (pvLastInputKbd) {
+          const fresh = $("tabs").querySelector('button.sel[aria-current="true"]');
+          if (fresh) fresh.focus({ preventScroll: true });
+        }
+      } },
+      pvRailIconNode(iconKind),
+      el("span", { class: "bar", style: `background:${color(t.tab)}` }),
+      el("span", { class: "tlab" }, t.tab),
+      el("span", { class: "n" }, `(${tabCounts.get(t.tab)})`));
+  };
   $("tabs").replaceChildren(...visTabs.map((t) => el("li", {}, tabButton(t))));
   tabstripParts().tabs.replaceChildren(...visTabs.map(tabButton));
 
@@ -2015,6 +2209,9 @@ function draw() {
   const group = groups.find((g) => g.id === state.group);
   currentTabName = tab.tab;
   currentGroupObj = group;
+  const [activeTabC, activeTabAc] = pvRailTileColors(tab.tab);
+  $("groups").style.setProperty("--tab-c", activeTabC);
+  $("groups").style.setProperty("--tab-ac", activeTabAc);
   $("gtitle").textContent = tab.tab; $("gtitle").style.color = color(tab.tab);
   const off = groups.findIndex((g) => g.num === null);
   $("glist").replaceChildren(...groups.flatMap((g, i) => [
@@ -2038,6 +2235,23 @@ function draw() {
   const lines = group ? (group.spec ? specialLines(group.spec) : linesOf(group)) : [];
   currentLines = lines;
   if (!lines.some((x) => x.id === state.item)) state.item = (lines.find((x) => x.id) || {}).id || null;
+  if ($("itabcrumb")) {
+    $("itabcrumb").replaceChildren(...(group ? [
+      el("button", {
+        type: "button",
+        class: "ititle-tab",
+        style: `color:${color(tab.tab)}`,
+        title: `Open ${tab.tab} subgroups`,
+        onclick: () => {
+          setPvPaneFocus("groups");
+          if (pvGroupsBaseCompact()) { pvKbdExpandGroups = true; pvRailApply(); }
+          const curG = $("glist").querySelector('button.sel[aria-current="true"]') || $("glist").querySelector("button.sel");
+          if (curG) curG.focus({ preventScroll: true });
+        },
+      }, tab.tab),
+      el("span", { class: "ititle-sep", "aria-hidden": "true" }, "›"),
+    ] : []));
+  }
   $("ititle").replaceChildren(group ? group.name : "Nothing matches", state.filter !== "all" ? el("button", { class: "tag-filter",
     onclick: () => { state.filter = "all"; chips(); draw(); } }, `only ${FILTERS.find((f) => f[0] === state.filter)[1].toLowerCase()} · show all`) : "");
   const foldIds = group && !group.spec && !state.q.trim() ? groupFoldIds(group) : [];
@@ -3171,7 +3385,352 @@ function describeV(r, v) {
 }
 // what a tile shows for one section of a file, as the editor's tile_text: a fraction n/d (n" when d is 1) from a memory
 // set, the definition's words where the section holds none ("on the camera"), else its settings' values joined by " · "
-function tileText(t, f, sec) {
+function shootModeTileBadge(caption, raw) {
+  const clean = String(raw || "").includes(": ") ? String(raw).split(": ").slice(1).join(": ").trim() : String(raw || "").trim();
+  if (!clean || clean === "—" || clean === "-") return "—";
+  const low = clean.toLowerCase();
+  let b = clean;
+  if (low === "p" || low === "program auto" || low === "mode program") b = "P";
+  else if (low === "a" || low === "aperture priority" || low === "aperture prio." || low === "mode iris") b = "A";
+  else if (low === "s" || low === "shutter priority" || low === "mode shutter") b = "S";
+  else if (low === "m" || low === "manual exposure" || low === "manual exp." || low === "mode manual") b = "M";
+  else if (low === "flexible exp. mode" || low === "flexible exp." || low === "flex") b = "Flex";
+  else if (["intelligent auto", "superior auto", "auto", "auto mode", "ia", "ia+"].includes(low)) b = "AUTO";
+  else if (low === "cam.set1" || low === "mr1") b = "MR1";
+  else if (low === "cam.set2" || low === "mr2") b = "MR2";
+  else if (low === "cam.set3" || low === "mr3") b = "MR3";
+  else if (low.startsWith("cam.set m")) b = "MR " + clean.split(/\s+/).pop().toUpperCase();
+  else if (low === "scene selection" || low.startsWith("scn")) b = "SCN";
+  return caption === "S&Q Shoot Mode" && b !== "—" ? `S&Q ${b}` : b;
+}
+function compactMainTileBadge(caption, raw, f = null, sec = 0) {
+  const s = String(raw || "").trim(), low = s.toLowerCase();
+  if (!s || s === "—") return s;
+  const findDriveSub = (names) => {
+    if (!f || typeof R !== "object" || !R) return "";
+    for (const want of names) {
+      const wl = want.toLowerCase();
+      const rec = Object.values(R).find((r) => r && r.g === "Drive Mode" && (sec === 0 || r.is) && String(r.n || "").toLowerCase() === wl);
+      if (rec) {
+        const useSec = rec.is ? sec : 0;
+        const v = describeV(rec, valueIn(f, useSec, rec.k));
+        if (v && v !== "—") return v;
+      }
+    }
+    return "";
+  };
+  if (caption === "Drive Mode") {
+    if (low === "single shooting" || low === "1 image shooting") return "Single";
+    if (low.includes("spd priority") || low.includes("speed prior")) return "Spd Cont.";
+    if (low.startsWith("continuous shooting") || low.startsWith("cont. shooting")) {
+      const src = (low.endsWith("hi+") || low.endsWith(" hi") || low.endsWith(" mid") || low.endsWith(" lo") || low.endsWith(" low"))
+        ? low
+        : findDriveSub(["Drive memory - continuous shooting speed", "Drive Mode / Continuous Shooting", "Drive Mode Cont. Shooting", "Drive Mode Cont. Shooting Limited"]).toLowerCase();
+      if (src.endsWith("hi+") || src.includes(": hi+")) return "Cont. Hi+";
+      if (src.endsWith(" hi") || src.includes(": hi")) return "Cont. Hi";
+      if (src.endsWith(" mid") || src.includes(": mid")) return "Cont. Mid";
+      if (src.endsWith(" lo") || src.endsWith(" low") || src.includes(": lo")) return "Cont. Lo";
+      return "Cont.";
+    }
+    if (low.includes("single burst") || low === "drive mode burst shooting") {
+      const src = (low.endsWith("hi") || low.endsWith("mid") || low.endsWith("lo"))
+        ? low
+        : findDriveSub(["Drive Mode Single Burst Shooting"]).toLowerCase();
+      if (src.endsWith("hi")) return "Burst Hi";
+      if (src.endsWith("mid")) return "Burst Mid";
+      if (src.endsWith("lo")) return "Burst Lo";
+      return "Single Burst";
+    }
+    if (low.includes("self-timer(cont") || low.includes("cont. self timer")) {
+      const sub = findDriveSub(["Drive memory - continuous self-timer variant", "Drive Mode / Self-timer(Cont.)", "Drive Mode Cont. Self Timer"]).toLowerCase();
+      const m = low.match(/(\d+)\s*sec.*?(\d+)\s*img/) || sub.match(/(\d+)\s*sec.*?(\d+)\s*img/);
+      return m ? `Timer ${m[1]}s ×${m[2]}` : "Cont. Timer";
+    }
+    if (low.includes("self-timer") || low === "self timer") {
+      const sub = findDriveSub(["Drive memory - self-timer delay", "Drive Mode / Self-timer(Single)", "Drive Mode Self Timer"]).toLowerCase();
+      const m = low.match(/(\d+)\s*sec/) || sub.match(/(\d+)\s*sec/);
+      return m ? `Timer ${m[1]}s` : "Self-timer";
+    }
+    if (low.includes("cont. bracket")) return "Cont. BRK";
+    if (low.includes("single bracket") || low.includes("bracket single")) return "Single BRK";
+    if (low.includes("focus bracket")) return "Focus BRK";
+    if (low.includes("white balance bracket") || low.includes("wb bracket")) return low.endsWith(": hi") ? "WB BRK Hi" : low.endsWith(": lo") ? "WB BRK Lo" : "WB BRK";
+    if (low.includes("dro bracket") || low.includes("dro adv bracket")) return low.endsWith(": hi") ? "DRO BRK Hi" : low.endsWith(": lo") ? "DRO BRK Lo" : "DRO BRK";
+    if (low.includes("lpf bracket")) return "LPF BRK";
+    if (low === "remote commander") return "Remote";
+    if (low === "drive mode motion shot") return "Motion Shot";
+  }
+  if (caption === "Focus Area") {
+    const m = low.match(/^(?:tracking:\s*|tracking af\s+)(.+)$/);
+    if (m) {
+      const r = m[1].trim();
+      if (r === "wide") return "Trk Wide";
+      if (r === "zone") return "Trk Zone";
+      if (r === "center" || r === "center fix") return "Trk Center";
+      if (r === "expand spot" || r === "expanded flexible spot") return "Trk Expand";
+      const sp = r.match(/(?:flexible\s+)?spot:?\s+(xs|s|m|l|xl)$/);
+      if (sp) return `Trk Spot ${sp[1].toUpperCase()}`;
+      const cu = r.match(/^custom\s+([123])$/);
+      if (cu) return `Trk Custom ${cu[1]}`;
+    }
+    if (low === "expanded flexible spot") return "Expand Spot";
+    const sp = low.match(/^(?:flexible\s+)?spot:?\s+(xs|s|m|l|xl)$/);
+    if (sp) return `Spot ${sp[1].toUpperCase()}`;
+  }
+  if (caption === "RAW File Type") {
+    if (s === "Lossless Comp (L)") return "Lossless L";
+    if (s === "Lossless Comp (M)") return "Lossless M";
+    if (s === "Lossless Comp (S)") return "Lossless S";
+    if (s === "Lossless Comp") return "Lossless";
+    if (s === "Compressed(HQ)" || s === "Compressed (HQ)") return "Comp. HQ";
+    if (s === "Type Lossless Quality Priority") return "Lossless Qual.";
+    if (s === "Type Lossless Cont. Shoot Priority") return "Lossless Cont.";
+  }
+  if (caption === "White Balance") {
+    if (s === "Fluor.: Warm White" || s === "Fluorescent Minus 1 Warm White") return "Fluor. Warm";
+    if (s === "Fluor.: Cool White" || s === "Fluorescent 0 White") return "Fluor. Cool";
+    if (s === "Fluor.: Day White" || s === "Fluorescent Plus 1 Day White") return "Fluor. Day W";
+    if (s === "Fluor.: Daylight" || s === "Fluorescent Plus 2 Day Light") return "Fluor. Day";
+    if (s === "Color Temp Color Filter" || s === "C.Temp./Filter") return "C.Temp/Filter";
+    if (s === "Custom White Balance Set") return "Custom Set";
+    if (s === "Custom White Balance") return "Custom WB";
+    if (s === "Underwater Auto") return "Underwater";
+  }
+  return s;
+}
+function pvIqParseName(r) {
+  const n = String((r && r.n) || "").trim();
+  const low = n.toLowerCase();
+  if (n.endsWith(")")) {
+    const open = n.lastIndexOf("(");
+    if (open >= 0) {
+      const prefix = n.slice(0, open).trim();
+      const tag = n.slice(open + 1, -1).trim().toLowerCase();
+      if (tag.endsWith(", copy")) return null;
+      if (prefix) {
+        if (tag === "one slot" || tag === "stills" || tag === "single / simult.") return [prefix, "std"];
+        if (tag === "slot 1" || tag === "slot 1 stills") return [prefix, "s1"];
+        if (tag === "slot 2" || tag === "slot 2 stills") return [prefix, "s2"];
+      }
+    }
+  }
+  if (low === "file format") {
+    const vals = (r.vals || []).map((p) => String(p[1] || ""));
+    if (vals.some((l) => l.includes("XAVC"))) return null;
+    if (!vals.some((l) => /RAW|JPEG|HEIF/i.test(l))) return null;
+    return ["File Format", "std"];
+  }
+  const plain = {
+    "raw file type": "RAW File Type",
+    "jpeg quality": "JPEG Quality",
+    "heif quality": "HEIF Quality",
+    "jpeg/heif quality": "JPEG/HEIF Quality",
+    "jpeg image size": "JPEG Image Size",
+    "heif image size": "HEIF Image Size",
+    "jpeg/heif image size": "JPEG/HEIF Image Size",
+  };
+  return plain[low] ? [plain[low], "std"] : null;
+}
+function pvIqRank(prefix) {
+  const low = String(prefix || "").trim().toLowerCase();
+  if (low === "file format") return 0;
+  if (low === "raw file type") return 1;
+  if (low === "jpeg quality" || low === "jpeg/heif quality") return 2;
+  if (low === "heif quality") return 3;
+  if (low === "jpeg image size" || low === "jpeg/heif image size") return 4;
+  if (low === "heif image size") return 5;
+  return 6;
+}
+function pvFmtGate(lbl) {
+  const up = String(lbl || "").trim().toUpperCase();
+  if (!up || up === "—") return [true, true];
+  const hasRaw = up.includes("RAW");
+  const hasJh = up.includes("JPEG") || up.includes("HEIF");
+  return (!hasRaw && !hasJh) ? [true, true] : [hasRaw, hasJh];
+}
+function pvRateCandidates(rateLbl) {
+  const low = String(rateLbl || "").split("  [")[0].trim().toLowerCase().replace("24 00p", "24.00p");
+  if (low === "24.00p") return ["24.00p", "24p"];
+  if (low === "60p" || low === "59.94p") return ["60p", null];
+  if (low === "50p") return ["50p", "60p"];
+  if (low === "30p" || low === "29.97p") return ["30p", null];
+  if (low === "25p") return ["25p", "30p"];
+  if (low === "24p" || low === "23.98p") return ["24p", null];
+  if (low === "120p" || low === "119.88p") return ["120p", null];
+  if (low === "100p") return ["100p", "120p"];
+  return [null, null];
+}
+function pvClassifyCodecRow(r, sortedCodecs) {
+  const name = String((r && r.n) || "").trim();
+  const low = name.toLowerCase();
+  const rp = Array.isArray(r.rp) ? r.rp : [];
+  const tail = rp.length ? rp[rp.length - 1] : "";
+  let codec = null;
+  const rates = [];
+  if (name.endsWith(")")) {
+    const open = name.lastIndexOf("(");
+    if (open >= 0) {
+      const paren = name.slice(open + 1, -1).trim();
+      codec = sortedCodecs.find((c) => paren.includes(c)) || null;
+      let rem = codec ? paren.replace(codec, " ") : paren;
+      rem = rem.replace(/Time-lapse|S&Q|Movie/g, " ");
+      for (const part of rem.split(/[, ]+/)) {
+        for (const sub of part.split("/")) {
+          const tok = sub.trim().toLowerCase();
+          if (tok.endsWith("p") && /^\d/.test(tok)) rates.push(tok);
+        }
+      }
+    }
+  }
+  const derived = low.includes("active format") || String(r.note || "").toLowerCase().includes("derived");
+  const kind = (tail === "Rec Frame Rate" || low.startsWith("rec frame rate")) ? "rec"
+    : (tail === "Frame Rate" || low.startsWith("s&q frame rate") || low.startsWith("frame rate")) ? "cap"
+      : (tail === "Interval Time" || low.includes("interval time")) ? "iv"
+        : (tail === "Record Setting" || low.startsWith("record setting")) ? "rs"
+          : "other";
+  return { r, kind, codec, rates, derived };
+}
+function activeMainTileInfo(t, modeName, f, sec) {
+  const staticKs = tileKeys(t, sec).filter((k) => R[k]);
+  if (!f || sec === null || sec === undefined || (typeof showHidden === "boolean" && showHidden) || typeof R !== "object" || !R) {
+    return { keys: staticKs, badgeOverride: null, hoverNote: null };
+  }
+  const kept = (r) => (sec === 0 ? !r.k.startsWith("set:") : !!r.is);
+  const allRecs = Object.values(R);
+  if (t.caption === "Image Quality Settings") {
+    const allIq = [];
+    let hasStd = false, hasS1 = false, hasS2 = false, hasJq = false, hasHq = false;
+    for (const r of allRecs) {
+      if (r.x || !Array.isArray(r.rp) || r.rp[0] !== "Image Quality Settings" || !kept(r)) continue;
+      const p = pvIqParseName(r);
+      if (!p) continue;
+      const [prefix, col] = p;
+      if (col === "std") hasStd = true;
+      else if (col === "s1") hasS1 = true;
+      else if (col === "s2") hasS2 = true;
+      const pl = prefix.toLowerCase();
+      if (pl === "jpeg quality") hasJq = true;
+      if (pl === "heif quality") hasHq = true;
+      allIq.push({ r, prefix, col });
+    }
+    if (hasStd && (hasS1 || hasS2)) {
+      const rmRec = allRecs.find((o) => !o.x && Array.isArray(o.rp) && o.rp.length > 0 && o.t === "Shooting" && (o.vals || []).some((p) => p[1] === "Sort Recording"))
+        || allRecs.find((o) => !o.x && Array.isArray(o.rp) && o.rp[0] === "Rec. Media Settings" && !/movie|#1$/i.test(o.n || "") && (o.vals || []).some((p) => p[1] === "Slot 1") && (o.vals || []).some((p) => p[1] === "Slot 2"));
+      const rmLbl = rmRec ? describeV(rmRec, valueIn(f, rmRec.is ? sec : 0, rmRec.k)) : "";
+      const isSort = rmLbl === "Sort Recording";
+      const sepJh = hasJq && hasHq;
+      const jhSw = allRecs.find((o) => !o.x && Array.isArray(o.rp) && o.rp.length === 1 && o.rp[0] === "JPEG/HEIF Switch" && (o.vals || []).some((p) => /^HEIF/i.test(String(p[1] || ""))));
+      let anyJpeg = true, anyHeif = true;
+      if (jhSw) {
+        const swLbl = describeV(jhSw, valueIn(f, jhSw.is ? sec : 0, jhSw.k));
+        if (/^HEIF/i.test(swLbl)) { anyJpeg = false; anyHeif = true; }
+        else if (swLbl && swLbl !== "—") { anyJpeg = true; anyHeif = false; }
+      }
+      const collectCol = (want) => {
+        const fmt = allIq.find((it) => it.col === want && it.prefix.toLowerCase() === "file format");
+        const [rawOk, jhOk] = fmt ? pvFmtGate(describeV(fmt.r, valueIn(f, fmt.r.is ? sec : 0, fmt.r.k))) : [true, true];
+        return allIq
+          .filter((it) => {
+            if (it.col !== want) return false;
+            const pl = it.prefix.toLowerCase();
+            if (pl.includes("raw") && !rawOk) return false;
+            if ((pl.includes("quality") || pl.includes("image size")) && !jhOk) return false;
+            if (sepJh && pl.startsWith("jpeg ") && !anyJpeg && anyHeif) return false;
+            if (sepJh && pl.startsWith("heif ") && !anyHeif && anyJpeg) return false;
+            return true;
+          })
+          .sort((a, b) => (pvIqRank(a.prefix) - pvIqRank(b.prefix)) || ((a.r.o || 0) - (b.r.o || 0)));
+      };
+      const fmtItem = (it) => {
+        const full = describeV(it.r, valueIn(f, it.r.is ? sec : 0, it.r.k));
+        return it.prefix.toLowerCase().includes("raw") ? compactMainTileBadge("RAW File Type", full, f, sec) : full;
+      };
+      if (!isSort) {
+        const items = collectCol("std");
+        if (items.length) {
+          return { keys: items.map((it) => it.r.k), badgeOverride: items.map(fmtItem).join(" · "), hoverNote: null };
+        }
+      } else {
+        const s1 = collectCol("s1"), s2 = collectCol("s2");
+        if (s1.length || s2.length) {
+          const b1 = s1.length ? s1.map(fmtItem).join(" · ") : "—";
+          const b2 = s2.length ? s2.map(fmtItem).join(" · ") : "—";
+          return { keys: [...s1, ...s2].map((it) => it.r.k), badgeOverride: `1: ${b1}  ·  2: ${b2}`, hoverNote: null };
+        }
+      }
+    }
+  }
+  const codecCaps = new Set(["Rec Frame Rate", "Record Setting", "S&Q Frame Rate Settings", "S&Q Record Setting", "Frame Rate Settings"]);
+  if (staticKs.length && codecCaps.has(t.caption)) {
+    const headingName = modeName === "S&Q" ? "S&Q Settings"
+      : modeName === "Time-lapse" ? "Time-lapse Settings"
+        : modeName === "Movie" ? "Movie Settings"
+          : String(t.caption || "").startsWith("S&Q") ? "S&Q Settings"
+            : t.caption === "Frame Rate Settings" ? "Time-lapse Settings"
+              : (R[staticKs[0]] && Array.isArray(R[staticKs[0]].rp) ? R[staticKs[0]].rp[0] : null);
+    if (headingName === "Movie Settings" || headingName === "S&Q Settings" || headingName === "Time-lapse Settings") {
+      const ff = allRecs.find((o) => !o.x && Array.isArray(o.rp) && o.rp.length === 1 && o.rp[0] === "File Format" && (o.vals || []).some((p) => String(p[1] || "").includes("XAVC")));
+      const activeCodec = ff ? String(describeV(ff, valueIn(f, ff.is ? sec : 0, ff.k)) || "").trim() : "";
+      if (ff && activeCodec && activeCodec !== "—") {
+        const sortedCodecs = [...new Set((ff.vals || []).map((p) => String(p[1] || "").trim()).filter(Boolean))].sort((a, b) => b.length - a.length);
+        const entries = allRecs
+          .filter((o) => !o.x && Array.isArray(o.rp) && o.rp[0] === headingName && kept(o))
+          .map((o) => pvClassifyCodecRow(o, sortedCodecs));
+        if (entries.length) {
+          const taggedRec = new Set(entries.filter((e) => e.kind === "rec" && !e.derived && e.codec).map((e) => e.codec));
+          if (taggedRec.size) {
+            const missing = sortedCodecs.filter((c) => !taggedRec.has(c));
+            const bare = entries.filter((e) => e.kind === "rec" && !e.codec && !e.derived);
+            if (missing.length === 1 && bare.length === 1 && headingName === "Movie Settings") bare[0].codec = missing[0];
+            else if (!missing.length) for (const b of bare) b.derived = true;
+          }
+          const hasTaggedRec = entries.some((e) => e.kind === "rec" && e.codec);
+          const hasTaggedRs = entries.some((e) => e.kind === "rs" && e.codec);
+          const activeRec = hasTaggedRec
+            ? entries.find((e) => e.kind === "rec" && !e.derived && e.codec === activeCodec)
+            : entries.find((e) => e.kind === "rec" && !e.derived);
+          const recLbl = activeRec ? describeV(activeRec.r, valueIn(f, activeRec.r.is ? sec : 0, activeRec.r.k)) : "";
+          const [pri, fb] = recLbl ? pvRateCandidates(recLbl) : [null, null];
+          const matchRs = hasTaggedRs ? entries.filter((e) => e.kind === "rs" && e.codec === activeCodec) : entries.filter((e) => e.kind === "rs");
+          const activeRs = !hasTaggedRs ? matchRs[0]
+            : matchRs.length
+              ? (pri && matchRs.find((e) => e.rates.includes(pri))) || (fb && matchRs.find((e) => e.rates.includes(fb))) || entries.find((e) => e.kind === "rs" && !e.codec)
+              : null;
+          const outKeys = [];
+          let badgeOverride = null, hoverNote = null;
+          for (const k of staticKs) {
+            const orig = R[k];
+            const cls = pvClassifyCodecRow(orig, sortedCodecs);
+            if (cls.kind === "rec") {
+              if (hasTaggedRec && !activeRec) {
+                badgeOverride = "—";
+                hoverNote = `Unavailable for the active File Format (${activeCodec}).`;
+              } else {
+                const target = activeRec ? activeRec.r.k : k;
+                if (!outKeys.includes(target)) outKeys.push(target);
+              }
+            } else if (cls.kind === "rs") {
+              if (hasTaggedRs && !activeRs) {
+                badgeOverride = "—";
+                hoverNote = (headingName !== "Movie Settings" && hasTaggedRec && !activeRec)
+                  ? `Unavailable for the active File Format (${activeCodec}).`
+                  : `Fixed by frame rate in ${activeCodec}; no separate Record Setting applies.`;
+              } else {
+                const target = activeRs ? activeRs.r.k : k;
+                if (!outKeys.includes(target)) outKeys.push(target);
+              }
+            } else if (!outKeys.includes(k)) {
+              outKeys.push(k);
+            }
+          }
+          return { keys: outKeys, badgeOverride, hoverNote };
+        }
+      }
+    }
+  }
+  return { keys: staticKs, badgeOverride: null, hoverNote: null };
+}
+function tileText(t, f, sec, modeName = null) {
   if (!f || sec === null || sec === undefined) return "";
   const live = t.live_text || "on the camera";
   if (t.kind === "fraction") {
@@ -3179,8 +3738,17 @@ function tileText(t, f, sec) {
     const n = valueIn(f, sec, t.numerator_key), d = valueIn(f, sec, t.denominator_key);
     return typeof n !== "number" || typeof d !== "number" ? "—" : d > 1 ? `${n}/${d}` : d === 1 ? `${n}"` : "—";
   }
-  const ks = tileKeys(t, sec).filter((k) => R[k]);
-  return ks.length ? ks.map((k) => describeV(R[k], valueIn(f, sec, k))).join(" · ") : live;
+  const info = activeMainTileInfo(t, modeName, f, sec);
+  if (info.badgeOverride !== null) return info.badgeOverride;
+  const ks = info.keys;
+  if (!ks.length) return live;
+  const joined = ks.map((k) => describeV(R[k], valueIn(f, sec, k))).join(" · ");
+  if ((t.caption === "Shoot Mode" || t.caption === "S&Q Shoot Mode" || t.caption === "Exposure Mode") && typeof shootModeTileBadge === "function") {
+    const b = shootModeTileBadge(t.caption, joined);
+    return sec > 0 && b !== "—" && !b.includes("MR") ? (t.caption === "S&Q Shoot Mode" ? `S&Q MR${((sec - 1) % 3) + 1} ${b.replace(/^S&Q /, "")}` : `MR${((sec - 1) % 3) + 1} ${b}`) : b;
+  }
+  if (typeof compactMainTileBadge === "function") return compactMainTileBadge(t.caption, joined, f, sec);
+  return joined;
 }
 // a tile's "—", explained (the editor draws it so)
 const DASH = "— stands where the section shown holds no value for a setting (a memory set keeps no live-only setting) or a stored time has no denominator";
@@ -3194,12 +3762,14 @@ function mainLines(mode) {
       out.push({ head: p });
       curPage = p;
     }
-    const ks = [...new Set([...(t.keys || []), ...(t.memory_keys || []), t.numerator_key, t.denominator_key].filter(Boolean))];
-    const rs = ks.map((k) => R[k]).filter(Boolean), proved = rs.filter((r) => r.proved).length, v = tileText(t, L.f, CMP.show);
-    const cv = !cmpOn ? "" : CMP.with === "other" ? tileText(t, L.other, CMP.show) : tileText(t, L.f, partnerOf(CMP.show));
+    const active = activeMainTileInfo(t, mode.name, L.f, CMP.show);
+    const ks = [...new Set([...(active.keys || []), ...(t.keys || []), ...(t.memory_keys || []), t.numerator_key, t.denominator_key].filter(Boolean))];
+    const rs = ks.map((k) => R[k]).filter(Boolean), proved = rs.filter((r) => r.proved).length, v = tileText(t, L.f, CMP.show, mode.name);
+    const cv = !cmpOn ? "" : CMP.with === "other" ? tileText(t, L.other, CMP.show, mode.name) : tileText(t, L.f, partnerOf(CMP.show), mode.name);
     out.push({ id: `main:${mode.name}:${i}`, special: "tile", name: t.caption, value: v, cv, dif: cmpOn && cv !== v, rs, tile: t, mode,
+      activeKeys: active.keys, activeNote: active.hoverNote,
       dot: rs.length ? (proved === rs.length ? "yes" : proved ? "part" : "") : null,
-      title: `${t.caption}: ${tileKeys(t, CMP.show).map((k) => (R[k] ? R[k].n : k)).join(" · ") || `the file holds none here (${t.live_text || "on the camera"})`}`
+      title: `${t.caption}: ${(active.keys || []).map((k) => (R[k] ? R[k].n : k)).join(" · ") || active.hoverNote || `the file holds none here (${t.live_text || "on the camera"})`}`
         + (v.includes("—") ? `. ${DASH}` : "") });
   });
   return out;
@@ -3210,11 +3780,13 @@ function tileDetail(it, crumb) {
   const shot = seq.length ? shotOf(seq, `The camera's own ${title} page in ${m.name} (${m.run})${seq.length > 1 ? `: ${seq.length} frames, one per row of tiles lit` : ""}. It shows what the camera held when it was scanned, not this file.`)
     : DATA.public ? null : el("p", { class: "gnote" }, DATA.pictures === 0 ? "No pictures on this computer." : `No frame of the camera's ${title} page in ${m.name} in these runs.`);
   const list = (ks) => (ks && ks.length ? el("ul", { class: "reclist" }, ks.map((k) => recLink(k, sec))) : null);
+  const actKs = Array.isArray(it.activeKeys) ? it.activeKeys : tileKeys(t, sec);
   const parts = t.kind === "live_or_memory" ? [el("div", { class: "meta" }, "In the live settings:"),
     list(t.keys) || el("p", { class: "note" }, `none: the tile shows “${live}”`), el("div", { class: "meta" }, "In a memory set:"), list(t.memory_keys) || el("p", { class: "note" }, "none")]
     : t.kind === "fraction" ? [el("div", { class: "meta" }, `In a memory set, a fraction: the numerator, then the denominator (n/d, or n" when it is 1). The live settings hold none: the tile shows “${live}” there.`),
       list([t.numerator_key, t.denominator_key].filter(Boolean))]
-    : [el("div", { class: "meta" }, (t.keys || []).length > 1 ? `Built from ${t.keys.length} settings, their values joined by “·”:` : "Built from:"), list(t.keys)];
+    : it.activeNote ? [el("p", { class: "note" }, it.activeNote)]
+    : [el("div", { class: "meta" }, actKs.length > 1 ? `Built from ${actKs.length} settings, their values joined by “·”:` : "Built from:"), list(actKs)];
   return [crumb, el("div", { class: "title" }, t.caption),
     el("div", { class: "meta" }, `In ${setName(sec)}: `, el("span", { class: "tilev" }, it.value || (L.f ? "" : "no settings file here"))),
     it.value && it.value.includes("—") ? el("div", { class: "note" }, DASH) : null,

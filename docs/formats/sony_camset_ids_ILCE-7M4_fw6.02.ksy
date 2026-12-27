@@ -784,7 +784,7 @@ enums:
         setting(s) (not yet proved on the camera).'
     0x0249:
       id: exposure_mode_0249
-      doc: 'Exposure Mode (0x0249) [Shooting > Shooting Mode]: 0 Program Auto, 1 Aperture Priority, 2 Shutter Priority,
+      doc: 'Exposure Mode (S&Q) [Shooting > Shooting Mode]: 0 Program Auto, 1 Aperture Priority, 2 Shutter Priority,
         3 Manual Exposure, 4 Intelligent Auto, 5 Flexible Exp. Mode, 6 Memory recall, 7 -. live settings; 1 draft
         setting(s) (not yet proved on the camera).'
     0x024b:

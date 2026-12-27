@@ -12,11 +12,11 @@ use std::time::Duration;
 /// Diagnostic grade of a camera's network link.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum NetGrade {
-    /// Low latency, zero packet loss, and remote control port accepted TCP connect.
+    /// Zero packet loss, normal wired/Wi-Fi camera latency (< 400 ms), and remote control port accepted TCP connect.
     Good,
-    /// Camera replied with packet loss or high latency (>= 100 ms), or partial degradation.
+    /// Camera replied with packet loss or severe latency (>= 400 ms), or partial degradation.
     Weak,
-    /// Host replied quickly to ping, but the camera remote control port did not answer.
+    /// Host replied cleanly to ping, but the camera remote control port did not answer.
     ServiceDown,
     /// Neither ping nor the remote control port reached the camera IP.
     Unreachable,
@@ -53,7 +53,10 @@ pub(crate) struct NetCheckJob {
 }
 
 const PING_PROBES: u32 = 3;
-const WEAK_RTT_MS: f32 = 100.0;
+const FAST_RTT_MS: f32 = 50.0;
+/// Battery-powered Sony camera Wi-Fi routinely exhibits 80–250 ms ICMP RTT due to 802.11 power-save
+/// DTIM beacon intervals even with strong signal and 0% loss; only flag latency >= 400 ms as degraded.
+const WEAK_RTT_MS: f32 = 400.0;
 const PTP_PORT: u16 = 15740;
 const SSH_PORT: u16 = 22;
 
@@ -207,6 +210,13 @@ pub(crate) fn grade_net_health(ip: &str, sent: u32, received: u32, avg_ms: Optio
         (false, None) => format!("{received}/{sent} replies"),
     };
 
+    let weak_why = match (lost > 0, high_lat) {
+        (true, true) => "packet loss and high latency",
+        (true, false) => "packet loss",
+        (false, true) => "high latency",
+        (false, false) => "degraded link",
+    };
+
     let (grade, summary, detail) = if received == 0 && !ptp_open {
         (
             NetGrade::Unreachable,
@@ -217,7 +227,7 @@ pub(crate) fn grade_net_health(ip: &str, sent: u32, received: u32, avg_ms: Optio
         if weak_ping {
             (
                 NetGrade::Weak,
-                format!("▲ Weak Wi-Fi ({stats}) — camera remote service not answering"),
+                format!("▲ Weak Wi-Fi ({stats}, {weak_why}) — camera remote service not answering"),
                 "Signal or latency is degraded and the camera's remote control port did not answer. Move closer to the router/camera, turn Remote Shooting On, and leave it on the shooting screen.".to_string(),
             )
         } else {
@@ -230,15 +240,16 @@ pub(crate) fn grade_net_health(ip: &str, sent: u32, received: u32, avg_ms: Optio
     } else if weak_ping {
         (
             NetGrade::Weak,
-            format!("▲ Weak Wi-Fi ({stats}) — camera reachable, high latency/loss"),
-            "The camera remote service answered, but packet loss or high latency may slow reads/writes or drop the connection. Move closer to the router or camera.".to_string(),
+            format!("▲ Weak Wi-Fi ({stats}) — camera reachable, {weak_why}"),
+            format!("The camera remote service answered, but {weak_why} may slow reads/writes or drop the connection. Move closer to the router or camera."),
         )
     } else if received > 0 {
         let lat = avg_ms.map(fmt_ms).unwrap_or_else(|| format!("{received}/{sent} replies"));
+        let link_word = if avg_ms.is_some_and(|ms| ms >= FAST_RTT_MS) { "Wi-Fi ready" } else { "Strong link" };
         (
             NetGrade::Good,
-            format!("● Strong link ({lat}) — camera remote service ready"),
-            "Low-latency Wi-Fi/LAN connection and the camera remote control port answered.".to_string(),
+            format!("● {link_word} ({lat}) — camera remote service ready"),
+            "Zero packet loss and the camera remote control port answered.".to_string(),
         )
     } else {
         (
@@ -317,6 +328,9 @@ impl App {
         let into = result.clone();
         let wake_ctx = self.egui_ctx.clone();
         self.link_ui.net_check = Some(NetCheckJob { ip: ip.clone(), result });
+        if let Some(ctx) = &self.egui_ctx {
+            ctx.request_repaint();
+        }
         if std::thread::Builder::new()
             .name("camset-net-check".into())
             .spawn(move || {
@@ -389,13 +403,27 @@ Approximate round trip times in milli-seconds:
         assert_eq!(good.grade, NetGrade::Good);
         assert!(good.summary.contains("Strong link") && good.summary.contains("5 ms"));
 
+        // Normal battery-powered camera Wi-Fi latency (e.g. 110 ms, 0/3 lost, PTP open) is Good, not Weak.
+        let normal_wifi = grade_net_health("192.168.1.50", 3, 3, Some(110.0), true);
+        assert_eq!(normal_wifi.grade, NetGrade::Good);
+        assert!(normal_wifi.summary.contains("Wi-Fi ready (110 ms)"), "got: {}", normal_wifi.summary);
+        assert!(!normal_wifi.summary.contains("latency") && !normal_wifi.summary.contains("loss"));
+
+        // Packet loss without high latency specifically says "packet loss", not "latency".
         let weak_loss = grade_net_health("192.168.1.50", 3, 2, Some(12.0), true);
         assert_eq!(weak_loss.grade, NetGrade::Weak);
-        assert!(weak_loss.summary.contains("Weak Wi-Fi") && weak_loss.summary.contains("1/3 lost"));
+        assert!(weak_loss.summary.contains("Weak Wi-Fi") && weak_loss.summary.contains("1/3 lost") && weak_loss.summary.contains("packet loss"));
+        assert!(!weak_loss.summary.contains("high latency"));
 
-        let weak_rtt = grade_net_health("192.168.1.50", 3, 3, Some(165.0), false);
+        // High latency (>= 400 ms) without packet loss specifically says "high latency", not "loss".
+        let weak_lat_open = grade_net_health("192.168.1.50", 3, 3, Some(450.0), true);
+        assert_eq!(weak_lat_open.grade, NetGrade::Weak);
+        assert!(weak_lat_open.summary.contains("450 ms") && weak_lat_open.summary.contains("high latency"));
+        assert!(!weak_lat_open.summary.contains("loss"));
+
+        let weak_rtt = grade_net_health("192.168.1.50", 3, 3, Some(465.0), false);
         assert_eq!(weak_rtt.grade, NetGrade::Weak);
-        assert!(weak_rtt.summary.contains("Weak Wi-Fi") && weak_rtt.summary.contains("165 ms"));
+        assert!(weak_rtt.summary.contains("Weak Wi-Fi") && weak_rtt.summary.contains("465 ms"));
 
         let down = grade_net_health("192.168.1.50", 3, 3, Some(4.0), false);
         assert_eq!(down.grade, NetGrade::ServiceDown);

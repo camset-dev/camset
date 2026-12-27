@@ -121,7 +121,8 @@ button {
   cursor: pointer; white-space: nowrap; text-align: left;
 }
 button:hover:not(:disabled) { background: var(--h-bg); color: var(--h-fg); border-color: var(--h-line); border-radius: 3px; }
-button:active:not(:disabled) { background: var(--a-bg); color: var(--a-fg); border-color: var(--a-line); }
+button:active:not(:disabled) { background: var(--a-bg); color: var(--a-fg); border-color: var(--a-line); transform: translateY(1px); }
+@media (prefers-reduced-motion: reduce) { button:active:not(:disabled) { transform: none; } }
 button:disabled, button.off, button.off:hover, button.off:active { background: var(--d-bg); color: var(--d-fg); border-color: transparent; cursor: default; }
 .tip[role=button] { cursor: help; }
 button.sel { background: transparent; }
@@ -266,9 +267,18 @@ select option { background: var(--panel); color: var(--text); }
 #groups .grp-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin: 0 0 6px; padding-bottom: 6px; border-bottom: 1px solid var(--sep); }
 #groups .grp-title { margin: 0; font-size: 1.071rem; font-weight: normal; color: var(--strong); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #groups .gi { display: flex; align-items: center; margin: 3px 0; position: relative; }
-#groups .gi button { width: 100%; justify-content: flex-start; gap: 6px; white-space: normal; text-align: left; }
-#groups .gi .gnum { font-family: "egui Hack", ui-monospace, Menlo, Consolas, monospace; font-size: 0.786rem; color: var(--weak); min-width: 1.4em; text-align: right; flex: none; }
-#groups .gi button.on .gnum { color: inherit; opacity: 0.85; }
+#groups .gi button { width: 100%; justify-content: flex-start; gap: 7px; white-space: normal; text-align: left; }
+#groups .gi .gnum {
+  font-family: "Camset Inter", system-ui, -apple-system, sans-serif; font-size: 0.786rem; font-weight: 600;
+  display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 19px; padding: 0 4px;
+  border-radius: 3.5px; flex: none;
+  background: color-mix(in srgb, var(--tab-c, #626c7c) var(--if-light, 16%) var(--if-dark, 25%), var(--card));
+  color: var(--if-light, color-mix(in srgb, var(--tab-ac, #626c7c) 45%, var(--strong))) var(--if-dark, #e8ecf2);
+  border: 1px solid color-mix(in srgb, var(--tab-c, #626c7c) var(--if-light, 28%) var(--if-dark, 36%), var(--panel));
+}
+#groups .gi button.on .gnum {
+  background: var(--tab-ac, var(--sel-bg)); color: #ffffff; border-color: rgba(255, 255, 255, 0.42); opacity: 1;
+}
 #groups .gi .glab { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 #groups .gi .gcnt { color: var(--weak); font-size: 0.857rem; flex: none; }
 #groups .gi button.on .gcnt { color: inherit; opacity: 0.8; }
@@ -320,7 +330,7 @@ select option { background: var(--panel); color: var(--text); }
   #app.has-groups.has-detail:not(.nofile).groups-compact:not(.groups-kbd-open):not(.groups-hover-open).rail-compact.rail-kbd-open,
   #app.has-groups.has-detail:not(.nofile).groups-compact:not(.groups-kbd-open):not(.groups-hover-open).rail-compact.rail-hover-open { grid-template-columns: var(--side-w, 13.6rem) 42px minmax(0, 1fr) var(--detail-w, 27rem); }
   #app.has-groups.has-detail:not(.nofile).rail-compact:not(.rail-kbd-open):not(.rail-hover-open).groups-compact:not(.groups-kbd-open):not(.groups-hover-open) { grid-template-columns: 52px 42px minmax(0, 1fr) var(--detail-w, 27rem); }
-  /* Compact Tabs inner presentation */
+  /* Compact Tabs inner presentation: Sony-style color-tinted square tiles + clean-room SVG vector icons */
   #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side-split { display: none; }
   #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side { padding: 8px 4px; overflow-x: hidden; }
   #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .menus { justify-content: center; border-bottom: 1px solid var(--sep); margin: 0 0 4px; padding-bottom: 4px; }
@@ -329,15 +339,35 @@ select option { background: var(--panel); color: var(--text); }
   #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .menus > button:not(.rail-pin),
   #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .menu-title,
   #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .foot,
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi .mark,
   #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button .mlab,
   #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button .badge { display: none; }
   #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .menu-head { justify-content: center; margin-bottom: 4px; }
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi { justify-content: center; gap: 2px; margin: 3px 0; position: relative; }
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi .mark { width: 4px; height: 22px; }
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button { padding: 3px 4px; min-width: 34px; justify-content: center; }
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button::before { content: attr(data-glyph); font-size: 0.857rem; font-weight: 600; min-width: 24px; text-align: center; }
-  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi.has-edit::after { content: ""; position: absolute; right: 3px; top: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--edit); pointer-events: none; }
-  /* Compact Groups inner presentation (42px numbered badge rail) */
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi { justify-content: center; gap: 0; margin: 3px 0; position: relative; }
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button {
+    width: 42px; height: 34px; min-width: 42px; min-height: 34px; padding: 0; border-radius: 4px; justify-content: center; align-items: center;
+    background: color-mix(in srgb, var(--tile-c, #626c7c) var(--if-light, 16%) var(--if-dark, 27%), var(--card));
+    color: var(--if-light, color-mix(in srgb, var(--tile-ac, #626c7c) 45%, var(--strong))) var(--if-dark, #e8ecf2);
+    border: 1px solid color-mix(in srgb, var(--tile-c, #626c7c) var(--if-light, 30%) var(--if-dark, 38%), var(--panel));
+  }
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--tile-c, #626c7c) var(--if-light, 26%) var(--if-dark, 42%), var(--card));
+    color: var(--if-light, var(--strong)) var(--if-dark, #ffffff);
+    border-color: color-mix(in srgb, var(--tile-c, #626c7c) 58%, var(--panel));
+    border-radius: 4px;
+  }
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button.on,
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side:not(.pane-focused) .mi button.on,
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button.on:hover:not(:disabled),
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side:not(.pane-focused) .mi button.on:hover:not(:disabled) {
+    background: var(--tile-ac, var(--sel-bg)); color: #ffffff; border-color: rgba(255, 255, 255, 0.36);
+  }
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button .ricon {
+    display: inline-flex; width: 18px; height: 18px; background: transparent; border: 0; color: inherit;
+  }
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi button .ricon svg.rail-svg { width: 18px; height: 18px; }
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) #side .mi.has-edit::after { content: ""; position: absolute; right: 3px; top: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--edit); box-shadow: 0 0 0 1.5px var(--panel); pointer-events: none; }
+  /* Compact Groups inner presentation (42px tab-tinted numbered badge rail) */
   #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups-split { display: none; }
   #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups { padding: 8px 3px; overflow-x: hidden; }
   #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .grp-head { justify-content: center; }
@@ -345,9 +375,33 @@ select option { background: var(--panel); color: var(--text); }
   #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi .glab,
   #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi .gcnt,
   #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi .badge { display: none; }
-  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi button { padding: 3px 2px; min-width: 28px; justify-content: center; }
-  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi .gnum { text-align: center; font-weight: 600; color: var(--text); }
-  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi.has-edit::after { content: ""; position: absolute; right: 2px; top: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--edit); pointer-events: none; }
+  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi { justify-content: center; margin: 3px 0; }
+  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi button {
+    width: 32px; height: 24px; min-width: 32px; min-height: 24px; padding: 0; border-radius: 4px; justify-content: center; align-items: center;
+    background: color-mix(in srgb, var(--tab-c, #626c7c) var(--if-light, 16%) var(--if-dark, 25%), var(--card));
+    color: var(--if-light, color-mix(in srgb, var(--tab-ac, #626c7c) 45%, var(--strong))) var(--if-dark, #e8ecf2);
+    border: 1px solid color-mix(in srgb, var(--tab-c, #626c7c) var(--if-light, 28%) var(--if-dark, 36%), var(--panel));
+  }
+  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi button:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--tab-c, #626c7c) var(--if-light, 26%) var(--if-dark, 40%), var(--card));
+    border-color: color-mix(in srgb, var(--tab-c, #626c7c) 56%, var(--panel));
+    border-radius: 4px;
+  }
+  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi button.on,
+  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups:not(.pane-focused) .gi button.on,
+  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi button.on:hover:not(:disabled),
+  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups:not(.pane-focused) .gi button.on:hover:not(:disabled) {
+    background: var(--tab-ac, var(--sel-bg)); color: #ffffff; border-color: rgba(255, 255, 255, 0.36);
+  }
+  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi .gnum {
+    min-width: 0; height: auto; padding: 0; background: transparent; border: 0; text-align: center; font-weight: 600; font-size: 0.857rem; color: inherit; opacity: 1;
+  }
+  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) #groups .gi.has-edit::after { content: ""; position: absolute; right: 2px; top: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--edit); box-shadow: 0 0 0 1.5px var(--panel); pointer-events: none; }
+  /* Top Tab › Subgroup breadcrumb in Column 3 whenever either left rail is collapsed */
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) .head-tab-crumb,
+  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) .head-tab-crumb { display: inline-flex; }
+  #app.rail-compact:not(.rail-kbd-open):not(.rail-hover-open) .head-tab-crumb + h1,
+  #app.groups-compact:not(.groups-kbd-open):not(.groups-hover-open) .head-tab-crumb + h1 { color: var(--strong) !important; }
   /* In 3/4-pane desktop mode, #central rows stay crisp Setting | Value while #detail shows rich options, help, AI guide, copy/share, and visual widgets. */
   #app.has-detail #central .grid { grid-template-columns: var(--grid-name-w, minmax(8rem, 1.35fr)) minmax(7rem, 1fr); column-gap: 12px; }
   #app.has-detail #central .grid-head { grid-template-columns: var(--gh-name-w, var(--grid-name-w, minmax(8rem, 1.35fr))) minmax(7rem, 1fr); column-gap: 12px; }
@@ -362,10 +416,24 @@ select option { background: var(--panel); color: var(--text); }
 #side .menus { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--sep); }
 #side .menus-label { flex: 1 1 100%; color: var(--weak); }
 #side .menus button .badge { margin-left: 4px; }
-.mi { display: flex; align-items: center; gap: 6px; margin: 5px 0; }
-.mi .mark { width: 6px; height: 20px; border-radius: 2px; flex: none; }
-.mi button { white-space: pre-wrap; }
+.mi { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+.mi .mark { display: none; }
+.mi button { white-space: pre-wrap; gap: 7px; }
+.mi button .ricon {
+  display: inline-flex; align-items: center; justify-content: center; width: 25px; height: 21px; border-radius: 3.5px; flex: none; pointer-events: none;
+  background: color-mix(in srgb, var(--tile-c, #626c7c) var(--if-light, 16%) var(--if-dark, 27%), var(--card));
+  color: var(--if-light, color-mix(in srgb, var(--tile-ac, #626c7c) 45%, var(--strong))) var(--if-dark, #e8ecf2);
+  border: 1px solid color-mix(in srgb, var(--tile-c, #626c7c) var(--if-light, 30%) var(--if-dark, 38%), var(--panel));
+}
+.mi button.on .ricon {
+  background: var(--tile-ac, var(--sel-bg)); color: #ffffff; border-color: rgba(255, 255, 255, 0.42);
+}
+.mi button .ricon svg.rail-svg { width: 15px; height: 15px; display: block; overflow: visible; }
 .mi button .badge { margin-left: 6px; }
+.head-tab-crumb { display: none; align-items: center; gap: 6px; font-size: 1.357rem; }
+.head-tab-crumb .crumb-tab-btn { background: transparent; border: 0; padding: 0 2px; min-height: 0; font: inherit; cursor: pointer; }
+.head-tab-crumb .crumb-tab-btn:hover { text-decoration: underline; background: transparent; border-color: transparent; }
+.head-tab-crumb .crumb-sep { color: var(--weak); user-select: none; }
 #side .foot { margin-top: 2px; }
 #central { grid-column: 2; grid-row: 2; border-top: 2px solid transparent; overflow: auto; padding: 8px; min-width: 0; }
 #central.pane-focused { border-top-color: var(--focus); }
@@ -409,12 +477,16 @@ table.egrid.mm tbody tr.kbd-focus td, table.egrid.mm tbody tr.kbd-focus a { colo
 .tile.span-4 { grid-column: span 4; }
 .tile .cap { font-size: 0.857rem; color: var(--card-cap); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 10px; }
 .tile .val { font-size: 1.286rem; color: var(--strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+.tile .val.compact { font-size: 1.071rem; }
+.tile .val.xcompact { font-size: 0.929rem; }
 .tile .cap .edited, .tile.changed .val { color: var(--edit); }
 .tile.focus { background: var(--focus-tile); }
 .tile.focus .val { color: var(--focus-tile-fg); } .tile.focus .cap { color: var(--focus-tile-cap); }
 .tile.can::after { content: ""; position: absolute; right: 6px; top: 7px; border: 4px solid transparent; border-top: 5px solid var(--weak); border-bottom: 0; pointer-events: none; }
 :where(.tile) select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; margin: 0; }
 .tile:focus-within { outline: 1px solid var(--sel-fg); outline-offset: 1px; }
+.mr-recall-strip { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.mr-recall-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 .sub { margin: 8px 0 4px; }
 /* the rows: egui's striped Grid, the name at the left and the control in a fixed column */
 .grid { display: grid; grid-template-columns: var(--grid-name-w, fit-content(22rem)) var(--grid-ctl-w, 15.7rem) minmax(0, 1fr); column-gap: 18px; }
@@ -660,8 +732,9 @@ tr.cmp-cursor .cmp-name { color: var(--cmp-cursor); }
 .cmp-tag.a { color: var(--cmp-tag-a); } .cmp-tag.b { color: var(--file-b); } .cmp-tag.both { color: var(--cmp-tag-both); } .cmp-tag.conflict { color: var(--cmp-tag-conflict); }
 .cmp-mono { font-family: "egui Hack", ui-monospace, Menlo, Consolas, monospace; font-size: 0.929rem; }
 .cmp-amber { color: var(--unmapped); }
-.cmp-mode-chip, .cmp-sys-chip { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 3px; font-size: 0.786rem; font-weight: 500; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--weak); border: 1px solid var(--sep); vertical-align: middle; }
+.cmp-mode-chip, .cmp-sys-chip, .cmp-empty-chip { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 3px; font-size: 0.786rem; font-weight: 500; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--weak); border: 1px solid var(--sep); vertical-align: middle; }
 .cmp-sys-chip.warn { color: var(--unmapped); border-color: var(--unmapped); }
+button.sel.cmp-slot-empty:not(.on) { color: var(--weak); border-style: dashed; }
 .cell-pop { position: fixed; z-index: 20; max-width: min(36rem, calc(100vw - 16px)); padding: 8px 10px; border-radius: 6px; border: 1px solid var(--win-line); background: var(--panel); color: var(--text); box-shadow: 0 6px 20px color-mix(in srgb, #000 35%, transparent); display: flex; align-items: flex-start; gap: 8px; }
 .cell-pop-txt { user-select: text; -webkit-user-select: text; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow: auto; flex: 1; }
 .tile-num input[type=number] { width: 100%; max-width: 7rem; }

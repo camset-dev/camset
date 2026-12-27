@@ -944,7 +944,7 @@ def test_the_main_tiles_the_help_frames_and_the_setting_at_the_cursor():
     where the section holds none), the guide frames and differing readings of a help text (the camera's words only),
     whose words each text is, and the setting whose bytes hold the file layout's cursor (a 16-bit field's, else its
     element's, none in a record's header)."""
-    code = ("".join(page_function(n) for n in ("own", "tileKeys", "describeV", "tileText", "helpParts", "keyAt", "helpBlock", "helpSource"))
+    code = ("".join(page_function(n) for n in ("own", "tileKeys", "describeV", "pvIqParseName", "pvIqRank", "pvFmtGate", "pvRateCandidates", "pvClassifyCodecRow", "activeMainTileInfo", "tileText", "helpParts", "keyAt", "helpBlock", "helpSource"))
             + page_line("HELP_FROM") + page_line("helpTip") + PAGE_PARTS)
     r = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr
@@ -3961,7 +3961,7 @@ def test_structure_image_quality_node_groups_by_slot_in_camera_order():
     assert pv._structure_image_quality_node(node, by_key) is True
     assert node["recs"] == []
     assert [k["l"] for k in node["kids"]] == [
-        "Standard (One slot)",
+        "Single / Simult. Recording",
         "Slot 1 (Sort Recording)",
         "Slot 2 (Sort Recording)",
     ]
@@ -4108,6 +4108,159 @@ console.log(JSON.stringify({
     assert got["auditFolds"] == 1, "all extra captures collapse into one single Audit trail drawer"
     assert len(got["cmpInMenu"]) >= 2 and len(got["cmpAfterOk"]) >= 2
     assert got["cmpInMenu"] != got["cmpAfterOk"], "Compare options In menu vs After OK must switch displayed frames"
+
+
+def test_proof_viewer_buttons_have_tactile_active_press_css():
+    html = (Path(__file__).resolve().parents[1] / "tools" / "proof_viewer.html").read_text(encoding="utf-8")
+    assert "button:active:not(:disabled)" in html
+    assert "transform: translateY(1px)" in html
+    assert ".rtabs button:active, .pv-help-tabs button:active { transform: none; }" in html
+    assert "prefers-reduced-motion: reduce" in html
+
+
+@needs_node
+def test_proof_viewer_compact_main_tile_badges():
+    """Proof viewer compactMainTileBadge formats Drive Mode (including companion Cont. Shooting speed), Focus Area,
+    RAW File Type, and White Balance badges identically to Desktop and Web."""
+    code = (
+        "".join(page_function(n) for n in ("tileKeys", "describeV", "shootModeTileBadge", "compactMainTileBadge", "pvIqParseName", "pvIqRank", "pvFmtGate", "pvRateCandidates", "pvClassifyCodecRow", "activeMainTileInfo", "tileText"))
+        + """
+const R = {
+  "global:0x02ae": { k: "global:0x02ae", n: "Drive Mode", g: "Drive Mode", is: true, vals: [[0, "Single Shooting"], [1, "Cont. Shooting"]] },
+  "global:0x04b7": { k: "global:0x04b7", n: "Drive Mode Cont. Shooting", g: "Drive Mode", is: true, vals: [[0, "Continuous Shooting: Hi+"], [2, "Continuous Shooting: Mid"]] },
+};
+const vals = { "global:0x02ae": 1, "global:0x04b7": 2 };
+const valueIn = (_f, _sec, k) => vals[k];
+console.log(JSON.stringify({
+  hiPlus: compactMainTileBadge("Drive Mode", "Continuous Shooting Hi+"),
+  lo: compactMainTileBadge("Drive Mode", "Continuous Shooting: Lo"),
+  fx3Mid: tileText({ caption: "Drive Mode", kind: "keys", keys: ["global:0x02ae"] }, {}, 0),
+  expMode: tileText({ caption: "Exposure Mode", kind: "keys", keys: ["global:0x02ae"] }, { dummy: 1 }, 0),
+  spotXs: compactMainTileBadge("Focus Area", "Tracking: Spot XS"),
+  rawS: compactMainTileBadge("RAW File Type", "Lossless Comp (S)"),
+  wbWarm: compactMainTileBadge("White Balance", "Fluor.: Warm White"),
+}));
+"""
+    )
+    r = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    got = json.loads(r.stdout)
+    assert got["hiPlus"] == "Cont. Hi+"
+    assert got["lo"] == "Cont. Lo"
+    assert got["fx3Mid"] == "Cont. Mid"
+    assert got["spotXs"] == "Trk Spot XS"
+    assert got["rawS"] == "Lossless S"
+    assert got["wbWarm"] == "Fluor. Warm"
+
+
+@needs_node
+def test_proof_viewer_rail_vector_icons_and_tab_colors():
+    """Proof viewer compact rail maps all camera tabs to clean-room SVG vector icons (swapping Still vs Movie camera icon)
+    and computes per-tab color-tile palettes with contrast-safe active fills."""
+    code = (
+        "".join(page_function(n) for n in ("own", "el", "pvRailIconKind", "pvRailTileColors", "pvRailIconNode"))
+        + """
+const document = {
+  createElement(tag) { return { tag, attrs: {}, kids: [], set className(v) { this.attrs.class = v; }, setAttribute(k, v) { this.attrs[k] = v; }, addEventListener() {}, append(...ks) { this.kids.push(...ks); } }; },
+  createElementNS(_ns, tag) { return this.createElement(tag); },
+};
+const DATA = {
+  colors: {
+    "Shooting": [202, 12, 53],
+    "Focus": [160, 28, 239],
+    "Setup": [186, 150, 8],
+  },
+};
+const focusNode = pvRailIconNode(pvRailIconKind("Focus", "Still"));
+console.log(JSON.stringify({
+  stillShoot: pvRailIconKind("Shooting", "Still"),
+  movieShoot: pvRailIconKind("Shooting", "Movie"),
+  sqShoot: pvRailIconKind("Shooting", "S&Q"),
+  allKinds: ["My Menu", "Main", "Exposure/Color", "Focus", "Playback", "Network", "Setup", "Memories 1, 2, 3"].map((t) => pvRailIconKind(t, "Still")),
+  focusColors: pvRailTileColors("Focus"),
+  setupColors: pvRailTileColors("Setup"),
+  focusSvgKids: focusNode.kids[0].kids.length,
+}));
+"""
+    )
+    r = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    got = json.loads(r.stdout)
+    assert got["stillShoot"] == "camera-still"
+    assert got["movieShoot"] == "camera-movie" and got["sqShoot"] == "camera-movie"
+    assert got["allKinds"] == ["star", "home", "exposure", "focus", "playback", "network", "setup", "memories"]
+    assert got["focusColors"] == ["#a01cef", "#a01cef"]
+    assert got["setupColors"][0] == "#ba9608" and got["setupColors"][1] != "#ba9608"
+    assert got["focusSvgKids"] == 2
+
+
+@needs_node
+def test_proof_viewer_main_tiles_follow_recording_media_and_active_codec():
+    """Proof Viewer's Main tileText dynamically resolves dual-slot Image Quality Settings (single-slot vs Sort
+    Recording) and active-codec Movie Rec Frame Rate / Record Setting (including '—' for fixed-bitrate All-Intra)."""
+    code = (
+        "".join(
+            page_function(n)
+            for n in (
+                "tileKeys",
+                "describeV",
+                "compactMainTileBadge",
+                "pvIqParseName",
+                "pvIqRank",
+                "pvFmtGate",
+                "pvRateCandidates",
+                "pvClassifyCodecRow",
+                "activeMainTileInfo",
+                "tileText",
+            )
+        )
+        + """
+const showHidden = false;
+const R = {
+  "g:rm": { k: "g:rm", n: "Recording Media", t: "Shooting", rp: ["Rec. Media Settings", "Recording Media"], is: true, vals: [[0, "Slot 1"], [1, "Slot 2"], [2, "Simult. Recording"], [3, "Sort Recording"]] },
+  "g:ff_std": { k: "g:ff_std", n: "File Format (one slot)", t: "Shooting", rp: ["Image Quality Settings"], is: true, vals: [[0, "RAW"], [1, "RAW & JPEG"], [3, "JPEG"]] },
+  "g:raw_std": { k: "g:raw_std", n: "RAW File Type (one slot)", t: "Shooting", rp: ["Image Quality Settings"], is: true, vals: [[0, "Uncompressed"], [2, "Lossless Comp (L)"]] },
+  "g:q_std": { k: "g:q_std", n: "JPEG/HEIF Quality (one slot)", t: "Shooting", rp: ["Image Quality Settings"], is: true, vals: [[0, "Extra fine"], [1, "Fine"]] },
+  "g:ff_s1": { k: "g:ff_s1", n: "File Format (Slot 1)", t: "Shooting", rp: ["Image Quality Settings"], is: true, vals: [[0, "RAW"], [3, "JPEG"]] },
+  "g:raw_s1": { k: "g:raw_s1", n: "RAW File Type (Slot 1)", t: "Shooting", rp: ["Image Quality Settings"], is: true, vals: [[2, "Lossless Comp (L)"]] },
+  "g:ff_s2": { k: "g:ff_s2", n: "File Format (Slot 2)", t: "Shooting", rp: ["Image Quality Settings"], is: true, vals: [[3, "JPEG"]] },
+  "g:q_s2": { k: "g:q_s2", n: "JPEG/HEIF Quality (Slot 2)", t: "Shooting", rp: ["Image Quality Settings"], is: true, vals: [[1, "Fine"]] },
+  "g:mff": { k: "g:mff", n: "Movie File Format", t: "Shooting", rp: ["File Format"], is: true, vals: [[0, "XAVC S 4K"], [1, "XAVC S HD"], [2, "XAVC S-I 4K"]] },
+  "g:rfr_s4": { k: "g:rfr_s4", n: "Rec Frame Rate (XAVC S 4K)", t: "Shooting", rp: ["Movie Settings", "Rec Frame Rate"], is: true, vals: [[0, "60p"], [1, "24p"]] },
+  "g:rfr_hd": { k: "g:rfr_hd", n: "Rec Frame Rate (XAVC S HD)", t: "Shooting", rp: ["Movie Settings", "Rec Frame Rate"], is: true, vals: [[0, "30p"], [1, "24p"]] },
+  "g:rfr_si": { k: "g:rfr_si", n: "Rec Frame Rate (XAVC S-I 4K)", t: "Shooting", rp: ["Movie Settings", "Rec Frame Rate"], is: true, vals: [[0, "24p"]] },
+  "g:rs_s4_60": { k: "g:rs_s4_60", n: "Record Setting (XAVC S 4K, 60p)", t: "Shooting", rp: ["Movie Settings", "Record Setting"], is: true, vals: [[0, "200M 4:2:2 10bit"]] },
+  "g:rs_hd_30": { k: "g:rs_hd_30", n: "Record Setting (XAVC S HD, 30p)", t: "Shooting", rp: ["Movie Settings", "Record Setting"], is: true, vals: [[0, "50M 4:2:2 10bit"]] },
+};
+const state = { "g:rm": 0, "g:ff_std": 0, "g:raw_std": 2, "g:q_std": 0, "g:ff_s1": 0, "g:raw_s1": 2, "g:ff_s2": 3, "g:q_s2": 1, "g:mff": 0, "g:rfr_s4": 0, "g:rfr_hd": 0, "g:rfr_si": 0, "g:rs_s4_60": 0, "g:rs_hd_30": 0 };
+const valueIn = (_f, _sec, k) => state[k];
+const iqTile = { caption: "Image Quality Settings", kind: "keys", keys: ["g:ff_s1", "g:raw_s1"] };
+const rfrTile = { caption: "Rec Frame Rate", kind: "keys", keys: ["g:rfr_s4"] };
+const rsTile = { caption: "Record Setting", kind: "keys", keys: ["g:rs_s4_60"] };
+
+const iqSlot1 = tileText(iqTile, {}, 0, "Stills");
+state["g:rm"] = 3;
+const iqSort = tileText(iqTile, {}, 0, "Stills");
+const movieS4 = [tileText(rfrTile, {}, 0, "Movie"), tileText(rsTile, {}, 0, "Movie")];
+state["g:mff"] = 1;
+const movieHd = [tileText(rfrTile, {}, 0, "Movie"), tileText(rsTile, {}, 0, "Movie")];
+state["g:mff"] = 2;
+const movieSi = [tileText(rfrTile, {}, 0, "Movie"), tileText(rsTile, {}, 0, "Movie"), activeMainTileInfo(rsTile, "Movie", {}, 0).hoverNote];
+console.log(JSON.stringify({ iqSlot1, iqSort, movieS4, movieHd, movieSi }));
+"""
+    )
+    r = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    got = json.loads(r.stdout)
+    assert got["iqSlot1"] == "RAW · Lossless L"
+    assert got["iqSort"] == "1: RAW · Lossless L  ·  2: JPEG · Fine"
+    assert got["movieS4"] == ["60p", "200M 4:2:2 10bit"]
+    assert got["movieHd"] == ["30p", "50M 4:2:2 10bit"]
+    assert got["movieSi"][:2] == ["24p", "—"]
+    assert "XAVC S-I 4K" in got["movieSi"][2]
+
+
+
 
 
 

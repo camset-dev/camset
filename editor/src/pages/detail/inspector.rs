@@ -1408,8 +1408,13 @@ impl App {
                     match_iq_rm && matches!(entry.block, crate::pages::menu_view::CustomBlock::ImageQuality(_, _))
                 };
                 if has_row {
-                    matched = Some((li, entry));
-                    break;
+                    let exact_branch = self.item_line.is_none_or(|wl| (li..end_li).contains(&wl));
+                    if matched.is_none() || exact_branch {
+                        matched = Some((li, entry));
+                    }
+                    if exact_branch {
+                        break;
+                    }
                 }
                 li = end_li;
             } else {
@@ -1445,11 +1450,12 @@ impl App {
         let prev_focus = self.focus;
         let mut fold_click: Option<Vec<String>> = None;
         let mut card_pick: Option<(String, String)> = None;
+        let mut card_line: Option<usize> = None;
         let mut card_norec: Option<(String, usize, i64)> = None;
         let mut panel_ctx = crate::pages::menu_view::MenuPanelCtx {
-            tab: &detail_tab, gname: group, active_rows: group_rows, current: sel_idx,
+            tab: &detail_tab, gname: group, active_rows: group_rows, current: sel_idx, active_line: self.item_line,
             moved: false, editable, foreign, actions, fold: &mut fold_click, pick_item: &mut card_pick,
-            pick_norec: &mut card_norec,
+            pick_line: &mut card_line, pick_norec: &mut card_norec,
         };
         self.render_custom_entry_ui(ui, entry, &lines, &mut panel_ctx);
         self.focus = prev_focus;

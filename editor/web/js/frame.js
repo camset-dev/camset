@@ -899,24 +899,140 @@ function syncWebPaneLayout() {
   webRailApply();
 }
 
-function webRailGlyph(ctl, label) {
+function webRailIconKind(ctl, label, menuName) {
   const c = String(ctl || ""), low = String(label || "").toLowerCase();
-  if (c === "page:all" || c === "entry:all") return "≡";
-  if (c === "page:main" || c === "entry:main") return "M";
-  if (c === "page:mymenu" || c === "entry:mymenu" || low.startsWith("my menu")) return "★";
-  if (c === "page:memories" || low.startsWith("memor")) return "MR";
-  if (c === "page:edits" || low.startsWith("all edits")) return "Ed";
-  if (c === "page:ftp" || low.includes("ftp")) return "FTP";
-  if (c === "page:unmapped" || low.startsWith("unmap")) return "UN";
-  if (c === "page:records" || low.startsWith("record")) return "RM";
-  if (low.includes("shoot") || low.includes("camera")) return "SH";
-  if (low.includes("exposure") || low.includes("color")) return "±";
-  if (low.includes("focus") || low.includes("af")) return "AF";
-  if (low.includes("play")) return "PB";
-  if (low.includes("net")) return "NW";
-  if (low.includes("setup")) return "⚙";
-  if (low.includes("search")) return "🔍";
-  return (String(label || "•").replace(/^[^A-Za-z0-9]+/, "").slice(0, 2).toUpperCase()) || "•";
+  const movie = /^(movie|s&q)$/i.test(String(menuName || ""));
+  if (c === "page:all" || c === "entry:all") return "sliders";
+  if (c === "page:main" || c === "entry:main") return "home";
+  if (c === "page:mymenu" || c === "entry:mymenu" || low.startsWith("my menu")) return "star";
+  if (c === "page:memories" || low.startsWith("memor")) return "memories";
+  if (c === "page:edits" || low.startsWith("all edits")) return "edits";
+  if (c === "page:ftp" || low.includes("ftp")) return "ftp";
+  if (c === "page:unmapped" || c === "page:records" || low.startsWith("unmap") || low.startsWith("record") || low.includes("not in")) return "records";
+  if (low.includes("shoot") || low.includes("camera")) return movie ? "camera-movie" : "camera-still";
+  if (low.includes("exposure") || low.includes("color")) return "exposure";
+  if (low.includes("focus") || low.includes("af")) return "focus";
+  if (low.includes("play")) return "playback";
+  if (low.includes("net")) return "network";
+  if (low.includes("setup")) return "setup";
+  return "records";
+}
+
+function webRailTileColors(ctl, rawColor) {
+  const c = String(ctl || "");
+  let hex = (rawColor && !String(rawColor).startsWith("var(")) ? String(rawColor) : "";
+  if (!hex) {
+    hex = (c === "page:main" || c === "entry:main") ? "#707886"
+      : (c === "page:mymenu" || c === "entry:mymenu") ? "#686c76"
+      : "#626c7c";
+  }
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+  if (!m) return [hex, hex];
+  let [r, g, b] = [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
+  const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+  if (lum > 124) {
+    const k = 124 / lum;
+    r = Math.round(r * k); g = Math.round(g * k); b = Math.round(b * k);
+  }
+  const activeHex = `#${[r, g, b].map((x) => x.toString(16).padStart(2, "0")).join("")}`;
+  return [hex, activeHex];
+}
+
+function webRailIconNode(kind) {
+  const NS = "http://www.w3.org/2000/svg";
+  const s = (tag, attrs = {}) => {
+    const n = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
+    return n;
+  };
+  const svg = s("svg", { class: "rail-svg", viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", "stroke-width": "1.55", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" });
+  if (kind === "star") {
+    svg.append(s("polygon", { points: "10,3.2 11.9,7.6 16.6,8.0 13.0,11.1 14.1,15.8 10,13.3 5.9,15.8 7.0,11.1 3.4,8.0 8.1,7.6" }));
+  } else if (kind === "home") {
+    svg.append(
+      s("polyline", { points: "3.3,9.7 10,3.8 16.7,9.7" }),
+      s("polyline", { points: "5.3,8.8 5.3,15.8 14.7,15.8 14.7,8.8" }),
+      s("polyline", { points: "8.5,15.8 8.5,12.0 11.5,12.0 11.5,15.8", "stroke-width": "1.35" }),
+    );
+  } else if (kind === "camera-still") {
+    svg.append(
+      s("rect", { x: "3.3", y: "6.6", width: "13.4", height: "9.0", rx: "1.7" }),
+      s("polyline", { points: "7.1,6.6 8.2,4.4 11.8,4.4 12.9,6.6" }),
+      s("circle", { cx: "10", cy: "11.2", r: "2.5" }),
+    );
+  } else if (kind === "camera-movie") {
+    svg.append(
+      s("rect", { x: "3.2", y: "6.0", width: "9.2", height: "8.2", rx: "1.5" }),
+      s("polygon", { points: "12.4,8.6 16.8,6.4 16.8,13.8 12.4,11.6" }),
+      s("circle", { cx: "6.1", cy: "8.6", r: "1.1", fill: "currentColor", stroke: "none" }),
+    );
+  } else if (kind === "exposure") {
+    svg.append(
+      s("rect", { x: "3.7", y: "3.7", width: "12.6", height: "12.6", rx: "1.7" }),
+      s("line", { x1: "5.0", y1: "15.0", x2: "15.0", y2: "5.0", "stroke-width": "1.35" }),
+      s("line", { x1: "5.9", y1: "7.3", x2: "8.9", y2: "7.3", "stroke-width": "1.35" }),
+      s("line", { x1: "7.4", y1: "5.8", x2: "7.4", y2: "8.8", "stroke-width": "1.35" }),
+      s("line", { x1: "11.1", y1: "12.9", x2: "14.1", y2: "12.9", "stroke-width": "1.35" }),
+    );
+  } else if (kind === "focus") {
+    svg.append(
+      s("path", { d: "M3.2 7.3 V4.7 H5.8 M14.2 4.7 H16.8 V7.3 M3.2 12.7 V15.3 H5.8 M14.2 15.3 H16.8 V12.7", "stroke-width": "1.35" }),
+      s("path", { d: "M6.3 12.5 L7.95 7.5 L9.6 12.5 M6.85 10.9 H9.05 M11.0 12.5 V7.5 H13.8 M11.0 9.9 H13.2", "stroke-width": "1.35" }),
+    );
+  } else if (kind === "playback") {
+    svg.append(
+      s("rect", { x: "3.3", y: "5.2", width: "13.4", height: "9.6", rx: "1.6" }),
+      s("polygon", { points: "8.2,7.5 12.9,10 8.2,12.5", fill: "currentColor", stroke: "none" }),
+    );
+  } else if (kind === "network") {
+    svg.append(
+      s("circle", { cx: "10", cy: "10", r: "6.3" }),
+      s("line", { x1: "3.9", y1: "10", x2: "16.1", y2: "10", "stroke-width": "1.3" }),
+      s("ellipse", { cx: "10", cy: "10", rx: "2.8", ry: "6.2", "stroke-width": "1.3" }),
+    );
+  } else if (kind === "setup") {
+    svg.append(
+      s("rect", { x: "3.3", y: "7.0", width: "13.4", height: "8.5", rx: "1.5" }),
+      s("path", { d: "M7.5 7.0 V4.7 H12.5 V7.0" }),
+      s("line", { x1: "3.8", y1: "10.8", x2: "16.2", y2: "10.8", "stroke-width": "1.3" }),
+      s("rect", { x: "8.85", y: "9.65", width: "2.3", height: "2.3", rx: "0.5", fill: "currentColor", stroke: "none" }),
+    );
+  } else if (kind === "sliders") {
+    svg.append(
+      s("line", { x1: "4", y1: "6", x2: "6.2", y2: "6", "stroke-width": "1.4" }),
+      s("line", { x1: "9.6", y1: "6", x2: "16", y2: "6", "stroke-width": "1.4" }),
+      s("circle", { cx: "7.9", cy: "6", r: "1.65", "stroke-width": "1.4" }),
+      s("line", { x1: "4", y1: "10", x2: "10.7", y2: "10", "stroke-width": "1.4" }),
+      s("line", { x1: "14.1", y1: "10", x2: "16", y2: "10", "stroke-width": "1.4" }),
+      s("circle", { cx: "12.4", cy: "10", r: "1.65", "stroke-width": "1.4" }),
+      s("line", { x1: "4", y1: "14", x2: "7.6", y2: "14", "stroke-width": "1.4" }),
+      s("line", { x1: "11.0", y1: "14", x2: "16", y2: "14", "stroke-width": "1.4" }),
+      s("circle", { cx: "9.3", cy: "14", r: "1.65", "stroke-width": "1.4" }),
+    );
+  } else if (kind === "memories") {
+    svg.append(
+      s("polygon", { points: "5.2,4.0 12.2,4.0 14.8,6.6 14.8,16.0 5.2,16.0" }),
+      s("line", { x1: "7.8", y1: "5.8", x2: "7.8", y2: "8.3", "stroke-width": "1.35" }),
+      s("line", { x1: "9.6", y1: "5.8", x2: "9.6", y2: "8.3", "stroke-width": "1.35" }),
+      s("line", { x1: "11.4", y1: "5.8", x2: "11.4", y2: "8.3", "stroke-width": "1.35" }),
+    );
+  } else if (kind === "edits") {
+    svg.append(
+      s("polygon", { points: "12.4,4.5 15.2,7.3 8.0,14.5 4.6,15.4 5.5,12.0" }),
+      s("line", { x1: "9.5", y1: "15.4", x2: "15.4", y2: "15.4", "stroke-width": "1.35" }),
+    );
+  } else if (kind === "ftp") {
+    svg.append(
+      s("polyline", { points: "4.3,11.8 4.3,15.4 15.7,15.4 15.7,11.8" }),
+      s("line", { x1: "10", y1: "12.8", x2: "10", y2: "4.8" }),
+      s("polyline", { points: "7.1,7.7 10,4.8 12.9,7.7" }),
+    );
+  } else {
+    for (const [x, y] of [[4.8, 4.8], [10.8, 4.8], [4.8, 10.8], [10.8, 10.8]]) {
+      svg.append(s("rect", { x, y, width: "4.4", height: "4.4", rx: "1", "stroke-width": "1.35" }));
+    }
+  }
+  return el("span", { class: "ricon", "data-icon": kind, "aria-hidden": "true" }, svg);
 }
 
 let webPaneFocus = "side";
@@ -1213,8 +1329,10 @@ function webPaneArrowKey(e) {
   if (activePane === "detail") {
     if (e.key === "ArrowLeft") {
       e.preventDefault();
-      const curRow = (view.selKey && central && central.querySelector(`.grid > .row[data-key="${CSS.escape(view.selKey)}"]`))
-        || (central && central.querySelector(".row.kbd-focus"));
+      const kbdRow = central && central.querySelector(".row.kbd-focus");
+      const curRow = (kbdRow && (!view.selKey || kbdRow.dataset.key === view.selKey) ? kbdRow : null)
+        || (view.selKey && central && central.querySelector(`.grid > .row[data-key="${CSS.escape(view.selKey)}"]`))
+        || kbdRow;
       if (curRow) focusWebRow(curRow);
       else webFocusCentralStart();
       return true;
@@ -1530,8 +1648,10 @@ function initWebRail() {
     det.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        const curRow = (view.selKey && central && central.querySelector(`.grid > .row[data-key="${CSS.escape(view.selKey)}"]`))
-          || (central && central.querySelector(".row.kbd-focus"));
+        const kbdRow = central && central.querySelector(".row.kbd-focus");
+        const curRow = (kbdRow && (!view.selKey || kbdRow.dataset.key === view.selKey) ? kbdRow : null)
+          || (view.selKey && central && central.querySelector(`.grid > .row[data-key="${CSS.escape(view.selKey)}"]`))
+          || kbdRow;
         if (curRow) focusWebRow(curRow);
         else webFocusCentralStart();
       }
@@ -1614,11 +1734,17 @@ function drawSide() {
   const showing = (page) => !searching && view.page === page;
   // one entry, as the window's selectable label: a mark in its colour (the tabs), how many of its settings are edited
   // (`ctl` names it for the focus, as its words hold a count)
-  const item = ({ label, on, onclick, color, edited, title, badgeTitle, ctl }) => el("div", { class: "mi" + (edited ? " has-edit" : "") },
-    color ? el("span", { class: "mark", style: { background: color } }) : null,
-    el("button", { class: "sel" + (on ? " on" : ""), "aria-current": on ? "page" : null, title: title || label, onclick, "data-ctl": ctl || null, "data-glyph": webRailGlyph(ctl, label) },
-      el("span", { class: "mlab" }, label),
-      edited ? el("span", { class: "badge", title: badgeTitle || "settings edited in this tab" }, String(edited)) : null));
+  const activeMenuName = curMenu();
+  const item = ({ label, on, onclick, color, edited, title, badgeTitle, ctl }) => {
+    const iconKind = webRailIconKind(ctl, label, activeMenuName);
+    const [tileC, tileAc] = webRailTileColors(ctl, color);
+    return el("div", { class: "mi" + (edited ? " has-edit" : "") },
+      color ? el("span", { class: "mark", style: { background: color } }) : null,
+      el("button", { class: "sel" + (on ? " on" : ""), "aria-current": on ? "page" : null, title: title || label, onclick, "data-ctl": ctl || null, "data-icon": iconKind, style: { "--tile-c": tileC, "--tile-ac": tileAc } },
+        webRailIconNode(iconKind),
+        el("span", { class: "mlab" }, label),
+        edited ? el("span", { class: "badge", title: badgeTitle || "settings edited in this tab" }, String(edited)) : null));
+  };
   const menuHead = () => el("div", { class: "menu-head" },
     el("h1", { class: "menu-title" }, "Menu"),
     webRailToggleBtn());
@@ -1847,6 +1973,7 @@ function settingHoverHelp(r) {
     if (mode === "detailed" && r.guide && brief) ai.push(r.guide);
     if (ai.length) parts.push(`Photographer guide (AI)\n${ai.join("\n")}`);
   }
+  if (r && r.iq_role_note) parts.push(r.iq_role_note);
   return parts.join("\n\n");
 }
 
@@ -2321,7 +2448,7 @@ function swapNode(node, fresh) {
 /** Main again with the same tiles and rows: the ones that changed drawn in place. Its rows are the grid's own (a row's
  *  details hold grids of sub-choices too, which are not Main's rows). */
 function patchMain(a, b) {
-  const plan = (j) => JSON.stringify([j.set, j.sets, j.set_ids || null, j.tiles.map((t) => [t.caption, t.col_span || 1, t.page || "", t.edit ? t.edit.key : null]), j.rows.map((r) => [r.key, r.caption])]);
+  const plan = (j) => JSON.stringify([j.set, j.sets, j.set_ids || null, j.tiles.map((t) => [t.caption, t.col_span || 1, t.page || "", t.edit ? t.edit.key : null]), j.rows.map((r) => [r.key, r.caption, r.name])]);
   if (plan(a) !== plan(b)) return false;
   const grid = [...$("content").children].find((c) => c.classList.contains("grid"));
   const tiles = $("content").querySelectorAll(".tiles > .tile"), rows = grid ? [...grid.children] : [];
@@ -2331,6 +2458,8 @@ function patchMain(a, b) {
   b.rows.forEach((r, i) => { if (!same(r, a.rows[i])) swapNode(rows[i], drawRow(r)); });
   return true;
 }
+
+const CUSTOM_WIDGET_SEL = ".page-drill-wrap, .ck-panel, .ck-matrix, .fn-grid-wrap, .ck-mode-wrap, .hold-matrix-wrap, .iq-wrap, .codec-wrap, .tcub-wrap, .iv-wrap, .rflash-wrap, .zebra-band-wrap, .fileprev-wrap, .af-canvas-wrap, .tpad-wrap, .brk-grid-wrap, .fal-wrap, .pfc-wrap, .bright-wrap, .mydial-wrap, .dial-wheel-wrap, .pfz-wrap, .star-wrap, .disp-wrap";
 
 /** A tab or a search again with the same groups and rows (as Only edited shows them): each group's head and the rows
  *  and cells that changed drawn in place; a group still folded draws its rows as they are now when it opens. */
@@ -2354,7 +2483,7 @@ function patchGroups(a, b) {
     const i = db.findIndex((g) => g.name === gName);
     if (i < 0) return false;
     const g = db[i], was = da[i];
-    if (!same(was, g) && singleGrid.querySelector(".fn-grid-wrap, .ck-panel, .ck-matrix, .ck-mode-wrap, .hold-matrix-wrap, .page-drill-wrap")) return false;
+    if (!same(was, g) && singleGrid.querySelector(CUSTOM_WIDGET_SEL)) return false;
     singleGrid._group = g;
     if (typeof webTabState !== "undefined" && webTabState) {
       webTabState.groups = db;
@@ -2377,7 +2506,7 @@ function patchGroups(a, b) {
   const boxes = $("content").querySelectorAll("details.grp[data-group]");
   if (boxes.length !== db.length) return false;
   for (let i = 0; i < db.length; i++) {
-    if (!same(da[i], db[i]) && boxes[i].querySelector(".fn-grid-wrap, .ck-panel, .ck-matrix, .ck-mode-wrap, .hold-matrix-wrap, .page-drill-wrap")) return false;
+    if (!same(da[i], db[i]) && boxes[i].querySelector(CUSTOM_WIDGET_SEL)) return false;
   }
   db.forEach((g, i) => {
     const d = boxes[i], was = da[i];
@@ -2445,19 +2574,22 @@ function setSetting(r, body) {
       // the editor names every row the change touched (`rows`, those it greys out or brings back included) and the
       // new `rev`, so a tab or a search is left as it is now drawn: it is not fetched again for this change (each
       // group's head is drawn again for its count of edits)
-      const CUSTOM_WIDGET_SEL = ".page-drill-wrap, .ck-panel, .ck-matrix, .fn-grid-wrap, .ck-mode-wrap, .hold-matrix-wrap, .iq-wrap, .codec-wrap, .tcub-wrap, .iv-wrap, .rflash-wrap, .zebra-band-wrap, .fileprev-wrap, .af-canvas-wrap, .tpad-wrap, .brk-grid-wrap";
       const touchedCustom = () => {
         const keys = new Set([r.key, ...rows.map((x) => x.key)]);
         for (const k of keys) {
           for (const node of document.querySelectorAll(`#content [data-key="${CSS.escape(k)}"]`)) {
-            const grp = node.closest ? node.closest("details.grp") : null;
+            const grp = node.closest ? node.closest("details.grp, .grid[data-group]") : null;
             if (grp && grp.querySelector(CUSTOM_WIDGET_SEL)) return true;
           }
         }
         return false;
       };
       const skipFastForward = r.sub_kind || rows.some((x) => x.sub_kind) || touchedCustom();
-      if (!skipFastForward && typeof j.rev === "string" && Array.isArray(j.rows) && drawn && shownPage && (shownPage.name === "tab" || shownPage.name === "all" || shownPage.name === "search") && !view.only) {
+      if (skipFastForward && drawn && shownPage && (shownPage.name === "tab" || shownPage.name === "all" || shownPage.name === "search")) {
+        redraw();
+      } else if (drawn && shownPage && shownPage.name === "main" && typing()) {
+        redraw();
+      } else if (!skipFastForward && typeof j.rev === "string" && Array.isArray(j.rows) && drawn && shownPage && (shownPage.name === "tab" || shownPage.name === "all" || shownPage.name === "search") && !view.only) {
         drawn = [j.rev, ...drawn.split("|").slice(1)].join("|");
         for (const d of $("content").querySelectorAll("details.grp[data-group]")) if (d._group) d.querySelector(":scope > summary").replaceChildren(...groupHead(d._group));
         for (const tabEl of $("content").querySelectorAll("details.all-tab[data-tab]")) {
@@ -2492,12 +2624,7 @@ function patchRows(rows, asKey) {
         else if (node.tagName === "TD") swapNode(node, familyCell({ ...row, cell_title: was.cell_title }));
         // a Main row is named by its tile
         else if (node.classList && node.classList.contains("row")) {
-          const hadFocus = node.classList.contains("kbd-focus");
           redrawRow(node, was.caption ? { ...row, name: was.name, caption: was.caption, editable: was.editable && row.editable } : row);
-          if (hadFocus) {
-            const fresh = document.querySelector(`#content .grid > .row[data-key="${CSS.escape(k)}"]`);
-            if (fresh) fresh.classList.add("kbd-focus");
-          }
         }
       }
       if (view.selKey === k && typeof isWebDetailActive === "function" && isWebDetailActive() && typeof drawDetailPane === "function") {

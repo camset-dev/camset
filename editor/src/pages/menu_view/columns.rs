@@ -134,6 +134,29 @@ impl App {
             })
         };
         let current = if in_table { None } else { Self::pick_row(active_rows, self.item.as_ref(), self.item_key.as_ref()) };
+        let active_line: Option<usize> = current.and_then(|c| {
+            let matches_c = |li: usize| {
+                !hidden[li] && matches!(lines.get(li), Some(Line::Row { index, .. } | Line::Screen { index, .. }) if *index == c)
+            };
+            if let Some(wl) = self.item_line.filter(|&wl| matches_c(wl)) {
+                return Some(wl);
+            }
+            let vis: Vec<usize> = (0..lines.len()).filter(|&li| matches_c(li)).collect();
+            if vis.len() <= 1 {
+                return vis.first().copied();
+            }
+            let primary_row = &active_rows[c][0].row;
+            vis.iter()
+                .copied()
+                .find(|&at| {
+                    let above = menu_rows::headings_above(&lines, active_rows, at);
+                    primary_row.len() >= above.len()
+                        && above.iter().zip(primary_row.iter()).all(|(a, b)| {
+                            a.first().map(|x| x.split('@').next().unwrap_or(x)) == Some(b.as_str())
+                        })
+                })
+                .or_else(|| vis.first().copied())
+        });
         let editable = self.editable();
         let foreign = self.foreign_a().is_some();
 
@@ -225,6 +248,7 @@ impl App {
             }
             // column 3: items and their values
             let mut pick_item = None;
+            let mut pick_line: Option<usize> = None;
             let mut pick_norec: Option<(String, usize, i64)> = None;
             let mut fold = None;
             let mut also_toggle = None;
@@ -300,7 +324,12 @@ impl App {
                         }
                     });
                 } else {
+                    let rail_collapsed = self.tabs_rail_collapsed(ui.ctx()) || self.groups_rail_collapsed(ui.ctx());
                     ui.horizontal(|ui| {
+                        if rail_collapsed {
+                            ui.label(RichText::new(tab).strong().color(tab_ink(ui.visuals(), &self.schema.camera, tab)));
+                            ui.label(RichText::new("›").color(tone::weak(ui.visuals())));
+                        }
                         ui.label(RichText::new(gname).strong());
                         if has_folds {
                             let ctx = ui.ctx().clone();
@@ -532,9 +561,9 @@ impl App {
                     while pos < items.len() {
                         if let Some(entry) = custom_take(pos) {
                             let mut panel_ctx = MenuPanelCtx {
-                                tab, gname, active_rows, current, moved, editable, foreign,
+                                tab, gname, active_rows, current, active_line, moved, editable, foreign,
                                 actions: &mut actions, fold: &mut fold, pick_item: &mut pick_item,
-                                pick_norec: &mut pick_norec,
+                                pick_line: &mut pick_line, pick_norec: &mut pick_norec,
                             };
                             let end_li = self.render_custom_entry_ui(ui, entry, &lines, &mut panel_ctx);
                             pos += 1;
@@ -595,7 +624,7 @@ impl App {
                             // a screen's line draws its master's row (the rail's selection edits that record: its
                             // detail panel is the master's own edit path), and a screen's members draw as rows under it;
                             // an own row of the camera's menu with records under it draws its folding caret (`caret`)
-                            let (index, depth, is_screen, caret) = match item {
+                            let (index, depth, is_screen, caret, row_line_idx) = match item {
                                 Item::Line(li) => {
                                     let line = &lines[*li];
                                     match line {
@@ -688,8 +717,8 @@ impl App {
                                             ui.end_row();
                                             continue;
                                         }
-                                        Line::Row { index, depth } => (*index, *depth, false, menu_rows::own_row_fold_id(&lines, active_rows, *li)),
-                                        Line::Screen { index, depth } => (*index, *depth, true, None),
+                                        Line::Row { index, depth } => (*index, *depth, false, menu_rows::own_row_fold_id(&lines, active_rows, *li), Some(*li)),
+                                        Line::Screen { index, depth } => (*index, *depth, true, None, Some(*li)),
                                     }
                                 }
                                 Item::Pane(label, depth) => {
@@ -730,7 +759,7 @@ impl App {
                                     continue;
                                 }
                                 Item::Orientations(..) => continue,
-                                Item::Member(index, depth) => (*index, *depth, false, None),
+                                Item::Member(index, depth) => (*index, *depth, false, None, None),
                             };
                             if hidden_clean[index] {
                                 let s = &active_rows[index][0];
@@ -756,7 +785,10 @@ impl App {
                             }
                             let row = &active_rows[index];
                             let s = &row[0];
-                            let selected = Some(index) == current;
+                            let selected = Some(index) == current && match (row_line_idx, active_line) {
+                                (Some(li), Some(al)) => li == al,
+                                _ => true,
+                            };
                             let edited = row.iter().any(|l| self.changed(l));
                             // greyed on the camera as the menu shown stands for it (`grey`): dimmed, or as usual with
                             // the words beside it
@@ -917,6 +949,7 @@ impl App {
                             self.mymenu_context(&r2, s, &mut actions);
                             if r1.clicked() || r2.clicked() {
                                 pick_item = Some((s.name.clone(), s.key.clone()));
+                                pick_line = row_line_idx;
                                 self.focus = Focus::Items;
                             }
                             if selected && moved {
@@ -942,8 +975,25 @@ impl App {
                 });
             });
                 });
-            if let Some((name, key)) = pick_item.or(detail_card_pick) {
-                self.select(None, self.group.clone(), Some((&name, &key)));
+            let normalize_in_group_pick = |app: &App, name: String, key: String| -> (String, String) {
+                if active_rows.iter().any(|r| r[0].key == key && r[0].name == name) {
+                    return (name, key);
+                }
+                if let Some(m) = app.menu_shown() {
+                    if let Some(i) = app.index_of_key(&key) {
+                        let shown = app.listed_record(&app.schema.settings[i], app.target, &m);
+                        return (shown.name, shown.key);
+                    }
+                }
+                (name, key)
+            };
+            if let Some((name, key)) = pick_item {
+                let (rname, rkey) = normalize_in_group_pick(self, name, key);
+                self.select(None, self.group.clone(), Some((&rname, &rkey)));
+                self.item_line = pick_line;
+            } else if let Some((name, key)) = detail_card_pick {
+                let (rname, rkey) = normalize_in_group_pick(self, name, key);
+                self.select(None, self.group.clone(), Some((&rname, &rkey)));
             }
             if let Some(norec) = pick_norec {
                 self.select(None, self.group.clone(), None);
@@ -970,12 +1020,16 @@ impl App {
                     // the row chosen goes out of sight with it: the nearest row still shown is chosen instead
                     let hidden = menu_rows::hidden(&lines, active_rows, |p| self.folded.contains(&fold_key(p)));
                     let shown: Vec<(usize, usize)> = lines.iter().enumerate().zip(&hidden).filter_map(|((at, l), h)| match l { Line::Row { index, .. } | Line::Screen { index, .. } if !h => Some((at, *index)), _ => None }).collect();
-                    let still_shown = current.is_some_and(|cur| shown.iter().any(|&(_, idx)| idx == cur));
-                    let at = (!still_shown).then(|| lines.iter().position(|l| matches!(l, Line::Row { index, .. } | Line::Screen { index, .. } if Some(*index) == current))).flatten();
+                    let folded_sel_line = active_line.filter(|&al| hidden[al]);
+                    let still_shown = folded_sel_line.is_none() && current.is_some_and(|cur| shown.iter().any(|&(_, idx)| idx == cur));
+                    let at = folded_sel_line.or_else(|| (!still_shown).then(|| lines.iter().position(|l| matches!(l, Line::Row { index, .. } | Line::Screen { index, .. } if Some(*index) == current))).flatten());
                     if let Some(at) = at.filter(|&a| hidden[a]) {
                         let near = shown.iter().find(|(a, _)| *a > at).or(shown.iter().rev().find(|(a, _)| *a < at));
                         match near {
-                            Some(&(_, i)) => self.select(None, self.group.clone(), Some((&active_rows[i][0].name, &active_rows[i][0].key))),
+                            Some(&(near_li, i)) => {
+                                self.select(None, self.group.clone(), Some((&active_rows[i][0].name, &active_rows[i][0].key)));
+                                self.item_line = Some(near_li);
+                            }
                             // none left shown: the row of the camera's menu just folded
                             None => {
                                 self.select(None, self.group.clone(), None);
@@ -1122,6 +1176,9 @@ impl App {
                 self.remember_folds();
                 let hidden = menu_rows::hidden(&lines, active_rows, |p| self.folded.contains(&Self::fold_key(&tab, gname, p)));
                 let cur = Self::pick_row(active_rows, self.item.as_ref(), self.item_key.as_ref());
+                if self.item_line.is_some_and(|li| li >= lines.len() || hidden[li]) {
+                    self.item_line = None;
+                }
                 let cur_still_shown = cur.is_some_and(|c| {
                     lines.iter().enumerate().any(|(a, l)| !hidden[a] && matches!(l, Line::Row { index, .. } | Line::Screen { index, .. } if *index == c))
                 });
@@ -1131,6 +1188,7 @@ impl App {
                     let near = (0..at).rev().find(shown).or_else(|| (at..lines.len()).find(shown));
                     let row = near.and_then(|a| match lines[a] { Line::Row { index, .. } | Line::Screen { index, .. } => Some(active_rows[index][0].clone()), _ => None });
                     self.select(None, Some(gname.clone()), row.as_ref().map(|s| (s.name.as_str(), s.key.as_str())));
+                    self.item_line = near;
                     // none left shown: the row of the camera's menu, still shown, that holds it, so the keys have somewhere to be
                     if row.is_none() {
                         self.item_head = (0..at).rev().find_map(|a| match &lines[a] { Line::Heading { path, at: places, .. } if !hidden[a] => Some(menu_rows::fold_id(path, places)), _ => None });

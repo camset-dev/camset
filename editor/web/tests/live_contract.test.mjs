@@ -937,6 +937,7 @@ function createDomSandbox(html, baseUrl, fetchImpl) {
       sandbox.scrollY = Number(y) || 0;
     },
     setTimeout(fn, ms, ...args) {
+      if (timersClosed) return 0;
       const id = globalThis.setTimeout(fn, ms, ...args);
       timers.add({ kind: "t", id });
       return id;
@@ -945,6 +946,7 @@ function createDomSandbox(html, baseUrl, fetchImpl) {
       globalThis.clearTimeout(id);
     },
     setInterval(fn, ms, ...args) {
+      if (timersClosed) return 0;
       const id = globalThis.setInterval(fn, ms, ...args);
       timers.add({ kind: "i", id });
       return id;
@@ -1001,7 +1003,9 @@ function createDomSandbox(html, baseUrl, fetchImpl) {
   sandbox.self = sandbox;
   sandbox.globalThis = sandbox;
 
+  let timersClosed = false;
   function cleanupTimers() {
+    timersClosed = true;
     for (const t of timers) {
       if (t.kind === "t") globalThis.clearTimeout(t.id);
       else globalThis.clearInterval(t.id);
@@ -1492,6 +1496,7 @@ test("headless binary serves web assets, enforces auth/CSRF, completes API contr
         body: datBytes,
       });
       assert.equal(openBForVm.status, 200);
+      await vm.runInContext("api('state', { target: view.target }).then((s) => { state = s; render(); })", vmEnv.context);
       vmEnv.doc.getElementById("b-compare").click();
       const cmpDeadline = Date.now() + 5_000;
       while (Date.now() < cmpDeadline) {
@@ -1507,6 +1512,74 @@ test("headless binary serves web assets, enforces auth/CSRF, completes API contr
       assert.equal(vmEnv.doc.getElementById("bar-compare").hidden, false, "Compare bar visible in UI");
       assert.ok(vmEnv.doc.getElementById("content").children.length > 0, "Compare rows rendered in #content");
       assert.ok(Boolean(vmEnv.doc.getElementById("content").querySelector(".cmp-picks")), "Compare picker rendered in #content");
+      const emptyPickBtn = vmEnv.doc.getElementById("content").querySelector('button.sel.cmp-slot-empty[data-col="a:1"]');
+      assert.ok(Boolean(emptyPickBtn), "Empty memory slot button carries .cmp-slot-empty in Compare picker");
+      assert.match(String(emptyPickBtn.getAttribute("title") || ""), /Not registered on the camera body yet/);
+      emptyPickBtn.click();
+      const emptyChipDeadline = Date.now() + 5_000;
+      while (Date.now() < emptyChipDeadline) {
+        if (vmEnv.doc.getElementById("content").querySelector(".cmp-empty-chip")) break;
+        await sleep(50);
+      }
+      const emptyChip = vmEnv.doc.getElementById("content").querySelector(".cmp-empty-chip");
+      assert.ok(Boolean(emptyChip), "Compare column header renders .cmp-empty-chip for unregistered memory slot");
+      assert.equal(emptyChip.textContent, "Empty");
+      assert.match(String(emptyChip.getAttribute("title") || ""), /Camera Set\. Memory/);
+      const cmpNames = [...vmEnv.doc.getElementById("content").querySelectorAll("td.cmp-name")].map((n) => n.textContent || "");
+      assert.ok(!cmpNames.some((n) => n.includes("(one slot)")), "Compare rows must never show confusing '(one slot)' suffix");
+
+      // Switch back to 4-pane Edit > Shooting > Image Quality/Rec and verify clicking & changing the inline
+      // Recording Media dropdown stays in Shooting > Image Quality/Rec and live-updates the Image Quality Settings table.
+      vmEnv.doc.getElementById("b-edit").click();
+      await vm.runInContext(
+        `view.mode = "edit"; view.page = "tab"; view.tab = "Shooting"; view.group = "Image Quality/Rec"; xp.foldMode = "all-open"; drawSide(); drawContent(contentKey(), true);`,
+        vmEnv.context,
+      );
+      const iqDeadline = Date.now() + 5_000;
+      while (Date.now() < iqDeadline) {
+        if (vmEnv.doc.getElementById("content").querySelector(".iq-rm select")) break;
+        await sleep(50);
+      }
+      const iqRmSel = vmEnv.doc.getElementById("content").querySelector(".iq-rm select");
+      assert.ok(Boolean(iqRmSel), "Shooting > Image Quality/Rec renders inline .iq-rm select");
+      iqRmSel.click();
+      iqRmSel.focus();
+      assert.equal(
+        vm.runInContext("view.group", vmEnv.context),
+        "Image Quality/Rec",
+        "Clicking Recording Media dropdown must keep active group on Image Quality/Rec",
+      );
+      const sortOpt = [...iqRmSel.querySelectorAll("option")].find((o) => (o.textContent || "").includes("Sort Recording"));
+      assert.ok(Boolean(sortOpt), "Recording Media dropdown offers Sort Recording");
+      const slot1Opt = [...iqRmSel.querySelectorAll("option")].find((o) => (o.textContent || "").trim() === "Slot 1");
+      assert.ok(Boolean(slot1Opt), "Recording Media dropdown offers Slot 1");
+      // First switch to Slot 1 if already on Sort Recording, then switch to Sort Recording.
+      if (iqRmSel.value === sortOpt.value) {
+        iqRmSel.value = slot1Opt.value;
+        iqRmSel.dispatchEvent({ type: "change" });
+        const slot1Deadline = Date.now() + 5_000;
+        while (Date.now() < slot1Deadline) {
+          const hdrs = [...vmEnv.doc.getElementById("content").querySelectorAll(".iq-tbl thead th")].map((th) => (th.textContent || "").trim());
+          if (hdrs.length === 2 && hdrs[1] === "Slot 1") break;
+          await sleep(50);
+        }
+      }
+      const iqRmSel2 = vmEnv.doc.getElementById("content").querySelector(".iq-rm select");
+      iqRmSel2.value = sortOpt.value;
+      iqRmSel2.dispatchEvent({ type: "change" });
+      const sortHdrDeadline = Date.now() + 5_000;
+      while (Date.now() < sortHdrDeadline) {
+        const hdrs = [...vmEnv.doc.getElementById("content").querySelectorAll(".iq-tbl thead th")].map((th) => (th.textContent || "").trim());
+        if (hdrs.includes("Slot 1") && hdrs.includes("Slot 2")) break;
+        await sleep(50);
+      }
+      assert.equal(
+        vm.runInContext("view.group", vmEnv.context),
+        "Image Quality/Rec",
+        "Changing Recording Media dropdown must stay in Shooting > Image Quality/Rec",
+      );
+      const iqHdrs = [...vmEnv.doc.getElementById("content").querySelectorAll(".iq-tbl thead th")].map((th) => (th.textContent || "").trim());
+      assert.deepEqual(iqHdrs, ["Parameter", "Slot 1", "Slot 2"]);
     } finally {
       vmEnv.cleanupTimers();
     }
@@ -2344,7 +2417,13 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
             const initState = pin?.dataset.state || "";
             const hasSvg = Boolean(pin?.querySelector("svg.rail-ico"));
             const tabBtn = side.querySelector('[data-ctl="tab:Shooting"]');
-            const glyph = tabBtn?.getAttribute("data-glyph") || "";
+            const iconKind = tabBtn?.getAttribute("data-icon") || "";
+            const svgRect = tabBtn?.querySelector("svg.rail-svg")?.getBoundingClientRect();
+            const compactSvgVisible = Boolean(svgRect && svgRect.width >= 14 && svgRect.height >= 14);
+            const tileBg = tabBtn ? getComputedStyle(tabBtn).backgroundColor : "";
+            const compactTileTinted = Boolean(tileBg && tileBg !== "rgba(0, 0, 0, 0)" && tileBg !== "transparent");
+            const crumbEl = document.querySelector("#central .head-tab-crumb");
+            const compactCrumbShown = crumbEl ? getComputedStyle(crumbEl).display !== "none" : false;
             const cleanText = (tabBtn?.textContent || "").trim();
             // Test temporary inline keyboard + hover expansion when compact (no fixed overlay).
             let kbdTempState = null, kbdSidePos = null, kbdW = 0, hoverTempState = null, hoverW = 0;
@@ -2369,22 +2448,38 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
             const expandedPin = side.querySelector(".rail-pin");
             const expandedState = expandedPin?.dataset.state || "";
             const expandedW = side.getBoundingClientRect().width;
+            const expTabBtn = side.querySelector('[data-ctl="tab:Shooting"]');
+            const expSvgRect = expTabBtn?.querySelector("svg.rail-svg")?.getBoundingClientRect();
+            const expandedSvgVisible = Boolean(expSvgRect && expSvgRect.width >= 12 && expSvgRect.height >= 12);
+            const expIconTileBg = expTabBtn?.querySelector(".ricon") ? getComputedStyle(expTabBtn.querySelector(".ricon")).backgroundColor : "";
+            const expandedIconTinted = Boolean(expIconTileBg && expIconTileBg !== "rgba(0, 0, 0, 0)" && expIconTileBg !== "transparent");
+            const expGnum = document.querySelector("#groups .gi .gnum");
+            const expGnumBg = expGnum ? getComputedStyle(expGnum).backgroundColor : "";
+            const expandedGroupBadgeTinted = Boolean(expGnumBg && expGnumBg !== "rgba(0, 0, 0, 0)" && expGnumBg !== "transparent");
+            const expandedCrumbHidden = (() => {
+              const c = document.querySelector("#central .head-tab-crumb");
+              return !c || getComputedStyle(c).display === "none";
+            })();
             const sideRect = side.getBoundingClientRect();
             const pinRect = expandedPin?.getBoundingClientRect();
             const h1Rect = side.querySelector("h1.menu-title")?.getBoundingClientRect();
             const pinTopRight = Boolean(pinRect && pinRect.right >= sideRect.right - 24 && (!h1Rect || pinRect.top <= h1Rect.top + 4));
             return {
-              autoCompact, initCompact, initW, initState, hasSvg, glyph, cleanText,
+              autoCompact, initCompact, initW, initState, hasSvg, iconKind, compactSvgVisible, compactTileTinted,
+              compactCrumbShown, expandedCrumbHidden, expandedSvgVisible, expandedIconTinted, expandedGroupBadgeTinted, cleanText,
               kbdTempState, kbdSidePos, kbdW, hoverTempState, hoverW, expandedState, expandedW, pinTopRight,
             };
           })()`);
           assert.equal(railCheck.hasSvg, true, `${vpName}: .rail-pin must render inline SVG sidebar icon`);
-          assert.equal(railCheck.glyph, "SH", `${vpName}: Shooting tab missing data-glyph="SH"`);
-          assert.ok(railCheck.cleanText.startsWith("Shooting"), `${vpName}: tab textContent polluted by glyph: ${railCheck.cleanText}`);
+          assert.equal(railCheck.iconKind, "camera-still", `${vpName}: Shooting tab missing data-icon="camera-still"`);
+          assert.ok(railCheck.cleanText.startsWith("Shooting"), `${vpName}: tab textContent polluted by icon: ${railCheck.cleanText}`);
           if (railCheck.autoCompact) {
             assert.equal(railCheck.initCompact, true, `${vpName}: expected compact rail below 1440px`);
             assert.ok(railCheck.initW >= 44 && railCheck.initW <= 60, `${vpName}: expected ~52px compact rail, got ${railCheck.initW}`);
             assert.equal(railCheck.initState, "closed", `${vpName}: collapsed icon should have data-state=closed`);
+            assert.equal(railCheck.compactSvgVisible, true, `${vpName}: collapsed rail tile must display vector <svg class="rail-svg">`);
+            assert.equal(railCheck.compactTileTinted, true, `${vpName}: collapsed rail tile must render non-transparent tinted fill`);
+            assert.equal(railCheck.compactCrumbShown, true, `${vpName}: collapsed rail must display Tab › Subgroup header breadcrumb`);
             assert.equal(railCheck.kbdTempState, "temp", `${vpName}: keyboard-expanded icon should have data-state=temp`);
             assert.notEqual(railCheck.kbdSidePos, "fixed", `${vpName}: keyboard rail must push inline, not float fixed overlay`);
             assert.ok(railCheck.kbdW >= 140, `${vpName}: keyboard-expanded #side should widen inline, got ${railCheck.kbdW}`);
@@ -2392,6 +2487,10 @@ test("headless Chromium real CSS layout & overflow check across Desktop (1280x86
             assert.ok(railCheck.hoverW >= 140, `${vpName}: 200ms hover on #side should widen inline, got ${railCheck.hoverW}`);
           }
           assert.equal(railCheck.expandedState, "open", `${vpName}: expanded icon should have data-state=open`);
+          assert.equal(railCheck.expandedSvgVisible, true, `${vpName}: expanded Tabs pane must keep vector <svg class="rail-svg"> visible`);
+          assert.equal(railCheck.expandedIconTinted, true, `${vpName}: expanded Tabs pane must keep color-tinted .ricon tile`);
+          assert.equal(railCheck.expandedGroupBadgeTinted, true, `${vpName}: expanded Groups pane must keep tab-tinted .gnum badge`);
+          assert.equal(railCheck.expandedCrumbHidden, true, `${vpName}: Tab › Subgroup header breadcrumb hides when both rails are open`);
           assert.ok(railCheck.expandedW >= 140, `${vpName}: expanded #side width expected >= 140px, got ${railCheck.expandedW}`);
           assert.equal(railCheck.pinTopRight, true, `${vpName}: .rail-pin must sit in top-right corner of #side`);
 

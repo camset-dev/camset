@@ -603,13 +603,26 @@ try {
     assert.ok(treeAfter.w >= treeBefore.w + 35, `Structure colgrip drag did not widen Name column: ${treeBefore.w} -> ${treeAfter.w}`);
     assert.ok(treeAfter.docW <= treeAfter.vw + 2, `Structure drag overflowed viewport: ${treeAfter.docW} > ${treeAfter.vw}`);
 
-    await browser.evalJs(`(async () => {
+    const expandedIcons = await browser.evalJs(`(async () => {
       document.getElementById("m-menu")?.click();
       for (let i = 0; i < 60; i++) {
         if (!document.getElementById("cols").hidden && document.querySelector("#ilist .item")) break;
         await new Promise((r) => setTimeout(r, 40));
       }
+      const tabSvg = document.querySelector("#tabs button.sel svg.rail-svg")?.getBoundingClientRect();
+      const ricon = document.querySelector("#tabs button.sel .ricon");
+      const riconBg = ricon ? getComputedStyle(ricon).backgroundColor : "";
+      const numEl = document.querySelector("#glist button.sel .num");
+      const numBg = numEl ? getComputedStyle(numEl).backgroundColor : "";
+      return {
+        svgVis: Boolean(tabSvg && tabSvg.width >= 12 && tabSvg.height >= 12),
+        riconTinted: Boolean(riconBg && riconBg !== "rgba(0, 0, 0, 0)" && riconBg !== "transparent"),
+        numTinted: Boolean(numBg && numBg !== "rgba(0, 0, 0, 0)" && numBg !== "transparent"),
+      };
     })()`);
+    assert.equal(expandedIcons.svgVis, true, "Expanded Proof Viewer Tabs pane must keep vector SVG icons visible");
+    assert.equal(expandedIcons.riconTinted, true, "Expanded Proof Viewer Tabs pane must keep color-tinted icon tiles");
+    assert.equal(expandedIcons.numTinted, true, "Expanded Proof Viewer Groups pane must keep tab-tinted number badges");
 
     // Audit 2a: Laptop (1280x800) — progressive collapse: ONLY Tabs collapses (48px) while Groups stays open.
     await browser.cdp("Emulation.setDeviceMetricsOverride", {

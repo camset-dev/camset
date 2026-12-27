@@ -1073,6 +1073,10 @@ struct App {
     /// camera ("Fixed Speed REC" under Remote Zoom Speed and under Custom Key Z. Speed): a key of one of its
     /// settings. Ignored when only one row bears the name, so a jump that sets `item` alone still lands.
     item_key: Option<String>,
+    /// Active `lines` index when the same setting appears under multiple branches (`also_rows`, such as Subject
+    /// Recognition's `Auto > Animal`, `Animal/Bird > Animal: Detailed Setting`, and `Animal`), so keyboard stepping
+    /// stays in the user's branch instead of jumping back to the first copy.
+    item_line: Option<usize>,
     /// A row of the camera's menu that holds others, chosen in the items column in place of a setting (its labels, as
     /// `fold_key` takes them): Up and Down stop on it, Enter or Space folds or shows what it holds, Left folds it and
     /// Right shows it. Any setting chosen clears it (`select`).
@@ -1258,6 +1262,7 @@ impl App {
             group: None,
             item: None,
             item_key: None,
+            item_line: None,
             item_head: None,
             item_no_record: None,
             folded: Default::default(),
@@ -1494,16 +1499,36 @@ impl App {
     /// than one record, whose edit takes others with it).
     fn demo_edits(&self) -> Vec<Action> {
         let Some(doc) = &self.doc else { return Vec::new() };
-        let keys: Vec<String> = self.schema.camera.main_tiles.as_ref().and_then(|t| t.0.first())
-            .map(|s| s.tiles.iter().flat_map(|t| t.keys_for(0)).map(str::to_string).collect()).unwrap_or_default();
+        let Some(first_set) = self.schema.camera.main_tiles.as_ref().and_then(|t| t.0.first()) else {
+            return Vec::new();
+        };
         let mut out = Vec::new();
         for (section, n) in [(0, 3), (1, 1)] {
-            let picked = keys.iter().filter_map(|k| self.schema.settings.iter().find(|s| s.key == *k))
+            let mut candidates: Vec<Setting> = Vec::new();
+            for tile in &first_set.tiles {
+                for (s, _) in self.main_tile_resolved(doc, section, Some(&first_set.name), tile).0 {
+                    if !candidates.iter().any(|c| c.key == s.key) {
+                        candidates.push(s);
+                    }
+                }
+            }
+            let picked = candidates
+                .iter()
                 .filter(|s| s.scalar && s.values.len() >= 2 && (section == 0 || s.in_sets) && self.shape_ok_in(s, section) && self.locked_why(s, section).is_none() && s.copies.is_empty() && s.copy_of.is_none())
                 .filter_map(|s| {
                     let cur = doc.value(section, s.slot())?;
                     let offered = s.offered(false);
-                    let next = offered.iter().map(|(v, _)| *v).find(|v| *v != cur)?;
+                    let is_iq_fmt = s.row.first().map(String::as_str) == Some("Image Quality Settings")
+                        && s.name.to_ascii_lowercase().starts_with("file format");
+                    let next = if is_iq_fmt {
+                        offered
+                            .iter()
+                            .find(|(v, l)| *v != cur && l.to_ascii_uppercase().contains("RAW") && (l.to_ascii_uppercase().contains("JPEG") || l.to_ascii_uppercase().contains("HEIF")))
+                            .or_else(|| offered.iter().find(|(v, _)| *v != cur))
+                            .map(|(v, _)| *v)?
+                    } else {
+                        offered.iter().map(|(v, _)| *v).find(|v| *v != cur)?
+                    };
                     Some(Action::Set(section, s.slot(), next))
                 })
                 .take(n);

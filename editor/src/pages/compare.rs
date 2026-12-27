@@ -193,6 +193,7 @@ pub(crate) type RowsKey = (
     bool,
     Option<String>,
     Option<(Vec<String>, bool, bool)>,
+    u16,
 );
 
 /// How many lists of compare rows are kept: every entry of the Menu in the menu shown, each menu's whole list for its
@@ -829,6 +830,23 @@ impl App {
         c.mode.and_then(|i| self.menus().get(i).map(|m| m.name.as_str()))
     }
 
+    /// Effective camera menu for column `c`: its explicit pinned menu (`col_mode_name`), or for a
+    /// mode-banked memory section (`c.section > 0`) the camera menu covering `memory_mode(c.section)`.
+    pub(crate) fn col_effective_menu(&self, c: Col) -> Option<&str> {
+        if let Some(m) = self.col_mode_name(c) {
+            return Some(m);
+        }
+        if c.section > 0 && !self.menus().is_empty() {
+            return self
+                .schema
+                .camera
+                .memory_mode(c.section)
+                .and_then(|mode| self.schema.camera.menu_of_mode(mode))
+                .map(|m| m.name.as_str());
+        }
+        None
+    }
+
     /// Resolve the concrete definition record displayed/edited by column `c` for logical row setting `s`.
     /// When no column in `cols` specifies a mode, rows were already rebound by `compare_rows_in`, so `s` stands.
     pub(crate) fn col_record<'a>(&'a self, cols: &[Col], c: Col, s: &'a Setting) -> &'a Setting {
@@ -856,7 +874,12 @@ impl App {
         if c.section >= self.n_sections_for(c.src) || !kept_in(rec, c.section) {
             return false;
         }
-        if let Some(m) = self.col_mode_name(c) {
+        let menu_scope = self.col_mode_name(c).or_else(|| {
+            (Self::any_mode_col(cols) && !self.expert_hidden_settings() && self.camera_layout())
+                .then(|| self.col_effective_menu(c))
+                .flatten()
+        });
+        if let Some(m) = menu_scope {
             let rm = self.menus_of(rec);
             return rm.is_empty() || rm.iter().any(|x| x == m);
         }
@@ -952,12 +975,38 @@ impl App {
         if self.expert_tech_details() { format!("{base} (section {section})") } else { base }
     }
 
+    pub(crate) const EMPTY_MEMORY_SLOT_TIP: &'static str =
+        "Not registered on the camera body yet (\"No settings registered.\"). The settings file stores values in this slot, but the camera keeps this memory slot inactive until you save to it once on the camera via MENU → Shooting → Shooting Mode → Camera Set. Memory.";
+
+    /// Whether memory section `section` (`>= 1`) in `src` carries the camera's `Empty` marker (`Memory slot filled`).
+    pub(crate) fn section_memory_empty(&self, src: Src, section: usize) -> bool {
+        if section == 0 {
+            return false;
+        }
+        let Some(filled_s) = self.schema.settings.iter().find(|s| {
+            s.in_sets
+                && s.area == "set"
+                && s.values.iter().any(|(_, l)| l == "Empty")
+                && s.values.iter().any(|(_, l)| l.starts_with("Registered"))
+        }) else {
+            return false;
+        };
+        self.col_value(Col::with_mode(src, section, None), filled_s)
+            .and_then(|v| filled_s.label_for(v))
+            .is_some_and(|lbl| lbl == "Empty")
+    }
+
     /// Hover text for compare column `c` or its picker toggle, naming mode and section (with section number in Expert mode).
     pub(crate) fn col_hover(&self, c: Col) -> String {
         let sec = self.section_tooltip(c.section);
-        match self.col_mode_name(c) {
+        let base = match self.col_mode_name(c) {
             Some(m) => format!("{m} · {sec}"),
             None => sec,
+        };
+        if self.section_memory_empty(c.src, c.section) {
+            format!("{base} (Empty)\n{}", Self::EMPTY_MEMORY_SLOT_TIP)
+        } else {
+            base
         }
     }
 
@@ -1642,7 +1691,7 @@ impl App {
     /// `matrix_rows_for` without a copy (`compare_rows` with no camera menu, without the records a Main tile shows that
     /// the live settings' rows leave out).
     pub(crate) fn matrix_rows_shared(&self, q: &str, tab: Option<&str>) -> std::rc::Rc<Vec<Row>> {
-        self.rows_with(None, &tab.filter(|t| !t.is_empty()).map_or(BarKey::All, |t| BarKey::Tab(t.to_string())), q, false, None)
+        self.rows_with(None, &tab.filter(|t| !t.is_empty()).map_or(BarKey::All, |t| BarKey::Tab(t.to_string())), q, false, None, None)
     }
 
     /// The camera's menu Compare shows: the one the Menu shows (`menu_shown`), one choice for Edit and Compare; None
@@ -1675,17 +1724,26 @@ impl App {
     /// keep where a memory of the menu is among them (`lists_memory_settings`), as Edit lists them for that memory.
     pub(crate) fn compare_rows_in(&self, menu: Option<&str>, entry: &BarKey, q: &str, cols: &[Col]) -> std::rc::Rc<Vec<Row>> {
         if !Self::any_mode_col(cols) {
-            return self.rows_with(menu, entry, q, true, self.memory_column(menu, cols));
+            return self.rows_with(menu, entry, q, true, self.memory_column(menu, cols), Some(cols));
         }
         let mut mode_cols: Vec<String> = Vec::new();
+        let mut has_unscoped_col = false;
+        let scope_mem_menus = !self.expert_hidden_settings() && self.camera_layout();
         for c in cols {
-            if let Some(m) = self.col_mode_name(*c) {
+            let col_menu = if scope_mem_menus {
+                self.col_effective_menu(*c)
+            } else {
+                self.col_mode_name(*c)
+            };
+            if let Some(m) = col_menu {
                 if !mode_cols.iter().any(|x| x == m) {
                     mode_cols.push(m.to_string());
                 }
+            } else {
+                has_unscoped_col = true;
             }
         }
-        if cols.iter().any(|c| c.mode.is_none()) || mode_cols.is_empty() {
+        if self.expert_hidden_settings() || has_unscoped_col || mode_cols.is_empty() {
             for m in self.menus() {
                 if !mode_cols.iter().any(|x| x == &m.name) {
                     mode_cols.push(m.name.clone());
@@ -1694,6 +1752,7 @@ impl App {
         }
         let all_mem = !cols.is_empty() && cols.iter().all(|c| c.section > 0);
         let has_mem = cols.iter().any(|c| c.section > 0);
+        let iq_key = self.compare_iq_cache_key(Some(cols));
         let key: RowsKey = (
             self.schema_gen,
             Self::query(q),
@@ -1706,15 +1765,32 @@ impl App {
             false,
             None,
             Some((mode_cols.clone(), all_mem, has_mem)),
+            iq_key,
         );
         if let Some((_, rows)) = self.caches.rows_cache.borrow().iter().find(|(k, _)| *k == key) {
             return rows.clone();
         }
-        let rows = std::rc::Rc::new(self.unified_mode_union_rows(entry, q, &mode_cols, all_mem, has_mem));
+        let mut built = self.unified_mode_union_rows(entry, q, &mode_cols, all_mem, has_mem);
+        if let Some(filtered) = self.filter_compare_iq_rows(&built, cols) {
+            built = filtered;
+        }
+        let rows = std::rc::Rc::new(built);
         let mut cache = self.caches.rows_cache.borrow_mut();
         if cache.len() >= ROWS_KEPT { cache.remove(0); }
         cache.push((key, rows.clone()));
         rows
+    }
+
+    /// All candidate Compare rows for `cols` without active-mode `Image Quality Settings` filtering
+    /// (used as a fallback when an API request explicitly names a setting key).
+    pub(crate) fn compare_all_rows_unfiltered(&self, cols: &[Col]) -> std::rc::Rc<Vec<Row>> {
+        if !Self::any_mode_col(cols) {
+            return self.rows_with(None, &BarKey::All, "", true, self.memory_column(None, cols), None);
+        }
+        let all_mem = !cols.is_empty() && cols.iter().all(|c| c.section > 0);
+        let has_mem = cols.iter().any(|c| c.section > 0);
+        let mode_cols: Vec<String> = self.menus().iter().map(|m| m.name.clone()).collect();
+        std::rc::Rc::new(self.unified_mode_union_rows(&BarKey::All, "", &mode_cols, all_mem, has_mem))
     }
 
     /// Whether Compare lists the settings only the memories keep (`area` "set": a slot's focus frames, its stored
@@ -1753,13 +1829,38 @@ impl App {
     /// Rows for the Memories page (`area == "set"` included alongside shared live/memory settings, with combined fractions).
     pub(crate) fn memory_page_rows_shared(&self, q: &str) -> std::rc::Rc<Vec<Row>> {
         let mem = (self.n_sections() > 1).then_some(1);
-        self.rows_with(None, &BarKey::All, q, true, mem)
+        self.rows_with(None, &BarKey::All, q, true, mem, None)
+    }
+
+    /// Rows for a single shooting-mode bank on the Memories page: filters out rows absent from `mode_hint`'s
+    /// camera menu unless `Show hidden` is enabled or Flat list layout is active.
+    pub(crate) fn memory_page_rows_for_mode(&self, q: &str, mode_hint: Option<&str>) -> std::rc::Rc<Vec<Row>> {
+        let all = self.memory_page_rows_shared(q);
+        if self.expert_hidden_settings() || !self.camera_layout() || self.menus().is_empty() {
+            return all;
+        }
+        let Some(menu_name) = mode_hint
+            .and_then(|mode| self.schema.camera.menu_of_mode(mode))
+            .map(|m| m.name.as_str())
+        else {
+            return all;
+        };
+        std::rc::Rc::new(
+            all.iter()
+                .filter(|r| {
+                    let rm = self.menus_of(&r.2[0]);
+                    rm.is_empty() || rm.iter().any(|x| x == menu_name)
+                })
+                .cloned()
+                .collect(),
+        )
     }
 
     /// `compare_rows`, with the records a Main tile shows that the live settings' rows leave out (`tiles`) or without
     /// them (`matrix_rows_for`: the Memories page and a recall compare the sets' own rows).
-    fn rows_with(&self, menu: Option<&str>, entry: &BarKey, q: &str, tiles: bool, mem: Option<usize>) -> std::rc::Rc<Vec<Row>> {
+    fn rows_with(&self, menu: Option<&str>, entry: &BarKey, q: &str, tiles: bool, mem: Option<usize>, iq_cols: Option<&[Col]>) -> std::rc::Rc<Vec<Row>> {
         let menu = menu.filter(|m| self.menu_named(m).is_some());
+        let iq_key = self.compare_iq_cache_key(iq_cols);
         let key: RowsKey = (
             self.schema_gen,
             Self::query(q),
@@ -1772,13 +1873,14 @@ impl App {
             mem.is_some(),
             self.compare_saved_mode(),
             None,
+            iq_key,
         );
         if let Some((_, rows)) = self.caches.rows_cache.borrow().iter().find(|(k, _)| *k == key) {
             return rows.clone();
         }
         let under = |s: &Setting, t: &str| self.entry_here(s) == t;
         let named = |t: String| -> Vec<Row> {
-            self.rows_with(None, &BarKey::All, q, tiles, mem).iter().filter(|r| under(&r.2[0], &t)).map(|(_, g, linked)| (t.clone(), g.clone(), linked.clone())).collect()
+            self.rows_with(None, &BarKey::All, q, tiles, mem, iq_cols).iter().filter(|r| under(&r.2[0], &t)).map(|(_, g, linked)| (t.clone(), g.clone(), linked.clone())).collect()
         };
         let rows = match (menu, entry) {
             (Some(m), e) => self.rebind_rows(self.entry_rows_in(Some(m), e, &key.1, mem), m),
@@ -1798,7 +1900,12 @@ impl App {
             (None, BarKey::MyMenu) => named(self.schema.camera.text.my_menu_name().to_string()),
             (None, BarKey::Main) => self.entry_rows_in(None, &BarKey::Main, &key.1, mem),
         };
-        let rows = self.collapse_fraction_rows(rows);
+        let mut rows = self.collapse_fraction_rows(rows);
+        if let Some(cols) = iq_cols {
+            if let Some(filtered) = self.filter_compare_iq_rows(&rows, cols) {
+                rows = filtered;
+            }
+        }
         let rows = std::rc::Rc::new(rows);
         let mut cache = self.caches.rows_cache.borrow_mut();
         if cache.len() >= ROWS_KEPT { cache.remove(0); }
@@ -2004,8 +2111,16 @@ impl App {
     /// A Compare row's title, the window's and the page's: its context-complete flat title (`flat_setting_title`), and
     /// under Main the tile's label first where that title does not begin with it, so a row says what it is part of.
     pub(crate) fn compare_title(&self, row: &Row) -> String {
+        self.compare_title_in(&self.cols, row)
+    }
+
+    pub(crate) fn compare_title_in(&self, cols: &[Col], row: &Row) -> String {
         if let Some((_, _, caption)) = self.combined_fraction(&row.2[0]) {
             return caption;
+        }
+        let is_main = row.0 == self.schema.camera.text.main_title();
+        if let Some(iq_title) = self.compare_iq_row_title(cols, is_main, &row.1, &row.2[0]) {
+            return iq_title;
         }
         if self.is_mymenu_place(&row.2[0]) {
             let title = self.setting_title(&row.2[0]);
@@ -2018,7 +2133,7 @@ impl App {
             }
             return title;
         }
-        if row.0 == self.schema.camera.text.main_title() {
+        if is_main {
             let title = self.setting_title(&row.2[0]);
             return if !title.to_lowercase().starts_with(&row.1.to_lowercase()) {
                 format!("{}: {title}", row.1)
@@ -2336,6 +2451,13 @@ impl App {
                     if let Some(i) = self.index_of_key(k) {
                         let s = &self.schema.settings[i];
                         out.insert(self.main_of(s).unwrap_or(s).key.clone());
+                    }
+                }
+                if tile.caption == "Image Quality Settings" && !self.expert_hidden_settings() && self.camera_layout() && !self.menus().is_empty() {
+                    for s in &self.schema.settings {
+                        if !Self::expert_only(s) && s.row.first().map(String::as_str) == Some("Image Quality Settings") {
+                            out.insert(self.main_of(s).unwrap_or(s).key.clone());
+                        }
                     }
                 }
             }

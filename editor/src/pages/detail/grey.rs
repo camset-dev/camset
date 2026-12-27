@@ -345,6 +345,9 @@ impl App {
                 }
             }
         }
+        if let Some(iq_line) = self.image_quality_inactive_line(s, target) {
+            out.push(iq_line);
+        }
         out
     }
 

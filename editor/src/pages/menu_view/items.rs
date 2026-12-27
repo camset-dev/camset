@@ -75,10 +75,17 @@ impl App {
             self.sub_view = None;
             self.select(None, group.map(str::to_string), Some((&own_name, &own_key)));
             self.focus = Focus::Items;
-        } else if jump_to_group && self.sub_view.is_some() {
-            self.nav_record_before_change();
-            self.sub_view = None;
-            self.focus = Focus::Items;
+        } else if jump_to_group {
+            if self.sub_view.is_some() {
+                self.nav_record_before_change();
+                self.sub_view = None;
+                self.focus = Focus::Items;
+            } else {
+                self.focus = Focus::Groups;
+                if self.groups_rail_base_compact(ui.ctx()) {
+                    self.nav_rail.kbd_expand_groups = true;
+                }
+            }
         }
     }
 
@@ -98,7 +105,12 @@ impl App {
                 self.focus_items_on_click(ui);
                 self.edit_nav_bar_ui(ui, &cur_tab, Some(gname));
                 let mut drew_switch = false;
+                let rail_collapsed = !cur_tab.is_empty() && (self.tabs_rail_collapsed(ui.ctx()) || self.groups_rail_collapsed(ui.ctx()));
                 ui.horizontal(|ui| {
+                    if rail_collapsed {
+                        ui.label(RichText::new(&cur_tab).strong().color(tab_ink(ui.visuals(), &self.schema.camera, &cur_tab)));
+                        ui.label(RichText::new("›").color(tone::weak(ui.visuals())));
+                    }
                     ui.label(RichText::new(gname).strong());
                     let ctx = ui.ctx().clone();
                     let keys = |s: &egui::KeyboardShortcut| format_shortcut(&ctx, s);
@@ -316,7 +328,7 @@ impl App {
                     stops.push(ItemsNavStop::Heading(id));
                 }
                 Line::Row { index, .. } | Line::Screen { index, .. } => {
-                    stops.push(ItemsNavStop::Row(*index));
+                    stops.push(ItemsNavStop::Row { row_idx: *index, line_idx: Some(li) });
                 }
                 Line::NoRecord { label, depth, at } if !self.is_memory_register_label(label) => {
                     stops.push(ItemsNavStop::NoRecord { label: label.clone(), depth: *depth, at: *at });
@@ -330,26 +342,27 @@ impl App {
         let cur = Self::pick_row(active_rows, self.item.as_ref(), self.item_key.as_ref());
         let cur_visible = cur.is_some_and(|c| {
             stops.iter().any(|st| match st {
-                ItemsNavStop::Row(i) => *i == c,
+                ItemsNavStop::Row { row_idx: i, .. } => *i == c,
                 ItemsNavStop::FnTile { slots } | ItemsNavStop::CrossRow { row_indices: slots } => slots.contains(&Some(c)),
                 _ => false,
             })
         });
         if !cur_visible {
-            let first_row = |st: &ItemsNavStop| -> Option<(Option<usize>, usize)> {
+            let first_row = |st: &ItemsNavStop| -> Option<(Option<usize>, usize, Option<usize>)> {
                 match st {
-                    ItemsNavStop::Row(i) => Some((None, *i)),
+                    ItemsNavStop::Row { row_idx: i, line_idx } => Some((None, *i, *line_idx)),
                     ItemsNavStop::FnTile { slots } | ItemsNavStop::CrossRow { row_indices: slots } => {
-                        slots.iter().enumerate().find_map(|(c, o)| o.map(|ri| (Some(c), ri)))
+                        slots.iter().enumerate().find_map(|(c, o)| o.map(|ri| (Some(c), ri, None)))
                     }
                     _ => None,
                 }
             };
-            if let Some((col_opt, ri)) = stops[from_pos..].iter().find_map(first_row).or_else(|| stops.iter().find_map(first_row)) {
+            if let Some((col_opt, ri, line_idx)) = stops[from_pos..].iter().find_map(first_row).or_else(|| stops.iter().find_map(first_row)) {
                 if let Some(c) = col_opt {
                     self.cross_col = c;
                 }
                 self.select(None, self.group.clone(), Some((&active_rows[ri][0].name, &active_rows[ri][0].key)));
+                self.item_line = line_idx;
             }
         }
         if self.item.is_some() {
@@ -499,7 +512,7 @@ impl App {
                                 if !closed {
                                     for mr in &grid.rows {
                                         for ri in mr.slots.into_iter().flatten() {
-                                            stops.push(ItemsNavStop::Row(ri));
+                                            stops.push(ItemsNavStop::Row { row_idx: ri, line_idx: None });
                                         }
                                     }
                                     self.items_extra_stops(lines, &grid.extra_lines, tab, gname, &mut stops);
@@ -513,14 +526,14 @@ impl App {
                                 stops.push(ItemsNavStop::Heading(fold_id.clone()));
                                 if !closed {
                                     if let Some(sep_ri) = panel.separate_toggle {
-                                        stops.push(ItemsNavStop::Row(sep_ri));
+                                        stops.push(ItemsNavStop::Row { row_idx: sep_ri, line_idx: None });
                                     }
                                     for dr in &panel.rows {
                                         if let Some(ri) = dr.m_row_index {
-                                            stops.push(ItemsNavStop::Row(ri));
+                                            stops.push(ItemsNavStop::Row { row_idx: ri, line_idx: None });
                                         }
                                         if let Some(ri) = dr.other_row_index {
-                                            stops.push(ItemsNavStop::Row(ri));
+                                            stops.push(ItemsNavStop::Row { row_idx: ri, line_idx: None });
                                         }
                                     }
                                     self.items_extra_stops(lines, &panel.extra_lines, tab, gname, &mut stops);
@@ -533,7 +546,7 @@ impl App {
                             } else if let Some((end_li, primary_idx)) = preset_focus_zoom_block(lines, active_rows, *li) {
                                 stops.push(ItemsNavStop::Heading(fold_id.clone()));
                                 if !closed {
-                                    stops.push(ItemsNavStop::Row(primary_idx));
+                                    stops.push(ItemsNavStop::Row { row_idx: primary_idx, line_idx: None });
                                 }
                                 pos += 1;
                                 while let Some(Item::Line(next_li)) = items.get(pos) {
@@ -544,7 +557,7 @@ impl App {
                                 stops.push(ItemsNavStop::Heading(fold_id.clone()));
                                 if !closed {
                                     for it in &fal.items {
-                                        stops.push(ItemsNavStop::Row(it.row_idx));
+                                        stops.push(ItemsNavStop::Row { row_idx: it.row_idx, line_idx: None });
                                     }
                                 }
                                 pos += 1;
@@ -567,7 +580,7 @@ impl App {
                                             [r.std_idx, None, None]
                                         };
                                         if let Some(ri) = cand.into_iter().flatten().next() {
-                                            stops.push(ItemsNavStop::Row(ri));
+                                            stops.push(ItemsNavStop::Row { row_idx: ri, line_idx: None });
                                         }
                                     }
                                     self.items_extra_stops(lines, &iq.extra_lines, tab, gname, &mut stops);
@@ -584,7 +597,7 @@ impl App {
                                     let show_all = ui.ctx().data(|d| d.get_temp::<bool>(all_id)).unwrap_or(false);
                                     let (_, _, _, visible) = cb.resolve_visible_indices(self, active_rows, show_all);
                                     for ri in visible {
-                                        stops.push(ItemsNavStop::Row(ri));
+                                        stops.push(ItemsNavStop::Row { row_idx: ri, line_idx: None });
                                     }
                                     self.items_extra_stops(lines, &cb.extra_lines, tab, gname, &mut stops);
                                 }
@@ -609,7 +622,7 @@ impl App {
                                         key_metas.push(KeyMeta { fold_id: fold_id.clone(), surf_id, populated, active_idx });
                                     }
                                     for ctrl in panel.controls.iter().filter(|c| active_surf.is_none_or(|sf| c.surface == sf)) {
-                                        stops.push(ItemsNavStop::Row(ctrl.row_index));
+                                        stops.push(ItemsNavStop::Row { row_idx: ctrl.row_index, line_idx: None });
                                     }
                                     self.items_extra_stops(lines, &panel.extra_lines, tab, gname, &mut stops);
                                 }
@@ -622,7 +635,7 @@ impl App {
                                 stops.push(ItemsNavStop::Heading(fold_id.clone()));
                                 if !closed {
                                     for &ri in &tcub.slots {
-                                        stops.push(ItemsNavStop::Row(ri));
+                                        stops.push(ItemsNavStop::Row { row_idx: ri, line_idx: None });
                                     }
                                     self.items_extra_stops(lines, &tcub.extra_lines, tab, gname, &mut stops);
                                 }
@@ -635,7 +648,7 @@ impl App {
                                 stops.push(ItemsNavStop::Heading(fold_id.clone()));
                                 if !closed {
                                     for &(ri, _) in &iv.rows {
-                                        stops.push(ItemsNavStop::Row(ri));
+                                        stops.push(ItemsNavStop::Row { row_idx: ri, line_idx: None });
                                     }
                                     self.items_extra_stops(lines, &iv.extra_lines, tab, gname, &mut stops);
                                 }
@@ -648,10 +661,10 @@ impl App {
                                 stops.push(ItemsNavStop::Heading(fold_id.clone()));
                                 if !closed {
                                     for ri in [rf.ss_toggle, rf.ss_min, rf.ss_max, rf.iso_toggle, rf.flash_iso, rf.iso_min, rf.iso_max].into_iter().flatten() {
-                                        stops.push(ItemsNavStop::Row(ri));
+                                        stops.push(ItemsNavStop::Row { row_idx: ri, line_idx: None });
                                     }
                                     for &ri in &rf.extra_rows {
-                                        stops.push(ItemsNavStop::Row(ri));
+                                        stops.push(ItemsNavStop::Row { row_idx: ri, line_idx: None });
                                     }
                                 }
                                 pos += 1;
@@ -663,7 +676,7 @@ impl App {
                                 stops.push(ItemsNavStop::Heading(fold_id.clone()));
                                 if !closed {
                                     for ri in zb.visible_rows(self, active_rows) {
-                                        stops.push(ItemsNavStop::Row(ri));
+                                        stops.push(ItemsNavStop::Row { row_idx: ri, line_idx: None });
                                     }
                                 }
                                 pos += 1;
@@ -675,7 +688,7 @@ impl App {
                                 stops.push(ItemsNavStop::Heading(fold_id.clone()));
                                 if !closed {
                                     for ri in cf.visible_rows() {
-                                        stops.push(ItemsNavStop::Row(ri));
+                                        stops.push(ItemsNavStop::Row { row_idx: ri, line_idx: None });
                                     }
                                 }
                                 pos += 1;
@@ -687,7 +700,7 @@ impl App {
                                 stops.push(ItemsNavStop::Heading(fold_id.clone()));
                                 if !closed {
                                     for ri in br.visible_rows(self, active_rows) {
-                                        stops.push(ItemsNavStop::Row(ri));
+                                        stops.push(ItemsNavStop::Row { row_idx: ri, line_idx: None });
                                     }
                                 }
                                 pos += 1;
@@ -700,7 +713,7 @@ impl App {
                                 if !closed {
                                     for it in &fp.items {
                                         match it {
-                                            crate::pages::camera_panels::FilePreviewItem::Row(ri) => stops.push(ItemsNavStop::Row(*ri)),
+                                            crate::pages::camera_panels::FilePreviewItem::Row(ri) => stops.push(ItemsNavStop::Row { row_idx: *ri, line_idx: None }),
                                             crate::pages::camera_panels::FilePreviewItem::NoRecord { label, depth, at } => {
                                                 stops.push(ItemsNavStop::NoRecord { label: label.clone(), depth: *depth, at: *at });
                                             }
@@ -726,7 +739,7 @@ impl App {
                                     let (_, _, vis_rows) = self.image_quality_visible_rows(&iq, active_rows, show_all);
                                     for r in vis_rows {
                                         if let Some(ri) = r.std_idx {
-                                            stops.push(ItemsNavStop::Row(ri));
+                                            stops.push(ItemsNavStop::Row { row_idx: ri, line_idx: None });
                                         }
                                     }
                                 }
@@ -742,18 +755,31 @@ impl App {
                 match &items[pos] {
                     Item::Line(li) => match &lines[*li] {
                         Line::Heading { path, at, .. } => stops.push(ItemsNavStop::Heading(menu_rows::fold_id(path, at))),
-                        Line::Row { index, .. } | Line::Screen { index, .. } => stops.push(ItemsNavStop::Row(*index)),
+                        Line::Row { index, .. } | Line::Screen { index, .. } => stops.push(ItemsNavStop::Row { row_idx: *index, line_idx: Some(*li) }),
                         Line::NoRecord { label, depth, at } if !self.is_memory_register_label(label) => {
                             stops.push(ItemsNavStop::NoRecord { label: label.clone(), depth: *depth, at: *at });
                         }
                         _ => {}
                     },
-                    Item::Member(i, _) => stops.push(ItemsNavStop::Row(*i)),
+                    Item::Member(i, _) => stops.push(ItemsNavStop::Row { row_idx: *i, line_idx: None }),
                     _ => {}
                 }
                 pos += 1;
             }
         }
+
+        let find_cur_stop = |c: usize, want_line: Option<usize>| -> Option<usize> {
+            if let Some(wl) = want_line {
+                if let Some(p) = stops.iter().position(|st| matches!(st, ItemsNavStop::Row { row_idx, line_idx: Some(li) } if *row_idx == c && *li == wl)) {
+                    return Some(p);
+                }
+            }
+            stops.iter().position(|st| match st {
+                ItemsNavStop::Row { row_idx: i, .. } => *i == c,
+                ItemsNavStop::FnTile { slots } | ItemsNavStop::CrossRow { row_indices: slots } => slots.contains(&Some(c)),
+                _ => false,
+            })
+        };
 
         let mut at_pos = if let Some(ref strip) = self.item_strip {
             let found = stops.iter().position(|st| match (strip, st) {
@@ -772,22 +798,10 @@ impl App {
         } else if let Some((ref nl, nd, na)) = self.item_no_record {
             stops.iter().position(|st| matches!(st, ItemsNavStop::NoRecord { label, depth, at } if label == nl && *depth == nd && *at == na))
         } else {
-            cur.and_then(|c| {
-                stops.iter().position(|st| match st {
-                    ItemsNavStop::Row(i) => *i == c,
-                    ItemsNavStop::FnTile { slots } | ItemsNavStop::CrossRow { row_indices: slots } => slots.contains(&Some(c)),
-                    _ => false,
-                })
-            })
+            cur.and_then(|c| find_cur_stop(c, self.item_line))
         };
         if at_pos.is_none() && self.item_strip.is_none() && self.item_head.is_none() {
-            at_pos = cur.and_then(|c| {
-                stops.iter().position(|st| match st {
-                    ItemsNavStop::Row(i) => *i == c,
-                    ItemsNavStop::FnTile { slots } | ItemsNavStop::CrossRow { row_indices: slots } => slots.contains(&Some(c)),
-                    _ => false,
-                })
-            });
+            at_pos = cur.and_then(|c| find_cur_stop(c, self.item_line));
         }
 
         let finish_grid = |app: &App, stops: &[ItemsNavStop], active_rows: &[Vec<Setting>]| {
@@ -929,10 +943,11 @@ impl App {
                             self.items_enter_detail(&stops, pos, active_rows);
                         }
                     }
-                    Some(ItemsNavStop::Row(ri)) => {
+                    Some(ItemsNavStop::Row { row_idx: ri, line_idx }) => {
                         self.item_head = None;
                         self.item_strip = None;
                         self.select(None, self.group.clone(), Some((&active_rows[*ri][0].name, &active_rows[*ri][0].key)));
+                        self.item_line = *line_idx;
                     }
                     Some(ItemsNavStop::NoRecord { label, depth, at }) => {
                         self.item_strip = None;
@@ -1016,9 +1031,10 @@ impl App {
                     self.select(None, self.group.clone(), None);
                     self.item_head = Some(id.clone());
                 }
-                ItemsNavStop::Row(ri) => {
+                ItemsNavStop::Row { row_idx: ri, line_idx } => {
                     self.item_strip = None;
                     self.select(None, self.group.clone(), Some((&active_rows[*ri][0].name, &active_rows[*ri][0].key)));
+                    self.item_line = *line_idx;
                 }
                 ItemsNavStop::NoRecord { label, depth, at } => {
                     self.item_strip = None;
@@ -1648,7 +1664,7 @@ impl App {
             "Image Quality Settings" => Some((
                 "RAW & JPEG/HEIF",
                 "Sets still-image file format (RAW, JPEG, HEIF), compression, quality, and pixel dimensions—either shared across cards or split per slot.",
-                "Use Standard when recording to a single card or mirroring backups with Simult. Recording, or switch Recording Media to Sort Recording to unlock separate Slot 1 and Slot 2 columns (for example lossless RAW on Slot 1 and lightweight JPEG/HEIF on Slot 2 for instant transfer).",
+                "Use Slot 1, Slot 2, or Simult. Recording when shooting to a single card or mirroring backups, or switch Recording Media to Sort Recording to unlock separate Slot 1 and Slot 2 columns (for example lossless RAW on Slot 1 and lightweight JPEG/HEIF on Slot 2 for instant transfer).",
             )),
             "Movie Settings" => Some((
                 "Movie",

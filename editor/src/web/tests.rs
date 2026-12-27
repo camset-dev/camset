@@ -3923,6 +3923,7 @@ fn unified_compare_web_api_mode_tuples_and_extra_memory_edits() {
             && app.shape_ok_in(s, 0) && app.shape_ok_in(s, 4)
             && app.col_value(Col::a(4), s).is_some()
             && app.col_value(Col::a(0), s).is_some()
+            && (app.menus_of(s).is_empty() || app.menus_of(s).iter().any(|m| m == "Movie"))
     }).unwrap().clone();
     let orig4 = app.col_value(Col::a(4), &s).unwrap();
     let other = s.offered(false).into_iter().map(|(v, _)| v).find(|&v| v != orig4).unwrap();
@@ -5793,8 +5794,8 @@ fn web_ui_sony_collapsible_nav_rail_contract() {
     assert!(html.contains("#app.has-groups.has-detail:not(.nofile) { grid-template-columns: var(--side-w, 13.6rem) var(--groups-w, 14.5rem) minmax(0, 1fr) var(--detail-w, 27rem); }"));
     assert!(html.contains("id=\"groups\"") && html.contains("id=\"detail\""));
     assert!(!html.contains("rail-flyout"), "Web rail must push inline rather than float an overlay");
-    assert!(html.contains("content: attr(data-glyph)"));
-    // JS contract: 1440px Tabs + 1100px Groups breakpoints, keyboard + 200ms hover-intent inline expand (250ms exit), Cmd/Ctrl+\ and Cmd/Ctrl+Shift+\ toggles.
+    assert!(html.contains("svg.rail-svg") && html.contains("--tile-c") && html.contains("--tab-c") && html.contains(".head-tab-crumb"));
+    // JS contract: 1440px Tabs + 1100px Groups breakpoints, clean-room SVG vector icons + color tiles, keyboard + 200ms hover-intent inline expand (250ms exit), Cmd/Ctrl+\ and Cmd/Ctrl+Shift+\ toggles.
     assert!(frame_js.contains("const WEB_RAIL_BREAKPOINT = 1440;"));
     assert!(frame_js.contains("const WEB_GROUPS_RAIL_BREAKPOINT = 1100;"));
     assert!(frame_js.contains("function webRailIsCompact()"));
@@ -5802,7 +5803,7 @@ fn web_ui_sony_collapsible_nav_rail_contract() {
     assert!(frame_js.contains("function webRailToggle()"));
     assert!(frame_js.contains("function initWebRail()"));
     assert!(frame_js.contains("webRailLastInputKbd"));
-    assert!(frame_js.contains("\"data-glyph\": webRailGlyph("));
+    assert!(frame_js.contains("function webRailIconKind(") && frame_js.contains("function webRailIconNode(") && frame_js.contains("function webRailTileColors("));
     assert!(frame_js.contains("e.key === \"\\\\\""));
     assert!(frame_js.contains("200);") && frame_js.contains("250);"));
 }
@@ -5850,4 +5851,34 @@ fn web_main_emits_col_span_pages_and_sq_timelapse_switcher() {
     assert_eq!(tl["set"], json!(3));
     assert_eq!(tl["tiles"][0]["caption"], json!("Frame Rate Settings"));
     assert_eq!(tl["tiles"][0]["col_span"], json!(2));
+
+    // Shoot Mode badges and MR1–MR3 details across Stills, Movie, S&Q, Time-lapse, and Memory slots
+    let stills_sm = stiles.iter().find(|t| t["caption"] == "Shoot Mode").unwrap();
+    assert_eq!(stills_sm["text"], json!("M"));
+    assert!(stills_sm["why"].as_str().unwrap().contains("Camera Memory Recall (Stills MR1–MR3):"));
+    let stills_sm_row = stills["rows"].as_array().unwrap().iter().find(|r| r["caption"] == "Shoot Mode").unwrap();
+    assert_eq!(stills_sm_row["mr_recall"]["bank"], json!("Stills"));
+    assert_eq!(stills_sm_row["mr_recall"]["slots"].as_array().unwrap().len(), 3);
+
+    let stills_mem1 = ask(&mut app, "main", json!({ "target": 1, "menu": "Still", "set": 0 }));
+    let stills_mem1_sm = stills_mem1["tiles"].as_array().unwrap().iter().find(|t| t["caption"] == "Shoot Mode").unwrap();
+    assert_eq!(stills_mem1_sm["text"], json!("MR1 P"));
+
+    let movie_sm = mtiles.iter().find(|t| t["caption"] == "Shoot Mode").unwrap();
+    assert_eq!(movie_sm["text"], json!("AUTO"));
+    let sq_sm = sq["tiles"].as_array().unwrap().iter().find(|t| t["caption"] == "S&Q Shoot Mode").unwrap();
+    assert_eq!(sq_sm["text"], json!("S&Q AUTO"));
+    let tl_sm = tl["tiles"].as_array().unwrap().iter().find(|t| t["caption"] == "Shoot Mode").unwrap();
+    assert_eq!(tl_sm["text"], json!("AUTO"));
+
+    // Drive Mode & compact 1-column badges on Web Main preserve discriminating speed/size suffixes and full hover + options
+    ask(&mut app, "set", json!({ "target": 0, "key": "global:0x1486", "value": 1 }));
+    let stills_hi = ask(&mut app, "main", json!({ "target": 0, "menu": "Still", "set": 0 }));
+    let dm_tile = stills_hi["tiles"].as_array().unwrap().iter().find(|t| t["caption"] == "Drive Mode").unwrap();
+    assert_eq!(dm_tile["text"], json!("Cont. Hi+"));
+    assert!(dm_tile["why"].as_str().unwrap().contains("Continuous Shooting: Hi+"));
+    let dm_opts = dm_tile["edit"]["options"].as_array().unwrap();
+    assert!(dm_opts.iter().any(|o| o[0] == 1 && o[1].as_str().unwrap().contains("Continuous Shooting")));
+    let dm_row = stills_hi["rows"].as_array().unwrap().iter().find(|r| r["caption"] == "Drive Mode").unwrap();
+    assert!(dm_row["label"].as_str().unwrap().contains("Continuous Shooting"));
 }

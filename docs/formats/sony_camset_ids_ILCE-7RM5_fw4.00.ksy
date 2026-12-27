@@ -987,7 +987,7 @@ enums:
         on it proved on the camera.'
     0x02a5:
       id: exposure_mode_02a5
-      doc: 'Exposure Mode (0x02a5) [Shooting > Shooting Mode]: 0 Intelligent Auto, 1 Program Auto, 2 Aperture Priority,
+      doc: 'Exposure Mode (S&Q) [Shooting > Shooting Mode]: 0 Intelligent Auto, 1 Program Auto, 2 Aperture Priority,
         3 Shutter Priority, 4 Manual Exposure, 5 Flexible Exp. Mode, 6 Memory recall, 7 -. live settings; 0 of 1
         settings on it proved on the camera.'
     0x02a7:

@@ -351,7 +351,7 @@ function closeWindow(name) {
   xp.windows[name] = false;
   xp.keys[name] = null;
   if (name === "settings") xp.settingsResetAsk = false;
-  if (name === "connect") { xp.connectLoginOpen = false; xp.connectManualOpen = null; xp.connectTipsOpen = null; }
+  if (name === "connect") { xp.connectLoginOpen = false; xp.connectManualOpen = null; xp.connectTipsOpen = null; xp.connectingCam = null; }
   $(name).hidden = true;
   $(name).replaceChildren();
   setDialog($(name), false);
@@ -934,12 +934,30 @@ function cameraCards(where) {
     }
     const newFound = found.filter((d) => matchKnown(d) < 0);
 
+    const connecting = xp.connectingCam;
+    const isBusy = busy || !!connecting;
+    const isScanning = connecting === "scan" || Boolean(s.job && /search/i.test(s.job.title || ""));
+    const runScan = async () => {
+      if (isBusy || !haveHelper) return;
+      xp.connectingCam = "scan";
+      xp.keys.connect = null;
+      drawConnect();
+      try {
+        await act("camera_search");
+      } finally {
+        if (xp.connectingCam === "scan") {
+          xp.connectingCam = null;
+          xp.keys.connect = null;
+          if (xp.windows.connect) drawConnect();
+        }
+      }
+    };
     out.push(el("div", { class: "conn-head" },
       el("span", { class: "ct" }, "Cameras"),
       el("span", { class: "conn-head-acts" },
-        busy ? el("span", { class: "spinner" }) : null,
-        el("button", { class: "small", disabled: busy || !haveHelper, onclick: () => act("camera_search"),
-          title: c.search_tip || "Looks for every camera this computer can reach" }, "🔍 Scan"),
+        isBusy ? el("span", { class: "spinner" }) : null,
+        el("button", { class: "small", disabled: isBusy || !haveHelper, onclick: runScan,
+          title: c.search_tip || "Looks for every camera this computer can reach" }, isScanning ? "🔍 Scanning…" : "🔍 Scan"),
         el("button", { class: "small", title: "Rename, inspect serial/MAC, or forget saved cameras in Settings > Camera",
           onclick: () => { closeWindow("connect"); openSettings(1); } }, "Manage…"))));
 
@@ -962,11 +980,26 @@ function cameraCards(where) {
         else if (kh.grade === "weak" || kh.grade === "service_down") { dot = "●"; dotCls = "small warn"; errLine = kh.summary || ""; }
         else if (kh.grade === "unreachable") { dot = "●"; dotCls = "small weak"; errLine = kh.summary || ""; }
       }
-      const go = () => {
-        if (busy || !haveHelper) return;
-        act("camera_use_known", { index: k.index }, null, {
-          done: () => { closeWindow("connect"); $("b-read").click(); },
-        });
+      const rowKey = `known:${k.index}`;
+      const go = async (ev) => {
+        if (ev) ev.stopPropagation();
+        if (isBusy || !haveHelper) return;
+        xp.connectingCam = rowKey;
+        xp.keys.connect = null;
+        drawConnect();
+        try {
+          const ok = await act("camera_use_known", { index: k.index });
+          if (ok) {
+            closeWindow("connect");
+            $("b-read").click();
+          }
+        } finally {
+          if (xp.connectingCam === rowKey) {
+            xp.connectingCam = null;
+            xp.keys.connect = null;
+            if (xp.windows.connect) drawConnect();
+          }
+        }
       };
       rows.push(el("div", { class: "conn-row", ondblclick: go },
         el("div", { class: "conn-row-info", title: tip },
@@ -975,14 +1008,30 @@ function cameraCards(where) {
             el("span", { class: "strong" }, label),
             linkTxt ? el("span", { class: "small weak" }, linkTxt) : null),
           errLine ? el("div", { class: "small warn" }, plain(errLine)) : null),
-        el("button", { class: "small", disabled: busy || !haveHelper, onclick: go }, "Connect")));
+        el("button", { class: "small", disabled: isBusy || !haveHelper, onclick: go, ondblclick: (ev) => ev.stopPropagation() },
+          connecting === rowKey ? "Connecting…" : "Connect")));
     });
     newFound.forEach((d) => {
-      const go = () => {
-        if (busy || !haveHelper) return;
-        act("camera_use", { index: d.index }, null, {
-          done: () => { closeWindow("connect"); $("b-read").click(); },
-        });
+      const rowKey = `found:${d.index}`;
+      const go = async (ev) => {
+        if (ev) ev.stopPropagation();
+        if (isBusy || !haveHelper) return;
+        xp.connectingCam = rowKey;
+        xp.keys.connect = null;
+        drawConnect();
+        try {
+          const ok = await act("camera_use", { index: d.index });
+          if (ok) {
+            closeWindow("connect");
+            $("b-read").click();
+          }
+        } finally {
+          if (xp.connectingCam === rowKey) {
+            xp.connectingCam = null;
+            xp.keys.connect = null;
+            if (xp.windows.connect) drawConnect();
+          }
+        }
       };
       rows.push(el("div", { class: "conn-row", ondblclick: go },
         el("div", { class: "conn-row-info", title: d.link_hover || undefined },
@@ -990,7 +1039,8 @@ function cameraCards(where) {
             el("span", { class: "small ok" }, plain("●")),
             el("span", { class: "strong" }, d.model || "Found camera"),
             d.link ? el("span", { class: "small weak" }, d.link) : null)),
-        el("button", { class: "small", disabled: busy || !haveHelper, onclick: go }, "Connect")));
+        el("button", { class: "small", disabled: isBusy || !haveHelper, onclick: go, ondblclick: (ev) => ev.stopPropagation() },
+          connecting === rowKey ? "Connecting…" : "Connect")));
     });
 
     out.push(el("div", { class: "conn-list" }, ...(rows.length
@@ -1092,7 +1142,7 @@ function cameraCards(where) {
       out.push(el("div", { class: "conn-manual" },
         el("div", { class: "conn-manual-head" },
           el("span", { class: "conn-seg" }, segBtn("usb", "USB"), segBtn("network", "Network")),
-          el("button", { class: "small", disabled: busy || !haveHelper, onclick: () => { closeWindow("connect"); $("b-read").click(); } }, "Connect and read from camera")),
+          el("button", { class: "small", disabled: isBusy || !haveHelper, onclick: () => { closeWindow("connect"); $("b-read").click(); } }, "Connect and read from camera")),
         ...netBits));
     }
 
@@ -1364,7 +1414,7 @@ function foundTable(c, found) {
 /** Connect to the camera: compact unified device picker. */
 function drawConnect() {
   const s = state;
-  if (drawnFor("connect", JSON.stringify([camData(), !!s.job, expOpt(s.prefs, "expert_tech_details"), xp.sdkSetupOpen, xp.sdkUploading, xp.connectLoginOpen, xp.connectManualOpen, xp.connectTipsOpen, [...xp.cardFolds]]))) return;
+  if (drawnFor("connect", JSON.stringify([camData(), !!s.job, xp.connectingCam, expOpt(s.prefs, "expert_tech_details"), xp.sdkSetupOpen, xp.sdkUploading, xp.connectLoginOpen, xp.connectManualOpen, xp.connectTipsOpen, [...xp.cardFolds]]))) return;
   fillWindow("connect", "Connect to the camera", ...cameraCards("connect"));
 }
 

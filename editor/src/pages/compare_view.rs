@@ -217,6 +217,35 @@ impl App {
         self.cols = next;
         self.cmp_mem.diff_cursor = None;
         self.cmp_mem.cmp_head = None;
+        if !Self::any_mode_col(&self.cols) && !self.cols.is_empty() {
+            let mut uniq: Option<String> = None;
+            let mut all_scoped = true;
+            for c in &self.cols {
+                match self.col_effective_menu(*c) {
+                    Some(m) => {
+                        if let Some(ref prev) = uniq {
+                            if prev != m {
+                                all_scoped = false;
+                                break;
+                            }
+                        } else {
+                            uniq = Some(m.to_string());
+                        }
+                    }
+                    None => {
+                        all_scoped = false;
+                        break;
+                    }
+                }
+            }
+            if all_scoped {
+                if let Some(m) = uniq {
+                    if self.menu_shown().as_deref() != Some(m.as_str()) {
+                        self.set_menu(&m);
+                    }
+                }
+            }
+        }
     }
 
     fn apply_slot_toggle(
@@ -310,10 +339,16 @@ impl App {
     ) {
         let c = Col::with_mode(src, section, None);
         let mut on = self.cols.contains(&c);
+        let is_empty = self.section_memory_empty(src, section);
         let tip = format!("{}\nAlt-click (or Solo): show only this · Shift-click: all open files", self.col_hover(c));
         let full_short = self.schema.camera.short_name(section);
         let a11y = format!("{} {full_short}", src.letter());
-        if named(ui.toggle_value(&mut on, short_lbl), &a11y).on_hover_text(tip).changed() {
+        let btn_lbl = if is_empty && !on {
+            RichText::new(short_lbl).color(tone::weak(ui.visuals()))
+        } else {
+            RichText::new(short_lbl)
+        };
+        if named(ui.toggle_value(&mut on, btn_lbl), &a11y).on_hover_text(tip).changed() {
             let (alt, shift) = ui.input(|i| (i.modifiers.alt, i.modifiers.shift));
             let solo = alt || self.cmp_mem.cmp_solo;
             let targets = if shift && open_sources.len() >= 2 { open_sources } else { std::slice::from_ref(&src) };
@@ -482,10 +517,21 @@ impl App {
                                     }
                                     for (section, slot_lbl) in &g.sections {
                                         let full_short = self.schema.camera.short_name(*section);
-                                        let mut on = sources.iter().filter(|&&s| *section < self.n_sections_for(s)).all(|&s| self.cols.contains(&Col::with_mode(s, *section, None)));
+                                        let avail_srcs: Vec<Src> = sources.iter().copied().filter(|&s| *section < self.n_sections_for(s)).collect();
+                                        let mut on = !avail_srcs.is_empty() && avail_srcs.iter().all(|&s| self.cols.contains(&Col::with_mode(s, *section, None)));
+                                        let all_empty = !avail_srcs.is_empty() && avail_srcs.iter().all(|&s| self.section_memory_empty(s, *section));
                                         let a11y = format!("All files {full_short}");
-                                        if named(ui.toggle_value(&mut on, slot_lbl), &a11y)
-                                            .on_hover_text(format!("Toggle {full_short} across all open files\nAlt-click (or Solo): show only these"))
+                                        let btn_lbl = if all_empty && !on {
+                                            RichText::new(slot_lbl).color(tone::weak(ui.visuals()))
+                                        } else {
+                                            RichText::new(slot_lbl)
+                                        };
+                                        let mut tip = format!("Toggle {full_short} across all open files\nAlt-click (or Solo): show only these");
+                                        if all_empty {
+                                            tip.push_str(&format!("\n\n{}", Self::EMPTY_MEMORY_SLOT_TIP));
+                                        }
+                                        if named(ui.toggle_value(&mut on, btn_lbl), &a11y)
+                                            .on_hover_text(tip)
                                             .changed()
                                         {
                                             let solo = ui.input(|i| i.modifiers.alt) || self.cmp_mem.cmp_solo;
@@ -764,11 +810,25 @@ impl App {
         actions
     }
 
-    /// A compare column's name as a header, in its file's colour; Base and view-only files carry a lock.
+    /// A compare column's name as a header, in its file's colour; empty memory slots carry an Empty badge, and Base / view-only files carry a lock.
     pub(crate) fn col_title(&self, ui: &mut egui::Ui, c: Col) {
         ui.horizontal(|ui| {
             ui.label(RichText::new(self.col_name(c)).strong().color(c.src.tone(ui.visuals())))
                 .on_hover_text(self.col_hover_with_doc(c));
+            if self.section_memory_empty(c.src, c.section) {
+                let v = ui.visuals();
+                let stroke = egui::Stroke::new(1.0_f32, v.widgets.noninteractive.bg_stroke.color);
+                egui::Frame::new()
+                    .fill(tone::boxed(v))
+                    .stroke(stroke)
+                    .corner_radius(3.0)
+                    .inner_margin(egui::Margin::symmetric(5, 1))
+                    .show(ui, |ui| {
+                        ui.label(RichText::new("Empty").small().color(tone::weak(ui.visuals())));
+                    })
+                    .response
+                    .on_hover_text(Self::EMPTY_MEMORY_SLOT_TIP);
+            }
             if self.video_systems_note().is_some() {
                 if let Some(sys) = self.set_for(c.src).and_then(|d| d.video_system().and_then(|(_, n)| n)) {
                     ui.label(RichText::new(sys).small().color(tone::note(ui.visuals())))
@@ -2025,7 +2085,7 @@ impl App {
                         let first_a = cols.iter().find(|c| c.src == Src::A && self.col_present(&cols, **c, s)).copied()
                             .or_else(|| cols.iter().find(|c| c.editable() && self.col_present(&cols, **c, s)).copied());
                         let a_sec = first_a.map_or(0, |c| c.section);
-                        let a_mode = first_a.and_then(|c| self.col_mode_name(c).map(str::to_string));
+                        let a_mode = first_a.and_then(|c| self.col_effective_menu(c).map(str::to_string));
                         let mut name_rect: Option<egui::Rect> = None;
                         body.row(full_h, |mut tr| {
                             tr.col(|ui| {
@@ -2114,7 +2174,7 @@ impl App {
                                             self.status = self.readonly_cell_why(*c, cell_s, false);
                                         }
                                         if r.hovered() {
-                                            if let Some(m) = self.col_mode_name(*c) {
+                                            if let Some(m) = self.col_effective_menu(*c) {
                                                 r.on_hover_text(format!("Not kept in {m} / {}", self.schema.camera.target_name(c.section)));
                                             }
                                         }
@@ -2224,7 +2284,7 @@ impl App {
                                             ui.close_menu();
                                         }
                                         if open_here && ui.button(format!("Open in Edit: {}", self.col_name(*c))).on_hover_text("Open this setting in Edit, in this column's set").clicked() {
-                                            open_edit = Some((cell_s.clone(), self.col_mode_name(*c).map(str::to_string), c.section));
+                                            open_edit = Some((cell_s.clone(), self.col_effective_menu(*c).map(str::to_string), c.section));
                                             ui.close_menu();
                                         }
                                         if edited {

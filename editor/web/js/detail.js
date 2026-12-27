@@ -703,6 +703,67 @@ function drawRow(r) {
   if (tpadNode) under.push(tpadNode);
   const brkNode = makeBracket2dMatrix(r, set);
   if (brkNode) under.push(brkNode);
+  if (r.mr_recall && Array.isArray(r.mr_recall.slots) && r.mr_recall.slots.length) {
+    const mr = r.mr_recall;
+    const curTarget = Number.isInteger(mr.target) ? mr.target : view.target;
+    const pickTarget = (sec) => {
+      if (sec === view.target) return;
+      view.target = sec;
+      if (typeof drawTargets === "function") drawTargets();
+      if (typeof refresh === "function") refresh();
+      else if (typeof maybeDraw === "function") maybeDraw();
+    };
+    const pills = [
+      el("button", {
+        type: "button",
+        class: "small sel" + (curTarget === 0 ? " on" : ""),
+        "aria-pressed": String(curTarget === 0),
+        title: "View and edit Live camera settings on Main",
+        onclick: () => pickTarget(0),
+      }, "Live"),
+      ...mr.slots.map((sl) => {
+        const isEmpty = sl.registered === false;
+        const text = isEmpty ? `${sl.mr} ${sl.badge} (empty)` : (!sl.badge || sl.badge === "—" ? sl.mr : `${sl.mr} ${sl.badge}`);
+        const tipLines = [
+          `${sl.name} (${sl.mr})` + (sl.registered === true ? " — registered on body" : isEmpty ? " — slot empty on body" : ""),
+          sl.summary || null,
+          "Click to view or edit this memory slot on Main.",
+        ].filter(Boolean);
+        const active = curTarget === sl.section;
+        return el("button", {
+          type: "button",
+          class: "small sel" + (active ? " on" : ""),
+          "aria-pressed": String(active),
+          title: tipLines.join("\n"),
+          onclick: () => pickTarget(sl.section),
+        }, text);
+      }),
+    ];
+    if (mr.has_memories) {
+      pills.push(el("button", {
+        type: "button",
+        class: "small",
+        title: "Compare and copy Live and MR1–MR3 memory slots side by side",
+        onclick: () => {
+          if (typeof memView !== "undefined" && memView) {
+            memView.bank = mr.dedicated ? `mode:${mr.bank}` : "dial";
+          }
+          if (typeof memOpen === "function") memOpen();
+          else { view.page = "memories"; if (typeof maybeDraw === "function") maybeDraw(); }
+        },
+      }, "Memories ›"));
+    }
+    const curSlot = mr.slots.find((sl) => sl.section === curTarget);
+    const stateWord = curSlot ? (curSlot.registered === true ? "registered" : curSlot.registered === false ? "empty on body" : "saved slot") : "";
+    const subText = curSlot
+      ? (curSlot.summary
+          ? `${curSlot.name} (${stateWord}): ${curSlot.summary} · card M1–M4 are separate CAMSET01–04.DAT files`
+          : `${curSlot.name} (${stateWord}) · card M1–M4 are stored as separate CAMSET01–04.DAT files`)
+      : `${mr.dedicated ? `${mr.bank} MR1–MR3` : "Dial MR1–MR3"} presets in this file · card M1–M4 live as separate CAMSET01–04.DAT files`;
+    under.push(el("div", { class: "mr-recall-strip", "data-mr-recall": "" },
+      el("div", { class: "mr-recall-pills" }, ...pills),
+      el("div", { class: "small weak mr-recall-sub" }, subText)));
+  }
   if (r.warn) under.push(el("div", { class: "warn" }, plain("⚠ " + r.warn)));
   // view only outside Expert mode (a copy the camera keeps of another setting, or a setting no menu writes): why, in
   // the window's words, the definition's own reason on hover
@@ -1573,6 +1634,13 @@ function makeDetailGuideTabs() {
     }, lab)));
 }
 
+function humanizeDisplayTitle(name) {
+  const s = String(name || "");
+  if (s.endsWith(" (one slot)")) return s.slice(0, -11) + " (Single / Simult.)";
+  if (s.endsWith(" (one slot, copy)")) return s.slice(0, -17) + " (Single / Simult., copy)";
+  return s;
+}
+
 /** Render the right `#detail` inspector pane for setting `r` (4-pane / 3-pane desktop parity with Desktop Editor). */
 function drawDetailPane(r) {
   const pane = $("detail");
@@ -1594,7 +1662,7 @@ function drawDetailPane(r) {
     el("span", {}, crumbParts.join(" › ") || "Setting"),
     makeDetailGuideTabs());
   const headEl = el("div", { class: "d-head" },
-    el("h2", { class: "d-title" }, r.full_name || r.name),
+    el("h2", { class: "d-title" }, humanizeDisplayTitle(r.full_name || r.name)),
     expert && r.record_id ? el("span", { class: "d-rec" }, r.record_id) : null);
 
   // Current value pill + Revert / Put back / Drill-in action buttons
@@ -1607,6 +1675,9 @@ function drawDetailPane(r) {
     r.put_back ? el("button", { class: "small", type: "button", "data-put-back": "", title: r.put_back_why || undefined, onclick: () => act("restore", { target: rowTarget(r), key: r.key }) }, r.put_back) : null);
 
   const kids = [crumbEl, headEl, curBar];
+  if (r.iq_role_note) {
+    kids.push(el("div", { class: "small weak d-sec", "data-iq-role": "" }, r.iq_role_note));
+  }
 
   // Primary interactive control (scrollable option list for choices, +/- + gauge for range, input for text, slots)
   if (r.kind === "choice" && Array.isArray(r.options) && r.options.length) {

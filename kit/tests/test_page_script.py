@@ -6049,7 +6049,7 @@ const kneeInputs = kneeDom.querySelectorAll("input");
 const kneeInputCount = kneeInputs.length;
 const kneeInputType = kneeInputs[0]?.getAttribute("type") || "";
 
-// 3. Dual-card Image Quality Settings: Slot 1 -> Standard, Sort Recording -> Slot 1 / Slot 2
+// 3. Dual-card Image Quality Settings: Slot 1 -> Slot 1, Sort Recording -> Slot 1 / Slot 2
 const rmRow = (val, lbl) => row("k:rm", "Recording Media", {
   kind: "choice", editable: true, value: val, label: lbl,
   options: [[0, "Slot 1", true, null], [2, "Sort Recording", true, null]],
@@ -6112,7 +6112,7 @@ console.log(JSON.stringify({
     assert got["hasKneeGauge"] is True
     assert got["kneeInputCount"] == 1
     assert got["kneeInputType"] == "number"
-    assert got["iqStdHeaders"] == ["Parameter", "Standard"]
+    assert got["iqStdHeaders"] == ["Parameter", "Slot 1"]
     assert got["iqSortHeaders"] == ["Parameter", "Slot 1", "Slot 2"]
     assert got["sqSpeedPill"] == "120fps → 23.98p · 5× slower (0.20×)"
     assert got["sqRowKeys"] == ["k:rec_s4", "k:cap", "k:rs_s4"]
@@ -7726,6 +7726,434 @@ console.log(JSON.stringify({
     assert got["leftToRec"] == "Record Setting"
     assert got["leftToFmt"] == "File Format"
     assert got["upToRate"] == "Rec Frame Rate"
+
+
+@needs_node
+def test_connect_buttons_show_immediate_feedback_and_active_press_css(tmp_path):
+    """Web Connect buttons have tactile :active CSS, stop propagation to .conn-row, and render Connecting…/Scanning… at 0 ms."""
+    css = PAGE.read_text(encoding="utf-8")
+    assert "button:active:not(:disabled)" in css and "transform: translateY(1px)" in css
+    assert "prefers-reduced-motion: reduce" in css
+
+    got = run(tmp_path, r"""
+(async () => {
+  let pendingResolve = null;
+  act = (what, body) => new Promise((resolve) => {
+    sent.push([what, body]);
+    pendingResolve = resolve;
+  });
+  let readClicks = 0;
+  $("b-read").addEventListener("click", () => { readClicks += 1; });
+
+  xp.camera = {
+    link: "network", ip: "192.0.2.10", busy: false, msg: "", detail: "", text: "",
+    known: [{ index: 0, name: "Studio a1 II", model: "ILCE-1M2", serial: "123", mac: "02:00:00:00:00:01", ip: "192.0.2.10", link: "Network 192.0.2.10", last_seen: "now" }],
+    found: [{ index: 0, model: "ILCE-7M5", link: "USB", serial: "999", mac: "", name: "", can_name: true, serial_why: "", mac_why: "", link_hover: "" }],
+    found_line: "", learned: "", steps: [], checks: [], steps_open: false,
+    have_helper: true, helper: "(found) camset_probe", probe_custom: false, credentials_note: "", login_saved: true,
+    login_allowed: true, login_disabled_why: null,
+    sdk: { probe_outdated: false, checking_tools: false, building: null },
+    button: { text: "Network", up: null, tip: "" },
+  };
+  xp.windows.connect = true;
+  xp.keys.connect = null;
+  drawConnect();
+
+  const getRowBtns = () => [...$("connect").querySelectorAll(".conn-row button")];
+  const getScanBtn = () => [...$("connect").querySelectorAll(".conn-head-acts button")][0];
+
+  // 1. Clicking Scan immediately transitions synchronously to "🔍 Scanning…" + spinner + disabled before act resolves.
+  getScanBtn().click();
+  const scanLabelInFlight = getScanBtn().textContent;
+  const scanDisabledInFlight = !!getScanBtn().disabled;
+  const scanHasSpinner = !!$("connect").querySelector(".conn-head-acts .spinner");
+  pendingResolve({ message: "done" });
+  await tick();
+  const scanLabelAfter = getScanBtn().textContent;
+
+  // 2. Clicking Connect on known row calls stopPropagation, immediately transitions to "Connecting…" + disabled,
+  //    and closes #connect + triggers #b-read once camera_use_known resolves.
+  let stopped = false;
+  getRowBtns()[0].dispatchEvent({ type: "click", stopPropagation() { stopped = true; } });
+  const connectingCamInFlight = xp.connectingCam;
+  const rowLabelsInFlight = getRowBtns().map((b) => [b.textContent, !!b.disabled]);
+  pendingResolve({ message: "done" });
+  await tick();
+  const closedAfterConnect = !xp.windows.connect && !!$("connect").hidden && xp.connectingCam === null;
+
+  console.log(JSON.stringify({
+    sent,
+    scanLabelInFlight,
+    scanDisabledInFlight,
+    scanHasSpinner,
+    scanLabelAfter,
+    stopped,
+    connectingCamInFlight,
+    rowLabelsInFlight,
+    closedAfterConnect,
+    readClicks,
+  }));
+})();
+""")
+    assert got["scanLabelInFlight"] == "🔍 Scanning…"
+    assert got["scanDisabledInFlight"] is True and got["scanHasSpinner"] is True
+    assert got["scanLabelAfter"] == "🔍 Scan"
+    assert got["stopped"] is True
+    assert got["connectingCamInFlight"] == "known:0"
+    assert got["rowLabelsInFlight"] == [["Connecting…", True], ["Connect", True]]
+    assert got["closedAfterConnect"] is True
+    assert got["readClicks"] == 1
+    assert [s[0] for s in got["sent"]] == ["camera_search", "camera_use_known"]
+    assert got["sent"][1][1] == {"index": 0}
+
+
+@needs_node
+def test_also_rows_expanded_keyboard_nav_and_patch_keep_active_branch(tmp_path):
+    """When a setting (`also_rows`, such as Subject Recognition > Tracking Shift Range) appears under multiple expanded
+    branches (`Auto > Animal`, `Animal/Bird > Animal: Detailed Setting`, and `Animal`), keyboard stepping, returning from
+    `#detail` via ArrowLeft/Escape, and `patchRows` keep `.kbd-focus` on the active branch and continue down to `Bird`."""
+    got = run(tmp_path, r"""
+$("app").hidden = false;
+$("app").classList.remove("nofile");
+$("app").classList.add("has-groups", "has-detail");
+$("detail").hidden = false;
+if (!$("central").contains($("content"))) $("central").append($("content"));
+view.mode = "edit";
+view.page = "tab";
+view.tab = "Focus";
+view.group = "Subject Recognition";
+
+const tsr = row("k:tsr", "Tracking Shift Range", { kind: "choice", value: 1, label: "3", options: [[0, "1", true, null], [1, "3", true, null], [2, "5", true, null]] });
+const g = {
+  name: "Subject Recognition",
+  color: "#e67e22",
+  clean_mode: true,
+  rows: [tsr],
+  layout: [
+    { head: "Auto", depth: 0, path: ["Recognition Target", "Auto"], at: [27, 0] },
+    { head: "Animal", depth: 1, path: ["Recognition Target", "Auto", "Animal"], at: [27, 0, 1] },
+    { key: "k:tsr", depth: 2 },
+    { head: "Animal/Bird", depth: 0, path: ["Recognition Target", "Animal/Bird"], at: [27, 2] },
+    { head: "Animal: Detailed Setting", depth: 1, path: ["Recognition Target", "Animal/Bird", "Animal: Detailed Setting"], at: [27, 2, 0] },
+    { key: "k:tsr", depth: 2 },
+    { head: "Animal", depth: 0, path: ["Recognition Target", "Animal"], at: [27, 3] },
+    { key: "k:tsr", depth: 1 },
+    { head: "Bird", depth: 0, path: ["Recognition Target", "Bird"], at: [27, 4] },
+    { key: "k:tsr", depth: 1 },
+  ],
+};
+xp.rowFolds.clear();
+const grid = el("div", { class: "grid" }, ...groupRows(g, "tab:Focus"));
+foldRows(grid);
+$("content").replaceChildren(grid);
+
+const stops = () => webCentralStops();
+const animalHead = stops().find((n) => n.classList.contains("rowhead") && n.textContent === "Animal" && n.dataset.depth === "0");
+focusWebRow(animalHead);
+
+const sendArrow = (key, targetNode = null) => {
+  const t = targetNode || document.activeElement;
+  webPaneArrowKey({ key, target: t, preventDefault() {} });
+  return $("central").querySelector(".row.kbd-focus");
+};
+
+// 1. ArrowDown from `Animal` heading lands on the 3rd `k:tsr` copy (under `Animal`), not the 1st or 2nd.
+const onAnimalTsr = sendArrow("ArrowDown", animalHead);
+const allTsr = () => [...$("content").querySelectorAll('.grid > .row[data-key="k:tsr"]')];
+const branchIdxAfterDown = allTsr().indexOf(onAnimalTsr);
+
+// 2. ArrowRight enters `#detail`, and ArrowLeft returns to the 3rd `k:tsr` copy (not the 1st).
+webPaneArrowKey({ key: "ArrowRight", target: onAnimalTsr, preventDefault() {} });
+const paneInDetail = webPaneFocus;
+const backFromArrowLeft = sendArrow("ArrowLeft", $("detail"));
+const branchIdxAfterLeft = allTsr().indexOf(backFromArrowLeft);
+
+// 3. Escape inside `#detail` also returns to the 3rd `k:tsr` copy.
+webPaneArrowKey({ key: "ArrowRight", target: backFromArrowLeft, preventDefault() {} });
+$("detail").dispatchEvent({ type: "keydown", key: "Escape", preventDefault() {} });
+const branchIdxAfterEscape = allTsr().indexOf($("central").querySelector(".row.kbd-focus"));
+
+// 4. `patchRows` redrawing all `k:tsr` copies keeps `.kbd-focus` on the 3rd copy (and only one copy has `.kbd-focus`).
+patchRows([{ ...tsr, value: 2, label: "5", changed: true }]);
+const focusedCopiesAfterPatch = allTsr().map((n, i) => n.classList.contains("kbd-focus") ? i : -1).filter((i) => i >= 0);
+
+// 5. Next ArrowDown steps cleanly onto `Bird` heading instead of wrapping up to `Auto > Animal` or `Animal/Bird`.
+const afterPatchRow = $("central").querySelector(".row.kbd-focus");
+const nextAfterAnimalTsr = sendArrow("ArrowDown", afterPatchRow);
+
+console.log(JSON.stringify({
+  totalTsrCopies: allTsr().length,
+  branchIdxAfterDown,
+  paneInDetail,
+  branchIdxAfterLeft,
+  branchIdxAfterEscape,
+  focusedCopiesAfterPatch,
+  nextHeadText: nextAfterAnimalTsr && nextAfterAnimalTsr.querySelector(".name")?.textContent,
+  nextHeadDepth: nextAfterAnimalTsr && nextAfterAnimalTsr.dataset.depth,
+}));
+""")
+    assert got["totalTsrCopies"] == 4
+    assert got["branchIdxAfterDown"] == 2
+    assert got["paneInDetail"] == "detail"
+    assert got["branchIdxAfterLeft"] == 2
+    assert got["branchIdxAfterEscape"] == 2
+    assert got["focusedCopiesAfterPatch"] == [2]
+    assert got["nextHeadText"] == "Bird" and got["nextHeadDepth"] == "0"
+
+
+@needs_node
+def test_web_main_shoot_mode_renders_mr_recall_pills_and_switches_target(tmp_path):
+    """Web Main Shoot Mode row renders MR1–MR3 preset pills + Memories button, switches view.target on pill click, and
+    survives patchMain updates cleanly."""
+    got = run(tmp_path, r"""
+let refreshed = 0, memOpened = 0;
+refresh = async () => { refreshed += 1; };
+memOpen = () => { memOpened += 1; };
+view.target = 0;
+const makeMain = (target, badge) => ({
+  set: 0,
+  sets: [],
+  set_ids: [],
+  tiles: [{ caption: "Shoot Mode", text: badge, changed: false, col_span: 1, why: "Manual Exposure (M)\n\nCamera Memory Recall (Stills MR1–MR3):" }],
+  rows: [row("global:0x10b6", "Shoot Mode", {
+    caption: "Shoot Mode",
+    kind: "fixed",
+    editable: false,
+    label: "M",
+    mr_recall: {
+      bank: "Stills",
+      dedicated: true,
+      target,
+      has_memories: true,
+      full_mode: "Manual Exposure (M)",
+      slots: [
+        { section: 1, mr: "MR1", name: "Still Memory 1", badge: "M", registered: true, summary: "1/250 · F5.6 · ISO AUTO" },
+        { section: 2, mr: "MR2", name: "Still Memory 2", badge: "A", registered: false, summary: "" },
+        { section: 3, mr: "MR3", name: "Still Memory 3", badge: "P", registered: false, summary: "" },
+      ],
+    },
+  })],
+});
+const m0 = makeMain(0, "M");
+$("content").replaceChildren(...drawMain(m0));
+const strip = $("content").querySelector("[data-mr-recall]");
+const btns = [...strip.querySelectorAll("button")].map((b) => [b.textContent, b.getAttribute("aria-pressed")]);
+const sub0 = strip.querySelector(".mr-recall-sub").textContent;
+
+// Clicking MR1 M switches view.target to 1 and triggers refresh
+strip.querySelectorAll("button")[1].click();
+const targetAfterMr1 = view.target;
+
+// patchMain updates Shoot Mode tile + MR strip in place when target/state updates
+const m1 = makeMain(1, "MR1 M");
+const patched = patchMain(m0, m1);
+const tileValAfterPatch = $("content").querySelector(".tile .val").textContent;
+const sub1 = $("content").querySelector("[data-mr-recall] .mr-recall-sub").textContent;
+
+// Clicking Memories › opens Memories on mode:Stills
+$("content").querySelectorAll("[data-mr-recall] button")[4].click();
+
+console.log(JSON.stringify({
+  btns,
+  sub0,
+  targetAfterMr1,
+  refreshed,
+  patched,
+  tileValAfterPatch,
+  sub1,
+  memBank: memView.bank,
+  memOpened,
+}));
+""")
+    assert got["btns"] == [
+        ["Live", "true"],
+        ["MR1 M", "false"],
+        ["MR2 A (empty)", "false"],
+        ["MR3 P (empty)", "false"],
+        ["Memories ›", None],
+    ]
+    assert "Stills MR1–MR3" in got["sub0"] and "M1–M4" in got["sub0"]
+    assert got["targetAfterMr1"] == 1 and got["refreshed"] == 1
+    assert got["patched"] is True and got["tileValAfterPatch"] == "MR1 M"
+    assert "Still Memory 1 (registered): 1/250 · F5.6 · ISO AUTO" in got["sub1"]
+    assert got["memBank"] == "mode:Stills" and got["memOpened"] == 1
+
+
+@needs_node
+def test_web_main_compact_badges_and_adaptive_tile_font_classes(tmp_path):
+    """Web Main drawTile renders concise badges (e.g. Cont. Hi+), keeps full option labels in the tile <select> and hover
+    title, and applies .val.compact / .val.xcompact when multi-part tile text exceeds 13 * col_span characters."""
+    got = run(tmp_path, r"""
+const tDrive = drawTile({
+  caption: "Drive Mode",
+  text: "Cont. Hi+",
+  changed: false,
+  col_span: 1,
+  why: "Continuous Shooting: Hi+ (30 images/s E-Shutter)",
+  edit: {
+    key: "global:0x1486",
+    kind: "choice",
+    editable: true,
+    value: 1,
+    options: [
+      [0, "Single Shooting", true],
+      [1, "Continuous Shooting Hi+", true],
+      [4, "Continuous Shooting Lo", true],
+    ],
+  },
+});
+const tMid = drawTile({ caption: "Image Quality", text: "14-char-string1", changed: false, col_span: 1 });
+const tLong = drawTile({ caption: "Image Quality", text: "20-character-string!!", changed: false, col_span: 1 });
+const tSpan2 = drawTile({ caption: "Image Quality Settings", text: "RAW & JPEG · Lossless L", changed: false, col_span: 2 });
+console.log(JSON.stringify({
+  driveVal: tDrive.querySelector(".val").textContent,
+  driveCls: tDrive.querySelector(".val").className,
+  driveTitle: tDrive.getAttribute("title"),
+  driveOpts: [...tDrive.querySelectorAll("select option")].map((o) => o.textContent),
+  midCls: tMid.querySelector(".val").className,
+  longCls: tLong.querySelector(".val").className,
+  span2Cls: tSpan2.querySelector(".val").className,
+}));
+""")
+    assert got["driveVal"] == "Cont. Hi+"
+    assert got["driveCls"] == "val"
+    assert "Cont. Hi+\n\nContinuous Shooting: Hi+" in got["driveTitle"]
+    assert got["driveOpts"] == ["Single Shooting", "Continuous Shooting Hi+", "Continuous Shooting Lo"]
+    assert got["midCls"] == "val compact"
+    assert got["longCls"] == "val xcompact"
+    assert got["span2Cls"] == "val"
+
+
+@needs_node
+def test_web_compact_rail_vector_icons_tab_colors_and_group_breadcrumb(tmp_path):
+    """Compact Web rail renders clean-room SVG vector icons (including mode-aware Still vs Movie camera icon), color-tile
+    CSS variables (--tile-c / --tile-ac) without polluting button textContent, tab-colored subgroup badges (--tab-c),
+    and the Tab › Subgroup header breadcrumb."""
+    got = run(tmp_path, r"""
+state = {
+  ...state,
+  menus: [{ name: "Still" }, { name: "Movie" }],
+  menu: "Still",
+  all_settings: { count: 120, edited: 0 },
+  main_sets: ["Stills"],
+  my_menu: { name: "My Menu", label: "My Menu", color: "#827f81", edited: 0 },
+  tab_info: [
+    { name: "Shooting", color: "#ca0c35", count: 40, edited: 0 },
+    { name: "Exposure/Color", color: "#d6229e", count: 30, edited: 0 },
+    { name: "Focus", color: "#a01cef", count: 25, edited: 1 },
+    { name: "Playback", color: "#0878f9", count: 10, edited: 0 },
+    { name: "Network", color: "#17a535", count: 8, edited: 0 },
+    { name: "Setup", color: "#ba9608", count: 15, edited: 0 },
+  ],
+  memories: "Memories (1–3)",
+  edits: 2,
+};
+view.mode = "edit"; view.page = "tab"; view.tab = "Focus"; view.menu = "Still";
+pageDrawSide();
+const iconsStill = [...$("side").querySelectorAll(".mi button")].map((b) => [
+  b.getAttribute("data-ctl"),
+  b.getAttribute("data-icon"),
+  b.style.getPropertyValue("--tile-c"),
+  b.style.getPropertyValue("--tile-ac"),
+  !!b.querySelector("svg.rail-svg"),
+  b.textContent,
+]);
+view.menu = "Movie";
+$("side").dataset.key = "";
+pageDrawSide();
+const shootIconMovie = $("side").querySelector('.mi button[data-ctl="tab:Shooting"]')?.getAttribute("data-icon");
+
+drawGroupsColumn("Focus", "#a01cef", [{ name: "AF/MF", rows: [], beside: false }, { name: "Focus Area", rows: [], beside: false }]);
+const grpTabC = $("groups").style.getPropertyValue("--tab-c");
+const headNodes = drawActiveGroupContent({ name: "Focus Area", rows: [], layout: [] }, "Focus", "#a01cef", { places: true, flat: false });
+const head = headNodes[0];
+const crumbBtn = head.querySelector(".head-tab-crumb .crumb-tab-btn");
+const h1Text = head.querySelector("h1")?.textContent;
+console.log(JSON.stringify({
+  iconsStill,
+  shootIconMovie,
+  grpTabC,
+  crumbText: crumbBtn && crumbBtn.textContent,
+  h1Text,
+}));
+""")
+    by_ctl = {ctl: (ico, tc, tac, has_svg, txt) for ctl, ico, tc, tac, has_svg, txt in got["iconsStill"]}
+    assert by_ctl["page:all"][0] == "sliders" and by_ctl["page:all"][3] is True
+    assert by_ctl["page:main"][0] == "home"
+    assert by_ctl["page:mymenu"][0] == "star"
+    assert by_ctl["tab:Shooting"][:2] == ("camera-still", "#ca0c35")
+    assert by_ctl["tab:Exposure/Color"][:2] == ("exposure", "#d6229e")
+    assert by_ctl["tab:Focus"][:2] == ("focus", "#a01cef")
+    # Pure stroke SVG leaves button textContent untouched (no "AF" prefix leak)
+    assert by_ctl["tab:Focus"][4] == "Focus  (25)1"
+    assert by_ctl["tab:Playback"][:2] == ("playback", "#0878f9")
+    assert by_ctl["tab:Network"][:2] == ("network", "#17a535")
+    assert by_ctl["tab:Setup"][0] == "setup" and by_ctl["tab:Setup"][1] == "#ba9608"
+    assert by_ctl["tab:Setup"][2] != "#ba9608", "bright Setup gold active fill is darkened slightly for white-icon contrast"
+    assert by_ctl["page:memories"][0] == "memories"
+    assert by_ctl["page:edits"][0] == "edits"
+    assert got["shootIconMovie"] == "camera-movie"
+    assert got["grpTabC"] == "#a01cef"
+    assert got["crumbText"] == "Focus" and got["h1Text"] == "Focus Area"
+
+
+@needs_node
+def test_every_custom_panel_wrapper_is_registered_for_live_web_redraw_and_sq_compare_syncs_menu(tmp_path) -> None:
+    """CI guard: every `*-wrap`/`*-panel`/`*-matrix` custom widget emitted by `panels.js` must appear in
+    `CUSTOM_WIDGET_SEL` in `frame.js` so `patchGroups`/`setSetting` redraws in place, and memory-only
+    Compare selections (`S&Q 1..3`) sync `view.menu` to their camera menu."""
+    import re
+
+    panels_src = (ROOT / "editor/web/js/panels.js").read_text(encoding="utf-8")
+    frame_src = (ROOT / "editor/web/js/frame.js").read_text(encoding="utf-8")
+
+    m = re.search(r'const\s+CUSTOM_WIDGET_SEL\s*=\s*"([^"]+)"', frame_src)
+    assert m, "CUSTOM_WIDGET_SEL missing in editor/web/js/frame.js"
+    registered = {tok.strip().lstrip(".") for tok in m.group(1).split(",") if tok.strip()}
+
+    emitted = set(re.findall(r'class:\s*"([a-z0-9_-]+-(?:wrap|panel|matrix))"', panels_src))
+    assert len(emitted) >= 15, f"expected >= 15 custom wrapper classes in panels.js, found {sorted(emitted)}"
+    missing = sorted(emitted - registered)
+    assert not missing, (
+        f"Custom widget wrapper class(es) in panels.js missing from CUSTOM_WIDGET_SEL in frame.js: {missing}"
+    )
+
+    got = run(tmp_path, """
+state = {
+  ...state,
+  file: { name: "CAMSET01.DAT", editable: true },
+  menus: [
+    { name: "Still", modes: ["Stills"] },
+    { name: "Movie", modes: ["Movie"] },
+    { name: "S&Q", modes: ["S&Q", "Time-lapse"] },
+  ],
+  memory_modes: [
+    ["Stills", [1, 2, 3]],
+    ["Movie", [4, 5, 6]],
+    ["S&Q", [7, 8, 9]],
+    ["Time-lapse", [10, 11, 12]],
+  ],
+};
+view.mode = "compare";
+view.menu = "Still";
+drawSide = () => {};
+maybeDraw = () => {};
+cmpApplyCols([["a", 7], ["a", 8], ["a", 9]]);
+const afterSqOnly = view.menu;
+cmpApplyCols([["a", 1], ["a", 7]]);
+const afterMixed = view.menu;
+cmpApplyCols([["a", 10], ["a", 11]]);
+const afterTlOnly = view.menu;
+console.log(JSON.stringify({ afterSqOnly, afterMixed, afterTlOnly }));
+""")
+    assert got["afterSqOnly"] == "S&Q"
+    assert got["afterMixed"] == "S&Q", "mixed memory banks leave view.menu unchanged"
+    assert got["afterTlOnly"] == "S&Q", "Time-lapse memory slots map to the S&Q / Time-lapse camera menu"
+
+
+
+
+
 
 
 
