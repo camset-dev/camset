@@ -43,7 +43,13 @@ On startup, pick one of three ways to start:
 
 - **Draft & partly verified models:** 13 bundled Sony Draft models ship with preliminary definitions that have not yet been verified option-by-option on hardware; they open **view-only** and show an automatic popup explaining what to double-check before clicking **Edit draft anyway…** (`ILCE-7RM5` fw 4.00 is partly verified: its 311 camera-proved settings edit directly while its remaining Draft settings stay view-only outside Expert mode).
 - **Unchecked firmware on a known model:** If your camera runs a newer or older firmware than the definition, Camset opens it **view-only** using the nearest layout and pops up a notice. Click **Describe for support…** to export a clean layout summary file with no personal settings, or **Edit anyway…** (after backing up your camera) to unlock settings at matching positions.
-- **Unsupported models:** Models with no definition open **view-only** with raw byte editing disabled.
+- **Unsupported models & older `SON?!` cameras:** Models with no definition open **view-only** with raw byte editing disabled. Older Sony Alpha bodies whose `CAMSET01.DAT` uses Sony's earlier `SON?!` format (for example a7 III, a7R IV, or a9) are detected automatically with a plain-language message explaining that Camset supports newer `SONY!` menu-generation bodies.
+
+## Workflow: Naming and saving backups on an SD or CFexpress card
+
+1. **Keep the exact folder and file names:** Sony cameras only list files inside `PRIVATE/SONY/CAMSET/` named **`CAMSET01.DAT` through `CAMSET10.DAT`**. Custom filenames on the card (such as `WEDDING.DAT` or `CAMSET11.DAT`) are ignored by the camera's `Save/Load Settings > Load` screen; keep descriptive names on your computer and rename back to `CAMSET01.DAT`–`CAMSET10.DAT` when copying to a card.
+2. **Respect the 10-file card ceiling:** Most Sony bodies read at most 10 files (`CAMSET01.DAT`–`CAMSET10.DAT`) per card. Camset automatically suggests the next free `CAMSET0N.DAT` name and warns if the card folder already holds 10 files.
+3. **First `Save` vs subsequent `Save`:** Pressing **Save** (`Cmd/Ctrl+S`) for the first time on an opened backup opens **Save As…** so your untouched original file is never overwritten (an untouched snapshot is also kept in `originals/`). Subsequent **Save** presses update that new working copy in place.
 
 ## Camera definitions
 

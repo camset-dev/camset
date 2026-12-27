@@ -705,7 +705,7 @@ impl App {
                 ui.close_menu();
             }
             if ui.selectable_label(self.prefs.expert, "Expert mode")
-                .on_hover_text("Turn Expert mode options on or off (individual options are in Settings > Editing)")
+                .on_hover_text("Turn Expert mode options on or off (individual options are in Settings > Editing & Compare)")
                 .clicked()
             {
                 self.prefs.expert = !self.prefs.expert;
