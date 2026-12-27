@@ -72,15 +72,19 @@ Both Windows steps check the built file's version details (product name, version
 2. Set `version` in `editor/Cargo.toml` (three numbers, nothing more: the Windows installer's details take it), update
    `camset-editor` in `editor/Cargo.lock` so `--locked` builds match, add the release's plain-text section to
    `CHANGELOG.md` (no backticks or Markdown links in bullet items), update the version line in `docs/index.md`, and
-   commit on a branch for a pull request (or on `main`) with `git commit -s`.
-3. Land the release commit on `main` through a pull request so all PR checks (`Kit checks`, `Editor CI`, `Docs site`,
-   `Dependency audit`, `Sign-offs`) pass before merge (if pushed directly to `main`, trigger `Kit checks` and
-   `Editor CI` manually via `workflow_dispatch`), and wait for every triggered workflow on `main` (`Docs site` and
-   `Dependency audit`) to finish green before creating or pushing any tag. Only after CI has passed, tag that verified
-   commit and push the tag alone:
-   `git tag -a v<version> -m "Release <version>" && git push <GitHub's remote> v<version>`. Do not push `main` and
-   `v<version>` in one command before CI passes on GitHub. (A tag on a commit GitHub's `main` does not hold stops the
-   workflow before anything is built: push `main`, wait for CI, then tag or Re-run jobs on the run's page.)
+   commit on a branch with `git commit -s`.
+3. For maintainer changes, open a pull request on Gitea (`travis/camset`) so Gitea's 3-OS CI (`linux`, `macos`, and
+   `windows`) passes before merging via `fast-forward-only` (keeping the commit's `camset-dev` authorship intact; Gitea's
+   `main` branch protection enforces all three contexts, and Gitea `release.yml` skips its duplicate `verify_ci.py` pass
+   when the tagged tree already passed all three OS checks). Then fast-forward `main` to GitHub (`git push github main`;
+   external contributor pull requests on GitHub remain gated by GitHub's `main` ruleset checks `Editor CI`, `Kit
+   checks`, and `Sign-offs`). Wait for every triggered workflow on `main` (`Docs site` and `Dependency audit`) to finish
+   green before creating or pushing any tag. Only after `main` workflows pass, tag that verified commit and push the tag
+   to Gitea and GitHub:
+   `git tag -a v<version> -m "Release <version>" && git push gitea v<version> && git push <GitHub's remote> v<version>`.
+   Do not push `main` and `v<version>` in one command before `main` workflows pass on GitHub. (A tag on a commit
+   GitHub's `main` does not hold stops the workflow before anything is built: push `main`, wait for `main` workflows,
+   then tag or Re-run jobs on the run's page.)
 4. The tag starts `.github/workflows/editor-release.yml` (run by hand, it builds but publishes nothing):
    1. **test:** the tag's commit is on `main`; the kit's tests, `kit/tools/check_public.py --all` and the editor's
       tests; and the definition viewer as one file, `camset-viewer.html`, from the public definitions only

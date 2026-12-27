@@ -230,6 +230,18 @@ def test_push_range_check_enforces_dco_and_forwards_range_from_pre_push_hook(tmp
     unsigned_head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
     assert verify_ci.push_range_check(f"{signed_head}..{unsigned_head}", sys.executable, root=repo) != 0
 
+    # Commit with mismatched Signed-off-by identity must also be rejected.
+    (repo / "README.md").write_text("# Doc 3\n", encoding="utf-8")
+    subprocess.run(["git", "add", "README.md"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "commit", "-m", "mismatched dco\n\nSigned-off-by: Other Person <other@example.com>"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+    mismatch_head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+    assert verify_ci.push_range_check(f"{unsigned_head}..{mismatch_head}", sys.executable, root=repo) != 0
+
     sh_exe = shutil.which("sh")
     assert sh_exe
     argv_log = repo / "argv.txt"

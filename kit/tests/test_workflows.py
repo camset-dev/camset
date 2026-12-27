@@ -818,6 +818,12 @@ def test_release_tag_matches_cargo_toml_and_build_upload_requires_files():
     doc_check = wf["jobs"]["test"]["steps"][3]
     assert doc_check["name"] == "The tag matches CHANGELOG.md and docs/index.md" and doc_check["if"] == "github.event_name == 'push'"
     assert "CHANGELOG.md" in doc_check["run"] and "docs/index.md" in doc_check["run"]
+    test_steps = wf["jobs"]["test"]["steps"]
+    setup_py_step = next(s for s in test_steps if s.get("uses", "").startswith("actions/setup-python@"))
+    assert setup_py_step["with"].get("cache") == "pip"
+    test_names = [s.get("name") or "" for s in test_steps]
+    cache_idx = next(i for i, s in enumerate(test_steps) if s.get("uses", "").startswith("actions/cache@"))
+    assert cache_idx < test_names.index("Rust tests")
     build_steps = wf["jobs"]["build"]["steps"]
     build_names = [s.get("name") or "" for s in build_steps]
     upload_idx = next(i for i, s in enumerate(build_steps) if s.get("uses", "").startswith("actions/upload-artifact@"))

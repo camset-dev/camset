@@ -427,11 +427,11 @@ def has_fresh_verify_stamp(root: Path = ROOT, max_age_secs: int = 86_400) -> tup
     return (True, age)
 
 
-DCO_RE = re.compile(r"^Signed-off-by:\s+\S.*<[^@\s]+@[^>\s]+>\s*$", re.M)
+DCO_RE = re.compile(r"^Signed-off-by:\s+(.+?)\s+<([^@\s]+@[^>\s]+)>\s*$", re.M)
 
 
 def push_range_check(push_range: str, python_exe: str, root: Path = ROOT) -> int:
-    """Verify check_public --commits and DCO Signed-off-by headers across `push_range`."""
+    """Verify check_public --commits and author-matching DCO Signed-off-by headers across `push_range`."""
     res = subprocess.run(
         [python_exe, "kit/tools/check_public.py", "--commits", push_range],
         cwd=root,
@@ -441,7 +441,7 @@ def push_range_check(push_range: str, python_exe: str, root: Path = ROOT) -> int
         return res.returncode
 
     log = subprocess.run(
-        ["git", "log", "--no-merges", "--format=%H%x00%s%x00%B%x1e", push_range],
+        ["git", "log", "--no-merges", "--format=%H%x00%an%x00%ae%x00%s%x00%B%x1e", push_range],
         cwd=root,
         capture_output=True,
         text=True,
@@ -454,19 +454,31 @@ def push_range_check(push_range: str, python_exe: str, root: Path = ROOT) -> int
         return log.returncode or 1
 
     unsigned: list[str] = []
+    mismatched: list[str] = []
     for rec in log.stdout.split("\x1e"):
         rec = rec.strip("\r\n")
         if not rec:
             continue
-        parts = rec.split("\x00", 2)
-        if len(parts) < 3:
+        parts = rec.split("\x00", 4)
+        if len(parts) < 5:
             continue
-        sha, subj, body = parts
-        if not DCO_RE.search(body):
+        sha, author_name, author_email, subj, body = parts
+        signoffs = DCO_RE.findall(body)
+        if not signoffs:
             unsigned.append(f"{sha[:12]} {subj}")
+            continue
+        want_email = author_email.strip().lower()
+        want_name = author_name.strip()
+        if not any(name.strip() == want_name and email.strip().lower() == want_email for name, email in signoffs):
+            mismatched.append(f"{sha[:12]} {subj} (author: {want_name} <{author_email.strip()}>)")
     if unsigned:
         print("DCO sign-off missing (commit with git commit -s):", file=sys.stderr)
         for line in unsigned:
+            print(f"  - {line}", file=sys.stderr)
+        return 1
+    if mismatched:
+        print("DCO sign-off does not match commit author:", file=sys.stderr)
+        for line in mismatched:
             print(f"  - {line}", file=sys.stderr)
         return 1
     return 0

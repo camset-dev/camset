@@ -3,10 +3,6 @@
 name: Camset Gitea CI
 
 on:
-  push:
-    branches:
-      - "*"
-      - "**/*"
   pull_request:
   workflow_dispatch:
 
@@ -17,7 +13,7 @@ env:
   CAMSET_REQUIRE_BROWSER: "1"
 
 concurrency:
-  group: gitea-ci-${{ github.ref || github.run_id }}
+  group: gitea-ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -80,23 +76,28 @@ jobs:
               "$venv/bin/python" kit/tools/verify_ci.py --python "$venv/bin/python" --msrv
             '
 
-      - name: Pull request or push commit history check (check_public + DCO)
-        if: github.event_name == 'pull_request' || github.event_name == 'push'
+      - name: Pull request or dispatch commit history check (check_public + DCO)
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
         env:
           EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || 'refs/remotes/origin/main' }}
           HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
         run: |
           if [ -z "$BASE" ] || [ -z "$(printf '%s' "$BASE" | tr -d '0')" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            exit 0
+          fi
+          base_sha=$(git rev-parse "$BASE^{commit}")
+          head_sha=$(git rev-parse "$HEAD^{commit}")
+          if [ "$base_sha" = "$head_sha" ]; then
             exit 0
           fi
           base="${CAMSET_CI_DIR:-/var/tmp/camset-ci}"
           docker run --rm --user "$(id -u):$(id -g)" \
             -v "$PWD:$PWD" -w "$PWD" \
             -v "$base/cache/linux-venv:/cache/linux-venv" \
-            -e BASE="$BASE" -e HEAD="$HEAD" \
+            -e BASE="$base_sha" -e HEAD="$head_sha" \
             camset-ci-ubuntu:24.04 \
-            /cache/linux-venv/bin/python kit/tools/verify_ci.py --push-range "$BASE..$HEAD"
+            /cache/linux-venv/bin/python kit/tools/verify_ci.py --push-range "$base_sha..$head_sha"
 
       - name: Verify Python 3.11 hash-locked requirements resolution
         run: |

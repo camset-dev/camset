@@ -87,7 +87,74 @@ jobs:
         id: build
         env:
           RUNNER_TEMP: ${{ runner.temp }}
+          CAMSET_RELEASE_TOKEN: ${{ secrets.CAMSET_RELEASE_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
+          skip_verify=$(python3 - <<'PY'
+          import json, os, subprocess, sys, urllib.request
+
+          try:
+              if os.environ.get("GITHUB_EVENT_NAME") != "push":
+                  print("0")
+                  raise SystemExit(0)
+              token = os.environ.get("CAMSET_RELEASE_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
+              api = (os.environ.get("GITHUB_API_URL") or (os.environ["GITHUB_SERVER_URL"].rstrip("/") + "/api/v1")).rstrip("/")
+              repo = os.environ["GITHUB_REPOSITORY"]
+              head_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+              head_tree = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip()
+
+              def api_get(path):
+                  headers = {"Authorization": f"token {token}"} if token else {}
+                  req = urllib.request.Request(f"{api}{path}", headers=headers)
+                  with urllib.request.urlopen(req, timeout=20) as resp:
+                      return json.loads(resp.read().decode("utf-8"))
+
+              def commit_tree(sha):
+                  r = subprocess.run(["git", "rev-parse", "--verify", f"{sha}^{{tree}}"], capture_output=True, text=True, check=False)
+                  return r.stdout.strip() if r.returncode == 0 else None
+
+              candidates = [head_sha]
+              seen = {head_sha}
+              pulls = api_get(f"/repos/{repo}/pulls?state=closed&sort=recentupdate&limit=15") or []
+              for pr in pulls:
+                  if not pr.get("merged"):
+                      continue
+                  pr_head = (pr.get("head") or {}).get("sha") or ""
+                  if not pr_head or pr_head in seen:
+                      continue
+                  if pr.get("merge_commit_sha") != head_sha and commit_tree(pr_head) is None:
+                      num = pr.get("number")
+                      if num is not None:
+                          subprocess.run(
+                              ["git", "fetch", "--quiet", "origin", f"+refs/pull/{num}/head"],
+                              capture_output=True,
+                              check=False,
+                          )
+                  if commit_tree(pr_head) == head_tree:
+                      candidates.append(pr_head)
+                      seen.add(pr_head)
+
+              for sha in candidates:
+                  data = api_get(f"/repos/{repo}/commits/{sha}/status") or {}
+                  latest = {}
+                  for st in data.get("statuses") or []:
+                      ctx = st.get("context") or ""
+                      if ctx and ctx not in latest:
+                          latest[ctx] = st.get("status")
+                  if all(
+                      any(ctx.startswith(f"Camset Gitea CI / {os_name}") and state == "success" for ctx, state in latest.items())
+                      for os_name in ("linux", "macos", "windows")
+                  ):
+                      print(f"Skipping duplicate verify_ci: {sha[:12]} (tree {head_tree[:12]}) passed all 3 Gitea CI OS jobs.", file=sys.stderr)
+                      print("1")
+                      raise SystemExit(0)
+          except SystemExit:
+              raise
+          except Exception as exc:
+              print(f"Could not verify prior Gitea CI status ({exc}); running full verify_ci.", file=sys.stderr)
+          print("0")
+          PY
+          )
           base="${CAMSET_CI_DIR:-/var/tmp/camset-ci}"
           out_dir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/camset-viewer.XXXXXX")
           trap 'rm -rf "$out_dir"' EXIT
@@ -105,6 +172,7 @@ jobs:
             -e HOME=/tmp/ci-home \
             -e CAMSET_REQUIRE_BROWSER=1 \
             -e REQ_HASH="$req_hash" \
+            -e SKIP_VERIFY_CI="$skip_verify" \
             camset-ci-ubuntu:24.04 \
             sh -eu -c '
               mkdir -p "$HOME" /cache/cargo/registry /cache/cargo/git
@@ -119,7 +187,12 @@ jobs:
                 printf "%s\n" "$REQ_HASH" > "$venv/.req-hash"
               fi
               export PATH="$venv/bin:$PATH"
-              "$venv/bin/python" kit/tools/verify_ci.py --python "$venv/bin/python"
+              if [ "${SKIP_VERIFY_CI:-0}" = "1" ]; then
+                echo "Tagged tree already passed 3-OS Camset Gitea CI; running check_public.py --all and building viewer."
+                "$venv/bin/python" kit/tools/check_public.py --all
+              else
+                "$venv/bin/python" kit/tools/verify_ci.py --python "$venv/bin/python"
+              fi
               "$venv/bin/python" kit/tools/proof_viewer.py --public --single --out /out/camset-viewer.html
               test -s /out/camset-viewer.html
             '

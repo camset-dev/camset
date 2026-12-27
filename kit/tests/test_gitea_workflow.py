@@ -29,8 +29,7 @@ def _pinned_gh_checkout() -> str:
 def test_gitea_workflow_triggers_permissions_and_pinned_checkout():
     wf = _gitea_wf()
     on = wf.get("on", wf.get(True))
-    assert {"push", "pull_request", "workflow_dispatch"}.issubset(set(on))
-    assert on["push"] == {"branches": ["*", "**/*"]}
+    assert set(on) == {"pull_request", "workflow_dispatch"}
     assert wf["permissions"] == {"contents": "read"}
 
     gh_checkout = _pinned_gh_checkout()
@@ -106,6 +105,10 @@ def test_gitea_release_workflow_triggers_jobs_and_release_contracts():
     assert "CHANGELOG.md" in prep_text
     assert "docs/index.md" in prep_text
     assert "verify_ci.py" in prep_text
+    assert "SKIP_VERIFY_CI" in prep_text
+    assert "HEAD^{tree}" in prep_text
+    assert "Camset Gitea CI / " in prep_text
+    assert "check_public.py --all" in prep_text
     assert "proof_viewer.py --public --single" in prep_text
     assert "camset-viewer.html" in prep_text
 
