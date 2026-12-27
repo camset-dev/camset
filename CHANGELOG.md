@@ -5,6 +5,24 @@ on GitHub with the editor's packages attached ([RELEASING](docs/RELEASING.md)).
 
 ## Unreleased
 
+## 0.7.3 (2026-12-27)
+
+Completed a comprehensive photographer usability, camera-fidelity, plain-terminology, keyboard/layout, and
+surface-parity audit across Desktop Editor, Web Editor, Proof Viewer, all 16 shipped camera definitions, and the
+editor documentation guides.
+
+### The editor
+
+- Compare and Memories clarity: Filters dual-slot Image Quality Settings to active recording modes by default, dims settings inactive under a column's current dependencies with hover explanations, keeps session-edited rows visible under Diffs, badges unregistered memory slots as Not set up with a pre-write on-camera registration check and Re-check camera action, expands Copy ALL settings to copy across Stills, Movie, and S&Q plus whole My Menu while preserving per-body file prefixes and Exposure Std. Adjust by default for B-camera cloning, and supports copying entire or missing My Menu items across files.
+- Camera-exact Edit, Main tiles, custom panels, and 28x28 Sony Soft Set B icons: Isolates Main tile bindings per memory slot, scales White Balance fine-tune values accurately, hides non-camera Creative Look cells, adds 28x28 Sony Soft Set B vector tab icons with exact 8-bit HDMI active and inactive palettes across collapsed and expanded rails, and keeps a compact shooting-mode switcher on the collapsed left rail on narrower windows.
+- Unified 1 / 2 / 3 memory naming and plain photography terminology: Aligns memory labels with physical 1 / 2 / 3 mode dials while using non-dial memory wording on Cinema Line, ZV, and ILX bodies, replaces internal mapping and record jargon with plain photography language, humanizes display titles, and adds a linked-mode explanation toggle in Web Editor.
+- Keyboard shortcuts, modal guards, workflow prompts, and responsive parity: Guards global shortcuts and Undo/Redo behind modals while wiring Escape across all dialogs (dismissing crash recovery safely for the session and wiping FTP password buffers), prompts whether to select only, compare as File B, or read into File A when connecting a camera while a file is open, adds Revert all edits and clickable setting links in All edits and Edit history, preserves active Search queries with Back to search, wraps narrow toolbars cleanly, and widens Web Editor text scaling to 85 to 160 percent with an Appearance shortcuts card.
+- Photographer guides and workflow recipes: Aligns all editor guides with the current Desktop and Web controls, Wi-Fi health thresholds, and pre-write checks, and adds step-by-step recipes for safe camera writes, B-camera or post-Initialize cloning, SD and CFexpress CAMSET01 to CAMSET10 card naming, and 1 / 2 / 3 versus card M1 to M4 memory setup.
+
+### The mapping kit
+
+- 16-definition fidelity, Public Viewer parity, and faster maintainer releases: Fixes Shoot Mode, 41-stop Aperture, Fn Menu icons, Picture Profile ordering, Recording Media bindings, Copy target-rating bars, custom shoot slot caps, Playback Filter Condition rows, Drive Mode links, and Draft label disambiguation across the 16 definitions, brings cross-tab Search, All settings, compact mode switching, horizontal Groups resizing, and theme/scale/density controls to the Public Viewer, and streamlines tagged release verification across Gitea and GitHub.
+
 ## 0.7.2 (2026-12-26)
 
 Added camera-accurate Main page Shoot Mode and Drive Mode badges and live Image Quality Settings and codec/frame-rate
