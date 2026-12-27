@@ -280,9 +280,12 @@ impl App {
     /// and is not one with it (`Setting::twin_of`), its group after it ("Shutter Speed (Recall Custom hold 1)"), or for
     /// a copy beside its setting in one group, "(copy)"; else its name.
     pub(crate) fn setting_words(&self, s: &Setting) -> String {
-        let short = |o: &Setting| match self.family_of(std::slice::from_ref(o)) {
-            Some(f) => format!("{} {}", f.column_title(&o.group), o.name),
-            None => o.name.clone(),
+        let short = |o: &Setting| {
+            let nm = if self.expert_tech_details() { o.name.clone() } else { Self::humanize_flat_name(&o.name) };
+            match self.family_of(std::slice::from_ref(o)) {
+                Some(f) => format!("{} {nm}", f.column_title(&o.group)),
+                None => nm,
+            }
         };
         let mine = short(s);
         let others: Vec<&Setting> = self.schema.settings.iter().filter(|o| o.key != s.key && o.name == s.name && o.area == s.area && !s.twin_of(o) && short(o) == mine).collect();

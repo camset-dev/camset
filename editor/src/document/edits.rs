@@ -336,7 +336,11 @@ impl App {
             return format!("no camera definition describes its camera ({model}), so its settings cannot be named and nothing can be changed. \"Describe for support…\" saves how its file is laid out, without its values.");
         }
         if !d.edited.checksums_ok() {
-            return format!("this file's {} does not match, so the file may be damaged (or its camera definition may not describe it), and the editor never changes such a file. Read the camera again, or open another copy of this file: the one the camera saved on its card, or one from Backups.", Self::header_checksum_name(&d.edited));
+            return if self.expert_tech_details() {
+                format!("this file's {} does not match, so the file may be damaged (or its camera definition may not describe it), and the editor never changes such a file. Read the camera again, or open another copy of this file: the one the camera saved on its card, or one from Backups.", Self::header_checksum_name(&d.edited))
+            } else {
+                "this settings file appears corrupted or incomplete (its integrity check does not match), so it is open as view-only. Read the camera again, or open another copy from the card or Backups.".to_string()
+            };
         }
         if !self.schema.model.is_empty() && d.edited.model() != self.schema.model {
             return format!("this file is from a {}, and the camera definition in use is for the {}, so editing is off. Open it with a definition for the {}.", d.edited.model(), self.schema.model, d.edited.model());
@@ -364,27 +368,28 @@ impl App {
         self.locked_why_with(s, section, self.draft_unlocked_for(src))
     }
 
+    // View only outside Expert mode (`locked_why`), or when a linked setting is not in this definition
     pub(crate) fn locked_why_with(&self, s: &Setting, section: usize, draft_ok: bool) -> Option<(String, String)> {
         if self.expert_unlock_edits() {
             return None;
         }
         // a copy whose setting the definition does not name says so in words, never by the key it names
         if s.copy_of.is_some() && self.main_of(s).is_none() {
-            return Some(("View only: the camera keeps this as a copy of another setting, which this camera's definition does not name, so the editor cannot keep the two in step. Expert mode (⚙ Settings > Editing & Compare) can change it.".into(),
-                "The camera keeps some values in more than one record; the setting this record copies is not in this camera's definition.".into()));
+            return Some(("View only: linked to another camera setting not yet covered by this camera definition, so the editor keeps it locked. Expert mode (⚙ Settings > Editing & Compare) can change it.".into(),
+                "Linked to another camera setting that is not in this camera's definition.".into()));
         }
         if self.is_draft_unlockable(s, section) {
             if draft_ok {
                 return None;
             }
             let why = if self.schema.is_mixed_draft() {
-                "View only: this setting has not been proved on a camera yet, so it is view-only unless unlocked with \"Edit draft anyway…\" next to the file name."
+                "View only: this setting has not been verified on a camera yet, so it is view-only unless unlocked with \"Edit draft anyway…\" next to the file name."
             } else {
-                "View only: this draft definition has not been proved on a camera yet, so settings are view-only unless unlocked with \"Edit draft anyway…\" next to the file name."
+                "View only: this draft definition has not been verified on a camera yet, so settings are view-only unless unlocked with \"Edit draft anyway…\" next to the file name."
             };
             return Some((
                 why.into(),
-                "Not yet proved on a camera. Use \"Edit draft anyway…\" beside the file name to edit, or switch on Expert mode.".into(),
+                "Not yet verified on a camera. Use \"Edit draft anyway…\" beside the file name to edit, or switch on Expert mode.".into(),
             ));
         }
         let unproved = s.unproved_in(section).map(|u| (u.kind.as_str(), u.why.as_str()))
@@ -394,22 +399,20 @@ impl App {
             return None;
         }
         let cause = match unproved.map(|(k, _)| k) {
-            _ if s.disputed => "its proofs on the camera disagree, so none of them stands for it",
-            Some("not_on_camera") => "this setting is not on this camera's menu, so no camera writes it",
-            Some("state") => "this is a value the camera keeps for itself, not a menu setting",
-            Some("camera_only") => "only the camera's own saves write this setting",
-            Some("equipment") => "this setting needs equipment the camera was not proved with, so it has not been checked on the camera",
-            Some("network") => "this setting is changed by hand on the camera only",
-            Some("unknown") => "no menu choice tried on the camera changed this setting, so what writes it is not known",
-            Some(_) => "this setting has not been checked on a camera yet",
-            None if unverified => "this setting has not been proved on a camera yet",
-            None => "this setting has not been checked on a camera yet",
+            _ if s.disputed => "camera verification results for this setting are under review",
+            Some("not_on_camera") => "this setting is not offered on this camera's menus",
+            Some("state") => "this value is managed internally by the camera body rather than a menu choice",
+            Some("camera_only") => "only the camera body itself writes this value when saving",
+            Some("equipment") => "this setting requires an attached accessory (such as an HDMI recorder, flash, or power-zoom lens) that has not been verified yet — unlock via View ▸ Unlock unverified settings to edit",
+            Some("network") => "this setting can only be changed directly on the camera body",
+            Some("unknown") => "this value is controlled by the camera body rather than a standard menu choice",
+            Some(_) => "this setting has not been verified on a camera yet",
+            None if unverified => "this setting has not been verified on a camera yet",
+            None => "this setting has not been verified on a camera yet",
         };
-        let hover = unproved.map(|(_, w)| w.trim()).filter(|w| !w.is_empty()).unwrap_or(if unverified {
-            "Not yet proved on a camera (view-only outside Expert mode)."
-        } else {
-            "No proof on the camera chose its values yet."
-        }).to_string();
+        let hover = unproved.map(|(_, w)| w.trim()).filter(|w| !w.is_empty()).unwrap_or(
+            "Not yet verified on a camera body (view-only unless unlocked)."
+        ).to_string();
         Some((format!("View only: {cause}, and the camera may refuse a file where it was changed. Expert mode (⚙ Settings > Editing & Compare) can change it."), hover))
     }
 
@@ -658,7 +661,7 @@ impl App {
         };
         let note = match (copies, self.apart_note_for(src, s, section)) {
             (Some((words, hover)), Some(apart)) => Some((format!("{words} {apart}"), hover)),
-            (None, Some(apart)) => Some((apart, "The camera keeps this value in more than one record, and a setting of its own decides whether each shooting mode has its own; what that setting did when it was tried on the camera is said here.".into())),
+            (None, Some(apart)) => Some((apart, "A camera setting controls whether each shooting mode keeps its own separate value here.".into())),
             (note, None) => note,
         };
         match (note, self.limit_note_for(src, s, section)) {
@@ -730,7 +733,7 @@ impl App {
         let main = &self.schema.settings[rule.setting];
         let mode = self.doc_for(src).and_then(|d| self.section_mode(&d.edited, section));
         let copies: Vec<String> = rule.copies.iter().filter(|p| p.kept_in(section)).map(|p| self.schema.settings[p.setting].name.clone()).collect();
-        let mut hover = format!("The camera keeps the value of {} in {} too, and every file it writes holds it in at least one of them. The ones that held its value when this file was opened or read change with it here; the others change alone.", main.name, and_list(&copies));
+        let mut hover = format!("The camera stores {} alongside {} as well. Modes that shared the same value when this file was opened stay linked when edited here; modes with separate values edit independently.", main.name, and_list(&copies));
         if let (Some(p), Some(m)) = (rule.for_mode(mode.as_deref(), section), &mode) {
             hover.push_str(&format!(" In {m} mode the camera always holds {} at the value of {}.", main.name, self.schema.settings[p.setting].name));
         }

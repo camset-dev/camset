@@ -280,7 +280,7 @@ impl App {
                 }
                 // a helper the job stopped: said first, without "try again", as the check that follows comes first
                 if let Some(secs) = helper_timeout(&text) {
-                    lines.insert(0, (format!("The camera helper did not answer within {secs} s, so the editor stopped it: the camera may have lost its link."), true));
+                    lines.insert(0, (format!("The camera connection timed out after {secs} s: the camera may have lost its link."), true));
                 }
                 if skip_verify {
                     self.status = "Camera: the file may have been written (read-back skipped)".into();
@@ -568,7 +568,14 @@ impl App {
             if let Some(note) = clock_note {
                 lines.push((note, true));
             }
-            if !d.edited.header_checksum_ok() { ok = false; lines.push((format!("The file looks damaged ({checksum_name} does not match)."), true)); }
+            if !d.edited.header_checksum_ok() {
+                ok = false;
+                if expert {
+                    lines.push((format!("The file looks damaged ({checksum_name} does not match)."), true));
+                } else {
+                    lines.push(("This settings file appears corrupted or incomplete (its integrity check does not match).".to_string(), true));
+                }
+            }
             if d.edited.header_checksum_ok() && !editable { lines.push((view_only, true)); }
         }
         if target == Src::A {

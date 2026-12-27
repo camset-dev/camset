@@ -122,7 +122,7 @@ function drawMemories(j) {
 
   // 1. Mode Bank Switcher + Compare handoff
   if (Array.isArray(j.banks) && j.banks.length) {
-    const bankBar = el("div", { class: "mem-banks" }, el("strong", {}, "Bank:"));
+    const bankBar = el("div", { class: "mem-banks" }, el("strong", {}, "Shooting Mode:"));
     for (const b of j.banks) {
       bankBar.append(selButton(!!b.active, b.label, () => {
         memView.bank = b.id;
@@ -190,7 +190,7 @@ function drawMemories(j) {
       const live = j.live_summary;
       cardEls.push(el("div", { class: "mem-card live-ref" + (live.edited_count ? " edited" : "") },
         el("div", { class: "mem-card-head" },
-          el("span", {}, live.name || "Live"),
+          el("span", {}, (!live.name || live.name === "Live settings") ? "Live Settings (Baseline)" : live.name),
           el("span", { class: "mem-card-badges" },
             el("span", { class: "mem-card-ref" }, "Reference"),
             live.edited_count ? el("span", { class: "mem-card-ed" }, plain(`✏ ${live.edited_count}`)) : null)),
@@ -212,7 +212,7 @@ function drawMemories(j) {
         disabled: !j.editable || emptyUnedited,
         title: emptyUnedited ? EMPTY_SLOT_TIP : `Recall all settings stored in ${card.name} into Live settings`,
         onclick: (e) => { e.stopPropagation(); slotWholeAction(card.section, card.name, true, j.dial); },
-      }, "Recall → Live");
+      }, "Load into Live");
       const saveBtn = el("button", {
         class: "small",
         disabled: !j.editable,
@@ -259,7 +259,7 @@ function drawMemories(j) {
     if (selCol) {
       const [sSec, sName] = selCol;
       slotBar.append(el("span", { class: "vsep" }),
-        el("button", { class: "small", disabled: !j.editable, onclick: () => slotWholeAction(sSec, sName, true, j.dial) }, "Recall → Live"),
+        el("button", { class: "small", disabled: !j.editable, onclick: () => slotWholeAction(sSec, sName, true, j.dial) }, "Load into Live"),
         el("button", { class: "small", disabled: !j.editable, onclick: () => slotWholeAction(sSec, sName, false, j.dial) }, "Save Live Here"));
     }
     kids.push(slotBar);
@@ -718,7 +718,7 @@ function drawFtp(j) {
       el("div", { class: "buttons" },
         el("button", {
           disabled: !!blocked,
-          title: blocked || "Open an encrypted Sony FTP transfer settings file (CASE)",
+          title: blocked || "Open an encrypted Sony FTP settings file (FTPSET.DAT)",
           onclick: () => $("f-open").click(),
         }, "Open FTPSET.DAT…"),
         hasHelper ? el("button", {
@@ -741,9 +741,9 @@ function drawFtp(j) {
         spellcheck: "false",
         "aria-label": f.label,
       });
-      const count = el("span", { class: "small weak" }, `${enc.encode(inp.value).length}/${f.max_bytes} B`);
+      const count = el("span", { class: "small weak" }, `${enc.encode(inp.value).length}/${f.max_bytes} chars`);
       inp.addEventListener("input", () => {
-        count.textContent = `${enc.encode(inp.value).length}/${f.max_bytes} B`;
+        count.textContent = `${enc.encode(inp.value).length}/${f.max_bytes} chars`;
       });
       inp.addEventListener("change", () => {
         if (inp.value !== (f.text || "")) {
@@ -775,9 +775,10 @@ function drawFtp(j) {
       const cur = Number.isFinite(f.uint) ? f.uint : 0;
       if (choices.length > 0) {
         const hasCur = choices.some(([v]) => v === cur);
+        const showRawFtp = !!(j.show_raw || (typeof state !== "undefined" && state && state.prefs && state.prefs.show_raw));
         const sel = el("select", { "aria-label": f.label },
           ...(hasCur ? [] : [el("option", { value: String(cur) }, `${cur} (current)`)]),
-          ...choices.map(([v, lbl]) => el("option", { value: String(v) }, `${lbl} (${v})`)));
+          ...choices.map(([v, lbl]) => el("option", { value: String(v) }, showRawFtp ? `${lbl}  [${v}]` : lbl)));
         sel.value = String(cur);
         sel.addEventListener("change", () => {
           const v = Number(sel.value);
@@ -860,8 +861,8 @@ function drawFtp(j) {
         ...(opts.placeholder ? { placeholder: opts.placeholder } : {}),
       });
       const countText = () => (isPw && !inp.value && srv.password_entered
-        ? `${srv.password_len || 0}/${maxBytes} B (staged)`
-        : `${enc.encode(inp.value).length}/${maxBytes} B`);
+        ? `${srv.password_len || 0}/${maxBytes} chars (staged)`
+        : `${enc.encode(inp.value).length}/${maxBytes} chars`);
       const count = el("span", { class: "small weak" }, countText());
       inp.addEventListener("input", () => { count.textContent = countText(); });
       inp.addEventListener("change", () => {
@@ -899,9 +900,10 @@ function drawFtp(j) {
       const list = Array.isArray(choices && choices[key]) ? choices[key] : [];
       const cur = Number.isFinite(curVal) ? curVal : 0;
       const hasCur = list.some(([v]) => v === cur);
+      const showRawFtp = !!(j.show_raw || (typeof state !== "undefined" && state && state.prefs && state.prefs.show_raw));
       const sel = el("select", { "aria-label": label },
         ...(hasCur ? [] : [el("option", { value: String(cur) }, `${cur} (current)`)]),
-        ...list.map(([v, lbl]) => el("option", { value: String(v) }, `${lbl} (${v})`)));
+        ...list.map(([v, lbl]) => el("option", { value: String(v) }, showRawFtp ? `${lbl}  [${v}]` : lbl)));
       sel.value = String(cur);
       sel.addEventListener("change", () => {
         const v = Number(sel.value);
@@ -976,7 +978,9 @@ function drawFtp(j) {
   const head = el("div", { class: "head" },
     el("h1", {}, "FTP Settings"),
     el("strong", {}, j.name || "FTPSET.DAT"),
-    el("span", { class: "small weak" }, `${j.model || ""} · firmware ${j.firmware || ""} · ${j.records || 0} record(s)`),
+    el("span", { class: "small weak" }, j.expert_tech
+      ? `${j.model || ""} · firmware ${j.firmware || ""} · ${j.records || 0} record(s)`
+      : `${j.model || ""} · firmware ${j.firmware || ""}`),
     j.edits ? el("span", { class: "edit" }, `${j.edits} unsaved edit(s)`) : null);
 
   const revealChk = el("input", { type: "checkbox" });

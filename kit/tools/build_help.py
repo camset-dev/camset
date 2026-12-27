@@ -55,7 +55,7 @@ _RE_RATING_SEL = re.compile(r"^IS Valid Rating\s+(.+?)\s+Selecting$")
 _RE_FILE_FMT_SLOT = re.compile(r"^File Format \((Slot [12] Stills|Movie)\)$")
 _RE_PRESET_LENS = re.compile(r"^Preset\s+(?:Normalized\s+)?(?:Lens|Focus|Zoom)\s+.+$")
 _RE_CUSTOM_BOX = re.compile(r"^Autofocus Area Custom (\d) (.+)$")
-_RE_AF_CD = re.compile(r"^Autofocus Area Contrast Detect AF\b.*")
+_RE_AF_CD = re.compile(r"^(?:Autofocus Area Contrast Detect AF|Contrast-detect AF)\b.*")
 _RE_PPLUT_BASIC = re.compile(r"^PPLUT\d+:\s*Basic Look$")
 _RE_FN_MENU = re.compile(r"^Fn Menu(?:\s*\(([^)]+)\)|\s+Settings\s*/\s*([^/]+))", re.I)
 _RE_RATING_CUST = re.compile(r"^Rating Set\(Custom Key\):\s*(.+)$")
@@ -431,10 +431,11 @@ def _synthesize_entry(s: dict, concepts: dict) -> dict | None:
     # Playback filter flags & Rating Set
     m_pf = _RE_PB_FILTER.match(name)
     if m_pf:
+        crit = re.sub(r"\s*\(box\)$", "", m_pf.group(1)).removeprefix("Condition:").strip()
         return {
-            "help": f"Controls the {m_pf.group(1)} filter criteria used when filtering images in Playback.",
+            "help": f"Controls the {crit} filter criteria used when filtering images in Playback.",
             "guide": (
-                f"Enable {m_pf.group(1)} filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. "
+                f"Enable {crit} filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. "
                 "Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card."
             ),
             "affects": "Playback",

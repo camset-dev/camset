@@ -1666,12 +1666,12 @@ impl App {
                 ui.end_row();
             });
             ui.add_space(6.0);
-            ui.add(egui::Label::new("Shown from the open CAMSET file header. Switching between NTSC and PAL reboots the camera and requires compatible cards on the camera body.").wrap());
+            ui.add(egui::Label::new("Shown from the open settings file header. Switching between NTSC and PAL reboots the camera and requires compatible cards on the camera body.").wrap());
             return;
         }
 
         if n_grp.contains("ftp") || n_lbl.contains("ftp") || n_lbl.contains("serversetting") {
-            ui.add(egui::Label::new("Sony stores FTP servers, usernames, passwords, and certificates in an encrypted CASE file (FTPSET.DAT) separate from CAMSET*.DAT.").wrap());
+            ui.add(egui::Label::new("Sony stores FTP servers, usernames, passwords, and certificates in an encrypted FTP settings file (FTPSET.DAT), separate from camera settings files.").wrap());
             ui.add_space(8.0);
             if ui.button("Open FTP Settings ›").clicked() {
                 *open_ftp = true;
@@ -1680,15 +1680,15 @@ impl App {
         }
 
         let why = if n_lbl.contains("copyright") || n_lbl.contains("iptc") || n_lbl.contains("photographer") {
-            "Camera-body metadata entry or display (photographer/copyright text strings are stored on the camera body outside CAMSET settings records, or edited by hand via on-screen keyboard)."
+            "Camera-body metadata entry or display (photographer/copyright text strings are stored on the camera body outside camera settings files, or edited by hand via on-screen keyboard)."
         } else if n_tab == "shooting" && n_lbl.contains("zoom") {
-            "Live lens/clear-image/digital zoom control operated on the camera during shooting (only the Zoom Range selector is stored as a CAMSET setting)."
+            "Live lens/clear-image/digital zoom control operated on the camera during shooting (only the Zoom Range selector is stored in camera settings files)."
         } else if n_lbl.contains("focusmagnifier") || n_lbl.contains("focusmagnif") {
-            "Live-view Focus Magnifier trigger/zoom action operated on the camera body; Focus Magnif. Time and Initial Focus Mag. are stored separately in CAMSET."
+            "Live-view Focus Magnifier trigger/zoom action operated on the camera body; Focus Magnif. Time and Initial Focus Mag. are stored separately in camera settings files."
         } else if n_lbl == "varshutterset" || n_lbl == "variableshutterset" {
-            "Live exposure high-resolution shutter speed adjusted directly on the camera when Var. Shutter is On. Like live dial shutter speed, Var. Shutter Set. is not saved in CAMSET*.DAT (only the Var. Shutter On/Off switch above and any Camera Set. Memory shutter snapshots are saved)."
+            "Live exposure high-resolution shutter speed adjusted directly on the camera when Var. Shutter is On. Like live dial shutter speed, Var. Shutter Set. is not saved in camera settings files (only the Var. Shutter On/Off switch above and any Camera Set. Memory shutter snapshots are saved)."
         } else if n_grp.contains("wifi") || n_grp.contains("wiredlan") || n_grp.contains("networkstreaming") || n_lbl.contains("ipaddress") || n_lbl.contains("ssid") {
-            "Network identity, credentials, pairing, or connection state kept privately on the camera body (never stored in plain CAMSET*.DAT files for security)."
+            "Network identity, credentials, pairing, or connection state kept privately on the camera body (never stored in plain camera settings files for security)."
         } else if n_lbl.contains("serialnumber") || n_lbl.contains("deviceaddress") || n_lbl.contains("certif") {
             "Read-only hardware identity or regulatory screen displayed on the camera body."
         } else if n_lbl.contains("sensorclean") || n_lbl.contains("pixelmapping") {
@@ -1696,13 +1696,13 @@ impl App {
         } else if n_grp.contains("areadate") || n_lbl.contains("datetime") {
             "Camera clock and region setup configured directly on the camera body."
         } else if n_lbl == "forcedfilenumberreset" {
-            "One-shot camera action that creates a new folder on the active memory card and resets still-image file numbering to 0001 for the next shot—even while File Number is set to Series. Executed directly on the camera body (not stored in CAMSET*.DAT)."
+            "One-shot camera action that creates a new folder on the active memory card and resets still-image file numbering to 0001 for the next shot—even while File Number is set to Series. Executed directly on the camera body (not stored in camera settings files)."
         } else if n_lbl == "seriescounterreset" {
-            "One-shot camera action that resets the movie clip counter back to 0001 on the active memory card (not stored in CAMSET*.DAT)."
+            "One-shot camera action that resets the movie clip counter back to 0001 on the active memory card (not stored in camera settings files)."
         } else if n_lbl == "createnewfolder" || n_lbl == "selectrecfolder" {
-            "Card-specific folder action executed directly on the active memory card in the camera body (not stored in CAMSET*.DAT)."
+            "Card-specific folder action executed directly on the active memory card in the camera body (not stored in camera settings files)."
         } else {
-            "The camera's menu displays this row, but CAMSET*.DAT does not hold an editable setting record for it (or it performs an immediate camera action)."
+            "The camera's menu displays this row, but camera settings files do not hold an editable setting for it (or it performs an immediate camera action)."
         };
         ui.add(egui::Label::new(why).wrap());
     }

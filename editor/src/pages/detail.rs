@@ -809,7 +809,7 @@ impl App {
             // Collapse all / Expand all (`head_fold`, `fold_all`), for this one drawing
             .open(self.head_fold.map(|collapse| !collapse))
             .show(ui, |ui| {
-                ui.label(RichText::new(format!("{}Values the camera never produces are not offered.", self.family_note(pp))).small().color(tone::weak(ui.visuals())));
+                ui.label(RichText::new(format!("{}Only combinations available on the camera are listed.", self.family_note(pp))).small().color(tone::weak(ui.visuals())));
                 egui::ScrollArea::horizontal().id_salt((title, "scroll")).show(ui, |ui| {
                     // a table with drag-resizable columns: a dragged width is kept for the session (egui_extras'
                     // own ui.data temp storage), per family table and set
@@ -1092,8 +1092,8 @@ impl App {
             } else if editable
                 && foreign.is_none()
                 && linked.iter().any(|l| self.is_unproved_unlockable(l, self.target))
-                && ui.small_button("Unlock unproved edits")
-                    .on_hover_text("Allow editing unproved settings in this file (Save and Write to camera still flag unchecked values)")
+                && ui.small_button("Unlock unverified settings")
+                    .on_hover_text("Allow editing settings not yet verified on a camera body (Save and Write to camera still flag unchecked values)")
                     .clicked()
             {
                 self.unlock_unproved_req.set(true);

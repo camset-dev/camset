@@ -275,11 +275,11 @@ function openUnlockModal(src, fileInfo) {
       ? (isB ? "Unlock unverified settings in file B" : "Partly verified definition — unlock unverified settings?")
       : (isB ? "Edit file B with unverified draft definition" : "Edit with unverified draft definition");
     const lead = mixed
-      ? `${u.model} firmware ${u.firmware} uses a partly verified definition (${u.proved} of ${u.all_settings} settings proved on camera); camera-proved settings are already editable, and unlocking lets you edit the remaining ${u.held} of ${u.total} live unverified settings.`
-      : `${u.model} firmware ${u.firmware} is currently described by an unverified draft definition that has not yet been proved on a camera.`;
+      ? `${u.model} firmware ${u.firmware} uses a partly verified definition (${u.proved} of ${u.all_settings} settings verified on camera); camera-verified settings are already editable, and unlocking lets you edit the remaining ${u.held} of ${u.total} live unverified settings.`
+      : `${u.model} firmware ${u.firmware} is currently described by an unverified draft definition that has not yet been verified on a camera.`;
     const firstBullet = mixed
-      ? `${u.held} of ${u.total} live unverified settings fit the records in this file and will unlock alongside camera-proved settings. Disputed, unproved, or missing settings stay locked.`
-      : `${u.held} of ${u.total} live draft settings fit the records in this file and can be changed. Settings marked disputed, unproved, or missing stay locked.`;
+      ? `${u.held} of ${u.total} live unverified settings match the format of this file and will unlock alongside camera-verified settings. Unverified, conflicting, or unavailable settings stay locked.`
+      : `${u.held} of ${u.total} live draft settings match the format of this file and can be changed. Unverified, conflicting, or unavailable settings stay locked.`;
     const cancelLabel = mixed ? "Keep unverified locked" : "Keep view-only";
   showWindow(box, title, close,
       el("p", {}, lead),
@@ -646,7 +646,7 @@ function settingsEditing() {
         prefBox("show_proof", "Show whether each setting was proved on the camera (e.g. Proved on the camera (3/3))", { disabled: off }),
         prefBox("expert_quiet_link", "Skip camera connection popups (show live status in the bottom bar instead)", { disabled: off }),
         el("div", { class: "small strong weak set-row" }, "Editing overrides (use with care)"),
-        prefBox("expert_unlock_edits", "Unlock view-only, unproved, and protected settings for editing", { disabled: off }),
+        prefBox("expert_unlock_edits", "Unlock view-only, unverified, and protected settings for editing", { disabled: off }),
         prefBox("allow_unobserved", "Offer values not checked on the camera yet (the camera may refuse a file holding one)", { disabled: off }),
         prefBox("allow_raw_edits", "Allow changing the stored number of the settings without a name yet", { disabled: off }),
         prefBox("expert_skip_pre_write_read", "Skip pre-write camera read and change check (opens instant confirmation; no automatic backup)", { disabled: off }),
@@ -812,7 +812,7 @@ function settingsDefinitions() {
   const dirty = webTransportDirty(p);
   return [
     setCard("Camera definitions",
-      el("div", { class: "small weak" }, "A camera definition tells the editor what every record of one camera model and firmware means. The built-in ones come with the editor; your own, uploaded here or added in the desktop app, are used in place of a built-in one of the same model and firmware."),
+      el("div", { class: "small weak" }, "A camera definition tells the editor what every setting of one camera model and firmware means. The built-in ones come with the editor; your own, uploaded here or added in the desktop app, are used in place of a built-in one of the same model and firmware."),
       el("div", { class: "set-row" },
         defInput,
         el("button", { onclick: () => defInput.click() }, "Add definition…"),
@@ -834,7 +834,7 @@ function settingsDefinitions() {
       // that is another camera's (or not a help file): not used, and why
       s.help_src ? el("div", { class: "small weak" }, `The camera's own help text: ${s.help_src}`) : null,
       ...(s.schemas || []).flatMap((d) => d.help_refused || []).map((t) => el("div", { class: "small warn" }, t))),
-    s.proof_viewer ? setCard("Proof viewer",
+    (p.expert && s.proof_viewer) ? setCard("Proof viewer",
       el("div", { class: "small weak" }, s.proof_viewer.ready
         ? `Shows ${s.proof_viewer.camera}'s settings beside the camera screens recorded by the mapping kit.`
         : `Kit runs found for ${s.proof_viewer.camera}, but the proof viewer page has not been built yet.`),
@@ -1484,14 +1484,14 @@ function sampleTierNodes(list, onPick) {
             title: x.draft
               ? "Draft definition — opens view-only by default; use \"Edit draft anyway…\" to try editing."
               : x.partly_verified
-                ? "Partly verified definition — proved settings are editable; unverified settings open view-only until unlocked."
+                ? "Partly verified definition — camera-verified settings are editable; unverified settings open view-only until unlocked."
                 : `Open scrubbed sample for ${x.model_words} firmware ${x.firmware}`,
             onclick: () => onPick(x),
           }, "Open"))))))))
     : null);
   return [
     group(`Verified (${verified.length})`, null, verified, false),
-    group(`Partly verified (${mixed.length})`, "Camera-proved core settings editable right away; remaining unverified settings open view-only until unlocked.", mixed, verified.length > 0),
+    group(`Partly verified (${mixed.length})`, "Camera-verified core settings editable right away; remaining unverified settings open view-only until unlocked.", mixed, verified.length > 0),
     group(`Draft — view-only (${draft.length})`, "Preliminary definitions not yet verified option-by-option on hardware; open view-only by default (use \"Edit draft anyway…\" to try editing).", draft, verified.length > 0 || mixed.length > 0),
   ];
 }
@@ -1776,7 +1776,7 @@ function askFtpDownload(defaultName) {
         return;
       }
       if (new TextEncoder().encode(v1).length > 256) {
-        err.textContent = "Password exceeds 256 bytes.";
+        err.textContent = "Password must be at most 256 characters.";
         err.hidden = false;
         pw1.focus();
         return;
@@ -1791,7 +1791,7 @@ function askFtpDownload(defaultName) {
       await downloadAnswer("ftp_download", { password: v1 }, defaultName || "FTPSET.DAT");
     },
   },
-    el("p", {}, "Choose a password to encrypt this Sony FTP container:"),
+    el("p", {}, "Choose a password to encrypt this Sony FTP settings file (FTPSET.DAT):"),
     el("div", { class: "set-row" }, el("label", {}, "Password: ", pw1)),
     el("div", { class: "set-row" }, el("label", {}, "Confirm: ", pw2)),
     err,

@@ -83,7 +83,13 @@ impl App {
         let read_only = "You can read everything. \"Edit anyway…\" next to the file name edits what it holds in the mapped shape; \"Describe for support…\" saves how it is laid out, without its values, so this firmware can be added.";
         match how {
             Match::None => format!("Opened {shown} ({model}): no camera definition describes this model, so its settings cannot be named and nothing can be changed. \"Describe for support…\" saves how the file is laid out, without its values."),
-            _ if !c.checksums_ok() => format!("Opened {shown} ({model}): its {} does not match, so it may be damaged, or its definition may not describe it. It is shown, but never edited.", Self::header_checksum_name(c)),
+            _ if !c.checksums_ok() => {
+                if self.expert_tech_details() {
+                    format!("Opened {shown} ({model}): its {} does not match, so it may be damaged, or its definition may not describe it. It is shown, but never edited.", Self::header_checksum_name(c))
+                } else {
+                    format!("Opened {shown} ({model}): this settings file appears corrupted or incomplete (its integrity check does not match), so it is open as view-only.")
+                }
+            }
             Match::Near { file_fw } => format!("Opened {shown} with the {} firmware {} definition: this file says firmware {file_fw}, so editing is off. {read_only}", s.model, s.firmware()),
             Match::Exact if s.layout(signature).is_some() && s.camera.knows(c) => {
                 if s.is_unverified_draft() {
@@ -574,17 +580,17 @@ impl App {
             };
             egui::Window::new(title).collapsible(false).resizable(true).default_width(600.0).default_pos(Self::centered_window_pos(ctx, 600.0, 320.0)).constrain_to(ctx.screen_rect()).show(ctx, |ui| {
                 if mixed {
-                    ui.label(format!("{model} firmware {fw} uses a partly verified definition ({} of {} settings proved on camera); camera-proved settings are already editable, and unlocking lets you edit the remaining {held} of {} live unverified settings.",
+                    ui.label(format!("{model} firmware {fw} uses a partly verified definition ({} of {} settings verified on camera); camera-verified settings are already editable, and unlocking lets you edit the remaining {held} of {} live unverified settings.",
                         app.schema.proved(), app.schema.settings.len(), unlockable.len()));
                 } else {
-                    ui.label(format!("{model} firmware {fw} is currently described by an unverified draft definition that has not yet been proved on a camera."));
+                    ui.label(format!("{model} firmware {fw} is currently described by an unverified draft definition that has not yet been verified on a camera."));
                 }
                 ui.add_space(6.0);
                 ui.label("Editing draft settings anyway:");
                 if mixed {
-                    ui.label(format!("• {held} of {} live unverified settings fit the records in this file and will unlock alongside camera-proved settings. Disputed, unproved, or missing settings stay locked.", unlockable.len()));
+                    ui.label(format!("• {held} of {} live unverified settings match the format of this file and will unlock alongside camera-verified settings. Unverified, conflicting, or unavailable settings stay locked.", unlockable.len()));
                 } else {
-                    ui.label(format!("• {held} of {} live draft settings fit the records in this file and can be changed. Settings marked disputed, unproved, or missing stay locked.", unlockable.len()));
+                    ui.label(format!("• {held} of {} live draft settings match the format of this file and can be changed. Unverified, conflicting, or unavailable settings stay locked.", unlockable.len()));
                 }
                 ui.label("• Every edited value is flagged as not yet checked on a camera in the pre-save and write review window, and a camera may reject the file or rewrite a value.");
                 ui.label("• Before writing to a camera, the editor keeps the camera's current settings so ↩ Put the camera back can undo the write.");
@@ -999,7 +1005,7 @@ pub(crate) mod container_tests {
         assert!(!app.schema.origin.is_shipped(), "read with the user's definition");
         assert!(!d.edited.header_checksum_ok() && d.edited.trailer_checksum_ok());
         assert!(!app.layout_checked(d) && !app.editable() && !app.offers_edit_anyway(d));
-        assert!(app.status.contains("header checksum (shift_sum) does not match"), "{}", app.status);
+        assert!(app.status.contains("integrity check does not match"), "{}", app.status);
         app.doc.as_mut().unwrap().unchecked_ok = true;
         assert!(!app.editable(), "not even with Edit anyway forced on");
         app.open_sample();

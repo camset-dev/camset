@@ -2222,13 +2222,13 @@ enums:
       doc: 'Soft Skin Effect ON [Setup > Other Settings & State]: 0 On: High, 1 On: Mid, 2 On: Low. live settings;
         1 draft setting(s) (not yet proved on the camera).'
     0x04a5:
-      id: autofocus_area_contrast_detect_af_flexible_spot
-      doc: 'Autofocus Area Contrast Detect AF Flexible Spot [Focus > Focus Area]: 0 Spot: S, 1 Spot: M, 2 Spot:
-        L, 3 Spot: XL, 4 Spot: XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
+      id: contrast_detect_af_flexible_spot
+      doc: 'Contrast-detect AF Flexible Spot [Focus > Focus Area]: 0 Spot: S, 1 Spot: M, 2 Spot: L, 3 Spot: XL,
+        4 Spot: XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x04a7:
-      id: autofocus_area_contrast_detect_af_tracking_af
-      doc: Autofocus Area Contrast Detect AF Tracking AF [Focus > Focus Area]. live settings; 1 draft setting(s)
-        (not yet proved on the camera).
+      id: contrast_detect_af_tracking
+      doc: Contrast-detect AF Tracking [Focus > Focus Area]. live settings; 1 draft setting(s) (not yet proved on
+        the camera).
     0x04aa:
       id: disp_mode_shoot_monitor
       doc: 'DISP Mode Shoot Monitor [Setup > Operation Customize]: 0 All Info, 1 No Info, 2 Histogram, 3 Level,
@@ -2745,17 +2745,17 @@ enums:
       doc: 'Right Left EYE Select Movie Ver501 [Setup > Movie / S&Q / HFR / Time-lapse / Audio]: 0 Auto, 1 Right
         Eye, 2 Left Eye. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x0b91:
-      id: white_balance_color_temperature_color_temp_color_filter
-      doc: White Balance Color Temperature Color Temp Color Filter [Exposure/Color > White Balance]. live settings;
-        1 draft setting(s) (not yet proved on the camera).
+      id: wb_color_temp
+      doc: WB Color Temp. (C.Temp./Filter) [Exposure/Color > White Balance]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x0b93:
-      id: white_balance_color_temperature_color_temp_color_filter_0b93
-      doc: White Balance Color Temperature Color Temp Color Filter (stills) [Exposure/Color > White Balance]. live
-        settings; 1 draft setting(s) (not yet proved on the camera).
+      id: wb_color_temp_0b93
+      doc: WB Color Temp. (C.Temp./Filter, stills) [Exposure/Color > White Balance]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0b95:
-      id: white_balance_color_temperature_color_temp_color_filter_0b95
-      doc: White Balance Color Temperature Color Temp Color Filter (movie) [Exposure/Color > White Balance]. live
-        settings; 1 draft setting(s) (not yet proved on the camera).
+      id: wb_color_temp_0b95
+      doc: WB Color Temp. (C.Temp./Filter, movie) [Exposure/Color > White Balance]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x0b98:
       id: extern_menu_red_eye_reduction_mode
       doc: 'Extern Menu RED EYE Reduction Mode [Setup > External State Mirror (EXTERN_*)]: 0 Auto, 1 On, 2 Off.
@@ -3662,42 +3662,42 @@ enums:
       doc: Creative Look Option Clarity Movie Ver5010 [Setup > Creative Look]. live settings; 1 draft setting(s)
         (not yet proved on the camera).
     0x10e5:
-      id: autofocus_area_contrast_detect_af_flexible_spot_0_degrees
-      doc: 'Autofocus Area Contrast Detect AF Flexible Spot 0 Degrees [Focus > Focus Area]: 0 S, 1 M, 2 L, 3 XL,
-        4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
+      id: contrast_detect_af_flexible_spot_10e5
+      doc: 'Contrast-detect AF Flexible Spot (horizontal) [Focus > Focus Area]: 0 S, 1 M, 2 L, 3 XL, 4 XS. live
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x10e7:
-      id: autofocus_area_contrast_detect_af_flexible_spot_90_degrees
-      doc: 'Autofocus Area Contrast Detect AF Flexible Spot 90 Degrees [Focus > Focus Area]: 0 S, 1 M, 2 L, 3 XL,
-        4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
+      id: contrast_detect_af_flexible_spot_10e7
+      doc: 'Contrast-detect AF Flexible Spot (vertical, grip down) [Focus > Focus Area]: 0 S, 1 M, 2 L, 3 XL, 4
+        XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x10e9:
-      id: autofocus_area_contrast_detect_af_flexible_spot_270_degrees
-      doc: 'Autofocus Area Contrast Detect AF Flexible Spot 270 Degrees [Focus > Focus Area]: 0 S, 1 M, 2 L, 3 XL,
-        4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
+      id: contrast_detect_af_flexible_spot_10e9
+      doc: 'Contrast-detect AF Flexible Spot (vertical, grip up) [Focus > Focus Area]: 0 S, 1 M, 2 L, 3 XL, 4 XS.
+        live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x10eb:
-      id: autofocus_area_contrast_detect_af_tracking_af_0_degrees
-      doc: Autofocus Area Contrast Detect AF Tracking AF 0 Degrees [Focus > Focus Area]. live settings; 1 draft
-        setting(s) (not yet proved on the camera).
+      id: contrast_detect_af_tracking_10eb
+      doc: Contrast-detect AF Tracking (horizontal) [Focus > Focus Area]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x10ed:
-      id: autofocus_area_contrast_detect_af_tracking_af_90_degrees
-      doc: Autofocus Area Contrast Detect AF Tracking AF 90 Degrees [Focus > Focus Area]. live settings; 1 draft
-        setting(s) (not yet proved on the camera).
+      id: contrast_detect_af_tracking_10ed
+      doc: Contrast-detect AF Tracking (vertical, grip down) [Focus > Focus Area]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x10ef:
-      id: autofocus_area_contrast_detect_af_tracking_af_270_degrees
-      doc: Autofocus Area Contrast Detect AF Tracking AF 270 Degrees [Focus > Focus Area]. live settings; 1 draft
-        setting(s) (not yet proved on the camera).
+      id: contrast_detect_af_tracking_10ef
+      doc: Contrast-detect AF Tracking (vertical, grip up) [Focus > Focus Area]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x10f1:
-      id: autofocus_area_contrast_detect_af_0_degrees
-      doc: 'Autofocus Area Contrast Detect AF 0 Degrees [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center, 3 Flexible
-        Spot, 4 Expanded Flexible Spot, 5 Tracking AF, 6 Custom. live settings; 1 draft setting(s) (not yet proved
-        on the camera).'
+      id: contrast_detect_af_area
+      doc: 'Contrast-detect AF Area (horizontal) [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center, 3 Flexible Spot,
+        4 Expanded Flexible Spot, 5 Tracking AF, 6 Custom. live settings; 1 draft setting(s) (not yet proved on
+        the camera).'
     0x10f3:
-      id: autofocus_area_contrast_detect_af_90_degrees
-      doc: 'Autofocus Area Contrast Detect AF 90 Degrees [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center, 3 Flexible
+      id: contrast_detect_af_area_10f3
+      doc: 'Contrast-detect AF Area (vertical, grip down) [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center, 3 Flexible
         Spot, 4 Expanded Flexible Spot, 5 Tracking AF, 6 Custom. live settings; 1 draft setting(s) (not yet proved
         on the camera).'
     0x10f5:
-      id: autofocus_area_contrast_detect_af_270_degrees
-      doc: 'Autofocus Area Contrast Detect AF 270 Degrees [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center, 3 Flexible
+      id: contrast_detect_af_area_10f5
+      doc: 'Contrast-detect AF Area (vertical, grip up) [Focus > Focus Area]: 0 Wide, 1 Zone, 2 Center, 3 Flexible
         Spot, 4 Expanded Flexible Spot, 5 Tracking AF, 6 Custom. live settings; 1 draft setting(s) (not yet proved
         on the camera).'
     0x10f7:
@@ -4394,125 +4394,125 @@ enums:
       doc: 'Registered AF area: Zone position (vertical, grip up) [Focus > Focus Area]. memory sets; 1 draft setting(s)
         (not yet proved on the camera).'
     0x1272:
-      id: autofocus_area_contrast_detect_af_set
-      doc: Autofocus Area Contrast Detect AF SET [Focus > Focus Area]. live settings; 1 draft setting(s) (not yet
-        proved on the camera).
+      id: contrast_detect_af_area_1272
+      doc: Contrast-detect AF Area (set) [Focus > Focus Area]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x1274:
       id: focus_area_memory
       doc: Focus Area memory (horizontal) [Focus > Focus Area]. live settings; 1 draft setting(s) (not yet proved
         on the camera).
     0x1276:
-      id: autofocus_area_contrast_detect_af_0_degrees_set
-      doc: Autofocus Area Contrast Detect AF 0 Degrees SET (stills) [Focus > Focus Area]. live settings; 1 draft
-        setting(s) (not yet proved on the camera).
+      id: contrast_detect_af_area_1276
+      doc: Contrast-detect AF Area (horizontal, set, stills) [Focus > Focus Area]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x1278:
-      id: autofocus_area_contrast_detect_af_0_degrees_set_1278
-      doc: Autofocus Area Contrast Detect AF 0 Degrees SET (movie) [Focus > Focus Area]. live settings; 1 draft
-        setting(s) (not yet proved on the camera).
+      id: contrast_detect_af_area_1278
+      doc: Contrast-detect AF Area (horizontal, set, movie) [Focus > Focus Area]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x127a:
       id: focus_area_memory_127a
       doc: Focus Area memory (vertical, grip down) [Focus > Focus Area]. live settings; 1 draft setting(s) (not
         yet proved on the camera).
     0x127c:
-      id: autofocus_area_contrast_detect_af_90_degrees_set
-      doc: Autofocus Area Contrast Detect AF 90 Degrees SET (stills) [Focus > Focus Area]. live settings; 1 draft
+      id: contrast_detect_af_area_127c
+      doc: Contrast-detect AF Area (vertical, grip down, set, stills) [Focus > Focus Area]. live settings; 1 draft
         setting(s) (not yet proved on the camera).
     0x127e:
-      id: autofocus_area_contrast_detect_af_90_degrees_set_127e
-      doc: Autofocus Area Contrast Detect AF 90 Degrees SET (movie) [Focus > Focus Area]. live settings; 1 draft
+      id: contrast_detect_af_area_127e
+      doc: Contrast-detect AF Area (vertical, grip down, set, movie) [Focus > Focus Area]. live settings; 1 draft
         setting(s) (not yet proved on the camera).
     0x1280:
       id: focus_area_memory_1280
       doc: Focus Area memory (vertical, grip up) [Focus > Focus Area]. live settings; 1 draft setting(s) (not yet
         proved on the camera).
     0x1282:
-      id: autofocus_area_contrast_detect_af_270_degrees_set
-      doc: Autofocus Area Contrast Detect AF 270 Degrees SET (stills) [Focus > Focus Area]. live settings; 1 draft
+      id: contrast_detect_af_area_1282
+      doc: Contrast-detect AF Area (vertical, grip up, set, stills) [Focus > Focus Area]. live settings; 1 draft
         setting(s) (not yet proved on the camera).
     0x1284:
-      id: autofocus_area_contrast_detect_af_270_degrees_set_1284
-      doc: Autofocus Area Contrast Detect AF 270 Degrees SET (movie) [Focus > Focus Area]. live settings; 1 draft
+      id: contrast_detect_af_area_1284
+      doc: Contrast-detect AF Area (vertical, grip up, set, movie) [Focus > Focus Area]. live settings; 1 draft
         setting(s) (not yet proved on the camera).
     0x1286:
-      id: autofocus_area_contrast_detect_af_flexible_spot_set
-      doc: 'Autofocus Area Contrast Detect AF Flexible Spot SET [Focus > Focus Area]: 0 S, 1 M, 2 L, 3 XL, 4 XS.
-        live settings; 1 draft setting(s) (not yet proved on the camera).'
+      id: contrast_detect_af_flexible_spot_1286
+      doc: 'Contrast-detect AF Flexible Spot (set) [Focus > Focus Area]: 0 S, 1 M, 2 L, 3 XL, 4 XS. live settings;
+        1 draft setting(s) (not yet proved on the camera).'
     0x1288:
       id: spot_size_memory
       doc: 'Spot size memory (horizontal) [Focus > Focus Area]: 0 S, 1 M, 2 L, 3 XL, 4 XS. live settings; 1 draft
         setting(s) (not yet proved on the camera).'
     0x128a:
-      id: autofocus_area_contrast_detect_af_flexible_spot_0_degrees_se
-      doc: 'Autofocus Area Contrast Detect AF Flexible Spot 0 Degrees SET (stills) [Focus > Focus Area]: 0 S, 1
-        M, 2 L, 3 XL, 4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
+      id: contrast_detect_af_flexible_spot_128a
+      doc: 'Contrast-detect AF Flexible Spot (horizontal, set, stills) [Focus > Focus Area]: 0 S, 1 M, 2 L, 3 XL,
+        4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x128c:
-      id: autofocus_area_contrast_detect_af_flexible_spot_0_degrees_se_128c
-      doc: 'Autofocus Area Contrast Detect AF Flexible Spot 0 Degrees SET (movie) [Focus > Focus Area]: 0 S, 1 M,
-        2 L, 3 XL, 4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
+      id: contrast_detect_af_flexible_spot_128c
+      doc: 'Contrast-detect AF Flexible Spot (horizontal, set, movie) [Focus > Focus Area]: 0 S, 1 M, 2 L, 3 XL,
+        4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x128e:
       id: spot_size_memory_128e
       doc: 'Spot size memory (vertical, grip down) [Focus > Focus Area]: 0 S, 1 M, 2 L, 3 XL, 4 XS. live settings;
         1 draft setting(s) (not yet proved on the camera).'
     0x1290:
-      id: autofocus_area_contrast_detect_af_flexible_spot_90_degrees_s_1290
-      doc: 'Autofocus Area Contrast Detect AF Flexible Spot 90 Degrees SET (stills) [Focus > Focus Area]: 0 S, 1
-        M, 2 L, 3 XL, 4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
+      id: contrast_detect_af_flexible_spot_1290
+      doc: 'Contrast-detect AF Flexible Spot (vertical, grip down, set, stills) [Focus > Focus Area]: 0 S, 1 M,
+        2 L, 3 XL, 4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1292:
-      id: autofocus_area_contrast_detect_af_flexible_spot_90_degrees_s_1292
-      doc: 'Autofocus Area Contrast Detect AF Flexible Spot 90 Degrees SET (movie) [Focus > Focus Area]: 0 S, 1
-        M, 2 L, 3 XL, 4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
+      id: contrast_detect_af_flexible_spot_1292
+      doc: 'Contrast-detect AF Flexible Spot (vertical, grip down, set, movie) [Focus > Focus Area]: 0 S, 1 M, 2
+        L, 3 XL, 4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1294:
       id: spot_size_memory_1294
       doc: 'Spot size memory (vertical, grip up) [Focus > Focus Area]: 0 S, 1 M, 2 L, 3 XL, 4 XS. live settings;
         1 draft setting(s) (not yet proved on the camera).'
     0x1296:
-      id: autofocus_area_contrast_detect_af_flexible_spot_270_degrees_1296
-      doc: 'Autofocus Area Contrast Detect AF Flexible Spot 270 Degrees SET (stills) [Focus > Focus Area]: 0 S,
-        1 M, 2 L, 3 XL, 4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
+      id: contrast_detect_af_flexible_spot_1296
+      doc: 'Contrast-detect AF Flexible Spot (vertical, grip up, set, stills) [Focus > Focus Area]: 0 S, 1 M, 2
+        L, 3 XL, 4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1298:
-      id: autofocus_area_contrast_detect_af_flexible_spot_270_degrees_1298
-      doc: 'Autofocus Area Contrast Detect AF Flexible Spot 270 Degrees SET (movie) [Focus > Focus Area]: 0 S, 1
-        M, 2 L, 3 XL, 4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
+      id: contrast_detect_af_flexible_spot_1298
+      doc: 'Contrast-detect AF Flexible Spot (vertical, grip up, set, movie) [Focus > Focus Area]: 0 S, 1 M, 2 L,
+        3 XL, 4 XS. live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x129a:
-      id: autofocus_area_contrast_detect_af_tracking_af_set
-      doc: Autofocus Area Contrast Detect AF Tracking AF SET [Focus > Focus Area]. live settings; 1 draft setting(s)
-        (not yet proved on the camera).
+      id: contrast_detect_af_tracking_129a
+      doc: Contrast-detect AF Tracking (set) [Focus > Focus Area]. live settings; 1 draft setting(s) (not yet proved
+        on the camera).
     0x129c:
       id: tracking_start_area_memory
       doc: Tracking start area memory (horizontal) [Focus > Focus Area]. live settings; 1 draft setting(s) (not
         yet proved on the camera).
     0x129e:
-      id: autofocus_area_contrast_detect_af_tracking_af_0_degrees_set
-      doc: Autofocus Area Contrast Detect AF Tracking AF 0 Degrees SET (stills) [Focus > Focus Area]. live settings;
-        1 draft setting(s) (not yet proved on the camera).
+      id: contrast_detect_af_tracking_129e
+      doc: Contrast-detect AF Tracking (horizontal, set, stills) [Focus > Focus Area]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x12a0:
-      id: autofocus_area_contrast_detect_af_tracking_af_0_degrees_set_12a0
-      doc: Autofocus Area Contrast Detect AF Tracking AF 0 Degrees SET (movie) [Focus > Focus Area]. live settings;
-        1 draft setting(s) (not yet proved on the camera).
+      id: contrast_detect_af_tracking_12a0
+      doc: Contrast-detect AF Tracking (horizontal, set, movie) [Focus > Focus Area]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x12a2:
       id: tracking_start_area_memory_12a2
       doc: Tracking start area memory (vertical, grip down) [Focus > Focus Area]. live settings; 1 draft setting(s)
         (not yet proved on the camera).
     0x12a4:
-      id: autofocus_area_contrast_detect_af_tracking_af_90_degrees_set
-      doc: Autofocus Area Contrast Detect AF Tracking AF 90 Degrees SET (stills) [Focus > Focus Area]. live settings;
-        1 draft setting(s) (not yet proved on the camera).
+      id: contrast_detect_af_tracking_12a4
+      doc: Contrast-detect AF Tracking (vertical, grip down, set, stills) [Focus > Focus Area]. live settings; 1
+        draft setting(s) (not yet proved on the camera).
     0x12a6:
-      id: autofocus_area_contrast_detect_af_tracking_af_90_degrees_set_12a6
-      doc: Autofocus Area Contrast Detect AF Tracking AF 90 Degrees SET (movie) [Focus > Focus Area]. live settings;
-        1 draft setting(s) (not yet proved on the camera).
+      id: contrast_detect_af_tracking_12a6
+      doc: Contrast-detect AF Tracking (vertical, grip down, set, movie) [Focus > Focus Area]. live settings; 1
+        draft setting(s) (not yet proved on the camera).
     0x12a8:
       id: tracking_start_area_memory_12a8
       doc: Tracking start area memory (vertical, grip up) [Focus > Focus Area]. live settings; 1 draft setting(s)
         (not yet proved on the camera).
     0x12aa:
-      id: autofocus_area_contrast_detect_af_tracking_af_270_degrees_se
-      doc: Autofocus Area Contrast Detect AF Tracking AF 270 Degrees SET (stills) [Focus > Focus Area]. live settings;
-        1 draft setting(s) (not yet proved on the camera).
+      id: contrast_detect_af_tracking_12aa
+      doc: Contrast-detect AF Tracking (vertical, grip up, set, stills) [Focus > Focus Area]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x12ac:
-      id: autofocus_area_contrast_detect_af_tracking_af_270_degrees_se_12ac
-      doc: Autofocus Area Contrast Detect AF Tracking AF 270 Degrees SET (movie) [Focus > Focus Area]. live settings;
-        1 draft setting(s) (not yet proved on the camera).
+      id: contrast_detect_af_tracking_12ac
+      doc: Contrast-detect AF Tracking (vertical, grip up, set, movie) [Focus > Focus Area]. live settings; 1 draft
+        setting(s) (not yet proved on the camera).
     0x12b0:
       id: registered_af_area_area
       doc: 'Registered AF area: area (horizontal) [Focus > Focus Area]. live settings; 1 draft setting(s) (not yet
@@ -5869,9 +5869,9 @@ enums:
       doc: 'Sync Terminal Settings [Exposure/Color > Flash]: 0 Auto, 1 Always. live settings; 1 draft setting(s)
         (not yet proved on the camera).'
     0x1736:
-      id: autofocus_area_contrast_detect_af_custom
-      doc: 'Autofocus Area Contrast Detect AF Custom [Focus > Focus Area]: 0 Custom 1, 1 Custom 2, 2 Custom 3. live
-        settings; 1 draft setting(s) (not yet proved on the camera).'
+      id: contrast_detect_af_custom
+      doc: 'Contrast-detect AF Custom [Focus > Focus Area]: 0 Custom 1, 1 Custom 2, 2 Custom 3. live settings; 1
+        draft setting(s) (not yet proved on the camera).'
     0x1738:
       id: auto_nd_filter
       doc: 'Auto ND Filter [Setup > Other Settings & State]: 0 ND Auto Off, 1 ND Auto On. live settings; 1 draft
@@ -5937,45 +5937,45 @@ enums:
       doc: 'Focus Area Limit Tracking AF Custom 3 [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings;
         1 draft setting(s) (not yet proved on the camera).'
     0x1765:
-      id: autofocus_area_contrast_detect_af_custom_set
-      doc: 'Autofocus Area Contrast Detect AF Custom SET [Focus > Focus Area]: 0 1, 1 2, 2 3. live settings; 1 draft
-        setting(s) (not yet proved on the camera).'
+      id: contrast_detect_af_custom_1765
+      doc: 'Contrast-detect AF Custom (set) [Focus > Focus Area]: 0 1, 1 2, 2 3. live settings; 1 draft setting(s)
+        (not yet proved on the camera).'
     0x1767:
       id: custom_area_remembered
       doc: 'Custom area remembered (horizontal) [Focus > Focus Area]: 0 1, 1 2, 2 3. live settings; 1 draft setting(s)
         (not yet proved on the camera).'
     0x1769:
-      id: autofocus_area_contrast_detect_af_custom_0_degrees_set
-      doc: 'Autofocus Area Contrast Detect AF Custom 0 Degrees SET (stills) [Focus > Focus Area]: 0 1, 1 2, 2 3.
-        live settings; 1 draft setting(s) (not yet proved on the camera).'
+      id: contrast_detect_af_custom_1769
+      doc: 'Contrast-detect AF Custom (horizontal, set, stills) [Focus > Focus Area]: 0 1, 1 2, 2 3. live settings;
+        1 draft setting(s) (not yet proved on the camera).'
     0x176b:
-      id: autofocus_area_contrast_detect_af_custom_0_degrees_set_176b
-      doc: 'Autofocus Area Contrast Detect AF Custom 0 Degrees SET (movie) [Focus > Focus Area]: 0 1, 1 2, 2 3.
-        live settings; 1 draft setting(s) (not yet proved on the camera).'
+      id: contrast_detect_af_custom_176b
+      doc: 'Contrast-detect AF Custom (horizontal, set, movie) [Focus > Focus Area]: 0 1, 1 2, 2 3. live settings;
+        1 draft setting(s) (not yet proved on the camera).'
     0x176d:
       id: custom_area_remembered_176d
       doc: 'Custom area remembered (vertical, grip down) [Focus > Focus Area]: 0 1, 1 2, 2 3. live settings; 1 draft
         setting(s) (not yet proved on the camera).'
     0x176f:
-      id: autofocus_area_contrast_detect_af_custom_90_degrees_set
-      doc: 'Autofocus Area Contrast Detect AF Custom 90 Degrees SET (stills) [Focus > Focus Area]: 0 1, 1 2, 2 3.
-        live settings; 1 draft setting(s) (not yet proved on the camera).'
+      id: contrast_detect_af_custom_176f
+      doc: 'Contrast-detect AF Custom (vertical, grip down, set, stills) [Focus > Focus Area]: 0 1, 1 2, 2 3. live
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1771:
-      id: autofocus_area_contrast_detect_af_custom_90_degrees_set_1771
-      doc: 'Autofocus Area Contrast Detect AF Custom 90 Degrees SET (movie) [Focus > Focus Area]: 0 1, 1 2, 2 3.
-        live settings; 1 draft setting(s) (not yet proved on the camera).'
+      id: contrast_detect_af_custom_1771
+      doc: 'Contrast-detect AF Custom (vertical, grip down, set, movie) [Focus > Focus Area]: 0 1, 1 2, 2 3. live
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1773:
       id: custom_area_remembered_1773
       doc: 'Custom area remembered (vertical, grip up) [Focus > Focus Area]: 0 1, 1 2, 2 3. live settings; 1 draft
         setting(s) (not yet proved on the camera).'
     0x1775:
-      id: autofocus_area_contrast_detect_af_custom_270_degrees_set
-      doc: 'Autofocus Area Contrast Detect AF Custom 270 Degrees SET (stills) [Focus > Focus Area]: 0 1, 1 2, 2
-        3. live settings; 1 draft setting(s) (not yet proved on the camera).'
+      id: contrast_detect_af_custom_1775
+      doc: 'Contrast-detect AF Custom (vertical, grip up, set, stills) [Focus > Focus Area]: 0 1, 1 2, 2 3. live
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1777:
-      id: autofocus_area_contrast_detect_af_custom_270_degrees_set_1777
-      doc: 'Autofocus Area Contrast Detect AF Custom 270 Degrees SET (movie) [Focus > Focus Area]: 0 1, 1 2, 2 3.
-        live settings; 1 draft setting(s) (not yet proved on the camera).'
+      id: contrast_detect_af_custom_1777
+      doc: 'Contrast-detect AF Custom (vertical, grip up, set, movie) [Focus > Focus Area]: 0 1, 1 2, 2 3. live
+        settings; 1 draft setting(s) (not yet proved on the camera).'
     0x1779:
       id: custom_box_in_use_position_x
       doc: 'Custom box in use position: X [Focus > Focus Area]. memory sets; 1 draft setting(s) (not yet proved
@@ -6141,16 +6141,16 @@ enums:
       doc: 'Custom 3 box (AF Area Reg.): Y (vertical, grip up) [Focus > Focus Area]. memory sets; 1 draft setting(s)
         (not yet proved on the camera).'
     0x17cd:
-      id: autofocus_area_contrast_detect_af_custom_0_degrees
-      doc: 'Autofocus Area Contrast Detect AF Custom 0 Degrees [Focus > Focus Area]: 0 CUSTOM1, 1 CUSTOM2, 2 CUSTOM3.
-        live settings; 1 draft setting(s) (not yet proved on the camera).'
+      id: contrast_detect_af_custom_17cd
+      doc: 'Contrast-detect AF Custom (horizontal) [Focus > Focus Area]: 0 CUSTOM1, 1 CUSTOM2, 2 CUSTOM3. live settings;
+        1 draft setting(s) (not yet proved on the camera).'
     0x17cf:
-      id: autofocus_area_contrast_detect_af_custom_90_degrees
-      doc: 'Autofocus Area Contrast Detect AF Custom 90 Degrees [Focus > Focus Area]: 0 CUSTOM1, 1 CUSTOM2, 2 CUSTOM3.
+      id: contrast_detect_af_custom_17cf
+      doc: 'Contrast-detect AF Custom (vertical, grip down) [Focus > Focus Area]: 0 CUSTOM1, 1 CUSTOM2, 2 CUSTOM3.
         live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x17d1:
-      id: autofocus_area_contrast_detect_af_custom_270_degrees
-      doc: 'Autofocus Area Contrast Detect AF Custom 270 Degrees [Focus > Focus Area]: 0 CUSTOM1, 1 CUSTOM2, 2 CUSTOM3.
+      id: contrast_detect_af_custom_17d1
+      doc: 'Contrast-detect AF Custom (vertical, grip up) [Focus > Focus Area]: 0 CUSTOM1, 1 CUSTOM2, 2 CUSTOM3.
         live settings; 1 draft setting(s) (not yet proved on the camera).'
     0x17d3:
       id: custom_area_at_af_area_registration_17d3
@@ -7360,17 +7360,17 @@ enums:
       doc: Black Belt Custom3 Setting Index [Setup > Other Settings & State]. live settings; 1 draft setting(s)
         (not yet proved on the camera).
     0x1d30:
-      id: white_balance_color_temperature_color_temp_color_filter_fine
-      doc: White Balance Color Temperature Color Temp Color Filter Fine [Exposure/Color > White Balance]. live settings;
-        1 draft setting(s) (not yet proved on the camera).
+      id: wb_fine_tune
+      doc: WB fine-tune (C.Temp./Filter) [Exposure/Color > White Balance]. live settings; 1 draft setting(s) (not
+        yet proved on the camera).
     0x1d32:
-      id: white_balance_color_temperature_color_temp_color_filter_fine_1d32
-      doc: White Balance Color Temperature Color Temp Color Filter Fine (stills) [Exposure/Color > White Balance].
-        live settings; 1 draft setting(s) (not yet proved on the camera).
+      id: wb_fine_tune_1d32
+      doc: WB fine-tune (C.Temp./Filter, stills) [Exposure/Color > White Balance]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x1d34:
-      id: white_balance_color_temperature_color_temp_color_filter_fine_1d34
-      doc: White Balance Color Temperature Color Temp Color Filter Fine (movie) [Exposure/Color > White Balance].
-        live settings; 1 draft setting(s) (not yet proved on the camera).
+      id: wb_fine_tune_1d34
+      doc: WB fine-tune (C.Temp./Filter, movie) [Exposure/Color > White Balance]. live settings; 1 draft setting(s)
+        (not yet proved on the camera).
     0x1d37:
       id: delete_slot1_2
       doc: 'Delete Slot1/2 [Playback > Delete]: 0 Select When Exec, 1 On, 2 Off. live settings; 1 draft setting(s)
@@ -7481,6 +7481,11 @@ enums:
   registration_autofocus_area_spot_position_y_0_degrees: 0x0169
   registration_autofocus_area_spot_position_y_90_degrees: 0x016b
   registration_autofocus_area_spot_position_y_270_degrees: 0x016d
+  autofocus_area_contrast_detect_af_flexible_spot: 0x04a5
+  autofocus_area_contrast_detect_af_tracking_af: 0x04a7
+  white_balance_color_temperature_color_temp_color_filter: 0x0b91
+  white_balance_color_temperature_color_temp_color_filter_0b93: 0x0b93
+  white_balance_color_temperature_color_temp_color_filter_0b95: 0x0b95
   select_playback_media: 0x0c78
   iso_auto_range_limit_min: 0x0e67
   iso_auto_min: 0x0e69
@@ -7490,6 +7495,15 @@ enums:
   iso_auto_max_0e71: 0x0e71
   is_dial_custom_separated_for_still: 0x0ed2
   is_dial_custom_separated_for_movie: 0x0ed3
+  autofocus_area_contrast_detect_af_flexible_spot_0_degrees: 0x10e5
+  autofocus_area_contrast_detect_af_flexible_spot_90_degrees: 0x10e7
+  autofocus_area_contrast_detect_af_flexible_spot_270_degrees: 0x10e9
+  autofocus_area_contrast_detect_af_tracking_af_0_degrees: 0x10eb
+  autofocus_area_contrast_detect_af_tracking_af_90_degrees: 0x10ed
+  autofocus_area_contrast_detect_af_tracking_af_270_degrees: 0x10ef
+  autofocus_area_contrast_detect_af_0_degrees: 0x10f1
+  autofocus_area_contrast_detect_af_90_degrees: 0x10f3
+  autofocus_area_contrast_detect_af_270_degrees: 0x10f5
   registration_autofocus_area_contrast_detect_af_flexible_spot: 0x111b
   registration_autofocus_area_contrast_detect_af_flexible_spot_111d: 0x111d
   registration_autofocus_area_contrast_detect_af_flexible_spot_111f: 0x111f
@@ -7513,6 +7527,27 @@ enums:
   registration_autofocus_area_zone_0_degrees: 0x126c
   registration_autofocus_area_zone_90_degrees: 0x126e
   registration_autofocus_area_zone_270_degrees: 0x1270
+  autofocus_area_contrast_detect_af_set: 0x1272
+  autofocus_area_contrast_detect_af_0_degrees_set: 0x1276
+  autofocus_area_contrast_detect_af_0_degrees_set_1278: 0x1278
+  autofocus_area_contrast_detect_af_90_degrees_set: 0x127c
+  autofocus_area_contrast_detect_af_90_degrees_set_127e: 0x127e
+  autofocus_area_contrast_detect_af_270_degrees_set: 0x1282
+  autofocus_area_contrast_detect_af_270_degrees_set_1284: 0x1284
+  autofocus_area_contrast_detect_af_flexible_spot_set: 0x1286
+  autofocus_area_contrast_detect_af_flexible_spot_0_degrees_se: 0x128a
+  autofocus_area_contrast_detect_af_flexible_spot_0_degrees_se_128c: 0x128c
+  autofocus_area_contrast_detect_af_flexible_spot_90_degrees_s_1290: 0x1290
+  autofocus_area_contrast_detect_af_flexible_spot_90_degrees_s_1292: 0x1292
+  autofocus_area_contrast_detect_af_flexible_spot_270_degrees_1296: 0x1296
+  autofocus_area_contrast_detect_af_flexible_spot_270_degrees_1298: 0x1298
+  autofocus_area_contrast_detect_af_tracking_af_set: 0x129a
+  autofocus_area_contrast_detect_af_tracking_af_0_degrees_set: 0x129e
+  autofocus_area_contrast_detect_af_tracking_af_0_degrees_set_12a0: 0x12a0
+  autofocus_area_contrast_detect_af_tracking_af_90_degrees_set: 0x12a4
+  autofocus_area_contrast_detect_af_tracking_af_90_degrees_set_12a6: 0x12a6
+  autofocus_area_contrast_detect_af_tracking_af_270_degrees_se: 0x12aa
+  autofocus_area_contrast_detect_af_tracking_af_270_degrees_se_12ac: 0x12ac
   registration_autofocus_area_contrast_detect_af_0_degrees_set: 0x12b0
   registration_autofocus_area_contrast_detect_af_90_degrees_se: 0x12b2
   registration_autofocus_area_contrast_detect_af_270_degrees_s: 0x12b4
@@ -7522,6 +7557,14 @@ enums:
   registration_autofocus_area_contrast_detect_af_tracking_af_0_12c0: 0x12c0
   registration_autofocus_area_contrast_detect_af_tracking_af_9_12c2: 0x12c2
   registration_autofocus_area_contrast_detect_af_tracking_af_2_12c4: 0x12c4
+  autofocus_area_contrast_detect_af_custom: 0x1736
+  autofocus_area_contrast_detect_af_custom_set: 0x1765
+  autofocus_area_contrast_detect_af_custom_0_degrees_set: 0x1769
+  autofocus_area_contrast_detect_af_custom_0_degrees_set_176b: 0x176b
+  autofocus_area_contrast_detect_af_custom_90_degrees_set: 0x176f
+  autofocus_area_contrast_detect_af_custom_90_degrees_set_1771: 0x1771
+  autofocus_area_contrast_detect_af_custom_270_degrees_set: 0x1775
+  autofocus_area_contrast_detect_af_custom_270_degrees_set_1777: 0x1777
   autofocus_area_custom_position_x: 0x1779
   autofocus_area_custom_position_y: 0x177b
   registration_autofocus_area_contrast_detect_af_custom_0_degr: 0x177f
@@ -7563,6 +7606,9 @@ enums:
   registration_autofocus_area_custom_3_position_y_0_degrees: 0x17c7
   registration_autofocus_area_custom_3_position_y_90_degrees: 0x17c9
   registration_autofocus_area_custom_3_position_y_270_degrees: 0x17cb
+  autofocus_area_contrast_detect_af_custom_0_degrees: 0x17cd
+  autofocus_area_contrast_detect_af_custom_90_degrees: 0x17cf
+  autofocus_area_contrast_detect_af_custom_270_degrees: 0x17d1
   registration_autofocus_area_contrast_detect_af_custom_0_degr_17d3: 0x17d3
   registration_autofocus_area_contrast_detect_af_custom_90_deg_17d5: 0x17d5
   registration_autofocus_area_contrast_detect_af_custom_270_de_17d7: 0x17d7
@@ -7588,3 +7634,6 @@ enums:
   registration_autofocus_area_custom_3_for_restore_osd_height: 0x18f3
   registration_autofocus_area_custom_3_for_restore_osd_width: 0x18f5
   separate_magnification_x3_0: 0x1bc5
+  white_balance_color_temperature_color_temp_color_filter_fine: 0x1d30
+  white_balance_color_temperature_color_temp_color_filter_fine_1d32: 0x1d32
+  white_balance_color_temperature_color_temp_color_filter_fine_1d34: 0x1d34

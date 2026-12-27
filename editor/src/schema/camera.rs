@@ -505,15 +505,15 @@ impl Camera {
             None => format!("Set {section}"),
         }
     }
-    /// Short column label: Live, else the definition's (`memory_sets.short_names`), else M<n> for dial memories and
-    /// S<n> for the other sets.
+    /// Short column label: Live, else the definition's (`memory_sets.short_names`), else `<n>` for dial memories and
+    /// `S<n>` for the other sets.
     pub fn short_name(&self, section: usize) -> String {
         if let Some(s) = self.memory_sets.as_ref().and_then(|m| m.short_names.get(&section.to_string())).filter(|s| !s.is_empty()) {
             return s.clone();
         }
         match section {
             0 => "Live".into(),
-            n if self.is_dial(n) => format!("M{n}"),
+            n if self.is_dial(n) => n.to_string(),
             n => format!("S{n}"),
         }
     }

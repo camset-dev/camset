@@ -1475,7 +1475,7 @@ pub(crate) mod facts_tests {
             for _ in 0..8 {
                 let _ = w.run(app, vec![]);
             }
-            w.drawn(app).iter().any(|t| t.contains("Values the camera never produces are not offered."))
+            w.drawn(app).iter().any(|t| t.contains("Only combinations available on the camera are listed."))
         };
         assert!(open(&mut w, &mut app));
         let key = |key, modifiers| egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers };
@@ -1533,7 +1533,7 @@ pub(crate) mod facts_tests {
             for _ in 0..8 {
                 let _ = w.run(app, vec![]);
             }
-            w.drawn(app).iter().any(|t| t.contains("Values the camera never produces are not offered."))
+            w.drawn(app).iter().any(|t| t.contains("Only combinations available on the camera are listed."))
         };
         assert!(open(&mut w, &mut app), "open to start with");
         w.key_with(&mut app, egui::Key::ArrowUp, cs);

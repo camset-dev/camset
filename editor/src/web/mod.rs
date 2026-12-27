@@ -1198,21 +1198,22 @@ impl App {
         // the video system the file was saved under, after the firmware, as the window's badge says it
         let (video, video_tip) = video_badge(c);
         let describe_support = self.schema.layout(signature).filter(|_| self.schema.camera.knows(c) && c.checksums_ok()).is_none();
+        let layout = if self.expert_tech_details() { format!(" (layout {signature})") } else { String::new() };
         let mut badge = match self.schema.layout(signature).filter(|_| self.schema.camera.knows(c)) {
             _ if !c.checksums_ok() => json!({ "kind": "bad", "text": "⚠ file looks damaged: view only",
-                "tip": format!("{} · saved {saved}\nThe file's checksum does not match what its camera definition says: the file may be damaged, or the definition may not describe it. It is shown, but never edited.", c.model()) }),
+                "tip": format!("{} · saved {saved}\nThis settings file appears corrupted or incomplete, so it is open as view-only.", c.model()) }),
             Some(l) if self.schema.is_unverified_draft() => json!({ "kind": "warn", "text": format!("⚠ draft firmware {}{video}", l.firmware),
-                "tip": format!("{} · saved {saved}{video_tip}\nThis firmware is covered by an unverified draft definition (layout {signature}): settings stay view-only unless unlocked with \"Edit draft anyway…\".\n{}", c.model(), l.note_shown(self.expert_tech_details())).trim_end().to_string() }),
+                "tip": format!("{} · saved {saved}{video_tip}\nThis firmware is covered by an unverified draft definition{layout}: settings stay view-only unless unlocked with \"Edit draft anyway…\".\n{}", c.model(), l.note_shown(self.expert_tech_details())).trim_end().to_string() }),
             Some(l) if self.schema.is_mixed_draft() => json!({ "kind": "warn", "text": format!("⚠ partly verified firmware {}{video}", l.firmware),
-                "tip": format!("{} · saved {saved}{video_tip}\nThis firmware is covered by a partly verified definition ({} of {} settings proved on camera; layout {signature}): camera-proved settings can be edited; unverified settings stay view-only unless unlocked with \"Edit draft anyway…\".\n{}", c.model(), self.schema.proved(), self.schema.settings.len(), l.note_shown(self.expert_tech_details())).trim_end().to_string() }),
+                "tip": format!("{} · saved {saved}{video_tip}\nThis firmware is covered by a partly verified definition ({} of {} settings verified on camera{layout}): camera-verified settings can be edited; unverified settings stay view-only unless unlocked with \"Edit draft anyway…\".\n{}", c.model(), self.schema.proved(), self.schema.settings.len(), l.note_shown(self.expert_tech_details())).trim_end().to_string() }),
             Some(l) => json!({ "kind": "ok", "text": format!("✔ firmware {}{video}", l.firmware),
-                "tip": format!("{} · saved {saved}{video_tip}\nThis file's firmware has been checked: every setting is known (layout {signature}).\n{}", c.model(), l.note_shown(self.expert_tech_details())).trim_end().to_string() }),
+                "tip": format!("{} · saved {saved}{video_tip}\nThis file's firmware has been checked: every setting is known{layout}.\n{}", c.model(), l.note_shown(self.expert_tech_details())).trim_end().to_string() }),
             None if unchecked_ok => json!({ "kind": "warn", "text": format!("⚠ firmware {} not checked: editing on{video}", c.firmware()),
-                "tip": format!("{} · saved {saved}{video_tip}\nSettings are matched by record number. The ones this file does not hold in the shape they were mapped in stay view-only. Checked firmware: {}.", c.model(), self.schema.firmwares()) }),
+                "tip": format!("{} · saved {saved}{video_tip}\nThe settings this firmware keeps where the editor expects them can be changed; the others stay locked. Checked firmware: {}.", c.model(), self.schema.firmwares()) }),
             None if self.foreign_model(c).is_some() => json!({ "kind": "bad", "text": format!("⚠ {} is not supported yet: view only", c.model()),
                 "tip": format!("{}\nSupported so far: {}.", self.foreign_words(&c.model()), self.defs.works_with().join(", ")) }),
             None => json!({ "kind": "bad", "text": format!("⚠ firmware not checked yet: view only{video}"),
-                "tip": format!("{} · saved {saved}{video_tip}\nThis file comes from a firmware the editor has not checked yet (layout {signature}); a firmware update can move or resize settings. Settings are shown, but editing is off so the file cannot be damaged.", c.model()) }),
+                "tip": format!("{} · saved {saved}{video_tip}\nThis file comes from a firmware the editor has not checked yet{layout}; a firmware update can move or resize settings. Settings are shown, but editing is off so the file cannot be damaged.", c.model()) }),
         };
         if let Some(m) = badge.as_object_mut() {
             m.insert("describe_support".into(), json!(describe_support));

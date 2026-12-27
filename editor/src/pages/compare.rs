@@ -1412,7 +1412,7 @@ impl App {
         }
         Some(match self.fraction_of(d) {
             Some((_, _, caption)) => format!("{caption} is shown here for reference and cannot be changed outside Expert mode. Turn on Expert mode (⚙ Settings > Editing & Compare) to copy it between columns."),
-            None => "This is Expert mode's own record: outside Expert mode it is shown, not changed. Expert mode (⚙ Settings > Editing & Compare) changes it.".to_string(),
+            None => "This is an internal camera value: outside Expert mode it is shown, not changed. Expert mode (⚙ Settings > Editing & Compare) changes it.".to_string(),
         })
     }
 

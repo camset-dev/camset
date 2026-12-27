@@ -111,7 +111,10 @@ def expert_why(s: dict, slots: frozenset = frozenset(), mirror: dict = None, han
             return "an internal playback-filter validity mirror record"
         if re.search(r"\bver5\d\d\b", lower_name) and not lower_name.startswith("shooting touch function "):
             return "an internal firmware-version migration copy record"
-        if lower_name.startswith("autofocus area contrast detect af") and not s.get("copy_of"):
+        if (
+            lower_name.startswith("autofocus area contrast detect af")
+            or lower_name.startswith("contrast-detect af")
+        ) and not s.get("copy_of"):
             return "a contrast-detect AF working-area companion record"
         if lower_name == "drive mode cont. shooting limited":
             return "an internal continuous-shooting limit state flag"
@@ -1493,7 +1496,7 @@ def _normalize_seed_menu_and_groups(doc: dict, settings: list[dict], doc_tier: s
 
     if doc_tier in ("unverified", "mixed"):
         cam_menu_names = [m["name"] for m in ((doc.get("camera") or {}).get("menus") or ()) if m.get("name")]
-        has_mode_dial = bool(((doc.get("camera") or {}).get("memory_sets") or {}).get("dial")) and (doc.get("camera") or {}).get("model") != "ILME-FX2"
+        has_mode_dial = bool(((doc.get("camera") or {}).get("memory_sets") or {}).get("dial"))
         sm_tile_menus: dict[str, list[str]] = {}
         page_to_menu = {
             "Stills": "Still",
@@ -2255,7 +2258,7 @@ def _reconcile_mixed_places(settings: list[dict], menu: list[dict], doc_tier: st
                 and s.get("name") == "after still img crt"
                 and (s.get("proved") or {}).get("evidence_tier") == "unverified"
             ):
-                s["name"] = "after still img crt (alt)"
+                s["name"] = "after still img crt (secondary)"
 
     menu_top_by_tab: dict[str, list[dict]] = {}
     for m in menu:
@@ -2504,6 +2507,25 @@ _AF_ZONE_RX = re.compile(r"^Autofocus Area Zone(?: (0 Degrees|90 Degrees|270 Deg
 _AF_XY_AXIS_RX = re.compile(r"(?:Position|position)[: ]+(X|Y)\b|:\s*(X|Y)\s*\(")
 
 
+_AF_CD_AREA_RX = re.compile(
+    r"^Autofocus Area Contrast Detect AF(?: (Flexible Spot|Tracking AF|Custom))?(?: (0 Degrees|90 Degrees|270 Degrees))?( SET)?(?: \((stills|movie)\))?$"
+)
+_WB_CTEMP_RENAMES = {
+    "White Balance Color Temperature Color Temp Color Filter": "WB Color Temp. (C.Temp./Filter)",
+    "White Balance Color Temperature Color Temp Color Filter (stills)": "WB Color Temp. (C.Temp./Filter, stills)",
+    "White Balance Color Temperature Color Temp Color Filter (movie)": "WB Color Temp. (C.Temp./Filter, movie)",
+    "White Balance Color Temperature Color Temp Color Filter Fine": "WB fine-tune (C.Temp./Filter)",
+    "White Balance Color Temperature Color Temp Color Filter Fine (stills)": "WB fine-tune (C.Temp./Filter, stills)",
+    "White Balance Color Temperature Color Temp Color Filter Fine (movie)": "WB fine-tune (C.Temp./Filter, movie)",
+}
+_UNV_EXACT_RENAMES = {
+    "JPEG or HEIF (1st record)": "JPEG/HEIF Switch",
+    "JPEG or HEIF (2nd record)": "JPEG/HEIF Switch (secondary)",
+    "Recording Media#0": "Recording Media (Stills)",
+    "Recording Media#1": "Recording Media (Movie)",
+}
+
+
 def _normalize_af_and_reg(settings: list[dict], doc_tier: str | None) -> None:
     """Populate 640x480 ranges on unframed 4-byte AF Position X/Y records and normalize unverified AF/Registration names."""
     rows_with_screen_master = {
@@ -2516,6 +2538,29 @@ def _normalize_af_and_reg(settings: list[dict], doc_tier: str | None) -> None:
         if not is_unv:
             continue
         nm = s.get("name") or ""
+        if nm in _WB_CTEMP_RENAMES:
+            s["name"] = _WB_CTEMP_RENAMES[nm]
+            continue
+        if nm in _UNV_EXACT_RENAMES:
+            s["name"] = _UNV_EXACT_RENAMES[nm]
+            continue
+        if (m_cd := _AF_CD_AREA_RX.match(nm)):
+            sub_kind, deg, is_set, mode = m_cd.group(1), m_cd.group(2), m_cd.group(3), m_cd.group(4)
+            label = {
+                None: "Contrast-detect AF Area",
+                "Flexible Spot": "Contrast-detect AF Flexible Spot",
+                "Tracking AF": "Contrast-detect AF Tracking",
+                "Custom": "Contrast-detect AF Custom",
+            }[sub_kind]
+            parts = []
+            if deg:
+                parts.append(_DEGREE_TO_ORIENT[deg])
+            if is_set:
+                parts.append("set")
+            if mode:
+                parts.append(mode)
+            s["name"] = f"{label} ({', '.join(parts)})" if parts else label
+            continue
         if nm == "Focus Area" and s.get("row") == ["Focus Area"] and len(s.get("values") or ()) <= 10:
             rk = (s.get("row_tab") or s.get("tab"), tuple(s["row"]), tuple(s.get("row_at") or ()))
             if rk in rows_with_screen_master:

@@ -356,9 +356,9 @@ impl App {
         self.sync_expert_state();
         self.prefs.save();
         self.status = if on {
-            "Unlocked unproved settings for editing (Save and Write to camera still flag unchecked values).".into()
+            "Unlocked unverified settings for editing (Save and Write to camera still flag unchecked values).".into()
         } else {
-            "Locked unproved settings (view-only outside Expert mode).".into()
+            "Locked unverified settings (view-only outside Expert mode).".into()
         };
     }
 
@@ -1079,7 +1079,7 @@ impl App {
                                             }
                                             ui.add_space(4.0);
                                             ui.label(RichText::new("Editing overrides (use with care)").small().strong().color(tone::weak(ui.visuals())));
-                                            if ui.checkbox(&mut self.prefs.expert_unlock_edits, "Unlock view-only, unproved, and protected settings for editing").changed() {
+                                            if ui.checkbox(&mut self.prefs.expert_unlock_edits, "Unlock view-only, unverified, and protected settings for editing").changed() {
                                                 self.sync_expert_state();
                                                 changed = true;
                                             }
@@ -1156,7 +1156,7 @@ impl App {
 
                             SettingsTab::Definitions => {
                                 Self::settings_card(ui, "Camera definitions", |ui| {
-                                    ui.label(RichText::new("A camera definition tells the editor what every setting of one camera model and firmware means. The built-in ones come with the editor. Add your own, such as one for a camera you mapped with the kit, and the editor uses it for that camera's files, in place of a built-in one of the same model and firmware.").small().color(tone::weak(ui.visuals())));
+                                    ui.label(RichText::new("A camera definition tells the editor what every setting of one camera model and firmware means. The built-in ones come with the editor. Add your own, such as one verified on a camera body, and the editor uses it for that camera's files, in place of a built-in one of the same model and firmware.").small().color(tone::weak(ui.visuals())));
                                     ui.horizontal(|ui| {
                                         if ui.button("Add definition…").on_hover_text("Choose a definition file (.json): it is checked, then copied into your definitions folder").clicked() {
                                             self.ask(ui.ctx(), DialogKind::AddDefinition, None);
@@ -1251,9 +1251,9 @@ impl App {
                                                         let (status_label, status_color, status_tip) = if draft {
                                                             ("Draft", if s.overridden { weak_ink } else { caution_ink }, "Unverified draft definition: opens view-only by default until you unlock editing")
                                                         } else if mixed {
-                                                            ("Partly verified", if s.overridden { weak_ink } else { caution_ink }, "Partly verified definition: camera-proved settings can be edited; unverified settings stay view-only until unlocked with \"Edit draft anyway…\"")
+                                                            ("Partly verified", if s.overridden { weak_ink } else { caution_ink }, "Partly verified definition: camera-verified settings can be edited; unverified settings stay view-only until unlocked with \"Edit draft anyway…\"")
                                                         } else {
-                                                            ("Verified", if s.overridden { weak_ink } else { ok_ink }, "Mapped and verified on the camera with the kit")
+                                                            ("Verified", if s.overridden { weak_ink } else { ok_ink }, "Verified on a physical camera body")
                                                         };
                                                         row.col(|ui| { ui.label(mark(s.model.clone())); });
                                                         row.col(|ui| { ui.label(mark(s.firmware().to_string())); });
@@ -1305,21 +1305,23 @@ impl App {
                                     }
                                 });
 
-                                if let Some(pv) = self.proof_viewer() {
-                                    Self::settings_card(ui, "Proof viewer", |ui| {
-                                        match &pv {
-                                            ProofViewer::Ready { camera, path } => {
-                                                ui.label(format!("Shows {camera}'s settings beside the camera screens recorded by the mapping kit."));
-                                                if ui.button("Open proof viewer").on_hover_text(format!("Open the proof viewer for {camera} in your browser ({})", shown_path(path))).clicked() {
-                                                    open_in_file_manager(path);
+                                if self.prefs.expert {
+                                    if let Some(pv) = self.proof_viewer() {
+                                        Self::settings_card(ui, "Proof viewer", |ui| {
+                                            match &pv {
+                                                ProofViewer::Ready { camera, path } => {
+                                                    ui.label(format!("Shows {camera}'s settings beside the camera screens recorded by the mapping kit."));
+                                                    if ui.button("Open proof viewer").on_hover_text(format!("Open the proof viewer for {camera} in your browser ({})", shown_path(path))).clicked() {
+                                                        open_in_file_manager(path);
+                                                    }
+                                                }
+                                                ProofViewer::RunsOnly { camera } => {
+                                                    ui.label(format!("Kit runs found for {camera}, but the proof viewer page has not been built yet."));
+                                                    ui.label(RichText::new("Build it with: python3 kit/tools/proof_viewer.py --open").small().monospace().color(tone::weak(ui.visuals())));
                                                 }
                                             }
-                                            ProofViewer::RunsOnly { camera } => {
-                                                ui.label(format!("Kit runs found for {camera}, but the proof viewer page has not been built yet."));
-                                                ui.label(RichText::new("Build it with: python3 kit/tools/proof_viewer.py --open").small().monospace().color(tone::weak(ui.visuals())));
-                                            }
-                                        }
-                                    });
+                                        });
+                                    }
                                 }
 
                                 Self::settings_card(ui, "Web page for a phone or tablet", |ui| {
@@ -1522,10 +1524,10 @@ impl App {
                                         .on_hover_text("Unverified draft definition: opens view-only by default until you unlock editing");
                                 } else if *mixed {
                                     ui.label(RichText::new("Partly verified").small().color(tone::caution(ui.visuals())))
-                                        .on_hover_text("Partly verified definition: camera-proved settings can be edited; unverified settings stay view-only until unlocked with \"Edit draft anyway…\"");
+                                        .on_hover_text("Partly verified definition: camera-verified settings can be edited; unverified settings stay view-only until unlocked with \"Edit draft anyway…\"");
                                 } else {
                                     ui.label(RichText::new("Verified").small().color(tone::ok(ui.visuals())))
-                                        .on_hover_text("Mapped and verified on the camera with the kit");
+                                        .on_hover_text("Verified on a physical camera body");
                                 }
                                 if !note.is_empty() {
                                     ui.label(RichText::new(note).small().color(weak));

@@ -454,7 +454,7 @@ impl App {
             }
             "expert_unlock_edits" => {
                 self.prefs.expert_unlock_edits = v;
-                "Unlock view-only, unproved, and protected settings for editing"
+                "Unlock view-only, unverified, and protected settings for editing"
             }
             "expert_quiet_link" => {
                 self.prefs.expert_quiet_link = v;

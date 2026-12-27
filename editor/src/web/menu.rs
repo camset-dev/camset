@@ -149,6 +149,7 @@ impl App {
                         row["mr_recall"] = json!({
                             "bank": info.bank_label,
                             "dedicated": info.has_dedicated_banks,
+                            "has_dial": !self.schema.camera.dial().is_empty(),
                             "target": target,
                             "has_memories": self.has_memories(),
                             "full_mode": info.full_mode,
@@ -592,7 +593,7 @@ impl App {
                 }
                 let linked = match &m { Some(m) => self.web_linked_in(target, Some(m), &shown.key), None => self.web_linked(target, &s.key) }.unwrap_or_else(|| vec![shown.clone()]);
                 let mut row = self.web_row_in(target, m.as_deref(), &linked);
-                row["name"] = json!(s.name);
+                row["name"] = json!(if self.expert_tech_details() { s.name.clone() } else { Self::humanize_flat_name(&s.name) });
                 let mut place = self.web_place(&s, target, m.as_deref());
                 place.insert("key".into(), json!(s.key));
                 place.insert("where".into(), json!(at));
@@ -1042,7 +1043,7 @@ impl App {
                         } else if s.row.first().map(String::as_str) == Some("Preset Focus/Zoom") {
                             format!("Preset {}", i + 1)
                         } else {
-                            format!("Slot {}", i + 1)
+                            format!("Item {}", i + 1)
                         };
                         json!({
                             "index": i,

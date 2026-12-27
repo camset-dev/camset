@@ -835,8 +835,9 @@
       "affects": "RAW & JPEG/HEIF"
     },
     "Cont. Bracket": {
-      "help": "Selects drive release cadence, timer count, or bracketing sequence (Cont. Bracket).",
-      "affects": "Exposure"
+      "help": "Shoots an automatic sequence of exposure-bracketed frames continuously while you hold the shutter button.",
+      "affects": "Exposure",
+      "guide": "Use Cont. Bracket handheld for fast HDR sets when you want all frames captured back-to-back with minimal alignment drift. Pair with Hi burst or a tripod for high-contrast interiors and dramatic sunsets."
     },
     "Cont. Shooting Speed > Hi": {
       "help": "Sets the burst frame rate used for Hi continuous shooting.",
@@ -1899,24 +1900,29 @@
       "affects": "Presets & Memories"
     },
     "Drive Mode / Continuous Shooting": {
-      "help": "Selects drive release cadence, timer count, or bracketing sequence (Drive Mode / Continuous Shooting).",
-      "affects": "Exposure"
+      "help": "Sets burst frame rate (Hi+, Hi, Mid, Lo) when Drive Mode is set to Continuous Shooting.",
+      "affects": "Exposure",
+      "guide": "Pick Lo or Mid to avoid overflowing card buffers on casual action, and reserve Hi/Hi+ for peak sports, birds in flight, or decisive event moments."
     },
     "Drive Mode / DRO Bracket": {
-      "help": "Selects drive release cadence, timer count, or bracketing sequence (Drive Mode / DRO Bracket).",
-      "affects": "Exposure"
+      "help": "Captures three frames at different D-Range Optimizer strengths (Low/High) from a single exposure.",
+      "affects": "Exposure",
+      "guide": "Useful when shooting straight-to-JPEG in contrasty daylight and you want both natural contrast and lifted shadows without manually adjusting DRO."
     },
     "Drive Mode / Self-timer(Cont.)": {
-      "help": "Selects drive release cadence, timer count, or bracketing sequence (Drive Mode / Self-timer(Cont.)).",
-      "affects": "Exposure"
+      "help": "Waits 2, 5, or 10 seconds before capturing a short burst of 3 or 5 frames automatically.",
+      "affects": "Exposure",
+      "guide": "Handy for group portraits so at least one frame catches everyone with open eyes, or tripod shots where waiting reduces camera shake."
     },
     "Drive Mode / Self-timer(Single)": {
-      "help": "Selects drive release cadence, timer count, or bracketing sequence (Drive Mode / Self-timer(Single)).",
-      "affects": "Exposure"
+      "help": "Waits 2, 5, or 10 seconds after pressing the shutter before releasing a single frame.",
+      "affects": "Exposure",
+      "guide": "Use the 2-second delay on a tripod to let mirrorless shutter/finger vibrations settle before exposure, and 10 seconds for self-portraits or group photos."
     },
     "Drive Mode / White Balance Bracket": {
-      "help": "Selects drive release cadence, timer count, or bracketing sequence (Drive Mode / White Balance Bracket).",
-      "affects": "White Balance"
+      "help": "Saves three versions of one shot shifted along the Amber–Blue or Green–Magenta white balance axis.",
+      "affects": "White Balance",
+      "guide": "Helpful for JPEG/HEIF shooters working under tricky mixed or fluorescent lighting where you want instant warm, neutral, and cool variations."
     },
     "Drive Mode > Interval Shoot Func. > Shooting Interval :: Shooting Interval": {
       "help": "Configures automated intervalometer capture timing and exposure tracking (Shooting Interval).",
@@ -1979,7 +1985,7 @@
       "affects": "Exposure"
     },
     "Drive Mode Limit: Self-timer(Single)": {
-      "help": "Selects drive release cadence, timer count, or bracketing sequence (Drive Mode Limit: Self-timer(Single)).",
+      "help": "Controls whether Single Self-timer appears when cycling Drive Mode options on the camera.",
       "guide": "Leave ticked for hands-free group shots and vibration-free tripod frames without a remote trigger. Untick it only on dedicated fast-action setups that rely purely on single, burst, or remote release for a shorter drive list.",
       "affects": "Exposure"
     },
@@ -3856,6 +3862,11 @@
       "help": "Whether pictures made in playback, for example by cropping, are saved as JPEG or HEIF.",
       "affects": "Playback"
     },
+    "JPEG/HEIF Switch (secondary)": {
+      "help": "Chooses 8-bit JPEG (universal compatibility) or 10-bit HEIF (smoother gradients, smaller files) for processed stills.",
+      "guide": "RAW sensor data is unchanged. Pick JPEG for instant client delivery, older browsers, and universal software support. Pick HEIF (4:2:2 preferred) for cleaner skies and skin gradients or when shooting HLG Still Image HDR stills. Note that HEIF still needs modern viewers or conversion before uploading to many web portals.",
+      "affects": "JPEG/HEIF only"
+    },
     "Knee Auto Set Max Point": {
       "help": "In Auto knee, the highest level at which compression of the highlights may begin.",
       "guide": "Lower values start rolling off bright skies, windows, and white clothing sooner for smoother highlight transitions without harsh clipping. Higher values keep highlights punchier and brighter before compression kicks in; applies to standard non-Log gammas.",
@@ -4040,7 +4051,7 @@
       "affects": "Flash"
     },
     "Memory slot exposure mode (stills registration)": {
-      "help": "The exposure mode (P/A/S/M) the memory slot was registered in via Camera Set. Memory. Stored in camera body NVRAM and not overwritten when loading a CAMSET file.",
+      "help": "The exposure mode (P/A/S/M) the memory slot was registered in via Camera Set. Memory. Stored in the camera body itself and not overwritten when loading a settings file.",
       "affects": "RAW & JPEG/HEIF"
     },
     "Memory slot filled": {
@@ -5361,7 +5372,8 @@
     },
     "Playback Filter Condition: Date (box)": {
       "help": "Includes or excludes the shooting date criterion in Playback Filter Condition.",
-      "affects": "Playback"
+      "affects": "Playback",
+      "guide": "Tick Date filtering to jump straight to frames captured on a specific shoot day during multi-day trips or events. Remember to turn Playback Filter off afterward so older photos stay visible."
     },
     "Playback Filter Condition: Date never set": {
       "help": "Tracks whether a date filter has ever been configured in Playback Filter Condition.",
@@ -5373,7 +5385,8 @@
     },
     "Playback Filter Condition: Folder (box)": {
       "help": "Includes or excludes the folder criterion in Playback Filter Condition.",
-      "affects": "Playback"
+      "affects": "Playback",
+      "guide": "Tick Folder filtering to isolate frames from one DCIM/CLIP folder without scrolling across other cards or sessions. Clear the filter when done so all folders reappear."
     },
     "Playback Filter Condition: Folder never set": {
       "help": "Tracks whether a folder filter has ever been configured in Playback Filter Condition.",
@@ -5399,7 +5412,8 @@
     },
     "Playback Filter Condition: Still Image File Format (box)": {
       "help": "Includes or excludes the still image file format criterion in Playback Filter Condition.",
-      "affects": "Playback"
+      "affects": "Playback",
+      "guide": "Tick Still Image File Format filtering to inspect only RAW, JPEG, or HEIF frames separately during review. Remember to clear the filter afterward so other formats stay visible."
     },
     "Playback Filter Condition: Still Image File Format never set": {
       "help": "Tracks whether a still image file format filter has ever been configured in Playback Filter Condition.",
@@ -6101,35 +6115,35 @@
       }
     },
     "Recall Custom hold: Aperture registered": {
-      "help": "Selects whether Aperture is registered in each Recall Custom hold slot and the working copy.",
+      "help": "Selects whether Aperture is overridden while holding a Recall Custom hold button (1–3).",
       "guide": "Register Aperture to jump straight to wide-open f/2.8 for birds in flight while holding the button, ignoring your dial. Leave it unregistered when you want your current f-stop to carry over untouched while recalling focus or shutter presets.",
       "affects": "RAW & JPEG/HEIF"
     },
     "Recall Custom hold: Continuous speed (remembered)": {
-      "help": "Stores the continuous shooting speed preset remembered per Recall Custom hold slot and working copy.",
+      "help": "Stores the continuous shooting speed preset remembered per Recall Custom hold slot (1–3).",
       "affects": "Controls & Dials"
     },
     "Recall Custom hold: Exposure step": {
-      "help": "Stores the Exposure step increment remembered per Recall Custom hold slot and working copy.",
+      "help": "Stores the Exposure step increment remembered per Recall Custom hold slot (1–3).",
       "affects": "Controls & Dials"
     },
     "Recall Custom hold: ISO AUTO Maximum": {
-      "help": "Stores the ISO AUTO Maximum limit remembered per Recall Custom hold slot and working copy.",
+      "help": "Stores the ISO AUTO Maximum limit remembered per Recall Custom hold slot (1–3).",
       "guide": "Set a higher ceiling like ISO 12800 for dark-arena action holds where freezing motion beats grain control, or lower caps outdoors for cleaner shadows. Recall Custom hold overrides your baseline cap only while the button stays pressed.",
       "affects": "RAW & JPEG/HEIF"
     },
     "Recall Custom hold: ISO AUTO Minimum": {
-      "help": "Stores the ISO AUTO Minimum limit remembered per Recall Custom hold slot and working copy.",
+      "help": "Stores the ISO AUTO Minimum limit remembered per Recall Custom hold slot (1–3).",
       "guide": "Setting a lower base ISO floor in an action hold slot curbs noise creep, while raising it slightly helps maintain higher shutter speeds during dusk sports. Check this alongside your recalled shutter speed and lens aperture so frames never underexpose.",
       "affects": "RAW & JPEG/HEIF"
     },
     "Recall Custom hold: Shutter Speed registered": {
-      "help": "Selects whether Shutter Speed is registered in each Recall Custom hold slot and the working copy.",
+      "help": "Selects whether Shutter Speed is overridden while holding a Recall Custom hold button (1–3).",
       "guide": "Register Shutter Speed when your hold button leaps into urgent action speeds—such as 1/2000 s for sudden wildlife takeoffs. Leave it unregistered if you want the button toggling AF or drive mode while preserving your live exposure speed.",
       "affects": "RAW & JPEG/HEIF"
     },
     "Recall Custom hold: Spot size": {
-      "help": "Stores the Spot metering frame size remembered per Recall Custom hold slot and working copy.",
+      "help": "Stores the Spot metering frame size remembered per Recall Custom hold slot (1–3).",
       "guide": "Pick Large when using Recall Custom hold for moving birds or backlit subjects so slight framing drift does not wildly swing metering. Standard isolates tiny highlights—like a distant spotlighted face—more precisely.",
       "affects": "RAW & JPEG/HEIF"
     },
@@ -6410,6 +6424,15 @@
         "Simult. Recording": "Writes every shot to both card slots at once for instant backup against card failure.",
         "Sort Recording": "Separates file types across the two cards (for example RAW to Slot 1 and JPEG/HEIF to Slot 2), unlocking separate Slot 1 and Slot 2 columns in Image Quality Settings."
       }
+    },
+    "Recording Media (Movie)": {
+      "help": "Selects which memory card slot stores movies (Slot 1, Slot 2, or simultaneous backup to both).",
+      "affects": "Media & Cards",
+      "guide": "Use Simultaneous recording on paid shoots for instant backup, keeping matching speed-rated cards in both slots (the slower card caps max bitrate). Splitting stills to Slot 1 and movies to Slot 2 keeps photo bursts from filling video capacity and speeds post-shoot ingest."
+    },
+    "Recording Media (Stills)": {
+      "help": "Controls how dual card slots are used: Slot 1/2 only, Simultaneous Backup, or Sort (RAW vs JPEG/HEIF).",
+      "affects": "Media & Cards"
     },
     "Recording Self Timer": {
       "help": "Starts movie recording after a countdown, giving you time to get into the frame or to let the camera settle.",
@@ -6947,8 +6970,9 @@
       }
     },
     "Single Bracket": {
-      "help": "Selects drive release cadence, timer count, or bracketing sequence (Single Bracket).",
-      "affects": "Exposure"
+      "help": "Shoots one exposure-bracketed frame per shutter press, advancing through the sequence automatically.",
+      "affects": "Exposure",
+      "guide": "Use Single Bracket when you want to time each exposure individually—for example waiting for pedestrians or waves between frames—while still stepping cleanly through under-, normal-, and over-exposed shots."
     },
     "Size of Sending Image": {
       "help": "Controls transfer selection and resizing rules when sending files from the camera (Size of Sending Image).",
@@ -7753,6 +7777,21 @@
       "help": "The colour temperature in kelvin used when White Balance is C.Temp./Filter: set it to the light, low values for warm tungsten light, higher ones for daylight and shade.",
       "affects": "Power & Thermal"
     },
+    "WB fine-tune (C.Temp./Filter)": {
+      "help": "Sets the color temperature and tint preset (Auto, Daylight, Shade, Flash, Kelvin, Custom).",
+      "guide": "RAW shooters can adjust white balance freely in post, though locking a fixed preset or Kelvin keeps consistent previews and speeds up batch culling. Video and JPEG/HEIF shooters bake white balance into the file — always lock Kelvin or Custom WB for interviews, multi-cam shoots, and dramatic sunsets.",
+      "affects": "White Balance"
+    },
+    "WB fine-tune (C.Temp./Filter, movie)": {
+      "help": "Sets the color temperature and tint preset (Auto, Daylight, Shade, Flash, Kelvin, Custom).",
+      "guide": "RAW shooters can adjust white balance freely in post, though locking a fixed preset or Kelvin keeps consistent previews and speeds up batch culling. Video and JPEG/HEIF shooters bake white balance into the file — always lock Kelvin or Custom WB for interviews, multi-cam shoots, and dramatic sunsets.",
+      "affects": "White Balance"
+    },
+    "WB fine-tune (C.Temp./Filter, stills)": {
+      "help": "Sets the color temperature and tint preset (Auto, Daylight, Shade, Flash, Kelvin, Custom).",
+      "guide": "RAW shooters can adjust white balance freely in post, though locking a fixed preset or Kelvin keeps consistent previews and speeds up batch culling. Video and JPEG/HEIF shooters bake white balance into the file — always lock Kelvin or Custom WB for interviews, multi-cam shoots, and dramatic sunsets.",
+      "affects": "White Balance"
+    },
     "WB fine-tune A-B (AWB)": {
       "help": "Fine-tunes the Auto setting of White Balance toward amber (A, warmer) or blue (B, cooler).",
       "affects": "White Balance"
@@ -8321,6 +8360,11 @@
       "affects": "Controls & Dials"
     },
     "after still img crt": {
+      "help": "Configures shutter release / post-capture standby behaviour linked to the still shutter control.",
+      "guide": "In Movie mode, Auto Delete trims cleanup steps right after extracting a frame, helping keep long clip folders uncluttered. Maintain keeps the tagged source untouched so you can revisit and pull alternate frames later.",
+      "affects": "Playback"
+    },
+    "after still img crt (secondary)": {
       "help": "Configures shutter release / post-capture standby behaviour linked to the still shutter control.",
       "guide": "In Movie mode, Auto Delete trims cleanup steps right after extracting a frame, helping keep long clip folders uncluttered. Maintain keeps the tagged source untouched so you can revisit and pull alternate frames later.",
       "affects": "Playback"

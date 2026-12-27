@@ -766,7 +766,7 @@ function drawRow(r) {
       ? (curSlot.summary
           ? `${curSlot.name} (${stateWord}): ${curSlot.summary} · card M1–M4 are separate CAMSET01–04.DAT files`
           : `${curSlot.name} (${stateWord}) · card M1–M4 are stored as separate CAMSET01–04.DAT files`)
-      : `${mr.dedicated ? `${mr.bank} MR1–MR3` : "Dial MR1–MR3"} presets in this file · card M1–M4 live as separate CAMSET01–04.DAT files`;
+      : `${mr.dedicated ? `${mr.bank} MR1–MR3` : (mr.has_dial === false ? "Memories MR1–MR3" : "Dial MR1–MR3")} presets in this file · card M1–M4 live as separate CAMSET01–04.DAT files`;
     under.push(el("div", { class: "mr-recall-strip", "data-mr-recall": "" },
       el("div", { class: "mr-recall-pills" }, ...pills),
       el("div", { class: "small weak mr-recall-sub" }, subText)));
@@ -781,9 +781,9 @@ function drawRow(r) {
       under.push(el("div", { class: "small" }, el("button", {
         class: "small",
         type: "button",
-        title: "Allow editing unproved settings in this file (Save and Write to camera still flag unchecked values)",
+        title: "Allow editing settings not yet verified on a camera body (Save and Write to camera still flag unchecked values)",
         onclick: () => act("unlock_unproved", { on: true }),
-      }, "Unlock unproved edits")));
+      }, "Unlock unverified settings")));
     }
   }
   // a value the camera keeps in more than one record: compact badge + ℹ full details + optional inline share toggle
@@ -854,7 +854,9 @@ function drawRow(r) {
   // greyed on the camera in only some of the modes this menu stands for; Column-3 HDMI hints live in detail only
   if (r.grey_note && !String(r.grey_note).includes("HDMI device")) more.push(el("span", { class: "weak", "data-grey": "" }, r.grey_note));
   // the record id beside the name, as Settings asks (the Main page's rows keep their tile's caption)
-  const rowLabel = (r.depth === undefined && !r.col && r.flat_name) ? r.flat_name : r.name;
+  const rowLabel = (!expert && typeof humanizeDisplayTitle === "function")
+    ? humanizeDisplayTitle((r.depth === undefined && !r.col && r.flat_name) ? r.flat_name : r.name)
+    : ((r.depth === undefined && !r.col && r.flat_name) ? r.flat_name : r.name);
   const name = el("div", { class: "name", "data-ctl": "name" }, rowLabel, expert && r.record_id && !r.caption ? `\u00a0\u00a0${r.record_id}` : null);
   // dimmed where the camera greys it in every mode the menu stands for (`dim`; an older answer: where it is greyed)
   const dim = "dim" in r ? r.dim : !!r.inactive;
@@ -1131,7 +1133,7 @@ function drawWbFineTuneGrid(abSub, gmSub, option, kelvinSub = null) {
   const coordsText = (curAb, curGm) => {
     const base = hasAb
       ? `(${formatWbOffset(curAb, "B", "A", abHi)}, ${formatWbOffset(curGm, "M", "G", gmHi)})`
-      : `(A-B: body, ${formatWbOffset(curGm, "M", "G", gmHi)})`;
+      : `(G-M: ${formatWbOffset(curGm, "M", "G", gmHi)}; A-B kept on camera)`;
     return kelvinLbl ? `${kelvinLbl} · ${base}` : base;
   };
   const badgeTxt = coordsText(abVal, gmVal);
@@ -1343,7 +1345,7 @@ function paintWbBackground(ctx, W, H, hasAb) {
       el("span", {}), el("span", { class: "wb-axis wb-axis-g" }, "G"), el("span", {}),
       el("span", { class: "wb-axis wb-axis-b" }, "B"), canvas, el("span", { class: "wb-axis wb-axis-a" }, "A"),
       el("span", {}), el("span", { class: "wb-axis wb-axis-m" }, "M"), el("span", {})),
-    !hasAb ? el("div", { class: "wb-pad-note" }, "Live CAMSET files save only G-M for Custom 1–3 (A-B stays in camera Custom WB memory; Memory slots save the full 2D A-B / G-M grid). Base Kelvin (K) is captured optically via [Custom Setup] and is not stored in CAMSET — choose C.Temp./Filter to dial a K value.") : null);
+    !hasAb ? el("div", { class: "wb-pad-note" }, "For Custom WB 1–3, Live settings in a settings file store only the G–M shift (the A–B shift stays with the custom WB reading on the camera body; Memory slots store both axes). Base Kelvin (K) is captured optically via [Custom Setup] — choose C.Temp./Filter to dial a K value.") : null);
 }
 
 /** Trailing Copy and Reset rows at the bottom of a Picture Profile (PP*) parameter page. */
@@ -1642,9 +1644,41 @@ function makeDetailGuideTabs() {
 }
 
 function humanizeDisplayTitle(name) {
-  const s = String(name || "");
+  let s = String(name || "");
+  if (s === "Exposure mode stored in the memory (P/A/S/M), the value the camera recalls") {
+    return "Memory Recall Exposure Mode (P/A/S/M)";
+  }
+  if (s === "Exposure mode last registered to a memory slot (P/A/S/M)") {
+    return "Last Registered Exposure Mode (P/A/S/M)";
+  }
+  if (s === "Finder Frame Rate (memory sets)") {
+    return "Finder Frame Rate (Memory Recall)";
+  }
+  if (s.startsWith("IS Valid Copy Target Image Rating ")) {
+    s = "Copy: Target Img (Rating) " + s.slice("IS Valid Copy Target Image Rating ".length);
+  }
+  if (s.startsWith("Focus Area remembered (")) {
+    const rest = s.slice("Focus Area remembered (".length);
+    if (rest) return "Focus Area (" + rest[0].toUpperCase() + rest.slice(1);
+  }
+  if (s.startsWith("Custom area remembered (")) {
+    const rest = s.slice("Custom area remembered (".length);
+    if (rest) return "Registered AF Area (" + rest[0].toUpperCase() + rest.slice(1);
+  }
   if (s.endsWith(" (one slot)")) return s.slice(0, -11) + " (Single / Simult.)";
-  if (s.endsWith(" (one slot, copy)")) return s.slice(0, -17) + " (Single / Simult., copy)";
+  if (s.endsWith(" (one slot, copy)")) return s.slice(0, -17) + " (Single / Simult.)";
+  if (s.startsWith("Playback Filter Condition: ") && s.endsWith(" (box)")) {
+    return s.slice(0, -6);
+  }
+  if (s.includes(" (vertical, orientation 1)")) {
+    s = s.replaceAll(" (vertical, orientation 1)", " (vertical, grip up)");
+  }
+  if (s.includes(" (vertical, orientation 2)")) {
+    s = s.replaceAll(" (vertical, orientation 2)", " (vertical, grip down)");
+  }
+  s = s.replaceAll("; grid index)", ")").replaceAll(", grid index)", ")").replaceAll(" (grid index)", "");
+  if (s.endsWith(", copy)")) s = s.slice(0, -7) + ")";
+  if (s.endsWith(" (copy)")) s = s.slice(0, -7);
   return s;
 }
 
@@ -1783,14 +1817,41 @@ function drawDetailPane(r) {
       kids.push(el("div", { class: "d-actions" }, el("button", {
         class: "small",
         type: "button",
-        title: "Allow editing unproved settings in this file (Save and Write to camera still flag unchecked values)",
+        title: "Allow editing settings not yet verified on a camera body (Save and Write to camera still flag unchecked values)",
         onclick: () => act("unlock_unproved", { on: true }),
-      }, "Unlock unproved edits")));
+      }, "Unlock unverified settings")));
     }
   }
   if (r.copy_note || r.copy_badge || r.share_switch) {
     const copyKids = [];
-    if (r.copy_badge) copyKids.push(el("span", { class: "copy-chip", title: r.copy_note || undefined }, plain(r.copy_badge.short)));
+    const collapsibleNote = !!(r.copy_badge && r.copy_badge.kind !== "out_of_step" && r.copy_note);
+    let infoOpen = false;
+    const fullNote = r.copy_note
+      ? el("div", {
+          class: "note" + (collapsibleNote ? " copy-full" : "") + (r.copy_badge && r.copy_badge.kind === "out_of_step" ? " warn" : ""),
+          "data-copy-note": "",
+          hidden: collapsibleNote,
+          title: r.copy_note_why || undefined,
+        }, plain(r.copy_note))
+      : null;
+    if (r.copy_badge) {
+      copyKids.push(el("span", { class: "copy-chip", title: r.copy_note || undefined }, plain(r.copy_badge.short)));
+    }
+    if (collapsibleNote) {
+      const infoBtn = el("button", {
+        type: "button",
+        class: "small copy-info-btn",
+        "aria-expanded": "false",
+        title: `${r.copy_note}\n\nClick to show/hide full details`,
+        onclick: () => {
+          infoOpen = !infoOpen;
+          fullNote.hidden = !infoOpen;
+          infoBtn.textContent = infoOpen ? "Hide" : "?";
+          infoBtn.setAttribute("aria-expanded", String(infoOpen));
+        },
+      }, "?");
+      copyKids.push(infoBtn);
+    }
     if (r.share_switch) {
       const sw = r.share_switch;
       const box = el("input", {
@@ -1807,7 +1868,7 @@ function drawDetailPane(r) {
       }, box, " Separate per mode"));
     }
     if (copyKids.length) kids.push(el("div", { class: "copy-bar" }, ...copyKids));
-    if (r.copy_note) kids.push(el("div", { class: "note" + (r.copy_badge && r.copy_badge.kind === "out_of_step" ? " warn" : ""), "data-copy-note": "", title: r.copy_note_why || undefined }, plain(r.copy_note)));
+    if (fullNote) kids.push(fullNote);
   }
   for (const inact of [r.inactive, ...(r.inactive_extra || [])].filter(Boolean)) {
     kids.push(el("div", { class: "weak d-sec" }, inact.text, " ",
@@ -1846,7 +1907,7 @@ function drawNoRecordDetailPane(label) {
   pane.replaceChildren(
     el("div", { class: "d-crumb" }, el("span", {}, [view.tab, view.group].filter(Boolean).join(" › ") || "Camera menu"), makeDetailGuideTabs()),
     el("div", { class: "d-head" }, el("h2", { class: "d-title" }, label)),
-    el("div", { class: "d-cur" }, el("span", { class: "small weak" }, "Camera only — not stored in CAMSET*.DAT")),
+    el("div", { class: "d-cur" }, el("span", { class: "small weak" }, "Camera only — set directly on the camera body")),
     el("div", { class: "d-sec" }, ...noRecordDetailNodes(label)));
 }
 

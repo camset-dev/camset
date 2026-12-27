@@ -1154,12 +1154,20 @@ impl App {
                 }
             }
             if !dial_secs.is_empty() {
+                let has_mode_dial = !self.schema.camera.dial().is_empty();
                 let slots: Vec<(usize, Option<usize>)> = std::iter::once((0, None))
                     .chain(dial_secs.iter().map(|&s| (s, None)))
                     .collect();
                 let target = self.expand_slots_for_sources(&scope_sources, &slots, &all_secs, per_mode_live);
-                if ui.selectable_label(self.cols == target, "Live vs Dial")
-                    .on_hover_text("Compare Live settings against the Dial memories")
+                let (lvd_lbl, lvd_tip) = if has_mode_dial {
+                    ("Live vs Dial", "Compare Live settings against the Dial memories")
+                } else if dial_secs == [1, 2, 3] {
+                    ("Live vs 1–3", "Compare Live settings against the saved memory slots")
+                } else {
+                    ("Live vs Memories", "Compare Live settings against the saved memory slots")
+                };
+                if ui.selectable_label(self.cols == target, lvd_lbl)
+                    .on_hover_text(lvd_tip)
                     .clicked()
                 {
                     self.apply_compare_cols(target);
@@ -1167,9 +1175,13 @@ impl App {
                 let dial_slots: Vec<(usize, Option<usize>)> = dial_secs.iter().map(|&s| (s, None)).collect();
                 let dial_target = self.expand_slots_for_sources(&scope_sources, &dial_slots, &all_secs, per_mode_live);
                 if dial_target.len() >= 2 {
-                    let dial_lbl = if dial_secs == [1, 2, 3] { "Dial 1–3" } else { "Dial only" };
+                    let (dial_lbl, dial_tip) = if has_mode_dial {
+                        (if dial_secs == [1, 2, 3] { "Dial 1–3" } else { "Dial only" }, "Compare the Dial memories without Live")
+                    } else {
+                        (if dial_secs == [1, 2, 3] { "Memories 1–3" } else { "Memories only" }, "Compare the saved memory slots without Live")
+                    };
                     if ui.selectable_label(self.cols == dial_target, dial_lbl)
-                        .on_hover_text("Compare the Dial memories without Live")
+                        .on_hover_text(dial_tip)
                         .clicked()
                     {
                         self.apply_compare_cols(dial_target);

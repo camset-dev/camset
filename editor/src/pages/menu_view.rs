@@ -1539,27 +1539,62 @@ impl App {
         }
     }
 
-    /// Humanize internal remembered-orientation and non-Sort phrasing for flattened display contexts.
+    /// Humanize internal remembered-orientation, non-Sort, `(box)`, grid-index, and verbose titles for display.
     pub(crate) fn humanize_flat_name(name: &str) -> String {
-        if let Some(rest) = name.strip_prefix("Focus Area remembered (") {
+        match name {
+            "Exposure mode stored in the memory (P/A/S/M), the value the camera recalls" => {
+                return "Memory Recall Exposure Mode (P/A/S/M)".to_string();
+            }
+            "Exposure mode last registered to a memory slot (P/A/S/M)" => {
+                return "Last Registered Exposure Mode (P/A/S/M)".to_string();
+            }
+            "Finder Frame Rate (memory sets)" => {
+                return "Finder Frame Rate (Memory Recall)".to_string();
+            }
+            _ => {}
+        }
+        let mut s = if let Some(rest) = name.strip_prefix("IS Valid Copy Target Image Rating ") {
+            format!("Copy: Target Img (Rating) {rest}")
+        } else if let Some(rest) = name.strip_prefix("Focus Area remembered (") {
             let mut chs = rest.chars();
-            if let Some(first) = chs.next() {
-                return format!("Focus Area ({}{}", first.to_uppercase(), chs.as_str());
+            match chs.next() {
+                Some(first) => format!("Focus Area ({}{}", first.to_uppercase(), chs.as_str()),
+                None => name.to_string(),
+            }
+        } else if let Some(rest) = name.strip_prefix("Custom area remembered (") {
+            let mut chs = rest.chars();
+            match chs.next() {
+                Some(first) => format!("Registered AF Area ({}{}", first.to_uppercase(), chs.as_str()),
+                None => name.to_string(),
+            }
+        } else if let Some(prefix) = name.strip_suffix(" (one slot)") {
+            format!("{prefix} (Single / Simult.)")
+        } else if let Some(prefix) = name.strip_suffix(" (one slot, copy)") {
+            format!("{prefix} (Single / Simult.)")
+        } else {
+            name.to_string()
+        };
+        if s.starts_with("Playback Filter Condition: ") {
+            if let Some(prefix) = s.strip_suffix(" (box)") {
+                return prefix.to_string();
             }
         }
-        if let Some(rest) = name.strip_prefix("Custom area remembered (") {
-            let mut chs = rest.chars();
-            if let Some(first) = chs.next() {
-                return format!("Registered AF Area ({}{}", first.to_uppercase(), chs.as_str());
-            }
+        if s.contains(" (vertical, orientation 1)") {
+            s = s.replace(" (vertical, orientation 1)", " (vertical, grip up)");
         }
-        if let Some(prefix) = name.strip_suffix(" (one slot)") {
-            return format!("{prefix} (Single / Simult.)");
+        if s.contains(" (vertical, orientation 2)") {
+            s = s.replace(" (vertical, orientation 2)", " (vertical, grip down)");
         }
-        if let Some(prefix) = name.strip_suffix(" (one slot, copy)") {
-            return format!("{prefix} (Single / Simult., copy)");
+        s = s.replace("; grid index)", ")")
+            .replace(", grid index)", ")")
+            .replace(" (grid index)", "");
+        if let Some(prefix) = s.strip_suffix(", copy)") {
+            s = format!("{prefix})");
         }
-        name.to_string()
+        if let Some(prefix) = s.strip_suffix(" (copy)") {
+            s = prefix.to_string();
+        }
+        s
     }
 
     /// Context-complete, humanized setting name for flattened lists (without record ID).

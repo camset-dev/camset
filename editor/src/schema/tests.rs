@@ -835,7 +835,7 @@ fn camera_definition_drives_names_and_warnings() {
     let Some(m) = &c.memory_sets else { return }; // a definition without memories names nothing
     for &d in &m.dial {
         assert!(c.is_dial(d));
-        let want = m.short_names.get(&d.to_string()).cloned().unwrap_or_else(|| format!("M{d}"));
+        let want = m.short_names.get(&d.to_string()).cloned().unwrap_or_else(|| d.to_string());
         assert_eq!(c.short_name(d), want);
     }
     // every tile key names a setting in the schema

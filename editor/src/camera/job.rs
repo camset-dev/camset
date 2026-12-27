@@ -1358,7 +1358,7 @@ mod helper_limit_tests {
         let said = format!("Camera: USB\n{HELPER_TIMEOUT}360 s: the editor stopped it.\n");
         assert_eq!(helper_timeout(&said), Some(360));
         assert_eq!((helper_timeout("Camera: USB\n"), helper_timeout("cause: no_answer\n")), (None, None));
-        let plain = "The camera helper did not answer within 360 s: the camera may have lost its link. Check it, then try again.";
+        let plain = "The camera connection timed out after 360 s: the camera may have lost its link. Check it, then try again.";
         assert_eq!(cause_words(&said).as_deref(), Some(plain));
         // a read
         let mut app = App::new(vec![], Prefs::default());
@@ -1388,7 +1388,7 @@ mod helper_limit_tests {
         app.poll_camera_job();
         let r = app.link_ui.camera_report.as_ref().unwrap();
         assert_eq!(r.title, "⚠ The file may have been written");
-        assert_eq!(r.lines[0], ("The camera helper did not answer within 360 s, so the editor stopped it: the camera may have lost its link.".to_string(), true));
+        assert_eq!(r.lines[0], ("The camera connection timed out after 360 s: the camera may have lost its link.".to_string(), true));
         assert!(r.lines[1].0.contains("did not confirm that it took SEND.DAT"), "{:?}", r.lines);
         assert_eq!(app.link_ui.camera_job.take().map(|j| j.kind), Some(JobKind::Verify), "the check starts");
         let _ = std::fs::remove_dir_all(&dir);
@@ -1498,7 +1498,7 @@ mod helper_limit_tests {
         assert!(app.link_ui.camera_job.is_none() && t.elapsed() < std::time::Duration::from_secs(10), "the job ended at the limit: {:?}", t.elapsed());
         let r = app.link_ui.camera_report.as_ref().expect("a report");
         assert_eq!(r.title, "✖ Nothing was read from the camera");
-        assert_eq!(r.lines[0], ("The camera helper did not answer within 1 s: the camera may have lost its link. Check it, then try again.".to_string(), true));
+        assert_eq!(r.lines[0], ("The camera connection timed out after 1 s: the camera may have lost its link. Check it, then try again.".to_string(), true));
         assert!(r.lines.iter().all(|(l, _)| !l.contains("started") && !l.contains("waiting") && !l.contains(HELPER_TIMEOUT)), "the helper's own words are not in the plain lines: {:?}", r.lines);
         assert!(r.probe.contains("started\n") && r.probe.contains("waiting\n") && r.probe.contains(HELPER_TIMEOUT), "{:?}", r.probe);
         assert_eq!(app.status, "Camera: nothing read (see the Camera link window)");

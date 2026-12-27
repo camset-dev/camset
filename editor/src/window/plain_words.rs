@@ -42,7 +42,7 @@ pub(crate) fn cause_sentence(token: &str) -> Option<&'static str> {
         "held_by_other_program" => "Another program on this computer is holding the camera. Quit it and try again.",
         "usb_connect_timeout" => "The camera was found on USB, but did not answer when opening the link. Leave the camera on the shooting screen (not in a menu, playback, or the USB mode prompt), quit Image Capture, Photos, Lightroom, or browser tabs using the camera, and try again.",
         "no_usb_camera" => "No camera was found on USB. Check the cable carries data, the camera is on and set to remote control over USB, and it is on the shooting screen.",
-        "usb_no_permission" => "The camera is plugged in, but this computer does not let programs open it yet. Run the one-time line `kit/setup.py` prints under camera access, then unplug and replug the camera.",
+        "usb_no_permission" => "The camera is plugged in, but this computer does not let programs open it yet. On Linux, install a udev rule granting access to Sony cameras (vendor ID 054c), then unplug and replug the USB cable.",
         "bad_address" => "The camera address is not a valid address: four numbers from 0 to 255 with dots between them, such as 192.168.1.20. Check it in Connect to the camera.",
         "connect_failed" => "The camera did not accept the connection, and the camera link could not tell why. Go through the steps in Connect to the camera, then try again; the link's own messages are shown in Expert mode (⚙ Settings).",
         "download_refused" => "The camera refused to give its settings file. Leave it on the shooting screen (not in a menu, playback, or with the mode dial on 1, 2, or 3), with a memory card in, and try again.",
@@ -60,7 +60,7 @@ pub(crate) fn helper_timeout(text: &str) -> Option<u64> {
 
 /// A helper the camera job stopped after `secs`, in plain words with what to do.
 pub(crate) fn timeout_sentence(secs: u64) -> String {
-    format!("The camera helper did not answer within {secs} s: the camera may have lost its link. Check it, then try again.")
+    format!("The camera connection timed out after {secs} s: the camera may have lost its link. Check it, then try again.")
 }
 
 /// What happened and what to do, when the output says: a helper the camera job stopped (`helper_timeout`), else the
@@ -190,17 +190,17 @@ fn left_alone_words(left: Left) -> Option<String> {
         n => Some(format!("{n} settings left alone: {them}")),
     };
     Some([
-        one(left.shape, "a file here holds it in another shape than the editor knows.", "a file here holds them in another shape than the editor knows."),
-        one(left.locked, "it is view only outside Expert mode, as no proof on the camera stands for it here. Expert mode (⚙ Settings > Editing & Compare) copies it.",
-            "they are view only outside Expert mode, as no proof on the camera stands for them here. Expert mode (⚙ Settings > Editing & Compare) copies them."),
+        one(left.shape, "its format in this firmware differs from what the editor expects.", "their format in this firmware differs from what the editor expects."),
+        one(left.locked, "it is view-only because it has not been verified on a camera body yet. Unlock via View ▸ Unlock unverified settings or Expert mode to copy it.",
+            "they are view-only because they have not been verified on a camera body yet. Unlock via View ▸ Unlock unverified settings or Expert mode to copy them."),
         one(left.other_system, "its value is offered only with the camera set to another video system than file A was saved with.",
             "their values are offered only with the camera set to another video system than file A was saved with."),
-        one(left.expert, "it is Expert mode's own record, shown here but changed in Expert mode only. Expert mode (⚙ Settings > Editing & Compare) copies it.",
-            "they are Expert mode's own records, shown here but changed in Expert mode only. Expert mode (⚙ Settings > Editing & Compare) copies them."),
+        one(left.expert, "it is an internal camera value changed only in Expert mode (⚙ Settings > Editing & Compare).",
+            "they are internal camera values changed only in Expert mode (⚙ Settings > Editing & Compare)."),
         one(left.fraction, "it is one of the two parts of a value a Main tile shows as a fraction, and its other part could not be copied with it (not shown, or not kept in both columns), so it was left rather than make a value neither column holds.",
             "each is one of the two parts of a value a Main tile shows as a fraction, and its other part could not be copied with it (not shown, or not kept in both columns), so they were left rather than make values neither column holds."),
-        one(left.copies_shape, "a copy the camera keeps of a setting was not changed with it, as the file holds it in another shape than the editor knows; it holds its old value.",
-            "copies the camera keeps of settings were not changed with them, as the file holds them in another shape than the editor knows; they hold their old values."),
+        one(left.copies_shape, "a linked camera setting was not changed with it, as its format in this firmware differs from what this definition expects; it holds its old value.",
+            "linked camera settings were not changed with them, as their format in this firmware differs from what this definition expects; they hold their old values."),
     ].into_iter().flatten().collect::<Vec<_>>().join(" "))
 }
 

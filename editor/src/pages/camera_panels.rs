@@ -979,7 +979,7 @@ impl App {
                             ui.horizontal_wrapped(|ui| {
                                 ui.spacing_mut().item_spacing.x = 6.0;
                                 ui.label(RichText::new("Shutter Speed Range & ISO values haven't been camera-proved on this body yet (view-only by default).").small().color(tone::note(&v)));
-                                if ui.small_button("Unlock unproved edits")
+                                if ui.small_button("Unlock unverified settings")
                                     .on_hover_text("Allow editing unproved settings in this file (Save and Write to camera still flag unchecked values)")
                                     .clicked()
                                 {

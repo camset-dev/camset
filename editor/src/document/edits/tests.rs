@@ -13,7 +13,7 @@ pub(crate) mod copies_tests {
 
     /// What the window and the page say beside a setting no menu of the camera writes (`App::locked_why`), outside
     /// Expert mode, word for word: the definition's own reason is its hover.
-    const NOT_ON_CAMERA_LOCK: &str = "View only: this setting is not on this camera's menu, so no camera writes it, and the camera may refuse a file where it was changed. Expert mode (⚙ Settings > Editing & Compare) can change it.";
+    const NOT_ON_CAMERA_LOCK: &str = "View only: this setting is not offered on this camera's menus, and the camera may refuse a file where it was changed. Expert mode (⚙ Settings > Editing & Compare) can change it.";
 
     /// A Picture Profile parameter in use (PP1's Black Level) and its stills and movie copies, the records the
     /// definition's copies are made of here (`copies`, `copy_of`), as the kit writes them.
@@ -152,7 +152,7 @@ pub(crate) mod copies_tests {
         assert!(app.locked_why(&three[1], 0).is_none() && !app.locked(&three[1], 0), "a copy is not view only");
         let (note, hover) = app.copy_note(&three[1], 0).expect("the row says what changes");
         // its hover names the records from the definition's settings, never a camera's (decision 20)
-        assert!(hover.starts_with(&format!("The camera keeps the value of {} in {} and {} too", three[0].name, three[1].name, three[2].name)), "{hover}");
+        assert!(hover.starts_with(&format!("The camera stores {} alongside {} and {} as well", three[0].name, three[1].name, three[2].name)), "{hover}");
         assert!(note.starts_with(&format!("Changing this changes {} and {} too", three[0].name, three[2].name)) && note.contains("Expert mode"), "{note}");
         assert!(app.copy_note(&three[0], 0).is_none(), "the setting itself needs no note");
         // the window's row
@@ -677,7 +677,7 @@ pub(crate) mod copies_tests {
         app.schema_gen += 1;
         let s = setting(&app, STILLS);
         let (why, _) = app.locked_why(&s, 0).expect("view only");
-        assert!(why.starts_with("View only: the camera keeps this as a copy of another setting") && !why.contains("0x7ffe") && !why.contains("global:"), "{why}");
+        assert!(why.starts_with("View only: linked to another camera setting") && !why.contains("0x7ffe") && !why.contains("global:"), "{why}");
         assert!(app.locked(&s, 0));
     }
 
@@ -727,7 +727,7 @@ pub(crate) mod copies_tests {
             s.count += 1;
         }
         app.schema_gen += 1;
-        let said = "was not changed with it, as the file holds it in another shape";
+        let said = "was not changed with it, as its format in this firmware differs from what this definition expects";
         app.apply(vec![Action::Set(0, three[0].slot(), 2)]);
         assert_eq!(held(&app, &three, 0), [Some(2), Some(2), Some(0)]);
         assert!(app.status.contains(said), "{}", app.status);
@@ -745,7 +745,7 @@ pub(crate) mod copies_tests {
         assert!(app.put_back_choice(&[setting(&app, MOVIE)], 0).is_none());
         let r = answer(&mut app, "restore", json!({ "target": 0, "key": MOVIE }));
         assert_eq!(r.status, 409);
-        assert!(String::from_utf8_lossy(&r.body).contains("in another shape"), "{}", String::from_utf8_lossy(&r.body));
+        assert!(String::from_utf8_lossy(&r.body).contains("format in this firmware differs from what this definition expects"), "{}", String::from_utf8_lossy(&r.body));
         // the fix for a setting out of step leaves it out too
         assert!(app.back_in_step(&three[0], 0).iter().all(|a| !matches!(a, Action::Set(_, slot, _) if *slot == three[2].slot())));
     }
@@ -819,7 +819,7 @@ pub(crate) mod copies_tests {
         assert!(app.copy_row(std::slice::from_ref(&s), Col::b(0), Col::a(0)).is_empty());
         assert_eq!(app.copy_txn.copy_skipped.get().locked, 1, "counted, and said");
         app.apply(Vec::new());
-        assert!(app.status.contains("it is view only outside Expert mode") && app.status.contains("Expert mode (⚙ Settings > Editing & Compare) copies it"), "what to do: {}", app.status);
+        assert!(app.status.contains("it is view-only because it has not been verified on a camera body yet") && app.status.contains("Unlock via View ▸ Unlock unverified settings or Expert mode to copy it"), "what to do: {}", app.status);
         // the page's Compare hides unedited off-camera rows outside Expert mode
         let j = body!(answer(&mut app, "compare", json!({ "cols": [["b", 0], ["a", 0]], "q": s.name, "diff_filter": "all" })));
         assert!(j["rows"].as_array().unwrap().iter().all(|r| r["key"] != s.key.as_str()), "off-camera row hidden outside Expert mode: {j}");
@@ -852,9 +852,9 @@ pub(crate) mod copies_tests {
         app.schema_gen += 1;
         let s = setting(&app, &s.key);
         let (why, hover) = app.locked_why(&s, 0).expect("view only");
-        assert!(why.starts_with("View only: this setting has not been checked on a camera yet") && why.ends_with("Expert mode (⚙ Settings > Editing & Compare) can change it."), "{why}");
-        assert_eq!(hover, "No proof on the camera chose its values yet.");
-        for (kind, words) in [("equipment", "needs equipment"), ("unknown", "what writes it is not known"), ("state", "the camera keeps for itself"), ("camera_only", "camera's own saves"), ("network", "by hand")] {
+        assert!(why.starts_with("View only: this setting has not been verified on a camera yet") && why.ends_with("Expert mode (⚙ Settings > Editing & Compare) can change it."), "{why}");
+        assert_eq!(hover, "Not yet verified on a camera body (view-only unless unlocked).");
+        for (kind, words) in [("equipment", "requires an attached accessory"), ("unknown", "controlled by the camera body"), ("state", "managed internally by the camera body"), ("camera_only", "camera body itself writes"), ("network", "directly on the camera body")] {
             for x in app.schema.settings.iter_mut().filter(|x| x.key == s.key) {
                 x.unproved_reason = Some(camset_editor::schema::UnprovedReason { kind: kind.into(), why: format!("The {kind} reason.") });
             }
@@ -873,7 +873,7 @@ pub(crate) mod copies_tests {
         }
         let s_unverified = setting(&app, &s.key);
         let (why_unverified, hover_unverified) = app.locked_why(&s_unverified, 0).expect("unverified is view only outside Expert mode");
-        assert!(why_unverified.contains("proved on a camera yet") && hover_unverified.contains("Not yet proved"));
+        assert!(why_unverified.contains("verified on a camera yet") && hover_unverified.contains("Not yet verified"));
         assert!(app.locked(&s_unverified, 0));
         app.prefs.expert = true;
         assert!(app.locked_why(&setting(&app, &s.key), 0).is_none());

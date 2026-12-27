@@ -193,7 +193,7 @@ impl App {
         if copies.is_empty() {
             return None;
         }
-        Some(format!("{} is {} in this file: when this was tried on the camera, a change of {} then changed only the copy for the shooting mode it was made in, {}. The editor does not follow that setting: here the copies that held {}'s value when this file was opened or read change with it.",
+        Some(format!("{} is {} in this file, so Stills and Movie keep separate {} settings on the camera ({}). Editing {} here updates whichever modes currently share this value.",
             sw.name, Self::label(sw, now), fam.name, or_list(&copies), fam.name))
     }
 
@@ -275,7 +275,7 @@ impl App {
             let (now_label, to_label) = (Self::label(sw, now), Self::label(sw, v));
             return Some(UntickAsk {
                 title: format!("Set {} to {to_label}?", sw.name),
-                words: format!("When this was tried on the camera, setting {} to {to_label} also set {}. If only {} changes here, this file keeps values that this change on the camera does not leave, and what the camera does when it loads such a file is not known.", sw.name, and_list(&parts), sw.name),
+                words: format!("On the camera, setting {} to {to_label} also sets {}. Choose whether to update those modes to match the camera, or change {} alone.", sw.name, and_list(&parts), sw.name),
                 camera_hover: format!("Sets {} to {to_label}, and {} as the camera did, in one step: one Undo takes it all back.", sw.name, and_list(&to)),
                 alone_hover: format!("Sets {} to {to_label} and leaves {} as this file holds them.", sw.name, and_list(&names_all)),
                 cancel_hover: format!("Leaves {} at {now_label}: nothing is changed.", sw.name),
@@ -531,7 +531,7 @@ mod apart_tests {
 
     /// The question's words, as the window and the page show them, for the switch set to `off`.
     fn words(sw: &Setting, three: &[Setting; 3], off: i64) -> String {
-        format!("When this was tried on the camera, setting {} to {} also set {} to {}, in {} and {} too. If only {} changes here, this file keeps values that this change on the camera does not leave, and what the camera does when it loads such a file is not known.",
+        format!("On the camera, setting {} to {} also sets {} to {}, in {} and {} too. Choose whether to update those modes to match the camera, or change {} alone.",
             sw.name, named(sw, off), three[0].name, named(&three[0], 0), three[1].name, three[2].name, sw.name)
     }
 
@@ -1063,7 +1063,7 @@ mod apart_tests {
     #[test]
     fn a_switch_that_keeps_the_family_apart_says_so_on_its_rows() {
         let (mut app, three, sw, (_, on)) = with_switch(3, 3, 3, true);
-        let hint = format!("{} is {} in this file: when this was tried on the camera, a change of {} then changed only the copy for the shooting mode it was made in, {} or {}. The editor does not follow that setting: here the copies that held {}'s value when this file was opened or read change with it.",
+        let hint = format!("{} is {} in this file, so Stills and Movie keep separate {} settings on the camera ({} or {}). Editing {} here updates whichever modes currently share this value.",
             sw.name, named(&sw, on), three[0].name, three[1].name, three[2].name, three[0].name);
         assert_eq!(app.apart_note(&three[0], 0), Some(hint.clone()));
         assert_eq!(app.copy_note(&three[0], 0).map(|(w, _)| w), Some(hint.clone()), "the setting itself: the hint alone");

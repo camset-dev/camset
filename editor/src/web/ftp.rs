@@ -138,6 +138,8 @@ impl App {
             "server_fields": server_fields,
             "general_fields": general_fields,
             "record_ids": self.shows_record_ids(),
+            "show_raw": self.show_raw,
+            "expert_tech": self.expert_tech_details(),
             "has_helper": self.have_helper(),
             "busy": self.link_ui.camera_job.is_some(),
         })

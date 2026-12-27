@@ -349,14 +349,14 @@ function drawTargets() {
   const kids = own.map(([i, n]) => el("button", { class: "sel" + (i === view.target ? " on" : ""), title: targetTip(i, n), onclick: () => pick(i) }, n));
   if (others.length) {
     const cur = others.find(([i]) => i === view.target);
-    const sel = el("select", { "aria-label": "Other sets", title: cur ? targetTip(cur[0], cur[1]) : "Choose a memory set from another shooting mode", onchange: () => pick(Number(sel.value)) },
-      el("option", { value: "", disabled: true }, "Other sets"),
+    const sel = el("select", { "aria-label": "Other memories", title: cur ? targetTip(cur[0], cur[1]) : "Choose a memory slot from another shooting mode", onchange: () => pick(Number(sel.value)) },
+      el("option", { value: "", disabled: true }, "Other memories"),
       ...groupOpts(others));
     sel.value = cur ? String(cur[0]) : "";
     kids.push(el("span", { class: "combo narrow" }, sel));
   }
   // a phone: every set in one list
-  const all = el("select", { "aria-label": "The set you edit", onchange: () => pick(Number(all.value)) }, ...groupOpts(state.targets));
+  const all = el("select", { "aria-label": "Memory or Live settings to edit", onchange: () => pick(Number(all.value)) }, ...groupOpts(state.targets));
   all.value = String(view.target);
   kids.push(el("span", { class: "combo narrow tsel" }, all));
   $("targets").replaceChildren(...kids);
@@ -476,7 +476,7 @@ function fileMenuItems() {
   const recent = (s.recent || []).slice(0, 8);
   const items = [
     ["Open…", "Open a settings file the camera saved (.DAT)", () => $("f-open").click()],
-    ["📡 FTP Settings (FTPSET.DAT)…", "Open an encrypted Sony FTP transfer settings file (CASE)", () => $("f-open").click(), { off: ftpOff }],
+    ["📡 FTP Settings (FTPSET.DAT)…", "Open an encrypted Sony FTP settings file (FTPSET.DAT)", () => $("f-open").click(), { off: ftpOff }],
   ];
   if (hasHelper) {
     items.push([
@@ -506,7 +506,7 @@ function fileMenuItems() {
   }
   items.push([
     "Export CSV…",
-    view.mode === "compare" ? "The comparison as shown, as a spreadsheet (export only)" : "The settings of this set as a spreadsheet (export only)",
+    view.mode === "compare" ? "The comparison as shown, as a spreadsheet (export only)" : "Export the active memory or Live settings as a CSV spreadsheet",
     () => $("b-csv").click(),
     { off: !f ? "Open a settings file first: there is nothing to export yet." : "" },
   ]);
@@ -567,8 +567,8 @@ function viewMenuItems() {
   items.push(["Photographer guide: Off", "Hide AI photographer guide (keeps real camera help)", () => setAiHelpMode("off"), { on: hMode === "off" }]);
   items.push("-");
   items.push(["Show raw values", "Show the stored number beside each value's name", () => act("prefs", { name: "show_raw", value: !p.show_raw }), { on: !!p.show_raw }]);
-  items.push(["Show hidden settings", "Show off-menu and internal camera records hidden from the normal camera menu", () => act("show_hidden", { on: !expOpt(p, "expert_hidden_settings") }), { on: !!expOpt(p, "expert_hidden_settings") }]);
-  items.push(["Unlock unproved edits", "Allow editing settings not yet proved on a camera (Save and Write to camera still flag unchecked values)", () => act("unlock_unproved", { on: !expOpt(p, "expert_unlock_edits") }), { on: !!expOpt(p, "expert_unlock_edits") }]);
+  items.push(["Show hidden settings", "Show internal and off-menu settings that do not appear in the camera's own menus", () => act("show_hidden", { on: !expOpt(p, "expert_hidden_settings") }), { on: !!expOpt(p, "expert_hidden_settings") }]);
+  items.push(["Unlock unverified settings", "Allow editing settings not yet verified on a camera body (Save and Write to camera still flag unchecked values)", () => act("unlock_unproved", { on: !expOpt(p, "expert_unlock_edits") }), { on: !!expOpt(p, "expert_unlock_edits") }]);
   items.push(["Expert mode", "Turn Expert mode options on or off (individual options are in Settings > Editing)", () => act("prefs", { name: "expert", value: !p.expert }), { on: !!p.expert }]);
   return items;
 }

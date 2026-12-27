@@ -917,7 +917,7 @@ pub(crate) mod copy_tests {
         app.copy_txn.copy_skipped.set(Default::default());
         assert!(app.copy_row(std::slice::from_ref(&num), Col::b(m), Col::a(m)).is_empty() && app.copy_txn.copy_skipped.get().expert == 1);
         app.apply(Vec::new());
-        assert!(app.status.contains("Expert mode's own record"), "{}", app.status);
+        assert!(app.status.contains("internal camera value"), "{}", app.status);
         let a = crate::web::tests::answer(&mut app, "compare", serde_json::json!({ "cols": [["a", m], ["b", m]], "entry": "main", "diff_filter": "all" }));
         let j: serde_json::Value = serde_json::from_slice(&a.body).unwrap();
         let row = j["rows"].as_array().unwrap().iter().find(|r| r["key"] == num.key.as_str()).cloned().unwrap();

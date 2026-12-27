@@ -3012,13 +3012,13 @@ mod menus_window_tests {
         let mut w = Window::new();
         let live_txt = tall_settle(&mut w, &mut app);
         assert!(live_txt.iter().any(|t| t == "For Custom 1: White Balance Fine-Tune Grid"), "Live Custom 1 WB pad missing: {live_txt:?}");
-        assert!(live_txt.iter().any(|t| t.starts_with("(A-B: body, ") && t.ends_with(')')), "Live Custom 1 body A-B badge missing: {live_txt:?}");
-        assert!(live_txt.iter().any(|t| t.contains("Live CAMSET files save only G-M for Custom 1-3")), "Live Custom 1 caption missing: {live_txt:?}");
+        assert!(live_txt.iter().any(|t| t.starts_with("(G-M: ") && t.ends_with("; A-B kept on camera)")), "Live Custom 1 body A-B badge missing: {live_txt:?}");
+        assert!(live_txt.iter().any(|t| t.contains("For Custom WB 1–3, Live settings in a settings file store only the G–M shift")), "Live Custom 1 caption missing: {live_txt:?}");
 
         app.target = 1;
         let mem_txt = tall_settle(&mut w, &mut app);
         assert!(mem_txt.iter().any(|t| t == "For Custom 1: White Balance Fine-Tune Grid"), "Memory Custom 1 WB pad missing: {mem_txt:?}");
-        assert!(!mem_txt.iter().any(|t| t.starts_with("(A-B: body, ")), "Memory Custom 1 should show 2D A-B/G-M coords: {mem_txt:?}");
+        assert!(!mem_txt.iter().any(|t| t.contains("A-B kept on camera")), "Memory Custom 1 should show 2D A-B/G-M coords: {mem_txt:?}");
         let gm_titles = mem_txt.iter().filter(|t| t.starts_with("For Custom 1: ") && t.contains("G-M")).count();
         assert_eq!(gm_titles, 1, "Memory slot should deduplicate matching G-M sub-choice card: {mem_txt:?}");
 
@@ -7095,7 +7095,7 @@ mod menus_window_tests {
             !txt.iter().any(|t| t.contains("haven't been camera-proved on this body yet")),
             "proved ILCE-1M2 should not show inline unproved note in Reg. Flash Shooting Set: {txt:?}"
         );
-        assert_eq!(buttons(&said, "Unlock unproved edits").len(), 0);
+        assert_eq!(buttons(&said, "Unlock unverified settings").len(), 0);
         for key in ["global:0x10b9", "global:0x10bb", "global:0x109f", "global:0x10bd", "global:0x10bf"] {
             let s = app.schema.settings.iter().find(|x| x.key == key).unwrap().clone();
             assert!(app.locked_why(&s, 0).is_none(), "{key} should be unlocked on proved ILCE-1M2");
@@ -7124,9 +7124,9 @@ mod menus_window_tests {
             txt_u.iter().any(|t| t.contains("haven't been camera-proved on this body yet")),
             "expected inline unproved note in Reg. Flash Shooting Set: {txt_u:?}"
         );
-        assert_eq!(buttons(&said_u, "Unlock unproved edits").len(), 1);
+        assert_eq!(buttons(&said_u, "Unlock unverified settings").len(), 1);
 
-        let _ = w.click(&mut app, &said_u, Role::Button, "Unlock unproved edits");
+        let _ = w.click(&mut app, &said_u, Role::Button, "Unlock unverified settings");
         let _ = w.settle(&mut app);
         assert!(app.expert_unlock_edits());
         assert!(!app.expert_hidden_settings() && !app.expert_tech_details() && !app.expert_record_pages());
@@ -8742,6 +8742,93 @@ mod menus_window_tests {
             }
         }
         assert_eq!(copy_checked, copy_models.len());
+
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn batch3_memory_naming_nondial_wording_and_plain_terminology() {
+        let (mut app, dir, user) = sample_app("mv_batch3_terms", None);
+        let samples: Vec<(String, String)> = app.defs.samples().iter()
+            .map(|(i, _)| (app.defs.list[*i].model.clone(), app.defs.list[*i].firmware().to_string()))
+            .collect();
+        assert_eq!(samples.len(), 16, "expected 16 shipped sample definitions");
+
+        let dial_less = ["ILME-FX3", "ILME-FX3A", "ILME-FX30", "ILME-FX2", "ZV-E1", "ZV-E10M2"];
+        let mut w = Window::new();
+        for (model, fw) in &samples {
+            let tag = format!("{model} fw {fw}");
+            app.open_sample_by_camera_now(model, fw);
+            app.prefs.expert = false;
+            app.sync_expert_state();
+
+            // 1. Reserve M1-M4 strictly for SD-card CAMSET01-04.DAT files.
+            for sec in 1..=3usize {
+                let sn = app.schema.camera.short_name(sec);
+                assert!(!matches!(sn.as_str(), "M1" | "M2" | "M3"), "{tag}: short_name({sec})={sn:?} collides with SD card");
+            }
+
+            // 2. Dial-less bodies carry non-dial metadata and Compare presets.
+            if dial_less.contains(&model.as_str()) {
+                assert!(app.schema.camera.dial().is_empty(), "{tag}: expected empty dial[]");
+                let hint = app.schema.camera.text.memory_dial_hint.as_deref().unwrap_or("");
+                assert!(!hint.contains("turning the dial"), "{tag}: stale dial hint {hint:?}");
+                assert!(!app.memories_intro().contains("mode-dial"), "{tag}: stale intro {}", app.memories_intro());
+                app.mode = Mode::Compare;
+                let (drawn, _) = w.settle(&mut app);
+                assert!(drawn.iter().any(|t| t == "Live vs 1–3"), "{tag}: expected 'Live vs 1–3' preset: {drawn:?}");
+                assert!(!drawn.iter().any(|t| t == "Live vs Dial" || t == "Dial 1–3"), "{tag}: unexpected Dial preset");
+                app.mode = Mode::Edit;
+            } else if matches!(model.as_str(), "ILCE-1M2" | "ILCE-1") {
+                assert!(!app.schema.camera.dial().is_empty(), "{tag}: expected non-empty dial[]");
+                app.mode = Mode::Compare;
+                let (drawn, _) = w.settle(&mut app);
+                assert!(drawn.iter().any(|t| t == "Live vs Dial"), "{tag}: expected 'Live vs Dial' preset");
+                app.mode = Mode::Edit;
+            }
+        }
+
+        // 3. App::humanize_flat_name covers all Batch 3 display-only humanizations.
+        for (raw, want) in [
+            ("Playback Filter Condition: Date (box)", "Playback Filter Condition: Date"),
+            ("Zone position (current; grid index)", "Zone position (current)"),
+            ("Zone position memory (horizontal, grid index)", "Zone position memory (horizontal)"),
+            ("Zone position memory (grid index)", "Zone position memory"),
+            ("Registered AF Area status (vertical, orientation 1)", "Registered AF Area status (vertical, grip up)"),
+            ("Registered AF Area status (vertical, orientation 2)", "Registered AF Area status (vertical, grip down)"),
+            ("File Format (one slot, copy)", "File Format (Single / Simult.)"),
+            ("File Format (one slot)", "File Format (Single / Simult.)"),
+            ("Exposure mode stored in the memory (P/A/S/M), the value the camera recalls", "Memory Recall Exposure Mode (P/A/S/M)"),
+            ("Exposure mode last registered to a memory slot (P/A/S/M)", "Last Registered Exposure Mode (P/A/S/M)"),
+            ("Finder Frame Rate (memory sets)", "Finder Frame Rate (Memory Recall)"),
+            ("IS Valid Copy Target Image Rating 1", "Copy: Target Img (Rating) 1"),
+            ("ISO (copy)", "ISO"),
+            ("Focus Area (horizontal, copy)", "Focus Area (horizontal)"),
+        ] {
+            assert_eq!(App::humanize_flat_name(raw), want, "humanize_flat_name({raw:?})");
+        }
+
+        // 4. locked_why uses plain photographer prose without kit/proof jargon.
+        app.open_sample_by_camera_now("ILCE-1M2", "4.00");
+        app.prefs.expert = false;
+        app.sync_expert_state();
+        let mut unv = app.schema.settings.iter().find(|s| s.scalar && s.area == "global").unwrap().clone();
+        unv.proved = None;
+        unv.disputed = false;
+        unv.unproved_reason = None;
+        let (why_plain, _) = app.locked_why(&unv, 0).expect("locked");
+        assert!(why_plain.contains("not been verified"), "{why_plain}");
+        unv.disputed = true;
+        let (why_disp, _) = app.locked_why(&unv, 0).expect("locked disputed");
+        assert!(!why_disp.contains("proofs on the camera disagree"), "{why_disp}");
+        unv.disputed = false;
+        unv.unproved_reason = Some(camset_editor::schema::UnprovedReason { kind: "equipment".into(), why: String::new() });
+        let (why_eq, _) = app.locked_why(&unv, 0).expect("locked equipment");
+        assert!(why_eq.contains("requires an attached accessory"), "{why_eq}");
+        assert!(!why_eq.contains("needs equipment the camera was not proved with"), "{why_eq}");
+        unv.unproved_reason = Some(camset_editor::schema::UnprovedReason { kind: "unknown".into(), why: String::new() });
+        let (why_unk, _) = app.locked_why(&unv, 0).expect("locked unknown");
+        assert!(why_unk.contains("controlled by the camera body"), "{why_unk}");
 
         done(&dir, &user);
     }

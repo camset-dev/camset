@@ -1243,7 +1243,7 @@ button.brk-cell { min-width: 24px; padding: 1px 6px; justify-content: center; }
       <button id="b-download" data-fold="8" title="Save / download the open file with its edits (Cmd/Ctrl+S)">Save / Download</button>
       <span class="combo narrow in-file-menu" id="b-recent-box" hidden><select id="b-recent" aria-label="Recent files" title="Open a file opened before"></select></span>
       <button id="b-samples" class="in-file-menu" title="Open a bundled sample camera to explore the editor" hidden>✨ Samples</button>
-      <button id="b-csv" class="in-file-menu" title="The settings of this set as a spreadsheet (export only)" hidden>Export CSV…</button>
+      <button id="b-csv" class="in-file-menu" title="Export the active memory or Live settings as a CSV spreadsheet" hidden>Export CSV…</button>
       <button id="b-backups" class="in-file-menu" title="Every settings file as first opened, and the camera's settings at each read and around each write">📂 Backups</button>
       <span class="vsep"></span>
       <button id="b-undo" title="Undo the last edit (Cmd/Ctrl+Z)">↺&#xFE0E; Undo</button>
@@ -1281,7 +1281,7 @@ button.brk-cell { min-width: 24px; padding: 1px 6px; justify-content: center; }
       </span>
       <button id="b-clear" class="small" title="Clear the search" aria-label="Clear the search" hidden>✖&#xFE0E;</button>
       <label class="check"><input id="only" type="checkbox"> Only edited</label>
-      <label class="check" title="Show off-menu and internal camera records hidden from the normal camera menu"><input id="show-hidden" type="checkbox"> Show hidden</label>
+      <label class="check" title="Show internal and off-menu settings that do not appear in the camera's own menus"><input id="show-hidden" type="checkbox"> Show hidden</label>
       <div class="right" id="file"></div>
     </div>
     <div class="bar edit-file-bar" id="edit-file-bar" hidden></div>
@@ -1310,7 +1310,7 @@ button.brk-cell { min-width: 24px; padding: 1px 6px; justify-content: center; }
           <button id="cmp-f-same" type="button" data-filter="same" aria-pressed="false" title="Show only settings that match across columns">Same</button>
         </span>
         <label class="check"><input id="cmp-raw" type="checkbox"> Show raw values</label>
-        <label class="check" title="Show off-menu and internal camera records hidden from the normal camera menu"><input id="cmp-hidden" type="checkbox"> Show hidden</label>
+        <label class="check" title="Show internal and off-menu settings that do not appear in the camera's own menus"><input id="cmp-hidden" type="checkbox"> Show hidden</label>
         <label class="check" title="Every record in file order, mapped or not, so unmapped records can be compared next to their neighbours"><input id="cmp-records" type="checkbox"> Record map</label>
       </div>
       <div class="bar" id="cmp-letters" hidden></div>

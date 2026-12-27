@@ -962,12 +962,17 @@ function cmpPresetsBar(j) {
     presets.push(["Live", "Compare Live settings across the scoped files", cmpExpandSlots(j, scopeSources, [[0, null]], cmp.pairBySlot, true)]);
   }
   if (dial.length) {
+    const hasModeDial = j.has_dial !== false;
     const dialSlots = dial.map(([sec]) => [sec, null]);
-    presets.push(["Live vs Dial", "Compare Live settings against the Dial memories", cmpExpandSlots(j, scopeSources, [[0, null], ...dialSlots], cmp.pairBySlot, true)]);
+    const is123 = dial.length === 3 && dial[0][0] === 1 && dial[1][0] === 2 && dial[2][0] === 3;
+    const lvdLbl = hasModeDial ? "Live vs Dial" : (is123 ? "Live vs 1–3" : "Live vs Memories");
+    const lvdTip = hasModeDial ? "Compare Live settings against the Dial memories" : "Compare Live settings against the saved memory slots";
+    presets.push([lvdLbl, lvdTip, cmpExpandSlots(j, scopeSources, [[0, null], ...dialSlots], cmp.pairBySlot, true)]);
     const dialTarget = cmpExpandSlots(j, scopeSources, dialSlots, cmp.pairBySlot, true);
     if (dialTarget.length >= 2) {
-      const dialLbl = (dial.length === 3 && dial[0][0] === 1 && dial[1][0] === 2 && dial[2][0] === 3) ? "Dial 1–3" : "Dial only";
-      presets.push([dialLbl, "Compare the Dial memories without Live", dialTarget]);
+      const dialLbl = hasModeDial ? (is123 ? "Dial 1–3" : "Dial only") : (is123 ? "Memories 1–3" : "Memories only");
+      const dialTip = hasModeDial ? "Compare the Dial memories without Live" : "Compare the saved memory slots without Live";
+      presets.push([dialLbl, dialTip, dialTarget]);
     }
   }
   if (hasModes) {

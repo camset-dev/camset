@@ -927,7 +927,7 @@ impl App {
         let range = if s.prefers_named_values() { None } else { s.range.or(raw_bounds).filter(|(lo, hi)| lo <= hi) };
         let slot_editable = can_edit && (offered.len() >= 2 || range.is_some());
         let any_changed = slot_indices.iter().any(|&i| doc.value(self.target, (s.id, Some(i as u16))) != doc.original_value(self.target, (s.id, Some(i as u16))));
-        if any_changed && slot_editable && ui.button("Revert all slots").clicked() {
+        if any_changed && slot_editable && ui.button("Revert all items").clicked() {
             for &i in &slot_indices {
                 if let Some(ov) = doc.original_value(self.target, (s.id, Some(i as u16))) {
                     if doc.value(self.target, (s.id, Some(i as u16))) != Some(ov) {
@@ -953,7 +953,7 @@ impl App {
                     } else if let Some(p) = prefix {
                         format!("{p} {}", i + 1)
                     } else {
-                        format!("Slot {}", i + 1)
+                        format!("Item {}", i + 1)
                     };
                     let mut lbl = RichText::new(&slot_label);
                     if slot_changed {
@@ -1021,16 +1021,16 @@ impl App {
         if count > 12 {
             let exp_id = egui::Id::new(("array_slots_all", s.key.as_str(), self.target));
             let show_all = ui.ctx().data(|d| d.get_temp::<bool>(exp_id).unwrap_or(false));
-            let btn_lbl = if show_all { "Show first 12 slots".to_string() } else { format!("Show all {count} slots") };
+            let btn_lbl = if show_all { "Show first 12 items".to_string() } else { format!("Show all {count} items") };
             if ui.small_button(btn_lbl).clicked() {
                 ui.ctx().data_mut(|d| d.insert_temp(exp_id, !show_all));
             }
         }
         if !slot_editable {
             let msg = if range.is_none() && offered.is_empty() {
-                "Read-only multi-slot record (only one value or raw values are present)."
+                "View only: this multi-part setting cannot be edited individually here."
             } else {
-                "View only: unlock or open an editable file to change slots."
+                "View only: unlock or open an editable file to change items."
             };
             ui.label(RichText::new(msg).small().color(tone::weak(ui.visuals())));
         }
@@ -1628,7 +1628,7 @@ impl App {
             let base_coord = if has_ab {
                 format!("({}, {})", format_wb_offset(ab_val, 'B', 'A', ab_hi), format_wb_offset(gm_val, 'M', 'G', gm_hi))
             } else {
-                format!("(A-B: body, {})", format_wb_offset(gm_val, 'M', 'G', gm_hi))
+                format!("(G-M: {}; A-B kept on camera)", format_wb_offset(gm_val, 'M', 'G', gm_hi))
             };
             let coord_txt = if !k_label.is_empty() {
                 format!("{k_label} · {base_coord}")
@@ -1850,7 +1850,7 @@ impl App {
                     ui.add_space(2.0);
                     ui.add(
                         egui::Label::new(
-                            RichText::new("Live CAMSET files save only G-M for Custom 1-3 (A-B stays in camera Custom WB memory; Memory slots save the full 2D A-B / G-M grid). Base Kelvin (K) is captured optically via [Custom Setup] and is not stored in CAMSET — choose C.Temp./Filter to dial a K value.")
+                            RichText::new("For Custom WB 1–3, Live settings in a settings file store only the G–M shift (the A–B shift stays with the custom WB reading on the camera body; Memory slots store both axes). Base Kelvin (K) is captured optically via [Custom Setup] — choose C.Temp./Filter to dial a K value.")
                                 .small()
                                 .color(tone::weak(ui.visuals())),
                         )

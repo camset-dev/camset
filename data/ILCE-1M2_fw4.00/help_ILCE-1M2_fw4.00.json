@@ -701,19 +701,11 @@
   "global:0x029a": {
    "help": "Selects which memory card slot stores movies (Slot 1, Slot 2, or simultaneous backup to both).",
    "guide": "Use Simultaneous recording on paid shoots for instant backup, keeping matching speed-rated cards in both slots (the slower card caps max bitrate). Splitting stills to Slot 1 and movies to Slot 2 keeps photo bursts from filling video capacity and speeds post-shoot ingest.",
-   "affects": "Movie & S&Q",
+   "affects": "Media & Cards",
    "option_help": [
     [
-     0,
-     "Records movies to memory card Slot 1 only."
-    ],
-    [
-     1,
-     "Records movies to memory card Slot 2 only."
-    ],
-    [
      2,
-     "Writes every movie to both card slots at once for instant backup."
+     "Writes every shot to both card slots at once for instant backup."
     ]
    ]
   },
@@ -7414,12 +7406,12 @@
    "affects": "Presets & Memories"
   },
   "global:0x0c05": {
-   "help": "Stores the ISO AUTO Minimum limit remembered per Recall Custom hold slot and working copy.",
+   "help": "Stores the ISO AUTO Minimum limit remembered per Recall Custom hold slot (1–3).",
    "guide": "Setting a lower base ISO floor in an action hold slot curbs noise creep, while raising it slightly helps maintain higher shutter speeds during dusk sports. Check this alongside your recalled shutter speed and lens aperture so frames never underexpose.",
    "affects": "RAW & JPEG/HEIF"
   },
   "global:0x0c09": {
-   "help": "Stores the ISO AUTO Maximum limit remembered per Recall Custom hold slot and working copy.",
+   "help": "Stores the ISO AUTO Maximum limit remembered per Recall Custom hold slot (1–3).",
    "guide": "Set a higher ceiling like ISO 12800 for dark-arena action holds where freezing motion beats grain control, or lower caps outdoors for cleaner shadows. Recall Custom hold overrides your baseline cap only while the button stays pressed.",
    "affects": "RAW & JPEG/HEIF"
   },
@@ -7538,7 +7530,7 @@
    ]
   },
   "global:0x0c15": {
-   "help": "Stores the Spot metering frame size remembered per Recall Custom hold slot and working copy.",
+   "help": "Stores the Spot metering frame size remembered per Recall Custom hold slot (1–3).",
    "guide": "Pick Large when using Recall Custom hold for moving birds or backlit subjects so slight framing drift does not wildly swing metering. Standard isolates tiny highlights—like a distant spotlighted face—more precisely.",
    "affects": "RAW & JPEG/HEIF"
   },
@@ -7719,7 +7711,7 @@
    "affects": "Presets & Memories"
   },
   "global:0x0c39": {
-   "help": "Stores the Exposure step increment remembered per Recall Custom hold slot and working copy.",
+   "help": "Stores the Exposure step increment remembered per Recall Custom hold slot (1–3).",
    "affects": "Controls & Dials"
   },
   "global:0x0c3d": {
@@ -10739,53 +10731,53 @@
    "affects": "Autofocus"
   },
   "global:0x1282": {
-   "help": "Controls the Condition: Rating ★ (box) filter criteria used when filtering images in Playback.",
-   "guide": "Enable Condition: Rating ★ (box) filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "help": "Controls the Rating ★ filter criteria used when filtering images in Playback.",
+   "guide": "Enable Rating ★ filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x1283": {
-   "help": "Controls the Condition: Rating ★★ (box) filter criteria used when filtering images in Playback.",
-   "guide": "Enable Condition: Rating ★★ (box) filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "help": "Controls the Rating ★★ filter criteria used when filtering images in Playback.",
+   "guide": "Enable Rating ★★ filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x1284": {
-   "help": "Controls the Condition: Rating ★★★ (box) filter criteria used when filtering images in Playback.",
-   "guide": "Enable Condition: Rating ★★★ (box) filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "help": "Controls the Rating ★★★ filter criteria used when filtering images in Playback.",
+   "guide": "Enable Rating ★★★ filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x1285": {
-   "help": "Controls the Condition: Rating ★★★★ (box) filter criteria used when filtering images in Playback.",
-   "guide": "Enable Condition: Rating ★★★★ (box) filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "help": "Controls the Rating ★★★★ filter criteria used when filtering images in Playback.",
+   "guide": "Enable Rating ★★★★ filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x1286": {
-   "help": "Controls the Condition: Rating ★★★★★ (box) filter criteria used when filtering images in Playback.",
-   "guide": "Enable Condition: Rating ★★★★★ (box) filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "help": "Controls the Rating ★★★★★ filter criteria used when filtering images in Playback.",
+   "guide": "Enable Rating ★★★★★ filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x1287": {
-   "help": "Controls the Condition: Rating ★OFF (box) filter criteria used when filtering images in Playback.",
-   "guide": "Enable Condition: Rating ★OFF (box) filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "help": "Controls the Rating ★OFF filter criteria used when filtering images in Playback.",
+   "guide": "Enable Rating ★OFF filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x128e": {
    "help": "Includes or excludes the shooting date criterion in Playback Filter Condition.",
-   "guide": "Enable Condition: Date (box) filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "guide": "Tick Date filtering to jump straight to frames captured on a specific shoot day during multi-day trips or events. Remember to turn Playback Filter off afterward so older photos stay visible.",
    "affects": "Playback"
   },
   "global:0x128f": {
    "help": "Includes or excludes the folder criterion in Playback Filter Condition.",
-   "guide": "Enable Condition: Folder (box) filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "guide": "Tick Folder filtering to isolate frames from one DCIM/CLIP folder without scrolling across other cards or sessions. Clear the filter when done so all folders reappear.",
    "affects": "Playback"
   },
   "global:0x1290": {
-   "help": "Controls the Condition: Still Images/Movies (box) filter criteria used when filtering images in Playback.",
-   "guide": "Enable Condition: Still Images/Movies (box) filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "help": "Controls the Still Images/Movies filter criteria used when filtering images in Playback.",
+   "guide": "Enable Still Images/Movies filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x1291": {
    "help": "Includes or excludes the still image file format criterion in Playback Filter Condition.",
-   "guide": "Enable Condition: Still Image File Format (box) filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "guide": "Tick Still Image File Format filtering to inspect only RAW, JPEG, or HEIF frames separately during review. Remember to clear the filter afterward so other formats stay visible.",
    "affects": "Playback"
   },
   "global:0x1292": {
@@ -10794,33 +10786,33 @@
    "affects": "Movie & S&Q"
   },
   "global:0x1293": {
-   "help": "Controls the Condition: Shot Mark (box) filter criteria used when filtering images in Playback.",
-   "guide": "Enable Condition: Shot Mark (box) filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "help": "Controls the Shot Mark filter criteria used when filtering images in Playback.",
+   "guide": "Enable Shot Mark filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x1294": {
-   "help": "Controls the Condition: Protect (box) filter criteria used when filtering images in Playback.",
-   "guide": "Enable Condition: Protect (box) filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "help": "Controls the Protect filter criteria used when filtering images in Playback.",
+   "guide": "Enable Protect filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x1295": {
-   "help": "Controls the Condition: Rating (box) filter criteria used when filtering images in Playback.",
-   "guide": "Enable Condition: Rating (box) filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "help": "Controls the Rating filter criteria used when filtering images in Playback.",
+   "guide": "Enable Rating filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x1296": {
-   "help": "Controls the Condition: FTP Transfer Status (box) filter criteria used when filtering images in Playback.",
-   "guide": "Enable Condition: FTP Transfer Status (box) filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "help": "Controls the FTP Transfer Status filter criteria used when filtering images in Playback.",
+   "guide": "Enable FTP Transfer Status filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x1297": {
-   "help": "Controls the Condition: Smartphone Trans State (box) filter criteria used when filtering images in Playback.",
-   "guide": "Enable Condition: Smartphone Trans State (box) filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "help": "Controls the Smartphone Trans State filter criteria used when filtering images in Playback.",
+   "guide": "Enable Smartphone Trans State filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x1298": {
-   "help": "Controls the Condition: Voice Memo (box) filter criteria used when filtering images in Playback.",
-   "guide": "Enable Condition: Voice Memo (box) filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "help": "Controls the Voice Memo filter criteria used when filtering images in Playback.",
+   "guide": "Enable Voice Memo filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x1299": {
@@ -10854,13 +10846,13 @@
    "affects": "Playback"
   },
   "global:0x12b0": {
-   "help": "Controls the Condition: Still Images/Movies filter criteria used when filtering images in Playback.",
-   "guide": "Enable Condition: Still Images/Movies filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "help": "Controls the Still Images/Movies filter criteria used when filtering images in Playback.",
+   "guide": "Enable Still Images/Movies filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x12b1": {
    "help": "Chooses which RAW, JPEG, or HEIF still image formats match the Playback Filter Condition.",
-   "guide": "Enable Condition: Still Image File Format filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "guide": "Enable Still Image File Format filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x12b2": {
@@ -10895,18 +10887,18 @@
    ]
   },
   "global:0x12b3": {
-   "help": "Controls the Condition: Shot Mark filter criteria used when filtering images in Playback.",
-   "guide": "Enable Condition: Shot Mark filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "help": "Controls the Shot Mark filter criteria used when filtering images in Playback.",
+   "guide": "Enable Shot Mark filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x12b4": {
-   "help": "Controls the Condition: Protect filter criteria used when filtering images in Playback.",
-   "guide": "Enable Condition: Protect filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "help": "Controls the Protect filter criteria used when filtering images in Playback.",
+   "guide": "Enable Protect filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x12b5": {
-   "help": "Controls the Condition: Voice Memo filter criteria used when filtering images in Playback.",
-   "guide": "Enable Condition: Voice Memo filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "help": "Controls the Voice Memo filter criteria used when filtering images in Playback.",
+   "guide": "Enable Voice Memo filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x12b7": {
@@ -10916,22 +10908,22 @@
   },
   "global:0x12b8": {
    "help": "Tracks whether a date filter has ever been configured in Playback Filter Condition.",
-   "guide": "Enable Condition: Date never set filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "guide": "Enable Date never set filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x12b9": {
    "help": "Tracks whether a folder filter has ever been configured in Playback Filter Condition.",
-   "guide": "Enable Condition: Folder never set filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "guide": "Enable Folder never set filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x12ba": {
-   "help": "Controls the Condition: Still Images/Movies never set filter criteria used when filtering images in Playback.",
-   "guide": "Enable Condition: Still Images/Movies never set filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "help": "Controls the Still Images/Movies never set filter criteria used when filtering images in Playback.",
+   "guide": "Enable Still Images/Movies never set filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x12bb": {
    "help": "Tracks whether a still image file format filter has ever been configured in Playback Filter Condition.",
-   "guide": "Enable Condition: Still Image File Format never set filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "guide": "Enable Still Image File Format never set filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x12bc": {
@@ -10939,33 +10931,33 @@
    "affects": "Movie & S&Q"
   },
   "global:0x12bd": {
-   "help": "Controls the Condition: Shot Mark never set filter criteria used when filtering images in Playback.",
-   "guide": "Enable Condition: Shot Mark never set filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "help": "Controls the Shot Mark never set filter criteria used when filtering images in Playback.",
+   "guide": "Enable Shot Mark never set filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x12be": {
-   "help": "Controls the Condition: Protect never set filter criteria used when filtering images in Playback.",
-   "guide": "Enable Condition: Protect never set filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "help": "Controls the Protect never set filter criteria used when filtering images in Playback.",
+   "guide": "Enable Protect never set filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x12bf": {
-   "help": "Controls the Condition: Rating never set filter criteria used when filtering images in Playback.",
-   "guide": "Enable Condition: Rating never set filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "help": "Controls the Rating never set filter criteria used when filtering images in Playback.",
+   "guide": "Enable Rating never set filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x12c0": {
-   "help": "Controls the Condition: FTP Transfer Status never set filter criteria used when filtering images in Playback.",
-   "guide": "Enable Condition: FTP Transfer Status never set filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "help": "Controls the FTP Transfer Status never set filter criteria used when filtering images in Playback.",
+   "guide": "Enable FTP Transfer Status never set filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x12c1": {
-   "help": "Controls the Condition: Smartphone Trans State never set filter criteria used when filtering images in Playback.",
-   "guide": "Enable Condition: Smartphone Trans State never set filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "help": "Controls the Smartphone Trans State never set filter criteria used when filtering images in Playback.",
+   "guide": "Enable Smartphone Trans State never set filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x12c2": {
-   "help": "Controls the Condition: Voice Memo never set filter criteria used when filtering images in Playback.",
-   "guide": "Enable Condition: Voice Memo never set filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "help": "Controls the Voice Memo never set filter criteria used when filtering images in Playback.",
+   "guide": "Enable Voice Memo never set filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x12c4": {
@@ -10994,13 +10986,13 @@
    "affects": "Audio"
   },
   "global:0x12c9": {
-   "help": "Controls the Condition: FTP Transfer Status filter criteria used when filtering images in Playback.",
-   "guide": "Enable Condition: FTP Transfer Status filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "help": "Controls the FTP Transfer Status filter criteria used when filtering images in Playback.",
+   "guide": "Enable FTP Transfer Status filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x12ca": {
-   "help": "Controls the Condition: Smartphone Trans State filter criteria used when filtering images in Playback.",
-   "guide": "Enable Condition: Smartphone Trans State filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "help": "Controls the Smartphone Trans State filter criteria used when filtering images in Playback.",
+   "guide": "Enable Smartphone Trans State filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x12d0": {
@@ -11617,12 +11609,12 @@
   },
   "global:0x14d4": {
    "help": "Stores up to 100 selected shooting dates for the Playback Filter Condition Date filter.",
-   "guide": "Enable Condition: Date filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "guide": "Enable Date filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x1538": {
    "help": "Stores up to 100 selected DCIM/CLIP folders for the Playback Filter Condition Folder filter.",
-   "guide": "Enable Condition: Folder filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "guide": "Enable Folder filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x1672": {
@@ -11686,33 +11678,33 @@
    "affects": "Autofocus"
   },
   "global:0x16bd": {
-   "help": "Controls the Condition: Rating ★ (copy) filter criteria used when filtering images in Playback.",
-   "guide": "Enable Condition: Rating ★ (copy) filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "help": "Controls the Rating ★ (copy) filter criteria used when filtering images in Playback.",
+   "guide": "Enable Rating ★ (copy) filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x16be": {
-   "help": "Controls the Condition: Rating ★★ (copy) filter criteria used when filtering images in Playback.",
-   "guide": "Enable Condition: Rating ★★ (copy) filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "help": "Controls the Rating ★★ (copy) filter criteria used when filtering images in Playback.",
+   "guide": "Enable Rating ★★ (copy) filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x16bf": {
-   "help": "Controls the Condition: Rating ★★★ (copy) filter criteria used when filtering images in Playback.",
-   "guide": "Enable Condition: Rating ★★★ (copy) filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "help": "Controls the Rating ★★★ (copy) filter criteria used when filtering images in Playback.",
+   "guide": "Enable Rating ★★★ (copy) filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x16c0": {
-   "help": "Controls the Condition: Rating ★★★★ (copy) filter criteria used when filtering images in Playback.",
-   "guide": "Enable Condition: Rating ★★★★ (copy) filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "help": "Controls the Rating ★★★★ (copy) filter criteria used when filtering images in Playback.",
+   "guide": "Enable Rating ★★★★ (copy) filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x16c1": {
-   "help": "Controls the Condition: Rating ★★★★★ (copy) filter criteria used when filtering images in Playback.",
-   "guide": "Enable Condition: Rating ★★★★★ (copy) filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "help": "Controls the Rating ★★★★★ (copy) filter criteria used when filtering images in Playback.",
+   "guide": "Enable Rating ★★★★★ (copy) filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x16c2": {
-   "help": "Controls the Condition: Rating ★OFF (copy) filter criteria used when filtering images in Playback.",
-   "guide": "Enable Condition: Rating ★OFF (copy) filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
+   "help": "Controls the Rating ★OFF (copy) filter criteria used when filtering images in Playback.",
+   "guide": "Enable Rating ★OFF (copy) filtering to cut quickly through thousands of burst frames on the rear monitor during client reviews or sports culling. Remember to turn Playback Filter back off afterward so you do not think unshown photos are missing from the card.",
    "affects": "Playback"
   },
   "global:0x16f3": {

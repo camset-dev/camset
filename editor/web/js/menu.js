@@ -558,7 +558,7 @@ function noRecordDetailNodes(label) {
     }
     out.push(el("div", { class: "weak" }, "Switching between NTSC and PAL restarts the camera and prompts on the body because memory card formatting may differ."));
   } else if (low.includes("ftp") || low === "server setting" || low === "select on cam & send") {
-    out.push(el("div", { class: "weak" }, "Sony cameras store FTP server profiles in an encrypted FTPSET.DAT container or camera memory, separate from CAMSET.DAT."));
+    out.push(el("div", { class: "weak" }, "Sony cameras store FTP server profiles in an encrypted FTP settings file (FTPSET.DAT) or internal camera memory, separate from camera settings files."));
     out.push(el("div", {}, el("button", {
       class: "small",
       type: "button",
@@ -570,27 +570,27 @@ function noRecordDetailNodes(label) {
       },
     }, "Open FTP Settings ›")));
   } else if (low === "display serial number") {
-    out.push(el("div", { class: "weak" }, "Shows the body's hardware serial number on the camera screen. Not stored inside CAMSET*.DAT settings files (kept private)."));
+    out.push(el("div", { class: "weak" }, "Shows the body's hardware serial number on the camera screen. Not stored inside camera settings files (kept private)."));
   } else if (low === "area/date/time" || low === "date/time setup" || low === "language") {
-    out.push(el("div", { class: "weak" }, "Region, clock, and menu language are set on the camera body itself and are not stored for bulk editing inside CAMSET*.DAT."));
+    out.push(el("div", { class: "weak" }, "Region, clock, and menu language are set on the camera body itself and are not stored for bulk editing inside camera settings files."));
   } else if (low.includes("wi-fi") || low.includes("access authen") || low.includes("wired lan") || low === "network streaming") {
-    out.push(el("div", { class: "weak" }, "Network credentials, pairing keys, certificates, and live streaming presets live in camera NVRAM or network setup outside CAMSET*.DAT."));
+    out.push(el("div", { class: "weak" }, "Network credentials, pairing keys, certificates, and live streaming presets live in internal camera memory or network setup outside camera settings files."));
   } else if (low === "sensor cleaning" || low === "cleaning mode") {
     out.push(el("div", { class: "weak" }, "Hardware sensor cleaning action triggered directly on the camera body."));
   } else if (low === "focus magnifier") {
     out.push(el("div", { class: "weak" }, "Activates live viewfinder/monitor magnification while shooting (initial ratio and AF behavior are in the sub-settings below)."));
   } else if (low === "var. shutter set." || low === "variable shutter set.") {
-    out.push(el("div", { class: "weak" }, "Live exposure high-resolution shutter speed adjusted directly on the camera when Var. Shutter is On. Like live dial shutter speed, Var. Shutter Set. is not saved in CAMSET*.DAT (only the Var. Shutter On/Off switch above and any Camera Set. Memory shutter snapshots are saved)."));
+    out.push(el("div", { class: "weak" }, "Live exposure high-resolution shutter speed adjusted directly on the camera when Var. Shutter is On. Like live dial shutter speed, Var. Shutter Set. is not saved in camera settings files (only the Var. Shutter On/Off switch above and any Camera Set. Memory shutter snapshots are saved)."));
   } else if (low === "zoom") {
     out.push(el("div", { class: "weak" }, "Live zoom lens drive control. Set Zoom Range (Optical / Clear Image Zoom / Digital) in the sub-row below."));
   } else if (low === "forced file number reset") {
-    out.push(el("div", { class: "weak" }, "One-shot camera action that creates a new folder on the active memory card and resets still-image file numbering to 0001 for the next shot—even while File Number is set to Series. Executed directly on the camera body (not stored in CAMSET*.DAT)."));
+    out.push(el("div", { class: "weak" }, "One-shot camera action that creates a new folder on the active memory card and resets still-image file numbering to 0001 for the next shot—even while File Number is set to Series. Executed directly on the camera body (not stored in camera settings files)."));
   } else if (low === "series counter reset") {
-    out.push(el("div", { class: "weak" }, "One-shot camera action that resets the movie clip counter back to 0001 on the active memory card (not stored in CAMSET*.DAT)."));
+    out.push(el("div", { class: "weak" }, "One-shot camera action that resets the movie clip counter back to 0001 on the active memory card (not stored in camera settings files)."));
   } else if (low === "create new folder" || low === "select rec folder") {
-    out.push(el("div", { class: "weak" }, "Card-specific folder action executed directly on the active memory card in the camera body (not stored in CAMSET*.DAT)."));
+    out.push(el("div", { class: "weak" }, "Card-specific folder action executed directly on the active memory card in the camera body (not stored in camera settings files)."));
   } else {
-    out.push(el("div", { class: "weak" }, "The camera's menu has this row, but CAMSET*.DAT does not store a setting record for it."));
+    out.push(el("div", { class: "weak" }, "The camera's menu has this row, but camera settings files do not store a setting for it."));
   }
   return out;
 }
@@ -707,8 +707,8 @@ function screenBlock(l, g, where, byKey, cleanMode = true, showHidden = false) {
     // the narrow-screen rules); the rail is the split view's first column
     const listBox = el("div", { class: "grid screenpane", role: "group", style: { gridColumn: "2 / -1", minWidth: 0 } });
     const rail = el("div", { class: "screenrail", role: "listbox", tabindex: "0",
-      "aria-label": "The screen's rail: each entry opens its own pane of records",
-      title: "The camera's left rail: Up and Down move it, Right shows the pane's records, a click picks one",
+      "aria-label": "The screen's left-column categories: each opens its own settings pane",
+      title: "The camera's left column: Up and Down move it, Right shows the pane's settings, a click picks one",
       style: { gridColumn: "1", alignSelf: "start", justifySelf: "stretch", paddingLeft: `calc(14px * ${d})` } });
     const opts = panes.map((p) => el("div", { class: "screenrail-opt", role: "option", tabindex: "-1",
       "aria-selected": "false", "data-label": p.label,
@@ -725,7 +725,7 @@ function screenBlock(l, g, where, byKey, cleanMode = true, showHidden = false) {
       }
       const pane = panes.find((p) => p.label === label) || { rows: [] };
       listBox.replaceChildren(...pane.rows.map((k) => drawRow({ ...byKey.get(k), depth: 0 })));
-      listBox.setAttribute("aria-label", `The records the ${label} pane shows`);
+      listBox.setAttribute("aria-label", `Settings shown in the ${label} category`);
       if (focusPane) {
         const first = listBox.querySelector("select:not(:disabled), input:not(:disabled), button:not(:disabled), [tabindex]:not([tabindex='-1'])");
         if (first) first.focus();
@@ -754,7 +754,7 @@ function screenBlock(l, g, where, byKey, cleanMode = true, showHidden = false) {
     const alsoId = JSON.stringify([where, g.name, l.screen, "also"]);
     for (const k of also) xp.alsoReg.set(k, alsoId);
     const head = el("div", { class: "row rowhead", "data-depth": d, "data-also": alsoId, style: { "--depth": String(d) } },
-      el("div", { class: "name", title: "The records this screen's row keeps that no rail entry's pane shows: click to show or hide them" },
+      el("div", { class: "name", title: "Settings stored under this screen that do not appear in a left-column category: click to show or hide them" },
         `${l.also_words} (${also.length})`));
     const name = head.querySelector(".name");
     const rerender = () => {

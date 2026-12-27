@@ -128,9 +128,14 @@ impl App {
 
         match self.schema.layout(signature).filter(|_| self.schema.camera.knows(c)) {
             _ if !c.checksums_ok() => {
-                let which = if c.header_checksum_ok() { "trailer checksum".to_string() } else { Self::header_checksum_name(c) };
+                let info = if self.expert_tech_details() {
+                    let which = if c.header_checksum_ok() { "trailer checksum".to_string() } else { Self::header_checksum_name(c) };
+                    format!("{} · saved {}\nThe file's {which} does not match what its camera definition says: the file may be damaged, or the definition may not describe it. It is shown, but never edited.", c.model(), self.stamp_words(&c.timestamp()))
+                } else {
+                    format!("{} · saved {}\nThis settings file appears corrupted or incomplete, so it is open as view-only.", c.model(), self.stamp_words(&c.timestamp()))
+                };
                 ui.label(RichText::new("⚠ file looks damaged: view only").color(tone::bad(ui.visuals())).strong())
-                    .on_hover_text(format!("{} · saved {}\nThe file's {which} does not match what its camera definition says: the file may be damaged, or the definition may not describe it. It is shown, but never edited.", c.model(), self.stamp_words(&c.timestamp())));
+                    .on_hover_text(info);
             }
             Some(l) if self.schema.is_unverified_draft() => {
                 let layout = if self.expert_tech_details() { format!(" (layout {signature})") } else { String::new() };
@@ -144,7 +149,7 @@ impl App {
             Some(l) if self.schema.is_mixed_draft() => {
                 let layout = if self.expert_tech_details() { format!(" (layout {signature})") } else { String::new() };
                 let info = format!(
-                    "{} · saved {}{video_tip}\nThis firmware is covered by a partly verified definition ({} of {} settings proved on camera{layout}): camera-proved settings can be edited; unverified settings stay view-only unless unlocked with \"Edit draft anyway…\".\n{}",
+                    "{} · saved {}{video_tip}\nThis firmware is covered by a partly verified definition ({} of {} settings verified on camera{layout}): camera-verified settings can be edited; unverified settings stay view-only unless unlocked with \"Edit draft anyway…\".\n{}",
                     c.model(), self.stamp_words(&c.timestamp()), self.schema.proved(), self.schema.settings.len(), l.note_shown(self.expert_tech_details())
                 ).trim_end().to_string();
                 ui.label(RichText::new(format!("⚠ partly verified firmware {}{video}", l.firmware)).color(tone::caution(ui.visuals())).strong())
@@ -173,11 +178,12 @@ impl App {
                     .on_hover_text(format!("{}\nSupported so far: {}.", self.foreign_words(&model), self.defs.works_with().join(", ")));
             }
             None => {
+                let layout = if self.expert_tech_details() { format!(" (layout {signature})") } else { String::new() };
                 let info = format!(
-                    "{} · saved {}{video_tip}\nThis file comes from a firmware the editor has not checked yet (layout {}); \
+                    "{} · saved {}{video_tip}\nThis file comes from a firmware the editor has not checked yet{layout}; \
                      a firmware update can move or resize settings. \
                      Settings are shown, but editing and saving are off so the file cannot be damaged.",
-                    c.model(), self.stamp_words(&c.timestamp()), signature
+                    c.model(), self.stamp_words(&c.timestamp())
                 );
                 ui.label(RichText::new(format!("⚠ firmware {} not checked: view only{video}", c.firmware())).color(tone::bad(ui.visuals())).strong())
                     .on_hover_text(info);
@@ -417,7 +423,7 @@ impl App {
                 ui.checkbox(&mut self.only_changed, "Only edited");
                 let mut show_hidden = self.expert_hidden_settings();
                 if ui.checkbox(&mut show_hidden, "Show hidden")
-                    .on_hover_text("Show off-menu and internal camera records hidden from the normal camera menu")
+                    .on_hover_text("Show internal and off-menu settings that do not appear in the camera's own menus")
                     .changed()
                 {
                     self.set_show_hidden_settings(show_hidden);
@@ -494,7 +500,7 @@ impl App {
                 }
                 let mut show_hidden = self.expert_hidden_settings();
                 if ui.checkbox(&mut show_hidden, "Show hidden")
-                    .on_hover_text("Show off-menu and internal camera records hidden from the normal camera menu")
+                    .on_hover_text("Show internal and off-menu settings that do not appear in the camera's own menus")
                     .changed()
                 {
                     self.set_show_hidden_settings(show_hidden);
@@ -671,14 +677,14 @@ impl App {
                 ui.close_menu();
             }
             if ui.selectable_label(self.expert_hidden_settings(), "Show hidden settings")
-                .on_hover_text("Show off-menu and internal camera records hidden from the normal camera menu")
+                .on_hover_text("Show internal and off-menu settings that do not appear in the camera's own menus")
                 .clicked()
             {
                 self.set_show_hidden_settings(!self.expert_hidden_settings());
                 ui.close_menu();
             }
-            if ui.selectable_label(self.expert_unlock_edits(), "Unlock unproved edits")
-                .on_hover_text("Allow editing settings not yet proved on a camera (Save and Write to camera still flag unchecked values)")
+            if ui.selectable_label(self.expert_unlock_edits(), "Unlock unverified settings")
+                .on_hover_text("Allow editing settings not yet verified on a camera body (Save and Write to camera still flag unchecked values)")
                 .clicked()
             {
                 self.set_unlock_unproved_edits(!self.expert_unlock_edits());
@@ -710,7 +716,7 @@ impl App {
                 ui.close_menu();
             }
             if ui.button("📡 FTP Settings (FTPSET.DAT)…")
-                .on_hover_text("Open an encrypted Sony FTP transfer settings file (CASE)")
+                .on_hover_text("Open an encrypted Sony FTP settings file (FTPSET.DAT)")
                 .clicked()
             {
                 self.ask(ui.ctx(), DialogKind::OpenFtp, None);
@@ -763,7 +769,7 @@ impl App {
                             ui.label(RichText::new("Partly verified").small().color(tone::weak(ui.visuals())));
                             for entry in &mixed {
                                 if ui.button(format!("{} (fw {})", entry.words, entry.firmware))
-                                    .on_hover_text("Partly verified definition — proved settings are editable; unverified settings open view-only until unlocked.")
+                                    .on_hover_text("Partly verified definition — camera-verified settings are editable; unverified settings open view-only until unlocked.")
                                     .clicked()
                                 {
                                     pick_sample = Some((entry.model.clone(), entry.firmware.clone()));
@@ -792,12 +798,12 @@ impl App {
             let save_enabled = ftp_active || (has_doc && can_save);
             let save_as_enabled = ftp_active || (has_doc && can_save_as);
             let save_hover = if ftp_active {
-                "Choose an encryption password and save the open FTP settings as a Sony CASE FTPSET.DAT file"
+                "Choose an encryption password and save the open FTP settings as an encrypted Sony FTP settings file (FTPSET.DAT)"
             } else {
                 "Save edits in place, or open Save As… on first save to protect the original file"
             };
             let save_as_hover = if ftp_active {
-                "Choose an encryption password and save the open FTP settings as a Sony CASE FTPSET.DAT file"
+                "Choose an encryption password and save the open FTP settings as an encrypted Sony FTP settings file (FTPSET.DAT)"
             } else {
                 "Save a copy under a new name (or onto a memory card)"
             };
@@ -823,7 +829,7 @@ impl App {
                 }
                 ui.close_menu();
             }
-            let csv_hover = if self.mode == Mode::Compare { "The comparison as shown, as a spreadsheet (export only)" } else { "The settings of this set as a spreadsheet (export only)" };
+            let csv_hover = if self.mode == Mode::Compare { "The comparison as shown, as a spreadsheet (export only)" } else { "Export the active memory or Live settings as a CSV spreadsheet" };
             if ui.add_enabled(has_doc, egui::Button::new("Export CSV…")).on_hover_text(csv_hover).clicked() {
                 self.export_csv(ui.ctx());
                 ui.close_menu();
@@ -1082,7 +1088,7 @@ impl App {
                 *layout_out = Some(l);
             }
             if offer_edit_anyway
-                && ui.small_button("Edit anyway…").on_hover_text(format!("Allow editing settings in file {letter} that keep their mapped shape")).clicked()
+                && ui.small_button("Edit anyway…").on_hover_text(format!("Allow editing compatible settings in file {letter}")).clicked()
             {
                 edit_anyway_clicked = true;
             }

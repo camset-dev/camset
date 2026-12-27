@@ -993,6 +993,8 @@ impl App {
                     if !info.mr_slots.is_empty() {
                         let mr_title = if info.has_dedicated_banks {
                             format!("  ↳ {} MR1–MR3", info.bank_label)
+                        } else if self.schema.camera.dial().is_empty() {
+                            "  ↳ Memories MR1–MR3".to_string()
                         } else {
                             "  ↳ Dial MR1–MR3".to_string()
                         };
@@ -1333,6 +1335,8 @@ impl App {
         if !mr_slots.is_empty() {
             let head = if has_dedicated_banks {
                 format!("Camera Memory Recall ({bank_label} MR1–MR3):")
+            } else if self.schema.camera.dial().is_empty() {
+                "Camera Memory Recall (Memories MR1–MR3):".to_string()
             } else {
                 "Camera Memory Recall (Dial MR1–MR3):".to_string()
             };

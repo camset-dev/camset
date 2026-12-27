@@ -2358,13 +2358,13 @@ enums:
       doc: 'Soft Skin Effect ON [Setup > Other Settings & State]: 0 On: High, 1 On: Mid, 2 On: Low. live settings;
         0 of 1 settings on it proved on the camera.'
     0x04e9:
-      id: autofocus_area_contrast_detect_af_flexible_spot
-      doc: 'Autofocus Area Contrast Detect AF Flexible Spot [Focus > Focus Area]: 0 Spot: S, 1 Spot: M, 2 Spot:
-        L, 3 Spot: XL, 4 Spot: XS. live settings; 0 of 1 settings on it proved on the camera.'
+      id: contrast_detect_af_flexible_spot
+      doc: 'Contrast-detect AF Flexible Spot [Focus > Focus Area]: 0 Spot: S, 1 Spot: M, 2 Spot: L, 3 Spot: XL,
+        4 Spot: XS. live settings; 0 of 1 settings on it proved on the camera.'
     0x04eb:
-      id: autofocus_area_contrast_detect_af_tracking_af
-      doc: Autofocus Area Contrast Detect AF Tracking AF [Focus > Focus Area]. live settings; 0 of 1 settings on
-        it proved on the camera.
+      id: contrast_detect_af_tracking
+      doc: Contrast-detect AF Tracking [Focus > Focus Area]. live settings; 0 of 1 settings on it proved on the
+        camera.
     0x04ee:
       id: disp_mode_shoot_monitor
       doc: 'DISP Mode Shoot Monitor [Setup > Operation Customize]: 0 All Info, 1 No Info, 2 Histogram, 3 Level,
@@ -2728,17 +2728,17 @@ enums:
       doc: Exposure mode last registered to a memory slot (P/A/S/M) [Shooting > Shooting Mode]. live settings; 1
         of 2 settings on it proved on the camera.
     0x0bd3:
-      id: white_balance_color_temperature_color_temp_color_filter
-      doc: White Balance Color Temperature Color Temp Color Filter [Exposure/Color > White Balance]. live settings;
-        0 of 1 settings on it proved on the camera.
+      id: wb_color_temp
+      doc: WB Color Temp. (C.Temp./Filter) [Exposure/Color > White Balance]. live settings; 0 of 1 settings on it
+        proved on the camera.
     0x0bd5:
-      id: white_balance_color_temperature_color_temp_color_filter_0bd5
-      doc: White Balance Color Temperature Color Temp Color Filter (stills) [Exposure/Color > White Balance]. live
-        settings; 0 of 1 settings on it proved on the camera.
+      id: wb_color_temp_0bd5
+      doc: WB Color Temp. (C.Temp./Filter, stills) [Exposure/Color > White Balance]. live settings; 0 of 1 settings
+        on it proved on the camera.
     0x0bd7:
-      id: white_balance_color_temperature_color_temp_color_filter_0bd7
-      doc: White Balance Color Temperature Color Temp Color Filter (movie) [Exposure/Color > White Balance]. live
-        settings; 0 of 1 settings on it proved on the camera.
+      id: wb_color_temp_0bd7
+      doc: WB Color Temp. (C.Temp./Filter, movie) [Exposure/Color > White Balance]. live settings; 0 of 1 settings
+        on it proved on the camera.
     0x0c13:
       id: shoot_mode_registered_array
       doc: 'Shoot Mode: registered [Shooting > Recall Custom hold 1]. live settings; 0 of 4 settings on it proved
@@ -3799,9 +3799,9 @@ enums:
       doc: 'Sync Terminal Settings [Exposure/Color > Flash]: 0 Auto, 1 Always. live settings; 0 of 1 settings on
         it proved on the camera.'
     0x100b:
-      id: autofocus_area_contrast_detect_af_custom
-      doc: 'Autofocus Area Contrast Detect AF Custom [Focus > Focus Area]: 0 Custom 1, 1 Custom 2, 2 Custom 3. live
-        settings; 0 of 1 settings on it proved on the camera.'
+      id: contrast_detect_af_custom
+      doc: 'Contrast-detect AF Custom [Focus > Focus Area]: 0 Custom 1, 1 Custom 2, 2 Custom 3. live settings; 0
+        of 1 settings on it proved on the camera.'
     0x100d:
       id: auto_nd_filter
       doc: 'Auto ND Filter [Setup > Other Settings & State]: 0 ND Auto Off, 1 ND Auto On. live settings; 0 of 1
@@ -3865,9 +3865,9 @@ enums:
       doc: 'Focus Area Limit Tracking AF Custom 3 [Focus > Focus Area]: 0 Not limited, 1 Limited. live settings;
         0 of 1 settings on it proved on the camera.'
     0x103a:
-      id: autofocus_area_contrast_detect_af_custom_set
-      doc: 'Autofocus Area Contrast Detect AF Custom SET [Focus > Focus Area]: 0 1, 1 2, 2 3. live settings; 0 of
-        1 settings on it proved on the camera.'
+      id: contrast_detect_af_custom_103a
+      doc: 'Contrast-detect AF Custom (set) [Focus > Focus Area]: 0 1, 1 2, 2 3. live settings; 0 of 1 settings
+        on it proved on the camera.'
     0x103c:
       id: custom_area_remembered
       doc: 'Custom area remembered (horizontal) [Focus > Focus Area]: 0 Custom 1, 1 Custom 2, 2 Custom 3. live settings;
@@ -4647,9 +4647,9 @@ enums:
       doc: 'Registered AF area: Zone position (vertical, grip up) [Focus > Focus Area]. memory sets; 0 of 1 settings
         on it proved on the camera.'
     0x121c:
-      id: autofocus_area_contrast_detect_af_set
-      doc: Autofocus Area Contrast Detect AF SET [Focus > Focus Area]. live settings; 0 of 1 settings on it proved
-        on the camera.
+      id: contrast_detect_af_area
+      doc: Contrast-detect AF Area (set) [Focus > Focus Area]. live settings; 0 of 1 settings on it proved on the
+        camera.
     0x121e:
       id: focus_area_memory
       doc: Focus Area memory (horizontal) [Focus > Focus Area]. live settings; 1 of 1 settings on it proved on the
@@ -4687,9 +4687,9 @@ enums:
       doc: Focus Area memory (vertical, grip up, copy 2) [Focus > Focus Area]. live settings; 1 of 1 settings on
         it proved on the camera.
     0x1230:
-      id: autofocus_area_contrast_detect_af_flexible_spot_set
-      doc: 'Autofocus Area Contrast Detect AF Flexible Spot SET [Focus > Focus Area]: 0 S, 1 M, 2 L, 3 XL, 4 XS.
-        live settings; 0 of 1 settings on it proved on the camera.'
+      id: contrast_detect_af_flexible_spot_1230
+      doc: 'Contrast-detect AF Flexible Spot (set) [Focus > Focus Area]: 0 S, 1 M, 2 L, 3 XL, 4 XS. live settings;
+        0 of 1 settings on it proved on the camera.'
     0x1232:
       id: spot_size_memory
       doc: 'Spot size memory (horizontal) [Focus > Focus Area]: 0 Spot: S, 1 Spot: M, 2 Spot: L, 3 Spot: XL. live
@@ -4727,9 +4727,9 @@ enums:
       doc: 'Autofocus Area Contrast Detect AF Flexible Spot 270 Degrees SET (movie) [Focus > Focus Area]: 0 Spot:
         S, 1 Spot: M, 2 Spot: L, 3 Spot: XL. live settings; 1 of 1 settings on it proved on the camera.'
     0x1244:
-      id: autofocus_area_contrast_detect_af_tracking_af_set
-      doc: Autofocus Area Contrast Detect AF Tracking AF SET [Focus > Focus Area]. live settings; 0 of 1 settings
-        on it proved on the camera.
+      id: contrast_detect_af_tracking_1244
+      doc: Contrast-detect AF Tracking (set) [Focus > Focus Area]. live settings; 0 of 1 settings on it proved on
+        the camera.
     0x1246:
       id: tracking_start_area_memory
       doc: Tracking start area memory (horizontal) [Focus > Focus Area]. live settings; 1 of 1 settings on it proved
@@ -6576,17 +6576,17 @@ enums:
       doc: Black Belt Custom3 Setting Index [Setup > Other Settings & State]. live settings; 0 of 1 settings on
         it proved on the camera.
     0x1a05:
-      id: white_balance_color_temperature_color_temp_color_filter_fine
-      doc: White Balance Color Temperature Color Temp Color Filter Fine [Exposure/Color > White Balance]. live settings;
-        0 of 1 settings on it proved on the camera.
+      id: wb_fine_tune
+      doc: WB fine-tune (C.Temp./Filter) [Exposure/Color > White Balance]. live settings; 0 of 1 settings on it
+        proved on the camera.
     0x1a07:
-      id: white_balance_color_temperature_color_temp_color_filter_fine_1a07
-      doc: White Balance Color Temperature Color Temp Color Filter Fine (stills) [Exposure/Color > White Balance].
-        live settings; 0 of 1 settings on it proved on the camera.
+      id: wb_fine_tune_1a07
+      doc: WB fine-tune (C.Temp./Filter, stills) [Exposure/Color > White Balance]. live settings; 0 of 1 settings
+        on it proved on the camera.
     0x1a09:
-      id: white_balance_color_temperature_color_temp_color_filter_fine_1a09
-      doc: White Balance Color Temperature Color Temp Color Filter Fine (movie) [Exposure/Color > White Balance].
-        live settings; 0 of 1 settings on it proved on the camera.
+      id: wb_fine_tune_1a09
+      doc: WB fine-tune (C.Temp./Filter, movie) [Exposure/Color > White Balance]. live settings; 0 of 1 settings
+        on it proved on the camera.
     0x1a0c:
       id: delete_slot1_2
       doc: 'Delete Slot1/2 [Playback > Delete]: 0 Select When Exec, 1 On, 2 Off. live settings; 0 of 1 settings
@@ -6737,11 +6737,16 @@ enums:
   drive_mode_continuous_shooting: 0x04b7
   drive_mode_self_timer_04c1: 0x04c1
   drive_mode_dro_bracket: 0x04c9
+  autofocus_area_contrast_detect_af_flexible_spot: 0x04e9
+  autofocus_area_contrast_detect_af_tracking_af: 0x04eb
   focus_magnification_time_still: 0x0b7e
   iso_range_limit_0ba8: 0x0ba8
   iso_range_limit_0baa: 0x0baa
   iso_range_limit_0bac: 0x0bac
   iso_range_limit_0bae: 0x0bae
+  white_balance_color_temperature_color_temp_color_filter: 0x0bd3
+  white_balance_color_temperature_color_temp_color_filter_0bd5: 0x0bd5
+  white_balance_color_temperature_color_temp_color_filter_0bd7: 0x0bd7
   interval_rec_shooting_interval: 0x0c81
   interval_rec_number_of_shots: 0x0c83
   interval_rec_shooting_start_time: 0x0c85
@@ -6755,6 +6760,8 @@ enums:
   iso_auto_max_0e7a: 0x0e7a
   is_dial_custom_separated_for_still: 0x0ed5
   is_dial_custom_separated_for_movie: 0x0ed6
+  autofocus_area_contrast_detect_af_custom: 0x100b
+  autofocus_area_contrast_detect_af_custom_set: 0x103a
   focus_area_custom_1: 0x103c
   focus_area_custom_1_103e: 0x103e
   focus_area_custom_1_1040: 0x1040
@@ -6852,6 +6859,7 @@ enums:
   registration_autofocus_area_zone_0_degrees: 0x1216
   registration_autofocus_area_zone_90_degrees: 0x1218
   registration_autofocus_area_zone_270_degrees: 0x121a
+  autofocus_area_contrast_detect_af_set: 0x121c
   focus_area_121e: 0x121e
   autofocus_area_contrast_detect_af_0_degrees_set: 0x1220
   focus_area_1220: 0x1220
@@ -6867,6 +6875,7 @@ enums:
   focus_area_122c: 0x122c
   autofocus_area_contrast_detect_af_270_degrees_set_122e: 0x122e
   focus_area_122e: 0x122e
+  autofocus_area_contrast_detect_af_flexible_spot_set: 0x1230
   focus_area_spot_1232: 0x1232
   focus_area_spot_1234: 0x1234
   focus_area_spot_1236: 0x1236
@@ -6876,6 +6885,7 @@ enums:
   focus_area_spot_123e: 0x123e
   focus_area_spot_1240: 0x1240
   focus_area_spot_1242: 0x1242
+  autofocus_area_contrast_detect_af_tracking_af_set: 0x1244
   focus_area_tracking_1246: 0x1246
   focus_area_tracking_1248: 0x1248
   focus_area_tracking_124a: 0x124a
@@ -6942,3 +6952,6 @@ enums:
   extern_video_format_procam: 0x16d2
   separate_magnification_x3_0: 0x1877
   extern_system_frequency: 0x18a5
+  white_balance_color_temperature_color_temp_color_filter_fine: 0x1a05
+  white_balance_color_temperature_color_temp_color_filter_fine_1a07: 0x1a07
+  white_balance_color_temperature_color_temp_color_filter_fine_1a09: 0x1a09

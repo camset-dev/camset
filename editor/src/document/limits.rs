@@ -177,7 +177,7 @@ impl App {
             return None;
         };
         let why = if !shape_ok_for(&d.edited, section, moved) {
-            "Its record in this file does not have the shape it was mapped with, so the editor cannot change it.".to_string()
+            "Its format in this firmware differs from what the editor expects, so the editor cannot change it.".to_string()
         } else if !self.expert_unlock_edits() && self.locked_for(src, moved, section) {
             self.locked_why_for(src, moved, section)?.0
         } else {
@@ -207,8 +207,7 @@ impl App {
         if self.move_proved(m) {
             format!("{} moved {dir} to {to} too{set}, as the camera moves it: it keeps {} at or below {}.", moved.name, lower.name, upper.name)
         } else {
-            format!("{} moved {dir} to {to} too{set}, so the file keeps the order the camera keeps, {} at or below {}. What the camera itself does when {} is set {} {} was not tried on it.",
-                moved.name, lower.name, upper.name, chosen.name, if up { "above" } else { "below" }, moved.name)
+            format!("{} moved {dir} to {to} too{set} so {} stays at or below {}, matching the camera's range rule.", moved.name, lower.name, upper.name)
         }
     }
 
@@ -236,7 +235,7 @@ impl App {
         let words = if proved {
             format!("The camera keeps this at or {rule} {0}: a value {past} it moves {0} {dir} to the same value, here as on the camera.", other.name)
         } else {
-            format!("The camera keeps this at or {rule} {0}: a value {past} it moves {0} {dir} to the same value here, so the file stays in that order; what the camera itself does then was not tried on it.", other.name)
+            format!("The camera keeps this at or {rule} {0}: choosing a value {past} it moves {0} {dir} to match so the range stays in order.", other.name)
         };
         Some((words, hover))
     }
@@ -381,7 +380,7 @@ pub(crate) mod limits_tests {
         app.undo();
         assert!(app.apply(vec![Action::Set(0, max.slot(), code(&app, MAX[0], 3))]).is_none());
         assert_eq!((at(&app, &MIN, 0), at(&app, &MAX, 0)), (vec![Some(3); 3], vec![Some(3); 3]));
-        let said = format!("What the camera itself does when {} is set below {} was not tried on it.", max.name, min.name);
+        let said = format!("so {} stays at or below {}, matching the camera's range rule.", min.name, max.name);
         assert!(app.status.contains(&format!("{} moved down to", min.name)) && app.status.contains(&said), "{}", app.status);
         assert!(!app.status.contains("as the camera moves it"), "{}", app.status);
     }
@@ -497,7 +496,7 @@ pub(crate) mod limits_tests {
         assert!(app.status.contains("from the web page") && app.status.contains("moved up to"), "{}", app.status);
         assert_eq!(at(&app, &UPPER, 0), vec![Some(20); 3]);
         let max = app.copy_note(&setting(&app, MAX[0]), 0).unwrap().0;
-        assert!(max.contains(&format!("a value below it moves {} down to the same value here, so the file stays in that order; what the camera itself does then was not tried on it.", setting(&app, MIN[0]).name)), "{max}");
+        assert!(max.contains(&format!("choosing a value below it moves {} down to match so the range stays in order.", setting(&app, MIN[0]).name)), "{max}");
     }
 
     /// The fields read from a definition's JSON, as the kit writes them, drive the same move: the a1 II's definition with

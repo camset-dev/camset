@@ -638,9 +638,9 @@
     },
     "other_prefix": "Memory set",
     "short_names": {
-      "1": "M1",
-      "2": "M2",
-      "3": "M3"
+      "1": "1",
+      "2": "2",
+      "3": "3"
     },
     "default_columns": [
       0,

@@ -717,9 +717,14 @@ impl App {
 
         ui.add_space(4.0);
         let v = ui.visuals().clone();
-        let slot_heading = match &self.schema.camera.memory_sets {
-            Some(m) if !m.dial.is_empty() => "Mode-Dial Presets — click a slot to see or edit what it changes from Live",
-            _ => "Memory Presets — click a slot to see or edit what it changes from Live",
+        let slot_heading = match (&self.schema.camera.memory_sets, mode_hint) {
+            (Some(m), _) if !m.dial.is_empty() && bank_sections == m.dial.as_slice() => {
+                "Mode-Dial Presets — click a slot to see or edit what it changes from Live".to_string()
+            }
+            (_, Some(mode)) if !mode.is_empty() => {
+                format!("{mode} Memory Slots — click a slot to see or edit what it changes from Live")
+            }
+            _ => "Memory Slots — click a slot to see or edit what it changes from Live".to_string(),
         };
         egui::CollapsingHeader::new(RichText::new(slot_heading).small().strong())
             .id_salt("mem_slot_overview")

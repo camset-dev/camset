@@ -729,7 +729,7 @@ impl App {
                                         ui.add_space(ROW_INDENT * *depth as f32);
                                         ui.label(RichText::new(label).strong().color(tone::weak(ui.visuals())));
                                     });
-                                    pr.response.on_hover_text("A rail entry of the screen above: choosing it on the camera shows these records in its pane");
+                                    pr.response.on_hover_text("A left-column category of the screen above: choosing it on the camera shows these settings in its pane");
                                     ui.label("");
                                     ui.end_row();
                                     continue;
@@ -749,7 +749,7 @@ impl App {
                                         ui.add_space(ROW_INDENT * *depth as f32);
                                         let head = RichText::new(format!("{} {also_title} ({count})", if open { "⏷" } else { "⏵" })).strong().color(tone::weak(ui.visuals()));
                                         let r = ui.add(egui::Label::new(head).sense(egui::Sense::click()))
-                                            .on_hover_text(if open { "The records this screen's row keeps that no rail entry's pane shows: click to hide them" } else { "The records this screen's row keeps that no rail entry's pane shows: click to show them" });
+                                            .on_hover_text(if open { "Settings stored under this screen that do not appear in a left-column category: click to hide them" } else { "Settings stored under this screen that do not appear in a left-column category: click to show them" });
                                         if r.clicked() {
                                             also_toggle = Some(key.clone());
                                         }
@@ -856,7 +856,7 @@ impl App {
                                         let c = ui.add_sized(
                                             [12.0, row_h],
                                             egui::Label::new(RichText::new(if closed { "⏵" } else { "⏷" })).sense(egui::Sense::click()),
-                                        ).on_hover_text(if closed { "A row of the camera's menu with the records it stores under it: click to show them" } else { "A row of the camera's menu with the records it stores under it: click to fold them" });
+                                        ).on_hover_text(if closed { "A camera menu row with nested settings underneath: click to show them" } else { "A camera menu row with nested settings underneath: click to fold them" });
                                         if c.clicked() {
                                             fold = Some(id.clone());
                                         }
@@ -1872,7 +1872,8 @@ impl App {
                                 // greyed on the camera as the menu it opens in stands for it (`grey`), as the page's search says
                                 let grey = self.grey(s, self.target, m.as_deref());
                                 tr.col(|ui| {
-                                    let r = ui.link(&s.name).on_hover_text(if has_mymenu { format!("Click to open it in its menu; right-click to add it to {}", self.schema.camera.text.my_menu_name()) } else { "Click to open it in its menu".to_string() });
+                                    let hit_label = if self.expert_tech_details() { s.name.clone() } else { Self::humanize_flat_name(&s.name) };
+                                    let r = ui.link(hit_label).on_hover_text(if has_mymenu { format!("Click to open it in its menu; right-click to add it to {}", self.schema.camera.text.my_menu_name()) } else { "Click to open it in its menu".to_string() });
                                     if r.clicked() { go = Some(s.clone()); }
                                     self.mymenu_context(&r, s, &mut my_actions);
                                 });

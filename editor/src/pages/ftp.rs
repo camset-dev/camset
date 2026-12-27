@@ -114,7 +114,7 @@ impl App {
     ) -> Result<(), String> {
         let opened = self.defs.open(plain, false).map_err(|e| {
             format!(
-                "Decrypted file did not match a known camera container: {}",
+                "The password was accepted, but this file is not a recognized Sony FTP settings file: {}",
                 self.load_words(&path, &LoadError::Parse(e))
             )
         })?;
@@ -172,7 +172,7 @@ impl App {
             Ok(true) => {}
             Ok(false) => {
                 let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
-                self.status = format!("{name} is not an encrypted FTP settings (CASE) file.");
+                self.status = format!("{name} is not an encrypted Sony FTP settings file (FTPSET.DAT).");
             }
             Err(e) => {
                 let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
@@ -318,9 +318,11 @@ impl App {
             ui.add_space(6.0);
             ui.label(RichText::new(name).strong());
             ui.label(
-                RichText::new(format!(
-                    "{model} · firmware {firmware} · {rec_count} record(s)"
-                ))
+                RichText::new(if self.expert_tech_details() {
+                    format!("{model} · firmware {firmware} · {rec_count} record(s)")
+                } else {
+                    format!("{model} · firmware {firmware}")
+                })
                 .small()
                 .color(tone::weak(ui.visuals())),
             );
@@ -332,7 +334,7 @@ impl App {
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
             if ui.button("Save Encrypted As…")
-                .on_hover_text("Choose an encryption password and save as a Sony CASE FTPSET.DAT file")
+                .on_hover_text("Choose an encryption password and save as an encrypted Sony FTP settings file (FTPSET.DAT)")
                 .clicked()
             {
                 self.open_ftp_save_prompt();
@@ -552,7 +554,7 @@ impl App {
                                     }
                                 }
                                 ui.label(
-                                    RichText::new(format!("{}/{max_bytes} B", val.len()))
+                                    RichText::new(format!("{}/{max_bytes} chars", val.len()))
                                         .small()
                                         .color(tone::weak(ui.visuals())),
                                 );
@@ -586,7 +588,8 @@ impl App {
                                 .show_ui(ui, |ui| {
                                     full_width_combo_menu(ui, |ui| {
                                         for &(n, l) in choices {
-                                            if ui.selectable_label(n == cur_v, format!("{l} ({n})")).clicked() {
+                                            let opt_lbl = if self.show_raw { format!("{l}  [{n}]") } else { (*l).to_string() };
+                                            if ui.selectable_label(n == cur_v, opt_lbl).clicked() {
                                                 set_uint_cmd = Some((key, n));
                                             }
                                         }
@@ -689,7 +692,7 @@ impl App {
                                     }
                                 }
                                 ui.label(
-                                    RichText::new(format!("{}/{} B", f.text.len(), max_bytes))
+                                    RichText::new(format!("{}/{} chars", f.text.len(), max_bytes))
                                         .small()
                                         .color(tone::weak(ui.visuals())),
                                 );
@@ -720,7 +723,8 @@ impl App {
                                     .show_ui(ui, |ui| {
                                         full_width_combo_menu(ui, |ui| {
                                             for (n, l) in &f.choices {
-                                                if ui.selectable_label(*n == cur, format!("{l} ({n})")).clicked() {
+                                                let opt_lbl = if self.show_raw { format!("{l}  [{n}]") } else { l.clone() };
+                                                if ui.selectable_label(*n == cur, opt_lbl).clicked() {
                                                     set_uint_cmd = Some((f.record_id, f.slot, *n));
                                                 }
                                             }
@@ -893,7 +897,7 @@ impl App {
                                 m.error = "Password cannot be empty.".into();
                             } else if m.password.len() > camset_editor::ftpset::MAX_PASSWORD_BYTES {
                                 m.error = format!(
-                                    "Password must be at most {} bytes.",
+                                    "Password must be at most {} characters.",
                                     camset_editor::ftpset::MAX_PASSWORD_BYTES
                                 );
                             } else if m.password != m.confirm {

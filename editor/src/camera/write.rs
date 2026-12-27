@@ -31,7 +31,7 @@ pub(crate) const ALL_CLEAR: &str = "✔ Every changed value was checked on the c
 /// The all-clear when a changed value is one of a list proved partly on another setting (`App::lent_edits`), the
 /// window's and the page's: such a value may have been chosen on that other setting, not the one changed, so it is not
 /// said to be checked on the camera; what is true of the whole list is (docs/decisions/0025).
-pub(crate) const ALL_CLEAR_SHARED: &str = "✔ Every changed value is in a list proved on the camera, and none is one it is known to refuse. Some of the settings you changed had part of their list proved on another setting with the same list (another key, slot or copy of the same kind), not on the setting itself.";
+pub(crate) const ALL_CLEAR_SHARED: &str = "✔ Every changed value comes from a camera-verified option list, and none is known to be refused by the camera. Some changed settings share their verified option list with an equivalent setting (such as another custom key or slot of the same kind).";
 
 /// What to do about the values listed (`acceptance_issues`), the window's and the page's.
 pub(crate) const ISSUES_TODO: &str = "What to do: Revert the flagged values, the safe choice. Written anyway, the camera may refuse the whole file or store other values.";
@@ -72,10 +72,10 @@ impl IssueKind {
             IssueKind::Recovered => ("Edits the editor cannot check", "Recovered without the file as it was opened, so the editor cannot tell which values they changed, nor whether the camera takes them."),
             IssueKind::Refused => ("The camera may refuse or change these", "Seen on the camera: it refuses a file holding the value, stores another, or its menus never offer it."),
             IssueKind::OtherSystem => ("Another video system's values", "The camera's menus offer these only when it is set to another video system than this file was saved with."),
-            IssueKind::Copy => ("Copies out of step", "The camera keeps each of these values in other records too, and every file it writes holds the value in at least one of them; here none does."),
+            IssueKind::Copy => ("Copies out of step", "The camera stores each of these values in linked mode settings too, and every camera-saved file holds the value in at least one of them; here none does."),
             IssueKind::Apart => ("Kept in several places, now apart", "The camera keeps each of these settings in more than one place in the file. An edit changed one place and left another, which has no value of that name, so they disagree as no camera was seen to write them."),
             IssueKind::Order => ("Limits out of order", "The camera keeps each of these pairs in order, the lower limit at or below the upper one, and moves the other when one is set past it; here the lower is above, which no camera writes."),
-            IssueKind::NotChecked => ("Not checked on the camera", "No proof on the camera chose these values, so nobody knows whether the camera takes them."),
+            IssueKind::NotChecked => ("Not checked on the camera", "These values have not been verified on a camera body yet, so the camera's response to them is not yet confirmed."),
             IssueKind::Text => ("Texts", "Typed here: the camera was not seen to take these texts."),
             IssueKind::Raw => ("Raw edits", "Changed byte by byte, so the editor cannot say what they hold or whether the camera takes them."),
             IssueKind::CameraOnly => ("In the file as opened, not on the camera now", "Nothing in this session changed these: they were in the file as it was opened, they differ from what the camera holds now, and the editor cannot check them."),
@@ -86,7 +86,7 @@ impl IssueKind {
 /// The Write window's sentence for the records only the camera's own copy shows (`IssueKind::CameraOnly`), the
 /// window's and the page's: how many, what they are, and what the person can do.
 pub(crate) fn camera_only_words(n: usize) -> String {
-    let n = if n == 1 { "1 record of this file differs".to_string() } else { format!("{n} records of this file differ") };
+    let n = if n == 1 { "1 internal entry in this file differs".to_string() } else { format!("{n} internal entries in this file differ") };
     format!("{n} from what the camera holds now, as the file was opened: no edit of this session, but the editor cannot check them, and the camera may refuse the file. To be sure, read the camera and make your edits on that file; write this one only if you know where it came from.")
 }
 
@@ -598,13 +598,13 @@ impl App {
                 let proved = self.schema.proved();
                 let total = self.schema.settings.len();
                 chips.push(ContextChip {
-                    label: format!("⚠ Partly verified ({proved}/{total} proved)"),
-                    tooltip: format!("{} firmware {} uses a partly verified definition ({proved} of {total} settings proved on camera). Unverified edits are flagged below.", self.schema.model, self.schema.firmwares()),
+                    label: format!("⚠ Partly verified ({proved}/{total} verified)"),
+                    tooltip: format!("{} firmware {} uses a partly verified definition ({proved} of {total} settings verified on camera). Unverified edits are flagged below.", self.schema.model, self.schema.firmwares()),
                 });
             } else {
                 chips.push(ContextChip {
                     label: "⚠ Unverified draft definition".to_string(),
-                    tooltip: format!("{} firmware {} uses an unverified draft definition not yet proved on a camera. Edits are flagged below.", self.schema.model, self.schema.firmwares()),
+                    tooltip: format!("{} firmware {} uses an unverified draft definition not yet verified on a camera. Edits are flagged below.", self.schema.model, self.schema.firmwares()),
                 });
             }
         }
@@ -1722,7 +1722,7 @@ pub(crate) mod safety_tests {
         let mut app = opened(&dir, "CAMSET07.DAT", &bytes);
         let d = app.doc.as_ref().unwrap();
         assert!(!d.edited.checksums_ok() && !app.editable() && !app.offers_edit_anyway(d));
-        let damaged = |w: &str| w.contains("may be damaged") && w.contains("header checksum") && !w.contains("firmware") && !w.contains("Edit anyway");
+        let damaged = |w: &str| w.contains("corrupted or incomplete") && w.contains("integrity check") && !w.contains("firmware") && !w.contains("Edit anyway");
         let blocked = app.send_blocked().unwrap();
         assert!(damaged(&blocked), "{blocked}");
         let (s, v) = changeable(&app);

@@ -3087,14 +3087,18 @@ const expanded = xp.screenAlso.size;
 foldAll(true);
 const collapsed = xp.screenAlso.size;
 state.proof_viewer = null;
+state.prefs = { expert: true };
 const noPv = settingsDefinitions().some((c) => c.textContent.includes("Proof viewer"));
 state.proof_viewer = { ready: true, camera: "ILCE-1M2_fw4.00" };
+state.prefs = { expert: false };
+const noPvNonExpert = settingsDefinitions().some((c) => c.textContent.includes("Proof viewer"));
+state.prefs = { expert: true };
 const withPv = settingsDefinitions().find((c) => c.textContent.includes("Proof viewer"))?.textContent || "";
-console.log(JSON.stringify({ sources, expanded, collapsed, noPv, withPv }));
+console.log(JSON.stringify({ sources, expanded, collapsed, noPv, noPvNonExpert, withPv }));
 """)
     assert got["sources"] == ["All", "Base", "A", "B"]
     assert got["expanded"] == 1 and got["collapsed"] == 0
-    assert not got["noPv"] and "Open proof viewer" in got["withPv"]
+    assert not got["noPv"] and not got["noPvNonExpert"] and "Open proof viewer" in got["withPv"]
 
 
 @needs_node
@@ -3660,7 +3664,7 @@ replies.recall = () => ({ ok: true, n: 2, left: 0, message: "" });
   const slotCards = memWrap.querySelectorAll(".mem-card.slot");
   const selCardName = memWrap.querySelector(".mem-card.slot.selected .mem-card-head")?.textContent || "";
   const tableHeaders = memWrap.querySelectorAll("table.egrid.mem thead th").map((th) => th.textContent);
-  const recallBtn = slotCards[1].querySelectorAll(".mem-card-actions button").find((b) => b.textContent.includes("Recall"));
+  const recallBtn = slotCards[1].querySelectorAll(".mem-card-actions button").find((b) => b.textContent.includes("Load into Live"));
   const beforeRecall = bodies.length;
   recallBtn.click();
   await tick();
@@ -5720,7 +5724,7 @@ console.log(JSON.stringify({
   dialTblRows, myDialRows, crossCompareText,
 }));
 """)
-    assert "not saved in CAMSET*.DAT" in got["varShutterText"]
+    assert "not saved in camera settings files" in got["varShutterText"]
     assert got["wbTitle"] == "For Auto: White Balance Fine-Tune Grid"
     assert got["wbCoords"] == "(A1, M0.5)"
     assert got["foldedBeforeRight"] is True
@@ -5814,8 +5818,8 @@ def test_white_balance_custom_1_3_fine_tune_grid_js(tmp_path) -> None:
 })();
 """)
     assert got["liveTitle"] == "For Custom 1: White Balance Fine-Tune Grid"
-    assert got["liveCoords"] == "(A-B: body, G0.5)"
-    assert "Live CAMSET files save only G-M for Custom 1–3" in got["liveNote"]
+    assert got["liveCoords"] == "(G-M: G0.5; A-B kept on camera)"
+    assert "For Custom WB 1–3, Live settings in a settings file store only the G–M shift" in got["liveNote"]
     assert got["liveSent"] == [["set", {"target": 0, "key": "global:0x1006", "value": 0}]]
     assert got["memTitle"] == "For Custom 1: White Balance Fine-Tune Grid"
     assert got["memCoords"] == "(A1, M0.5)"
@@ -7283,7 +7287,7 @@ def test_desktop_and_web_compare_ftp_settings_and_windows_parity(tmp_path):
         "Expert mode (master switch",
         "Separate shooting-mode copies",
         "Show mapping notes, record addresses",
-        "Unlock view-only, unproved, and protected settings",
+        "Unlock view-only, unverified, and protected settings",
         "Offer values not checked on the camera yet",
         "Allow changing the stored number",
         "Keep a copy of a file before Save As",
