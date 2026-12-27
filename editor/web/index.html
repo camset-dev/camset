@@ -732,8 +732,9 @@ tr.cmp-cursor .cmp-name { color: var(--cmp-cursor); }
 .cmp-tag.a { color: var(--cmp-tag-a); } .cmp-tag.b { color: var(--file-b); } .cmp-tag.both { color: var(--cmp-tag-both); } .cmp-tag.conflict { color: var(--cmp-tag-conflict); }
 .cmp-mono { font-family: "egui Hack", ui-monospace, Menlo, Consolas, monospace; font-size: 0.929rem; }
 .cmp-amber { color: var(--unmapped); }
-.cmp-mode-chip, .cmp-sys-chip { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 3px; font-size: 0.786rem; font-weight: 500; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--weak); border: 1px solid var(--sep); vertical-align: middle; }
+.cmp-mode-chip, .cmp-sys-chip, .cmp-empty-chip { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 3px; font-size: 0.786rem; font-weight: 500; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--weak); border: 1px solid var(--sep); vertical-align: middle; }
 .cmp-sys-chip.warn { color: var(--unmapped); border-color: var(--unmapped); }
+button.sel.cmp-slot-empty:not(.on) { color: var(--weak); border-style: dashed; }
 .cell-pop { position: fixed; z-index: 20; max-width: min(36rem, calc(100vw - 16px)); padding: 8px 10px; border-radius: 6px; border: 1px solid var(--win-line); background: var(--panel); color: var(--text); box-shadow: 0 6px 20px color-mix(in srgb, #000 35%, transparent); display: flex; align-items: flex-start; gap: 8px; }
 .cell-pop-txt { user-select: text; -webkit-user-select: text; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow: auto; flex: 1; }
 .tile-num input[type=number] { width: 100%; max-width: 7rem; }

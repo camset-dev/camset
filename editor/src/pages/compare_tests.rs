@@ -629,6 +629,10 @@ pub(crate) mod copy_tests {
                 // every record each tile shows, as that menu's row shows it (bound by the mode the file was saved in,
                 // `compare_record`, whichever menu is viewed: the sample was saved in Stills)
                 for t in tiles {
+                    if t.caption == "Image Quality Settings" && !app.menus().is_empty() && !app.expert_hidden_settings() {
+                        assert!(main.iter().any(|r| r.1 == t.caption), "{at}: active Image Quality Settings rows shown");
+                        continue;
+                    }
                     for k in t.keys.iter().chain(&t.memory_keys).chain(&t.numerator_key).chain(&t.denominator_key) {
                         let s = app.schema.settings.iter().find(|s| &s.key == k).unwrap();
                         let want = match menu { Some(m) => app.compare_record(s, m).map_or_else(|| s.key.clone(), |b| b.key), None => s.key.clone() };
@@ -1630,6 +1634,137 @@ pub(crate) mod memory_settings_tests {
             }
         }
         assert_eq!(md_tops, vec!["Marker Display", "Center Marker", "Aspect Marker", "Safety Zone", "Guideframe"]);
+        done(&dir, &user);
+    }
+
+    #[test]
+    fn compare_image_quality_active_rows_right_pane_and_empty_memory_badges() {
+        let (mut app, dir, user) = sample_app("cmp_iq_empty", None);
+
+        // 1. Horizontal sweep across all shipped definitions: zero `(one slot)` display labels anywhere.
+        for def in &app.defs.list {
+            for s in &def.settings {
+                let hum = App::humanize_flat_name(&s.name);
+                assert!(!hum.contains("(one slot"), "{}: un-humanized (one slot) in {hum}", def.model);
+            }
+        }
+
+        let rm = app.find_stills_recording_media().expect("Recording Media").clone();
+        let slot1_v = rm.values.iter().find_map(|(v, l)| (l == "Slot 1").then_some(*v)).unwrap();
+        let sort_v = rm.values.iter().find_map(|(v, l)| (l == "Sort Recording").then_some(*v)).unwrap();
+        let ff_std = app.schema.settings.iter().find(|s| s.key == "global:0x01da").unwrap().clone();
+        let ff_s1 = app.schema.settings.iter().find(|s| s.key == "global:0x01e6").unwrap().clone();
+        let ff_s2 = app.schema.settings.iter().find(|s| s.key == "global:0x01f2").unwrap().clone();
+        let raw_s2 = app.schema.settings.iter().find(|s| s.key == "global:0x01f4").unwrap().clone();
+        let filled_s = app.schema.settings.iter().find(|s| s.key == "set:0x023c").unwrap().clone();
+
+        let cols = vec![Col::a(0), Col::a(1), Col::a(2), Col::a(3)];
+        app.mode = Mode::Compare;
+        app.cols = cols.clone();
+
+        // 2. Put all 4 columns on Sort Recording, Slot 1 = RAW (0), Slot 2 = HEIF (2),
+        // while dormant non-Sort File Format (0x01da) and dormant RAW File Type (Slot 2) (0x01f4) differ between Live and 1..3.
+        let mut acts = Vec::new();
+        for sec in 0..=3 {
+            acts.push(Action::Set(sec, rm.slot(), sort_v));
+            acts.push(Action::Set(sec, ff_s1.slot(), 0)); // RAW
+            acts.push(Action::Set(sec, ff_s2.slot(), 2)); // HEIF
+            acts.push(Action::Set(sec, ff_std.slot(), if sec == 0 { 2 } else { 4 })); // RAW & HEIF vs HEIF
+            acts.push(Action::Set(sec, raw_s2.slot(), if sec == 0 { 2 } else { 7 })); // Lossless Comp (L) vs Compressed
+        }
+        // Mark Still 1 Registered (4), leave Still 2 & 3 Empty (2).
+        acts.push(Action::Set(1, filled_s.slot(), 4));
+        acts.push(Action::Set(2, filled_s.slot(), 2));
+        acts.push(Action::Set(3, filled_s.slot(), 2));
+        app.apply(acts);
+        // Commit baseline so those differences aren't treated as unsaved session edits.
+        let committed = app.doc.as_ref().unwrap().edited.clone();
+        app.doc.as_mut().unwrap().original = committed;
+
+        // With Show hidden settings off: dormant (Single / Simult.) rows and dormant RAW File Type (Slot 2) are hidden!
+        app.prefs.expert = false;
+        app.sync_expert_state();
+        let shoot_rows = app.compare_rows_in(Some("Still"), &BarKey::Tab("Shooting".into()), "", &cols);
+        let iq_keys: Vec<String> = shoot_rows.iter()
+            .filter(|r| r.2[0].row.first().map(String::as_str) == Some("Image Quality Settings"))
+            .map(|r| r.2[0].key.clone())
+            .collect();
+        assert!(iq_keys.contains(&ff_s1.key) && iq_keys.contains(&ff_s2.key), "active Sort Recording formats must show: {iq_keys:?}");
+        assert!(!iq_keys.contains(&ff_std.key), "dormant non-Sort File Format must stay hidden under Sort Recording: {iq_keys:?}");
+        assert!(!iq_keys.contains(&raw_s2.key), "dormant RAW File Type (Slot 2) must stay hidden when Slot 2 is HEIF: {iq_keys:?}");
+        assert!(
+            shoot_rows.iter()
+                .filter(|r| r.2[0].row.first().map(String::as_str) == Some("Image Quality Settings"))
+                .all(|r| !app.row_differs(&cols, &r.2[0])),
+            "zero phantom Image Quality Settings diffs when active Sort Recording cells match"
+        );
+
+        // 3. When Show hidden settings is checked: all rows appear, `(Single / Simult.)` replaces `(one slot)`,
+        // and right-pane `active_grey_rules` explains why dormant rows are inactive + offers one-click Activate.
+        app.prefs.expert = true;
+        app.prefs.expert_hidden_settings = true;
+        app.sync_expert_state();
+        let hidden_rows = app.compare_rows_in(Some("Still"), &BarKey::Tab("Shooting".into()), "", &cols);
+        let std_row = hidden_rows.iter().find(|r| r.2[0].key == ff_std.key).expect("non-Sort row visible when Show hidden settings is checked");
+        assert!(
+            app.compare_title_in(&cols, std_row).starts_with("File Format (Single / Simult.)"),
+            "unexpected title: {}",
+            app.compare_title_in(&cols, std_row)
+        );
+        let std_rules = app.active_grey_rules(&ff_std, 0, Some("Still"));
+        assert!(
+            std_rules.iter().any(|l| l.text.contains("Sort Recording") && l.activate.as_ref().is_some_and(|a| a.4 == "Slot 1")),
+            "expected Sort Recording inactive explanation + Activate to Slot 1: {:?}",
+            std_rules.iter().map(|l| &l.text).collect::<Vec<_>>()
+        );
+        let raw_s2_rules = app.active_grey_rules(&raw_s2, 0, Some("Still"));
+        assert!(
+            raw_s2_rules.iter().any(|l| l.text.contains("HEIF") && l.activate.as_ref().is_some_and(|a| a.4 == "RAW")),
+            "expected Slot 2 HEIF inactive explanation + Activate to RAW: {:?}",
+            raw_s2_rules.iter().map(|l| &l.text).collect::<Vec<_>>()
+        );
+        assert!(app.image_quality_role_note(&ff_std).unwrap().contains("Simult. Recording"));
+        assert!(app.image_quality_role_note(&ff_s1).unwrap().contains("Sort Recording"));
+
+        // 4. Switch all 4 columns to Recording Media = Slot 1 (non-Sort) with Show hidden settings off:
+        // (Slot 1) and (Slot 2) hide, and the active row is plain "File Format" matching the camera screen!
+        app.prefs.expert = false;
+        app.sync_expert_state();
+        let mut to_slot1 = Vec::new();
+        for sec in 0..=3 {
+            to_slot1.push(Action::Set(sec, rm.slot(), slot1_v));
+        }
+        app.apply(to_slot1);
+        let committed2 = app.doc.as_ref().unwrap().edited.clone();
+        app.doc.as_mut().unwrap().original = committed2;
+
+        let non_sort_rows = app.compare_rows_in(Some("Still"), &BarKey::Tab("Shooting".into()), "", &cols);
+        let ns_iq: Vec<(String, String)> = non_sort_rows.iter()
+            .filter(|r| r.2[0].row.first().map(String::as_str) == Some("Image Quality Settings"))
+            .map(|r| (r.2[0].key.clone(), app.compare_title_in(&cols, r)))
+            .collect();
+        assert!(ns_iq.iter().any(|(k, t)| k == &ff_std.key && t == "File Format"), "expected camera-matched plain 'File Format': {ns_iq:?}");
+        assert!(!ns_iq.iter().any(|(k, _)| k == &ff_s1.key || k == &ff_s2.key), "Sort Recording rows must hide when off Sort: {ns_iq:?}");
+
+        // 5. Empty memory slot detection & Web `/api/compare` parity: Still 1 is Registered, Still 2 & 3 are Empty.
+        assert!(!app.section_memory_empty(Src::A, 0));
+        assert!(!app.section_memory_empty(Src::A, 1));
+        assert!(app.section_memory_empty(Src::A, 2));
+        assert!(app.section_memory_empty(Src::A, 3));
+
+        let ans = crate::web::tests::answer(&mut app, "compare", serde_json::json!({
+            "cols": [["a", 0], ["a", 1], ["a", 2], ["a", 3]],
+            "entry": "tab:Shooting",
+            "diff_filter": "all",
+        }));
+        let j: serde_json::Value = serde_json::from_slice(&ans.body).unwrap();
+        let jcols = j["cols"].as_array().unwrap();
+        assert!(jcols[0].get("empty").is_none() && jcols[1].get("empty").is_none(), "Live and registered Still 1 must not carry empty flag: {jcols:?}");
+        assert_eq!(jcols[2]["empty"], serde_json::json!(true));
+        assert_eq!(jcols[3]["empty"], serde_json::json!(true));
+        let emp_a: Vec<u64> = j["empty_sections"]["a"].as_array().unwrap().iter().filter_map(serde_json::Value::as_u64).collect();
+        assert!(!emp_a.contains(&1) && emp_a.contains(&2) && emp_a.contains(&3), "empty_sections.a: {emp_a:?}");
+
         done(&dir, &user);
     }
 }

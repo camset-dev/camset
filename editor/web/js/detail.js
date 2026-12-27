@@ -1634,6 +1634,13 @@ function makeDetailGuideTabs() {
     }, lab)));
 }
 
+function humanizeDisplayTitle(name) {
+  const s = String(name || "");
+  if (s.endsWith(" (one slot)")) return s.slice(0, -11) + " (Single / Simult.)";
+  if (s.endsWith(" (one slot, copy)")) return s.slice(0, -17) + " (Single / Simult., copy)";
+  return s;
+}
+
 /** Render the right `#detail` inspector pane for setting `r` (4-pane / 3-pane desktop parity with Desktop Editor). */
 function drawDetailPane(r) {
   const pane = $("detail");
@@ -1655,7 +1662,7 @@ function drawDetailPane(r) {
     el("span", {}, crumbParts.join(" › ") || "Setting"),
     makeDetailGuideTabs());
   const headEl = el("div", { class: "d-head" },
-    el("h2", { class: "d-title" }, r.full_name || r.name),
+    el("h2", { class: "d-title" }, humanizeDisplayTitle(r.full_name || r.name)),
     expert && r.record_id ? el("span", { class: "d-rec" }, r.record_id) : null);
 
   // Current value pill + Revert / Put back / Drill-in action buttons
@@ -1668,6 +1675,9 @@ function drawDetailPane(r) {
     r.put_back ? el("button", { class: "small", type: "button", "data-put-back": "", title: r.put_back_why || undefined, onclick: () => act("restore", { target: rowTarget(r), key: r.key }) }, r.put_back) : null);
 
   const kids = [crumbEl, headEl, curBar];
+  if (r.iq_role_note) {
+    kids.push(el("div", { class: "small weak d-sec", "data-iq-role": "" }, r.iq_role_note));
+  }
 
   // Primary interactive control (scrollable option list for choices, +/- + gauge for range, input for text, slots)
   if (r.kind === "choice" && Array.isArray(r.options) && r.options.length) {

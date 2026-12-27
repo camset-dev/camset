@@ -1492,6 +1492,7 @@ test("headless binary serves web assets, enforces auth/CSRF, completes API contr
         body: datBytes,
       });
       assert.equal(openBForVm.status, 200);
+      await vm.runInContext("api('state', { target: view.target }).then((s) => { state = s; render(); })", vmEnv.context);
       vmEnv.doc.getElementById("b-compare").click();
       const cmpDeadline = Date.now() + 5_000;
       while (Date.now() < cmpDeadline) {
@@ -1507,6 +1508,21 @@ test("headless binary serves web assets, enforces auth/CSRF, completes API contr
       assert.equal(vmEnv.doc.getElementById("bar-compare").hidden, false, "Compare bar visible in UI");
       assert.ok(vmEnv.doc.getElementById("content").children.length > 0, "Compare rows rendered in #content");
       assert.ok(Boolean(vmEnv.doc.getElementById("content").querySelector(".cmp-picks")), "Compare picker rendered in #content");
+      const emptyPickBtn = vmEnv.doc.getElementById("content").querySelector('button.sel.cmp-slot-empty[data-col="a:1"]');
+      assert.ok(Boolean(emptyPickBtn), "Empty memory slot button carries .cmp-slot-empty in Compare picker");
+      assert.match(String(emptyPickBtn.getAttribute("title") || ""), /Not registered on the camera body yet/);
+      emptyPickBtn.click();
+      const emptyChipDeadline = Date.now() + 5_000;
+      while (Date.now() < emptyChipDeadline) {
+        if (vmEnv.doc.getElementById("content").querySelector(".cmp-empty-chip")) break;
+        await sleep(50);
+      }
+      const emptyChip = vmEnv.doc.getElementById("content").querySelector(".cmp-empty-chip");
+      assert.ok(Boolean(emptyChip), "Compare column header renders .cmp-empty-chip for unregistered memory slot");
+      assert.equal(emptyChip.textContent, "Empty");
+      assert.match(String(emptyChip.getAttribute("title") || ""), /Camera Set\. Memory/);
+      const cmpNames = [...vmEnv.doc.getElementById("content").querySelectorAll("td.cmp-name")].map((n) => n.textContent || "");
+      assert.ok(!cmpNames.some((n) => n.includes("(one slot)")), "Compare rows must never show confusing '(one slot)' suffix");
     } finally {
       vmEnv.cleanupTimers();
     }

@@ -1135,6 +1135,9 @@ impl App {
         {
             row["camera_wide"] = json!(true);
         }
+        if let Some(role) = self.image_quality_role_note(s) {
+            row["iq_role_note"] = json!(role);
+        }
         let lines = self.active_grey_rules(s, target, now);
         let to_json = |clause: usize, l: &crate::pages::detail::GreyLine| {
             let act = l.activate.as_ref().filter(|_| editable);

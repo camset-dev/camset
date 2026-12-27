@@ -951,6 +951,9 @@ impl App {
                 parts.push(format!("Photographer guide (AI)\n{}", ai.join("\n")));
             }
         }
+        if let Some(role) = self.image_quality_role_note(s) {
+            parts.push(role.to_string());
+        }
         parts.join("\n\n")
     }
 
@@ -960,7 +963,10 @@ impl App {
     fn detail_heading_ui(&self, ui: &mut egui::Ui, tab: &str, group: &str, s: &Setting, compact_help: bool) -> Option<AiHelpMode> {
         ui.label(RichText::new(format!("{tab} > {group}")).small().color(tab_ink(ui.visuals(), &self.schema.camera, tab)));
         // the setting's full name, where a camera menu titles its row as the camera draws it ("SteadyShot")
-        ui.heading(self.full_name(s));
+        ui.heading(Self::humanize_flat_name(&self.full_name(s)));
+        if let Some(role) = self.image_quality_role_note(s) {
+            ui.label(RichText::new(role).small().color(tone::note(ui.visuals())));
+        }
         // Layer 1: Camera's own In-Camera Guide text (from local private/help/), always first and untouched.
         if let Some(cam_help) = s.camera_help() {
             let lbl = if compact_help { RichText::new(cam_help).small() } else { RichText::new(cam_help) };

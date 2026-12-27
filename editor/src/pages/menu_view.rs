@@ -992,22 +992,34 @@ impl App {
 
     pub(crate) fn cached_rec_media_iq(&self) -> Option<Setting> {
         let sig = (self.schema_gen, self.schema.settings.len(), self.target, self.expert_hidden_settings());
-        let is_rec_media_iq = |o: &Setting| {
+        let is_rec_media_sort = |o: &Setting| {
             o.placed()
                 && o.tab == "Shooting"
                 && (self.expert_hidden_settings() || !Self::expert_only(o))
                 && (self.target == 0 || o.in_sets)
                 && o.values.iter().any(|(_, l)| l == "Sort Recording")
         };
+        let is_rec_media_still_fallback = |o: &Setting| {
+            o.placed()
+                && o.tab == "Shooting"
+                && (self.expert_hidden_settings() || !Self::expert_only(o))
+                && (self.target == 0 || o.in_sets)
+                && o.row.first().map(String::as_str) == Some("Rec. Media Settings")
+                && !o.name.contains("Movie")
+                && !o.name.ends_with("#1")
+                && o.values.iter().any(|(_, l)| l == "Slot 1")
+                && o.values.iter().any(|(_, l)| l == "Slot 2")
+        };
         if let Some((c_sig, opt_idx)) = *self.caches.rec_media_iq_cache.borrow() {
             if c_sig == sig {
                 let idx = opt_idx?;
-                if let Some(s) = self.schema.settings.get(idx).filter(|s| is_rec_media_iq(s)) {
+                if let Some(s) = self.schema.settings.get(idx).filter(|s| is_rec_media_sort(s) || is_rec_media_still_fallback(s)) {
                     return Some(s.clone());
                 }
             }
         }
-        let found = self.schema.settings.iter().position(is_rec_media_iq);
+        let found = self.schema.settings.iter().position(is_rec_media_sort)
+            .or_else(|| self.schema.settings.iter().position(is_rec_media_still_fallback));
         *self.caches.rec_media_iq_cache.borrow_mut() = Some((sig, found));
         found.map(|i| self.schema.settings[i].clone())
     }
@@ -1493,7 +1505,7 @@ impl App {
         }
     }
 
-    /// Humanize internal remembered-orientation phrasing for flattened display contexts.
+    /// Humanize internal remembered-orientation and non-Sort phrasing for flattened display contexts.
     pub(crate) fn humanize_flat_name(name: &str) -> String {
         if let Some(rest) = name.strip_prefix("Focus Area remembered (") {
             let mut chs = rest.chars();
@@ -1506,6 +1518,12 @@ impl App {
             if let Some(first) = chs.next() {
                 return format!("Registered AF Area ({}{}", first.to_uppercase(), chs.as_str());
             }
+        }
+        if let Some(prefix) = name.strip_suffix(" (one slot)") {
+            return format!("{prefix} (Single / Simult.)");
+        }
+        if let Some(prefix) = name.strip_suffix(" (one slot, copy)") {
+            return format!("{prefix} (Single / Simult., copy)");
         }
         name.to_string()
     }
@@ -1595,10 +1613,11 @@ impl App {
 
     /// Setting name, optionally badged with its record ID (e.g. "0x01d8" or "0x05db[0]") when show_record_ids is on.
     pub(crate) fn setting_title(&self, s: &Setting) -> String {
+        let base = Self::humanize_flat_name(&s.name);
         if self.shows_record_ids() {
-            format!("{}  {}", s.name, s.record_id_hex())
+            format!("{base}  {}", s.record_id_hex())
         } else {
-            s.name.clone()
+            base
         }
     }
 

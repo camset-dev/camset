@@ -5,6 +5,8 @@
 // value into file A, the three-way tags and merge, a difference cursor and the change map. The
 // columns, filters, folds and cursor are the page's own; every copy is an edit of the open file.
 
+const EMPTY_SLOT_TIP = 'Not registered on the camera body yet ("No settings registered."). The settings file stores values in this slot, but the camera keeps this memory slot inactive until you save to it once on the camera via MENU → Shooting → Shooting Mode → Camera Set. Memory.';
+
 let cmpWatcher = null;      // what watches which rows are on screen, for the change map's frame
 const cmpSeen = new Set();  // the rows on screen, by index
 
@@ -661,15 +663,19 @@ function cmpPicker(j, perModeLive = true) {
     if (t[1] === sec && (t[2] || null) === (mode || null)) return true;
     return sec === 0 && t[1] === 0 && !t[2] && !!mode && unpinnedMenu === mode;
   });
+  const emptyMap = j.empty_sections || {};
+  const isSecEmpty = (s, sec) => sec > 0 && Array.isArray(emptyMap[s]) && emptyMap[s].includes(sec);
   const mkSecBtn = (src, letter, sec, short, long, displayLbl, isAll = false) => {
     const targets = isAll ? openSrcs : [src];
     const on = targets.length > 0 && targets.every((s) => slotIsOn(s, sec, null));
-    const title = isAll
+    const isEmpty = sec > 0 && targets.length > 0 && targets.every((s) => isSecEmpty(s, sec));
+    let title = isAll
       ? `Toggle ${cmpSecTip(sec, long)} across all open files (Alt-click or Solo: isolate)`
       : `${cmpSecTip(sec, long)} (Alt-click or Solo: isolate · Shift-click: all open files)`;
+    if (isEmpty) title += `\n\n${EMPTY_SLOT_TIP}`;
     const ariaLabel = `${letter} ${short}`;
     const dataCol = isAll ? `all:${sec}` : cmpColId({ src, section: sec, mode: null });
-    return el("button", { class: "sel" + (on ? " on" : ""), title, "aria-label": ariaLabel, "aria-pressed": String(on), "data-col": dataCol, onclick: (e) => {
+    return el("button", { class: "sel" + (on ? " on" : "") + (isEmpty ? " cmp-slot-empty" : ""), title, "aria-label": ariaLabel, "aria-pressed": String(on), "data-col": dataCol, onclick: (e) => {
       const solo = !!((e && e.altKey) || cmp.solo);
       const multi = isAll || (!!(e && e.shiftKey) && openSrcs.length >= 2);
       cmpToggleSlots(j, multi ? openSrcs : [src], [[sec, null]], { solo, multiFile: multi, perModeLive });
@@ -1833,12 +1839,16 @@ function cmpHead(j, c, i, on) {
   const ro = c.src === "base" ? ", read-only" : ", view only";
   const secInfo = (j.all_sections || j.sections || []).find(([sec]) => sec === c.section);
   const secLong = secInfo ? secInfo[2] : c.name;
-  const baseTip = c.mode ? `${c.mode} · ${cmpSecTip(c.section, secLong)}` : cmpSecTip(c.section, secLong);
+  let baseTip = c.mode ? `${c.mode} · ${cmpSecTip(c.section, secLong)}` : cmpSecTip(c.section, secLong);
+  if (c.empty) baseTip += ` (Empty)\n${EMPTY_SLOT_TIP}`;
   const canDrag = (j.cols || []).length >= 2;
-  const headTip = canDrag ? `${baseTip} · Drag header to reorder` : baseTip;
+  const headTip = canDrag ? `${baseTip}\nDrag header to reorder` : baseTip;
+  const emptyWord = c.empty ? " (Empty)" : "";
   const b = el("button", { class: "cmp-head", title: headTip, draggable: canDrag ? "true" : null, tabindex: on ? "0" : "-1", "data-ctl": on ? "head" : null, "data-col": cmpColId(c),
-    "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": `${c.name}${c.editable ? "" : ro}: ${count}` },
-  el("span", { class: "cmp-src-" + c.src }, c.name), (j.mixed_systems && c.system) ? el("span", { class: "cmp-sys-chip", title: "Video system this file was saved under" }, c.system) : null, cmpLock(c), el("span", { class: "cmp-head-chev", "aria-hidden": "true" }, " ▾"), el("span", { class: "small weak cmp-count" }, count));
+    "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": `${c.name}${emptyWord}${c.editable ? "" : ro}: ${count}` },
+  el("span", { class: "cmp-src-" + c.src }, c.name),
+  c.empty ? el("span", { class: "cmp-empty-chip", title: EMPTY_SLOT_TIP }, "Empty") : null,
+  (j.mixed_systems && c.system) ? el("span", { class: "cmp-sys-chip", title: "Video system this file was saved under" }, c.system) : null, cmpLock(c), el("span", { class: "cmp-head-chev", "aria-hidden": "true" }, " ▾"), el("span", { class: "small weak cmp-count" }, count));
   b.addEventListener("click", () => cmpHeadOpen(j, i, b));
   b.addEventListener("keydown", (e) => cmpHeadKey(e, b));
   // a header that takes the focus any other way (a right-click, a screen reader's cursor) takes the stop with it, so

@@ -2110,10 +2110,18 @@ mod menus_window_tests {
             assert!(drawn_mem.iter().any(|t| t == bank), "missing bank range label {bank:?}: {drawn_mem:?}");
         }
 
-        // Turning Expert technical details on appends `(section N)` in section tooltips.
+        // Turning Expert technical details on appends `(section N)` in section tooltips, plus `(Empty)` on unregistered slots.
         app.prefs.expert = true;
         app.sync_expert_state();
         assert_eq!(app.section_tooltip(4), "Movie Memory 1 (section 4)");
+        assert!(
+            app.col_hover(Col::a(10)).starts_with("Time-lapse Memory 1 (section 10) (Empty)\n"),
+            "unexpected empty-slot col_hover: {}",
+            app.col_hover(Col::a(10))
+        );
+        let filled_s = app.schema.settings.iter().find(|s| s.in_sets && s.area == "set" && s.name == "Memory slot filled").unwrap().clone();
+        let reg_v = filled_s.values.iter().find_map(|(v, l)| l.starts_with("Registered").then_some(*v)).unwrap();
+        app.apply(vec![Action::Set(10, filled_s.slot(), reg_v)]);
         assert_eq!(app.col_hover(Col::a(10)), "Time-lapse Memory 1 (section 10)");
 
         done(&dir, &user);
@@ -3183,7 +3191,8 @@ mod menus_window_tests {
 
         app.apply(vec![Action::Set(0, rm_s.slot(), slot1_v)]);
         let std_txt = tall_settle(&mut w, &mut app);
-        assert!(std_txt.iter().any(|x| x == "Standard"), "Standard column missing for Slot 1: {std_txt:?}");
+        assert!(std_txt.iter().any(|x| x == "Slot 1"), "Slot 1 column header missing for Recording Media = Slot 1: {std_txt:?}");
+        assert!(!std_txt.iter().any(|x| x == "Slot 2"), "Slot 2 column should stay hidden for Recording Media = Slot 1: {std_txt:?}");
 
         app.apply(vec![Action::Set(0, rm_s.slot(), sort_v)]);
         let sort_txt = tall_settle(&mut w, &mut app);

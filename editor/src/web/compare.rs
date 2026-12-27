@@ -169,13 +169,28 @@ impl App {
         let modes: Vec<&str> = self.menus().iter().map(|m| m.name.as_str()).collect();
         let cols: Vec<Value> = cols.iter().map(|c| {
             let sys = self.set_for(c.src).and_then(|d| d.video_system().and_then(|(_, n)| n));
-            json!({
+            let empty = self.section_memory_empty(c.src, c.section);
+            let mut obj = json!({
                 "src": Self::web_src(c.src), "section": c.section, "mode": self.col_mode_name(*c),
                 "name": self.col_name(*c), "letter": c.src.letter(),
                 "short": self.schema.camera.short_name(c.section), "editable": c.editable() && self.editable_src(c.src),
                 "system": sys,
-            })
+            });
+            if empty {
+                obj["empty"] = json!(true);
+            }
+            obj
         }).collect();
+        let mut empty_sections = serde_json::Map::new();
+        for src in [Src::Base, Src::A, Src::B] {
+            if self.set_for(src).is_some() {
+                let max_s = self.n_sections_for(src);
+                let emp: Vec<usize> = (1..max_s).filter(|&s| self.section_memory_empty(src, s)).collect();
+                if !emp.is_empty() {
+                    empty_sections.insert(Self::web_src(src).to_string(), json!(emp));
+                }
+            }
+        }
         let sections: Vec<Value> = sets.into_iter()
             .map(|s| json!([s, self.schema.camera.short_name(s), self.schema.camera.target_name(s)])).collect();
         let all_sections: Vec<Value> = all_sets.iter()
@@ -194,6 +209,7 @@ impl App {
         // in the window's words; the page's own "Only the rows shown" box says when a copy is narrowed
         json!({ "cols": cols, "files": files, "sections": sections, "all_sections": all_sections,
             "section_groups": section_groups, "standalone_live": standalone_live, "modes": modes, "dial": dial,
+            "empty_sections": empty_sections,
             "saved_presets": self.prefs.compare_presets,
             "mixed_systems": self.video_systems_note().is_some(),
             "editable": self.editable(), "editable_a": self.editable(), "editable_b": self.editable_src(Src::B),
@@ -417,11 +433,14 @@ impl App {
             let open_menu = first_a.and_then(|fc| self.col_mode_name(fc)).or(menu);
             let mut row = json!({
                 "tab": t, "group": g, "color": css_color(tab_color(&self.schema.camera, t)),
-                "key": s.key, "name": self.compare_title(&(t.clone(), g.clone(), linked.clone())), "record": format!("0x{:04x}", s.id), "in_sets": s.in_sets, "live": kept_in(s, 0), "locked": locked,
+                "key": s.key, "name": self.compare_title_in(cols, &(t.clone(), g.clone(), linked.clone())), "record": format!("0x{:04x}", s.id), "in_sets": s.in_sets, "live": kept_in(s, 0), "locked": locked,
                 // the name's hover, as the window's (the record number in Expert mode only), by the setting's own name
                 "where": self.where_kept(self.def_of(s)),
                 "three": class.map(word), "differs": d, "mark": mark, "arrows": arrows, "cells": cells,
             });
+            if let Some(role) = self.image_quality_role_note(s) {
+                row["iq_role_note"] = json!(role);
+            }
             if let Some(sub) = sub_opt {
                 row["sub_group"] = json!(sub);
             }

@@ -2524,8 +2524,20 @@ impl App {
                 let mut out = Vec::new();
                 for tile in &set.tiles {
                     // every record the tile shows, in the live settings or a memory, as Edit's Main draws it: a fraction's
-                    // two parts too, Expert-only or not (`tile_records`)
-                    let keys: Vec<&String> = tile.keys.iter().chain(&tile.memory_keys).chain(&tile.numerator_key).chain(&tile.denominator_key).collect();
+                    // two parts too, Expert-only or not (`tile_records`). For dual-slot Image Quality Settings outside
+                    // Show hidden settings, gather all placed non-expert Image Quality Settings rows so Compare filters to
+                    // whichever card/format set is active across the compared columns.
+                    let mut keys: Vec<&String> = tile.keys.iter().chain(&tile.memory_keys).chain(&tile.numerator_key).chain(&tile.denominator_key).collect();
+                    if tile.caption == "Image Quality Settings" && !self.expert_hidden_settings() && self.camera_layout() && !self.menus().is_empty() {
+                        for s in &self.schema.settings {
+                            if !Self::expert_only(s)
+                                && s.row.first().map(String::as_str) == Some("Image Quality Settings")
+                                && !keys.contains(&&s.key)
+                            {
+                                keys.push(&s.key);
+                            }
+                        }
+                    }
                     // a memory's record only with a memory column (`mem`): the live settings hold none of it
                     let list: Vec<Setting> = keys.iter().filter_map(|k| self.index_of_key(k)).map(|i| &self.schema.settings[i]).filter(|s| mem.is_some() || s.area != "set")
                         .map(|s| match menu { Some(m) => self.row_record(s, m, &Bind::Menu).clone(), None => s.clone() })

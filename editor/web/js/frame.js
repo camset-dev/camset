@@ -1973,6 +1973,7 @@ function settingHoverHelp(r) {
     if (mode === "detailed" && r.guide && brief) ai.push(r.guide);
     if (ai.length) parts.push(`Photographer guide (AI)\n${ai.join("\n")}`);
   }
+  if (r && r.iq_role_note) parts.push(r.iq_role_note);
   return parts.join("\n\n");
 }
 

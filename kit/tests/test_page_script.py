@@ -6049,7 +6049,7 @@ const kneeInputs = kneeDom.querySelectorAll("input");
 const kneeInputCount = kneeInputs.length;
 const kneeInputType = kneeInputs[0]?.getAttribute("type") || "";
 
-// 3. Dual-card Image Quality Settings: Slot 1 -> Standard, Sort Recording -> Slot 1 / Slot 2
+// 3. Dual-card Image Quality Settings: Slot 1 -> Slot 1, Sort Recording -> Slot 1 / Slot 2
 const rmRow = (val, lbl) => row("k:rm", "Recording Media", {
   kind: "choice", editable: true, value: val, label: lbl,
   options: [[0, "Slot 1", true, null], [2, "Sort Recording", true, null]],
@@ -6112,7 +6112,7 @@ console.log(JSON.stringify({
     assert got["hasKneeGauge"] is True
     assert got["kneeInputCount"] == 1
     assert got["kneeInputType"] == "number"
-    assert got["iqStdHeaders"] == ["Parameter", "Standard"]
+    assert got["iqStdHeaders"] == ["Parameter", "Slot 1"]
     assert got["iqSortHeaders"] == ["Parameter", "Slot 1", "Slot 2"]
     assert got["sqSpeedPill"] == "120fps → 23.98p · 5× slower (0.20×)"
     assert got["sqRowKeys"] == ["k:rec_s4", "k:cap", "k:rs_s4"]

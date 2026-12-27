@@ -7,8 +7,8 @@ use crate::*;
 
 use crate::pages::menu_view::{heading_span, ROW_INDENT as INDENT};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum IqCol {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum IqCol {
     Standard,
     Slot1,
     Slot2,
@@ -56,29 +56,49 @@ fn parse_plain_iq_name(def_name: &str, s: &Setting) -> Option<(String, IqCol)> {
     Some((canon.to_string(), IqCol::Standard))
 }
 
-fn parse_iq_name(def_name: &str, s: &Setting) -> Option<(String, IqCol)> {
+pub(crate) fn parse_iq_setting_name(def_name: &str, s: &Setting) -> Option<(String, IqCol, bool)> {
     let trimmed = def_name.trim();
     if trimmed.ends_with(')') {
         if let Some(open) = trimmed.rfind('(') {
             let prefix = trimmed[..open].trim();
             if !prefix.is_empty() {
-                let tag = trimmed[open + 1..trimmed.len() - 1].trim().to_ascii_lowercase();
-                let col = match tag.as_str() {
-                    "one slot" | "stills" => Some(IqCol::Standard),
+                let raw_tag = trimmed[open + 1..trimmed.len() - 1].trim().to_ascii_lowercase();
+                let (tag, is_copy) = match raw_tag.strip_suffix(", copy") {
+                    Some(base) => (base.trim(), true),
+                    None => (raw_tag.as_str(), false),
+                };
+                let col = match tag {
+                    "one slot" | "stills" | "single / simult." => Some(IqCol::Standard),
                     "slot 1" | "slot 1 stills" => Some(IqCol::Slot1),
                     "slot 2" | "slot 2 stills" => Some(IqCol::Slot2),
                     _ => None,
                 };
                 if let Some(c) = col {
-                    return Some((prefix.to_string(), c));
+                    return Some((prefix.to_string(), c, is_copy));
                 }
             }
         }
     }
-    parse_plain_iq_name(def_name, s)
+    parse_plain_iq_name(def_name, s).map(|(p, c)| (p, c, false))
 }
 
-fn format_gating_for_label(fmt_label: &str) -> (bool, bool) {
+pub(crate) fn parse_iq_name(def_name: &str, s: &Setting) -> Option<(String, IqCol)> {
+    parse_iq_setting_name(def_name, s).and_then(|(p, c, is_copy)| (!is_copy).then_some((p, c)))
+}
+
+pub(crate) fn non_sort_iq_col_header(rm_label: Option<&str>, show_all: bool) -> &'static str {
+    if show_all {
+        return "Single / Simult.";
+    }
+    match rm_label {
+        Some("Slot 1") => "Slot 1",
+        Some("Slot 2") => "Slot 2",
+        Some("Simult. Recording") => "Slot 1 & 2",
+        _ => "Value",
+    }
+}
+
+pub(crate) fn format_gating_for_label(fmt_label: &str) -> (bool, bool) {
     let up = fmt_label.trim().to_ascii_uppercase();
     if up.is_empty() || up == "—" {
         return (true, true);
@@ -815,18 +835,20 @@ impl App {
                 let (s1_raw, s1_jh) = fmt_gate(block.rows.first().and_then(|r| r.s1_idx));
                 let (s2_raw, s2_jh) = fmt_gate(block.rows.first().and_then(|r| r.s2_idx));
 
+                let rm_label = block.rec_media.as_ref()
+                    .and_then(|o| self.doc.as_ref().and_then(|d| d.value(self.target, o.slot())).and_then(|v| o.label_for(v)));
                 let mut cols: Vec<(&str, bool, bool)> = Vec::new();
                 if !block.has_dual_slots {
                     cols.push(("Value", std_raw, std_jh));
                 } else if show_all {
-                    cols.push(("Standard", std_raw, std_jh));
+                    cols.push((non_sort_iq_col_header(rm_label, true), std_raw, std_jh));
                     cols.push(("Slot 1", s1_raw, s1_jh));
                     cols.push(("Slot 2", s2_raw, s2_jh));
                 } else if is_sort {
                     cols.push(("Slot 1", s1_raw, s1_jh));
                     cols.push(("Slot 2", s2_raw, s2_jh));
                 } else {
-                    cols.push(("Standard", std_raw, std_jh));
+                    cols.push((non_sort_iq_col_header(rm_label, false), std_raw, std_jh));
                 }
 
                 ui.add_space(3.0);
@@ -1091,5 +1113,404 @@ impl App {
             }
             self.draw_compact_iq_cell(ui, (id_tag.0, id_tag.1, 0), row_idx, false, ctx);
         });
+    }
+
+    pub(crate) fn find_stills_recording_media(&self) -> Option<&Setting> {
+        self.schema.settings.iter().find(|o| {
+            o.placed()
+                && o.tab == "Shooting"
+                && !Self::expert_only(o)
+                && o.values.iter().any(|(_, l)| l == "Sort Recording")
+        }).or_else(|| {
+            self.schema.settings.iter().find(|o| {
+                o.placed()
+                    && o.tab == "Shooting"
+                    && !Self::expert_only(o)
+                    && o.row.first().map(String::as_str) == Some("Rec. Media Settings")
+                    && !o.name.contains("Movie")
+                    && !o.name.ends_with("#1")
+                    && o.values.iter().any(|(_, l)| l == "Slot 1")
+                    && o.values.iter().any(|(_, l)| l == "Slot 2")
+            })
+        })
+    }
+
+    fn schema_has_dual_slot_iq(&self) -> bool {
+        let (mut has_std, mut has_s1, mut has_s2) = (false, false, false);
+        for s in &self.schema.settings {
+            if s.row.first().map(String::as_str) != Some("Image Quality Settings") {
+                continue;
+            }
+            if let Some((_, col)) = parse_iq_name(&s.name, s) {
+                match col {
+                    IqCol::Standard => has_std = true,
+                    IqCol::Slot1 => has_s1 = true,
+                    IqCol::Slot2 => has_s2 = true,
+                }
+                if has_std && (has_s1 || has_s2) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    pub(crate) fn dual_slot_iq_info(&self, s: &Setting) -> Option<(String, IqCol, bool)> {
+        let def = self.def_of(s);
+        if def.row.first().map(String::as_str) != Some("Image Quality Settings") || !self.schema_has_dual_slot_iq() {
+            return None;
+        }
+        parse_iq_setting_name(&def.name, def)
+    }
+
+    /// Plain-language explanation of when a dual-slot `Image Quality Settings` row is active on the camera.
+    pub(crate) fn image_quality_role_note(&self, s: &Setting) -> Option<&'static str> {
+        let (_, col, _) = self.dual_slot_iq_info(s)?;
+        Some(match col {
+            IqCol::Standard => "Active when Recording Media is Slot 1, Slot 2, or Simult. Recording (ignored by the camera while Sort Recording is selected).",
+            IqCol::Slot1 => "Active for memory card Slot 1 only when Recording Media is set to Sort Recording (ignored in Slot 1, Slot 2, or Simult. Recording).",
+            IqCol::Slot2 => "Active for memory card Slot 2 only when Recording Media is set to Sort Recording (ignored in Slot 1, Slot 2, or Simult. Recording).",
+        })
+    }
+
+    /// Live right-pane inactive banner (+ one-click Activate action) when a dual-slot `Image Quality Settings` row
+    /// is currently bypassed by `Recording Media` or by that card slot's active `File Format`.
+    pub(crate) fn image_quality_inactive_line(&self, s: &Setting, target: usize) -> Option<crate::pages::detail::GreyLine> {
+        let doc = self.doc.as_ref()?;
+        let (prefix, col, _) = self.dual_slot_iq_info(s)?;
+        if let Some(rm) = self.find_stills_recording_media() {
+            let rm_sec = if rm.in_sets { target } else { 0 };
+            if let Some(v) = doc.value(rm_sec, rm.slot()) {
+                if let Some(rm_lbl) = rm.label_for(v) {
+                    let is_sort = rm_lbl == "Sort Recording";
+                    if col == IqCol::Standard && is_sort {
+                        let activate = rm.values.iter().find(|(_, l)| l == "Slot 1")
+                            .map(|(uv, ul)| (rm_sec, rm.slot(), *uv, rm.name.clone(), ul.clone()));
+                        return Some(crate::pages::detail::GreyLine {
+                            text: "Hidden on the camera while Recording Media = Sort Recording (the camera uses the separate Slot 1 and Slot 2 settings instead).".to_string(),
+                            is_rule: true,
+                            activate,
+                            muted: None,
+                            cable: None,
+                        });
+                    }
+                    if matches!(col, IqCol::Slot1 | IqCol::Slot2) && !is_sort {
+                        let activate = rm.values.iter().find(|(_, l)| l == "Sort Recording")
+                            .map(|(uv, ul)| (rm_sec, rm.slot(), *uv, rm.name.clone(), ul.clone()));
+                        return Some(crate::pages::detail::GreyLine {
+                            text: format!("Hidden on the camera while Recording Media = {rm_lbl} (only used when Recording Media is Sort Recording)."),
+                            is_rule: true,
+                            activate,
+                            muted: None,
+                            cable: None,
+                        });
+                    }
+                }
+            }
+        }
+        let p_low = prefix.to_ascii_lowercase();
+        let needs_raw = p_low.contains("raw");
+        let needs_jh = p_low.contains("quality") || p_low.contains("image size");
+        if !needs_raw && !needs_jh {
+            return None;
+        }
+        let fmt_s = self.schema.settings.iter().find(|cand| {
+            !Self::expert_only(cand)
+                && cand.row.first().map(String::as_str) == Some("Image Quality Settings")
+                && parse_iq_name(&cand.name, cand).is_some_and(|(cp, cc)| cc == col && cp.eq_ignore_ascii_case("File Format"))
+        })?;
+        let fmt_sec = if fmt_s.in_sets { target } else { 0 };
+        let fv = doc.value(fmt_sec, fmt_s.slot())?;
+        let fmt_lbl = fmt_s.label_for(fv)?;
+        let (has_raw, has_jh) = format_gating_for_label(fmt_lbl);
+        let fmt_title = Self::humanize_flat_name(&fmt_s.name);
+        if needs_raw && !has_raw {
+            let activate = fmt_s.values.iter().find(|(_, l)| l.to_ascii_uppercase().contains("RAW"))
+                .map(|(uv, ul)| (fmt_sec, fmt_s.slot(), *uv, fmt_title.clone(), ul.clone()));
+            return Some(crate::pages::detail::GreyLine {
+                text: format!("Shown as '–' on the camera while {fmt_title} = {fmt_lbl} (no RAW file is recorded here)."),
+                is_rule: true,
+                activate,
+                muted: None,
+                cable: None,
+            });
+        }
+        if needs_jh && !has_jh {
+            let activate = fmt_s.values.iter().find(|(_, l)| {
+                let u = l.to_ascii_uppercase();
+                u.contains("JPEG") || u.contains("HEIF")
+            }).map(|(uv, ul)| (fmt_sec, fmt_s.slot(), *uv, fmt_title.clone(), ul.clone()));
+            return Some(crate::pages::detail::GreyLine {
+                text: format!("Shown as '–' on the camera while {fmt_title} = {fmt_lbl} (no JPEG or HEIF file is recorded here)."),
+                is_rule: true,
+                activate,
+                muted: None,
+                cable: None,
+            });
+        }
+        None
+    }
+
+    /// Evaluate `(any_sort, any_non_sort)` across Compare columns `cols`.
+    pub(crate) fn compare_iq_col_modes(&self, cols: &[Col]) -> (bool, bool) {
+        let Some(rm) = self.find_stills_recording_media() else {
+            return (true, true);
+        };
+        let fallback = [Col::a(self.target)];
+        let eff = if cols.is_empty() { fallback.as_slice() } else { cols };
+        let (mut any_sort, mut any_non_sort, mut checked) = (false, false, false);
+        for c in eff {
+            if self.set_for(c.src).is_none() || c.section >= self.n_sections_for(c.src) {
+                continue;
+            }
+            checked = true;
+            let rm_sec = if rm.in_sets { c.section } else { 0 };
+            let rm_col = Col::with_mode(c.src, rm_sec, None);
+            match self.col_value(rm_col, rm).and_then(|v| rm.label_for(v)) {
+                Some("Sort Recording") => any_sort = true,
+                Some(_) => any_non_sort = true,
+                None => {
+                    any_sort = true;
+                    any_non_sort = true;
+                }
+            }
+        }
+        if !checked {
+            (true, true)
+        } else {
+            (any_sort, any_non_sort)
+        }
+    }
+
+    /// Camera-matched Compare title for dual-slot `Image Quality Settings` rows:
+    /// plain `"File Format"` when `Sort Recording` is off across all compared columns and hidden settings are off;
+    /// `"File Format (Single / Simult.)"` whenever `Sort Recording` rows are also shown.
+    pub(crate) fn compare_iq_row_title(&self, cols: &[Col], is_main: bool, tile_or_group: &str, s: &Setting) -> Option<String> {
+        let (prefix, col, is_copy) = self.dual_slot_iq_info(s)?;
+        let (any_sort, _) = self.compare_iq_col_modes(cols);
+        let mut base = match col {
+            IqCol::Standard => {
+                if is_copy {
+                    format!("{prefix} (Single / Simult., copy)")
+                } else if !self.expert_hidden_settings() && self.camera_layout() && !self.menus().is_empty() && !any_sort {
+                    prefix
+                } else {
+                    format!("{prefix} (Single / Simult.)")
+                }
+            }
+            IqCol::Slot1 => {
+                if is_copy {
+                    format!("{prefix} (Slot 1, copy)")
+                } else {
+                    format!("{prefix} (Slot 1)")
+                }
+            }
+            IqCol::Slot2 => {
+                if is_copy {
+                    format!("{prefix} (Slot 2, copy)")
+                } else {
+                    format!("{prefix} (Slot 2)")
+                }
+            }
+        };
+        if is_main && !base.to_ascii_lowercase().starts_with(&tile_or_group.to_ascii_lowercase()) {
+            base = format!("{tile_or_group}: {base}");
+        }
+        if self.shows_record_ids() {
+            base = format!("{base}  {}", s.record_id_hex());
+        }
+        Some(base)
+    }
+
+    /// Compact cache key representing active `Image Quality Settings` gating across `cols` (`0` when unfiltered).
+    pub(crate) fn compare_iq_cache_key(&self, cols: Option<&[Col]>) -> u16 {
+        let Some(cols) = cols else { return 0 };
+        if self.expert_hidden_settings() || !self.camera_layout() || self.menus().is_empty() || self.primary_doc().is_none() || !self.schema_has_dual_slot_iq() {
+            return 0;
+        }
+        let Some((std_a, std_r, std_j, s1_a, s1_r, s1_j, s2_a, s2_r, s2_j, aj, ah, any_ed)) = self.eval_compare_iq_gates(cols) else {
+            return 0;
+        };
+        let mut mask = 1u16;
+        for (bit, on) in [
+            (std_a, 1), (std_r, 2), (std_j, 3),
+            (s1_a, 4), (s1_r, 5), (s1_j, 6),
+            (s2_a, 7), (s2_r, 8), (s2_j, 9),
+            (aj, 10), (ah, 11), (any_ed, 12),
+        ] {
+            if bit {
+                mask |= 1u16 << on;
+            }
+        }
+        mask
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn eval_compare_iq_gates(&self, cols: &[Col]) -> Option<(bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool)> {
+        let fallback = [Col::a(self.target)];
+        let eff = if cols.is_empty() { fallback.as_slice() } else { cols };
+        let valid_cols: Vec<Col> = eff.iter().copied()
+            .filter(|c| self.set_for(c.src).is_some() && c.section < self.n_sections_for(c.src))
+            .collect();
+        if valid_cols.is_empty() {
+            return None;
+        }
+        let rm = self.find_stills_recording_media();
+        let find_fmt = |want_col: IqCol| -> Option<&Setting> {
+            self.schema.settings.iter().find(|cand| {
+                !Self::expert_only(cand)
+                    && cand.row.first().map(String::as_str) == Some("Image Quality Settings")
+                    && parse_iq_name(&cand.name, cand).is_some_and(|(cp, cc)| cc == want_col && cp.eq_ignore_ascii_case("File Format"))
+            })
+        };
+        let (fmt_std, fmt_s1, fmt_s2) = (find_fmt(IqCol::Standard), find_fmt(IqCol::Slot1), find_fmt(IqCol::Slot2));
+        let jh_sw = self.schema.settings.iter().find(|cand| {
+            !Self::expert_only(cand)
+                && cand.row.as_slice() == ["JPEG/HEIF Switch"]
+                && cand.values.iter().any(|(_, l)| l.to_ascii_uppercase().starts_with("HEIF"))
+        });
+
+        let (mut std_active, mut std_raw, mut std_jh) = (false, false, false);
+        let (mut s1_active, mut s1_raw, mut s1_jh) = (false, false, false);
+        let (mut s2_active, mut s2_raw, mut s2_jh) = (false, false, false);
+        let (mut any_jpeg, mut any_heif) = (false, false);
+
+        let gate_in = |c: Col, fs: Option<&Setting>| -> (bool, bool) {
+            let Some(f) = fs else { return (true, true); };
+            let sec = if f.in_sets { c.section } else { 0 };
+            let lbl = self.col_value(Col::with_mode(c.src, sec, None), f)
+                .and_then(|v| f.label_for(v))
+                .unwrap_or("—");
+            format_gating_for_label(lbl)
+        };
+
+        for &c in &valid_cols {
+            let (col_sort, col_std) = match rm {
+                Some(r) => {
+                    let rm_sec = if r.in_sets { c.section } else { 0 };
+                    match self.col_value(Col::with_mode(c.src, rm_sec, None), r).and_then(|v| r.label_for(v)) {
+                        Some("Sort Recording") => (true, false),
+                        Some(_) => (false, true),
+                        None => (true, true),
+                    }
+                }
+                None => (true, true),
+            };
+            if col_std {
+                std_active = true;
+                let (r, j) = gate_in(c, fmt_std);
+                std_raw |= r;
+                std_jh |= j;
+            }
+            if col_sort {
+                s1_active = true;
+                s2_active = true;
+                let (r1, j1) = gate_in(c, fmt_s1);
+                s1_raw |= r1;
+                s1_jh |= j1;
+                let (r2, j2) = gate_in(c, fmt_s2);
+                s2_raw |= r2;
+                s2_jh |= j2;
+            }
+            if let Some(sw) = jh_sw {
+                let sw_sec = if sw.in_sets { c.section } else { 0 };
+                match self.col_value(Col::with_mode(c.src, sw_sec, None), sw).and_then(|v| sw.label_for(v)) {
+                    Some(lbl) if lbl.to_ascii_uppercase().starts_with("HEIF") => any_heif = true,
+                    Some(_) => any_jpeg = true,
+                    None => { any_jpeg = true; any_heif = true; }
+                }
+            } else {
+                any_jpeg = true;
+                any_heif = true;
+            }
+        }
+        let any_iq_edited = self.schema.settings.iter()
+            .filter(|s| s.row.first().map(String::as_str) == Some("Image Quality Settings"))
+            .any(|ls| {
+                valid_cols.iter().any(|c| {
+                    c.editable() && self.doc_for(c.src).is_some_and(|doc| {
+                        Self::setting_changed_in(doc, if ls.in_sets { c.section } else { 0 }, ls)
+                    })
+                })
+            });
+        Some((std_active, std_raw, std_jh, s1_active, s1_raw, s1_jh, s2_active, s2_raw, s2_jh, any_jpeg, any_heif, any_iq_edited))
+    }
+
+    /// Filter out inactive `Image Quality Settings` rows in Compare when `Show hidden settings` is unchecked,
+    /// matching what the camera's `Image Quality Settings` screen displays across the compared columns.
+    pub(crate) fn filter_compare_iq_rows(&self, rows: &[Row], cols: &[Col]) -> Option<Vec<Row>> {
+        if self.expert_hidden_settings() || !self.camera_layout() || self.menus().is_empty() || self.primary_doc().is_none() || !self.schema_has_dual_slot_iq() {
+            return None;
+        }
+        let (std_active, std_raw, std_jh, s1_active, s1_raw, s1_jh, s2_active, s2_raw, s2_jh, any_jpeg, any_heif, _) =
+            self.eval_compare_iq_gates(cols)?;
+        let fallback = [Col::a(self.target)];
+        let eff = if cols.is_empty() { fallback.as_slice() } else { cols };
+        let valid_cols: Vec<Col> = eff.iter().copied()
+            .filter(|c| self.set_for(c.src).is_some() && c.section < self.n_sections_for(c.src))
+            .collect();
+        let separate_jh = {
+            let (mut has_jq, mut has_hq) = (false, false);
+            for s in &self.schema.settings {
+                if s.row.first().map(String::as_str) == Some("Image Quality Settings") {
+                    if let Some((p, _)) = parse_iq_name(&s.name, s) {
+                        if p.eq_ignore_ascii_case("JPEG Quality") { has_jq = true; }
+                        if p.eq_ignore_ascii_case("HEIF Quality") { has_hq = true; }
+                    }
+                }
+            }
+            has_jq && has_hq
+        };
+
+        let row_edited = |linked: &[Setting]| -> bool {
+            valid_cols.iter().any(|c| {
+                c.editable() && self.doc_for(c.src).is_some_and(|doc| {
+                    linked.iter().any(|ls| Self::setting_changed_in(doc, if ls.in_sets { c.section } else { 0 }, ls))
+                })
+            })
+        };
+
+        let keep_row = |r: &Row| -> bool {
+            let def = self.def_of(&r.2[0]);
+            if def.row.first().map(String::as_str) != Some("Image Quality Settings") {
+                return true;
+            }
+            let Some((prefix, col, _)) = parse_iq_setting_name(&def.name, def) else {
+                return true;
+            };
+            if row_edited(&r.2) {
+                return true;
+            }
+            let (active, raw_ok, jh_ok) = match col {
+                IqCol::Standard => (std_active, std_raw, std_jh),
+                IqCol::Slot1 => (s1_active, s1_raw, s1_jh),
+                IqCol::Slot2 => (s2_active, s2_raw, s2_jh),
+            };
+            if !active {
+                return false;
+            }
+            let p_low = prefix.to_ascii_lowercase();
+            if p_low.contains("raw") && !raw_ok {
+                return false;
+            }
+            if (p_low.contains("quality") || p_low.contains("image size")) && !jh_ok {
+                return false;
+            }
+            if separate_jh {
+                if p_low.starts_with("jpeg ") && !any_jpeg && any_heif {
+                    return false;
+                }
+                if p_low.starts_with("heif ") && !any_heif && any_jpeg {
+                    return false;
+                }
+            }
+            true
+        };
+
+        if rows.iter().all(&keep_row) {
+            None
+        } else {
+            Some(rows.iter().filter(|r| keep_row(r)).cloned().collect())
+        }
     }
 }

@@ -1297,7 +1297,7 @@ function groupRows(g, where) {
       const prefix = m[1].trim();
       const tag = m[2].trim().toLowerCase();
       if (!prefix) return null;
-      if (tag === "one slot" || tag === "stills") return { prefix, col: "std" };
+      if (tag === "one slot" || tag === "stills" || tag === "single / simult.") return { prefix, col: "std" };
       if (tag === "slot 1" || tag === "slot 1 stills") return { prefix, col: "s1" };
       if (tag === "slot 2" || tag === "slot 2 stills") return { prefix, col: "s2" };
     }
@@ -1322,7 +1322,9 @@ function groupRows(g, where) {
   };
   const buildImageQualityCard = (matrixRows, extraLines, endIdx, headDepth, fk, hasDualSlots) => {
     const rmRow = hasDualSlots
-      ? (g.recording_media || (g.rows || []).find((r) => !r.internal && Array.isArray(r.options) && r.options.some(([, l]) => stripRawLabel(l) === "Sort Recording")))
+      ? (g.recording_media
+        || (g.rows || []).find((r) => !r.internal && Array.isArray(r.options) && r.options.some(([, l]) => stripRawLabel(l) === "Sort Recording"))
+        || (g.rows || []).find((r) => !r.internal && !/movie|#1/i.test(String(r.full_name || r.name || "")) && Array.isArray(r.options) && r.options.some(([, l]) => stripRawLabel(l) === "Slot 1") && r.options.some(([, l]) => stripRawLabel(l) === "Slot 2")))
       : null;
     const jhRow = (g.rows || []).find((r) => !r.internal && /^jpeg\/heif switch$/i.test(String(r.name || "")) && Array.isArray(r.options) && r.options.some(([, l]) => /^HEIF/i.test(stripRawLabel(l))));
     const rmLabel = rmRow ? stripRawLabel(rmRow.label) : "";
@@ -1348,13 +1350,20 @@ function groupRows(g, where) {
     };
     const fmtRow = matrixRows.find((r) => /^file format$/i.test(r.label)) || matrixRows[0];
     const gStd = gateFor(fmtRow && fmtRow.std), gS1 = gateFor(fmtRow && fmtRow.s1), gS2 = gateFor(fmtRow && fmtRow.s2);
+    const nonSortHeader = (all) => {
+      if (all) return "Single / Simult.";
+      if (rmLabel === "Slot 1") return "Slot 1";
+      if (rmLabel === "Slot 2") return "Slot 2";
+      if (rmLabel === "Simult. Recording") return "Slot 1 & 2";
+      return "Value";
+    };
     const cols = !hasDualSlots
       ? [["std", "Value", gStd]]
       : showAll
-        ? [["std", "Standard", gStd], ["s1", "Slot 1", gS1], ["s2", "Slot 2", gS2]]
+        ? [["std", nonSortHeader(true), gStd], ["s1", "Slot 1", gS1], ["s2", "Slot 2", gS2]]
         : isSort
           ? [["s1", "Slot 1", gS1], ["s2", "Slot 2", gS2]]
-          : [["std", "Standard", gStd]];
+          : [["std", nonSortHeader(false), gStd]];
 
     const showToggle = hasDualSlots || (separateJh && isHeif !== null);
     let rmDetailBox = null;
@@ -1404,7 +1413,7 @@ function groupRows(g, where) {
       })));
     const summaryText = isSort
       ? `Sort · 1: ${(fmtRow && fmtRow.s1 && stripRawLabel(fmtRow.s1.label)) || "—"} · 2: ${(fmtRow && fmtRow.s2 && stripRawLabel(fmtRow.s2.label)) || "—"}`
-      : ((fmtRow && fmtRow.std && stripRawLabel(fmtRow.std.label)) || "Standard");
+      : ((fmtRow && fmtRow.std && stripRawLabel(fmtRow.std.label)) || "—");
     const wrap = el("div", { class: "iq-wrap", "data-depth": String(headDepth + 1), style: { "--depth": String(headDepth + 1) } },
       topBar, rmDetailBox, el("div", { class: "scrollx" }, tbl));
     return { endIdx, summary: { text: summaryText, active: isSort }, nodes: [wrap, ...drawExtraLines(extraLines)] };
