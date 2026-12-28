@@ -24,9 +24,9 @@ annotated-types==0.8.0 \
     --hash=sha256:13b2beaad985e05e2d6407ee4c4f35590b11f8d693a258a561055cac8f64cab7 \
     --hash=sha256:f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0
     # via pydantic
-anthropic==2.22.0 \
-    --hash=sha256:0c32bd48c16284937c6965780c13ae0a4116e87c68edb91fe95aad726135d062 \
-    --hash=sha256:333df25d6a10e8aae62fd132ebe2571b2eba141cd13d451c588e2743d60031c4
+anthropic==2.25.0 \
+    --hash=sha256:59470fb899e8312fccb0b63314d97787f8b5ac2b2298cf4c8c21afd29a010f2e \
+    --hash=sha256:9e0c638dd9a94676220197762e23d85757c2e176e58100b8a3d46d1e99dcd6b5
     # via -r kit/requirements.txt
 anyio==4.16.0 \
     --hash=sha256:59bb03251907983d1603d27c3087ddb1e93299ea2163adcdba37899a4fb12ffb \
@@ -248,9 +248,9 @@ execnet==2.1.2 \
     --hash=sha256:63d83bfdd9a23e35b9c6a3261412324f964c2ec8dcd8d3c6916ee9373e0befcd \
     --hash=sha256:67fba928dd5a544b783f6056f449e5e3931a5c378b128bc18501f7ea79e296ec
     # via pytest-xdist
-filelock==4.6.2 \
-    --hash=sha256:0b1f2853ba8e2497316a5c8df19f02c2d658d3c4374a24206a5c8a0b071f874a \
-    --hash=sha256:115d34506566898db8d5ff1e2a09a7a5714442ba3e85c9865bd8fa77d7ce3a05
+filelock==4.7.0 \
+    --hash=sha256:4683ff145006a0a568ae9ebcacedab5b7c36974ff1852beb8d24eb543b68769b \
+    --hash=sha256:e8bd243a446fc6d5b72beaf66ea9c8fe861b9c9282cd22866c41e9899182c076
     # via
     #   python-discovery
     #   virtualenv
@@ -262,13 +262,13 @@ h11==0.16.0 ; sys_platform != 'emscripten' \
     --hash=sha256:4e35b956cf45792e4caa5885e69fba00bdbc6ffafbfa020300e549b208ee5ff1 \
     --hash=sha256:63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86
     # via httpcore2
-httpcore2==2.18.1 ; sys_platform != 'emscripten' \
-    --hash=sha256:102fedc5041ea203b7776445c5a3a41566d8225b030a4bb33cd9c7486645cd5e \
-    --hash=sha256:7efa2a2bb6ee1c499859276252e65083b7ac434f9781a96c9a6d7178b9eec252
+httpcore2==2.18.2 ; sys_platform != 'emscripten' \
+    --hash=sha256:a794e9d7aecebfa87b67cb0d1b4db07eb307ffb7775c6c95c7f9de2e7b1c791d \
+    --hash=sha256:cd1679a427a9ae15145b8c5489d38f1a2e3eaf800c6172ad5047c4eb0fececf9
     # via httpx2
-httpx2==2.18.1 \
-    --hash=sha256:72412b3d2491b60287ed0d261b197e3b1b884212a2054925cc486a8f3d878372 \
-    --hash=sha256:f88c9d269efd0b6ee4a8e646a58d2729e91deca8573c99b735de5c9623cb58d6
+httpx2==2.18.2 \
+    --hash=sha256:2efbda213d2f2d3dc92516b7269b18f038fde2abdaaec9a57f14fa169fee22db \
+    --hash=sha256:fd5a5442460e9ee9ca8c20cb8a804353a6405b53ede0deb63eecc530e357acc9
     # via anthropic
 httpx2-jsfetch==1.0 ; sys_platform == 'emscripten' \
     --hash=sha256:70a0e3eabfef7cce5ad9c629f7d01ca05e418f586646f4ddf14782e4c1454c60 \
@@ -414,9 +414,9 @@ kaitaistruct==0.11 \
     --hash=sha256:053ee764288e78b8e53acf748e9733268acbd579b8d82a427b1805453625d74b \
     --hash=sha256:5c6ce79177b4e193a577ecd359e26516d1d6d000a0bffd6e1010f2a46a62a561
     # via -r kit/requirements.txt
-markdown==3.11.4 \
-    --hash=sha256:2e30b19cead1968f391206e184ca67dfe6805c2eb8f383fb07b4dc90f8288075 \
-    --hash=sha256:c911a757f33d64a2578bed2d20c57e007b2aedd8a67bceabd593b31143d54ead
+markdown==3.11.5 \
+    --hash=sha256:4bf779938bcae68e41a4dafe94d1162e15ceb29ef2812d2507642c82bc608151 \
+    --hash=sha256:83f67474e06186dd2e60ff10c324dcdb90342479a83d9d16413b39ab3e4899d8
     # via
     #   pymdown-extensions
     #   zensical
@@ -879,15 +879,15 @@ pre-commit==4.7.0 \
     --hash=sha256:1f3deee12b914c8fa184bd2b5953391c2e4f36763e403d4a23dc9983fa7c6e86 \
     --hash=sha256:2e229038ad3656081b70c27913157e4b636ef306f643f024a8a8e3f0f7b2f877
     # via -r kit/requirements.txt
-protobuf==7.37.0 \
-    --hash=sha256:0d80590cc4d9a7b0ef96537fe9e4dcb5abc9219eea11c8f1db59156940a8ea68 \
-    --hash=sha256:34913c332e903b77d163aa93648243d050ad93687dae8fdd4ea88a0a88911e6f \
-    --hash=sha256:368db08a4a6eacc7e49aef867bda17fb7c41cf1e96acab55dd199647717a5a9c \
-    --hash=sha256:707d3e47a92fa0756dba406fef964afd19b43983dbeb95fda408c9915b78cd18 \
-    --hash=sha256:863bc93c80781ae600eddd3b64f8a92a483585920c46283011fc88c647f9bc63 \
-    --hash=sha256:b6d0f41c620fb91af78294a053783a49ae4c7a4a85d6aa64924cefe8af875441 \
-    --hash=sha256:b711b8fea9ed92527a2239b1fc22b6f70a05ef1d58ff602d4698e35f10b271c7 \
-    --hash=sha256:ede61b5c93df06bbb412067ea5b07cd150e1eddafe368a4434186947a4ae4522
+protobuf==7.37.1 \
+    --hash=sha256:31850dc4fd9169be656bcf8f02821cf58f952e50470e5d528490e07d0cdf6019 \
+    --hash=sha256:4bd055200f6efc2ce1a7bdfc73c9849092b2c12b3a3f6be4d39cc1d1c4a7331d \
+    --hash=sha256:95e9203bdda228df098d4edee78602d00d31939189cddebd488e2c3990834cc8 \
+    --hash=sha256:bd78ca54d30a0569dafd4230d20891906145c06a98343e83bf71b186fca81417 \
+    --hash=sha256:c494ba8431716cae99d878cf5c7bacb778e4037b0da3c9b060e93e799705801b \
+    --hash=sha256:df4e4918134e239a426cc4299403cb00c1ea09675929037f54b7505728307b9e \
+    --hash=sha256:e68478a816f168492354ee05fea56fd114ecf3d19014a9e8bd2afb15ecb82713 \
+    --hash=sha256:f2451de396a6af66a83f30ee5fdbbe45bd3d1e85f5c3b56b30715140560e5a5e
     # via onnxruntime
 pyclipper==1.4.0 \
     --hash=sha256:0a4d2736fb3c42e8eb1d38bf27a720d1015526c11e476bded55138a977c17d9d \
@@ -1075,15 +1075,15 @@ pydantic-core==2.50.5 \
     --hash=sha256:fa66340c6d3e08a276803812e7665312dfc75dd24eedfa8e09f18a0f8e3e0e8f \
     --hash=sha256:feb8c87dbc4684777ddafbf37c922d9e2748272ba61e362ebf85db73ebda6234
     # via pydantic
-pygments==2.21.0 \
-    --hash=sha256:2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9 \
-    --hash=sha256:610ca751c9bc2492b38eb9a38a7fbc93edbbb2d7182edaf34e66ae493dee5c8c
+pygments==2.21.1 \
+    --hash=sha256:25abec17e464ad42ce80606a0f2f9d9097c59868e168ec41f28620c1d74f15e6 \
+    --hash=sha256:53c6f74de0141a082ac434e208b3f467b4698804b75b40e5e1570f331b04243d
     # via
     #   pytest
     #   zensical
-pymdown-extensions==14.0 \
-    --hash=sha256:575da9cdb2b196a919896c14a549fc337bb5ec04331f7e9e02cc635cfcbec8b1 \
-    --hash=sha256:d2bc372f0e6ebd9b47ceaca2ff135caa52332852fa75179a6bdc69d8bd9ab326
+pymdown-extensions==14.0.1 \
+    --hash=sha256:1b55d280bae14180ff4f1322202419b21c9d3e3884a61685cbba3ccb16983c83 \
+    --hash=sha256:5fd246a805a10c0e79f3ef3b9348c06d6554800d02e782b3434c28b7df892331
     # via zensical
 pytest==9.2.0 \
     --hash=sha256:07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588 \
@@ -1095,9 +1095,9 @@ pytest-xdist==3.9.0 \
     --hash=sha256:be6fc4abb8221993f209b7b10ff02a00c98c42b14cf891b917bd56910ac2d1c8 \
     --hash=sha256:e382b84c0dbd00d6183b03ca2e10a1f39778e0fadc9f36a50096417bbb577186
     # via -r kit/requirements.txt
-python-discovery==1.9.14 \
-    --hash=sha256:371c2c51ee56565568e6fbd4e969284bac43229faedf22a1dfe307aa6cf2e52e \
-    --hash=sha256:fe8ef14fa0cf529ff55f3a97b3b7bb271b736195cc51446fb1ba293be46d0062
+python-discovery==1.9.16 \
+    --hash=sha256:9223903b3c5170eeeef83a545acdcb3ded286c1e6907a114b1d6d7d60b48156a \
+    --hash=sha256:e47994a5ee081f7e59bd697f239a786720db74728989c6c5c42ffa17d145712f
     # via virtualenv
 pyyaml==6.0.5 \
     --hash=sha256:00c1e74dbc5ce2b78be70ec547d311b31b7598f8eb5b0375a5925431f7e6e71b \
@@ -1618,18 +1618,18 @@ virtualenv==21.19.0 \
     --hash=sha256:123b198e16bd4700b02c01513d1c3c4e97fb0efb19cdb76c434bb1a3585e9d05 \
     --hash=sha256:184ab6a8b4653ad148ab9bedab2c8b5c79c83736b3a7ece1d5c629780cccbb5b
     # via pre-commit
-zensical==0.1.7 \
-    --hash=sha256:317ede866a0aeafb5b67fb5b2d97f086198ceabe3b3a20ce2cfa73e1c4d189a7 \
-    --hash=sha256:332bfc6915940a806b80c23082b6fadcecdbadcfc7b08d8f3626b07121969877 \
-    --hash=sha256:6eee791207b3fbd40c29b34d686bbc50745fea36a1f50bfdeeeb329a78c3317f \
-    --hash=sha256:b1ca9f80fba9b377ced03881b681a4528dd95e37f31935771959f152c8bcf99a \
-    --hash=sha256:d68619b930c22d90095cd3f4429c021a8876e394b5b126d4b541df08b2045946 \
-    --hash=sha256:e032e4a67452f27d5c887351e2a2da1d7c707aeca295b4ca7b40ffb54a04e021 \
-    --hash=sha256:e704a15e0f3fab16e6be32a9404b68ce644438dc55a31d52c99831676dca63eb \
-    --hash=sha256:eed260a2da1b5003e0b85c7bd059fbec260e603a3edee34e17fa577962204eea \
-    --hash=sha256:f8179a46f1ff18db1425f517bfa579948d7c17adbc7a89440c597f5415eb329f
+zensical==0.1.8 \
+    --hash=sha256:144512bb3cd14c215bc159c862fb2ec96528cff844d0e0a780f89ab4aaa406ce \
+    --hash=sha256:2975ced5ee6aca3bb8723ca763f9c0b777febf96a0605063c7b2bc40c30d7d2e \
+    --hash=sha256:5d6600f4e93764c8913563eec3c0493dd439b7c05563597de375f40158dca739 \
+    --hash=sha256:6fe2fd4ec62ee6bfd318cb16714aa7657a8b658155d655c0891c5a236c1ea0f8 \
+    --hash=sha256:852ad7d2bb03344fd8a281e62042274090eeae1ef02dc6f7d02684ae6072febe \
+    --hash=sha256:971c610c31813f49095ebec877d91b7173aaf319690871416904902abc570b8f \
+    --hash=sha256:ba76f9ae5da036ae40408c66e093462e9d40a05b4830b251849a475b5155b91a \
+    --hash=sha256:d1153dc85337dd050b3de772f8b7cb8e8a3a9a33761a8f50aa96d896a6cd7204 \
+    --hash=sha256:f15fe726fd24910142ec4b98e6087ecb75f32cacf7e02a81e6e5e28de44170cb
     # via -r kit/requirements.txt
-zensical-ui==0.0.46 \
-    --hash=sha256:ba90f90210f3856fc6a82e82cab720cb285df26c22f395f9b9fd1a026fd4155d \
-    --hash=sha256:fcd32f439e61b19e4afcfc18ddc93824923dc1a7ee55257c6e29d21b8c08294d
+zensical-ui==0.0.47 \
+    --hash=sha256:a5c27fec1f7e26040f59621121afbea857bf0a836a47bee650a02701ec60c6ec \
+    --hash=sha256:bcc2f139ba6cab45dd5be7a79b8ee929d2c1a3061d18b98ba49e8928548dce31
     # via zensical
