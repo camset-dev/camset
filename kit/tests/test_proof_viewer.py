@@ -4274,6 +4274,19 @@ def test_sony_orange_selection_and_enter_key_in_proof_viewer():
     assert "background: var(--sel-muted); color: var(--sel-muted-ink);" in html
     assert ".pv-scope button[aria-pressed=\"true\"] { background: var(--sel-muted); color: var(--strong); border-color: var(--rule); box-shadow: inset 0 -2px 0 var(--focus); }" in html
     assert ".chips button[aria-pressed=\"true\"] { background: var(--sel-muted); color: var(--strong); border-color: var(--rule); box-shadow: inset 0 -2px 0 var(--focus); }" in html
+    assert ".modes button[aria-pressed=\"true\"] { background: var(--sel-muted); color: var(--strong); border-color: var(--rule); box-shadow: inset 0 -2px 0 var(--focus); }" in html
+    assert ".button[aria-pressed=\"true\"] { background: var(--sel-muted); color: var(--strong); border-color: var(--rule); box-shadow: inset 0 -2px 0 var(--focus); }" in html
+    assert ".tools button.on { background: var(--sel-muted); color: var(--strong); border-color: var(--rule); box-shadow: inset 0 -2px 0 var(--focus); }" in html
+    assert ".step-seg button.on { background: var(--sel-muted); color: var(--strong); font-weight: 600; box-shadow: inset 0 -2px 0 var(--focus); }" in html
+    for sel in (
+        '.modes button[aria-pressed="true"]',
+        '.button[aria-pressed="true"]',
+        ".tools button.on",
+        ".step-seg button.on",
+        '.pv-scope button[aria-pressed="true"]',
+        '.chips button[aria-pressed="true"]',
+    ):
+        assert f"{sel} {{ background: var(--sel);" not in html
     assert '["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft", "Enter"]' in html
     assert 'if (e.key === "Enter")' in html
 
@@ -4282,7 +4295,7 @@ def test_proof_viewer_parity_css_rules():
     html = (ROOT / "kit" / "tools" / "proof_viewer.html").read_text(encoding="utf-8")
     assert ".item.off[aria-current=\"true\"] .nm, .item.off[aria-current=\"true\"] .vl { color: var(--sel-ink); }" in html
     assert "#pv-rail-ctx button:focus, #pv-rail-ctx button:focus-visible { background: var(--sel); color: var(--sel-ink); outline: none; }" in html
-    assert "header.top button:focus, header.top select:focus, header.top .button:focus { background: var(--sel); color: var(--sel-ink);" in html
+    assert "header.top button[aria-pressed=\"true\"]:focus, header.top .button[aria-pressed=\"true\"]:focus { background: var(--sel); color: var(--sel-ink);" in html
     assert "@media (min-width: 1100px)" in html
     assert "body.tabs-compact.tabs-flyout-open:not(.groups-compact) .cols" in html
     assert "body.groups-compact.groups-flyout-open:not(.tabs-compact) .cols" in html

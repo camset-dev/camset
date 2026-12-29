@@ -525,6 +525,22 @@ try {
       const mRect = menuEl.getBoundingClientRect();
       const grRect = grpEl.getBoundingClientRect();
       const menusRect = menusEl && !menusEl.hidden ? menusEl.getBoundingClientRect() : null;
+      const hexToRgb = (hex) => {
+        const h = (hex || "").trim();
+        if (!h.startsWith("#")) return h;
+        const v = h.length === 4 ? h[1] + h[1] + h[2] + h[2] + h[3] + h[3] : h.slice(1);
+        return "rgb(" + parseInt(v.slice(0, 2), 16) + ", " + parseInt(v.slice(2, 4), 16) + ", " + parseInt(v.slice(4, 6), 16) + ")";
+      };
+      const rootCs = getComputedStyle(document.documentElement);
+      const selMutedRgb = hexToRgb(rootCs.getPropertyValue("--sel-muted"));
+      const selRgb = hexToRgb(rootCs.getPropertyValue("--sel"));
+      const checkTier2 = (el) => {
+        if (!el) return null;
+        const cs = getComputedStyle(el);
+        return { bg: cs.backgroundColor, shadow: cs.boxShadow, ok: cs.backgroundColor === selMutedRgb && cs.backgroundColor !== selRgb && cs.boxShadow !== "none" };
+      };
+      const tier2Menu = checkTier2(document.getElementById("m-menu"));
+      const tier2CameraMenu = checkTier2(menusEl && !menusEl.hidden ? menusEl.querySelector('button[aria-pressed="true"]') : null);
       return {
         vw, docW, missingGlyphs, checkedCount: seen.size,
         tState: tCol.dataset.state, gState: gCol.dataset.state,
@@ -534,6 +550,7 @@ try {
         tTopRight: tRect.right >= mRect.right - 20,
         gTopRight: gRect.right >= grRect.right - 20,
         sameBaseline: Math.abs(tcRect.top - gcRect.top) <= 2 && Math.abs(tRect.top - gRect.top) <= 2,
+        tier2Menu, tier2CameraMenu,
       };
     })()`);
     assert.ok(desktopCheck.docW <= desktopCheck.vw + 2, `Desktop overflow: ${desktopCheck.docW} > ${desktopCheck.vw}`);
@@ -547,6 +564,10 @@ try {
     assert.equal(desktopCheck.tTopRight, true, "#rail-pin must sit in top-right corner of #menu");
     assert.equal(desktopCheck.gTopRight, true, "#grp-rail-pin must sit in top-right corner of #groups");
     assert.equal(desktopCheck.sameBaseline, true, "Menu and Groups header buttons must align on the same top baseline");
+    assert.equal(desktopCheck.tier2Menu?.ok, true, `#m-menu must use 2nd-tier --sel-muted underline style, got ${JSON.stringify(desktopCheck.tier2Menu)}`);
+    if (desktopCheck.tier2CameraMenu) {
+      assert.equal(desktopCheck.tier2CameraMenu.ok, true, `#menus active button must use 2nd-tier --sel-muted underline style, got ${JSON.stringify(desktopCheck.tier2CameraMenu)}`);
+    }
 
     // Outer 4-pane splitter real drag (#cols .csplit[data-mcol="1"])
     const outerBefore = await browser.evalJs(`(() => {
